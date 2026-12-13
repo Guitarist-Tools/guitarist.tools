@@ -1,9 +1,20 @@
 import type { TranslationDictionary } from './en';
 
 export const hi: TranslationDictionary = {
-  'tabs.mixed': "मिश्रित",
-  'tabs.meterTooDense': "इन लयों के लिए संपादक की सीमा से अधिक बारीक ग्रिड चाहिए। कोई बदलाव नहीं हुआ।",
-  'tabs.meterConflict': "ताल चिह्न बदलने से पहले लय और ट्रैक की लंबाई में अंतर जाँचें। कोई बदलाव नहीं हुआ।",
+  'tabs.mixed': 'मिश्रित',
+  'tabs.meterTooDense': 'इन लयों के लिए संपादक की सीमा से अधिक बारीक ग्रिड चाहिए। कोई बदलाव नहीं हुआ।',
+  'tabs.meterConflict': 'ताल चिह्न बदलने से पहले ट्रैक के बीच परस्पर विरोधी लय, टाई या ताल चिह्न जाँचें। कोई बदलाव नहीं हुआ।',
+  'tabs.measureTimeSignature': 'मात्रा ताल चिह्न',
+  'tabs.barScopeSingle': 'मात्रा {bar}',
+  'tabs.barScopeRange': 'मात्राएँ {start}–{end}',
+  'tabs.setTimeSignatureStatus': 'ताल चिह्न {beats}/{beatType} सेट किया गया',
+  'tabs.arrangedBarsStatus': 'मात्राओं को ताल चिह्न के अनुसार व्यवस्थित किया गया',
+  'tabs.arrangedBarsToast': 'नोट्स को बारलाइनों के पार साफ़-सुथरे ढंग से पुनः व्यवस्थित किया गया',
+  'tabs.undidChange': 'अंतिम बदलाव पूर्ववत किया गया',
+  'tabs.redidChange': 'बदलाव फिर से लागू किया गया',
+  'tabs.undidChangeTrack': '{track} पर अंतिम बदलाव पूर्ववत किया गया',
+  'tabs.redidChangeTrack': '{track} पर बदलाव फिर से लागू किया गया',
+  'tabs.deletedBar': 'मात्रा {bar} हटाई गई',
   'study.new': "नया अभ्यास",
   'study.template': "टेम्पलेट",
   'study.blank': "खाली",

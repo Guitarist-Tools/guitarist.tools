@@ -1,9 +1,20 @@
 import type { TranslationDictionary } from './en';
 
 export const ru: TranslationDictionary = {
-  'tabs.mixed': "Смешанные",
-  'tabs.meterTooDense': "Для этих ритмов нужна более мелкая сетка, чем поддерживает редактор. Изменений нет.",
-  'tabs.meterConflict': "Перед сменой размера проверьте совместимость ритмов и длину дорожек. Изменений нет.",
+  'tabs.mixed': 'Смешанные',
+  'tabs.meterTooDense': 'Для этих ритмов нужна более мелкая сетка, чем поддерживает редактор. Изменений нет.',
+  'tabs.meterConflict': 'Перед сменой размера проверьте конфликтующие ритмы, лиги или размеры между дорожками. Изменений нет.',
+  'tabs.measureTimeSignature': 'Размер такта',
+  'tabs.barScopeSingle': 'Такт {bar}',
+  'tabs.barScopeRange': 'Такты {start}–{end}',
+  'tabs.setTimeSignatureStatus': 'Установлен размер {beats}/{beatType}',
+  'tabs.arrangedBarsStatus': 'Такты выровнены по размеру',
+  'tabs.arrangedBarsToast': 'Ноты аккуратно перераспределены через тактовые черты',
+  'tabs.undidChange': 'Последнее изменение отменено',
+  'tabs.redidChange': 'Изменение повторено',
+  'tabs.undidChangeTrack': 'Последнее изменение отменено на дорожке {track}',
+  'tabs.redidChangeTrack': 'Изменение повторено на дорожке {track}',
+  'tabs.deletedBar': 'Такт {bar} удалён',
   'study.new': "Новое упражнение",
   'study.template': "Шаблон",
   'study.blank': "С нуля",

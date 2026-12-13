@@ -1,9 +1,20 @@
 import type { TranslationDictionary } from './en';
 
 export const ko: TranslationDictionary = {
-  'tabs.mixed': "혼합",
-  'tabs.meterTooDense': "이 리듬에는 편집기에서 지원하는 것보다 더 촘촘한 격자가 필요합니다. 변경 사항이 없습니다.",
-  'tabs.meterConflict': "박자표를 변경하기 전에 리듬이나 트랙 길이가 충돌하는지 확인하세요. 변경 사항이 없습니다.",
+  'tabs.mixed': '혼합',
+  'tabs.meterTooDense': '이 리듬에는 편집기에서 지원하는 것보다 더 촘촘한 격자가 필요합니다. 변경 사항이 없습니다.',
+  'tabs.meterConflict': '박자표를 변경하기 전에 리듬, 붙임줄 또는 트랙 간 박자표가 충돌하지 않는지 확인하세요. 변경 사항이 없습니다.',
+  'tabs.measureTimeSignature': '마디 박자표',
+  'tabs.barScopeSingle': '마디 {bar}',
+  'tabs.barScopeRange': '마디 {start}–{end}',
+  'tabs.setTimeSignatureStatus': '박자표를 {beats}/{beatType}(으)로 설정했습니다',
+  'tabs.arrangedBarsStatus': '박자표에 맞게 마디를 정리했습니다',
+  'tabs.arrangedBarsToast': '마디선을 넘어 음표를 깔끔하게 재배치했습니다',
+  'tabs.undidChange': '마지막 변경을 실행 취소했습니다',
+  'tabs.redidChange': '변경을 다시 실행했습니다',
+  'tabs.undidChangeTrack': '{track}의 마지막 변경을 실행 취소했습니다',
+  'tabs.redidChangeTrack': '{track}의 변경을 다시 실행했습니다',
+  'tabs.deletedBar': '마디 {bar}을(를) 삭제했습니다',
   'study.new': "새 연습",
   'study.template': "템플릿",
   'study.blank': "빈 설정",

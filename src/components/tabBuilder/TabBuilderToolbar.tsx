@@ -77,6 +77,7 @@ export interface TabBuilderToolbarProps {
   onChangeVolume: (volume: number) => void;
   onJumpToSection: (barIndex: number) => void;
   timeSignature: string;
+  timeSignatureScope?: string;
   onChangeTimeSig: (beats: number, beatType: 4 | 8) => void;
   onOpenPedalboard: () => void;
   onSelectDuration: (dur: NoteDurationId) => void;
@@ -188,6 +189,7 @@ function DesktopTabBuilderToolbar({
   onChangeVolume,
   onJumpToSection,
   timeSignature,
+  timeSignatureScope,
   onChangeTimeSig,
   onOpenPedalboard,
   onSelectDuration,
@@ -414,9 +416,24 @@ function DesktopTabBuilderToolbar({
                 onResetRamp={onResetSpeedRamp}
               />
 
-              <label className={styles.inlineSelect} title={t('tabs.time')}>
+              <label
+                className={styles.inlineSelect}
+                title={
+                  timeSignatureScope
+                    ? `${t('tabs.measureTimeSignature')} (${timeSignatureScope})`
+                    : t('tabs.measureTimeSignature')
+                }
+              >
                 <span>{t('tabs.time')}</span>
-                <TimeSignatureSelect value={timeSignature} onChange={onChangeTimeSig} />
+                <TimeSignatureSelect
+                  value={timeSignature}
+                  title={
+                    timeSignatureScope
+                      ? `${t('tabs.measureTimeSignature')} (${timeSignatureScope})`
+                      : undefined
+                  }
+                  onChange={onChangeTimeSig}
+                />
               </label>
 
               {sections.length > 0 && (

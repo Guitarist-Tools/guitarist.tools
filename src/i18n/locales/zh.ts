@@ -1,9 +1,20 @@
 import type { TranslationDictionary } from './en';
 
 export const zh: TranslationDictionary = {
-  'tabs.mixed': "混合",
-  'tabs.meterTooDense': "这些节奏需要更精细的网格，超出了编辑器支持的范围。未做更改。",
-  'tabs.meterConflict': "更改拍号前，请检查节奏或音轨长度是否冲突。未做更改。",
+  'tabs.mixed': '混合',
+  'tabs.meterTooDense': '这些节奏需要更精细的网格，超出了编辑器支持的范围。未做更改。',
+  'tabs.meterConflict': '更改拍号前，请检查音轨间是否存在冲突的节奏、延音线或拍号。未做更改。',
+  'tabs.measureTimeSignature': '小节拍号',
+  'tabs.barScopeSingle': '第 {bar} 小节',
+  'tabs.barScopeRange': '第 {start}–{end} 小节',
+  'tabs.setTimeSignatureStatus': '已将拍号设为 {beats}/{beatType}',
+  'tabs.arrangedBarsStatus': '已按拍号重排小节',
+  'tabs.arrangedBarsToast': '已将音符清晰地跨小节线重排',
+  'tabs.undidChange': '已撤销上次更改',
+  'tabs.redidChange': '已重做更改',
+  'tabs.undidChangeTrack': '已撤销 {track} 上的上次更改',
+  'tabs.redidChangeTrack': '已重做 {track} 上的更改',
+  'tabs.deletedBar': '已删除第 {bar} 小节',
   'study.new': "新建练习",
   'study.template': "模板",
   'study.blank': "空白",

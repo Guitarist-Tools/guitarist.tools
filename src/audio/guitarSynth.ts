@@ -1,6 +1,6 @@
 import type { MetronomeSound } from '../domain/types';
 import type { DynamicLevel, TabBar, TabColumn, TabNote } from '../domain/tabModel';
-import { isBlankBar } from '../domain/tabBars';
+import { isBlankBar, nextNonBlankBar } from '../domain/tabBars';
 import { buildPlaybackBarOrder } from '../domain/tabAuthoringOps';
 import { METRONOME_BPM_RANGE } from '../domain/studioMetronome';
 
@@ -249,8 +249,13 @@ export function tiedDurationSec(
     const next = bars[index];
     const col = next?.columns[step];
     if (!next || !col) break;
-    // Imported scores can use blank sustain-only measures. Explicit rests stop the voice.
+    // Imported scores can use blank sustain-only measures when bridged into an explicit tie.
     if (step === 0 && isBlankBar(next)) {
+      const after = bars[nextNonBlankBar(bars, index)];
+      const hasTiedContinuation = after?.columns[0]?.notes.some(
+        (n) => n.tied && n.stringIndex === note.stringIndex && n.fret === note.fret,
+      );
+      if (!hasTiedContinuation) break;
       duration = next.stepsPerBar;
       continue;
     }

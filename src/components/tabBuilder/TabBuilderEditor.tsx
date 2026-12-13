@@ -643,30 +643,47 @@ function TrackEditor({
     const next = target.score?.get(tabMeta?.trackId ?? '') ?? target.bars;
     if (isPlaying) {
       engineRef.current?.stop();
+      isPlayingRef.current = false;
       setIsPlaying(false);
       setPlayingEffectiveBpm(null);
       setCountInStatus(null);
+      resetMatchingState();
     }
     onChangeBars(next, target.score);
+    barsRef.current = next;
+    publishPlayCursor(playCursorRef.current);
     if (sameTrack) setCursor(target.cursor);
     setSelection(sameTrack ? target.selection : null);
     shiftAnchorRef.current = null;
-    setStatusMessage(redo ? 'Redid change' : 'Undid last change');
-  }, [history, isPlaying, onChangeBars, snapshot, tabMeta?.trackId]);
+    const affectedTrackName = !sameTrack
+      ? allTracks?.find((track) => track.id === target.trackId)?.name
+      : undefined;
+    setStatusMessage(
+      affectedTrackName
+        ? redo
+          ? t('tabs.redidChangeTrack', { track: affectedTrackName })
+          : t('tabs.undidChangeTrack', { track: affectedTrackName })
+        : redo
+          ? t('tabs.redidChange')
+          : t('tabs.undidChange'),
+    );
+  }, [allTracks, history, isPlaying, onChangeBars, publishPlayCursor, resetMatchingState, snapshot, t, tabMeta?.trackId]);
 
   const handleUndo = useCallback(() => moveInHistory(false), [moveInHistory]);
   const handleRedo = useCallback(() => moveInHistory(true), [moveInHistory]);
 
   // Expire the action when its revision is superseded, including a meter change.
   const undoDeletion = useEffectEvent(handleUndo);
+  const deletedBarLabel = useEffectEvent((index: number) => t('tabs.deletedBar', { bar: index + 1 }));
+  const undoActionLabel = useEffectEvent(() => t('common.undo'));
   useEffect(() => {
     const pending = deletion.current;
     if (!pending || pending.bars !== bars) return;
     deletion.current = null;
     const id = showAppToast({
       tone: 'info',
-      message: `Deleted bar ${pending.index + 1}`,
-      action: { label: 'Undo', onClick: () => undoDeletion() },
+      message: deletedBarLabel(pending.index),
+      action: { label: undoActionLabel(), onClick: () => undoDeletion() },
     });
     return () => dismissAppToast(id);
   }, [bars]);
@@ -676,6 +693,7 @@ function TrackEditor({
     if (!engine) return;
     if (isPlaying) {
       engine.stop();
+      isPlayingRef.current = false;
       setIsPlaying(false);
       setPlayingEffectiveBpm(null);
       setCountInStatus(null);
@@ -713,6 +731,7 @@ function TrackEditor({
 
   const handleStop = useCallback(() => {
     engineRef.current?.stop();
+    isPlayingRef.current = false;
     setIsPlaying(false);
     setPlayingEffectiveBpm(null);
     publishPlayCursor({ bar: 0, step: 0 });
@@ -739,7 +758,7 @@ function TrackEditor({
     (barIndex: number) => {
       const next = deleteMeasure(bars, barIndex);
       deletion.current = { bars: next, index: barIndex };
-      commitBars(next, `Deleted bar ${barIndex + 1}`);
+      commitBars(next, t('tabs.deletedBar', { bar: barIndex + 1 }));
       setSelection(null);
       setCursor((c) => ({
         ...c,
@@ -747,7 +766,7 @@ function TrackEditor({
         stepInBar: 0,
       }));
     },
-    [bars, commitBars],
+    [bars, commitBars, t],
   );
 
   const handleCopyBarAt = useCallback(
@@ -1377,7 +1396,20 @@ function TrackEditor({
       : safeSelection ?? { startBar: safeBarIdx, endBar: safeBarIdx },
   [bars, safeBarIdx, safeSelection, wholeScore]);
   const activeMeter = selectionMeter(bars, meterRange);
-  const mixed = allTracks?.some(track => selectionMeter(track.bars, meterRange) !== activeMeter);
+  const mixed = allTracks?.some((track) => {
+    if (meterRange.startBar >= track.bars.length) return false;
+    return selectionMeter(track.bars, meterRange) !== activeMeter;
+  });
+  const timeSignatureScope = useMemo(() => {
+    const startNum = bars[meterRange.startBar]?.barNumber ?? meterRange.startBar + 1;
+    const endNum =
+      meterRange.endBar < bars.length
+        ? (bars[meterRange.endBar]?.barNumber ?? meterRange.endBar + 1)
+        : meterRange.endBar + 1;
+    return startNum === endNum
+      ? t('tabs.barScopeSingle', { bar: startNum })
+      : t('tabs.barScopeRange', { start: startNum, end: endNum });
+  }, [bars, meterRange.endBar, meterRange.startBar, t]);
 
   const changeMeter = useCallback((beats: number, beatType: TabBeatType, repair = false) => {
     const range = repair && !safeSelection ? wholeScore : meterRange;
@@ -1391,9 +1423,19 @@ function TrackEditor({
     const { startBar } = range;
     const endBar = result.endBar;
     if (isPlaying) handleStop();
-    commitBars(next, `Set time signature ${beats}/${beatType}`, score);
+    commitBars(
+      next,
+      repair
+        ? t('tabs.arrangedBarsStatus')
+        : t('tabs.setTimeSignatureStatus', { beats, beatType }),
+      score,
+    );
+    if (repair) {
+      showAppToast({ tone: 'success', message: t('tabs.arrangedBarsToast') });
+    }
     setSelection(safeSelection ? { startBar, startStep: 0, endBar, endStep: next[endBar]!.stepsPerBar - 1 } : null);
     setCursor(current => ({ ...current, barIndex: startBar, stepInBar: 0 }));
+    barsRef.current = next;
     publishPlayCursor({ bar: startBar, step: 0 });
     shiftAnchorRef.current = null;
     digitBufRef.current = null;
@@ -2146,6 +2188,7 @@ function TrackEditor({
         onChangeVolume={setVolume}
         onJumpToSection={handleJumpToSection}
         timeSignature={mixed ? '' : activeMeter}
+        timeSignatureScope={timeSignatureScope}
         onChangeTimeSig={changeMeter}
         onOpenPedalboard={() => setPedalboardOpen(true)}
         onSelectDuration={handleSelectDuration}

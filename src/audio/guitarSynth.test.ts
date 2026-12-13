@@ -182,4 +182,20 @@ describe('tiedDurationSec', () => {
     bar.columns[1]!.restDurationSteps = 1;
     expect(tiedDurationSec([bar], start, note, () => .2)).toBeCloseTo(.2);
   });
+
+  it('stops at unwritten trailing blank bars and bridges blank bars only when followed by a matching tie', () => {
+    const note = { fret: 5, midiNote: 69, stringIndex: 0, durationSteps: 4 };
+    const bar0 = createEmptyBar(0, 4, 4);
+    bar0.columns[0]!.notes = [note];
+    const blank1 = createEmptyBar(1, 4, 4);
+    const blank2 = createEmptyBar(2, 4, 4);
+
+    // Trailing blank bars do not ring forever
+    expect(tiedDurationSec([bar0, blank1, blank2], { bar: 0, step: 0 }, note, () => 0.25)).toBeCloseTo(1.0);
+
+    // Blank bar bridged into an explicit tied continuation sustains across all three bars
+    const tiedRelease = createEmptyBar(2, 4, 4);
+    tiedRelease.columns[0]!.notes = [{ ...note, durationSteps: 2, tied: true }];
+    expect(tiedDurationSec([bar0, blank1, tiedRelease], { bar: 0, step: 0 }, note, () => 0.25)).toBeCloseTo(2.5);
+  });
 });

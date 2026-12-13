@@ -366,10 +366,17 @@ test.describe('Performance, CLS & Memory Lifecycle Regressions', () => {
     // 1d. Playback advances smoothly across a system boundary via imperative cursor updates
     await page.getByRole('button', { name: /^Bar 140, step 1, string E,/ }).click();
     await sectionSelect.selectOption('0');
-    // The jump can remount the first system. Resolve its last staff again at click time.
-    const lastStaff = page.locator('[data-system-index="0"] [data-bar-idx]').last();
-    await expect(lastStaff).toBeInViewport();
-    await lastStaff.getByRole('button', { name: /^Bar \d+, step 13, string E,/ }).click();
+    await expect(page.locator('[data-system-index="0"]')).toBeVisible();
+    const lastSys0BarIdx = await page.evaluate(() => {
+      const sys0 = document.querySelector('[data-system-index="0"]');
+      const barsInSys0 = sys0?.querySelectorAll<HTMLElement>('[data-bar-idx]') ?? [];
+      const lastBar = barsInSys0[barsInSys0.length - 1];
+      return lastBar ? Number(lastBar.dataset.barIdx) : -1;
+    });
+    expect(lastSys0BarIdx).toBeGreaterThanOrEqual(0);
+    await page
+      .getByRole('button', { name: new RegExp(`^Bar ${lastSys0BarIdx + 1}, step 13, string E,`) })
+      .click();
     await page.keyboard.press('Enter');
     await page.getByRole('button', { name: /^Play/i }).first().click();
     await expect(page.locator('[data-system-index="1"] [class*="colPlaying"]')).toBeVisible();

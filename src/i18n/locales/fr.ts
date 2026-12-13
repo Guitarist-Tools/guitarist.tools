@@ -1,9 +1,20 @@
 import type { TranslationDictionary } from './en';
 
 export const fr: TranslationDictionary = {
-  'tabs.mixed': "Mixte",
-  'tabs.meterTooDense': "Ces rythmes demandent une grille plus fine que celle de l’éditeur. Aucune modification.",
-  'tabs.meterConflict': "Vérifiez les rythmes et les longueurs des pistes avant de changer la métrique. Aucune modification.",
+  'tabs.mixed': 'Mixte',
+  'tabs.meterTooDense': 'Ces rythmes demandent une grille plus fine que celle de l’éditeur. Aucune modification.',
+  'tabs.meterConflict': 'Vérifiez les rythmes, liaisons ou métriques incompatibles entre les pistes avant de changer la métrique. Aucune modification.',
+  'tabs.measureTimeSignature': 'Chiffrage de mesure',
+  'tabs.barScopeSingle': 'Mesure {bar}',
+  'tabs.barScopeRange': 'Mesures {start}–{end}',
+  'tabs.setTimeSignatureStatus': 'Métrique définie sur {beats}/{beatType}',
+  'tabs.arrangedBarsStatus': 'Mesures réorganisées selon la métrique',
+  'tabs.arrangedBarsToast': 'Notes réparties proprement à travers les barres de mesure',
+  'tabs.undidChange': 'Dernière modification annulée',
+  'tabs.redidChange': 'Modification rétablie',
+  'tabs.undidChangeTrack': 'Dernière modification annulée sur {track}',
+  'tabs.redidChangeTrack': 'Modification rétablie sur {track}',
+  'tabs.deletedBar': 'Mesure {bar} supprimée',
   'study.new': "Nouvel exercice",
   'study.template': "Modèle",
   'study.blank': "Vide",

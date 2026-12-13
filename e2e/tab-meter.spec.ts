@@ -62,6 +62,94 @@ test('Time targets the current bar or all bars touched by a selection', async ({
   await expect(meter).toHaveValue('7/8');
   await cell(3, 1).click();
   await expect(meter).toHaveValue('4/4');
-  await page.keyboard.press('Meta+a');
+  await page.getByRole('application').press('Control+a');
   await expect(meter.locator('option:checked')).toHaveText('Mixed');
+});
+
+test('Discard clears multi-track undo/redo history so discarded edits cannot be resurrected', async ({ page }) => {
+  const { bars, meter, cell, track } = await newTab(page);
+  await cell(1, 1).click();
+  await page.keyboard.press('5');
+  await track('Add Track').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible();
+
+  await cell(4, 15).click();
+  await page.keyboard.press('9');
+  await page.getByRole('application').press('Control+a');
+  await meter.selectOption('3/4');
+  await expect(bars).toHaveCount(6);
+  const undoBtn = page.getByRole('button', { name: 'Undo', exact: true });
+  const redoBtn = page.getByRole('button', { name: 'Redo', exact: true });
+  await expect(undoBtn).toHaveAttribute('aria-disabled', 'false');
+
+  await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
+  await expect(bars).toHaveCount(4);
+  await expect(meter).toHaveValue('4/4');
+  await expect(undoBtn).toHaveAttribute('aria-disabled', 'true');
+  await expect(redoBtn).toHaveAttribute('aria-disabled', 'true');
+
+  await page.getByRole('application').press('Control+z');
+  await expect(bars).toHaveCount(4);
+  await page.getByRole('application').press('Control+y');
+  await expect(bars).toHaveCount(4);
+});
+
+test('Mobile viewport TimeSignatureSelect inside MobileTabPlaybackPanel rebars and reflows notes cleanly', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/tabs');
+  await page.getByRole('button', { name: /New Tab/i }).first().click();
+
+  const bars = page.locator('[data-bar-staff="true"]');
+  await expect(bars).toHaveCount(4);
+  const cell = (bar: number, step: number) =>
+    page.getByRole('button', { name: new RegExp(`^Bar ${bar}, step ${step}, string E,`) });
+
+  // Author a note at Bar 1 step 13 (past a 3/4 barline) so changing to 3/4 must reflow it to Bar 2 step 1
+  await cell(1, 13).click();
+  await page.keyboard.press('5');
+  await expect(cell(1, 13)).toHaveAccessibleName(/fret 5/);
+
+  // Open MobileTabPlaybackPanel via the speed pill in MobileTabToolbar
+  await page.getByRole('button', { name: /^Speed 100%/i }).click();
+  const meter = page.getByRole('combobox', { name: 'Measure time signature' });
+  await expect(meter).toBeVisible();
+  await expect(meter).toHaveValue('4/4');
+
+  await meter.selectOption('3/4');
+  await expect(meter).toHaveValue('3/4');
+  await expect(bars).toHaveCount(5);
+  await expect(cell(2, 1)).toHaveAccessibleName(/fret 5/);
+});
+
+test('Shows meterConflict toast on disconnected outgoing tie and Bar Arranger reflows with success toast', async ({ page }) => {
+  const { bars, meter, cell } = await newTab(page);
+
+  // Create a valid barline tie: Bar 1 step 15 (1/8 note -> ends at barline) tied to Bar 2 step 1
+  await cell(1, 15).click();
+  await page.keyboard.press('5');
+  await cell(2, 1).click();
+  await page.keyboard.press('5');
+  await page.keyboard.press('l');
+
+  // Changing only Bar 1 to 3/4 would disconnect the outgoing tie -> danger toast & bars unchanged
+  await cell(1, 1).click();
+  await meter.selectOption('3/4');
+  await expect(
+    page.getByText('Check for conflicting rhythms, ties, or track time signatures before changing the time signature. Nothing changed.'),
+  ).toBeVisible();
+  await expect(bars).toHaveCount(4);
+  await expect(meter).toHaveValue('4/4');
+
+  // Clear the tie, change Bar 2 to 6/8, then run Bar Arranger from Command Palette to reflow cleanly
+  await cell(2, 1).click();
+  await page.keyboard.press('l');
+  await meter.selectOption('6/8');
+  await expect(meter).toHaveValue('6/8');
+
+  await page.getByRole('button', { name: 'Tools', exact: true }).click();
+  await page.getByRole('button', { name: /Bar Arranger/i }).click();
+  await expect(page.getByText('Reflowed notes across barlines cleanly')).toBeVisible();
+  await expect(meter).toHaveValue('4/4');
 });

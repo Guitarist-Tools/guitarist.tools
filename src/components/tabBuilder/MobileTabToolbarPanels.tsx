@@ -155,9 +155,24 @@ export function MobileTabPlaybackPanel(
             <BpmInput value={props.bpm} onChange={props.onChangeBpm} ariaLabel="Tempo BPM" />
           </label>
 
-          <label className={styles.mobileFieldCard}>
+          <label
+            className={styles.mobileFieldCard}
+            title={
+              props.timeSignatureScope
+                ? `${t('tabs.measureTimeSignature')} (${props.timeSignatureScope})`
+                : t('tabs.measureTimeSignature')
+            }
+          >
             <span className={styles.mobileFieldLabel}>{t('tabs.time')}</span>
-            <TimeSignatureSelect value={props.timeSignature} onChange={props.onChangeTimeSig} />
+            <TimeSignatureSelect
+              value={props.timeSignature}
+              title={
+                props.timeSignatureScope
+                  ? `${t('tabs.measureTimeSignature')} (${props.timeSignatureScope})`
+                  : undefined
+              }
+              onChange={props.onChangeTimeSig}
+            />
           </label>
         </div>
       </div>

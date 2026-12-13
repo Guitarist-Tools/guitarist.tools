@@ -1,9 +1,20 @@
 import type { TranslationDictionary } from './en';
 
 export const ja: TranslationDictionary = {
-  'tabs.mixed': "混在",
-  'tabs.meterTooDense': "このリズムにはエディターで扱える範囲より細かいグリッドが必要です。変更はありません。",
-  'tabs.meterConflict': "拍子を変える前に、リズムやトラックの長さに矛盾がないか確認してください。変更はありません。",
+  'tabs.mixed': '混在',
+  'tabs.meterTooDense': 'このリズムにはエディターで扱える範囲より細かいグリッドが必要です。変更はありません。',
+  'tabs.meterConflict': '拍子を変える前に、リズムやタイ、トラック間の拍子に矛盾がないか確認してください。変更はありません。',
+  'tabs.measureTimeSignature': '小節の拍子',
+  'tabs.barScopeSingle': '小節 {bar}',
+  'tabs.barScopeRange': '小節 {start}–{end}',
+  'tabs.setTimeSignatureStatus': '拍子を {beats}/{beatType} に設定しました',
+  'tabs.arrangedBarsStatus': '拍子に合わせて小節を整理しました',
+  'tabs.arrangedBarsToast': '小節線をまたいで音符をきれいに再配置しました',
+  'tabs.undidChange': '直前の変更を元に戻しました',
+  'tabs.redidChange': '変更をやり直しました',
+  'tabs.undidChangeTrack': '{track} の直前の変更を元に戻しました',
+  'tabs.redidChangeTrack': '{track} の変更をやり直しました',
+  'tabs.deletedBar': '小節 {bar} を削除しました',
   'study.new': "新しい練習",
   'study.template': "テンプレート",
   'study.blank': "空白",

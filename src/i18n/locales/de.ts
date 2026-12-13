@@ -1,9 +1,20 @@
 import type { TranslationDictionary } from './en';
 
 export const de: TranslationDictionary = {
-  'tabs.mixed': "Gemischt",
-  'tabs.meterTooDense': "Diese Rhythmen benötigen ein feineres Raster als der Editor unterstützt. Keine Änderungen.",
-  'tabs.meterConflict': "Prüfe vor dem Taktwechsel die Rhythmen und Spurlängen auf Konflikte. Keine Änderungen.",
+  'tabs.mixed': 'Gemischt',
+  'tabs.meterTooDense': 'Diese Rhythmen benötigen ein feineres Raster als der Editor unterstützt. Keine Änderungen.',
+  'tabs.meterConflict': 'Prüfe vor dem Taktwechsel auf widersprüchliche Rhythmen, Haltebögen oder Taktarten zwischen den Spuren. Keine Änderungen.',
+  'tabs.measureTimeSignature': 'Taktart des Takts',
+  'tabs.barScopeSingle': 'Takt {bar}',
+  'tabs.barScopeRange': 'Takte {start}–{end}',
+  'tabs.setTimeSignatureStatus': 'Taktart auf {beats}/{beatType} gesetzt',
+  'tabs.arrangedBarsStatus': 'Takte an Taktart angepasst',
+  'tabs.arrangedBarsToast': 'Noten sauber über Taktstriche neu verteilt',
+  'tabs.undidChange': 'Letzte Änderung rückgängig gemacht',
+  'tabs.redidChange': 'Änderung wiederhergestellt',
+  'tabs.undidChangeTrack': 'Letzte Änderung in {track} rückgängig gemacht',
+  'tabs.redidChangeTrack': 'Änderung in {track} wiederhergestellt',
+  'tabs.deletedBar': 'Takt {bar} gelöscht',
   'study.new': "Neue Übung",
   'study.template': "Vorlage",
   'study.blank': "Leer",

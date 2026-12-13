@@ -1,4 +1,4 @@
-import { createEmptyBar, reindexBars, splitRestSteps } from './tabBars';
+import { clearOverlappingRests, createEmptyBar, reindexBars } from './tabBars';
 import { rebarScore } from './tabMeter';
 import type { InstrumentFamily } from './modes/types';
 import {
@@ -190,19 +190,15 @@ export function setFretAtCursor(
 
   // A meter change can leave a long rest around the cursor. Keep the
   // unplayed portions on either side when writing into it.
-  const columns = [...bar.columns];
   const start = cursor.stepInBar;
-  const end = start + durationSteps;
-  for (const c of bar.columns) {
-    if (!c.restDurationSteps || c.stepInBar >= end) continue;
-    const restEnd = c.stepInBar + c.restDurationSteps;
-    if (restEnd <= start) continue;
-    columns[c.stepInBar] = { ...c, restDurationSteps: undefined };
-    for (const rest of [...splitRestSteps(c.stepInBar, start, bar), ...splitRestSteps(end, Math.min(restEnd, bar.stepsPerBar), bar)]) {
-      columns[rest.step] = { ...columns[rest.step]!, restDurationSteps: rest.durationSteps };
-    }
-  }
-  columns[start] = { ...col, notes: nextNotes, restDurationSteps: undefined, isPalmMuted: nextNotes.some(n => n.technique === 'pm') };
+  const end = Math.min(bar.stepsPerBar, start + durationSteps);
+  const columns = clearOverlappingRests(bar.columns, bar, start, end);
+  columns[start] = {
+    ...columns[start]!,
+    notes: nextNotes,
+    restDurationSteps: undefined,
+    isPalmMuted: nextNotes.some((n) => n.technique === 'pm'),
+  };
   const next = [...bars];
   next[cursor.barIndex] = { ...bar, columns };
   return next;
@@ -220,16 +216,22 @@ export function setRestAtCursor(
   if (!bar || !column || column.notes.length > 0) return [...bars];
 
   const earlierColumns = bar.columns.slice(0, step);
-  if (earlierColumns.some((col) => {
-    const distance = step - col.stepInBar;
-    return (col.restDurationSteps ?? 0) > distance ||
-      col.notes.some((note) => (note.durationSteps ?? 1) > distance);
-  })) return [...bars];
+  if (
+    earlierColumns.some((col) => {
+      const distance = step - col.stepInBar;
+      return col.notes.some((note) => (note.durationSteps ?? 1) > distance);
+    })
+  ) {
+    return [...bars];
+  }
 
-  const nextEvent = bar.columns.slice(step + 1).find((col) => col.notes.length > 0 || col.restDurationSteps);
-  const restDurationSteps = Math.min(durationIdToSteps(durationId, bar), (nextEvent?.stepInBar ?? bar.stepsPerBar) - step);
-  const columns = [...bar.columns];
-  columns[step] = { ...column, restDurationSteps };
+  const nextNote = bar.columns.slice(step + 1).find((col) => col.notes.length > 0);
+  const restDurationSteps = Math.min(
+    durationIdToSteps(durationId, bar),
+    (nextNote?.stepInBar ?? bar.stepsPerBar) - step,
+  );
+  const columns = clearOverlappingRests(bar.columns, bar, step, step + restDurationSteps);
+  columns[step] = { ...columns[step]!, restDurationSteps };
   const next = [...workingBars];
   next[cursor.barIndex] = { ...bar, columns };
   return next;
@@ -409,18 +411,19 @@ export function setDurationAtCursor(
   const col = bar.columns[stepInBar];
   if (!col || col.notes.length === 0) return workingBars;
   const durationSteps = durationIdToSteps(durationId, bar);
-  return workingBars.map((b, bIdx) =>
-    bIdx !== cursor.barIndex
-      ? b
-      : {
-          ...b,
-          columns: b.columns.map((c, sIdx) =>
-            sIdx !== stepInBar
-              ? c
-              : { ...c, notes: c.notes.map((n) => ({ ...n, durationSteps })) },
-          ),
-        },
+  const columns = clearOverlappingRests(
+    bar.columns,
+    bar,
+    stepInBar,
+    Math.min(bar.stepsPerBar, stepInBar + durationSteps),
   );
+  columns[stepInBar] = {
+    ...columns[stepInBar]!,
+    notes: columns[stepInBar]!.notes.map((n) => ({ ...n, durationSteps })),
+  };
+  const next = [...workingBars];
+  next[cursor.barIndex] = { ...bar, columns };
+  return next;
 }
 
 /** Inserts a blank measure after `afterIndex` (or appends at end), preserving time signature & grid. */
@@ -518,8 +521,15 @@ export function updateMeasureMeta(
     const { beats = target.beats ?? 4, beatType = target.beatType ?? 4, stepsPerBeat, ...metadata } = patch;
     const result = rebarScore([bars], { startBar: barIndex, endBar: barIndex }, { beats, beatType, stepsPerBeat });
     if (!result.ok) return [...bars];
-    const next = result.tracks[0]!;
-    return Object.keys(metadata).length ? updateMeasureMeta(next, barIndex, metadata) : next;
+    let next = result.tracks[0]!;
+    const { repeatEnd, doubleBarline, fermata, ...startMeta } = metadata;
+    const endMeta: typeof metadata = {};
+    if ('repeatEnd' in metadata) endMeta.repeatEnd = repeatEnd;
+    if ('doubleBarline' in metadata) endMeta.doubleBarline = doubleBarline;
+    if ('fermata' in metadata) endMeta.fermata = fermata;
+    if (Object.keys(startMeta).length) next = updateMeasureMeta(next, barIndex, startMeta);
+    if (Object.keys(endMeta).length) next = updateMeasureMeta(next, result.endBar, endMeta);
+    return next;
   }
   const nextBeats = target.beats ?? 4;
   const nextBeatType = target.beatType ?? 4;
@@ -750,24 +760,25 @@ export function setDurationForRange(
       bIdx === range.endBar
         ? Math.min(bar.stepsPerBar - 1, Math.round((range.endStep + 1) * scale) - 1)
         : bar.stepsPerBar - 1;
-    return {
-      ...bar,
-      columns: bar.columns.map((col, sIdx) => {
-        if (sIdx < sStart || sIdx > sEnd) return col;
-        if (col.notes.length === 0) {
-          if (!col.restDurationSteps) return col;
-          const nextEvent = bar.columns
-            .slice(sIdx + 1)
-            .find((c) => c.notes.length > 0 || (c.restDurationSteps ?? 0) > 0);
-          const maxSteps = Math.max(1, (nextEvent?.stepInBar ?? bar.stepsPerBar) - sIdx);
-          return { ...col, restDurationSteps: Math.min(durationSteps, maxSteps) };
-        }
-        return {
-          ...col,
-          notes: col.notes.map((n) => ({ ...n, durationSteps })),
-        };
-      }),
-    };
+    let columns = [...bar.columns];
+    for (let sIdx = sStart; sIdx <= sEnd; sIdx++) {
+      const col = columns[sIdx]!;
+      if (col.notes.length === 0) {
+        if (!col.restDurationSteps) continue;
+        const nextNote = columns.slice(sIdx + 1).find((c) => c.notes.length > 0);
+        const maxSteps = Math.max(1, (nextNote?.stepInBar ?? bar.stepsPerBar) - sIdx);
+        const nextRest = Math.min(durationSteps, maxSteps);
+        columns = clearOverlappingRests(columns, bar, sIdx, Math.min(bar.stepsPerBar, sIdx + nextRest));
+        columns[sIdx] = { ...columns[sIdx]!, restDurationSteps: nextRest };
+        continue;
+      }
+      columns = clearOverlappingRests(columns, bar, sIdx, Math.min(bar.stepsPerBar, sIdx + durationSteps));
+      columns[sIdx] = {
+        ...columns[sIdx]!,
+        notes: columns[sIdx]!.notes.map((n) => ({ ...n, durationSteps })),
+      };
+    }
+    return { ...bar, columns };
   });
 }
 

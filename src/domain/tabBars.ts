@@ -11,6 +11,13 @@ export function previousNonBlankBar(bars: readonly TabBar[], before: number): nu
   return index;
 }
 
+/** Finds the first non-blank bar strictly after `after`, or `bars.length` if none exists. */
+export function nextNonBlankBar(bars: readonly TabBar[], after: number): number {
+  let index = after + 1;
+  while (index < bars.length && bars[index] && isBlankBar(bars[index]!)) index++;
+  return index;
+}
+
 /** Creates an empty playable guitar measure with cleanly indexed columns. */
 export function createEmptyBar(
   barIndex: number,
@@ -114,4 +121,58 @@ export function splitRestSteps(
   }
 
   return chunks;
+}
+
+function writeRestChunksInGap(
+  columns: TabColumn[],
+  bar: TabBar,
+  from: number,
+  to: number,
+): void {
+  let cursor = from;
+  while (cursor < to) {
+    if (columns[cursor]?.notes.length) {
+      cursor += 1;
+      continue;
+    }
+    let segEnd = cursor;
+    while (segEnd < to && !columns[segEnd]?.notes.length) {
+      segEnd += 1;
+    }
+    for (const rest of splitRestSteps(cursor, segEnd, bar)) {
+      const target = columns[rest.step];
+      if (target && !target.notes.length) {
+        columns[rest.step] = { ...target, restDurationSteps: rest.durationSteps };
+      }
+    }
+    cursor = segEnd;
+  }
+}
+
+/**
+ * Clears any explicit rests overlapping `[start, end)` and cleanly splits their unplayed
+ * leading and trailing remainders without overwriting columns that contain notes.
+ */
+export function clearOverlappingRests(
+  columns: readonly TabColumn[],
+  bar: TabBar,
+  start: number,
+  end: number,
+): TabColumn[] {
+  const clampedStart = Math.max(0, Math.min(bar.stepsPerBar, start));
+  const clampedEnd = Math.max(clampedStart, Math.min(bar.stepsPerBar, end));
+  const next = [...columns];
+  for (const col of columns) {
+    if (!col.restDurationSteps || col.stepInBar >= clampedEnd) continue;
+    const restEnd = Math.min(col.stepInBar + col.restDurationSteps, bar.stepsPerBar);
+    if (restEnd <= clampedStart) continue;
+    next[col.stepInBar] = { ...next[col.stepInBar]!, restDurationSteps: undefined };
+    if (col.stepInBar < clampedStart) {
+      writeRestChunksInGap(next, bar, col.stepInBar, clampedStart);
+    }
+    if (clampedEnd < restEnd) {
+      writeRestChunksInGap(next, bar, clampedEnd, restEnd);
+    }
+  }
+  return next;
 }

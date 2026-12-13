@@ -137,6 +137,10 @@ function fillTrailingRest(bar: TabBar): TabBar {
   return { ...bar, columns };
 }
 
+function isBarSumOverflow(rhythm: ReturnType<typeof analyzeBarRhythm>): boolean {
+  return rhythm.usedSteps > rhythm.capacitySteps && !(rhythm.hasRests && rhythm.overflow);
+}
+
 function validateBarRhythm(bar: TabBar, rhythm: ReturnType<typeof analyzeBarRhythm>): BarValidationResult {
   const { capacitySteps, hasRests, overflow, usedSteps } = rhythm;
   const capacityBeats = Math.max(1, bar.beats ?? 4);
@@ -157,12 +161,11 @@ function validateBarRhythm(bar: TabBar, rhythm: ReturnType<typeof analyzeBarRhyt
 
   const usedFraction = usedSteps / capacitySteps;
   const usedBeats = usedSteps / stepsPerBeat;
-  const sumOverflow = usedSteps > capacitySteps;
 
   const barNum = bar.barNumber ?? bar.index + 1;
   // With explicit rests the coverage accounts for each step only once.
   // Report the event crossing the barline instead of a misleading sum.
-  if (sumOverflow && !(hasRests && overflow)) {
+  if (isBarSumOverflow(rhythm)) {
     const usedText = formatBeatsCompact(usedBeats);
     return {
       barIndex: bar.index,
@@ -291,7 +294,7 @@ export function validateTabScore(
     // 1. Rhythmic bar capacity check
     const basic = validateBarRhythm(bar, rhythm);
     if (!basic.isValid && basic.message) {
-      const isSumOverflow = basic.usedFraction > 1;
+      const isSumOverflow = isBarSumOverflow(rhythm);
       issues.push({
         id: `bar-${bIdx}-${isSumOverflow ? 'overfilled' : 'overflow'}`,
         code: isSumOverflow ? 'bar-overfilled' : 'barline-overflow',

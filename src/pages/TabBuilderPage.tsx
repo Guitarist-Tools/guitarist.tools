@@ -144,6 +144,7 @@ export default function TabBuilderPage() {
   // Explicit local draft state so edits show "Unsaved changes" and prompt before leaving or closing
   const [draftState, setDraftState] = useState<TabDraftStateSnapshot | null>(null);
   const [viewedTrack, setViewedTrack] = useState<{ tabId: string; trackId: string } | null>(null);
+  const [discardSeq, setDiscardSeq] = useState(0);
 
   const { workingTab, isDirty } = useMemo(
     () => resolveWorkingTabDraft(activeTab, draftState, viewedTrack),
@@ -186,6 +187,7 @@ export default function TabBuilderPage() {
   const handleDiscardDraft = useCallback(() => {
     setDraftState(null);
     setViewedTrack(null);
+    setDiscardSeq((seq) => seq + 1);
   }, []);
 
   // Register global navigation & window-close guard whenever unsaved tab edits exist
@@ -777,7 +779,7 @@ export default function TabBuilderPage() {
         )}
 
         <TabBuilderEditor
-          key={activeTrack.id}
+          key={JSON.stringify([workingTab.id, discardSeq, docTracks.map(track => [track.id, track.tuning])])}
           tabMeta={{
             tabId: workingTab.id,
             title: workingTab.title,
@@ -794,7 +796,7 @@ export default function TabBuilderPage() {
           autoLetRing={Boolean(activeTrack.autoLetRing ?? workingTab.autoLetRing)}
           bpm={workingTab.bpm}
           tuning={activeTabTuning}
-          onChangeBars={(bars) => updateDraftTab((cur) => updateActiveTrackBars(cur, bars))}
+          onChangeBars={(bars, score) => updateDraftTab((cur) => updateActiveTrackBars(cur, bars, score))}
           onChangeBpm={(bpm) => updateDraftTab((cur) => ({ ...cur, bpm }))}
           onChangeCapo={(capo) =>
             updateDraftTab((cur) => updateTrackProps(cur, activeTrack.id, { capo }))

@@ -1,5 +1,7 @@
 import type { TabBar, TabColumn, TabNote } from './tabModel';
-import { createEmptyBar, reindexBars, type TabSelectionRange } from './tabBuilder';
+import type { TabSelectionRange } from './tabBuilder';
+import { previousNonBlankBar, reindexBars, splitRestSteps } from './tabBars';
+import { rebarScore } from './tabMeter';
 
 export interface BarValidationResult {
   readonly barIndex: number;
@@ -122,75 +124,21 @@ function canFillTrailingRest(bar: TabBar, rhythm: ReturnType<typeof analyzeBarRh
   );
 }
 
-const VALID_REST_SIXTEENTHS = [24, 16, 12, 8, 6, 4, 3, 2, 1.5, 1, 0.75, 0.5] as const;
-
-function isMusicalRestSteps(stepCount: number, sixteenthsPerStep: number): boolean {
-  const sixteenths = stepCount * sixteenthsPerStep;
-  return VALID_REST_SIXTEENTHS.some((valid) => Math.abs(valid - sixteenths) < 1e-6);
-}
-
-/** Decomposes a trailing gap into standard musical rest durations aligned to beat boundaries. */
-function splitTrailingRestSteps(
-  startStep: number,
-  capacitySteps: number,
-  bar: TabBar,
-): Array<{ step: number; durationSteps: number }> {
-  const beats = Math.max(1, bar.beats ?? 4);
-  const beatType = bar.beatType ?? 4;
-  const totalSixteenths = (beats * 16) / beatType;
-  const sixteenthsPerStep = totalSixteenths / Math.max(1, capacitySteps);
-  const stepsPerBeat = capacitySteps / beats;
-
-  const chunks: Array<{ step: number; durationSteps: number }> = [];
-  let cursor = startStep;
-
-  while (cursor < capacitySteps) {
-    const remaining = capacitySteps - cursor;
-    // If off a beat boundary, finish the current beat first when that slice is a clean musical rest.
-    const beatOffset = Number.isInteger(stepsPerBeat) && stepsPerBeat > 1 ? cursor % stepsPerBeat : 0;
-    const toNextBeat = beatOffset > 0 ? stepsPerBeat - beatOffset : 0;
-    if (
-      toNextBeat > 0 &&
-      toNextBeat < remaining &&
-      isMusicalRestSteps(toNextBeat, sixteenthsPerStep)
-    ) {
-      chunks.push({ step: cursor, durationSteps: toNextBeat });
-      cursor += toNextBeat;
-      continue;
-    }
-
-    let chosen = 0;
-    for (const validSixteenths of VALID_REST_SIXTEENTHS) {
-      const candidateSteps = validSixteenths / sixteenthsPerStep;
-      const rounded = Math.round(candidateSteps);
-      if (
-        rounded >= 1 &&
-        rounded <= remaining &&
-        Math.abs(candidateSteps - rounded) < 1e-6
-      ) {
-        chosen = rounded;
-        break;
-      }
-    }
-    const dur = chosen > 0 ? chosen : 1;
-    chunks.push({ step: cursor, durationSteps: dur });
-    cursor += dur;
-  }
-
-  return chunks;
-}
-
 function fillTrailingRest(bar: TabBar): TabBar {
   const rhythm = analyzeBarRhythm(bar);
   if (!canFillTrailingRest(bar, rhythm)) return bar;
   const { capacitySteps, lastEventEnd } = rhythm;
-  const chunks = splitTrailingRestSteps(lastEventEnd, capacitySteps, bar);
+  const chunks = splitRestSteps(lastEventEnd, capacitySteps, bar);
   const columns = [...bar.columns];
   for (const chunk of chunks) {
     if (columns[chunk.step]?.stepInBar !== chunk.step) continue;
     columns[chunk.step] = { ...columns[chunk.step]!, restDurationSteps: chunk.durationSteps };
   }
   return { ...bar, columns };
+}
+
+function isBarSumOverflow(rhythm: ReturnType<typeof analyzeBarRhythm>): boolean {
+  return rhythm.usedSteps > rhythm.capacitySteps && !(rhythm.hasRests && rhythm.overflow);
 }
 
 function validateBarRhythm(bar: TabBar, rhythm: ReturnType<typeof analyzeBarRhythm>): BarValidationResult {
@@ -213,10 +161,11 @@ function validateBarRhythm(bar: TabBar, rhythm: ReturnType<typeof analyzeBarRhyt
 
   const usedFraction = usedSteps / capacitySteps;
   const usedBeats = usedSteps / stepsPerBeat;
-  const sumOverflow = usedSteps > capacitySteps;
 
   const barNum = bar.barNumber ?? bar.index + 1;
-  if (sumOverflow) {
+  // With explicit rests the coverage accounts for each step only once.
+  // Report the event crossing the barline instead of a misleading sum.
+  if (isBarSumOverflow(rhythm)) {
     const usedText = formatBeatsCompact(usedBeats);
     return {
       barIndex: bar.index,
@@ -274,7 +223,9 @@ function findPreviousNoteOnString(
   stepInBar: number,
   stringIndex: number,
 ): TabNote | null {
-  for (let b = barIndex; b >= Math.max(0, barIndex - 1); b -= 1) {
+  // A downbeat tie can follow any number of blank imported sustain measures.
+  const previous = stepInBar === 0 ? previousNonBlankBar(bars, barIndex) : barIndex - 1;
+  for (const b of [barIndex, previous]) {
     const bar = bars[b];
     if (!bar) continue;
     const startStep = b === barIndex ? stepInBar - 1 : bar.columns.length - 1;
@@ -282,7 +233,10 @@ function findPreviousNoteOnString(
       const col = bar.columns[s];
       if (!col) continue;
       const match = col.notes.find((n) => n.stringIndex === stringIndex);
-      if (match) return match;
+      if (match) {
+        if (b < barIndex - 1 && s + (match.durationSteps ?? 1) !== bar.stepsPerBar) return null;
+        return match;
+      }
     }
   }
   return null;
@@ -340,7 +294,7 @@ export function validateTabScore(
     // 1. Rhythmic bar capacity check
     const basic = validateBarRhythm(bar, rhythm);
     if (!basic.isValid && basic.message) {
-      const isSumOverflow = basic.usedFraction > 1;
+      const isSumOverflow = isBarSumOverflow(rhythm);
       issues.push({
         id: `bar-${bIdx}-${isSumOverflow ? 'overfilled' : 'overflow'}`,
         code: isSumOverflow ? 'bar-overfilled' : 'barline-overflow',
@@ -692,93 +646,19 @@ export function completeAndReduceBars(bars: readonly TabBar[]): TabBar[] {
   );
 }
 
-/**
- * Guitar Pro 8 "Bar Arranger":
- * packs and reflows note and rest events sequentially across barlines according to each bar's capacity,
- * creating extra bars if needed and trimming empty trailing overflow.
- */
+/** Reflow to the opening meter of this selection, repairing overfilled voices. */
 export function arrangeBarsToTimeSignature(
   bars: readonly TabBar[],
   range?: TabSelectionRange | null,
 ): TabBar[] {
-  if (bars.length === 0) return [];
-  const startBar = range ? Math.max(0, range.startBar) : 0;
-  const endBar = range ? Math.min(bars.length - 1, range.endBar) : bars.length - 1;
-  const refBar = bars[startBar]!;
-  const targetSteps = Math.max(4, refBar.stepsPerBar || 16);
-  const targetBeats = refBar.beats ?? 4;
-
-  // Flatten the timed columns in [startBar..endBar] into sequential events.
-  const events: { col: TabColumn; durSteps: number }[] = [];
-  for (let b = startBar; b <= endBar; b += 1) {
-    const bar = bars[b]!;
-    const scale = targetSteps / Math.max(1, bar.stepsPerBar || targetSteps);
-    for (const col of bar.columns) {
-      const restDuration = getRestDurationSteps(col);
-      if (col.notes.length === 0 && restDuration === 0) continue;
-      const minDur = col.notes.length
-        ? Math.min(...col.notes.map((n) => Math.max(1, n.durationSteps ?? 1)))
-        : restDuration;
-      const scaledDur = Math.max(1, Math.round(minDur * scale));
-      events.push({
-        col: {
-          ...col,
-          notes: col.notes.map((n) => ({
-            ...n,
-            durationSteps: Math.max(1, Math.round((n.durationSteps ?? 1) * scale)),
-          })),
-          ...(restDuration ? { restDurationSteps: Math.max(1, Math.round(restDuration * scale)) } : {}),
-        },
-        durSteps: scaledDur,
-      });
-    }
-  }
-
-  if (events.length === 0) return [...bars];
-
-  const arranged: TabBar[] = [];
-  let cursorBar = createEmptyBar(0, targetBeats, targetSteps, {
-    section: refBar.section,
-    bpm: refBar.bpm,
-  });
-  if (refBar.beatType) cursorBar.beatType = refBar.beatType;
-  let cursorStep = 0;
-
-  for (const ev of events) {
-    const stepDur = Math.min(targetSteps, ev.durSteps);
-    if (cursorStep + stepDur > targetSteps && cursorStep > 0) {
-      arranged.push(cursorBar);
-      cursorBar = createEmptyBar(arranged.length, targetBeats, targetSteps);
-      if (refBar.beatType) cursorBar.beatType = refBar.beatType;
-      cursorStep = 0;
-    }
-    const clampedDur = Math.min(targetSteps - cursorStep, stepDur);
-    const restDuration = getRestDurationSteps(ev.col);
-    cursorBar.columns[cursorStep] = {
-      ...ev.col,
-      id: `b${arranged.length}-s${cursorStep}`,
-      barIndex: arranged.length,
-      stepInBar: cursorStep,
-      notes: ev.col.notes.map((n) => ({
-        ...n,
-        durationSteps: Math.min(targetSteps - cursorStep, n.durationSteps ?? clampedDur),
-      })),
-      ...(restDuration ? { restDurationSteps: Math.min(targetSteps - cursorStep, restDuration) } : {}),
-    };
-    cursorStep += clampedDur;
-    if (cursorStep >= targetSteps) {
-      arranged.push(cursorBar);
-      cursorBar = createEmptyBar(arranged.length, targetBeats, targetSteps);
-      if (refBar.beatType) cursorBar.beatType = refBar.beatType;
-      cursorStep = 0;
-    }
-  }
-  if (cursorStep > 0 || arranged.length === 0) {
-    arranged.push(cursorBar);
-  }
-
-  const next = [...bars.slice(0, startBar), ...arranged, ...bars.slice(endBar + 1)];
-  return reindexBars(next);
+  const startBar = range?.startBar ?? 0;
+  const endBar = range?.endBar ?? bars.length - 1;
+  const first = bars[startBar];
+  if (!first) return [...bars];
+  const result = rebarScore([bars], { startBar, endBar }, {
+    beats: first.beats ?? 4, beatType: first.beatType ?? 4,
+  }, true);
+  return result.ok ? result.tracks[0]! : [...bars];
 }
 
 /** Auto-fixes inverted hammer-ons/pull-offs, dangling ties/legato, and out-of-range frets. */

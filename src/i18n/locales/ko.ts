@@ -1,6 +1,20 @@
 import type { TranslationDictionary } from './en';
 
 export const ko: TranslationDictionary = {
+  'tabs.mixed': '혼합',
+  'tabs.meterTooDense': '이 리듬에는 편집기에서 지원하는 것보다 더 촘촘한 격자가 필요합니다. 변경 사항이 없습니다.',
+  'tabs.meterConflict': '박자표를 변경하기 전에 리듬, 붙임줄 또는 트랙 간 박자표가 충돌하지 않는지 확인하세요. 변경 사항이 없습니다.',
+  'tabs.measureTimeSignature': '마디 박자표',
+  'tabs.barScopeSingle': '마디 {bar}',
+  'tabs.barScopeRange': '마디 {start}–{end}',
+  'tabs.setTimeSignatureStatus': '박자표를 {beats}/{beatType}(으)로 설정했습니다',
+  'tabs.arrangedBarsStatus': '박자표에 맞게 마디를 정리했습니다',
+  'tabs.arrangedBarsToast': '마디선을 넘어 음표를 깔끔하게 재배치했습니다',
+  'tabs.undidChange': '마지막 변경을 실행 취소했습니다',
+  'tabs.redidChange': '변경을 다시 실행했습니다',
+  'tabs.undidChangeTrack': '{track}의 마지막 변경을 실행 취소했습니다',
+  'tabs.redidChangeTrack': '{track}의 변경을 다시 실행했습니다',
+  'tabs.deletedBar': '마디 {bar}을(를) 삭제했습니다',
   'transcription.title': "채보",
   'transcription.intro': "녹음을 반복 재생하며 타브 악보를 작성하고, 다음에는 멈춘 곳부터 이어서 작업하세요.",
   'transcription.local': "백업에 타브 악보와 진행 상황이 포함됩니다. 다른 기기에서 다시 연결할 수 있도록 원본 WAV 파일을 보관하세요.",

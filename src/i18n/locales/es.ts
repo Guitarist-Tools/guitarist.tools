@@ -1,6 +1,20 @@
 import type { TranslationDictionary } from './en';
 
 export const es: TranslationDictionary = {
+  'tabs.mixed': 'Mixtos',
+  'tabs.meterTooDense': 'Estos ritmos requieren una cuadrícula más fina de lo que permite el editor. Sin cambios.',
+  'tabs.meterConflict': 'Comprueba si hay ritmos, ligaduras o indicaciones de compás incompatibles entre pistas antes de cambiar el compás. Sin cambios.',
+  'tabs.measureTimeSignature': 'Indicación de compás',
+  'tabs.barScopeSingle': 'Compás {bar}',
+  'tabs.barScopeRange': 'Compases {start}–{end}',
+  'tabs.setTimeSignatureStatus': 'Compás ajustado a {beats}/{beatType}',
+  'tabs.arrangedBarsStatus': 'Compases reorganizados según la indicación de compás',
+  'tabs.arrangedBarsToast': 'Notas redistribuidas limpiamente entre líneas de compás',
+  'tabs.undidChange': 'Último cambio deshecho',
+  'tabs.redidChange': 'Cambio rehecho',
+  'tabs.undidChangeTrack': 'Último cambio deshecho en {track}',
+  'tabs.redidChangeTrack': 'Cambio rehecho en {track}',
+  'tabs.deletedBar': 'Compás {bar} eliminado',
   'transcription.title': "Transcripción",
   'transcription.intro': "Reproduce una grabación en bucle, escribe la tablatura y retoma el trabajo donde lo dejaste.",
   'transcription.local': "Las copias de seguridad incluyen la tablatura y tu progreso. Conserva el WAV original para volver a vincularlo en otro dispositivo.",

@@ -22,6 +22,7 @@ import { BpmInput } from '../tabs/BpmInput';
 import { MetronomePopoverControl } from '../tabs/MetronomePopoverControl';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
 import { MobileTabToolbar } from './MobileTabToolbar';
+import { TimeSignatureSelect } from './TimeSignatureSelect';
 import styles from './TabBuilder.module.css';
 
 export interface TabSectionAnchor {
@@ -75,6 +76,8 @@ export interface TabBuilderToolbarProps {
   onResetSpeedRamp: () => void;
   onChangeVolume: (volume: number) => void;
   onJumpToSection: (barIndex: number) => void;
+  timeSignature: string;
+  timeSignatureScope?: string;
   onChangeTimeSig: (beats: number, beatType: 4 | 8) => void;
   onOpenPedalboard: () => void;
   onSelectDuration: (dur: NoteDurationId) => void;
@@ -101,19 +104,6 @@ export interface TabBuilderToolbarProps {
   toolsMenuSlot?: ReactNode;
   validationSlot?: ReactNode;
 }
-
-const TIME_SIGNATURES: readonly { readonly value: string; readonly beats: number; readonly beatType: 4 | 8; readonly label: string }[] = [
-  { value: '4/4', beats: 4, beatType: 4, label: '4/4' },
-  { value: '3/4', beats: 3, beatType: 4, label: '3/4' },
-  { value: '2/4', beats: 2, beatType: 4, label: '2/4' },
-  { value: '5/4', beats: 5, beatType: 4, label: '5/4' },
-  { value: '6/4', beats: 6, beatType: 4, label: '6/4' },
-  { value: '7/4', beats: 7, beatType: 4, label: '7/4' },
-  { value: '6/8', beats: 6, beatType: 8, label: '6/8' },
-  { value: '7/8', beats: 7, beatType: 8, label: '7/8' },
-  { value: '9/8', beats: 9, beatType: 8, label: '9/8' },
-  { value: '12/8', beats: 12, beatType: 8, label: '12/8' },
-];
 
 const MIN_TAB_SPEED_PCT = 25;
 const MAX_TAB_SPEED_PCT = 150;
@@ -198,6 +188,8 @@ function DesktopTabBuilderToolbar({
   onResetSpeedRamp,
   onChangeVolume,
   onJumpToSection,
+  timeSignature,
+  timeSignatureScope,
   onChangeTimeSig,
   onOpenPedalboard,
   onSelectDuration,
@@ -292,9 +284,6 @@ function DesktopTabBuilderToolbar({
     };
   }, []);
 
-  const currentBeats = activeBar?.beats ?? 4;
-  const currentBeatType = activeBar?.beatType ?? 4;
-  const currentTimeSigValue = `${currentBeats}/${currentBeatType}`;
   const activeSectionBar = activeBar?.index ?? 0;
 
   return (
@@ -427,24 +416,24 @@ function DesktopTabBuilderToolbar({
                 onResetRamp={onResetSpeedRamp}
               />
 
-              <label className={styles.inlineSelect} title={t('tabs.time')}>
+              <label
+                className={styles.inlineSelect}
+                title={
+                  timeSignatureScope
+                    ? `${t('tabs.measureTimeSignature')} (${timeSignatureScope})`
+                    : t('tabs.measureTimeSignature')
+                }
+              >
                 <span>{t('tabs.time')}</span>
-                <select
-                  value={currentTimeSigValue}
-                  onChange={(e) => {
-                    const chosen = TIME_SIGNATURES.find((t) => t.value === e.target.value);
-                    if (chosen) onChangeTimeSig(chosen.beats, chosen.beatType);
-                  }}
-                  aria-label="Measure time signature"
-                >
-                  {!TIME_SIGNATURES.some(ts => ts.value === currentTimeSigValue) &&
-                    <option value={currentTimeSigValue}>{currentTimeSigValue}</option>}
-                  {TIME_SIGNATURES.map((ts) => (
-                    <option key={ts.value} value={ts.value}>
-                      {ts.label}
-                    </option>
-                  ))}
-                </select>
+                <TimeSignatureSelect
+                  value={timeSignature}
+                  title={
+                    timeSignatureScope
+                      ? `${t('tabs.measureTimeSignature')} (${timeSignatureScope})`
+                      : undefined
+                  }
+                  onChange={onChangeTimeSig}
+                />
               </label>
 
               {sections.length > 0 && (

@@ -5,6 +5,20 @@
  */
 export const en = {
   // Common actions & labels
+  'tabs.mixed': 'Mixed',
+  'tabs.meterTooDense': 'These rhythms need a finer grid than the editor supports. Nothing changed.',
+  'tabs.meterConflict': 'Check for conflicting rhythms, ties, or track time signatures before changing the time signature. Nothing changed.',
+  'tabs.measureTimeSignature': 'Measure time signature',
+  'tabs.barScopeSingle': 'Bar {bar}',
+  'tabs.barScopeRange': 'Bars {start}–{end}',
+  'tabs.setTimeSignatureStatus': 'Set time signature {beats}/{beatType}',
+  'tabs.arrangedBarsStatus': 'Arranged bars to time signature',
+  'tabs.arrangedBarsToast': 'Reflowed notes across barlines cleanly',
+  'tabs.undidChange': 'Undid last change',
+  'tabs.redidChange': 'Redid change',
+  'tabs.undidChangeTrack': 'Undid last change on {track}',
+  'tabs.redidChangeTrack': 'Redid change on {track}',
+  'tabs.deletedBar': 'Deleted bar {bar}',
   'transcription.title': "Transcription",
   'transcription.intro': "Loop a recording, write the TAB and pick up where you left off.",
   'transcription.local': "Backups include your TAB and progress. Keep the original WAV to relink it on another device.",

@@ -58,6 +58,7 @@ export default defineConfig({
       'react-dom',
       'react-dom/client',
       'react-router-dom',
+      'abcjs/src/api/abc_tunebook_svg.js',
       '@tauri-apps/api/core',
       '@tauri-apps/api/event',
       '@opendaw/nam-wasm',

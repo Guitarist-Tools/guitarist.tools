@@ -4,7 +4,7 @@ import type { MetronomeMaterial } from '../../domain/studyTypes';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { scheduleGuideChord } from '../../audio/guideToneBacking';
-import { MetronomeEngine } from '../../audio/metronome';
+import { MetronomeEngine, type MetronomeTickInfo } from '../../audio/metronome';
 import { transposeChordSpec } from '../../domain/chordTranspose';
 import { DEFAULT_GUIDE_TONES, guideInterval, type GuideTonesSettings } from '../../domain/guideTones';
 import {
@@ -163,7 +163,7 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
   const [listening, setListening] = useState(false);
   const [backing, setBacking] = useState(false);
   const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
-  const [pulseTick, setPulseTick] = useState<number>();
+  const [pulse, setPulse] = useState<MetronomeTickInfo>();
   const [playing, setPlaying] = useState(false);
   const [index, setIndex] = useState(-1);
   const [beat, setBeat] = useState(0);
@@ -240,8 +240,9 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
       }
     };
     engine.setStudioPattern(fourBeatPattern(clickPattern));
-    engine.onTick = ({ beatIndex, studioTick, isBeat }) => {
-      setPulseTick(studioTick);
+    engine.onTick = info => {
+      const { beatIndex, studioTick, isBeat } = info;
+      if (studioTick !== undefined) setPulse(info);
       if (!isBeat) return;
       setBeat(beatIndex);
       if (beatIndex !== 0 || bar === 0) return;
@@ -260,6 +261,7 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
       }, GUIDE_CLOSE_MS);
     };
     engine.onStop = () => {
+      setPulse(undefined);
       window.clearTimeout(closeTimer);
       closeTimer = undefined;
       bus.disconnect();
@@ -312,7 +314,7 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
         )}
       </div>
       <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern}
-        disabled={playing} tick={playing ? pulseTick : undefined} />
+        disabled={playing} bar={pulse?.barIndex} tick={pulse?.studioTick} />
       {pitch.error && (
         <div className={styles.row} role="alert">{pitch.error}<Button onClick={pitch.retry}>{t('common.retry')}</Button></div>
       )}

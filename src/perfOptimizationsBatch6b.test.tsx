@@ -768,6 +768,8 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
       responseStartAudio: 4.0,
       responseEndAudio: 6.0,
       sixteenthSec: 0.125, // quarter beatSec = 0.5s
+      pulses: [],
+      setClick: vi.fn(),
       cancel: vi.fn(),
     });
 

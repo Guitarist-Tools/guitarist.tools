@@ -13,17 +13,31 @@ export function trainerPulses(pattern: MetronomeMaterial, beats: number | Meter,
   return pulsesForMeter({ ...pattern, overrides }, meter, elapsedTicks, elapsedGroups);
 }
 
-// A graded trainer owns its clock. Fill only its next scheduled interval,
-// without introducing another timer or changing any scoring slots.
+export interface TrainerPulsePosition { bar: number; tick: number }
+
+/** Use the trainer's existing cleanup set for visual cues between scoring slots. */
+export function trainerPulseDisplay(timers: Set<number>, notify: (pulse: TrainerPulsePosition) => void, ctx: AudioContext) {
+  return (pulse: TrainerPulsePosition, time: number) => {
+    const id = window.setTimeout(() => {
+      timers.delete(id);
+      notify(pulse);
+    }, Math.max(0, time - ctx.currentTime) * 1000);
+    timers.add(id);
+  };
+}
+
+// The trainer owns the clock. Visual cues include silent dots and never change scoring slots.
 export function playTrainerPulses(
   ctx: AudioContext, bus: AudioNode, pattern: MetronomeMaterial, beats: number | Meter,
   startTime: number, secondsPerBeat: number, startTick: number, tickCount: number,
-  bar: number, volume = 0.4,
+  bar: number, volume = 0.4, onPulse?: (pulse: TrainerPulsePosition, time: number) => void,
 ) {
   const pulses = trainerPulses(pattern, beats, bar);
   for (const { tick, main, state } of pulses) {
-    if (state === 'off' || tick < startTick || tick >= startTick + tickCount) continue;
+    if (tick < startTick || tick >= startTick + tickCount) continue;
     const time = startTime + (tick - startTick) / STUDIO_TICKS_PER_QUARTER * secondsPerBeat;
+    onPulse?.({ bar, tick }, time);
+    if (state === 'off') continue;
     const accent = state === 'accent';
     triggerMetronomeClick(ctx, bus, time, volume * (accent ? 1.5 : 1), pattern.sound, accent, main);
   }

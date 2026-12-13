@@ -18,6 +18,17 @@ for (const trainer of ['open-chords', 'barre-chords', 'strumming', 'call-respons
     await expect(pulses).toHaveCount(0);
     await panel.click();
     await expect(page.getByRole('combobox', { name: 'Note value' })).toHaveValue('eighth-triplet');
+    if (trainer !== 'gallop-sync') {
+      const start = trainer === 'call-response' ? 'Start Call & Response' : 'Start';
+      await page.getByRole('button', { name: start, exact: true }).click();
+      // Triplets fall between beat, eighth and sixteenth grading slots.
+      await page.waitForFunction(() => {
+        const dot = document.querySelector('button[data-tick][aria-current="step"]');
+        return dot && Number(dot.getAttribute('data-tick')) % 6 !== 0;
+      });
+      await page.getByRole('button', { name: 'Stop', exact: true }).click();
+      await expect(pulses.locator('[aria-current="step"]')).toHaveCount(0);
+    }
     errors.assertClean();
   });
 }

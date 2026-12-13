@@ -4,7 +4,7 @@ import { formatEighthSlotLabel } from '../../domain/practiceActivity';
 import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { TrainerMetronome } from '../metronome/TrainerMetronome';
-import { playTrainerPulses } from '../../audio/trainerPulse';
+import { playTrainerPulses, trainerPulseDisplay, type TrainerPulsePosition } from '../../audio/trainerPulse';
 import type { MetronomeMaterial } from '../../domain/studies';
 import { triggerMetronomeClick } from '../../audio/clickSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
@@ -170,7 +170,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
     chordSequence[(chordIndex + 1) % chordSequence.length] ?? currentVoicing;
 
   const bpmRef = useRef(bpm);
-  const [pulseBar, setPulseBar] = useState(0);
+  const [pulse, setPulse] = useState<TrainerPulsePosition>();
   const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
   const clickPatternRef = useRef(clickPattern);
   const soundRef = useRef(data.metronomeSound);
@@ -298,6 +298,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
     clearTimers();
     setActiveSlot(-1);
     setIsRunning(false);
+    setPulse(undefined);
     hasStartedFirstBarRef.current = false;
     resetBarGrading();
   }, [clearTimers, resetBarGrading]);
@@ -407,6 +408,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
 
     const clickBus = ctx.createGain();
     clickBus.connect(ctx.destination);
+    const showPulse = trainerPulseDisplay(uiTimersRef.current, setPulse, ctx);
     let clickBar = -1;
     scheduledSlotRef.current = 0;
     hasStartedFirstBarRef.current = false;
@@ -423,7 +425,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
         if (slotIdx === 0) clickBar++;
         if (clickPatternRef.current) {
           playTrainerPulses(ctx, clickBus, clickPatternRef.current, 4, slotTime,
-            2 * eighthSec, slotIdx * 12, 12, clickBar);
+            2 * eighthSec, slotIdx * 12, 12, clickBar, 0.4, showPulse);
         } else if (slotIdx % 2 === 0) {
           const isAccent = slotIdx === 0;
           triggerMetronomeClick(
@@ -437,13 +439,11 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
           );
         }
 
-        const pulseIndex = clickBar;
         const delayMs = Math.max(0, (slotTime - ctx.currentTime) * 1000);
         const barStartPerfMs = performance.now() + delayMs;
         const timerId = window.setTimeout(() => {
           uiTimersRef.current.delete(timerId);
           if (!cancelled) {
-            if (slotIdx === 0) setPulseBar(pulseIndex);
             handleSlotEnter(slotIdx, barStartPerfMs, eighthMs);
           }
         }, delayMs);
@@ -902,8 +902,8 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
       </div>
 
       {/* Focused Target Header + Cycle Strip */}
-      <TrainerMetronome bar={isRunning ? pulseBar : 0} pattern={clickPattern} onChange={setClickPattern}
-        beats={4} tick={isRunning ? activeSlot * 12 : undefined} />
+      <TrainerMetronome bar={pulse?.bar} pattern={clickPattern} onChange={setClickPattern}
+        beats={4} tick={pulse?.tick} />
       <div className={styles.chordHeader}>
         <div className={styles.chordIdentity}>
           <span

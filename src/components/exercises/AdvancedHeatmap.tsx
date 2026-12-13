@@ -2,7 +2,7 @@ import { TrainerMetronome } from '../metronome/TrainerMetronome';
 import { fourBeatPattern } from '../../audio/trainerPulse';
 import type { MetronomeMaterial } from '../../domain/studyTypes';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { MetronomeEngine } from '../../audio/metronome';
+import { MetronomeEngine, type MetronomeTickInfo } from '../../audio/metronome';
 import {
   advancedHeatmapMetrics,
   normalizeAdvancedHeatmapSettings,
@@ -163,7 +163,7 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
   });
   const clickRef = useRef<MetronomeEngine | null>(null);
   const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
-  const [pulseTick, setPulseTick] = useState<number>();
+  const [pulse, setPulse] = useState<MetronomeTickInfo>();
   const [playing, setPlaying] = useState(false);
   const [tempo, setTempo] = useState(() =>
     bpm !== undefined && Number.isFinite(bpm)
@@ -218,8 +218,13 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
   useEffect(() => {
     const click = new MetronomeEngine();
     clickRef.current = click;
-    click.onTick = info => setPulseTick(info.studioTick);
-    click.onStop = () => setPlaying(false);
+    click.onTick = info => {
+      if (info.studioTick !== undefined) setPulse(info);
+    };
+    click.onStop = () => {
+      setPulse(undefined);
+      setPlaying(false);
+    };
     return () => {
       click.onStop = null;
       click.stop();
@@ -293,7 +298,7 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
         </div>
       )}
       <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern}
-        disabled={playing} tick={playing ? pulseTick : undefined} />
+        disabled={playing} bar={pulse?.barIndex} tick={pulse?.studioTick} />
       <MobileDisclosure label={t('tools.scaleExplorer')} summaryHint={position} icon="tune">
         <AdvancedHeatmapFields value={value} onChange={setValue} />
       </MobileDisclosure>

@@ -1,3 +1,4 @@
+import { migrateExerciseCategories } from './exerciseOrganization';
 import type { TranslateFn } from '../i18n/useI18n';
 import type { InstrumentFamily, ResolvedWorkspaceMode } from './modes/types';
 import type { PracticeData } from './types';
@@ -307,6 +308,6 @@ export function migrateStudies(data: PracticeData): PracticeData {
     }
     added.push({ id, revision, value: study, updatedAtIso: row.updatedAtIso });
   }
-  if (!added.length && visibility.length === data.exerciseVisibility.length) return data;
-  return { ...data, exerciseVisibility: visibility, studies: mergeStudies(data.studies ?? [], added) };
+  return migrateExerciseCategories(!added.length && visibility.length === data.exerciseVisibility.length
+    ? data : { ...data, exerciseVisibility: visibility, studies: mergeStudies(data.studies ?? [], added) });
 }

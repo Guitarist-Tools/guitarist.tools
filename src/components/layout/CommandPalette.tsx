@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import { indexOrganization } from '../../domain/exerciseOrganization';
 import { hiddenExerciseIds } from '../../domain/exerciseLibrary';
 import { getStudies } from '../../domain/studies';
 import { THEME_PREFERENCES } from '../../domain/types';
@@ -99,6 +100,7 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
     const appearanceGroup = t('palette.group.appearance');
     const caged = mode.availablePositionMasks.includes('caged') ? 'caged' : '';
     const hidden = hiddenExerciseIds(data.exerciseVisibility);
+    const organization = indexOrganization(data.exerciseOrganization);
     const list: PaletteCommand[] = [
       { id: 'nav-today', label: t('palette.goToday'), group: navGroup, icon: 'play_circle', keywords: 'home daily practice today', run: () => go('/') },
       { id: 'nav-exercises', label: t('palette.goExercises'), group: navGroup, icon: 'graphic_eq', keywords: mode.state.profile === 'advanced' ? 'studies exercises' : `gallop bend legato ${caged} heatmap exercises`, run: () => go('/exercises') },
@@ -209,7 +211,7 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
           label: study.title,
           group: t('nav.exercises'),
           icon: 'music_note',
-          keywords: study.category,
+          keywords: organization.keywords(study.id),
           run: () => go(`/exercises?tab=${encodeURIComponent(study.id)}`),
         })),
       ...THEME_PREFERENCES.filter((theme) => theme !== preference).map((theme) => ({

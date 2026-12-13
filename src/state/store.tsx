@@ -99,7 +99,9 @@ function makeId(prefix: string): string {
 }
 
 export function PracticeProvider({ children }: { children: ReactNode }) {
-  const [rawData, setData] = useState<PracticeData>(createInitialPracticeData);
+  const [rawData, setData] = useState<PracticeData>(() =>
+    isTauriRuntime() ? createInitialPracticeData() : loadPracticeData(),
+  );
   const [desktopReady, setDesktopReady] = useState(false);
   const persistedStudies = useRef<StudyLibrary>([]);
   const replaceWebStudies = useRef(false);
@@ -208,7 +210,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       void loadWebStudies().then((studies) => {
         if (!active) return;
         persistedStudies.current = studies;
-        setData(loadPracticeData(studies));
+        setData((prev) => mergePracticeStudies(prev, studies));
         setDesktopReady(true);
       });
       return () => { active = false; };
@@ -398,6 +400,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, [cancelScheduledAutosave, saveSnapshot]);
 
   useEffect(() => {
+    if (!desktopReady) return;
     if (suppressNextDiskWriteRef.current) {
       suppressNextDiskWriteRef.current = false;
       return;
@@ -423,19 +426,26 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       }
     }, 250);
     return cancelScheduledAutosave;
-  }, [cancelScheduledAutosave, data, saveSnapshot]);
+  }, [cancelScheduledAutosave, data, desktopReady, saveSnapshot]);
 
-  // Flush the latest snapshot synchronously if the window closes before the debounce/idle callback fires
+  // Flush the latest snapshot synchronously if the window closes or backgrounds before the debounce fires
   useEffect(() => {
     const flushOnExit = () => {
       cancelScheduledAutosave();
       saveSnapshot();
     };
+    const flushOnHide = () => {
+      if (document.visibilityState === 'hidden') {
+        flushOnExit();
+      }
+    };
     window.addEventListener('pagehide', flushOnExit);
     window.addEventListener('beforeunload', flushOnExit);
+    document.addEventListener('visibilitychange', flushOnHide);
     return () => {
       window.removeEventListener('pagehide', flushOnExit);
       window.removeEventListener('beforeunload', flushOnExit);
+      document.removeEventListener('visibilitychange', flushOnHide);
     };
   }, [cancelScheduledAutosave, saveSnapshot]);
 
@@ -992,10 +1002,12 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setGlobalRigEnabled = useCallback((enabled: boolean) => {
+    flushImmediatelyRef.current = true;
     setData((prev) => (prev.globalRigEnabled === enabled ? prev : { ...prev, globalRigEnabled: enabled }));
   }, []);
 
   const selectRigPreset = useCallback((rigId: string) => {
+    flushImmediatelyRef.current = true;
     setData((prev) => {
       const target = prev.savedRigs.find((r) => r.id === rigId);
       if (!target) return prev;
@@ -1008,6 +1020,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const saveRigPreset = useCallback((rig: SavedRigPreset) => {
+    flushImmediatelyRef.current = true;
     setData((prev) => {
       const existing = prev.savedRigs.find((r) => r.id === rig.id);
       // Never overwrite factory / checked-in presets: fork into a new user preset instead.
@@ -1035,6 +1048,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const deleteRigPreset = useCallback((rigId: string) => {
+    flushImmediatelyRef.current = true;
     setData((prev) => {
       const target = prev.savedRigs.find((r) => r.id === rigId);
       // Factory presets are strictly read-only and cannot be deleted.

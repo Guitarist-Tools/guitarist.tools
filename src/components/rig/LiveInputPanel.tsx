@@ -190,13 +190,25 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   }, [board, rig]);
 
   const isOn = snap.status === 'live' || snap.status === 'connecting';
+  const activeRigId =
+    (data.activeRigId && data.savedRigs.some((r) => r.id === data.activeRigId)
+      ? data.activeRigId
+      : data.savedRigs[0]?.id) ?? null;
   const toggle = () => {
     if (isOn) {
       if (globalRigEnabled) {
         setGlobalRigEnabled(false);
         showAppToast({ tone: 'info', message: t('rig.live.monitoringBypassed') });
+        void import('../../audio/liveSongRigController').then((m) => m.bypassGlobalLiveRig());
+        return;
       }
       void rig.stop();
+      return;
+    }
+    if (globalRigEnabled && activeRigId) {
+      void import('../../audio/liveSongRigController').then((m) =>
+        m.activateGlobalLiveRig(activeRigId, board, { retryIfError: true }),
+      );
       return;
     }
     void rig.start(board);

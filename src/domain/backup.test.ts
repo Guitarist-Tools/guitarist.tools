@@ -155,4 +155,64 @@ describe('backup (portable v2/v3 serialization)', () => {
     if (!restored.ok) return;
     expect(restored.data.experimentalAiJamModel).toBe('magenta_mrt3_q4');
   });
+
+  it('preserves globalRigEnabled and activeRigId across normalization and JSON backup round-trip', () => {
+    const initial = createInitialPracticeData();
+    const british = initial.savedRigs.find((r) => r.id === 'british-ac10')!;
+    const withGlobalRig = {
+      ...initial,
+      globalRigEnabled: true,
+      activeRigId: british.id,
+      pedalboard: british.board,
+    };
+
+    const normalized = normalizePracticeData(withGlobalRig);
+    expect(normalized.globalRigEnabled).toBe(true);
+    expect(normalized.activeRigId).toBe('british-ac10');
+
+    const restored = parseBackup(serializeBackup(withGlobalRig), createInitialPracticeData());
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.data.globalRigEnabled).toBe(true);
+    expect(restored.data.activeRigId).toBe('british-ac10');
+
+    const restoredOff = parseBackup(
+      serializeBackup({ ...withGlobalRig, globalRigEnabled: false }),
+      withGlobalRig,
+    );
+    expect(restoredOff.ok).toBe(true);
+    if (!restoredOff.ok) return;
+    expect(restoredOff.data.globalRigEnabled).toBe(false);
+    expect(restoredOff.data.activeRigId).toBe('british-ac10');
+  });
+
+  it('falls back cleanly when persisted activeRigId is deleted or empty while keeping globalRigEnabled', () => {
+    const initial = createInitialPracticeData();
+
+    const deletedRig = normalizePracticeData({
+      ...initial,
+      globalRigEnabled: true,
+      activeRigId: 'rig-deleted-no-longer-exists',
+    });
+    expect(deletedRig.globalRigEnabled).toBe(true);
+    expect(deletedRig.activeRigId).toBe('metal-5153');
+    expect(deletedRig.savedRigs.some((r) => r.id === deletedRig.activeRigId)).toBe(true);
+
+    const emptyRigId = normalizePracticeData({
+      ...initial,
+      globalRigEnabled: true,
+      activeRigId: '',
+    });
+    expect(emptyRigId.globalRigEnabled).toBe(true);
+    expect(emptyRigId.activeRigId).toBe('metal-5153');
+
+    const deletedBassRig = normalizePracticeData({
+      ...initial,
+      workspaceMode: { instrument: 'bass', profile: 'classic' },
+      globalRigEnabled: true,
+      activeRigId: 'rig-deleted-bass',
+    });
+    expect(deletedBassRig.globalRigEnabled).toBe(true);
+    expect(deletedBassRig.activeRigId).toBe('bass-p-clean');
+  });
 });

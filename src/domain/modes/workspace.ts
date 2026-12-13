@@ -200,7 +200,10 @@ export function switchInstrumentWorkspace(
   const nextBoard = restored?.pedalboard
     ? clonePedalboardConfig(restored.pedalboard)
     : defaultRig.board;
-  const nextRigId = restored ? restored.activeRigId : defaultRig.rigId;
+  const nextRigId =
+    restored?.activeRigId && data.savedRigs.some((r) => r.id === restored.activeRigId)
+      ? restored.activeRigId
+      : defaultRig.rigId;
   const nextLastTab =
     restored?.lastExerciseTab ?? INSTRUMENT_SPECS[nextInstrument].defaultExerciseTab ?? DEFAULT_EXERCISE_TAB;
 

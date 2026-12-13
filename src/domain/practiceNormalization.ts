@@ -12,7 +12,8 @@ import { normalizeTrackStudioPreferences } from './trackStudioPrefs';
 import { normalizeGuitarTuning } from './tuning';
 import { normalizeFretCountOverride, normalizeWorkspaceMode } from './modes/specs';
 import { normalizeParkedWorkspaces, normalizePedalboardConfig } from './modes/workspace';
-import type { SavedRigPreset } from './pedalboard';
+import { clonePedalboardConfig, type SavedRigPreset } from './pedalboard';
+import type { InstrumentFamily } from './modes/types';
 import type { PracticeData } from './types';
 
 export const MAX_LOG_HISTORY = 5000;
@@ -62,6 +63,33 @@ function mergeSavedRigs(
     (r) => !existingIds.has(r.id) && !dismissed.has(r.id),
   );
   return newFactoryRigs.length > 0 ? [...validRigs, ...newFactoryRigs] : validRigs;
+}
+
+function resolveActiveRigId(
+  rawActiveRigId: unknown,
+  savedRigs: readonly SavedRigPreset[],
+  defaultActiveRigId: string | undefined,
+  instrument: InstrumentFamily,
+): string | undefined {
+  if (typeof rawActiveRigId === 'string' && rawActiveRigId.length > 0) {
+    if (savedRigs.some((r) => r.id === rawActiveRigId)) {
+      return rawActiveRigId;
+    }
+  }
+  const matchesInstrument = (rig: SavedRigPreset) =>
+    (rig.voicing ?? rig.board.voicing ?? 'guitar') === instrument;
+  if (
+    defaultActiveRigId &&
+    savedRigs.some((r) => r.id === defaultActiveRigId && matchesInstrument(r))
+  ) {
+    return defaultActiveRigId;
+  }
+  const instrumentDefault = savedRigs.find(matchesInstrument);
+  if (instrumentDefault) return instrumentDefault.id;
+  if (defaultActiveRigId && savedRigs.some((r) => r.id === defaultActiveRigId)) {
+    return defaultActiveRigId;
+  }
+  return savedRigs[0]?.id;
 }
 
 const MAX_SYNC_TOMBSTONES = 500;
@@ -115,7 +143,23 @@ export function normalizePracticeDataWithDefaults(
   const dismissedFactoryRigIds = Array.isArray(parsed.dismissedFactoryRigIds)
     ? parsed.dismissedFactoryRigIds.filter((id): id is string => typeof id === 'string')
     : defaults.dismissedFactoryRigIds;
-  const pedalboard = normalizePedalboardConfig(parsed.pedalboard, defaults.pedalboard);
+  const savedRigs = mergeSavedRigs(parsed.savedRigs, defaults.savedRigs, dismissedFactoryRigIds);
+  const activeRigId = resolveActiveRigId(
+    parsed.activeRigId,
+    savedRigs,
+    defaults.activeRigId,
+    workspaceMode.instrument,
+  );
+  const fallbackRigBoard =
+    (activeRigId ? savedRigs.find((r) => r.id === activeRigId)?.board : undefined) ??
+    defaults.pedalboard;
+  const activeRigWasDeleted =
+    typeof parsed.activeRigId === 'string' &&
+    parsed.activeRigId.length > 0 &&
+    !savedRigs.some((r) => r.id === parsed.activeRigId);
+  const pedalboard = activeRigWasDeleted
+    ? clonePedalboardConfig(fallbackRigBoard)
+    : normalizePedalboardConfig(parsed.pedalboard, fallbackRigBoard);
   const parkedWorkspaces = normalizeParkedWorkspaces(
     parsed.parkedWorkspaces,
     workspaceMode.instrument,
@@ -186,10 +230,9 @@ export function normalizePracticeDataWithDefaults(
       : { activeTodayWorkoutUpdatedAt: undefined }),
     tabSongs: Array.isArray(parsed.tabSongs) ? parsed.tabSongs : defaults.tabSongs,
     chordSequences: normalizeChordSequences(parsed.chordSequences),
-    savedRigs: mergeSavedRigs(parsed.savedRigs, defaults.savedRigs, dismissedFactoryRigIds),
+    savedRigs,
     dismissedFactoryRigIds,
-    activeRigId:
-      typeof parsed.activeRigId === 'string' ? parsed.activeRigId : defaults.activeRigId,
+    activeRigId,
     globalRigEnabled:
       typeof parsed.globalRigEnabled === 'boolean'
         ? parsed.globalRigEnabled

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 
@@ -179,7 +179,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   useAppUpdateScheduler();
 
   const globalRigEnabled = data.globalRigEnabled === true;
-  const activeGlobalRigId = data.activeRigId ?? data.savedRigs[0]?.id ?? null;
+  const activeGlobalRigId =
+    (data.activeRigId && data.savedRigs.some((r) => r.id === data.activeRigId)
+      ? data.activeRigId
+      : data.savedRigs[0]?.id) ?? null;
+  const prevGlobalRigEnabledRef = useRef(globalRigEnabled);
+
+  useEffect(() => {
+    const wasEnabled = prevGlobalRigEnabledRef.current;
+    prevGlobalRigEnabledRef.current = globalRigEnabled;
+    if (wasEnabled && !globalRigEnabled) {
+      void import('../../audio/liveSongRigController').then((m) => m.bypassGlobalLiveRig());
+    }
+  }, [globalRigEnabled]);
+
+  const handleExternalGlobalRigStop = useCallback(() => {
+    setGlobalRigEnabled(false);
+  }, [setGlobalRigEnabled]);
 
   const handleBypassGlobalRig = () => {
     setGlobalRigEnabled(false);
@@ -505,7 +521,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 showStatusBar={showGlobalRigBar}
                 skipBoardSync={location.pathname.startsWith('/rig-builder')}
                 onBypass={handleBypassGlobalRig}
-                onExternalStop={() => setGlobalRigEnabled(false)}
+                onExternalStop={handleExternalGlobalRigStop}
                 onOpenRigBuilder={(e) => handleGuardedNavClick(e, '/rig-builder')}
               />
             </Suspense>

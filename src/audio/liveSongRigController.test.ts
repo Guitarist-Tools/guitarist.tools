@@ -220,4 +220,75 @@ describe('SongLiveRigController', () => {
     mock.setSnapshot({ loadError: 'IR missing' });
     expect(listener).toHaveBeenCalledTimes(1);
   });
+
+  it('coalesces concurrent selectRig and activateGlobalRig calls while start is still in flight', async () => {
+    const mock = createMockEngine();
+    let resolveStart!: () => void;
+    mock.start.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStart = () => {
+            mock.setSnapshot({ status: 'live' });
+            resolve();
+          };
+        }),
+    );
+
+    const ctrl = new SongLiveRigController(mock.adapter, () => true);
+    const rigA = makePreset('rig-a', '5150 Lead');
+    const rigB = makePreset('rig-b', 'British Crunch');
+
+    // Simulates LiveRigPicker.selectRig + GlobalRigBridge.activateGlobalRig firing back-to-back
+    // before the native engine microtask transitions status from 'idle' to 'connecting'.
+    const firstPromise = ctrl.selectRig(rigA);
+    const secondPromise = ctrl.activateGlobalRig(rigB.id, rigB.board);
+
+    expect(mock.start).toHaveBeenCalledTimes(1);
+    expect(mock.syncBoard).toHaveBeenCalledTimes(1);
+    expect(ctrl.getState().selectedRigId).toBe('rig-b');
+
+    resolveStart();
+    const [firstOutcome, secondOutcome] = await Promise.all([firstPromise, secondPromise]);
+    expect(firstOutcome).toBe('live');
+    expect(secondOutcome).toBe('live');
+    expect(mock.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not spam engine.start on board re-syncs while in error, but retries on rig switch or explicit retry', async () => {
+    const mock = createMockEngine();
+    mock.start.mockImplementationOnce(async () => {
+      mock.setSnapshot({ status: 'error', error: 'No audio interface' });
+    });
+
+    const ctrl = new SongLiveRigController(mock.adapter, () => true);
+    const board = createDefaultPedalboard();
+
+    const first = await ctrl.activateGlobalRig('british-ac10', board);
+    expect(first).toBe('error');
+    expect(ctrl.getState().selectedRigId).toBe('british-ac10');
+    expect(mock.start).toHaveBeenCalledTimes(1);
+
+    // Non-retry board sync for the same rig keeps the selection without spamming start
+    const boardSync = await ctrl.activateGlobalRig('british-ac10', board, { retryIfError: false });
+    expect(boardSync).toBe('error');
+    expect(mock.start).toHaveBeenCalledTimes(1);
+
+    // Explicit retry restarts the engine cleanly
+    const retried = await ctrl.activateGlobalRig('british-ac10', board, { retryIfError: true });
+    expect(retried).toBe('live');
+    expect(mock.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('makes selectBypass idempotent when already bypassed and idle', async () => {
+    const mock = createMockEngine();
+    const ctrl = new SongLiveRigController(mock.adapter, () => true);
+
+    await ctrl.selectBypass();
+    expect(mock.stop).not.toHaveBeenCalled();
+
+    await ctrl.selectRig(makePreset('rig-a', '5150 Lead'));
+    await ctrl.selectBypass();
+    await ctrl.selectBypass();
+    expect(mock.stop).toHaveBeenCalledTimes(1);
+  });
 });

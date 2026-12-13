@@ -410,6 +410,68 @@ test.describe('Batch 1 Visual, Theme & Mobile Regression Audit', () => {
       await page.getByRole('button', { name: /Discard take/i }).click();
       errors.assertClean();
     });
+
+    for (const theme of ['dark', 'light'] as const) {
+      test(`Range sliders keep transparent 44px touch host boxes on coarse-pointer mobile (${theme})`, async ({
+        page,
+      }) => {
+        const errors = attachErrorWatchers(page);
+        await stubExternalNetwork(page);
+        await initTheme(page, theme);
+
+        await page.goto('/', { waitUntil: 'domcontentloaded' });
+        await page.locator('.gms-slider').first().scrollIntoViewIfNeeded();
+        const isCoarsePointer = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+        expect(isCoarsePointer).toBe(true);
+
+        const landingSliders = await page.evaluate(() =>
+          Array.from(document.querySelectorAll<HTMLInputElement>('input[type="range"]'))
+            .filter((el) => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0)
+            .map((el) => {
+              const cs = getComputedStyle(el);
+              const r = el.getBoundingClientRect();
+              return {
+                label: el.getAttribute('aria-label') || el.className,
+                bgImage: cs.backgroundImage,
+                bgColor: cs.backgroundColor,
+                height: r.height,
+              };
+            }),
+        );
+
+        expect(landingSliders.length).toBeGreaterThanOrEqual(5);
+        for (const slider of landingSliders) {
+          expect(slider.bgImage, `${slider.label} host backgroundImage`).toBe('none');
+          expect(slider.bgColor, `${slider.label} host backgroundColor`).toBe('rgba(0, 0, 0, 0)');
+          expect(slider.height, `${slider.label} coarse touch height >= 44px`).toBeGreaterThanOrEqual(44);
+        }
+
+        await gotoAppRoute(page, '#/tabs?tab=starter-tab-blues');
+        await page.getByRole('button', { name: /Speed/i }).first().click();
+        const appSliders = await page.evaluate(() =>
+          Array.from(document.querySelectorAll<HTMLInputElement>('input[type="range"]'))
+            .filter((el) => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0)
+            .map((el) => {
+              const cs = getComputedStyle(el);
+              const r = el.getBoundingClientRect();
+              return {
+                label: el.getAttribute('aria-label') || el.className,
+                bgImage: cs.backgroundImage,
+                bgColor: cs.backgroundColor,
+                height: r.height,
+              };
+            }),
+        );
+        expect(appSliders.length).toBeGreaterThanOrEqual(1);
+        for (const slider of appSliders) {
+          expect(slider.bgImage, `${slider.label} host backgroundImage`).toBe('none');
+          expect(slider.bgColor, `${slider.label} host backgroundColor`).toBe('rgba(0, 0, 0, 0)');
+          expect(slider.height, `${slider.label} coarse touch height >= 44px`).toBeGreaterThanOrEqual(44);
+        }
+
+        errors.assertClean();
+      });
+    }
   });
 
   test.describe('Mobile Landscape (852x393, hasTouch)', () => {

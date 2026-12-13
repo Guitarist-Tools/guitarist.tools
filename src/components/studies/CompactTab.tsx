@@ -97,6 +97,7 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, 
     return packBarsIntoFixedSystems(tab.bars, available + GUTTER, zoom, GUTTER);
   }, [tab, width]);
   const systemStarts = useMemo(() => systems.map(s => s.startOffset), [systems]);
+  const interactive = Boolean(onRange || onSelect);
   const { isDragging, touchAnchor, focusedBar, isBarSelected, containerProps } = useBarSelection({
     sheet,
     barCount: tab.bars.length,
@@ -104,6 +105,7 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, 
     range,
     isPlaying,
     onRange,
+    onSelect,
   });
   const overflows = width > 0 && systems.some(system =>
     system.barWidths.reduce((sum, w) => sum + w, GUTTER + INSET * 2) > width);
@@ -252,16 +254,16 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, 
     <div
       className={styles.sheet}
       ref={sheet}
-      tabIndex={onRange || onSelect ? undefined : 0}
-      role={onRange ? undefined : 'region'}
-      aria-label={onRange ? undefined : t('study.bars')}
+      tabIndex={interactive ? undefined : 0}
+      role={interactive ? undefined : 'region'}
+      aria-label={interactive ? undefined : t('study.bars')}
       {...containerProps}
     >
       <div
         className={styles.score}
         style={{ paddingInline: INSET }}
-        role={onRange ? 'group' : undefined}
-        aria-label={onRange ? t('study.bars') : undefined}
+        role={interactive ? 'group' : undefined}
+        aria-label={interactive ? t('study.bars') : undefined}
       >
         {systems.map(system => <div className={styles.system} key={system.startOffset}>
           <span className={styles.labels} style={{ width: GUTTER }} aria-hidden>
@@ -284,9 +286,8 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, 
               style={{ width: size }}
               aria-current={active ? 'true' : undefined}
               aria-pressed={isBarSelected(index)}
-              tabIndex={onRange ? (index === focusedBar ? 0 : -1) : undefined}
-              disabled={!onRange && !onSelect}
-              onClick={!onRange && onSelect ? () => onSelect(index) : undefined}
+              tabIndex={interactive ? (index === focusedBar ? 0 : -1) : undefined}
+              disabled={!interactive}
             >
               <span className={styles.heading}>
                 <b>{t('callResp.barLabel', { n: measure.barNumber ?? index + 1 })}</b>

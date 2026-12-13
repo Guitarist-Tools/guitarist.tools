@@ -35,6 +35,7 @@ export interface UseBarSelectionOptions {
   readonly range?: StudyRange;
   readonly isPlaying?: boolean;
   readonly onRange?: (range: StudyRange) => void;
+  readonly onSelect?: (bar: number) => void;
 }
 
 function span(a: number, b: number): StudyRange {
@@ -123,6 +124,7 @@ export function useBarSelection({
   range,
   isPlaying = false,
   onRange,
+  onSelect,
 }: UseBarSelectionOptions) {
   const anchor = useRef<number | undefined>(undefined);
   const touchStartRef = useRef<number | undefined>(undefined);
@@ -345,7 +347,14 @@ export function useBarSelection({
   };
 
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (!onRange) return;
+    if (!onRange) {
+      if (!onSelect) return;
+      const index = readBarIndex(findBarElement(event.target, sheet.current));
+      if (index === undefined) return;
+      setFocusedBarState(index);
+      onSelect(index);
+      return;
+    }
     if (ignoreClick.current) {
       ignoreClick.current = false;
       if (ignoreClickTimerRef.current !== undefined) {
@@ -378,7 +387,7 @@ export function useBarSelection({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!onRange) return;
+    if (!onRange && !onSelect) return;
     const node = sheet.current;
     const index = readBarIndex(findBarElement(event.target, node));
     if (index === undefined || !node) return;
@@ -388,7 +397,7 @@ export function useBarSelection({
     setFocusedBarState(next);
     node.querySelector<HTMLButtonElement>(`[data-bar-index="${next}"]`)?.focus();
     clearTouchAnchor();
-    if (event.shiftKey) {
+    if (event.shiftKey && onRange) {
       const rangeAnchor = anchor.current ?? index;
       anchor.current = rangeAnchor;
       emitRange(span(rangeAnchor, next));

@@ -21,7 +21,7 @@ interface MockSongStem {
 }
 
 /** Builds a valid deterministic 44.1 kHz stereo PCM WAV buffer with a modulated sine wave so Web Audio decodes and draws real waveform peaks. */
-function buildDeterministicWavBuffer(frequencyHz: number, durationSec = 1.5): Buffer {
+export function buildDeterministicWavBuffer(frequencyHz: number, durationSec = 1.5): Buffer {
   const sampleRate = 44_100;
   const channels = 2;
   const numSamples = Math.floor(sampleRate * durationSec);

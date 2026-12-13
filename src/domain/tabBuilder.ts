@@ -1,4 +1,5 @@
 import type { InstrumentFamily } from './modes/types';
+import type { TranscriptionRecord } from './transcription';
 import {
   barsToAsciiTab,
   structuredBarsToTabBars,
@@ -69,6 +70,7 @@ export interface TabLibraryState {
   version: 1;
   folders: TabFolder[];
   tabs: CustomTabDocument[];
+  transcriptions?: TranscriptionRecord[];
 }
 
 export interface TabCursor {

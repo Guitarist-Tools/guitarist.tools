@@ -87,8 +87,10 @@ export function QrPairScannerSheet({ open, onScanned, onClose }: QrPairScannerSh
       decoding = true;
       try {
         const scale = Math.min(1, MAX_SCAN_EDGE_PX / Math.max(vw, vh));
-        canvas.width = Math.max(1, Math.round(vw * scale));
-        canvas.height = Math.max(1, Math.round(vh * scale));
+        const nextW = Math.max(1, Math.round(vw * scale));
+        const nextH = Math.max(1, Math.round(vh * scale));
+        if (canvas.width !== nextW) canvas.width = nextW;
+        if (canvas.height !== nextH) canvas.height = nextH;
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) return;
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);

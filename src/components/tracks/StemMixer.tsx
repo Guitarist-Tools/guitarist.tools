@@ -133,6 +133,7 @@ interface StemMixerProps {
 }
 
 const FULL_VIEW_WINDOW: TimelineViewportWindow = { startRatio: 0, endRatio: 1, spanRatio: 1 };
+const VIEWPORT_SYNC_EPSILON = 0.0005;
 const EMPTY_LOOP_SEGMENTS: readonly TrackLoopRange[] = [];
 const DEFAULT_STEM_MIX_STATE = { volume: 1, isMuted: false, isSolo: false } as const;
 const QUICK_LOOP_SPAN_SEC = 8;
@@ -275,6 +276,7 @@ export function StemMixer({
   const [viewWindow, setViewWindow] = useState<TimelineViewportWindow>(FULL_VIEW_WINDOW);
   const scrollViewportRef = useRef<HTMLDivElement | null>(null);
   const pendingScrollLeftRef = useRef<number | null>(null);
+  const viewportSyncRafRef = useRef<number | null>(null);
 
   const handleBeatMapReady = useCallback(
     (beatMap: BeatMap) => onBeatMapDetected?.(job.id, beatMap),
@@ -1031,19 +1033,42 @@ export function StemMixer({
     return [visibleLoop.startTime / audio.duration, visibleLoop.endTime / audio.duration];
   }, [visibleLoop, audio.duration]);
 
+  const commitViewWindow = useCallback((next: TimelineViewportWindow) => {
+    setViewWindow((prev) =>
+      Math.abs(prev.startRatio - next.startRatio) < VIEWPORT_SYNC_EPSILON &&
+      Math.abs(prev.endRatio - next.endRatio) < VIEWPORT_SYNC_EPSILON
+        ? prev
+        : next,
+    );
+  }, []);
+
   const syncViewportWindow = useCallback((overrideZoom?: number) => {
     const viewport = scrollViewportRef.current;
     const activeZoom = overrideZoom ?? zoom;
     if (!viewport || activeZoom <= 1) {
-      setViewWindow(FULL_VIEW_WINDOW);
+      commitViewWindow(FULL_VIEW_WINDOW);
       return;
     }
-    setViewWindow(computeViewportWindow(viewport.scrollLeft, viewport.clientWidth, activeZoom));
-  }, [zoom]);
+    commitViewWindow(computeViewportWindow(viewport.scrollLeft, viewport.clientWidth, activeZoom));
+  }, [commitViewWindow, zoom]);
 
   const handleViewportSync = useCallback(() => {
-    syncViewportWindow();
+    if (viewportSyncRafRef.current !== null) return;
+    viewportSyncRafRef.current = window.requestAnimationFrame(() => {
+      viewportSyncRafRef.current = null;
+      syncViewportWindow();
+    });
   }, [syncViewportWindow]);
+
+  useEffect(
+    () => () => {
+      if (viewportSyncRafRef.current !== null) {
+        window.cancelAnimationFrame(viewportSyncRafRef.current);
+        viewportSyncRafRef.current = null;
+      }
+    },
+    [],
+  );
 
   const handleToggleFollowPlayhead = useCallback(() => {
     updateTrackStudioPrefs({ followPlayhead: !followPlayhead });
@@ -1076,8 +1101,8 @@ export function StemMixer({
     } else if (zoom <= 1) {
       viewport.scrollLeft = 0;
     }
-    setViewWindow(computeViewportWindow(viewport.scrollLeft, viewport.clientWidth, zoom));
-  }, [zoom]);
+    commitViewWindow(computeViewportWindow(viewport.scrollLeft, viewport.clientWidth, zoom));
+  }, [commitViewWindow, zoom]);
 
   // Auto-scroll smoothly when playing while zoomed in and Follow Playhead is enabled (zero React ticks)
   useEffect(() => {
@@ -1095,10 +1120,10 @@ export function StemMixer({
       if (playheadPx < leftEdge + vw * 0.08 || playheadPx > rightEdge - vw * 0.14) {
         const targetScroll = Math.max(0, Math.min(contentWidth - vw, playheadPx - vw * 0.22));
         viewport.scrollLeft = targetScroll;
-        setViewWindow(computeViewportWindow(targetScroll, vw, zoom));
+        commitViewWindow(computeViewportWindow(targetScroll, vw, zoom));
       }
     });
-  }, [audio.isPlaying, followPlayhead, zoom, audio.duration, subscribeAudioTime]);
+  }, [audio.isPlaying, followPlayhead, zoom, audio.duration, subscribeAudioTime, commitViewWindow]);
 
   const handleZoomChange = useCallback(
     (rawNextZoom: number, anchorPx?: number) => {
@@ -1159,9 +1184,9 @@ export function StemMixer({
       const contentWidth = vw * zoom;
       const nextScroll = Math.max(0, Math.min(contentWidth - vw, centerRatio * contentWidth - vw / 2));
       viewport.scrollLeft = nextScroll;
-      setViewWindow(computeViewportWindow(nextScroll, vw, zoom));
+      commitViewWindow(computeViewportWindow(nextScroll, vw, zoom));
     },
-    [zoom],
+    [commitViewWindow, zoom],
   );
 
   const handleStemWheelNavigate = useCallback(

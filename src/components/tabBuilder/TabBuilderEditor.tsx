@@ -312,11 +312,48 @@ export function TabBuilderEditor({
     [data.trackStudio.countInEnabled, setCountInEnabled, updateExercisePrefs],
   );
   const [countInStatus, setCountInStatus] = useState<{ beat: number; total: number } | null>(null);
-  const [playCursor, setPlayCursor] = useState<{ bar: number; step: number }>({ bar: 0, step: 0 });
-  const playCursorRef = useRef(playCursor);
+  const playCursorRef = useRef<{ bar: number; step: number }>({ bar: 0, step: 0 });
+  const playCursorListenersRef = useRef(new Set<(pos: { bar: number; step: number } | null) => void>());
+  const barsRef = useRef(bars);
+  const baseBpmRef = useRef(bpm);
+  const isPlayingRef = useRef(isPlaying);
+  const [hasNonZeroPlayCursor, setHasNonZeroPlayCursor] = useState(false);
+  const [playingEffectiveBpm, setPlayingEffectiveBpm] = useState<number | null>(null);
+
   useEffect(() => {
-    playCursorRef.current = playCursor;
-  }, [playCursor]);
+    barsRef.current = bars;
+    baseBpmRef.current = bpm;
+    isPlayingRef.current = isPlaying;
+  }, [bars, bpm, isPlaying]);
+
+  const publishPlayCursor = useCallback((rawPos: { bar: number; step: number }) => {
+    const curBars = barsRef.current;
+    const clampedBar = curBars.length > 0 ? Math.max(0, Math.min(curBars.length - 1, rawPos.bar)) : 0;
+    const maxStep = Math.max(0, (curBars[clampedBar]?.stepsPerBar ?? 16) - 1);
+    const nextPos = {
+      bar: clampedBar,
+      step: Math.max(0, Math.min(maxStep, rawPos.step)),
+    };
+    playCursorRef.current = nextPos;
+    playCursorListenersRef.current.forEach((fn) => fn(nextPos));
+    const nonZero = nextPos.bar > 0 || nextPos.step > 0;
+    setHasNonZeroPlayCursor((prev) => (prev === nonZero ? prev : nonZero));
+    if (isPlayingRef.current) {
+      const nextEff = getEffectiveBpmAtBar(curBars, baseBpmRef.current, nextPos.bar);
+      setPlayingEffectiveBpm((prev) => (prev === nextEff ? prev : nextEff));
+    }
+  }, []);
+
+  const subscribePlayCursor = useCallback(
+    (listener: (pos: { bar: number; step: number } | null) => void) => {
+      playCursorListenersRef.current.add(listener);
+      listener(playCursorRef.current);
+      return () => {
+        playCursorListenersRef.current.delete(listener);
+      };
+    },
+    [],
+  );
   const [pedalboardOpen, setPedalboardOpen] = useState(false);
   useScreenShortcuts('editor');
   const openShortcutHelp = useOpenShortcutHelp();
@@ -375,18 +412,12 @@ export function TabBuilderEditor({
     return activeDuration;
   }, [activeCol, activeDuration, activeNote, safeBar]);
 
-  const safePlayCursor = useMemo<{ bar: number; step: number }>(() => {
-    if (bars.length === 0) return { bar: 0, step: 0 };
-    const bar = Math.max(0, Math.min(bars.length - 1, playCursor.bar));
-    const maxStep = Math.max(0, (bars[bar]?.stepsPerBar ?? 16) - 1);
-    const step = Math.max(0, Math.min(maxStep, playCursor.step));
-    return { bar, step };
-  }, [bars, playCursor]);
-
-  const activeTempoBarIndex = isPlaying ? safePlayCursor.bar : safeCursor.barIndex;
   const effectiveBpm = useMemo(
-    () => getEffectiveBpmAtBar(bars, bpm, activeTempoBarIndex),
-    [activeTempoBarIndex, bars, bpm],
+    () =>
+      isPlaying && playingEffectiveBpm !== null
+        ? playingEffectiveBpm
+        : getEffectiveBpmAtBar(bars, bpm, safeCursor.barIndex),
+    [bars, bpm, isPlaying, playingEffectiveBpm, safeCursor.barIndex],
   );
   const hasAnyBarTempo = useMemo(
     () => bars.some((b) => typeof b.bpm === 'number' && b.bpm > 0),
@@ -446,7 +477,7 @@ export function TabBuilderEditor({
       matchSessionRef.current.scheduleTarget(column.id, expectedOutputAtMs, column.notes, iteration);
     };
     engine.onCursor = (bar, step, _column, iteration) => {
-      setPlayCursor({ bar, step });
+      publishPlayCursor({ bar, step });
       const prevPassAccuracy = matchEnabledRef.current ? matchAccuracyRef.current : null;
       if (matchEnabledRef.current) {
         const res = matchSessionRef.current.advanceCursor(iteration, performance.now());
@@ -484,7 +515,8 @@ export function TabBuilderEditor({
     };
     engine.onEnded = () => {
       setIsPlaying(false);
-      setPlayCursor({ bar: 0, step: 0 });
+      setPlayingEffectiveBpm(null);
+      publishPlayCursor({ bar: 0, step: 0 });
       setCountInStatus(null);
     };
     engine.onError = (message) => {
@@ -496,7 +528,7 @@ export function TabBuilderEditor({
       engine.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [publishPlayCursor]);
 
   useEffect(() => {
     engineRef.current?.configure({
@@ -583,16 +615,22 @@ export function TabBuilderEditor({
     if (isPlaying) {
       engine.stop();
       setIsPlaying(false);
+      setPlayingEffectiveBpm(null);
       setCountInStatus(null);
     } else {
       resetMatchingState();
-      const startPos = resolvePlayStartPos(safePlayCursor, loopEnabled, activeLoopRange);
-      setPlayCursor(startPos);
+      const curBars = barsRef.current;
+      const rawCur = playCursorRef.current;
+      const clampedBar = curBars.length > 0 ? Math.max(0, Math.min(curBars.length - 1, rawCur.bar)) : 0;
+      const clampedStep = Math.max(0, Math.min((curBars[clampedBar]?.stepsPerBar ?? 16) - 1, rawCur.step));
+      const startPos = resolvePlayStartPos({ bar: clampedBar, step: clampedStep }, loopEnabled, activeLoopRange);
+      isPlayingRef.current = true;
+      publishPlayCursor(startPos);
       engine.setLoop(loopEnabled, activeLoopRange);
       engine.start(startPos);
       setIsPlaying(true);
     }
-  }, [activeLoopRange, isPlaying, loopEnabled, resetMatchingState, safePlayCursor]);
+  }, [activeLoopRange, isPlaying, loopEnabled, publishPlayCursor, resetMatchingState]);
 
   const handleSeekPlayCursor = useCallback(
     (pos: { bar: number; step: number }) => {
@@ -601,24 +639,25 @@ export function TabBuilderEditor({
       const maxStep = Math.max(0, (bars[bar]?.stepsPerBar ?? 16) - 1);
       const step = Math.max(0, Math.min(maxStep, pos.step));
       const nextPos = { bar, step };
-      setPlayCursor(nextPos);
+      publishPlayCursor(nextPos);
       if (isPlaying && engineRef.current) {
         resetMatchingState();
         engineRef.current.setLoop(loopEnabled, activeLoopRange);
         engineRef.current.start(nextPos, { skipCountIn: true });
       }
     },
-    [activeLoopRange, bars, isPlaying, loopEnabled, resetMatchingState],
+    [activeLoopRange, bars, isPlaying, loopEnabled, publishPlayCursor, resetMatchingState],
   );
 
   const handleStop = useCallback(() => {
     engineRef.current?.stop();
     setIsPlaying(false);
-    setPlayCursor({ bar: 0, step: 0 });
+    setPlayingEffectiveBpm(null);
+    publishPlayCursor({ bar: 0, step: 0 });
     setCountInStatus(null);
     resetMatchingState();
     setCursor((prev) => ({ ...prev, barIndex: 0, stepInBar: 0 }));
-  }, [resetMatchingState]);
+  }, [publishPlayCursor, resetMatchingState]);
 
   const handleDuplicateBarAt = useCallback(
     (barIndex: number) => {
@@ -1080,12 +1119,13 @@ export function TabBuilderEditor({
 
   const handleChangeToolbarBpm = useCallback(
     (nextBpm: number) => {
-      const targetBar = bars[activeTempoBarIndex];
+      const tempoBarIdx = isPlaying ? playCursorRef.current.bar : safeCursor.barIndex;
+      const targetBar = bars[tempoBarIdx];
       // If the active bar sits inside a song with explicit bar-level tempos (e.g. Run to the Hills),
       // update the nearest active tempo mark so the change applies cleanly right here!
       if (targetBar && hasAnyBarTempo) {
         let tempoOwnerIdx = -1;
-        for (let i = activeTempoBarIndex; i >= 0; i -= 1) {
+        for (let i = tempoBarIdx; i >= 0; i -= 1) {
           if (typeof bars[i]?.bpm === 'number' && bars[i]!.bpm! > 0) {
             tempoOwnerIdx = i;
             break;
@@ -1101,7 +1141,7 @@ export function TabBuilderEditor({
       }
       onChangeBpm(nextBpm);
     },
-    [activeTempoBarIndex, bars, commitBars, hasAnyBarTempo, onChangeBpm],
+    [bars, commitBars, hasAnyBarTempo, isPlaying, onChangeBpm, safeCursor.barIndex],
   );
 
   const handleToggleGhostNote = useCallback(() => {
@@ -1964,8 +2004,7 @@ export function TabBuilderEditor({
         isPlaying={isPlaying}
         canStop={
           isPlaying ||
-          safePlayCursor.bar > 0 ||
-          safePlayCursor.step > 0 ||
+          hasNonZeroPlayCursor ||
           countInStatus !== null ||
           safeCursor.barIndex > 0 ||
           safeCursor.stepInBar > 0
@@ -2123,7 +2162,8 @@ export function TabBuilderEditor({
         tuning={tuning}
         cursor={safeCursor}
         selection={safeSelection}
-        playCursor={safePlayCursor}
+        playCursor={null}
+        subscribePlayCursor={subscribePlayCursor}
         isPlaying={isPlaying}
         matchMap={matchEnabled ? matchMap : undefined}
         barValidations={barValidation.byIndex}

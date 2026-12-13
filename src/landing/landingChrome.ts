@@ -159,11 +159,15 @@ export function syncThemeToggleUi(resolveText: LandingTextResolver): void {
 }
 
 /** Captures the initial English HTML of static `[data-i18n]` nodes for lossless revert to English. */
-export function captureEnglishI18nSnapshot(): Map<HTMLElement, string> {
-  const snapshot = new Map<HTMLElement, string>();
-  document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
+export function captureEnglishI18nSnapshot(
+  root: ParentNode = document,
+  snapshot: Map<HTMLElement, string> = new Map<HTMLElement, string>(),
+): Map<HTMLElement, string> {
+  root.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
     if (el.dataset.i18nDynamic === 'true') return;
-    snapshot.set(el, el.innerHTML);
+    if (!snapshot.has(el)) {
+      snapshot.set(el, el.innerHTML);
+    }
   });
   return snapshot;
 }
@@ -179,8 +183,11 @@ export function restoreEnglishI18nSnapshot(
 }
 
 /** Applies translated text from a landing dictionary to all static `[data-i18n]` nodes. */
-export function applyDictionaryToI18nNodes(dict: LandingDictionary): void {
-  document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
+export function applyDictionaryToI18nNodes(
+  dict: LandingDictionary,
+  root: ParentNode = document,
+): void {
+  root.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
     if (el.dataset.i18nDynamic === 'true') return;
     const key = el.dataset.i18n as LandingTranslationKey | undefined;
     if (key && key in dict) {

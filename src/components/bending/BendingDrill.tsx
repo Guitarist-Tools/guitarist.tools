@@ -289,6 +289,12 @@ export function BendingDrill({
   const droneRef = useRef<TargetPitchDrone>(new TargetPitchDrone());
   const droneHelpPopoverRef = useRef<HTMLDivElement | null>(null);
   const autoNextTimerRef = useRef<number | null>(null);
+  const curvePlayheadListenersRef = useRef(new Set<(progress: number) => void>());
+  const latestCurveProgressRef = useRef(0);
+  const lastCurveUiEmitMsRef = useRef(0);
+  const lastCurveStatusRef = useRef(curveSnap.status);
+  const lastEvalUiEmitMsRef = useRef(0);
+  const lastEvalZoneRef = useRef(evalSnap.zone);
   const precisionSelectId = useId();
   const startNoteSelectId = useId();
   const endNoteSelectId = useId();
@@ -388,7 +394,12 @@ export function BendingDrill({
         toleranceCents,
         reset: true,
       });
-      setCurveSnap(curveTrackerRef.current.getSnapshot());
+      const resetSnap = curveTrackerRef.current.getSnapshot();
+      lastCurveStatusRef.current = resetSnap.status;
+      latestCurveProgressRef.current = resetSnap.progress;
+      curvePlayheadListenersRef.current.forEach((fn) => fn(resetSnap.progress));
+      setCurveSnap(resetSnap);
+      lastEvalZoneRef.current = INITIAL_EVAL.zone;
       setEvalSnap(INITIAL_EVAL);
       setTrace([]);
     },
@@ -530,6 +541,22 @@ export function BendingDrill({
     });
   };
 
+  const subscribeCurvePlayhead = useCallback((listener: (progress: number) => void) => {
+    curvePlayheadListenersRef.current.add(listener);
+    listener(latestCurveProgressRef.current);
+    return () => {
+      curvePlayheadListenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const syncResetCurveSnap = useCallback(() => {
+    const snap = curveTrackerRef.current.getSnapshot();
+    lastCurveStatusRef.current = snap.status;
+    latestCurveProgressRef.current = snap.progress;
+    curvePlayheadListenersRef.current.forEach((fn) => fn(snap.progress));
+    setCurveSnap(snap);
+  }, []);
+
   const handleNextPrompt = useCallback(() => {
     loadNewPrompt({
       nextMode: mode,
@@ -547,7 +574,8 @@ export function BendingDrill({
     clearAutoNext();
     trackerRef.current.reset();
     curveTrackerRef.current.reset();
-    setCurveSnap(curveTrackerRef.current.getSnapshot());
+    syncResetCurveSnap();
+    lastEvalZoneRef.current = INITIAL_EVAL.zone;
     setEvalSnap(INITIAL_EVAL);
     setTrace([]);
   };
@@ -560,7 +588,7 @@ export function BendingDrill({
       setLocalCurveShape(nextShape);
     }
     curveTrackerRef.current.configure({ shapeId: nextShape, reset: true });
-    setCurveSnap(curveTrackerRef.current.getSnapshot());
+    syncResetCurveSnap();
   };
 
   const handleCurveDurationChange = (nextDurationMs: number) => {
@@ -571,7 +599,7 @@ export function BendingDrill({
       setLocalCurveDurationMs(nextDurationMs);
     }
     curveTrackerRef.current.configure({ durationMs: nextDurationMs, reset: true });
-    setCurveSnap(curveTrackerRef.current.getSnapshot());
+    syncResetCurveSnap();
   };
 
   const handleCurveCompletion = useCallback(
@@ -628,14 +656,17 @@ export function BendingDrill({
     ],
   );
 
-  // Keep the curve sweep playhead moving smoothly even during silence/note fade-out
+  // Drive the curve sweep playhead imperatively at 60fps without re-rendering BendingDrill every frame
   useEffect(() => {
     if (mode !== 'curve' || curveSnap.status !== 'tracking') return;
     let rafId = 0;
     const tick = () => {
       const next = curveTrackerRef.current.advanceClock(performance.now());
-      setCurveSnap(next);
+      latestCurveProgressRef.current = next.progress;
+      curvePlayheadListenersRef.current.forEach((fn) => fn(next.progress));
       if (next.justCompleted) {
+        lastCurveStatusRef.current = next.status;
+        setCurveSnap(next);
         handleCurveCompletion(next);
         return;
       }
@@ -651,7 +682,15 @@ export function BendingDrill({
     onPitchSample: (_midiNote, compensatedAtMs, frequencyHz) => {
       if (mode === 'curve') {
         const snap = curveTrackerRef.current.update(frequencyHz, compensatedAtMs);
-        setCurveSnap(snap);
+        latestCurveProgressRef.current = snap.progress;
+        curvePlayheadListenersRef.current.forEach((fn) => fn(snap.progress));
+        const now = performance.now();
+        const statusChanged = snap.status !== lastCurveStatusRef.current;
+        if (snap.justCompleted || statusChanged || now - lastCurveUiEmitMsRef.current >= 50) {
+          lastCurveStatusRef.current = snap.status;
+          lastCurveUiEmitMsRef.current = now;
+          setCurveSnap(snap);
+        }
         if (snap.justCompleted) {
           handleCurveCompletion(snap);
         }
@@ -659,13 +698,18 @@ export function BendingDrill({
       }
 
       const snap = trackerRef.current.update(frequencyHz, compensatedAtMs);
-      setEvalSnap(snap);
-
-      if (snap.centsAboveBase !== null) {
-        setTrace((prev) => {
-          const next = [...prev, snap.centsAboveBase!];
-          return next.length > TRACE_MAX_POINTS ? next.slice(next.length - TRACE_MAX_POINTS) : next;
-        });
+      const now = performance.now();
+      const zoneChanged = snap.zone !== lastEvalZoneRef.current;
+      if (snap.justLocked || zoneChanged || now - lastEvalUiEmitMsRef.current >= 50) {
+        lastEvalZoneRef.current = snap.zone;
+        lastEvalUiEmitMsRef.current = now;
+        setEvalSnap(snap);
+        if (snap.centsAboveBase !== null) {
+          setTrace((prev) => {
+            const next = [...prev, snap.centsAboveBase!];
+            return next.length > TRACE_MAX_POINTS ? next.slice(next.length - TRACE_MAX_POINTS) : next;
+          });
+        }
       }
 
       if (snap.justLocked) {
@@ -1231,6 +1275,7 @@ export function BendingDrill({
               durationMs={curveDurationMs}
               toleranceCents={toleranceCents}
               snapshot={curveSnap}
+              subscribePlayhead={subscribeCurvePlayhead}
               isListening={isConnected}
               announcement={announcement}
               onShapeChange={handleCurveShapeChange}

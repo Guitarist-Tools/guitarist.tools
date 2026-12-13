@@ -60,12 +60,14 @@ test.describe('Landing Page (Proposal B — Interactive Studio Showcase)', () =>
     await heroScales.locator('[data-sc-lefty]').click();
     await expect(heroScales.locator('.gmsc-meta')).toContainText('Left-Handed');
 
-    // 5. Spotlight Cards: Frontier telemetry click & compact Scale Explorer instrument switch
+    // 5. Spotlight Cards: Scroll into view to lazy-hydrate, then test Frontier telemetry & compact Scale Explorer
     const analytics = page.locator('[data-app-mock="analytics"]');
+    await analytics.scrollIntoViewIfNeeded();
     await analytics.locator('[data-frontier-idx="9"]').click();
     await expect(analytics).toContainText('162 BPM · 72%');
 
     const compactScales = page.locator('[data-app-mock="scales-compact"]');
+    await compactScales.scrollIntoViewIfNeeded();
     await expect(compactScales.locator('.gmsc-meta')).toContainText('4-String Bass');
     await compactScales.locator('[data-sc-inst="guitar"]').click();
     await expect(compactScales.locator('.gmsc-meta')).toContainText('Standard E (E A D G B E)');
@@ -105,6 +107,7 @@ test.describe('Landing Page (Proposal B — Interactive Studio Showcase)', () =>
 
     // Analytics Frontier retains German labels and keyboard focus on dot Enter activation
     const analytics = page.locator('[data-app-mock="analytics"]');
+    await analytics.scrollIntoViewIfNeeded();
     await expect(analytics.locator('.gma-title')).toHaveText('Tempo-vs.-Genauigkeit-Grenze');
     const breakdownDot = analytics.locator('[data-frontier-idx="9"]');
     await breakdownDot.focus();

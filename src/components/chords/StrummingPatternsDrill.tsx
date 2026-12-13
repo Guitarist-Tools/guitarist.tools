@@ -447,6 +447,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
   }, [clearTimers, handleSlotEnter, isRunning]);
 
   const pitch = useLivePitch(isRunning, {
+    subscribeOnly: true,
     onPickOnset: (onsetMs) => {
       sawGuitarInputRef.current = true;
       const slotTimes = barSlotTimesMsRef.current;

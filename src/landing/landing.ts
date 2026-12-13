@@ -9,6 +9,7 @@ import type { LandingDictionary, LandingTranslationKey } from '../i18n/landing/e
 import { loadLandingDictionary } from '../i18n/landing/loader';
 import {
   activateLiveRigMock,
+  hydrateHeroShowcaseMock,
   initAppMocks,
   setHeroLandingInstrument,
   stopLandingSongPlayback,
@@ -98,6 +99,15 @@ function captureEnglishSnapshotOnce(): void {
   if (englishHtmlSnapshot) return;
   englishDocTitle = document.title;
   englishHtmlSnapshot = captureEnglishI18nSnapshot();
+}
+
+function handleLazyMockHydrated(host: HTMLElement): void {
+  if (englishHtmlSnapshot) {
+    captureEnglishI18nSnapshot(host, englishHtmlSnapshot);
+  }
+  if (activeLandingDict) {
+    applyDictionaryToI18nNodes(activeLandingDict, host);
+  }
 }
 
 async function applyLandingLocale(locale: LocaleCode): Promise<void> {
@@ -199,6 +209,7 @@ function initShowcaseTabs(): void {
       panel.hidden = !isTarget;
       if (isTarget) {
         panel.setAttribute('tabindex', '0');
+        hydrateHeroShowcaseMock(id);
         panel.dispatchEvent(new Event('gm:sync-stage'));
       } else {
         panel.removeAttribute('tabindex');
@@ -310,9 +321,9 @@ function initYouTubeFacade(): void {
   });
 }
 
-// Mount interactive app mocks BEFORE language switcher so English snapshots cover mock labels too
+// Mount visible hero mock and wire lazy observers BEFORE language switcher
 initHeaderMenu();
-initAppMocks();
+initAppMocks({ onHostHydrated: handleLazyMockHydrated });
 initJamShowcase();
 initMobileAmpPreview();
 initThemeToggle();

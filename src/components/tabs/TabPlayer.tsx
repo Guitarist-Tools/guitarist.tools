@@ -128,7 +128,24 @@ export function TabPlayer({
   );
   const [countInStatus, setCountInStatus] = useState<{ beat: number; total: number } | null>(null);
 
-  const [activeCursor, setActiveCursor] = useState<{ bar: number; step: number } | null>(null);
+  const cursorPosRef = useRef<TabPos | null>(null);
+  const cursorListenersRef = useRef(new Set<(pos: TabPos | null) => void>());
+  const [hasActiveCursor, setHasActiveCursor] = useState(false);
+
+  const publishCursor = useCallback((pos: TabPos | null) => {
+    cursorPosRef.current = pos;
+    cursorListenersRef.current.forEach((fn) => fn(pos));
+    const has = pos !== null;
+    setHasActiveCursor((prev) => (prev === has ? prev : has));
+  }, []);
+
+  const subscribeCursor = useCallback((listener: (pos: TabPos | null) => void) => {
+    cursorListenersRef.current.add(listener);
+    listener(cursorPosRef.current);
+    return () => {
+      cursorListenersRef.current.delete(listener);
+    };
+  }, []);
 
   // Live guitar play-along matching (Fractal AM4 CoreAudio 32f Dry DI + latency-compensated window)
   const [matchEnabled, setMatchEnabled] = useState(false);
@@ -177,7 +194,7 @@ export function TabPlayer({
       matchSessionRef.current.scheduleTarget(column.id, expectedOutputAtMs, column.notes, iteration);
     };
     engine.onCursor = (bar, step, _column, iteration) => {
-      setActiveCursor({ bar, step });
+      publishCursor({ bar, step });
       if (matchEnabledRef.current) {
         const res = matchSessionRef.current.advanceCursor(iteration, performance.now());
         if (res.changed) {
@@ -191,7 +208,7 @@ export function TabPlayer({
     };
     engine.onEnded = () => {
       setIsPlaying(false);
-      setActiveCursor(null);
+      publishCursor(null);
       setCountInStatus(null);
     };
     engine.onError = (message) => {
@@ -205,7 +222,7 @@ export function TabPlayer({
       engine.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [publishCursor]);
 
   useEffect(() => {
     const resolvedTuning = normalizeGuitarTuning(track.tuning);
@@ -248,21 +265,21 @@ export function TabPlayer({
       setCountInStatus(null);
     } else {
       resetMatchingState();
-      const startPos = resolvePlayStartPos(activeCursor, loopEnabled, loopRange);
-      setActiveCursor(startPos);
+      const startPos = resolvePlayStartPos(cursorPosRef.current, loopEnabled, loopRange);
+      publishCursor(startPos);
       engine.setLoop(loopEnabled, loopRange);
       engine.start(startPos);
       setIsPlaying(true);
     }
-  }, [activeCursor, isPlaying, loopEnabled, loopRange, resetMatchingState]);
+  }, [isPlaying, loopEnabled, loopRange, publishCursor, resetMatchingState]);
 
   const handleStop = useCallback(() => {
     engineRef.current?.stop();
     setIsPlaying(false);
-    setActiveCursor(null);
+    publishCursor(null);
     setCountInStatus(null);
     resetMatchingState();
-  }, [resetMatchingState]);
+  }, [publishCursor, resetMatchingState]);
 
   const handleToggleLoop = () => {
     if (loopEnabled) {
@@ -283,18 +300,19 @@ export function TabPlayer({
       resetMatchingState();
       const loopStart: TabPos = { bar: next.startBar, step: next.startStep };
       const engine = engineRef.current;
+      const curPos = cursorPosRef.current;
       if (engine) {
         engine.setLoop(true, next);
-        if (isPlaying && (!activeCursor || !isPosInLoopRange(activeCursor, next))) {
-          setActiveCursor(loopStart);
+        if (isPlaying && (!curPos || !isPosInLoopRange(curPos, next))) {
+          publishCursor(loopStart);
           engine.start(loopStart);
         }
       }
       if (!isPlaying) {
-        setActiveCursor(loopStart);
+        publishCursor(loopStart);
       }
     },
-    [activeCursor, isPlaying, resetMatchingState],
+    [isPlaying, publishCursor, resetMatchingState],
   );
 
   useEffect(() => {
@@ -321,13 +339,13 @@ export function TabPlayer({
       if (nextLoopEnabled !== loopEnabled) setLoopEnabled(nextLoopEnabled);
       if (nextLoopRange !== loopRange) setLoopRange(nextLoopRange);
       resetMatchingState();
-      setActiveCursor(startPos);
+      publishCursor(startPos);
       engine.setLoop(nextLoopEnabled, nextLoopRange);
       if (isPlaying) {
         engine.start(startPos);
       }
     },
-    [isPlaying, loopEnabled, loopRange, resetMatchingState],
+    [isPlaying, loopEnabled, loopRange, publishCursor, resetMatchingState],
   );
 
   const trackTuning = normalizeGuitarTuning(track.tuning);
@@ -424,7 +442,7 @@ export function TabPlayer({
                 type="button"
                 className={styles.toolBtn}
                 onClick={handleStop}
-                disabled={!isPlaying && activeCursor === null && countInStatus === null}
+                disabled={!isPlaying && !hasActiveCursor && countInStatus === null}
                 title="Stop playback and return to start"
               >
                 <span className="material-symbols-outlined" aria-hidden="true">
@@ -663,19 +681,23 @@ export function TabPlayer({
       </div>
 
       <Card className={styles.scoreCard}>
-        <TabSheetView
-          bars={track.bars}
-          bpm={effectiveBpm}
-          tuning={trackTuning}
-          activeCursor={activeCursor}
-          matchMap={matchMap}
-          loopEnabled={loopEnabled}
-          loopRange={loopRange}
-          isPlaying={isPlaying}
-          zoom={safeTabZoom}
-          onLoopRangeChange={handleLoopRangeChange}
-          onJumpToPos={handleJumpToPos}
-        />
+        <div className={styles.scoreViewport} data-tab-scroll-viewport="true">
+          <TabSheetView
+            bars={track.bars}
+            bpm={effectiveBpm}
+            tuning={trackTuning}
+            activeCursor={null}
+            subscribeCursor={subscribeCursor}
+            matchMap={matchMap}
+            loopEnabled={loopEnabled}
+            loopRange={loopRange}
+            isPlaying={isPlaying}
+            zoom={safeTabZoom}
+            autoScrollMode="container-top"
+            onLoopRangeChange={handleLoopRangeChange}
+            onJumpToPos={handleJumpToPos}
+          />
+        </div>
       </Card>
 
       <ModalDialog

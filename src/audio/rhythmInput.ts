@@ -103,6 +103,7 @@ export class RhythmInputEngine {
   private fallbackSplitter: ChannelSplitterNode | null = null;
   private fallbackAnalysers: AnalyserNode[] = [];
   private rafId: number | null = null;
+  private cleanupLoop: (() => void) | null = null;
   private workletLoadedCtx: WeakSet<AudioContext> = new WeakSet();
   private minDebounceSec = 0.045;
   private onsetProfile: 'guitar' | 'bass' = 'guitar';
@@ -360,6 +361,8 @@ export class RhythmInputEngine {
   }
 
   private attachFallbackAnalyser(ctx: AudioContext, channelCount: number): void {
+    this.cleanupLoop?.();
+    this.cleanupLoop = null;
     if (!this.source) return;
     const chCount = Math.min(4, Math.max(1, channelCount));
     const splitter = ctx.createChannelSplitter(chCount);
@@ -383,9 +386,16 @@ export class RhythmInputEngine {
     let prevRms = 0;
     let lastAttack = -Infinity;
 
-    const tick = () => {
+    const scheduleTick = () => {
+      if (this.rafId !== null || this.fallbackAnalysers.length === 0) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
       this.rafId = window.requestAnimationFrame(tick);
+    };
+
+    const tick = () => {
+      this.rafId = null;
       if (this.fallbackAnalysers.length === 0) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
       for (let ch = 0; ch < this.fallbackAnalysers.length; ch++) {
         this.fallbackAnalysers[ch]!.getFloatTimeDomainData(buffers[ch]!);
       }
@@ -406,11 +416,38 @@ export class RhythmInputEngine {
         this.attackListeners.forEach((fn) => fn(compensated, Math.min(1, rms * 4), now));
       }
       prevRms = rms;
+      scheduleTick();
     };
-    tick();
+
+    const hasDoc = typeof document !== 'undefined' && typeof document.addEventListener === 'function';
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (this.rafId !== null) {
+          window.cancelAnimationFrame(this.rafId);
+          this.rafId = null;
+        }
+      } else {
+        scheduleTick();
+      }
+    };
+    if (hasDoc) {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    this.cleanupLoop = () => {
+      if (hasDoc) {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+      if (this.rafId !== null) {
+        window.cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+    };
+    scheduleTick();
   }
 
   private teardown(): void {
+    this.cleanupLoop?.();
+    this.cleanupLoop = null;
     if (this.rafId !== null) {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;

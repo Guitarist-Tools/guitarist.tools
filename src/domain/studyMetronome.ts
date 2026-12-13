@@ -1,0 +1,70 @@
+import { pulseDefaults, type StudioPulseState } from './studioMetronome';
+import { studyMeterAt } from './studyTimeline';
+import type { Meter, MetronomeMaterial, Study } from './studyTypes';
+import { validMeter } from './studyValidation';
+
+export const meterKey = (meter: Meter) => meter.beats + '/' + meter.unit;
+
+/** Include different beat groupings of the same signature, even when editing a single bar. */
+export function writtenMeters(study?: Study, current?: Meter) {
+  const meters = new Map<string, Meter[]>();
+  const seen = new Set<string>();
+  const add = (meter: Meter) => {
+    const key = meterKey(meter);
+    const grouping = key + ':' + meter.groups.join('+');
+    if (seen.has(grouping)) return;
+    seen.add(grouping);
+    const matches = meters.get(key);
+    if (matches) matches.push(meter);
+    else meters.set(key, [meter]);
+  };
+  if (current) add(current);
+  if (study) {
+    const count = study.tab?.bars.length ?? study.meters.length;
+    for (let i = 0; i < count; i++) {
+      const meter = studyMeterAt(study, i);
+      if (validMeter(meter)) add(meter);
+    }
+  }
+  return meters;
+}
+
+export function withStudyPulseState(
+  pattern: MetronomeMaterial, meter: Meter, tick: number, state: StudioPulseState, study?: Study,
+): MetronomeMaterial {
+  const meters = writtenMeters(study, meter);
+  const defaults = pulseDefaults(pattern, [...meters.values()].flat());
+  const key = meterKey(meter);
+  const overrides = { ...pattern.overrides };
+  const dots = { ...overrides[key] };
+  if (meters.get(key)!.every(m => defaults(m, tick).stableState === state)) delete dots[tick];
+  else dots[tick] = state;
+  if (Object.keys(dots).length) overrides[key] = dots;
+  else delete overrides[key];
+  return { ...pattern, overrides };
+}
+
+/** A new accent preset replaces manual emphasis but preserves which dots sound. */
+export function withStudyAccent(
+  pattern: MetronomeMaterial, meter: Meter, accent: MetronomeMaterial['accent'], study?: Study,
+): MetronomeMaterial {
+  const meters = writtenMeters(study, meter);
+  const defaults = pulseDefaults({ note: pattern.note, accent }, [...meters.values()].flat());
+  const overrides = { ...pattern.overrides };
+  for (const [key, edits] of Object.entries(pattern.overrides)) {
+    const matches = meters.get(key);
+    if (!matches) continue;
+    const dots: Record<number, StudioPulseState> = {};
+    for (const [rawTick, state] of Object.entries(edits)) {
+      const tick = Number(rawTick);
+      if (state === 'off') dots[tick] = state;
+      else {
+        const pulses = matches.map(m => defaults(m, tick));
+        if (!pulses.every(p => p.alwaysOn)) dots[tick] = pulses.every(p => p.alwaysAccent) ? 'accent' : 'normal';
+      }
+    }
+    if (Object.keys(dots).length) overrides[key] = dots;
+    else delete overrides[key];
+  }
+  return { ...pattern, accent, overrides };
+}

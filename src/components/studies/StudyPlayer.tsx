@@ -371,7 +371,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, onPlaying
         <MetronomeTempoControls isStudio tempoNote="quarter" bpm={tempo} bpmLabel={String(tempo)}
           readout={tempoInput} disabled={!!playing} bounds={{ min: 20, max: 400 }} onBpmChange={setOverride} />
       </div>}
-      {metronome && <StudyMetronome value={metronome} meter={meter} activeTick={cursor?.metronomeTick}
+      {metronome && <StudyMetronome study={study} value={metronome} meter={meter} activeTick={cursor?.metronomeTick}
         elapsedTicks={currentBar?.elapsedTicks} elapsedGroups={currentBar?.elapsedGroups}
         expanded={metronomeExpanded} onChange={onMetronomeChange ?? setPracticePattern} />}
       {error && <p role="alert">{t('displacement.audioError')}</p>}

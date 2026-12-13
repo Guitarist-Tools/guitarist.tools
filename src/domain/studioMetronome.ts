@@ -69,30 +69,53 @@ function defaultPulseState(
   return emphasized ? 'accent' : 'normal';
 }
 
-function isBarInvariantAccent(
-  meter: StudioMeter,
-  accent: StudioAccent,
-  tick: number,
-  main: boolean,
-  beatIndex: number,
-): boolean {
-  if (accent === 'bar') return tick === 0;
-  if (typeof accent !== 'number' || !main) return false;
-  return BEAT_GROUPS[meter].length % accent === 0 && beatIndex % accent === 0;
+interface PulseMeter { unit: number; groups: readonly number[] }
+interface PulseSettings { note: StudioNote | 'beat'; accent: StudioAccent | 'group' }
+
+function studioMeter(meter: StudioMeter): PulseMeter {
+  return { unit: meter.endsWith('/8') ? 8 : 4, groups: BEAT_GROUPS[meter] };
+}
+
+/** A dot is shared by every occurrence of its meter. Account for any bar starting a loop. */
+export function pulseDefaults({ note, accent }: PulseSettings, meters: readonly PulseMeter[]) {
+  let tickStride = 0, groupStride = 0;
+  for (const { unit, groups } of meters) {
+    const ticks = groups.reduce((sum, n) => sum + n, 0) * STUDIO_TICKS_PER_WHOLE / unit;
+    tickStride = greatestCommonDivisor(tickStride, ticks);
+    groupStride = greatestCommonDivisor(groupStride, groups.length);
+  }
+  return (meter: PulseMeter, tick: number) => {
+    const unit = STUDIO_TICKS_PER_WHOLE / meter.unit;
+    const spacing = note === 'beat' ? unit : STUDIO_NOTE_TICKS[note];
+    const stride = note === 'beat' ? unit : tickStride;
+    const alwaysOn = stride % spacing === 0 && tick % spacing === 0;
+    const alwaysOff = tick % greatestCommonDivisor(stride, spacing) !== 0;
+    let start = 0;
+    const group = meter.groups.findIndex(size => {
+      const main = tick === start;
+      start += size * unit;
+      return main;
+    });
+    const alwaysAccent = accent === 'bar' ? tick === 0 : accent === 'group' ? group >= 0
+      : typeof accent === 'number' && group >= 0 && groupStride % accent === 0 && group % accent === 0;
+    const varies = typeof accent === 'number' && group >= 0 && !alwaysAccent
+      && group % greatestCommonDivisor(groupStride, accent) === 0;
+    const stableState = alwaysOff ? 'off' : !alwaysOn || varies ? undefined : alwaysAccent ? 'accent' : 'normal';
+    return { alwaysOn, alwaysAccent, stableState };
+  };
 }
 
 /** Show a stable row, including every position a continuous note value can reach across bars. */
 export function studioPulses(pattern: StudioMetronomePattern, barIndex = 0): StudioPulse[] {
   const { meter } = pattern;
-  const groups = BEAT_GROUPS[meter];
-  return pulsesForMeter(pattern, { unit: meter.endsWith('/8') ? 8 : 4, groups },
-    studioBarTicks(meter) * barIndex, groups.length * barIndex);
+  const signature = studioMeter(meter);
+  return pulsesForMeter(pattern, signature, studioBarTicks(meter) * barIndex, signature.groups.length * barIndex);
 }
 
 /** Pulse positions are local to the bar. Fixed notes and accent intervals cross barlines. */
 export function pulsesForMeter(
-  pattern: { note: StudioNote | 'beat'; accent: StudioAccent | 'group'; overrides: StudioMetronomePattern['overrides'] },
-  meter: { unit: number; groups: readonly number[] },
+  pattern: PulseSettings & Pick<StudioMetronomePattern, 'overrides'>,
+  meter: PulseMeter,
   elapsedTicks = 0, elapsedGroups = 0,
 ): StudioPulse[] {
   const { note, accent, overrides } = pattern;
@@ -142,41 +165,25 @@ export function withStudioPulseState(
 ): StudioMetronomePattern {
   const pulse = studioPulses(pattern).find((item) => item.tick === tick);
   if (!pulse) return pattern;
-  const barTicks = studioBarTicks(pattern.meter);
-  const noteTicks = STUDIO_NOTE_TICKS[pattern.note];
-  const noteBars = noteTicks / greatestCommonDivisor(barTicks, noteTicks);
-  const groups = BEAT_GROUPS[pattern.meter];
-  const accentBars = typeof pattern.accent === 'number'
-    ? pattern.accent / greatestCommonDivisor(groups.length, pattern.accent)
-    : 1;
-  const cycleBars = (noteBars * accentBars) / greatestCommonDivisor(noteBars, accentBars);
-  let matchesDefault = true;
-  for (let bar = 0; bar < cycleBars; bar++) {
-    const defaultState = defaultPulseState(noteTicks, pattern.accent, tick, pulse.main, bar * barTicks,
-      bar * groups.length + pulse.beatIndex);
-    if (defaultState !== nextState) {
-      matchesDefault = false;
-      break;
-    }
-  }
+  const meter = studioMeter(pattern.meter);
+  const { stableState } = pulseDefaults(pattern, [meter])(meter, tick);
   const overrides = { ...pattern.overrides };
-  if (matchesDefault) delete overrides[tick];
+  if (stableState === nextState) delete overrides[tick];
   else overrides[tick] = nextState;
   return { ...pattern, overrides };
 }
 
 /** Change emphasis without undoing the player's edits to which pulses sound. */
 export function withStudioAccent(pattern: StudioMetronomePattern, accent: StudioAccent): StudioMetronomePattern {
-  const noteTicks = STUDIO_NOTE_TICKS[pattern.note];
-  const shiftsAcrossBars = studioBarTicks(pattern.meter) % noteTicks !== 0;
+  const meter = studioMeter(pattern.meter);
+  const defaults = pulseDefaults({ note: pattern.note, accent }, [meter]);
   const overrides: Record<number, StudioPulseState> = {};
-  for (const { tick, main, beatIndex } of studioPulses(pattern)) {
+  for (const { tick } of studioPulses(pattern)) {
     const state = pattern.overrides[tick];
     if (state === undefined) continue;
+    const { alwaysOn, alwaysAccent } = defaults(meter, tick);
     if (state === 'off') overrides[tick] = 'off';
-    else if (shiftsAcrossBars || tick % noteTicks !== 0) {
-      overrides[tick] = isBarInvariantAccent(pattern.meter, accent, tick, main, beatIndex) ? 'accent' : 'normal';
-    }
+    else if (!alwaysOn) overrides[tick] = alwaysAccent ? 'accent' : 'normal';
   }
   return { ...pattern, accent, overrides };
 }

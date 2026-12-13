@@ -4,6 +4,7 @@ import {
   studyCollection, validateMaterial, validateStudy, type MetronomeMaterial, type Study,
 } from './studies';
 import { blankTab } from './studyTab';
+import { withStudyAccent, withStudyPulseState } from './studyMetronome';
 import { resolveStudy, studyBarFrames } from './studyTimeline';
 import { resolveWorkoutStudy, studyWidget } from './studyWorkouts';
 
@@ -16,6 +17,49 @@ function frames(source: Study, pattern: MetronomeMaterial, pass = 0) {
 }
 
 describe('exercise metronome', () => {
+  it('removes restored pulse overrides and applies new accents to all written meters while keeping rests', () => {
+    const four = study.meters[0]!;
+    const seven = { beats: 7, unit: 8, groups: [3, 2, 2] };
+    const score = { ...study, meters: [four, seven] };
+    const downbeats = { ...metronome, accent: 'bar' as const };
+    const edited = withStudyPulseState(downbeats, four, 24, 'accent', score);
+    const muted = withStudyPulseState(edited, four, 24, 'off', score);
+    expect(withStudyPulseState(muted, four, 24, 'normal', score)).toEqual(downbeats);
+    const both = withStudyPulseState(edited, seven, 0, 'off', score);
+    const none = withStudyAccent(both, four, 'none', score);
+    expect(none.overrides).toEqual({ '7/8': { 0: 'off' } });
+    expect(frames(score, none).filter(f => f.click)).toHaveLength(10);
+    expect(frames(score, none).some(f => f.click === 2)).toBe(false);
+  });
+
+  it('retains explicitly enabled cross-bar clicks and honors grouping and varying accent cycles', () => {
+    const four = study.meters[0]!;
+    const odd = { beats: 5, unit: 8, groups: [3, 2] };
+    const score = { ...study, meters: [odd, four] };
+    const pattern = { ...metronome, note: 'quarter' as const, accent: 'bar' as const };
+    const enabled = withStudyPulseState(pattern, four, 0, 'accent', score);
+    expect(enabled.overrides).toEqual({ '4/4': { 0: 'accent' } });
+    expect(withStudyAccent(enabled, four, 'none', score).overrides).toEqual({ '4/4': { 0: 'normal' } });
+    const half = { ...metronome, note: 'half' as const, overrides: { '5/8': { 36: 'normal' as const } } };
+    expect(withStudyAccent(half, odd, 'group').overrides).toEqual({ '5/8': { 36: 'accent' } });
+    const dotted = { ...metronome, note: 'dotted-quarter' as const, overrides: { '4/4': { 0: 'accent' as const } } };
+    expect(withStudyAccent(dotted, four, 3).overrides).toEqual({ '4/4': { 0: 'normal' } });
+    expect(withStudyAccent(dotted, four, 2).overrides).toEqual({ '4/4': { 0: 'accent' } });
+    const variable = withStudyPulseState({ ...metronome, accent: 3 }, four, 0, 'accent');
+    expect(variable.overrides).toEqual({ '4/4': { 0: 'accent' } });
+  });
+
+  it('keeps a manual pulse when the same TAB signature uses two beat groupings', () => {
+    const first = { beats: 7, unit: 8, groups: [3, 2, 2] };
+    const paired = { ...study, meters: [first, { ...first, groups: [2, 2, 3] }] };
+    const score = { ...paired, tab: blankTab(paired, 'Alternate') };
+    const edited = withStudyPulseState(metronome, first, 36, 'accent', score);
+    expect(edited.overrides).toEqual({ '7/8': { 36: 'accent' } });
+    const clicks = frames(score, edited).filter(frame => frame.metronomeTick === 36);
+    expect(clicks.map(frame => frame.click)).toEqual([2, 2]);
+    expect(withStudyAccent(edited, first, 'none', score).overrides).toEqual({});
+  });
+
   it('retains saved modules, detached pins, duplicates and workout snapshots', () => {
     const row = reviseStudy(metronome);
     if (row.value?.kind !== 'metronome') throw Error();

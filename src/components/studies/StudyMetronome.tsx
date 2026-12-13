@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Meter, MetronomeMaterial, Study } from '../../domain/studyTypes';
-import { studyMeterAt, studyPulses } from '../../domain/studyTimeline';
-import { validMeter } from '../../domain/studyValidation';
-import type { StudioPulseState } from '../../domain/studioMetronome';
+import { studyPulses } from '../../domain/studyTimeline';
+import { meterKey, withStudyAccent, withStudyPulseState, writtenMeters } from '../../domain/studyMetronome';
 import { useI18n } from '../../i18n/useI18n';
 import { PulseControls } from '../metronome/StudioPulseEditor';
 import deck from '../metronome/MetronomeDeck.module.css';
@@ -10,6 +9,7 @@ import deck from '../metronome/MetronomeDeck.module.css';
 interface Props {
   value: MetronomeMaterial;
   meter: Meter;
+  study?: Study;
   onChange: (next: MetronomeMaterial) => void;
   elapsedTicks?: number;
   elapsedGroups?: number;
@@ -19,22 +19,16 @@ interface Props {
 }
 
 const sounds = { woodblock: 'metronome.wood', synth: 'metronome.click', cowbell: 'metronome.bell' } as const;
-const meterKey = (meter: Meter) => meter.beats + '/' + meter.unit;
 
-export function StudyMetronome({ value, meter, elapsedTicks, elapsedGroups, activeTick, expanded, onChange, disabled }: Props) {
+export function StudyMetronome({ value, meter, study, elapsedTicks, elapsedGroups, activeTick, expanded, onChange, disabled }: Props) {
   const { t } = useI18n();
   const pulses = useMemo(() => studyPulses(value, meter, elapsedTicks, elapsedGroups),
     [value, meter, elapsedTicks, elapsedGroups]);
-  const changePulse = (tick: number, state: StudioPulseState) => {
-    const key = meterKey(meter);
-    const overrides = { ...value.overrides, [key]: { ...value.overrides[key], [tick]: state } };
-    onChange({ ...value, overrides });
-  };
   return <div className={deck.studioDeck}>
     <PulseControls pulses={pulses} activeTick={activeTick} compact={!expanded} disabled={disabled} followMeter
-      accent={value.accent} onAccent={accent => onChange({ ...value, accent })}
+      accent={value.accent} onAccent={accent => onChange(withStudyAccent(value, meter, accent, study))}
       note={value.note} onNote={note => onChange({ ...value, note, overrides: {} })}
-      onPulse={changePulse}
+      onPulse={(tick, state) => onChange(withStudyPulseState(value, meter, tick, state, study))}
       settings={<label>
         {t('metronome.sound')}
         <select value={value.sound} disabled={disabled} onChange={event => {
@@ -51,13 +45,8 @@ export function StudyMetronome({ value, meter, elapsedTicks, elapsedGroups, acti
 export function StudyMetronomeEditor({ study, value, onChange }: Pick<Props, 'value' | 'onChange'> & { study: Study }) {
   const { t } = useI18n();
   const [key, setKey] = useState('');
-  const meters = new Map<string, Meter>();
-  const count = study.tab?.bars.length ?? study.meters.length;
-  for (let index = 0; index < count; index++) {
-    const meter = studyMeterAt(study, index);
-    if (validMeter(meter) && !meters.has(meterKey(meter))) meters.set(meterKey(meter), meter);
-  }
-  const meter = meters.get(key) ?? meters.values().next().value;
+  const meters = useMemo(() => writtenMeters(study), [study]);
+  const meter = (meters.get(key) ?? meters.values().next().value)?.[0];
   if (!meter) return null;
   return <>
     {meters.size > 1 && <label>{t('metronome.pulsePattern')}
@@ -65,6 +54,6 @@ export function StudyMetronomeEditor({ study, value, onChange }: Pick<Props, 'va
         {[...meters.keys()].map(signature => <option key={signature}>{signature}</option>)}
       </select>
     </label>}
-    <StudyMetronome value={value} meter={meter} onChange={onChange} expanded />
+    <StudyMetronome study={study} value={value} meter={meter} onChange={onChange} expanded />
   </>;
 }

@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { NamConfig } from '../../domain/pedalboard';
+import { useI18n } from '../../i18n/useI18n';
 import {
   getAmpHeadHardwareSpec,
   getSpeakerCabHardwareSpec,
@@ -29,6 +30,7 @@ export function AmpHeadBlock({
   onToggleBypass,
   onContextMenuOpen,
 }: AmpHeadBlockProps) {
+  const { t } = useI18n();
   const spec = getAmpHeadHardwareSpec(nam.activeProfileId);
   const grilleClass = hw[`grille_${spec.grilleStyle}` as keyof typeof hw] ?? hw.grille_marshall;
 
@@ -71,7 +73,11 @@ export function AmpHeadBlock({
         type="button"
         className={hw.blockSelectOverlay}
         aria-pressed={selected}
-        aria-label={`${spec.brand} ${spec.model} NAM Amplifier (${nam.enabled ? 'active' : 'bypassed'}) — select to configure`}
+        aria-label={t('rig.namAmpAria', {
+          brand: spec.brand,
+          model: spec.model,
+          state: t(nam.enabled ? 'rig.stateActive' : 'rig.stateBypassed'),
+        })}
         onClick={() => {
           if (!ctx.consumeLongPressClick()) onSelect();
         }}
@@ -92,7 +98,7 @@ export function AmpHeadBlock({
         className={hw.ampFaceplate}
         style={{ background: spec.panelBg, color: spec.panelInk }}
       >
-        <span className={hw.ampJack} title="Guitar Input" aria-hidden="true" />
+        <span className={hw.ampJack} title={t('rig.guitarInputTitle')} aria-hidden="true" />
 
         <div className={hw.ampKnobBank} aria-hidden="true">
           {ampKnobs.map((k) => (
@@ -116,13 +122,13 @@ export function AmpHeadBlock({
             data-block-switch="true"
             className={hw.ampPowerSwitch}
             aria-pressed={nam.enabled}
-            aria-label={nam.enabled ? 'ON — Bypass NAM amp' : 'STBY — Engage NAM amp'}
+            aria-label={t(nam.enabled ? 'rig.ampPowerOnAria' : 'rig.ampPowerStbyAria')}
             onClick={(e) => {
               e.stopPropagation();
               onToggleBypass();
             }}
           >
-            {nam.enabled ? 'ON' : 'STBY'}
+            {t(nam.enabled ? 'rig.ampOn' : 'rig.ampStby')}
           </button>
         </div>
       </div>
@@ -149,6 +155,7 @@ export function SpeakerCabBlock({
   onToggleBypass,
   onContextMenuOpen,
 }: SpeakerCabBlockProps) {
+  const { t } = useI18n();
   const spec = getSpeakerCabHardwareSpec(nam.activeIrId, nam.activeIrName);
   const clothClass = hw[`cloth_${spec.clothStyle}` as keyof typeof hw] ?? hw['cloth_mesa-jute'];
   const isActive = nam.enabled && nam.cabEnabled;
@@ -175,7 +182,11 @@ export function SpeakerCabBlock({
         type="button"
         className={hw.blockSelectOverlay}
         aria-pressed={selected}
-        aria-label={`${spec.brand} ${spec.model} Speaker Cabinet (${isActive ? 'active' : 'bypassed'}) — select to configure`}
+        aria-label={t('rig.speakerCabAria', {
+          brand: spec.brand,
+          model: spec.model,
+          state: t(isActive ? 'rig.stateActive' : 'rig.stateBypassed'),
+        })}
         onClick={() => {
           if (!ctx.consumeLongPressClick()) onSelect();
         }}
@@ -211,13 +222,13 @@ export function SpeakerCabBlock({
           data-block-switch="true"
           className={hw.cabBypassBtn}
           aria-pressed={isActive}
-          aria-label={isActive ? 'IR ON — Bypass Speaker Cabinet IR' : 'OFF — Engage Speaker Cabinet IR'}
+          aria-label={t(isActive ? 'rig.cabIrOnAria' : 'rig.cabIrOffAria')}
           onClick={(e) => {
             e.stopPropagation();
             onToggleBypass();
           }}
         >
-          {isActive ? 'IR ON' : 'OFF'}
+          {t(isActive ? 'rig.cabIrOn' : 'rig.cabOff')}
         </button>
       </div>
     </div>

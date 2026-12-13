@@ -127,13 +127,14 @@ import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useLivePitch } from '../../state/useLivePitch';
 import { usePractice } from '../../state/store';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
+import { useI18n } from '../../i18n/useI18n';
 import { showAppToast } from '../ui/AppToast';
 import { PedalboardModal } from '../tabs/PedalboardModal';
 import { BarContextMenu, type BarContextMenuState } from './BarContextMenu';
 import { TabBuilderToolbar, type TabSectionAnchor } from './TabBuilderToolbar';
 import { TabBuilderCanvas } from './TabBuilderCanvas';
 import { useOpenShortcutHelp, useScreenShortcuts } from '../layout/shortcutHelpContext';
-import { hasOpenModalDialog } from '../../utils/keyboardShortcuts';
+import { hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
 import { TabEffectsPopover } from './TabEffectsPopover';
 import { TabToolsPopover } from './TabToolsPopover';
 import { TabValidationPopover } from './TabValidationPopover';
@@ -203,6 +204,7 @@ export function TabBuilderEditor({
   onChangeCapo,
   onChangeAutoLetRing,
 }: TabBuilderEditorProps) {
+  const { t } = useI18n();
   const [localCapo, setLocalCapo] = useState(0);
   const [localAutoLetRing, setLocalAutoLetRing] = useState(false);
   const effectiveCapo = capoProp ?? localCapo;
@@ -212,16 +214,22 @@ export function TabBuilderEditor({
       const clamped = Math.max(0, Math.min(12, Math.round(next)));
       if (onChangeCapo) onChangeCapo(clamped);
       else setLocalCapo(clamped);
-      showAppToast({ tone: 'info', message: clamped > 0 ? `Capo set to fret ${clamped}` : 'Capo removed' });
+      showAppToast({
+        tone: 'info',
+        message: clamped > 0 ? t('tabs.capoSet', { fret: clamped }) : t('tabs.capoRemoved'),
+      });
     },
-    [onChangeCapo],
+    [onChangeCapo, t],
   );
   const handleAutoLetRingToggle = useCallback(() => {
     const next = !effectiveAutoLetRing;
     if (onChangeAutoLetRing) onChangeAutoLetRing(next);
     else setLocalAutoLetRing(next);
-    showAppToast({ tone: 'info', message: next ? 'Auto Let Ring enabled' : 'Auto Let Ring disabled' });
-  }, [effectiveAutoLetRing, onChangeAutoLetRing]);
+    showAppToast({
+      tone: 'info',
+      message: next ? t('tabs.autoLetRingEnabled') : t('tabs.autoLetRingDisabled'),
+    });
+  }, [effectiveAutoLetRing, onChangeAutoLetRing, t]);
   const { data, setPedalboard, setCountInEnabled, updateExercisePrefs } = usePractice();
   const tabPrefs = data.exercisePrefs.tabPlayer;
   const { inputShortLabel } = getRuntimeCapabilities();
@@ -2223,16 +2231,16 @@ export function TabBuilderEditor({
 
       <div className={styles.shortcutStrip}>
         <span>
-          <kbd>⌘E</kbd> Command Palette · <kbd>F4</kbd> Check Score
+          <kbd>{isMacKeyboard ? '⌘E' : 'Ctrl+E'}</kbd> {t('tabStrip.shortcutPaletteSuffix')} · <kbd>F4</kbd> {t('tabStrip.shortcutScoreCheck')}
         </span>
         <span>
           <kbd>H</kbd> Smart H/P · <kbd>T</kbd> Tap · <kbd>G</kbd> Grace · <kbd>L</kbd> Tie · <kbd>;</kbd> Accent · <kbd>A</kbd> Chord
         </span>
         <span>
-          <kbd>⌥↑↓</kbd> Shift String · <kbd>⇧⌥↑↓</kbd> Smart Transpose
+          <kbd>{isMacKeyboard ? '⌥↑↓' : 'Alt+↑↓'}</kbd> {t('tabStrip.shortcutShiftString')} · <kbd>{isMacKeyboard ? '⇧⌥↑↓' : 'Shift+Alt+↑↓'}</kbd> {t('tabStrip.shortcutSmartTranspose')}
         </span>
         <span>
-          <kbd>Right-Click Bar</kbd> Structure · <kbd>?</kbd> All Shortcuts
+          <kbd>{t('tabStrip.shortcutRightClick')}</kbd> {t('tabStrip.shortcutStructure')} · <kbd>?</kbd> {t('tabStrip.shortcutAllShortcuts')}
         </span>
       </div>
 

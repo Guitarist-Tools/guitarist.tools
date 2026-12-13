@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import type { TabMetronomeConfig } from '../../audio/guitarSynth';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './MetronomePopoverControl.module.css';
 
 const BEAT_PRESETS = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
@@ -21,6 +22,7 @@ export function MetronomePopoverControl({
   countInStatus = null,
   onChange,
 }: MetronomePopoverControlProps) {
+  const { t } = useI18n();
   const popoverId = useId();
 
   const toggleEnabled = () => onChange({ ...value, enabled: !value.enabled });
@@ -37,8 +39,10 @@ export function MetronomePopoverControl({
 
   const beatBadgeText =
     value.beatsPerBar === 0
-      ? 'Auto'
-      : `${value.beatsPerBar} ${value.beatsPerBar === 1 ? 'beat' : 'beats'}`;
+      ? t('tabMet.auto')
+      : t(value.beatsPerBar === 1 ? 'tabMet.beatSingular' : 'tabMet.beatPlural', {
+          count: value.beatsPerBar,
+        });
   const visibleConfigLabel =
     value.countInBeats > 0 ? `${beatBadgeText} +${value.countInBeats}` : beatBadgeText;
 
@@ -50,20 +54,23 @@ export function MetronomePopoverControl({
           className={styles.toggleBtn}
           aria-pressed={value.enabled}
           onClick={toggleEnabled}
-          title={value.enabled ? 'Turn tab metronome off' : 'Turn tab metronome on'}
+          title={value.enabled ? t('tabMet.turnOffTitle') : t('tabMet.turnOnTitle')}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             timer
           </span>
-          <span>Metronome</span>
+          <span>{t('tabs.metronome')}</span>
         </button>
 
         <button
           type="button"
           className={`${styles.configBtn} mono-tabular`}
           popoverTarget={popoverId}
-          aria-label={`${visibleConfigLabel} — Configure metronome beats${value.countInBeats > 0 ? ' and count-in' : ''}`}
-          title="Configure metronome beats & count-in"
+          aria-label={t(
+            value.countInBeats > 0 ? 'tabMet.configCountInAria' : 'tabMet.configAria',
+            { label: visibleConfigLabel },
+          )}
+          title={t('tabMet.configTitle')}
         >
           <span>{beatBadgeText}</span>
           {value.countInBeats > 0 && <span className={styles.countInTag}>+{value.countInBeats}</span>}
@@ -77,26 +84,26 @@ export function MetronomePopoverControl({
           id={popoverId}
           popover="auto"
           className={styles.popoverPanel}
-          aria-label="Metronome settings"
+          aria-label={t('tabMet.settingsAria')}
         >
           <div className={styles.panelHeader}>
-            <span className={styles.panelTitle}>Tab Metronome</span>
+            <span className={styles.panelTitle}>{t('tabMet.panelTitle')}</span>
             <button
               type="button"
               className={`${styles.statusChip} ${value.enabled ? styles.statusChipOn : ''}`}
               aria-pressed={value.enabled}
               onClick={toggleEnabled}
             >
-              {value.enabled ? 'On' : 'Off'}
+              {value.enabled ? t('common.on') : t('common.off')}
             </button>
           </div>
 
           <div className={styles.section}>
             <div className={styles.sectionHead}>
-              <span className={styles.sectionLabel}>Beats to click per bar</span>
+              <span className={styles.sectionLabel}>{t('tabMet.beatsPerBar')}</span>
               <span className={`${styles.sectionVal} mono-tabular`}>{beatBadgeText}</span>
             </div>
-            <div className={styles.presetGrid} role="group" aria-label="Beats per bar presets">
+            <div className={styles.presetGrid} role="group" aria-label={t('tabMet.beatsPresetsAria')}>
               {BEAT_PRESETS.map((beats) => {
                 const active = value.beatsPerBar === beats;
                 return (
@@ -107,19 +114,19 @@ export function MetronomePopoverControl({
                     aria-pressed={active}
                     onClick={() => setBeatsPerBar(beats)}
                   >
-                    {beats === 0 ? 'Auto' : beats}
+                    {beats === 0 ? t('tabMet.auto') : beats}
                   </button>
                 );
               })}
             </div>
 
             <div className={styles.customStepper}>
-              <span className={styles.stepperLabel}>Custom beats</span>
+              <span className={styles.stepperLabel}>{t('tabMet.customBeats')}</span>
               <div className={styles.stepperControls}>
                 <button
                   type="button"
                   className={styles.stepBtn}
-                  aria-label="Decrease metronome beats"
+                  aria-label={t('tabMet.decreaseBeatsAria')}
                   onClick={() => setBeatsPerBar(Math.max(1, (value.beatsPerBar || 4) - 1))}
                 >
                   −
@@ -131,12 +138,12 @@ export function MetronomePopoverControl({
                   className="mono-tabular"
                   value={value.beatsPerBar === 0 ? 4 : value.beatsPerBar}
                   onChange={(e) => setBeatsPerBar(Number(e.target.value) || 4)}
-                  aria-label="Custom metronome beats per bar"
+                  aria-label={t('tabMet.customBeatsAria')}
                 />
                 <button
                   type="button"
                   className={styles.stepBtn}
-                  aria-label="Increase metronome beats"
+                  aria-label={t('tabMet.increaseBeatsAria')}
                   onClick={() => setBeatsPerBar(Math.min(16, (value.beatsPerBar || 4) + 1))}
                 >
                   +
@@ -146,8 +153,10 @@ export function MetronomePopoverControl({
 
             <p className={styles.helperText}>
               {value.beatsPerBar === 0
-                ? 'Follows each measure’s time signature (Beat 1 accented).'
-                : `Clicks ${value.beatsPerBar} evenly spaced ${value.beatsPerBar === 1 ? 'beat' : 'beats'} every measure (Beat 1 accented).`}
+                ? t('tabMet.helperAuto')
+                : value.beatsPerBar === 1
+                  ? t('tabMet.helperFixedSingular')
+                  : t('tabMet.helperFixedPlural', { count: value.beatsPerBar })}
             </p>
           </div>
 
@@ -155,12 +164,14 @@ export function MetronomePopoverControl({
 
           <div className={styles.section}>
             <div className={styles.sectionHead}>
-              <span className={styles.sectionLabel}>Count-in before play</span>
+              <span className={styles.sectionLabel}>{t('tabMet.countInBeforePlay')}</span>
               <span className={`${styles.sectionVal} mono-tabular`}>
-                {value.countInBeats === 0 ? 'Off' : `${value.countInBeats} beats`}
+                {value.countInBeats === 0
+                  ? t('common.off')
+                  : t('tabMet.countInBeatsCount', { count: value.countInBeats })}
               </span>
             </div>
-            <div className={styles.countInGrid} role="group" aria-label="Count-in beats">
+            <div className={styles.countInGrid} role="group" aria-label={t('tabMet.countInBeatsAria')}>
               {COUNT_IN_PRESETS.map((beats) => (
                 <button
                   key={beats}
@@ -169,7 +180,7 @@ export function MetronomePopoverControl({
                   aria-pressed={value.countInBeats === beats}
                   onClick={() => setCountInBeats(beats)}
                 >
-                  {beats === 0 ? 'Off' : `${beats}`}
+                  {beats === 0 ? t('common.off') : `${beats}`}
                 </button>
               ))}
             </div>
@@ -179,7 +190,7 @@ export function MetronomePopoverControl({
 
       {countInStatus && (
         <span className={`${styles.liveCountIn} mono-tabular`} role="status">
-          Count-in {countInStatus.beat}/{countInStatus.total}
+          {t('tabMet.liveCountIn', { beat: countInStatus.beat, total: countInStatus.total })}
         </span>
       )}
     </div>

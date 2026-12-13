@@ -1,5 +1,6 @@
 import { useId, useRef } from 'react';
 import { useContextMenuPopover } from '../../hooks/useContextMenuPopover';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './TabBuilder.module.css';
 
 export interface BarContextMenuState {
@@ -59,6 +60,7 @@ export function BarContextMenu({
   onTrimBarOverlaps,
   onDelete,
 }: BarContextMenuProps) {
+  const { t } = useI18n();
   const rawId = useId();
   const menuId = `bar-ctx-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const anchorIdent = `--${menuId}-anchor`;
@@ -99,9 +101,11 @@ export function BarContextMenu({
           ref={groupRef}
           role="menu"
           className={styles.barContextMenuGroup}
-          aria-label={`Actions for Bar ${barNumber}`}
+          aria-label={t('barMenu.aria', { bar: barNumber })}
         >
-          <div className={`${styles.barContextHeader} mono-tabular`}>Bar {barNumber}</div>
+          <div className={`${styles.barContextHeader} mono-tabular`}>
+            {t('barMenu.header', { bar: barNumber })}
+          </div>
 
           <button
             type="button"
@@ -113,7 +117,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               add
             </span>
-            <span>Insert Bar After</span>
+            <span>{t('barMenu.insertAfter')}</span>
           </button>
 
           <button
@@ -126,7 +130,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               content_copy
             </span>
-            <span>Duplicate Bar</span>
+            <span>{t('barMenu.duplicate')}</span>
           </button>
 
           <button
@@ -139,7 +143,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               copy_all
             </span>
-            <span>Copy Bar</span>
+            <span>{t('barMenu.copy')}</span>
           </button>
 
           <button
@@ -153,7 +157,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               content_paste
             </span>
-            <span>Paste Bar After</span>
+            <span>{t('barMenu.pasteAfter')}</span>
           </button>
 
           <button
@@ -167,7 +171,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               find_replace
             </span>
-            <span>Replace with Copied</span>
+            <span>{t('barMenu.replaceWithCopy')}</span>
           </button>
 
           <hr className={styles.barContextSep} />
@@ -182,7 +186,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               repeat
             </span>
-            <span>Loop Bar {barNumber}</span>
+            <span>{t('barMenu.loopBar', { bar: barNumber })}</span>
           </button>
 
           <button
@@ -195,7 +199,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               first_page
             </span>
-            <span>Toggle Repeat Start (|:)</span>
+            <span>{t('barMenu.repeatStart')}</span>
           </button>
 
           <button
@@ -208,7 +212,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               last_page
             </span>
-            <span>Repeat End (:| 2×/4×)</span>
+            <span>{t('barMenu.repeatEnd')}</span>
           </button>
 
           <button
@@ -221,7 +225,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               looks_one
             </span>
-            <span>Alternate Ending (1. / 2.)</span>
+            <span>{t('barMenu.volta')}</span>
           </button>
 
           <button
@@ -234,7 +238,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               label
             </span>
-            <span>Edit Bar Label</span>
+            <span>{t('barMenu.editLabel')}</span>
           </button>
 
           <button
@@ -247,7 +251,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               speed
             </span>
-            <span>Set Tempo Change…</span>
+            <span>{t('barMenu.setTempo')}</span>
           </button>
 
           <hr className={styles.barContextSep} />
@@ -262,7 +266,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               first_page
             </span>
-            <span>Toggle Pickup (Anacrusis)</span>
+            <span>{t('barMenu.pickup')}</span>
           </button>
 
           <button
@@ -275,7 +279,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               all_inclusive
             </span>
-            <span>Toggle Free Time</span>
+            <span>{t('barMenu.freeTime')}</span>
           </button>
 
           <button
@@ -288,7 +292,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               pause
             </span>
-            <span>Toggle Double Barline (||)</span>
+            <span>{t('barMenu.doubleBarline')}</span>
           </button>
 
           <button
@@ -301,7 +305,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               auto_fix_high
             </span>
-            <span>Trim Overlaps &amp; Overflows</span>
+            <span>{t('barMenu.trimOverlaps')}</span>
           </button>
 
           <hr className={styles.barContextSep} />
@@ -317,7 +321,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               delete
             </span>
-            <span>Delete Bar</span>
+            <span>{t('barMenu.deleteBar')}</span>
           </button>
         </div>
       </div>

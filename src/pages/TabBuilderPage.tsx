@@ -294,7 +294,12 @@ export default function TabBuilderPage() {
   };
 
   const handleCreateTab = () => {
-    const fresh = createBlankTabDocument(profile === 'advanced' ? t('tabs.newTab') : 'Untitled Riff', currentFolderId, 120, data.guitarTuning);
+    const fresh = createBlankTabDocument(
+      profile === 'advanced' ? t('tabs.newTab') : t('tabs.untitledRiff'),
+      currentFolderId,
+      120,
+      data.guitarTuning,
+    );
     if (profile === 'advanced') {
       fresh.artist = '';
       delete fresh.bars[0]!.section;
@@ -1099,7 +1104,7 @@ export default function TabBuilderPage() {
                             </Badge>
                             <Badge tone="neutral">{doc.bpm} BPM</Badge>
                             {doc.role && doc.role !== 'custom' && (
-                              <Badge tone="accent">{doc.role}</Badge>
+                              <Badge tone="accent">{t(`tabs.role.${doc.role}`)}</Badge>
                             )}
                             {doc.tuning && (doc.tuning.stringCount !== 6 || doc.tuning.presetId !== '6-standard') && (
                               <Badge tone="accent">{formatTuningShortName(normalizeGuitarTuning(doc.tuning))}</Badge>
@@ -1141,7 +1146,7 @@ export default function TabBuilderPage() {
                         <div>
                           <h3 className={styles.tabCardTitle}>{doc.title}</h3>
                           <p className={styles.tabCardSub}>
-                            {doc.artist || 'Original'}
+                            {doc.artist || t('tabs.original')}
                             {normalizedQuery || activeView.kind === 'starred'
                               ? ` · ${formatFolderPath(library.folders, doc.folderId, t('tabs.myTabs'))}`
                               : ''}

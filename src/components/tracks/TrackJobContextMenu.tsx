@@ -1,5 +1,6 @@
 import { useId, useRef } from 'react';
 import { useContextMenuPopover } from '../../hooks/useContextMenuPopover';
+import { useI18n } from '../../i18n/useI18n';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { TrackJobRecord } from '../../tracks/types';
 import styles from './TrackJobContextMenu.module.css';
@@ -33,6 +34,7 @@ export function TrackJobContextMenu({
   onRevealFolder,
   onDeleteTrack,
 }: TrackJobContextMenuProps) {
+  const { t } = useI18n();
   const rawId = useId();
   const menuId = `track-ctx-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const anchorIdent = `--${menuId}-anchor`;
@@ -73,9 +75,9 @@ export function TrackJobContextMenu({
           ref={groupRef}
           role="menu"
           className={styles.group}
-          aria-label={meta ? `Actions for ${meta.title}` : 'Track actions'}
+          aria-label={meta ? t('songs.actionsForTrack', { title: meta.title }) : t('songs.trackActionsAria')}
         >
-          <div className={styles.header}>{meta?.title ?? 'Track'}</div>
+          <div className={styles.header}>{meta?.title ?? t('songs.trackFallback')}</div>
 
           {menuState?.showOpenAction && onOpenTrack && (
             <button
@@ -87,7 +89,7 @@ export function TrackJobContextMenu({
               <span className="material-symbols-outlined" aria-hidden="true">
                 open_in_full
               </span>
-              <span>Open Track</span>
+              <span>{t('songs.openTrack')}</span>
             </button>
           )}
 
@@ -100,7 +102,7 @@ export function TrackJobContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               edit
             </span>
-            <span>Edit Metadata…</span>
+            <span>{t('songs.editMetadataMenu')}</span>
           </button>
 
           <button
@@ -112,7 +114,7 @@ export function TrackJobContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               folder_open
             </span>
-            <span>Reveal Stems Folder</span>
+            <span>{t('songs.revealStemsFolder')}</span>
           </button>
 
           <div className={styles.divider} role="separator" />
@@ -126,7 +128,7 @@ export function TrackJobContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               delete
             </span>
-            <span>Delete Track</span>
+            <span>{t('songs.deleteTrackMenu')}</span>
           </button>
         </div>
       </div>

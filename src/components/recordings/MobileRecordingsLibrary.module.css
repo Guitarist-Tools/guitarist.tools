@@ -17,6 +17,7 @@
 
   .syncCardTop {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
@@ -24,6 +25,7 @@
 
   .syncMeta {
     display: flex;
+    flex: 1 1 180px;
     flex-direction: column;
     gap: 3px;
     min-width: 0;
@@ -51,14 +53,15 @@
   .syncAllBtn {
     min-inline-size: max(2.75rem, var(--target-size));
     min-block-size: max(2.75rem, var(--target-size));
-    padding: 0 12px;
+    max-inline-size: 100%;
+    padding: 6px 12px;
     border-radius: 10px;
     border: none;
     background: var(--accent-primary);
     color: var(--accent-contrast);
     font-size: 12px;
     font-weight: 700;
-    white-space: nowrap;
+    text-align: center;
     cursor: pointer;
   }
 

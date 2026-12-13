@@ -1,4 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useI18n } from '../../i18n/useI18n';
+import { isMacKeyboard } from '../../utils/keyboardShortcuts';
 import { ModalDialog } from '../ui/Primitives';
 import styles from './TabBuilder.module.css';
 
@@ -15,15 +17,24 @@ export interface TabCommandPaletteProps {
   readonly open: boolean;
   readonly commands: readonly TabPaletteCommand[];
   readonly onClose: () => void;
+  /** Optional platform shortcut badge override (defaults to `⌘E` on macOS, `Ctrl+E` elsewhere). */
+  readonly shortcutLabel?: string;
 }
 
 const MAX_VISIBLE_COMMANDS = 45;
+const DEFAULT_SHORTCUT_LABEL = isMacKeyboard ? '⌘E' : 'Ctrl+E';
 
 /**
  * Guitar Pro 8 Command Palette (Cmd/Ctrl+E): instant keyboard-first fuzzy search over every
  * notation symbol, bar structure tool, validation repair, and transform without cluttering the UI.
  */
-export function TabCommandPalette({ open, commands, onClose }: TabCommandPaletteProps) {
+export function TabCommandPalette({
+  open,
+  commands,
+  onClose,
+  shortcutLabel = DEFAULT_SHORTCUT_LABEL,
+}: TabCommandPaletteProps) {
+  const { t } = useI18n();
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -67,7 +78,7 @@ export function TabCommandPalette({ open, commands, onClose }: TabCommandPalette
   return (
     <ModalDialog
       open={open}
-      title="Command Palette (⌘E)"
+      title={t('tabPalette.title', { shortcut: shortcutLabel })}
       scrollMode="inner"
       onClose={() => {
         setQuery('');
@@ -86,8 +97,8 @@ export function TabCommandPalette({ open, commands, onClose }: TabCommandPalette
           aria-controls={visibleCommands.length > 0 ? listboxId : undefined}
           aria-activedescendant={activeOptionId}
           className={styles.paletteInput}
-          placeholder="Search any Guitar Pro command, effect, bar tool, or fix…"
-          aria-label="Search tab commands"
+          placeholder={t('tabPalette.placeholder')}
+          aria-label={t('tabPalette.searchAria')}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -115,10 +126,15 @@ export function TabCommandPalette({ open, commands, onClose }: TabCommandPalette
 
         {visibleCommands.length === 0 ? (
           <div className={styles.paletteEmpty} role="status" aria-live="polite">
-            No matching commands for “{query}”.
+            {t('tabPalette.empty', { query })}
           </div>
         ) : (
-          <div id={listboxId} className={styles.paletteList} role="listbox" aria-label="Matching commands">
+          <div
+            id={listboxId}
+            className={styles.paletteList}
+            role="listbox"
+            aria-label={t('tabPalette.listAria')}
+          >
             {visibleCommands.map((cmd, idx) => (
               <button
                 key={cmd.id}
@@ -138,7 +154,7 @@ export function TabCommandPalette({ open, commands, onClose }: TabCommandPalette
                 {cmd.shortcut ? (
                   <kbd className={styles.paletteKbd}>{cmd.shortcut}</kbd>
                 ) : (
-                  <span className={styles.paletteMenuTag}>Menu</span>
+                  <span className={styles.paletteMenuTag}>{t('tabPalette.menuTag')}</span>
                 )}
               </button>
             ))}

@@ -16,6 +16,7 @@ import {
   type SpeedRampState,
 } from '../../domain/speedRamp';
 import { useStickyStuckState } from '../../utils/useStickyStuckState';
+import { isMacKeyboard } from '../../utils/keyboardShortcuts';
 import { RigPresetPicker } from '../rig/RigPresetPicker';
 import { BpmInput } from '../tabs/BpmInput';
 import { MetronomePopoverControl } from '../tabs/MetronomePopoverControl';
@@ -360,7 +361,7 @@ function DesktopTabBuilderToolbar({
               />
             </div>
 
-            <div role="group" aria-label="Tempo, meter, and sections" className={styles.toolbarCluster}>
+            <div role="group" aria-label={t('tabStrip.tempoClusterAria')} className={styles.toolbarCluster}>
               <label
                 className={`${styles.inlineField} ${isBarTempoOverride ? styles.inlineFieldTempoActive : ''}`}
                 title={
@@ -447,18 +448,18 @@ function DesktopTabBuilderToolbar({
               </label>
 
               {sections.length > 0 && (
-                <label className={styles.inlineSelect} title="Jump to song section">
+                <label className={styles.inlineSelect} title={t('tabStrip.jumpSectionAria')}>
                   <select
                     value={
                       [...sections].reverse().find((s) => s.barIndex <= activeSectionBar)?.barIndex ??
                       sections[0]!.barIndex
                     }
                     onChange={(e) => onJumpToSection(Number(e.target.value))}
-                    aria-label="Jump to section"
+                    aria-label={t('tabStrip.jumpSectionAria')}
                   >
                     {sections.map((sec) => (
                       <option key={`${sec.barIndex}-${sec.label}`} value={sec.barIndex}>
-                        {sec.label} (Bar {sec.barNumber})
+                        {t('tabStrip.barNumberInline', { label: sec.label, bar: sec.barNumber })}
                       </option>
                     ))}
                   </select>
@@ -466,7 +467,7 @@ function DesktopTabBuilderToolbar({
               )}
             </div>
 
-            <div role="group" aria-label="Audio output, amp rig, and live matching" className={`${styles.toolbarCluster} ${styles.toolbarClusterEnd}`}>
+            <div role="group" aria-label={t('tabStrip.audioClusterAria')} className={`${styles.toolbarCluster} ${styles.toolbarClusterEnd}`}>
               <div className={styles.volumeControl} title={`Playback volume (${Math.round(volume * 100)}%)`}>
                 <button
                   type="button"
@@ -558,9 +559,9 @@ function DesktopTabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={Boolean(activeNote?.dotted)}
-                  aria-label="· Dotted note duration"
+                  aria-label={t('tabStrip.dottedAria')}
                   onClick={onToggleDotted}
-                  title="Dotted note duration (.)"
+                  title={`${t('tabStrip.dottedAria')} (.)`}
                 >
                   ·
                 </button>
@@ -568,9 +569,9 @@ function DesktopTabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={activeNote?.tuplet === 3}
-                  aria-label="3 Triplet feel"
+                  aria-label={t('tabStrip.tripletAria')}
                   onClick={onToggleTriplet}
-                  title="Triplet feel (/)"
+                  title={`${t('tabStrip.tripletAria')} (/)`}
                 >
                   3
                 </button>
@@ -668,7 +669,7 @@ function DesktopTabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={Boolean(activeNote?.ghost)}
-                  aria-label="(n) Ghost note"
+                  aria-label={`(n) ${t('ui.ghost')}`}
                   onClick={onToggleGhostNote}
                   title={`${t('ui.ghost')} (O)`}
                 >
@@ -678,7 +679,7 @@ function DesktopTabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={Boolean(activeNote?.letRing)}
-                  aria-label="L.R. Let ring"
+                  aria-label={`L.R. ${t('ui.letRing')}`}
                   onClick={onToggleLetRing}
                   title={`${t('ui.letRing')} (I)`}
                 >
@@ -706,11 +707,9 @@ function DesktopTabBuilderToolbar({
                 type="button"
                 className={`${styles.tbBtn} ${styles.tbMono}`}
                 onClick={onOpenCommandPalette}
-                title={`${t('ui.tabCommands')} (Cmd/Ctrl+E)`}
+                title={`${t('ui.tabCommands')} (${isMacKeyboard ? '⌘E' : 'Ctrl+E'})`}
               >
-                {typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent)
-                  ? '⌘E'
-                  : 'Ctrl+E'}
+                {isMacKeyboard ? '⌘E' : 'Ctrl+E'}
               </button>
             </div>
 
@@ -759,10 +758,10 @@ function DesktopTabBuilderToolbar({
                 <button
                   type="button"
                   className={styles.tbBtn}
-                  aria-label="Undo"
+                  aria-label={t('common.undo')}
                   aria-disabled={!canUndo}
                   onClick={() => canUndo && onUndo()}
-                  title="Undo (Cmd/Ctrl+Z)"
+                  title={`${t('common.undo')} (${isMacKeyboard ? '⌘Z' : 'Ctrl+Z'})`}
                 >
                   <span className="material-symbols-outlined" aria-hidden="true">
                     undo
@@ -771,10 +770,10 @@ function DesktopTabBuilderToolbar({
                 <button
                   type="button"
                   className={styles.tbBtn}
-                  aria-label="Redo"
+                  aria-label={t('common.redo')}
                   aria-disabled={!canRedo}
                   onClick={() => canRedo && onRedo()}
-                  title="Redo (Cmd/Ctrl+Shift+Z or Cmd/Ctrl+Y)"
+                  title={`${t('common.redo')} (${isMacKeyboard ? '⇧⌘Z / ⌘Y' : 'Ctrl+Shift+Z / Ctrl+Y'})`}
                 >
                   <span className="material-symbols-outlined" aria-hidden="true">
                     redo
@@ -806,13 +805,15 @@ function DesktopTabBuilderToolbar({
                   className={`${styles.matchPill} ${matchNoteLabel ? styles.matchPillNote : ''} mono-tabular`}
                   style={{ minInlineSize: '6.8rem', justifyContent: 'center' }}
                 >
-                  {matchNoteLabel ? `Note: ${matchNoteLabel}` : 'Listening…'}
+                  {matchNoteLabel
+                    ? t('tabStrip.noteLabel', { note: matchNoteLabel })
+                    : t('common.listening')}
                 </span>
                 <span
                   className={`${styles.matchPill} ${matchTotalCount > 0 && matchAccuracyPct >= 80 ? styles.matchPillSuccess : styles.matchPillAccent} mono-tabular`}
                   style={{ minInlineSize: '10.5rem', justifyContent: 'center' }}
                 >
-                  {loopEnabled ? `Pass ${matchLoopPass} · ` : ''}
+                  {loopEnabled ? t('tabStrip.passLabel', { pass: matchLoopPass }) : ''}
                   {matchAccuracyPct}% ({matchHitCount}/{matchTotalCount})
                 </span>
               </div>

@@ -13,6 +13,8 @@ import type {
   TempoMultiplier,
 } from '../../tracks/types';
 import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
+import { useI18n } from '../../i18n/useI18n';
+import type { TranslationKey } from '../../i18n/locales/en';
 import pageStyles from '../../pages/TrackExtractionPage.module.css';
 import styles from './SmartMetronomeBar.module.css';
 
@@ -35,10 +37,14 @@ interface SmartMetronomeBarProps {
 type SubdivisionKey = '1' | '2' | '3' | '4';
 type FeelKey = '0.5' | '1' | '2';
 
-const SUBDIVISION_OPTIONS: readonly { readonly value: SubdivisionKey; readonly label: string }[] = [
+const SUBDIVISION_OPTIONS: readonly {
+  readonly value: SubdivisionKey;
+  readonly label?: string;
+  readonly labelKey?: TranslationKey;
+}[] = [
   { value: '1', label: '1/4' },
   { value: '2', label: '1/8' },
-  { value: '3', label: 'Trip' },
+  { value: '3', labelKey: 'songs.subdivTrip' },
   { value: '4', label: '1/16' },
 ];
 
@@ -48,10 +54,10 @@ const FEEL_OPTIONS: readonly { readonly value: FeelKey; readonly label: string }
   { value: '2', label: '2×' },
 ];
 
-const SOUND_OPTIONS: readonly { readonly value: MetronomeSound; readonly label: string }[] = [
-  { value: 'woodblock', label: 'Woodblock' },
-  { value: 'synth', label: 'Synth' },
-  { value: 'cowbell', label: 'Cowbell' },
+const SOUND_OPTIONS: readonly { readonly value: MetronomeSound; readonly labelKey: TranslationKey }[] = [
+  { value: 'woodblock', labelKey: 'songs.soundWoodblock' },
+  { value: 'synth', labelKey: 'songs.soundSynth' },
+  { value: 'cowbell', labelKey: 'songs.soundCowbell' },
 ];
 
 function AnalysisErrorBanner({ message }: { readonly message: string }) {
@@ -99,6 +105,7 @@ const BeatAudioControls = memo(function BeatAudioControls({
   readonly settings: SmartMetronomeSettings;
   readonly onSettingsChange: (patch: Partial<SmartMetronomeSettings>) => void;
 }) {
+  const { t } = useI18n();
   const volumeId = useId();
   const soundId = useId();
   const volumePercent = Math.round(settings.volume * 100);
@@ -112,7 +119,7 @@ const BeatAudioControls = memo(function BeatAudioControls({
     <div className={styles.rightGroup}>
       <div className={styles.volumeWrap}>
         <label htmlFor={volumeId} className={styles.fieldLabel}>
-          Vol
+          {t('songs.volShort')}
         </label>
         <input
           id={volumeId}
@@ -123,7 +130,7 @@ const BeatAudioControls = memo(function BeatAudioControls({
           max={200}
           step={1}
           value={volumePercent}
-          aria-valuetext={`Metronome volume ${volumePercent} percent`}
+          aria-valuetext={t('songs.metronomeVolAria', { pct: volumePercent })}
           onChange={(event) => onSettingsChange({ volume: Number(event.target.value) / 100 })}
         />
         <span className={`${styles.volumePct} mono-tabular`}>{volumePercent}%</span>
@@ -131,7 +138,7 @@ const BeatAudioControls = memo(function BeatAudioControls({
 
       <div className={styles.controlField}>
         <label htmlFor={soundId} className={styles.fieldLabel}>
-          Click
+          {t('songs.clickShort')}
         </label>
         <select
           id={soundId}
@@ -143,17 +150,20 @@ const BeatAudioControls = memo(function BeatAudioControls({
         >
           {SOUND_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
-              {opt.label}
+              {t(opt.labelKey)}
             </option>
           ))}
         </select>
       </div>
 
       <SegmentedControl<SubdivisionKey>
-        ariaLabel="Metronome subdivision"
+        ariaLabel={t('songs.metronomeSubdivAria')}
         value={String(settings.subdivision) as SubdivisionKey}
         onChange={(key) => onSettingsChange({ subdivision: Number(key) as Subdivision })}
-        options={SUBDIVISION_OPTIONS}
+        options={SUBDIVISION_OPTIONS.map((opt) => ({
+          value: opt.value,
+          label: opt.labelKey ? t(opt.labelKey) : (opt.label ?? ''),
+        }))}
       />
 
       <button
@@ -164,7 +174,7 @@ const BeatAudioControls = memo(function BeatAudioControls({
         aria-pressed={settings.accentDownbeat}
         onClick={() => onSettingsChange({ accentDownbeat: !settings.accentDownbeat })}
       >
-        Accent 1
+        {t('songs.accent1')}
       </button>
     </div>
   );
@@ -183,6 +193,7 @@ const BeatGridAdjustmentPanel = memo(function BeatGridAdjustmentPanel({
   readonly onResetOverrides: () => void;
   readonly onAnalyze: (force?: boolean) => Promise<void>;
 }) {
+  const { t } = useI18n();
   const offsetId = useId();
   const offsetMs = Math.round(beatMap.overrides.offset_ms);
   const hasCustomOverrides =
@@ -204,15 +215,15 @@ const BeatGridAdjustmentPanel = memo(function BeatGridAdjustmentPanel({
   return (
     <details className={styles.gridDetails}>
       <summary className={styles.gridSummary}>
-        <span>Adjust Beat Grid{hasCustomOverrides ? ' (Modified)' : ''}</span>
+        <span>{t(hasCustomOverrides ? 'songs.adjustBeatGridModified' : 'songs.adjustBeatGrid')}</span>
       </summary>
 
       <div className={styles.gridPanel}>
         <div className={styles.gridControls}>
           <div className={styles.controlField}>
-            <span className={styles.fieldLabel}>Feel</span>
+            <span className={styles.fieldLabel}>{t('songs.feelLabel')}</span>
             <SegmentedControl<FeelKey>
-              ariaLabel="Tempo feel multiplier"
+              ariaLabel={t('songs.feelAria')}
               value={String(beatMap.overrides.tempo_multiplier) as FeelKey}
               onChange={(key) =>
                 onUpdateOverrides({ tempo_multiplier: Number(key) as TempoMultiplier })
@@ -222,13 +233,14 @@ const BeatGridAdjustmentPanel = memo(function BeatGridAdjustmentPanel({
           </div>
 
           <Button variant="secondary" size="sm" icon="sync_alt" onClick={handleShiftDownbeat}>
-            Shift Beat 1
-            {beatMap.overrides.downbeat_shift > 0 ? ` (+${beatMap.overrides.downbeat_shift})` : ''}
+            {beatMap.overrides.downbeat_shift > 0
+              ? t('songs.shiftBeatWithCount', { count: beatMap.overrides.downbeat_shift })
+              : t('songs.shiftBeat1')}
           </Button>
 
           <div className={styles.offsetWrap}>
             <label htmlFor={offsetId} className={styles.fieldLabel}>
-              Offset
+              {t('songs.offsetLabel')}
             </label>
             <input
               id={offsetId}
@@ -239,28 +251,30 @@ const BeatGridAdjustmentPanel = memo(function BeatGridAdjustmentPanel({
               max={100}
               step={1}
               value={offsetMs}
-              aria-valuetext={`${offsetMs} milliseconds`}
+              aria-valuetext={t('songs.offsetAriaMs', { ms: offsetMs })}
               onChange={(event) => onUpdateOverrides({ offset_ms: Number(event.target.value) })}
             />
             <span className={`${styles.volumePct} mono-tabular`}>
-              {offsetMs > 0 ? `+${offsetMs}` : offsetMs}ms
+              {t('recorder.msValue', { ms: offsetMs > 0 ? `+${offsetMs}` : offsetMs })}
             </span>
           </div>
 
           {hasCustomOverrides && (
             <Button variant="secondary" size="sm" onClick={onResetOverrides}>
-              Reset
+              {t('common.reset')}
             </Button>
           )}
 
           <Button variant="secondary" size="sm" icon="refresh" onClick={() => void onAnalyze(true)}>
-            Re-analyze
+            {t('songs.reanalyze')}
           </Button>
         </div>
 
         <span className={styles.gridHint}>
-          {beatMap.engine === 'beat_this' ? `Beat This! (${beatMap.model})` : 'DSP Fallback'} &middot;
-          Shift+Click any waveform to snap to Beat 1
+          {beatMap.engine === 'beat_this'
+            ? t('songs.beatThisHint', { model: beatMap.model })
+            : t('songs.dspFallbackHint')}{' '}
+          &middot; {t('songs.shiftClickHint')}
         </span>
       </div>
     </details>
@@ -283,6 +297,7 @@ const MetronomeLiveReadout = memo(function MetronomeLiveReadout({
   readonly isPlaying: boolean;
   readonly accentDownbeat: boolean;
 }) {
+  const { t } = useI18n();
   const [activeBeat, setActiveBeat] = useState<ActiveBeatState | null>(() =>
     findBeatStateAtTime(effectiveBeats, getCurrentTime()),
   );
@@ -310,13 +325,16 @@ const MetronomeLiveReadout = memo(function MetronomeLiveReadout({
 
   return (
     <div className={styles.readoutGroup}>
-      <span className={`${styles.bpmValue} mono-tabular`}>{displayedBpm} BPM</span>
+      <span className={`${styles.bpmValue} mono-tabular`}>{t('songs.bpmValue', { bpm: displayedBpm })}</span>
       <span className={`${styles.barReadout} mono-tabular`}>
-        Bar {displayedBar} &middot; {meter}/4
+        {t('songs.barMeter', { bar: displayedBar, meter })}
       </span>
       {beatMap.is_variable_tempo && (
         <Badge tone="accent">
-          Dynamic {Math.round(beatMap.min_bpm)}–{Math.round(beatMap.max_bpm)}
+          {t('songs.dynamicBpm', {
+            min: Math.round(beatMap.min_bpm),
+            max: Math.round(beatMap.max_bpm),
+          })}
         </Badge>
       )}
       <BeatPulseDots
@@ -345,6 +363,7 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
   onUpdateOverrides,
   onResetOverrides,
 }: SmartMetronomeBarProps) {
+  const { t } = useI18n();
   const progressId = useId();
 
   if (isAnalyzing) {
@@ -352,7 +371,7 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
       <Card className={styles.bar}>
         <div className={styles.analyzingWrap}>
           <label htmlFor={progressId} className={styles.analyzingLabel}>
-            Detecting exact beats, downbeats, and tempo changes with Beat This! (final0)…
+            {t('songs.detectingBeatsProgress')}
           </label>
           <progress id={progressId} className={pageStyles.nativeProgress} />
         </div>
@@ -365,11 +384,9 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
       <Card className={styles.bar}>
         <div className={styles.detectPrompt}>
           <div className={styles.detectCopy}>
-            <span className={styles.detectTitle}>Smart Metronome (AI Tempo Map)</span>
+            <span className={styles.detectTitle}>{t('songs.smartMetronomeHeading')}</span>
             <span className={styles.detectSub}>
-              {isLoadingBeatMap
-                ? 'Checking saved beat map…'
-                : 'Analyze this track locally with Beat This! (final0) to lock the metronome to live tempo and meter changes.'}
+              {t(isLoadingBeatMap ? 'songs.checkingBeatMap' : 'songs.detectBeatsDesc')}
             </span>
           </div>
           <Button
@@ -379,7 +396,7 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
             disabled={isLoadingBeatMap}
             onClick={() => void onAnalyze(false)}
           >
-            Detect Beats
+            {t('songs.detectBeatsBtn')}
           </Button>
         </div>
         {analysisError && <AnalysisErrorBanner message={analysisError} />}
@@ -402,7 +419,7 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
             <span className="material-symbols-outlined" aria-hidden="true">
               {settings.enabled ? 'volume_up' : 'music_note'}
             </span>
-            <span>Smart Metronome</span>
+            <span>{t('songs.smartMetronomeBtn')}</span>
           </button>
 
           <MetronomeLiveReadout

@@ -1,4 +1,5 @@
-import { useI18n } from '../../i18n/useI18n';
+import { useI18n, type TranslateFn } from '../../i18n/useI18n';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { formatStorageBytes } from '../../state/desktopStorage';
 import {
@@ -29,9 +30,9 @@ interface VideoRecorderPanelProps {
   readonly layout?: 'side' | 'wide';
 }
 
-const RECORDING_MODE_OPTIONS = [
-  { value: 'video' as const, label: 'Audio + Video' },
-  { value: 'audio' as const, label: 'Audio Only' },
+const RECORDING_MODE_OPTIONS: readonly { value: RecordingMediaMode; labelKey: TranslationKey }[] = [
+  { value: 'video', labelKey: 'recorder.audioVideo' },
+  { value: 'audio', labelKey: 'recorder.audioOnly' },
 ];
 
 type WebkitPipVideo = HTMLVideoElement & {
@@ -56,8 +57,8 @@ function canUseNativePip(videoEl: HTMLVideoElement | null): boolean {
   );
 }
 
-function formatDbfs(db: number): string {
-  return db <= -58 ? '-- dB' : `${db} dB`;
+function formatDbfs(db: number, t: TranslateFn): string {
+  return db <= -58 ? t('recorder.dbfsEmpty') : t('recorder.dbfsUnit', { db });
 }
 
 /** Zero-re-render recording clock driven directly via DOM textContent from `subscribeElapsed`. */
@@ -103,6 +104,7 @@ const RecorderDualMeters = memo(function RecorderDualMeters({
   readonly subscribeMeters: (listener: RecorderMeterListener) => () => void;
   readonly showTrackMeter?: boolean;
 }) {
+  const { t } = useI18n();
   const guitarFillRef = useRef<HTMLDivElement | null>(null);
   const trackFillRef = useRef<HTMLDivElement | null>(null);
   const guitarDbRef = useRef<HTMLSpanElement | null>(null);
@@ -120,12 +122,12 @@ const RecorderDualMeters = memo(function RecorderDualMeters({
       if (trackFillRef.current) {
         trackFillRef.current.style.transform = `scaleX(${bScale.toFixed(3)})`;
       }
-      const nextGuitarText = formatDbfs(snap.guitarDbfs);
+      const nextGuitarText = formatDbfs(snap.guitarDbfs, t);
       if (guitarDbRef.current && nextGuitarText !== lastGuitarText) {
         lastGuitarText = nextGuitarText;
         guitarDbRef.current.textContent = nextGuitarText;
       }
-      const nextTrackText = formatDbfs(snap.backingDbfs);
+      const nextTrackText = formatDbfs(snap.backingDbfs, t);
       if (trackDbRef.current && nextTrackText !== lastTrackText) {
         lastTrackText = nextTrackText;
         trackDbRef.current.textContent = nextTrackText;
@@ -133,28 +135,28 @@ const RecorderDualMeters = memo(function RecorderDualMeters({
     };
     sync(getMeterSnapshot());
     return subscribeMeters(sync);
-  }, [getMeterSnapshot, subscribeMeters]);
+  }, [getMeterSnapshot, subscribeMeters, t]);
 
   return (
     <>
       <div className={styles.meterRow}>
-        <span className={styles.meterLabel}>GUITAR</span>
+        <span className={styles.meterLabel}>{t('recorder.meterGuitarLabel')}</span>
         <div className={styles.meterTrack}>
           <div ref={guitarFillRef} className={styles.meterFill} />
         </div>
         <span ref={guitarDbRef} className={styles.meterPct}>
-          -- dB
+          {t('recorder.dbfsEmpty')}
         </span>
       </div>
 
       {showTrackMeter && (
         <div className={styles.meterRow}>
-          <span className={styles.meterLabel}>TRACK</span>
+          <span className={styles.meterLabel}>{t('recorder.meterTrackLabel')}</span>
           <div className={styles.meterTrack}>
             <div ref={trackFillRef} className={`${styles.meterFill} ${styles.meterFillTrack}`} />
           </div>
           <span ref={trackDbRef} className={styles.meterPct}>
-            -- dB
+            {t('recorder.dbfsEmpty')}
           </span>
         </div>
       )}
@@ -302,9 +304,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
             {recorder.status === 'error' ? 'videocam_off' : 'progress_activity'}
           </span>
           <span>
-            {recorder.status === 'error'
-              ? 'Camera unavailable'
-              : 'Connecting camera & guitar input…'}
+            {t(recorder.status === 'error' ? 'recorder.cameraUnavailable' : 'recorder.connectingCameraGuitar')}
           </span>
         </div>
       )}
@@ -316,11 +316,11 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
             <RecorderElapsedText
               getElapsedSec={recorder.getElapsedSec}
               subscribeElapsed={recorder.subscribeElapsed}
-              prefix="REC "
+              prefix={t('recorder.recPrefix')}
             />
           </span>
         ) : (
-          <span className={styles.liveBadge}>LIVE PREVIEW</span>
+          <span className={styles.liveBadge}>{t('recorder.livePreview')}</span>
         )}
 
         <div className={styles.overlayBtnGroup}>
@@ -329,8 +329,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
             className={styles.overlayIconBtn}
             disabled={!recorder.previewStream}
             aria-pressed={recorder.mirrorPreview}
-            aria-label="Mirror live video preview"
-            title="Mirror live preview only (saved video stays unmirrored)"
+            aria-label={t('recorder.mirrorPreviewAria')}
+            title={t('recorder.mirrorPreviewTitle')}
             onClick={() => recorder.setMirrorPreview(!recorder.mirrorPreview)}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
@@ -343,8 +343,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
             className={styles.overlayIconBtn}
             disabled={!recorder.previewStream && !compactFloating}
             aria-pressed={compactFloating}
-            aria-label={compactFloating ? 'Dock video back into panel' : 'Float as Picture-in-Picture'}
-            title={compactFloating ? 'Dock video back into panel' : 'Float as Picture-in-Picture'}
+            aria-label={t(compactFloating ? 'recorder.dockBackAria' : 'recorder.floatPipTitle')}
+            title={t(compactFloating ? 'recorder.dockBackAria' : 'recorder.floatPipTitle')}
             onClick={() => setIsFloatingPip((prev) => !prev)}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
@@ -356,8 +356,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
             <button
               type="button"
               className={styles.overlayIconBtn}
-              aria-label="Open native OS Picture-in-Picture window"
-              title="Open native OS Picture-in-Picture window"
+              aria-label={t('recorder.nativePipAria')}
+              title={t('recorder.nativePipAria')}
               onClick={() => {
                 if (canUseNativePip(videoRef.current)) {
                   void handleToggleNativePip();
@@ -391,8 +391,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                 <RecorderElapsedText
                   getElapsedSec={recorder.getElapsedSec}
                   subscribeElapsed={recorder.subscribeElapsed}
-                  prefix="REC "
-                  suffix=" · 24-bit WAV"
+                  prefix={t('recorder.recPrefix')}
+                  suffix={t('recorder.recWavSuffix')}
                 />
               </>
             ) : (
@@ -400,16 +400,16 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                 <span className="material-symbols-outlined" aria-hidden="true">
                   mic
                 </span>
-                <span>Audio-only · Camera off · 24-bit WAV</span>
+                <span>{t('recorder.audioOnlyDesc')}</span>
               </>
             )}
           </span>
-          {hasBackingTrack && <span className={styles.audioOnlyTag}>Song Synced</span>}
+          {hasBackingTrack && <span className={styles.audioOnlyTag}>{t('recorder.songSynced')}</span>}
         </div>
       ) : activeFloatingPip ? (
         <div className={styles.pipCollapsedStrip}>
           <span className={styles.toggleHintInline}>
-            Video is floating in Picture-in-Picture mode.
+            {t('recorder.floatingPipNote')}
           </span>
           <Button
             variant="secondary"
@@ -417,7 +417,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
             icon="pip_exit"
             onClick={() => setIsFloatingPip(false)}
           >
-            Dock Here
+            {t('recorder.dockHere')}
           </Button>
         </div>
       ) : (
@@ -427,11 +427,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
       <div
         className={styles.metersCard}
         role="group"
-        aria-label={
-          hasBackingTrack
-            ? 'Live recorded guitar and track loudness meters'
-            : 'Live recorded guitar loudness meter'
-        }
+        aria-label={t(hasBackingTrack ? 'recorder.metersTrackAria' : 'recorder.metersGuitarAria')}
       >
         <RecorderDualMeters
           getMeterSnapshot={recorder.getMeterSnapshot}
@@ -458,22 +454,22 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
               className={styles.balanceSummary}
               title={
                 !recorder.isAudioInputArmed
-                  ? 'Guitar audio input waits until playback pauses or Record is pressed so macOS CoreAudio never interrupts active song playback.'
+                  ? t('recorder.inputWaitTooltip')
                   : suggestion?.summary ??
-                    'Play along with the track to observe live guitar vs. track balance'
+                    t('recorder.playAlongBalanceHint')
               }
             >
               {!recorder.isAudioInputArmed
-                ? recorder.isArmingAudio
-                  ? 'Connecting guitar input…'
-                  : 'Input arms on pause or Record'
+                ? t(recorder.isArmingAudio ? 'recorder.connectingGuitarInput' : 'recorder.armsOnPauseOrRec')
                 : suggestion
                   ? suggestion.status === 'balanced'
-                    ? `Balanced (${suggestion.currentDiffDb >= 0 ? '+' : ''}${suggestion.currentDiffDb.toFixed(1)} dB)`
+                    ? t('recorder.balancedDb', {
+                        diff: `${suggestion.currentDiffDb >= 0 ? '+' : ''}${suggestion.currentDiffDb.toFixed(1)}`,
+                      })
                     : suggestion.status === 'guitar-loud'
-                      ? `Guitar +${suggestion.currentDiffDb.toFixed(1)} dB louder`
-                      : `Guitar ${suggestion.currentDiffDb.toFixed(1)} dB quieter`
-                  : 'Play along to check mix balance…'}
+                      ? t('recorder.guitarLouderDb', { diff: suggestion.currentDiffDb.toFixed(1) })
+                      : t('recorder.guitarQuieterDb', { diff: suggestion.currentDiffDb.toFixed(1) })
+                  : t('recorder.playAlongCheckBalance')}
             </span>
             {!recorder.isAudioInputArmed && isReady && !recorder.isArmingAudio && (
               <button
@@ -481,7 +477,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                 className={styles.balanceApplyBtn}
                 onClick={() => void recorder.armAudioInput()}
               >
-                Arm Now
+                {t('recorder.armNow')}
               </button>
             )}
             {recorder.isAudioInputArmed && suggestion && suggestion.status !== 'balanced' && (
@@ -490,8 +486,10 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                 className={styles.balanceApplyBtn}
                 onClick={recorder.applyBalanceSuggestion}
               >
-                Apply {Math.round(suggestion.recommendedGuitarGain * 100)}% /{' '}
-                {Math.round(suggestion.recommendedBackingGain * 100)}%
+                {t('recorder.applySplit', {
+                  gtr: Math.round(suggestion.recommendedGuitarGain * 100),
+                  backing: Math.round(suggestion.recommendedBackingGain * 100),
+                })}
               </button>
             )}
           </div>
@@ -503,14 +501,14 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
           >
             <span className={styles.balanceSummary}>
               {!recorder.isAudioInputArmed
-                ? recorder.isArmingAudio
-                  ? 'Connecting guitar input…'
-                  : recorder.isLiveRigInput
-                    ? 'Live Rig will auto-arm on Record'
-                    : 'Input arms on Record'
-                : recorder.isLiveRigInput
-                  ? 'Capturing processed Live Rig output'
-                  : 'Direct audio input armed'}
+                ? t(
+                    recorder.isArmingAudio
+                      ? 'recorder.connectingGuitarInput'
+                      : recorder.isLiveRigInput
+                        ? 'recorder.liveRigAutoArm'
+                        : 'recorder.armsOnRec',
+                  )
+                : t(recorder.isLiveRigInput ? 'recorder.capturingLiveRig' : 'recorder.directInputArmed')}
             </span>
             {!recorder.isAudioInputArmed && isReady && !recorder.isArmingAudio && (
               <button
@@ -518,7 +516,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                 className={styles.balanceApplyBtn}
                 onClick={() => void recorder.armAudioInput()}
               >
-                Arm Now
+                {t('recorder.armNow')}
               </button>
             )}
           </div>
@@ -546,20 +544,16 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
         }}
       >
         {isSaving ? (
-          isAudioOnly ? (
-            'Saving Audio…'
-          ) : (
-            'Saving Video…'
-          )
+          t(isAudioOnly ? 'recorder.savingAudio' : 'recorder.savingVideo')
         ) : isRecording ? (
           <RecorderElapsedText
             getElapsedSec={recorder.getElapsedSec}
             subscribeElapsed={recorder.subscribeElapsed}
-            prefix="Stop & Save ("
+            prefix={t('recorder.stopAndSavePrefix')}
             suffix=")"
           />
         ) : (
-          'Start Recording'
+          t('recorder.startRecording')
         )}
       </Button>
     </div>
@@ -570,13 +564,13 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
       {hasBackingTrack ? (
         <div className={styles.syncBox}>
           <div className={styles.syncHeaderRow}>
-            <span className={styles.fieldLabel}>Recorded Mix Balance</span>
+            <span className={styles.fieldLabel}>{t('recorder.recordedMixBalance')}</span>
             <Button
               variant={isAutoBalancing ? 'danger' : 'secondary'}
               size="sm"
               icon={isAutoBalancing ? 'close' : 'graphic_eq'}
               disabled={isBusy || isCalibrating || (!isReady && !isAutoBalancing)}
-              title="Observe live guitar & track loudness for 5 seconds and balance automatically — no headphone monitoring needed"
+              title={t('recorder.autoBalanceTitle')}
               onClick={() => {
                 if (isAutoBalancing) {
                   recorder.cancelAutoBalance();
@@ -586,8 +580,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
               }}
             >
               {isAutoBalancing
-                ? `Cancel (${recorder.autoBalance.secondsLeft}s)`
-                : 'Auto-Balance (5s)'}
+                ? t('recorder.cancelTimed', { sec: recorder.autoBalance.secondsLeft })
+                : t('recorder.autoBalance5s')}
             </Button>
           </div>
 
@@ -595,7 +589,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
             <div className={styles.fieldGroup}>
               <div className={styles.fieldLabelRow}>
                 <label htmlFor={guitarGainId} className={styles.fieldLabel}>
-                  Recorded Guitar
+                  {t('recorder.recordedGuitar')}
                 </label>
                 <span className={styles.fieldValue}>
                   {Math.round(recorder.guitarGain * 100)}%
@@ -608,7 +602,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                 max={1.5}
                 step={0.02}
                 value={recorder.guitarGain}
-                aria-valuetext={`${Math.round(recorder.guitarGain * 100)} percent`}
+                aria-valuetext={t('songs.percentText', { pct: Math.round(recorder.guitarGain * 100) })}
                 className={styles.slider}
                 onChange={(e) => recorder.setGuitarGain(Number(e.target.value))}
               />
@@ -617,7 +611,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
             <div className={styles.fieldGroup}>
               <div className={styles.fieldLabelRow}>
                 <label htmlFor={backingGainId} className={styles.fieldLabel}>
-                  Recorded Track
+                  {t('recorder.recordedTrack')}
                 </label>
                 <span className={styles.fieldValue}>
                   {Math.round(recorder.backingGain * 100)}%
@@ -630,7 +624,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                 max={1.5}
                 step={0.02}
                 value={recorder.backingGain}
-                aria-valuetext={`${Math.round(recorder.backingGain * 100)} percent`}
+                aria-valuetext={t('songs.percentText', { pct: Math.round(recorder.backingGain * 100) })}
                 className={styles.slider}
                 onChange={(e) => recorder.setBackingGain(Number(e.target.value))}
               />
@@ -638,8 +632,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
           </div>
 
           <span className={styles.syncHint}>
-            Compares live guitar &amp; track loudness with zero headphone monitoring; saved
-            automatically.
+            {t('recorder.autoBalanceHint')}
           </span>
 
           {recorder.autoBalance.message && (
@@ -663,7 +656,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
           <div className={styles.fieldGroup}>
             <div className={styles.fieldLabelRow}>
               <label htmlFor={guitarGainId} className={styles.fieldLabel}>
-                Recorded Guitar Level
+                {t('recorder.recordedGuitarLevel')}
               </label>
               <span className={styles.fieldValue}>
                 {Math.round(recorder.guitarGain * 100)}%
@@ -676,7 +669,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
               max={1.5}
               step={0.02}
               value={recorder.guitarGain}
-              aria-valuetext={`${Math.round(recorder.guitarGain * 100)} percent`}
+              aria-valuetext={t('songs.percentText', { pct: Math.round(recorder.guitarGain * 100) })}
               className={styles.slider}
               onChange={(e) => recorder.setGuitarGain(Number(e.target.value))}
             />
@@ -688,7 +681,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
         {!isAudioOnly && (
           <div className={styles.fieldGroup}>
             <label htmlFor={cameraSelectId} className={styles.fieldLabel}>
-              Camera
+              {t('recorder.camera')}
             </label>
             <select
               id={cameraSelectId}
@@ -698,7 +691,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
               onChange={(e) => recorder.setSelectedCameraId(e.target.value)}
             >
               {recorder.cameras.length === 0 ? (
-                <option value="">Detecting cameras…</option>
+                <option value="">{t('recorder.detectingCameras')}</option>
               ) : (
                 recorder.cameras.map((cam) => (
                   <option key={cam.deviceId} value={cam.deviceId}>
@@ -713,10 +706,12 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
         <div className={styles.fieldGroup}>
           <div className={styles.fieldLabelRow}>
             <label htmlFor={audioSelectId} className={styles.fieldLabel}>
-              Guitar Audio Input
+              {t('recorder.guitarAudioInput')}
             </label>
             <span className={styles.fieldValue}>
-              {recorder.isLiveRigInput ? '2ch wet stereo' : `${recorder.detectedChannels}ch raw`}
+              {recorder.isLiveRigInput
+                ? t('recorder.wetStereo2ch')
+                : t('recorder.rawChannels', { count: recorder.detectedChannels })}
             </span>
           </div>
           <select
@@ -729,7 +724,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
             onChange={(e) => recorder.setSelectedAudioId(e.target.value)}
           >
             {recorder.audioInputs.length === 0 ? (
-              <option value="">Detecting inputs…</option>
+              <option value="">{t('recorder.detectingInputs')}</option>
             ) : (
               recorder.audioInputs.map((dev) => (
                 <option key={dev.deviceId} value={dev.deviceId}>
@@ -743,7 +738,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
         {!recorder.isLiveRigInput && (
           <div className={styles.fieldGroup}>
             <label htmlFor={channelSelectId} className={styles.fieldLabel}>
-              Input Channels
+              {t('recorder.inputChannels')}
             </label>
             <select
               id={channelSelectId}
@@ -756,7 +751,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
             >
               {RECORDING_CHANNEL_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
-                  {opt.label}
+                  {t(opt.labelKey)}
                 </option>
               ))}
             </select>
@@ -767,7 +762,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
           <div className={styles.syncBox}>
             <div className={styles.syncHeaderRow}>
               <label htmlFor={syncOffsetId} className={styles.fieldLabel}>
-                Guitar Audio Sync: <strong>{recorder.syncCompensationMs} ms</strong>
+                {t('recorder.guitarAudioSync')}
+                <strong>{t('recorder.msValue', { ms: recorder.syncCompensationMs })}</strong>
               </label>
               <Button
                 variant={isCalibrating ? 'danger' : 'secondary'}
@@ -782,7 +778,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                   }
                 }}
               >
-                {isCalibrating ? 'Cancel' : 'Auto-Calibrate (4 beats)'}
+                {t(isCalibrating ? 'common.cancel' : 'recorder.autoCalibrate4')}
               </Button>
             </div>
             <input
@@ -792,7 +788,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
               max={MAX_SYNC_COMPENSATION_MS}
               step={5}
               value={recorder.syncCompensationMs}
-              aria-valuetext={`${recorder.syncCompensationMs} milliseconds`}
+              aria-valuetext={t('recorder.msAria', { ms: recorder.syncCompensationMs })}
               disabled={isCalibrating}
               className={styles.slider}
               onChange={(e) => recorder.setSyncCompensationMs(Number(e.target.value))}
@@ -828,7 +824,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                   checked={recorder.syncWithPlayback}
                   onChange={(e) => recorder.setSyncWithPlayback(e.target.checked)}
                 />
-                <span>Sync with Track Playback</span>
+                <span>{t('recorder.syncWithPlayback')}</span>
               </label>
             )}
 
@@ -843,8 +839,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                   checked={recorder.monitorGuitar}
                   onChange={(e) => recorder.setMonitorGuitar(e.target.checked)}
                 />
-                <span>Monitor Guitar in Headphones</span>
-                <span className={styles.toggleHintInline}>(off for AM4)</span>
+                <span>{t('recorder.monitorGuitarHeadphones')}</span>
+                <span className={styles.toggleHintInline}>{t('recorder.offForAm4')}</span>
               </label>
             )}
           </div>
@@ -864,7 +860,9 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
               {isAudioOnly ? 'mic' : 'videocam'}
             </span>
             <div className={styles.titleTextBlock}>
-              <h2 className={styles.heading}>{isAudioOnly ? 'Record Audio' : 'Record Video'}</h2>
+              <h2 className={styles.heading}>
+                {t(isAudioOnly ? 'recorder.recordAudioTitle' : 'recorder.recordVideoTitle')}
+              </h2>
               <Badge
                 tone={
                   isRecording || recorder.status === 'error' || hasAudioInputError
@@ -878,16 +876,16 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                   <RecorderElapsedText
                     getElapsedSec={recorder.getElapsedSec}
                     subscribeElapsed={recorder.subscribeElapsed}
-                    prefix="REC "
+                    prefix={t('recorder.recPrefix')}
                   />
                 ) : isSaving ? (
-                  'Saving…'
+                  t('recordings.saving')
                 ) : recorder.status === 'initializing' ? (
-                  'Connecting…'
+                  t('drill.connectingEllipsis')
                 ) : recorder.status === 'error' || hasAudioInputError ? (
-                  isAudioOnly ? 'Needs Input' : 'Camera Error'
+                  t(isAudioOnly ? 'recorder.needsInput' : 'recorder.cameraError')
                 ) : (
-                  'Ready'
+                  t('recorder.ready')
                 )}
               </Badge>
             </div>
@@ -900,16 +898,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                 className={`${styles.iconActionBtn} ${activeFloatingPip ? styles.iconActionBtnActive : ''}`}
                 disabled={!recorder.previewStream && !activeFloatingPip}
                 aria-pressed={activeFloatingPip}
-                aria-label={
-                  activeFloatingPip
-                    ? 'Dock video in panel'
-                    : 'Float video as Picture-in-Picture'
-                }
-                title={
-                  activeFloatingPip
-                    ? 'Dock video in panel'
-                    : 'Float as Picture-in-Picture'
-                }
+                aria-label={t(activeFloatingPip ? 'recorder.dockPipAria' : 'recorder.floatPipAria')}
+                title={t(activeFloatingPip ? 'recorder.dockPipAria' : 'recorder.floatPipTitle')}
                 onClick={() => setIsFloatingPip((prev) => !prev)}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">
@@ -921,8 +911,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
               type="button"
               className={styles.iconActionBtn}
               disabled={isBusy}
-              aria-label="Refresh connected cameras and audio interfaces"
-              title="Refresh connected cameras and audio interfaces"
+              aria-label={t('recorder.refreshDevicesAria')}
+              title={t('recorder.refreshDevicesAria')}
               onClick={() => void recorder.refreshDevices()}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
@@ -933,8 +923,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
               type="button"
               className={styles.iconActionBtn}
               disabled={isBusy}
-              aria-label="Close recorder panel"
-              title={isBusy ? 'Stop recording before closing' : 'Close recorder panel'}
+              aria-label={t('recorder.closePanelAria')}
+              title={t(isBusy ? 'recorder.stopBeforeCloseTitle' : 'recorder.closePanelAria')}
               onClick={() => {
                 setIsFloatingPip(false);
                 onClose();
@@ -949,10 +939,13 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
 
         <div className={styles.modeSwitchRow}>
           <SegmentedControl
-            options={RECORDING_MODE_OPTIONS}
+            options={RECORDING_MODE_OPTIONS.map((opt) => ({
+              value: opt.value,
+              label: t(opt.labelKey),
+            }))}
             value={recorder.recordingMode}
             onChange={handleRecordingModeChange}
-            ariaLabel="Recording mode"
+            ariaLabel={t('recorder.modeAria')}
             disabled={isModeSwitchDisabled}
           />
         </div>
@@ -960,9 +953,9 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
         {targetDir && (
           <span
             className={styles.destinationHint}
-            title={`Automatically saves recordings to ${targetDir}`}
+            title={t('recorder.autoSavesTitle', { dir: targetDir })}
           >
-            Auto-saves {isAudioOnly ? 'lossless WAV' : 'video'} to {targetDir}
+            {t(isAudioOnly ? 'recorder.autoSavesWav' : 'recorder.autoSavesVideo', { dir: targetDir })}
           </span>
         )}
 
@@ -994,8 +987,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                 <span className={styles.savedMeta}>
                   {formatStorageBytes(recorder.lastSaved.bytesWritten)} ·{' '}
                   {recorder.lastSaved.savedToMovies
-                    ? `Saved to ${recorder.lastSaved.path}`
-                    : 'Downloaded via browser'}
+                    ? t('recorder.savedTo', { path: recorder.lastSaved.path })
+                    : t('recorder.downloadedViaBrowser')}
                 </span>
               </div>
             </div>
@@ -1007,7 +1000,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                 icon="folder_open"
                 onClick={() => void recorder.revealLastSaved()}
               >
-                Show in Finder
+                {t('recorder.showInFinder')}
               </Button>
             )}
           </div>
@@ -1017,7 +1010,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
       {activeFloatingPip && (
         <aside
           className={`${styles.pipFloating} ${isRecording ? styles.pipFloatingRecording : ''}`}
-          aria-label="Picture-in-Picture camera preview"
+          aria-label={t('recorder.pipPreviewAria')}
         >
           {renderVideoBox(true)}
           <div className={styles.pipFooter}>
@@ -1038,7 +1031,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                 }
               }}
             >
-              {isRecording ? 'Stop' : 'Rec'}
+              {t(isRecording ? 'common.stop' : 'recorder.recShort')}
             </Button>
           </div>
         </aside>

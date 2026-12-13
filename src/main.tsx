@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import { isTauriRuntime } from './audio/nativeRhythmBridge';
-import { renderOAuthCompleteView } from './utils/oauthCallbackView';
+import { renderLocalizedOAuthCompleteView } from './utils/oauthCallbackView';
 import './styles/index.css';
 import App from './App';
 
@@ -29,10 +29,15 @@ const hasPotentialOAuthCallback = Boolean(
 );
 
 if (hasPotentialOAuthCallback && rootEl) {
+  const oauthError = oauthParams?.get('error');
+  const oauthCanceled = oauthParams?.get('canceled') === 'true';
   void import('./audio/tone3000Client')
     .then(({ handleWebOAuthCallbackIfPresent }) => {
       if (handleWebOAuthCallbackIfPresent()) {
-        renderOAuthCompleteView(rootEl);
+        void renderLocalizedOAuthCompleteView(rootEl, {
+          error: oauthError,
+          canceled: oauthCanceled,
+        });
       } else {
         mountApp(rootEl);
       }

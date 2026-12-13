@@ -145,7 +145,7 @@ export function BlockEditorModal({
     setTabCapo(found.capo);
     setDefaultBpm(found.bpm);
     setTabSourceBpm(undefined);
-    if (!title.trim() || title === 'Custom Technique Drill') {
+    if (!title.trim() || title === t('builder.customDrill') || title === 'Custom Technique Drill') {
       setTitle(found.title);
     }
   };
@@ -156,8 +156,8 @@ export function BlockEditorModal({
     const existing = library.tabs.find((t) => t.id === docId);
     upsertTab({
       id: docId,
-      title: title.trim() || block.title || 'Routine Exercise Tab',
-      artist: existing?.artist ?? 'Routine Builder',
+      title: title.trim() || block.title || t('builder.routineExerciseTab'),
+      artist: existing?.artist ?? t('builder.routineBuilder'),
       folderId: existing?.folderId ?? null,
       bpm: tabSourceBpm ?? defaultBpm,
       tuning: tabTuning,
@@ -222,7 +222,7 @@ export function BlockEditorModal({
         normalizedWidget.type === 'caged'
           ? widgetToCagedConfig(normalizedWidget, block.caged)
           : undefined,
-      cues: cues.length > 0 || block.libraryExerciseId || snapshot || widget.type === 'study' ? cues : ['Focus on relaxed hands and clean timing.'],
+      cues: cues.length > 0 || block.libraryExerciseId || snapshot || widget.type === 'study' ? cues : [t('builder.defaultCue')],
       tabBars: hasTab ? tabBars : undefined,
       tabTuning: hasTab ? tabTuning : undefined,
       tabSourceBpm: hasTab ? tabSourceBpm : undefined,
@@ -421,7 +421,7 @@ export function BlockEditorModal({
                     .map((line) => line.trim())
                     .filter(Boolean);
                   void exportTabDocumentToPdf({
-                    title: title.trim() || block.title || 'Exercise Tab',
+                    title: title.trim() || block.title || t('builder.exerciseTab'),
                     subtitle: block.subtitle,
                     tuning: formatTuningSummary(tabTuning),
                     guitarTuning: tabTuning,
@@ -429,7 +429,7 @@ export function BlockEditorModal({
                     notes: cues,
                     tracks: [
                       {
-                        name: title.trim() || block.title || 'Exercise Tab',
+                        name: title.trim() || block.title || t('builder.exerciseTab'),
                         bpm: defaultBpm,
                         guitarTuning: tabTuning,
                         bars: tabBars,

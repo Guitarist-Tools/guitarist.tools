@@ -184,7 +184,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const handleBypassGlobalRig = () => {
     setGlobalRigEnabled(false);
     void import('../../audio/liveSongRigController').then((m) => m.bypassGlobalLiveRig());
-    showAppToast({ tone: 'info', message: 'Global rig bypassed.' });
+    showAppToast({ tone: 'info', message: t('rig.globalBypassed') });
     window.requestAnimationFrame(() => {
       document.getElementById('main-content')?.focus();
     });
@@ -228,11 +228,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   // and emit SPA page_view events to Google Analytics / GTM on web deployments.
   useEffect(() => {
     const entry = ROUTE_TITLES.find((r) => r.match(location.pathname));
-    const title = entry ? t(entry.titleKey) : 'guitarist.tools — Studio Precision Practice';
+    const title = entry ? t(entry.titleKey) : t('route.defaultTitle');
     document.title = title;
     trackWebPageView(location.pathname, location.search, title);
     const active = document.activeElement;
-    if (active instanceof HTMLElement && active.closest('nav[aria-label="Mobile"]')) {
+    if (active instanceof HTMLElement && active.closest('nav[data-mobile-nav="true"]')) {
       active.blur();
     }
   }, [location.pathname, location.search, t]);
@@ -331,7 +331,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {t('nav.skipToContent')}
       </a>
 
-      <aside ref={sidebarRef} className={styles.sidebar} aria-label="Studio navigation">
+      <aside ref={sidebarRef} className={styles.sidebar} aria-label={t('nav.studioNavigation')}>
         {isDesktopApp ? (
           <div className={styles.brand}>
             <span className={styles.brandMark} aria-hidden="true">
@@ -340,7 +340,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {!sidebarCollapsed && <BrandWordmark />}
           </div>
         ) : (
-          <a href="./" className={styles.brand} aria-label="Back to guitarist.tools overview">
+          <a href="./" className={styles.brand} aria-label={t('nav.backToOverview')}>
             <span className={styles.brandMark} aria-hidden="true">
               <BrandLogoMark size={30} />
             </span>
@@ -365,7 +365,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </kbd>
         </button>
 
-        <nav id="primary-sidebar-nav" className={styles.sideNav} aria-label="Primary">
+        <nav id="primary-sidebar-nav" className={styles.sideNav} aria-label={t('nav.primaryNav')}>
           {visibleNavGroups.map((group) => (
             <div key={group.labelKey} className={styles.navGroup}>
               <div className={styles.navGroupLabel}>{t(group.labelKey)}</div>
@@ -523,7 +523,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      <nav className={styles.mobileBar} aria-label="Mobile">
+      <nav className={styles.mobileBar} data-mobile-nav="true" aria-label={t('nav.mobileNav')}>
         {mobilePrimaryTabs.map((item) => (
           <NavLink
             key={item.to}

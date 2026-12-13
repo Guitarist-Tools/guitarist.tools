@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import type { TabBuilderToolbarProps } from './TabBuilderToolbar';
 import {
@@ -10,10 +11,10 @@ import styles from './TabBuilder.module.css';
 
 type MobileDrawerTab = 'playback' | 'edit' | 'tools';
 
-const DRAWER_TABS: readonly { id: MobileDrawerTab; label: string; icon: string }[] = [
-  { id: 'edit', label: 'Edit', icon: 'edit_note' },
-  { id: 'playback', label: 'Playback', icon: 'speed' },
-  { id: 'tools', label: 'More', icon: 'construction' },
+const DRAWER_TABS: readonly { id: MobileDrawerTab; labelKey: TranslationKey; icon: string }[] = [
+  { id: 'edit', labelKey: 'tabs.edit', icon: 'edit_note' },
+  { id: 'playback', labelKey: 'tabStrip.playbackTab', icon: 'speed' },
+  { id: 'tools', labelKey: 'common.more', icon: 'construction' },
 ];
 
 /**
@@ -141,7 +142,7 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
           <span className="material-symbols-outlined" aria-hidden="true">
             {openTab !== null ? 'expand_less' : 'tune'}
           </span>
-          <span>{openTab !== null ? 'Hide' : 'Controls'}</span>
+          <span>{openTab !== null ? t('tabStrip.hideBtn') : t('tabStrip.controlsBtn')}</span>
         </button>
       </div>
 
@@ -173,7 +174,7 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
                   <span className="material-symbols-outlined" aria-hidden="true">
                     {tab.icon}
                   </span>
-                  <span>{tab.label}</span>
+                  <span>{t(tab.labelKey)}</span>
                 </button>
               );
             })}
@@ -204,7 +205,9 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
             <span
               className={`${styles.matchPill} ${props.matchNoteLabel ? styles.matchPillNote : ''} mono-tabular`}
             >
-              {props.matchNoteLabel ? `Note: ${props.matchNoteLabel}` : 'Listening…'}
+              {props.matchNoteLabel
+                ? t('tabStrip.noteLabel', { note: props.matchNoteLabel })
+                : t('common.listening')}
             </span>
             <span
               className={`${styles.matchPill} ${props.matchTotalCount > 0 && props.matchAccuracyPct >= 80 ? styles.matchPillSuccess : styles.matchPillAccent} mono-tabular`}

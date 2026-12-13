@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import {
   formatLiveRecTimer,
   shouldConfirmDiscard,
@@ -27,6 +28,7 @@ export function MobileRecordingBanner({
   onToggleFadersLocked,
   markerCount,
 }: MobileRecordingBannerProps) {
+  const { t } = useI18n();
   const gtrPct = Math.round(Math.min(1, Math.max(0, liveStatus.wetPeak)) * 100);
   const dryPct = Math.round(Math.min(1, Math.max(0, liveStatus.dryPeak)) * 100);
 
@@ -35,13 +37,15 @@ export function MobileRecordingBanner({
       <div className={styles.recPill}>
         <span className={styles.pulseDot} aria-hidden="true" />
         <span className={`${styles.recTime} mono-tabular`}>
-          {isCountIn ? `COUNT-IN ${countInBeat}` : `REC ${formatLiveRecTimer(liveStatus.elapsedSec)}`}
+          {isCountIn
+            ? t('recordings.countInBeat', { beat: countInBeat })
+            : t('recordings.recPrefix', { time: formatLiveRecTimer(liveStatus.elapsedSec) })}
         </span>
       </div>
 
-      <div className={styles.metersCol} role="group" aria-label="Guitar and mix headroom meters">
+      <div className={styles.metersCol} role="group" aria-label={t('recordings.headroomMetersAria')}>
         <div className={styles.miniMeter}>
-          <span className={styles.miniLabel}>GTR</span>
+          <span className={styles.miniLabel}>{t('recordings.guitarMeterTag')}</span>
           <div className={styles.miniTrack}>
             <div
               className={`${styles.miniFill} ${liveStatus.clipped ? styles.miniClip : ''}`}
@@ -50,7 +54,7 @@ export function MobileRecordingBanner({
           </div>
         </div>
         <div className={styles.miniMeter}>
-          <span className={styles.miniLabel}>IN</span>
+          <span className={styles.miniLabel}>{t('recordings.inputMeterTag')}</span>
           <div className={styles.miniTrack}>
             <div className={styles.miniFill} style={{ width: `${Math.max(4, dryPct)}%` }} />
           </div>
@@ -60,7 +64,7 @@ export function MobileRecordingBanner({
       {markerCount > 0 && (
         <span className={`${styles.markerBadge} mono-tabular`}>
           <span aria-hidden="true">⚑ {markerCount}</span>
-          <span className="sr-only">{markerCount} riff markers</span>
+          <span className="sr-only">{t('recordings.riffMarkersSr', { count: markerCount })}</span>
         </span>
       )}
 
@@ -73,7 +77,9 @@ export function MobileRecordingBanner({
         <span className="material-symbols-outlined" aria-hidden="true">
           {fadersLocked ? 'lock' : 'lock_open'}
         </span>
-        <span className={styles.lockLabel}>{fadersLocked ? 'Locked' : 'Unlock'}</span>
+        <span className={styles.lockLabel}>
+          {fadersLocked ? t('recordings.locked') : t('recordings.unlock')}
+        </span>
       </button>
     </div>
   );
@@ -101,6 +107,7 @@ export function MobileRecordingDock({
   onStopAndSave,
   onRetry,
 }: MobileRecordingDockProps) {
+  const { t } = useI18n();
   const [armDiscardConfirm, setArmDiscardConfirm] = useState(false);
   const discardTimerRef = useRef<number | null>(null);
 
@@ -134,7 +141,7 @@ export function MobileRecordingDock({
   };
 
   return (
-    <div className={styles.dock} role="region" aria-label="Live recording controls">
+    <div className={styles.dock} role="region" aria-label={t('recordings.liveControlsAria')}>
       <button
         type="button"
         className={`${styles.sideBtn} ${armDiscardConfirm ? styles.sideBtnDangerArmed : ''}`}
@@ -144,8 +151,12 @@ export function MobileRecordingDock({
         <span className="material-symbols-outlined" aria-hidden="true">
           {armDiscardConfirm ? 'delete_forever' : 'close'}
         </span>
-        <span>{armDiscardConfirm ? 'Confirm?' : 'Discard'}</span>
-        <span className="sr-only">{armDiscardConfirm ? ' Discard take' : ' take'}</span>
+        <span>
+          {armDiscardConfirm ? t('recordings.confirmQuestion') : t('recordings.discard')}
+        </span>
+        <span className="sr-only">
+          {armDiscardConfirm ? t('recordings.confirmDiscardSr') : t('recordings.discardTakeSr')}
+        </span>
       </button>
 
       <div className={styles.centerCluster}>
@@ -158,8 +169,8 @@ export function MobileRecordingDock({
           <span className="material-symbols-outlined" aria-hidden="true">
             flag
           </span>
-          <span className={styles.markLabel}>Mark</span>
-          <span className="sr-only"> riff timestamp</span>
+          <span className={styles.markLabel}>{t('recordings.mark')}</span>
+          <span className="sr-only">{t('recordings.markTimestampSr')}</span>
         </button>
 
         <button
@@ -169,8 +180,12 @@ export function MobileRecordingDock({
           onClick={onStopAndSave}
         >
           <span className={styles.stopSquare} aria-hidden="true" />
-          <span className={styles.stopText}>{isStopping ? 'Saving…' : 'Stop'}</span>
-          <span className="sr-only">{isStopping ? ' recording' : ' and save recording'}</span>
+          <span className={styles.stopText}>
+            {isStopping ? t('recordings.saving') : t('recordings.stopShort')}
+          </span>
+          <span className="sr-only">
+            {isStopping ? t('recordings.savingSr') : t('recordings.stopAndSaveSr')}
+          </span>
         </button>
       </div>
 
@@ -183,8 +198,8 @@ export function MobileRecordingDock({
         <span className="material-symbols-outlined" aria-hidden="true">
           replay
         </span>
-        <span>Retry</span>
-        <span className="sr-only"> take from start</span>
+        <span>{t('common.retry')}</span>
+        <span className="sr-only">{t('recordings.retryTakeSr')}</span>
       </button>
     </div>
   );

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import type { TranslationKey } from '../../i18n/locales/en';
+import { useI18n } from '../../i18n/useI18n';
 import {
   deleteMobileRecording,
   exportMobileRecording,
@@ -40,10 +42,10 @@ interface MobileTakesSheetProps {
   readonly onTakeDeleted?: (id: string) => void;
 }
 
-const TRACK_LABELS: Record<AuditionTrackKind, string> = {
-  mix: 'Full Mix',
-  wet: 'Guitar Only',
-  dry_di: 'Dry DI',
+const TRACK_LABEL_KEYS: Record<AuditionTrackKind, TranslationKey> = {
+  mix: 'recordings.track.mix',
+  wet: 'recordings.track.wet',
+  dry_di: 'recordings.track.dryDi',
 };
 
 export function MobileTakesSheet({
@@ -57,6 +59,7 @@ export function MobileTakesSheet({
   onTakeUpdated,
   onTakeDeleted,
 }: MobileTakesSheetProps) {
+  const { t } = useI18n();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const trackTabListId = useId();
   const trackTabRefs = useRef<Partial<Record<AuditionTrackKind, HTMLButtonElement | null>>>({});
@@ -250,7 +253,7 @@ export function MobileTakesSheet({
   const handleTogglePlay = () => {
     const el = audioRef.current;
     if (!el || !audioUrl) {
-      showAppToast({ tone: 'info', message: 'Audio playback requires the local recording stream.' });
+      showAppToast({ tone: 'info', message: t('recordings.playbackRequiresStream') });
       return;
     }
     if (isPlaying) {
@@ -319,7 +322,10 @@ export function MobileTakesSheet({
       publishPlayhead(0, true);
       setAudioReloadSeq((n) => n + 1);
       onTakeUpdated?.(updated);
-      showAppToast({ tone: 'success', message: `Trimmed to ${formatTakeDuration(updated.durationSec)}` });
+      showAppToast({
+        tone: 'success',
+        message: t('recordings.trimmedToast', { duration: formatTakeDuration(updated.durationSec) }),
+      });
     } catch (err) {
       showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -347,7 +353,7 @@ export function MobileTakesSheet({
     setBusyAction('export');
     try {
       const res = await exportMobileRecording(take.id, activeTrack);
-      showAppToast({ tone: 'success', message: `Exported ${res.fileName}` });
+      showAppToast({ tone: 'success', message: t('recordings.exportedToast', { file: res.fileName }) });
     } catch (err) {
       showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -360,7 +366,7 @@ export function MobileTakesSheet({
     try {
       const updated = await syncMobileRecordingToComputer(take.id);
       onTakeUpdated?.(updated);
-      showAppToast({ tone: 'success', message: 'Synced to computer' });
+      showAppToast({ tone: 'success', message: t('recordings.syncedToComputerToast') });
     } catch (err) {
       showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -379,7 +385,7 @@ export function MobileTakesSheet({
       await deleteMobileRecording(take.id);
       onTakeDeleted?.(take.id);
       onClose();
-      showAppToast({ tone: 'info', message: 'Recording deleted' });
+      showAppToast({ tone: 'info', message: t('recordings.deletedToast') });
     } catch (err) {
       showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -389,7 +395,7 @@ export function MobileTakesSheet({
 
   const metaLine = [
     take.source === 'song_take' ? take.songTitle : take.rigName,
-    `${Math.round(take.sampleRate / 1000)} kHz 24-bit WAV`,
+    t('recordings.wavMeta', { khz: Math.round(take.sampleRate / 1000) }),
     formatTakeDuration(take.durationSec),
     formatRecordingSize(take.totalBytes),
   ]
@@ -399,15 +405,20 @@ export function MobileTakesSheet({
   const hasTakeSwitcher = Boolean(takes && takes.length > 1 && onSelectTake);
 
   return (
-    <MobileActionSheet open={open} onClose={handleCloseSheet} title="Take Review & Export">
+    <MobileActionSheet open={open} onClose={handleCloseSheet} title={t('recordings.sheetTitle')}>
       <div className={styles.stack}>
         {(hasTakeSwitcher || onViewAllTakes) && (
           <div className={styles.switcherSection}>
             <div className={styles.switcherHeader}>
               <span className={`${styles.switcherCount} mono-tabular`}>
                 {takes && takes.length > 0
-                  ? `${takes.length} saved ${takes.length === 1 ? 'take' : 'takes'}`
-                  : 'Saved take'}
+                  ? t(
+                      takes.length === 1
+                        ? 'recordings.savedTakeCountOne'
+                        : 'recordings.savedTakesCount',
+                      { count: takes.length },
+                    )
+                  : t('recordings.savedTakeFallback')}
               </span>
               {onViewAllTakes && (
                 <button
@@ -418,7 +429,7 @@ export function MobileTakesSheet({
                     onViewAllTakes();
                   }}
                 >
-                  <span>View all takes</span>
+                  <span>{t('recordings.viewAllTakes')}</span>
                   <span className="material-symbols-outlined" aria-hidden="true">
                     chevron_right
                   </span>
@@ -430,7 +441,7 @@ export function MobileTakesSheet({
               <div
                 className={styles.takeSwitcherRow}
                 role="group"
-                aria-label="Switch saved take"
+                aria-label={t('recordings.switchTakeAria')}
               >
                 {takes.map((item, idx) => {
                   const selected = item.id === take.id;
@@ -452,7 +463,7 @@ export function MobileTakesSheet({
                     >
                       <span className={styles.takeChipTitle}>
                         {item.starred ? '★ ' : ''}
-                        {item.title || `Take ${takes.length - idx}`}
+                        {item.title || t('recordings.takeTitleFallback', { number: takes.length - idx })}
                       </span>
                       <span className={`${styles.takeChipDur} mono-tabular`}>
                         {formatTakeDuration(item.durationSec)}
@@ -469,7 +480,7 @@ export function MobileTakesSheet({
           <input
             type="text"
             className={styles.titleInput}
-            aria-label="Take title"
+            aria-label={t('recordings.takeTitleAria')}
             value={titleDraft}
             onChange={(e) => setTitleDraft(e.target.value)}
             onBlur={() => void handleSaveTitle()}
@@ -484,7 +495,7 @@ export function MobileTakesSheet({
           <button
             type="button"
             className={`${styles.starBtn} ${take.starred ? styles.starBtnActive : ''}`}
-            aria-label={take.starred ? 'Unstar take' : 'Star take'}
+            aria-label={take.starred ? t('recordings.unstarTake') : t('recordings.starTake')}
             aria-pressed={take.starred}
             onClick={() => void handleToggleStar()}
           >
@@ -500,7 +511,7 @@ export function MobileTakesSheet({
           <div
             className={styles.trackSwitch}
             role="tablist"
-            aria-label="Audition track"
+            aria-label={t('recordings.auditionTrackAria')}
             onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
               if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
               const currentIdx = availableTracks.indexOf(activeTrack);
@@ -548,7 +559,7 @@ export function MobileTakesSheet({
                     setActiveTrack(track);
                   }}
                 >
-                  {TRACK_LABELS[track]}
+                  {t(TRACK_LABEL_KEYS[track])}
                 </button>
               );
             })}
@@ -582,7 +593,7 @@ export function MobileTakesSheet({
           <button
             type="button"
             className={styles.playBtn}
-            aria-label={isPlaying ? 'Pause take' : 'Play take'}
+            aria-label={isPlaying ? t('recordings.pauseTake') : t('recordings.playTake')}
             onClick={handleTogglePlay}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
@@ -596,8 +607,11 @@ export function MobileTakesSheet({
             </span>
             <span className={`${styles.timeSub} mono-tabular`}>
               {hasTrimChange
-                ? `Crop ${formatTakeDuration(trimStart)} → ${formatTakeDuration(trimEnd)}`
-                : 'Drag handles to crop · Tap wave to seek'}
+                ? t('recordings.cropRange', {
+                    start: formatTakeDuration(trimStart),
+                    end: formatTakeDuration(trimEnd),
+                  })
+                : t('recordings.cropHint')}
             </span>
           </div>
 
@@ -607,7 +621,7 @@ export function MobileTakesSheet({
                 type="button"
                 className={styles.resetTrimBtn}
                 disabled={busyAction !== null}
-                aria-label="Reset crop handles"
+                aria-label={t('recordings.resetCropAria')}
                 onClick={handleResetTrim}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">
@@ -623,7 +637,7 @@ export function MobileTakesSheet({
                 <span className="material-symbols-outlined" aria-hidden="true">
                   content_cut
                 </span>
-                <span>{busyAction === 'trim' ? 'Trimming…' : 'Apply Trim'}</span>
+                <span>{busyAction === 'trim' ? t('recordings.trimming') : t('recordings.applyTrim')}</span>
               </button>
             </div>
           )}
@@ -678,7 +692,7 @@ export function MobileTakesSheet({
             <span className="material-symbols-outlined" aria-hidden="true">
               ios_share
             </span>
-            <span>{busyAction === 'share' ? 'Opening…' : 'Share'}</span>
+            <span>{busyAction === 'share' ? t('recordings.opening') : t('recordings.share')}</span>
           </button>
 
           <button
@@ -690,7 +704,7 @@ export function MobileTakesSheet({
             <span className="material-symbols-outlined" aria-hidden="true">
               folder_open
             </span>
-            <span>{busyAction === 'export' ? 'Exporting…' : 'Export WAV'}</span>
+            <span>{busyAction === 'export' ? t('recordings.exporting') : t('recordings.exportWav')}</span>
           </button>
 
           <button
@@ -706,8 +720,8 @@ export function MobileTakesSheet({
               {busyAction === 'sync'
                 ? `${syncProgress?.percent ?? 0}%`
                 : take.syncedToDesktop
-                  ? 'Synced'
-                  : 'Sync PC'}
+                  ? t('recordings.synced')
+                  : t('recordings.syncPc')}
             </span>
           </button>
 
@@ -720,7 +734,7 @@ export function MobileTakesSheet({
             <span className="material-symbols-outlined" aria-hidden="true">
               delete_outline
             </span>
-            <span>{confirmDelete ? 'Confirm' : 'Delete'}</span>
+            <span>{confirmDelete ? t('recordings.confirm') : t('common.delete')}</span>
           </button>
         </div>
       </div>

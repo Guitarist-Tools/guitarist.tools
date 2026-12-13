@@ -1,4 +1,6 @@
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
+import type { TranslationKey } from '../../i18n/locales/en';
+import { useI18n } from '../../i18n/useI18n';
 import { MobileActionSheet } from '../ui/MobileActionSheet';
 import type { CaptureMode } from '../../recordings/mobileRecordingTypes';
 import styles from './MobileRecordSetupSheet.module.css';
@@ -23,18 +25,18 @@ interface MobileRecordSetupSheetProps {
 
 const CAPTURE_OPTIONS: readonly {
   readonly id: CaptureMode;
-  readonly label: string;
-  readonly hint: string;
+  readonly labelKey: TranslationKey;
+  readonly hintKey: TranslationKey;
 }[] = [
-  { id: 'rig_mix', label: 'Rig + Mix', hint: 'Guitar & backing' },
-  { id: 'rig_only', label: 'Rig Only', hint: 'Processed amp' },
-  { id: 'rig_di', label: 'Rig + DI', hint: 'Wet + dry re-amp' },
+  { id: 'rig_mix', labelKey: 'recordings.modeRigMix', hintKey: 'recordings.modeRigMixHint' },
+  { id: 'rig_only', labelKey: 'recordings.modeRigOnly', hintKey: 'recordings.modeRigOnlyHint' },
+  { id: 'rig_di', labelKey: 'recordings.modeRigDi', hintKey: 'recordings.modeRigDiHint' },
 ];
 
-const COUNT_IN_OPTIONS: readonly { readonly bars: number; readonly label: string }[] = [
-  { bars: 0, label: 'Off' },
-  { bars: 1, label: '1 Bar' },
-  { bars: 2, label: '2 Bars' },
+const COUNT_IN_OPTIONS: readonly { readonly bars: number; readonly labelKey: TranslationKey }[] = [
+  { bars: 0, labelKey: 'common.off' },
+  { bars: 1, labelKey: 'recordings.countInOneBar' },
+  { bars: 2, labelKey: 'recordings.countInTwoBars' },
 ];
 
 export function MobileRecordSetupSheet({
@@ -54,26 +56,31 @@ export function MobileRecordSetupSheet({
   onOpenRigPicker,
   onStartRecording,
 }: MobileRecordSetupSheetProps) {
+  const { t } = useI18n();
   const radioNav = useRadioGroupKeyboard();
   const hasCaptureChecked = CAPTURE_OPTIONS.some((opt) => opt.id === captureMode);
   const hasCountInChecked = COUNT_IN_OPTIONS.some((opt) => opt.bars === countInBars);
   const peakPct = Math.round(Math.min(1, Math.max(0, inputPeak)) * 100);
   const balanceText =
     guitarGainDb > 0
-      ? `Guitar +${guitarGainDb} dB`
+      ? t('recordings.balancePlus', { db: guitarGainDb })
       : guitarGainDb < 0
-        ? `Guitar ${guitarGainDb} dB`
-        : 'Balanced (0 dB)';
+        ? t('recordings.balanceMinus', { db: guitarGainDb })
+        : t('recordings.balanceZero');
 
   return (
-    <MobileActionSheet open={open} onClose={onClose} title={`Record · ${songTitle}`}>
+    <MobileActionSheet
+      open={open}
+      onClose={onClose}
+      title={t('recordings.recordNamedTitle', { name: songTitle })}
+    >
       <div className={styles.sheetStack}>
         <div className={styles.fieldGroup}>
-          <span className={styles.fieldLabel}>Capture Source</span>
+          <span className={styles.fieldLabel}>{t('recordings.captureSource')}</span>
           <div
             className={styles.modeGrid}
             role="radiogroup"
-            aria-label="Capture source"
+            aria-label={t('recordings.captureSourceAria')}
             onKeyDown={radioNav.onKeyDown}
           >
             {CAPTURE_OPTIONS.map((opt, idx) => {
@@ -88,8 +95,8 @@ export function MobileRecordSetupSheet({
                   className={`${styles.modeCard} ${active ? styles.modeCardActive : ''}`}
                   onClick={() => onChangeCaptureMode(opt.id)}
                 >
-                  <span className={styles.modeTitle}>{opt.label}</span>
-                  <span className={styles.modeHint}>{opt.hint}</span>
+                  <span className={styles.modeTitle}>{t(opt.labelKey)}</span>
+                  <span className={styles.modeHint}>{t(opt.hintKey)}</span>
                 </button>
               );
             })}
@@ -99,17 +106,17 @@ export function MobileRecordSetupSheet({
         <div className={styles.rigCard}>
           <div className={styles.rigCardTop}>
             <div className={styles.rigMeta}>
-              <span className={styles.fieldLabel}>Input & NAM Rig</span>
+              <span className={styles.fieldLabel}>{t('recordings.inputAndRig')}</span>
               <span className={styles.rigName}>
                 <span
                   className={`${styles.liveDot} ${isRigLive ? styles.liveDotOn : ''}`}
                   aria-hidden="true"
                 />
-                {activeRigName ?? 'Auto-Arm Active Rig'}
+                {activeRigName ?? t('recordings.autoArmActiveRig')}
               </span>
             </div>
             <button type="button" className={styles.changeRigBtn} onClick={onOpenRigPicker}>
-              Change Rig
+              {t('recordings.changeRig')}
             </button>
           </div>
           <div
@@ -119,9 +126,9 @@ export function MobileRecordSetupSheet({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuetext={`${peakPct}%`}
-            aria-label="Live input level"
+            aria-label={t('recordings.liveInputAria')}
           >
-            <span className={styles.meterTag}>IN</span>
+            <span className={styles.meterTag}>{t('recordings.inputMeterTag')}</span>
             <div className={styles.meterTrack}>
               <div
                 className={`${styles.meterFill} ${peakPct >= 92 ? styles.meterHot : ''}`}
@@ -135,7 +142,7 @@ export function MobileRecordSetupSheet({
         {captureMode === 'rig_mix' && (
           <label className={styles.sliderBlock}>
             <div className={styles.sliderHead}>
-              <span className={styles.fieldLabel}>Guitar vs. Backing Balance</span>
+              <span className={styles.fieldLabel}>{t('recordings.guitarBalanceLabel')}</span>
               <span className={`${styles.sliderValue} mono-tabular`}>{balanceText}</span>
             </div>
             <input
@@ -151,11 +158,11 @@ export function MobileRecordSetupSheet({
         )}
 
         <div className={styles.fieldGroup}>
-          <span className={styles.fieldLabel}>Count-In</span>
+          <span className={styles.fieldLabel}>{t('songs.countIn')}</span>
           <div
             className={styles.countInRow}
             role="radiogroup"
-            aria-label="Count-in bars"
+            aria-label={t('recordings.countInBarsAria')}
             onKeyDown={radioNav.onKeyDown}
           >
             {COUNT_IN_OPTIONS.map((opt, idx) => {
@@ -170,7 +177,7 @@ export function MobileRecordSetupSheet({
                   className={`${styles.countInPill} ${active ? styles.countInPillActive : ''}`}
                   onClick={() => onChangeCountInBars(opt.bars)}
                 >
-                  {opt.label}
+                  {t(opt.labelKey)}
                 </button>
               );
             })}
@@ -182,7 +189,7 @@ export function MobileRecordSetupSheet({
             <span className="material-symbols-outlined" aria-hidden="true">
               repeat
             </span>
-            <span>Loop Punch-In Active ({loopRangeLabel}) — auto-stops at B</span>
+            <span>{t('recordings.loopPunchIn', { range: loopRangeLabel })}</span>
           </div>
         )}
 
@@ -195,7 +202,7 @@ export function MobileRecordSetupSheet({
           }}
         >
           <span className={styles.recDot} aria-hidden="true" />
-          <span>Start Recording</span>
+          <span>{t('recordings.startRecording')}</span>
         </button>
       </div>
     </MobileActionSheet>

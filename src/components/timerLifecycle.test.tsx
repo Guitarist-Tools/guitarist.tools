@@ -500,7 +500,7 @@ describe('Component timer lifecycle & cleanup regressions (AUD-MEM-005)', () => 
 
     const getDiscardBtn = () =>
       collectElements(renderComponent(MobileRecordingDock, props)).find(
-        (el) => el.type === 'button' && textOf(el.props.children).includes('Discard'),
+        (el) => el.type === 'button' && textOf(el.props.children).includes('recordings.discard'),
       )!;
 
     // First tap arms confirm timeout
@@ -516,7 +516,8 @@ describe('Component timer lifecycle & cleanup regressions (AUD-MEM-005)', () => 
     getDiscardBtn().props.onClick!();
     expect(vi.getTimerCount()).toBe(1);
     const confirmBtn = collectElements(renderComponent(MobileRecordingDock, props)).find(
-      (el) => el.type === 'button' && textOf(el.props.children).includes('Confirm?'),
+      (el) =>
+        el.type === 'button' && textOf(el.props.children).includes('recordings.confirmQuestion'),
     )!;
     confirmBtn.props.onClick!();
     expect(onDiscard).toHaveBeenCalledTimes(1);

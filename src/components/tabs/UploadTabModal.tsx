@@ -595,7 +595,7 @@ export function UploadTabModal({
               {typeof progress.charsReceived === 'number' && progress.charsReceived > 0 && (
                 <span>
                   {(progress.charsReceived / 1024).toFixed(1)} KB
-                  {progress.barsDetected ? ` · ~${progress.barsDetected} bars` : ''}
+                  {progress.barsDetected ? ` ${t('tabs.barsDetected', { count: progress.barsDetected })}` : ''}
                 </span>
               )}
               {isParsing && <span>{elapsedSec}s</span>}

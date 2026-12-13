@@ -33,6 +33,7 @@ import {
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
 import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { usePractice } from '../../state/store';
+import { useI18n } from '../../i18n/useI18n';
 import { Button } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
 import { OpenChordFretboard, type PlayedWrongNote } from './OpenChordFretboard';
@@ -60,6 +61,7 @@ const SCHEDULER_INTERVAL_MS = 25;
  * - One-click Auto Speed toggle + SpeedRampControl popover for incremental BPM speedup
  */
 export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: OpenChordProgressionsDrillProps) {
+  const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
   const prefsKey = mode === 'barre' ? 'barreChords' : 'openChords';
   const saved = mode === 'barre' ? data.exercisePrefs.barreChords : data.exercisePrefs.openChords;
@@ -581,20 +583,23 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
     },
   });
 
+  const styleLabel = t(mode === 'barre' ? 'drill.styleBarre' : 'drill.styleOpen');
+  const styleLowerLabel = t(mode === 'barre' ? 'drill.styleBarreLower' : 'drill.styleOpenLower');
+
   return (
     <section
       className={styles.stage}
-      aria-label={mode === 'barre' ? 'Barre chord progressions practice' : 'Open chord progressions practice'}
+      aria-label={t(mode === 'barre' ? 'drill.barreChordPractice' : 'drill.openChordPractice')}
     >
       {/* Minimalistic top control bar */}
       <div className={styles.controlBar}>
         <label className={styles.progressionPicker}>
-          <span className="sr-only">Chord progression</span>
+          <span className="sr-only">{t('drill.chordProgressionLabel')}</span>
           <select
             value={progressionId}
             onChange={(e) => handleSelectProgression(e.target.value)}
             title={`${activeProgression.rank}. ${activeProgression.chords.join(' – ')} · ${activeProgression.roman} (${activeProgression.feel})`}
-            aria-label={`${mode === 'barre' ? 'Barre' : 'Open'} chord progression ordered by popularity`}
+            aria-label={t('drill.orderedByPopularity', { style: styleLabel })}
           >
             {progressions.map((prog) => (
               <option key={prog.id} value={prog.id}>
@@ -611,30 +616,30 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
             icon={isRunning ? 'stop' : 'play_arrow'}
             onClick={handleToggleStart}
           >
-            {isRunning ? 'Stop' : 'Start'}
+            {t(isRunning ? 'common.stop' : 'common.start')}
           </Button>
 
-          <div className={styles.bpmControl} role="group" aria-label="Metronome tempo">
+          <div className={styles.bpmControl} role="group" aria-label={t('drill.metronomeTempoAria')}>
             <button
               type="button"
               className={styles.stepBtn}
               onClick={() => updateBpm(bpm - 5)}
-              aria-label="Decrease tempo by 5 BPM"
+              aria-label={t('drill.decreaseTempo5')}
             >
               −
             </button>
-            <span className={`${styles.bpmReadout} mono-tabular`}>{bpm} BPM</span>
+            <span className={`${styles.bpmReadout} mono-tabular`}>{t('drill.bpmUnit', { bpm })}</span>
             <button
               type="button"
               className={styles.stepBtn}
               onClick={() => updateBpm(bpm + 5)}
-              aria-label="Increase tempo by 5 BPM"
+              aria-label={t('drill.increaseTempo5')}
             >
               +
             </button>
           </div>
 
-          <div className={styles.beatsGroup} role="group" aria-label="Beats per chord">
+          <div className={styles.beatsGroup} role="group" aria-label={t('drill.beatsPerChordAria')}>
             {BEATS_PER_CHORD_OPTIONS.map((b) => (
               <button
                 key={b}
@@ -642,7 +647,10 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
                 className={`${styles.beatPill} mono-tabular`}
                 aria-pressed={beatsPerChord === b}
                 onClick={() => handleChangeBeatsPerChord(b)}
-                title={`${b} ${b === 1 ? 'beat' : 'beats'} per chord`}
+                title={t('drill.beatPerChordTitle', {
+                  count: b,
+                  unit: t(b === 1 ? 'drill.beatSingular' : 'drill.beatPlural'),
+                })}
               >
                 {b}b
               </button>
@@ -654,12 +662,12 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
             className={`${styles.autoRampToggle} ${speedRampConfig.enabled ? styles.autoRampToggleOn : ''}`}
             aria-pressed={speedRampConfig.enabled}
             onClick={handleToggleAutoRamp}
-            title="Automatically increase BPM after each completed cycle"
+            title={t('drill.autoSpeedTitle')}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
               trending_up
             </span>
-            <span>Auto Speed</span>
+            <span>{t('drill.autoSpeed')}</span>
           </button>
 
           <SpeedRampControl
@@ -689,12 +697,12 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
             {currentVoicing.name}
           </span>
           <span className={styles.nextChordHint}>
-            Next: <strong>{nextVoicing.name}</strong>
+            {t('drill.nextLabel')}: <strong>{nextVoicing.name}</strong>
           </span>
         </div>
 
         {/* Circular progression cycle strip */}
-        <div className={styles.cycleStrip} role="list" aria-label="Chord progression cycle">
+        <div className={styles.cycleStrip} role="list" aria-label={t('drill.cycleAria')}>
           {chordSequence.map((v, idx) => {
             const isActive = idx === chordIndex;
             return (
@@ -725,7 +733,7 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
               </span>
             );
           })}
-          <span className={styles.cycleLoopIcon} title="Loops continuously" aria-hidden="true">
+          <span className={styles.cycleLoopIcon} title={t('drill.loopsContinuously')} aria-hidden="true">
             ↻
           </span>
         </div>
@@ -756,8 +764,10 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
             aria-hidden={completedCycles === 0}
           >
             {completedCycles > 0
-              ? `${completedCycles} ${completedCycles === 1 ? 'cycle' : 'cycles'}`
-              : '0 cycles'}
+              ? t(completedCycles === 1 ? 'drill.cycleSingular' : 'drill.cyclePlural', {
+                  count: completedCycles,
+                })
+              : t('drill.cyclePlural', { count: 0 })}
           </span>
         </div>
       </div>
@@ -783,15 +793,15 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
             <span className={styles.errorText} role="alert">{pitch.error}</span>
           ) : isRunning ? (
             pitch.isConnecting ? (
-              `Connecting ${inputShortLabel}…`
+              t('bend.connecting', { input: inputShortLabel })
             ) : (
               <>
-                {pitch.driverLabel ?? `Listening (${inputShortLabel})`}
-                {detectedNoteLabel ? ` · Hearing ${detectedNoteLabel}` : ''}
+                {pitch.driverLabel ?? t('bend.listening', { input: inputShortLabel })}
+                {detectedNoteLabel ? t('drill.hearingNote', { note: detectedNoteLabel }) : ''}
               </>
             )
           ) : (
-            `Press Start to play ${mode === 'barre' ? 'barre' : 'open'} chords in beat with the metronome`
+            t('drill.pressStartChords', { style: styleLowerLabel })
           )}
         </span>
 
@@ -800,7 +810,7 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
             className={styles.deviceSelect}
             value={pitch.selectedDeviceId}
             onChange={(e) => pitch.selectDevice(e.target.value)}
-            aria-label="Audio input device"
+            aria-label={t('drill.audioInputDeviceAria')}
           >
             {pitch.devices.map((d) => (
               <option key={d.id} value={d.id}>

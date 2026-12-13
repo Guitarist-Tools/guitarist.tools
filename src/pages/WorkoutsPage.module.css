@@ -449,6 +449,11 @@
     color: var(--text-muted);
   }
 
+  .paletteSearch {
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
   .paletteList {
     display: flex;
     flex-direction: column;

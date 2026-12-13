@@ -17,6 +17,8 @@ import { TuningControls } from '../settings/GuitarTuningCard';
 import { AdvancedHeatmapFields } from '../exercises/AdvancedHeatmap';
 import { Button, Card, ModalDialog } from '../ui/Primitives';
 import { Duration, HarmonyFields, MelodyFields, NumberField, RhythmFields } from './StudyFields';
+import { indexOrganization, tagChanges, type OrganizationChange } from '../../domain/exerciseOrganization';
+import { TagPicker } from '../exercises/ExerciseOrganization';
 import { StudyIconPicker } from './StudyIconPicker';
 import { StudyPlayer } from './StudyPlayer';
 import { TabFields } from './TabFields';
@@ -59,7 +61,7 @@ interface EditorProps { source?: Study; studies: Study[]; duplicate: boolean }
 export default function StudyEditor({ source, studies, duplicate }: EditorProps) {
   const { t } = useI18n();
   const { setGuard, guardAction } = useNavigationGuard();
-  const { data, saveStudies } = usePractice();
+  const { data, saveStudies, organize } = usePractice();
   const { instrument } = useWorkspaceMode();
   const navigate = useNavigate();
   const stringsGroupId = useId();
@@ -84,10 +86,16 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   const [saving,setSaving] = useState(false);
   const [failed,setFailed] = useState(false);
   const [baselineJson, setBaselineJson] = useState(() => JSON.stringify(initialStudy));
-  const dirty = useMemo(() => JSON.stringify(study) !== baselineJson, [baselineJson, study]);
-  const persist = useCallback(async (row: StudyRevision) => {
+  const organization = useMemo(() => indexOrganization(data.exerciseOrganization), [data.exerciseOrganization]);
+  const [originalIds, setInitialTags] = useState(() => organization.tagsOf(source?.id ?? study.id).map(tag => tag.id));
+  const [selectedIds, setTags] = useState(originalIds);
+  const initialTags = useMemo(() => organization.canonicalTags(originalIds), [organization, originalIds]);
+  const tags = useMemo(() => organization.canonicalTags(selectedIds), [organization, selectedIds]);
+  const musicChanged = useMemo(() => JSON.stringify(study) !== baselineJson, [baselineJson, study]);
+  const dirty = musicChanged || initialTags.length !== tags.length || tags.some(id => !initialTags.includes(id));
+  const persist = useCallback(async (row: StudyRevision, assignment?: OrganizationChange) => {
     setSaving(true);
-    const success = await saveStudies([row]);
+    const success = await saveStudies([row], assignment);
     setFailed(!success);
     setSaving(false);
     return success;
@@ -96,7 +104,6 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   const library = useMemo(() => data.studies ?? [], [data.studies]);
   const saved = getMaterials(library, instrument.id);
   const templates = studies.filter(s => s.template && !data.exerciseVisibility.find(v => v.id === s.id)?.hidden);
-  const categories = [...new Set(studies.map(s => s.category).filter(Boolean))];
   const update = (patch: Partial<Study>) => setStudy({ ...study, ...patch });
   const stale = !duplicate && !!source && source.revision !== study.revision;
   const valid = validateStudy({ ...study, title: study.title || '…' });
@@ -106,14 +113,21 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   }, [navigate, setGuard]);
   const saveStudy = useCallback(async (asCopy = false, closeAfter = true) => {
     if (!valid || !study.title.trim()) { setWarning(true); return false; }
-    const value = asCopy ? duplicateStudy(study,study.title) : { ...study, category: study.category.trim() };
-    if (await persist(reviseStudy(value,library))) {
-      setBaselineJson(JSON.stringify(study));
-      if (closeAfter) close();
-      return true;
+    const copy = asCopy || duplicate || !source;
+    const value = asCopy ? duplicateStudy(study,study.title) : study;
+    const assignment = tagChanges(value.id, copy ? [] : initialTags, tags);
+    if (!copy && !musicChanged) {
+      organize(assignment);
+    } else {
+      // Never revive a historical free-text category when copying a template.
+      const row = reviseStudy(copy ? { ...value, category: '' } : value, library);
+      if (!await persist(row, assignment)) return false;
     }
-    return false;
-  }, [close, library, persist, study, valid]);
+    setInitialTags(tags);
+    setBaselineJson(JSON.stringify(study));
+    if (closeAfter) close();
+    return true;
+  }, [close, duplicate, initialTags, library, musicChanged, organize, persist, source, study, tags, valid]);
   const commit = useCallback((asCopy = false) => saveStudy(asCopy, true), [saveStudy]);
 
   useEffect(() => {
@@ -127,16 +141,18 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
       message: t('study.unsavedMessage'),
       onSave: () => saveStudy(stale, false),
       onDiscard: () => {
+        setTags(initialTags);
         setBaselineJson(JSON.stringify(study));
       },
     });
     return () => setGuard(null);
-  }, [dirty, saveStudy, setGuard, stale, study, t]);
+  }, [dirty, initialTags, saveStudy, setGuard, stale, study, t]);
 
   const applyTemplateSelection = (nextTemplateId: string) => {
     setTemplate(nextTemplateId);
     const base = templates.find(s => s.id === nextTemplateId);
     const cloned = base ? duplicateStudy(base, study.title) : blank();
+    setTags(base ? organization.tagsOf(base.id).map(tag => tag.id) : []);
     const draft: Study = { ...cloned, id: study.id, title: study.title, revision: study.revision, template: false };
     const tuned = retuneStudy(draft, study.tuning);
     const applied = tuned ?? draft;
@@ -247,11 +263,11 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
             <label className={styles.field}>{t('builder.exerciseTitle')}
               <input required maxLength={100} value={study.title} onChange={e => update({ title: e.target.value })} />
             </label>
-            <label className={styles.field}>{t('stats.col.category')}
-              <input maxLength={64} list="study-groups" value={study.category} onChange={e => update({ category: e.target.value })}/>
-              <datalist id="study-groups">{categories.map(c => <option key={c}>{c}</option>)}</datalist>
-            </label>
           </div>
+          <details>
+            <summary>{t('organize.tags')} · {tags.map(id => organization.canonical.get(id)?.name).filter(Boolean).join(', ') || t('organize.untagged')}</summary>
+            <TagPicker selected={tags} change={setTags} />
+          </details>
           <label><input type="checkbox" checked={study.template} onChange={e => update({ template: e.target.checked })} />{t('study.saveAsTemplate')}</label>
           <details>
             <summary>{t('builder.cues')}</summary>

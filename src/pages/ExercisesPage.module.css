@@ -142,12 +142,37 @@
     font-size: var(--text-base);
   }
 
-  .copy > span {
+  .copy > span:not(.organization) {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
 
+  .organization {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    font-size: var(--text-xs);
+  }
+
+  .organization > span {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--space-1);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    --icon-size: 0.9rem;
+  }
+
+  .organization > span > :global(.material-symbols-outlined) {
+    flex-shrink: 0;
+  }
+
+  .tag { color: var(--accent-primary); }
   .category { font-size: var(--text-xs); }
 
   .personal {
@@ -207,7 +232,7 @@
   .picker .search { inline-size: 100%; }
   .picker .row { padding-inline-end: 0; }
   .picker .open { padding-inline: var(--space-3); }
-  .picker .copy > span {
+  .picker .copy > span:not(.organization) {
     white-space: normal;
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -237,7 +262,7 @@
       gap: var(--space-2);
     }
 
-    .copy > span {
+    .copy > span:not(.organization) {
       white-space: normal;
       display: -webkit-box;
       -webkit-line-clamp: 3;

@@ -453,6 +453,9 @@ test.describe('Performance, CLS & Memory Lifecycle Regressions', () => {
     await page.click('[data-showcase-tab="rigs"]');
     await expect(page.locator('[data-hero-mock="rigs"] .gm-stage')).toBeVisible();
 
+    // Wait > 500ms past the click so Chromium counts any lazy-hydration shift as non-input CLS
+    await page.waitForTimeout(550);
+
     // Scroll to below-the-fold Feature 01 Songs Studio (.gms-slider) & Spotlight mocks and verify hydration
     const featureSongs = page.locator('[data-app-mock="songs"]:not([data-hero-mock])');
     await featureSongs.scrollIntoViewIfNeeded();

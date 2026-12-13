@@ -647,7 +647,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
             >
               −1
             </button>
-            <span className={`${styles.bpmReadout} mono-tabular`}>♩ = {t('drill.bpmUnit', { bpm })}</span>
+            <span className={`${styles.bpmReadout} mono-tabular`}><span aria-hidden="true">♩ = </span>{t('drill.bpmUnit', { bpm })}</span>
             <button
               type="button"
               className={styles.nudgeBtn}
@@ -815,8 +815,18 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
         )}
       </Card>
 
-      <TrainerMetronome pattern={clickPattern} onChange={setClickPattern} beats={4}
-        bar={pulse?.bar} tick={pulse?.tick} disabled={phase !== 'idle' && phase !== 'review'} />
+      <TrainerMetronome
+        pattern={clickPattern}
+        onChange={(next) => {
+          setClickPattern(next);
+          if (!clickEnabled) updateExercisePrefs('callResponse', { clickEnabled: true });
+        }}
+        onClear={() => setClickPattern(undefined)}
+        beats={4}
+        bar={pulse?.bar}
+        tick={clickEnabled ? pulse?.tick : undefined}
+        disabled={phase !== 'idle' && phase !== 'review'}
+      />
       <Card className={styles.stageCard}>
         <div className={styles.stageHeader}>
           <div>

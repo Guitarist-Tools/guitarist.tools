@@ -1,7 +1,8 @@
 import { createElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { newStudy, type Study } from '../../domain/studies';
+import { makeMetronome, newStudy, type Study } from '../../domain/studies';
+import { newBlankStudy } from '../../domain/studyModules';
 import { blankTab } from '../../domain/studyTab';
 import { createInitialPracticeData } from '../../state/storage';
 
@@ -37,6 +38,11 @@ vi.mock('react', async () => {
   return {
     ...actual,
     memo: <T,>(c: T) => c,
+    useId: () => {
+      const idx = runtime.index++;
+      if (!(idx in runtime.slots)) runtime.slots[idx] = `:r${idx}:`;
+      return runtime.slots[idx] as string;
+    },
     useRef: <T,>(init: T) => {
       const idx = runtime.index++;
       if (!(idx in runtime.slots)) runtime.slots[idx] = { current: init };
@@ -112,11 +118,11 @@ vi.mock('../../audio/studyPlayer', () => ({
 import { StudyPlayer } from './StudyPlayer';
 import { StudyTempo } from './StudyTempo';
 
-function renderTree(study: Study): ReactElement<Record<string, unknown>> {
+function renderTree(study: Study, extraProps?: Record<string, unknown>): ReactElement<Record<string, unknown>> {
   runtime.index = 0;
   runtime.effectIndex = 0;
   // The keyed transport owns the range controls. This shallow renderer needs to enter it explicitly.
-  const player = StudyPlayer({ study }) as ReactElement<{ study: Study }>;
+  const player = StudyPlayer({ study, ...extraProps }) as ReactElement<{ study: Study }>;
   const renderTransport = player.type as (props: typeof player.props) => ReactElement<Record<string, unknown>>;
   return renderTransport(player.props);
 }
@@ -318,6 +324,49 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
     const compactTab = findElement(tree, el => el.props.tab !== undefined);
     expect(compactTab).not.toBeNull();
     expect(compactTab!.props.onRange).toBeUndefined();
+  });
+
+  it('shows Reset for session overrides on saved metronome studies and clears override when revision changes (M4)', () => {
+    const saved = makeMetronome('guitar', 'Saved', 'woodblock');
+    const study: Study = { ...newStudy('guitar', 'study-saved-met'), metronome: saved, revision: 'rev-1' };
+    let tree = renderTree(study);
+    // No Reset button before editing
+    expect(findElement(tree, el => el.props['aria-label'] === 'common.reset · tools.metronome')).toBeNull();
+    // aria-controls links toggle button to metronome panel id
+    const toggle = findElement(tree, el => el.props['aria-expanded'] !== undefined)!;
+    const panelId = toggle.props['aria-controls'] as string;
+    expect(panelId).toBeTruthy();
+    expect(findElement(tree, el => el.props.id === panelId)).not.toBeNull();
+
+    // Edit metronome in session -> Reset button appears
+    const studyMet = findElement(tree, el => typeof el.props.onChange === 'function' && el.props.value === saved)!;
+    (studyMet.props.onChange as (next: typeof saved) => void)({ ...saved, note: 'eighth' });
+    tree = renderTree(study);
+    const resetBtn = findElement(tree, el => el.props['aria-label'] === 'common.reset · tools.metronome');
+    expect(resetBtn).not.toBeNull();
+
+    // Clicking Reset reverts to saved metronome
+    (resetBtn!.props.onClick as () => void)();
+    tree = renderTree(study);
+    expect(findElement(tree, el => el.props['aria-label'] === 'common.reset · tools.metronome')).toBeNull();
+
+    // Editing again and bumping source.revision clears stale practicePattern automatically
+    const studyMet2 = findElement(tree, el => typeof el.props.onChange === 'function' && el.props.value === saved)!;
+    (studyMet2.props.onChange as (next: typeof saved) => void)({ ...saved, note: 'sixteenth' });
+    tree = renderTree(study);
+    expect(findElement(tree, el => el.props['aria-label'] === 'common.reset · tools.metronome')).not.toBeNull();
+    tree = renderTree({ ...study, revision: 'rev-2' });
+    expect(findElement(tree, el => el.props['aria-label'] === 'common.reset · tools.metronome')).toBeNull();
+  });
+
+  it('renders an Add module CTA inside the blank study card when onEdit is supplied (L6)', () => {
+    const onEdit = vi.fn();
+    const blank = newBlankStudy('guitar', 'study-blank-cta');
+    const tree = renderTree(blank, { onEdit });
+    const addBtn = findElement(tree, el => el.props.children === 'study.addModule');
+    expect(addBtn).not.toBeNull();
+    (addBtn!.props.onClick as () => void)();
+    expect(onEdit).toHaveBeenCalledTimes(1);
   });
 });
 

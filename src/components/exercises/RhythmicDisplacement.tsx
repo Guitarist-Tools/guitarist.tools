@@ -287,8 +287,21 @@ export function RhythmicDisplacement({ settings, bpm = 90, workoutContext }: Rhy
       {pitch.error && (
         <p role="alert">{pitch.error} <Button onClick={pitch.retry}>{t('common.retry')}</Button></p>
       )}
-      <TrainerMetronome pattern={metronome} onChange={setMetronome} disabled={playing}
-        beats={displacementMeter(phrase)} bar={current?.bar} tick={current?.metronomeTick} />
+      <TrainerMetronome
+        pattern={metronome}
+        onChange={(next) => {
+          setMetronome(next);
+          if (!click) {
+            player.current?.setClick(true);
+            setClick(true);
+          }
+        }}
+        onClear={() => setMetronome(undefined)}
+        disabled={playing}
+        beats={displacementMeter(phrase)}
+        bar={current?.bar}
+        tick={click ? current?.metronomeTick : undefined}
+      />
       <DisplacementFields value={phrase} onChange={setPhrase} current={current} results={view.results} />
       <dl className={styles.stats}>
         <div><dt>{t('stats.metric.accuracy')}</dt><dd>{metrics.accuracyPct === undefined ? '—' : `${metrics.accuracyPct}%`}</dd></div>

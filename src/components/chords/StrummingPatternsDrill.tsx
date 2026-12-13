@@ -863,7 +863,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
             >
               −
             </button>
-            <span className={`${styles.bpmReadout} mono-tabular`}>♩ = {t('drill.bpmUnit', { bpm })}</span>
+            <span className={`${styles.bpmReadout} mono-tabular`}><span aria-hidden="true">♩ = </span>{t('drill.bpmUnit', { bpm })}</span>
             <button
               type="button"
               className={styles.stepBtn}
@@ -903,6 +903,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
 
       {/* Focused Target Header + Cycle Strip */}
       <TrainerMetronome bar={pulse?.bar} pattern={clickPattern} onChange={setClickPattern}
+        onClear={() => setClickPattern(undefined)}
         beats={4} tick={pulse?.tick} />
       <div className={styles.chordHeader}>
         <div className={styles.chordIdentity}>

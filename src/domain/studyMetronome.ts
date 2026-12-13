@@ -1,4 +1,4 @@
-import { pulseDefaults, type StudioPulseState } from './studioMetronome';
+import { meterTickStride, pulseDefaults, type StudioPulseState } from './studioMetronome';
 import { studyMeterAt } from './studyTimeline';
 import type { Meter, MetronomeMaterial, Study } from './studyTypes';
 import { validMeter } from './studyValidation';
@@ -27,6 +27,13 @@ export function writtenMeters(study?: Study, current?: Meter) {
     }
   }
   return meters;
+}
+
+/** Study-wide tick stride across all written meters so mixed-meter fixed notes share one grid. */
+export function studyTickStride(study?: Study, current?: Meter): number | undefined {
+  if (!study) return undefined;
+  const stride = meterTickStride([...writtenMeters(study, current).values()].flat());
+  return stride > 0 ? stride : undefined;
 }
 
 export function withStudyPulseState(

@@ -126,20 +126,20 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   let mix: StudyMix = study;
   let timeline = resolveStudy(study, pass, range);
   let frames = studyBarFrames(timeline, barIndex, mix.metronome);
-  function connect() {
+  function connectBuses() {
     bus.connect(ctx.destination);
     backingBus.connect(ctx.destination);
-    tab = study.tab && new TabPlaybackEngine();
-    if (tab && study.tab && timeline.tab) {
-      syncedTab = timeline.tab;
-      const bars = studyAudioBars(syncedTab.bars, range);
-      tab.configure({ bars, activeTrackInstrument: study.instrument, capo: study.tab.capo,
-        studyBarSeconds: new Map(timeline.bars.map(({ index, meter, rate }) => [index, ticks([meter.beats, meter.unit]) * rate])),
-        baseBpm: study.bpm, speedRatio: 1, volume: .8, pedalboard, loopEnabled: false, loopRange: null, clickEnabled: false });
-      tab.startStudyPlayback(bars, study.bpm, study.tab.bpm);
-    }
   }
-  connect();
+  connectBuses();
+  tab = study.tab && new TabPlaybackEngine();
+  if (tab && study.tab && timeline.tab) {
+    syncedTab = timeline.tab;
+    const bars = studyAudioBars(syncedTab.bars, range);
+    tab.configure({ bars, activeTrackInstrument: study.instrument, capo: study.tab.capo,
+      studyBarSeconds: new Map(timeline.bars.map(({ index, meter, rate }) => [index, ticks([meter.beats, meter.unit]) * rate])),
+      baseBpm: study.bpm, speedRatio: 1, volume: .8, pedalboard, loopEnabled: false, loopRange: null, clickEnabled: false });
+    tab.startStudyPlayback(bars, study.bpm, study.tab.bpm);
+  }
   const { meter, rate } = timeline.bars[0]!;
   const spacing = ticks([1,meter.unit]) * rate;
   let count = study.countIn * meter.beats;
@@ -153,6 +153,9 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   let horizon = -Infinity;
   let end = Infinity;
   let pausedAt: number | undefined;
+  let stopped = false;
+  let ended = false;
+  let timer: number | undefined;
   let visible: Cursor | undefined;
 
   function scheduleClick({ when, cursor, frame }: QueuedFrame) {
@@ -273,21 +276,36 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       scheduledBars.shift();
     }
     publish(now - latency);
-    if (now - latency >= end) onEnd();
+    if (now - latency >= end) {
+      ended = true;
+      if (timer !== undefined) {
+        window.clearInterval(timer);
+        timer = undefined;
+      }
+      onEnd();
+    }
   }
   pump();
-  let timer = window.setInterval(pump, 20);
-  function disconnect() {
-    window.clearInterval(timer);
+  if (!stopped && !ended) timer = window.setInterval(pump, 20);
+  function stopTimerAndBuses() {
+    if (timer !== undefined) {
+      window.clearInterval(timer);
+      timer = undefined;
+    }
     bus.disconnect();
     backingBus.disconnect();
-    tab?.dispose();
-    tab = undefined;
   }
 
   return {
-    stop: disconnect,
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      stopTimerAndBuses();
+      tab?.dispose();
+      tab = undefined;
+    },
     setMix(next: StudyMix) {
+      if (stopped) return;
       const now = pausedAt ?? ctx.currentTime;
       const previous = mix;
       mix = next;
@@ -315,18 +333,19 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       }
     },
     pause() {
-      if (pausedAt !== undefined) return;
+      if (stopped || pausedAt !== undefined) return;
       pausedAt = ctx.currentTime;
       // Already rendered audio stays in the output buffer. Replay only future events.
       publish(pausedAt);
-      disconnect();
+      stopTimerAndBuses();
+      tab?.stop();
     },
     resume() {
-      if (pausedAt === undefined) return;
+      if (stopped || pausedAt === undefined) return;
       unlockAudioContextSynchronously(ctx);
       bus = ctx.createGain();
       backingBus = ctx.createGain();
-      connect();
+      connectBuses();
       const delta = ctx.currentTime + .08 - pausedAt;
       pausedAt = undefined;
       start += delta;
@@ -339,8 +358,8 @@ export function playStudy(study: Study, range: StudyRange | undefined,
         item.when += delta;
         schedule(item);
       }
-      timer = window.setInterval(pump, 20);
       pump();
+      if (!stopped && !ended) timer = window.setInterval(pump, 20);
     },
   };
 }

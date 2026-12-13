@@ -895,7 +895,8 @@ export function RhythmSyncMonitor({
             </div>
           </MobileDisclosure>
 
-          <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern} disabled={isPlaying}
+          <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern}
+            onClear={() => setClickPattern(undefined)} disabled={isPlaying}
             initialNote={({ '1/2': 'half', '1/4': 'quarter', '1/8': 'eighth', '1/16': 'sixteenth' } as const)[clickSubdivision]}
             bar={pulse?.bar} tick={pulse?.tick} />
           <div className={styles.transportRow}>

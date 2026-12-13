@@ -5,6 +5,21 @@
     gap: var(--space-4);
   }
 
+  .disclosureStack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .disclosureActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    align-self: flex-start;
+  }
+
   .studioDeck {
     container-name: studio-deck;
     container-type: inline-size;
@@ -178,8 +193,8 @@
   }
 
   .nudgeBtn {
-    min-inline-size: 2.2rem;
-    min-block-size: 1.75rem;
+    min-inline-size: 2.25rem;
+    min-block-size: 2rem;
     padding-inline: 0.45rem;
     border-radius: var(--radius-sm);
     background: var(--surface-elevated);

@@ -639,7 +639,7 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
             >
               −
             </button>
-            <span className={`${styles.bpmReadout} mono-tabular`}>♩ = {t('drill.bpmUnit', { bpm })}</span>
+            <span className={`${styles.bpmReadout} mono-tabular`}><span aria-hidden="true">♩ = </span>{t('drill.bpmUnit', { bpm })}</span>
             <button
               type="button"
               className={styles.stepBtn}
@@ -694,6 +694,7 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
 
       {/* Focused Chord Header right on top of the Fretboard */}
       <TrainerMetronome bar={pulse?.bar} pattern={clickPattern} onChange={setClickPattern}
+        onClear={() => setClickPattern(undefined)}
         beats={beatsPerChord} tick={pulse?.tick} />
       <div className={styles.chordHeader}>
         <div className={styles.chordIdentity}>

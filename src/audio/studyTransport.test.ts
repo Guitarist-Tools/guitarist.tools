@@ -16,7 +16,7 @@ vi.mock('./clickSynth', () => ({ triggerMetronomeClick: vi.fn() }));
 
 const tabAudio = vi.hoisted(() => ({
   configure: vi.fn(), startStudyPlayback: vi.fn(), syncStudyPass: vi.fn(),
-  playStudyColumn: vi.fn(), dispose: vi.fn(),
+  playStudyColumn: vi.fn(), stop: vi.fn(), dispose: vi.fn(),
 }));
 vi.mock('./guitarSynth', () => ({ TabPlaybackEngine: class { constructor() { return tabAudio; } } }));
 
@@ -54,14 +54,17 @@ describe('single study clock', () => {
     expect(tabAudio.playStudyColumn.mock.calls[0]![1].notes[0]).toMatchObject({ tied: false, fret: 5 });
     expect(tabAudio.playStudyColumn.mock.calls.every(([bar]) => bar.index === 1)).toBe(true);
     transport.pause();
+    expect(tabAudio.stop).toHaveBeenCalledTimes(1);
+    expect(tabAudio.dispose).not.toHaveBeenCalled();
     transport.resume();
-    expect(tabAudio.configure).toHaveBeenCalledTimes(2);
+    expect(tabAudio.configure).toHaveBeenCalledTimes(1);
     for (const [config] of tabAudio.configure.mock.calls) {
       expect(config.bars).toHaveLength(2);
       expect(config.studyBarSeconds).toEqual(new Map([[1, 4]]));
     }
     expect(tab.bars).toHaveLength(3);
     transport.stop();
+    expect(tabAudio.dispose).toHaveBeenCalledTimes(1);
   });
 
   it('pauses mid-bar and resumes in place without restarting the count-in or pass', () => {
@@ -199,5 +202,21 @@ describe('single study clock', () => {
     expect(done).toHaveBeenCalledOnce();
     expect(clicks().filter(call => call[4] === 'cowbell')).toHaveLength(8);
     expect(clicks().filter(call => call[4] === 'woodblock')).toHaveLength(4);
+  });
+
+  it('guards pause, resume, and setMix after stop and clears interval before invoking onEnd (M3)', () => {
+    const done = vi.fn();
+    const transport = playStudy({ ...study, countIn: 0, loop: false }, undefined, options, vi.fn(), done);
+    vi.advanceTimersByTime(5000);
+    // Even if onEnd does not call transport.stop(), the timer is cleared before onEnd so it fires only once.
+    expect(done).toHaveBeenCalledOnce();
+
+    transport.stop();
+    const callsAfterStop = clicks().length;
+    transport.pause();
+    transport.resume();
+    transport.setMix({ click: true, backing: true, metronome: { ...metronome, note: 'eighth' } });
+    vi.advanceTimersByTime(1000);
+    expect(clicks().length).toBe(callsAfterStop);
   });
 });

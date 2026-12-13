@@ -4,8 +4,9 @@ import {
   studyCollection, validateMaterial, validateStudy, type MetronomeMaterial, type Study,
 } from './studies';
 import { blankTab } from './studyTab';
-import { withStudyAccent, withStudyPulseState } from './studyMetronome';
-import { resolveStudy, studyBarFrames } from './studyTimeline';
+import { withStudyAccent, withStudyPulseState, studyTickStride } from './studyMetronome';
+import { detachModuleViews } from './studyModules';
+import { resolveStudy, studyBarFrames, studyPulses } from './studyTimeline';
 import { resolveWorkoutStudy, studyWidget } from './studyWorkouts';
 
 const metronome = makeMetronome('guitar', 'Click', 'cowbell');
@@ -121,6 +122,67 @@ describe('exercise metronome', () => {
     expect(pulses.filter(f => f.click).map(f => f.at)).toEqual([0, 1, 2, 2.5]);
     expect(pulses.filter(f => f.column !== undefined)).toHaveLength(24);
     expect(timeline.duration).toBeCloseTo(3);
+  });
+
+  it('keeps mixed-meter fixed-note editor dots aligned with playback across passes and lets muting silence all clicks (H1)', () => {
+    const seven = { beats: 7, unit: 8, groups: [2, 2, 3] };
+    const four = { beats: 4, unit: 4, groups: [1, 1, 1, 1] };
+    const score: Study = { ...study, meters: [seven, four] };
+    const quarter: MetronomeMaterial = { ...metronome, note: 'quarter', accent: 'bar' };
+    const stride = studyTickStride(score);
+    expect(stride).toBe(12);
+
+    const editorSevenTicks = studyPulses(quarter, seven, 0, 0, stride).map(p => p.tick);
+    const editorFourTicks = studyPulses(quarter, four, 0, 0, stride).map(p => p.tick);
+    expect(editorFourTicks).toEqual([0, 12, 24, 36, 48, 60, 72, 84]);
+
+    // Playback dot grids stay identical to editor dots across passes 0 and 1 (never jumping between 4 and 8 dots).
+    for (const pass of [0, 1]) {
+      const timeline = resolveStudy(score, pass);
+      const passSevenTicks = studyBarFrames(timeline, 0, quarter)
+        .filter(f => f.metronomeTick !== undefined)
+        .map(f => f.metronomeTick);
+      const passFourTicks = studyBarFrames(timeline, 1, quarter)
+        .filter(f => f.metronomeTick !== undefined)
+        .map(f => f.metronomeTick);
+      expect(passSevenTicks).toEqual(editorSevenTicks);
+      expect(passFourTicks).toEqual(editorFourTicks);
+    }
+
+    // Muting every dot shown in StudyMetronomeEditor silences playback on all passes.
+    let muted = quarter;
+    for (const tick of editorSevenTicks) muted = withStudyPulseState(muted, seven, tick, 'off', score);
+    for (const tick of editorFourTicks) muted = withStudyPulseState(muted, four, tick, 'off', score);
+    for (const pass of [0, 1, 2]) {
+      expect(frames(score, muted, pass).filter(f => f.click)).toHaveLength(0);
+    }
+  });
+
+  it('preserves manually checked views when detaching modules (H4)', () => {
+    const withManualViews: Study = {
+      ...study,
+      views: ['fretboard', 'grid'],
+      metronome,
+    };
+    expect(detachModuleViews(withManualViews, 'metronome')).toEqual(['fretboard', 'grid']);
+
+    const withTabAndManual: Study = {
+      ...study,
+      tab: blankTab(study, 'Tab'),
+      views: ['tab', 'fretboard'],
+    };
+    expect(detachModuleViews(withTabAndManual, 'tab')).toEqual(['fretboard']);
+
+    const withScaleAndMelody: Study = {
+      ...study,
+      melody: { id: 'm', version: 1, kind: 'melody', instrument: 'guitar', title: 'M', revision: 'rev-1', mode: 'degrees', values: [1] },
+      scale: {
+        id: 's', version: 1, kind: 'scale', instrument: 'guitar', title: 'S', revision: 'rev-1',
+        settings: { ...study.scale?.settings } as NonNullable<Study['scale']>['settings'],
+      },
+      views: ['fretboard'],
+    };
+    expect(detachModuleViews(withScaleAndMelody, 'melody')).toEqual(['fretboard']);
   });
 
   it.each(['displacement', 'five-against-three', 'comping', 'meshuggah'])(

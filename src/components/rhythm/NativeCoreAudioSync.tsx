@@ -200,6 +200,11 @@ export function NativeCoreAudioSync({
   const [isClickVerifying, setIsClickVerifying] = useState(false);
   const [clickSamplesMs, setClickSamplesMs] = useState<number[]>([]);
   const clickVerifyRef = useRef(false);
+  const effectiveClickSubdivision: ClickSubdivision = isClickVerifying ? '1/4' : clickSubdivision;
+  const effectiveClickPulses = useMemo(
+    () => (isClickVerifying ? [] : clickPulses),
+    [clickPulses, isClickVerifying],
+  );
 
   const [diagRecording, setDiagRecording] = useState(false);
   const [diagCountdown, setDiagCountdown] = useState(0);
@@ -249,15 +254,15 @@ export function NativeCoreAudioSync({
   useEffect(() => {
     if (engineRunning) {
       void updateNativeAudioParams({
-        clickSubdivision,
-        clickPulses,
+        clickSubdivision: effectiveClickSubdivision,
+        clickPulses: effectiveClickPulses,
         soundType: sound,
         pitchWindowMs: dspConfig.pitchWindowMs,
         minPitchHz: dspConfig.minPitchHz,
         onsetProfile: dspConfig.onsetProfile,
       });
     }
-  }, [clickPulses, clickSubdivision, dspConfig, engineRunning, sound]);
+  }, [dspConfig, effectiveClickPulses, effectiveClickSubdivision, engineRunning, sound]);
 
   const clearPulseTimers = useCallback(() => {
     for (const timer of pulseTimers.current) window.clearTimeout(timer);
@@ -403,8 +408,8 @@ export function NativeCoreAudioSync({
           gate: threshold,
           trim: fineTrimMs,
           snd: sound,
-          clickSub: clickSubdivision,
-          clickPulses,
+          clickSub: effectiveClickSubdivision,
+          clickPulses: effectiveClickPulses,
         });
       })
       .catch((err) => {
@@ -822,8 +827,8 @@ export function NativeCoreAudioSync({
       gate: threshold,
       trim: fineTrimMs,
       snd: sound,
-      clickSub: clickSubdivision,
-      clickPulses,
+      clickSub: effectiveClickSubdivision,
+      clickPulses: effectiveClickPulses,
     });
   };
 
@@ -1318,7 +1323,8 @@ export function NativeCoreAudioSync({
             </div>
           </MobileDisclosure>
 
-          <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern} disabled={isPlaying}
+          <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern}
+            onClear={() => setClickPattern(undefined)} disabled={isPlaying}
             initialNote={({ '1/2': 'half', '1/4': 'quarter', '1/8': 'eighth', '1/16': 'sixteenth' } as const)[clickSubdivision]}
             bar={isPlaying ? pulse?.bar : 0} tick={isPlaying ? pulse?.tick : undefined} />
           <div className={styles.transportStack}>

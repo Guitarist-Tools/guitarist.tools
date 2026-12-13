@@ -314,6 +314,7 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
         )}
       </div>
       <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern}
+        onClear={() => setClickPattern(undefined)}
         disabled={playing} bar={pulse?.barIndex} tick={pulse?.studioTick} />
       {pitch.error && (
         <div className={styles.row} role="alert">{pitch.error}<Button onClick={pitch.retry}>{t('common.retry')}</Button></div>

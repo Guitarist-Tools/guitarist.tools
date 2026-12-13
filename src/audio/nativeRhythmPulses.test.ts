@@ -31,4 +31,13 @@ describe('nativeRhythmPulses', () => {
       expect(nativeRhythmPulses({ ...pattern, note, accent }).length).toBeLessThanOrEqual(15 * 96);
     }
   });
+
+  it('returns an empty array instead of looping on malformed note or accent values (L1)', () => {
+    expect(nativeRhythmPulses({ ...pattern, note: 'bad' as typeof pattern.note })).toEqual([]);
+    expect(nativeRhythmPulses({ ...pattern, accent: 0 as typeof pattern.accent })).toEqual([]);
+    expect(nativeRhythmPulses({ ...pattern, accent: -2 as typeof pattern.accent })).toEqual([]);
+    expect(nativeRhythmPulses({ ...pattern, accent: 7 as typeof pattern.accent })).toEqual([]);
+    expect(nativeRhythmPulses({ ...pattern, accent: Number.NaN as typeof pattern.accent })).toEqual([]);
+    expect(nativeRhythmPulses({ ...pattern, accent: 'bogus' as typeof pattern.accent })).toEqual([]);
+  });
 });

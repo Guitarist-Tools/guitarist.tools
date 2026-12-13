@@ -76,12 +76,21 @@ function studioMeter(meter: StudioMeter): PulseMeter {
   return { unit: meter.endsWith('/8') ? 8 : 4, groups: BEAT_GROUPS[meter] };
 }
 
-/** A dot is shared by every occurrence of its meter. Account for any bar starting a loop. */
-export function pulseDefaults({ note, accent }: PulseSettings, meters: readonly PulseMeter[]) {
-  let tickStride = 0, groupStride = 0;
+/** Greatest common divisor of all written bar tick lengths in a set of meters. */
+export function meterTickStride(meters: readonly PulseMeter[]): number {
+  let stride = 0;
   for (const { unit, groups } of meters) {
     const ticks = groups.reduce((sum, n) => sum + n, 0) * STUDIO_TICKS_PER_WHOLE / unit;
-    tickStride = greatestCommonDivisor(tickStride, ticks);
+    stride = greatestCommonDivisor(stride, ticks);
+  }
+  return stride;
+}
+
+/** A dot is shared by every occurrence of its meter. Account for any bar starting a loop. */
+export function pulseDefaults({ note, accent }: PulseSettings, meters: readonly PulseMeter[]) {
+  const tickStride = meterTickStride(meters);
+  let groupStride = 0;
+  for (const { groups } of meters) {
     groupStride = greatestCommonDivisor(groupStride, groups.length);
   }
   return (meter: PulseMeter, tick: number) => {
@@ -116,7 +125,7 @@ export function studioPulses(pattern: StudioMetronomePattern, barIndex = 0): Stu
 export function pulsesForMeter(
   pattern: PulseSettings & Pick<StudioMetronomePattern, 'overrides'>,
   meter: PulseMeter,
-  elapsedTicks = 0, elapsedGroups = 0,
+  elapsedTicks = 0, elapsedGroups = 0, tickStride?: number,
 ): StudioPulse[] {
   const { note, accent, overrides } = pattern;
   const unit = STUDIO_TICKS_PER_WHOLE / meter.unit;
@@ -124,14 +133,15 @@ export function pulsesForMeter(
   const barTicks = groups.reduce((sum, group) => sum + group * unit, 0);
   const noteTicks = note === 'beat' ? unit : STUDIO_NOTE_TICKS[note];
   const phase = note === 'beat' ? 0 : elapsedTicks;
-  const grid = greatestCommonDivisor(barTicks, noteTicks);
+  const stride = note === 'beat' ? unit : (tickStride && tickStride > 0 ? tickStride : barTicks);
+  const grid = greatestCommonDivisor(stride, noteTicks);
   const pulses: StudioPulse[] = [];
   let tick = 0;
   for (const [beatIndex, group] of groups.entries()) {
     const end = tick + group * unit;
     const beatStart = tick;
     for (; tick < end; tick++) {
-      if (tick % unit !== 0 && (tick + phase) % grid !== 0 && overrides[tick] === undefined) continue;
+      if (tick % unit !== 0 && tick % grid !== 0 && overrides[tick] === undefined) continue;
       const main = tick === beatStart;
       const state = overrides[tick] ?? defaultPulseState(noteTicks, accent, tick, main, phase, elapsedGroups + beatIndex);
       pulses.push({ tick, main, beatIndex, state });

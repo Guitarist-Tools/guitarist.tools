@@ -1,5 +1,7 @@
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{
+    AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering,
+};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -187,16 +189,32 @@ const TICKS_PER_SLOT: u32 = TICKS_PER_BAR / 16;
 // have the longest independent period in 4/4.
 const MAX_CYCLE_TICKS: usize = 15 * TICKS_PER_BAR as usize;
 
-struct ClickCycle {
+struct ClickCycleBank {
     bars: AtomicU32,
     ticks: [AtomicU8; MAX_CYCLE_TICKS],
+}
+
+impl ClickCycleBank {
+    const fn new() -> Self {
+        Self {
+            bars: AtomicU32::new(0),
+            ticks: [const { AtomicU8::new(0) }; MAX_CYCLE_TICKS],
+        }
+    }
+}
+
+struct ClickCycle {
+    banks: [ClickCycleBank; 2],
+    active: AtomicUsize,
+    writer: Mutex<()>,
 }
 
 impl ClickCycle {
     const fn new() -> Self {
         Self {
-            bars: AtomicU32::new(0),
-            ticks: [const { AtomicU8::new(0) }; MAX_CYCLE_TICKS],
+            banks: [ClickCycleBank::new(), ClickCycleBank::new()],
+            active: AtomicUsize::new(0),
+            writer: Mutex::new(()),
         }
     }
 
@@ -207,21 +225,28 @@ impl ClickCycle {
         {
             return;
         }
-        for (dst, &value) in self.ticks.iter().zip(pulses) {
+        let Ok(_guard) = self.writer.lock() else {
+            return;
+        };
+        let next = 1 - (self.active.load(Ordering::Relaxed) & 1);
+        let bank = &self.banks[next];
+        for (dst, &value) in bank.ticks.iter().zip(pulses) {
             dst.store(value, Ordering::Relaxed);
         }
-        self.bars
-            .store(pulses.len() as u32 / TICKS_PER_BAR, Ordering::Release);
+        let bars = u32::try_from(pulses.len() / TICKS_PER_BAR as usize).unwrap_or(0);
+        bank.bars.store(bars, Ordering::Relaxed);
+        self.active.store(next, Ordering::Release);
     }
 
     fn tier(&self, bar: u32, tick: u32, subdivision: u8) -> Option<u8> {
-        let bars = self.bars.load(Ordering::Acquire);
+        let bank = &self.banks[self.active.load(Ordering::Acquire) & 1];
+        let bars = bank.bars.load(Ordering::Relaxed);
         if bars == 0 {
             return grade_slot(tick).and_then(|slot| click_tier_for_slot(slot, subdivision));
         }
         let index = (bar % bars) * TICKS_PER_BAR + tick;
         // 0 = silent. The other values encode the existing three ClickVoice tiers.
-        self.ticks
+        bank.ticks
             .get(index as usize)?
             .load(Ordering::Relaxed)
             .checked_sub(1)
@@ -364,8 +389,11 @@ impl SharedParams {
         );
         self.set_channel_mode_str(&cfg.channel_mode);
         self.set_sound_str(&cfg.sound_type);
-        self.click_cycle
-            .set(cfg.click_pulses.as_deref().unwrap_or_default());
+        // Always reset first so a malformed Start config never leaks a previous session's cycle.
+        self.click_cycle.set(&[]);
+        if let Some(ref pulses) = cfg.click_pulses {
+            self.click_cycle.set(pulses);
+        }
         if let Some(ref sub) = cfg.click_subdivision {
             self.set_click_subdivision_str(sub);
         }
@@ -939,7 +967,7 @@ fn recover_unstable_stream(
             generation,
             live_rig,
         ) {
-            Ok((streams, active_meta, snapshot)) => {
+            Ok((streams, active_meta, mut snapshot)) => {
                 let actual_buf = active_meta.hal.buffer_frames;
                 *active_streams = Some(streams);
                 *last_start = Some((
@@ -952,12 +980,15 @@ fn recover_unstable_stream(
                 if let Ok(mut guard) = meta.lock() {
                     *guard = Some(active_meta);
                 }
+                snapshot.metronome_playing = params.metronome_playing.load(Ordering::Relaxed);
                 let _ = app.emit("rhythm:recovered", snapshot);
                 // The renderer must reset its old targets before the first new step.
                 params.reopening.store(false, Ordering::Release);
                 return;
             }
             Err(err) => {
+                params.metronome_playing.store(false, Ordering::Relaxed);
+                params.reopening.store(false, Ordering::Release);
                 *last_start = None;
                 if let Ok(mut guard) = meta.lock() {
                     *guard = None;
@@ -974,6 +1005,8 @@ fn recover_unstable_stream(
             }
         }
     }
+    params.metronome_playing.store(false, Ordering::Relaxed);
+    params.reopening.store(false, Ordering::Release);
     *last_start = None;
     if let Ok(mut guard) = meta.lock() {
         *guard = None;
@@ -2055,6 +2088,48 @@ mod tests {
         for tick in 0..TICKS_PER_BAR {
             assert_eq!(cycle.tier(0, tick, 3).is_some(), tick.is_multiple_of(6));
         }
+    }
+
+    #[test]
+    fn double_buffered_click_cycle_swaps_cleanly_and_resets_on_malformed_start_config() {
+        let params = SharedParams::new();
+        let mut custom = vec![0u8; TICKS_PER_BAR as usize];
+        custom[8] = 3;
+        params.click_cycle.set(&custom);
+        assert_eq!(params.click_cycle.tier(0, 8, 1), Some(2));
+        assert_eq!(params.click_cycle.tier(0, 0, 1), None);
+
+        // Swap to a 2-bar cycle across banks and verify prior bank data is not visible.
+        let mut two_bar = vec![0u8; 2 * TICKS_PER_BAR as usize];
+        two_bar[TICKS_PER_BAR as usize + 12] = 2;
+        params.click_cycle.set(&two_bar);
+        assert_eq!(params.click_cycle.tier(0, 8, 1), None);
+        assert_eq!(params.click_cycle.tier(1, 12, 1), Some(1));
+
+        // A new Start config with malformed click_pulses must clear the previous cycle.
+        let cfg = EngineStartConfig {
+            input_device: None,
+            output_device: None,
+            buffer_frames: 256,
+            channel_mode: String::from("auto"),
+            bpm: 120,
+            threshold: 0.045,
+            sound_type: String::from("woodblock"),
+            fine_trim_ms: 0.0,
+            click_subdivision: Some(String::from("1/4")),
+            click_pulses: Some(vec![99]),
+            pitch_window_ms: None,
+            min_pitch_hz: None,
+            onset_profile: None,
+            monitor_enabled: None,
+            monitor_gain: None,
+        };
+        params.apply_start_config(&cfg);
+        assert_eq!(params.click_cycle.tier(0, 8, 1), None);
+        assert_eq!(params.click_cycle.tier(1, 12, 1), None);
+        // Legacy 1/4 subdivision is active again (downbeat tier 2, other beats tier 1).
+        assert_eq!(params.click_cycle.tier(0, 0, 1), Some(2));
+        assert_eq!(params.click_cycle.tier(0, 24, 1), Some(1));
     }
 
     #[test]

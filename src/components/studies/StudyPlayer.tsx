@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { playStudy, type Cursor } from '../../audio/studyPlayer';
 import { resolveStudy, selectedTones, ticks, type StudyRange, type StudyTimeline } from '../../domain/studyTimeline';
 import { makeMetronome, type MetronomeMaterial, type Pulse, type Study } from '../../domain/studies';
@@ -107,6 +107,7 @@ interface Props {
   bpm?: number;
   workoutContext?: WorkoutContext;
   preview?: boolean;
+  onEdit?: () => void;
   onPlayingChange?: (study?: Study) => void;
   onMetronomeChange?: (pattern: MetronomeMaterial) => void;
 }
@@ -159,9 +160,12 @@ export function StudyPlayer(props: Props) {
   return <StudyTransport key={props.study.id} {...props} />;
 }
 
-function StudyTransport({ study: source, bpm, workoutContext, preview, onPlayingChange, onMetronomeChange }: Props) {
+function StudyTransport({ study: source, bpm, workoutContext, preview, onEdit, onPlayingChange, onMetronomeChange }: Props) {
   const { t } = useI18n();
   const { data } = usePractice();
+  const metronomePanelId = useId();
+  const metronomeButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreMetronomeFocus = useRef(false);
   const [override, setOverride] = useState<number>();
   const [speed, setSpeed] = useState(100);
   const [loop, setLoop] = useState<boolean>();
@@ -174,7 +178,13 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, onPlaying
   const fromInputRef = useRef<HTMLInputElement>(null);
   const [paused, setPaused] = useState(false);
   const [metronomeExpanded, setMetronomeExpanded] = useState(false);
-  const [practicePattern, setPracticePattern] = useState<MetronomeMaterial>();
+  const [practiceOverride, setPracticeOverride] = useState<{ revision: string; pattern: MetronomeMaterial }>();
+  const practicePattern =
+    source.metronome && practiceOverride?.revision !== source.revision
+      ? undefined
+      : practiceOverride?.pattern;
+  const setPracticePattern = (next?: MetronomeMaterial) =>
+    setPracticeOverride(next ? { revision: source.revision, pattern: next } : undefined);
   const [clickOverride, setClickOverride] = useState<boolean>();
   const [backingOverride, setBackingOverride] = useState<boolean>();
   const transport = useRef<ReturnType<typeof playStudy>>(undefined);
@@ -189,8 +199,15 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, onPlaying
   useEffect(() => {
     transport.current?.setMix({ click, backing, metronome });
   }, [click, backing, metronome]);
+  useLayoutEffect(() => {
+    if (!restoreMetronomeFocus.current) return;
+    restoreMetronomeFocus.current = false;
+    metronomeButtonRef.current?.focus({ preventScroll: true });
+  }, [metronome, metronomeExpanded]);
+  const blank = isBlankStudy(source);
   const toggleMetronome = () => {
     if (!metronome) {
+      if (blank) restoreMetronomeFocus.current = true;
       setPracticePattern(makeMetronome(study.instrument, t('tools.metronome'), data.metronomeSound));
       setClickOverride(true);
     }
@@ -309,13 +326,14 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, onPlaying
     setRange(next);
   };
 
-  const blank = isBlankStudy(source);
-  const metronomeButton = !onMetronomeChange && <Button variant="ghost" size="sm" icon="tune"
-    aria-expanded={metronomeExpanded} onClick={toggleMetronome}>
+  const metronomeButton = !onMetronomeChange && <Button ref={metronomeButtonRef} variant="ghost" size="sm" icon="tune"
+    aria-expanded={metronomeExpanded} aria-controls={metronome ? metronomePanelId : undefined}
+    onClick={toggleMetronome}>
     {t(source.metronome ? 'tools.metronome' : 'study.practiceMetronome')}
   </Button>;
   if (blank && !metronome) return <Card className={styles.row}>
     <p className={styles.note}>{t('study.empty')}</p>
+    {onEdit && <Button variant="secondary" size="sm" icon="add" onClick={onEdit}>{t('study.addModule')}</Button>}
     {metronomeButton}
   </Card>;
 
@@ -367,23 +385,32 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, onPlaying
           {practicePattern && !source.metronome && <Button variant="ghost" size="sm" icon="close"
             aria-label={t('settings.models.remove') + ' · ' + t('study.practiceMetronome')}
             onClick={() => {
+              restoreMetronomeFocus.current = true;
               if (blank && playing) finish();
               setPracticePattern(undefined);
               setClickOverride(undefined);
               setBackingOverride(undefined);
               setMetronomeExpanded(false);
             }} />}
+          {practicePattern && source.metronome && <Button variant="ghost" size="sm" icon="restart_alt"
+            aria-label={t('common.reset') + ' · ' + t('tools.metronome')}
+            onClick={() => {
+              restoreMetronomeFocus.current = true;
+              setPracticePattern(undefined);
+            }}>{t('common.reset')}</Button>}
         </>}
         {study.harmony && !preview && <label><input type="checkbox" disabled={!!playing} checked={analysis}
           onChange={e => setAnalysis(e.target.checked)} />{t('study.heatmap')}</label>}
       </div>
-      {metronome && metronomeExpanded && <div className={deck.studioDeck}>
-        <MetronomeTempoControls isStudio tempoNote="quarter" bpm={tempo} bpmLabel={String(tempo)}
-          readout={tempoInput} disabled={!!playing} bounds={{ min: 20, max: 400 }} onBpmChange={setOverride} />
+      {metronome && <div id={metronomePanelId} className={deck.disclosureStack}>
+        {metronomeExpanded && <div className={deck.studioDeck}>
+          <MetronomeTempoControls isStudio tempoNote="quarter" bpm={tempo} bpmLabel={String(tempo)}
+            readout={tempoInput} disabled={!!playing} bounds={{ min: 20, max: 400 }} onBpmChange={setOverride} />
+        </div>}
+        <StudyMetronome study={study} value={metronome} meter={meter} activeTick={cursor?.metronomeTick}
+          elapsedTicks={currentBar?.elapsedTicks} elapsedGroups={currentBar?.elapsedGroups}
+          expanded={metronomeExpanded} onChange={onMetronomeChange ?? setPracticePattern} />
       </div>}
-      {metronome && <StudyMetronome study={study} value={metronome} meter={meter} activeTick={cursor?.metronomeTick}
-        elapsedTicks={currentBar?.elapsedTicks} elapsedGroups={currentBar?.elapsedGroups}
-        expanded={metronomeExpanded} onChange={onMetronomeChange ?? setPracticePattern} />}
       {error && <p role="alert">{t('displacement.audioError')}</p>}
       {capture && <p className={styles.note}>{inputError || (isListening ? t('rhythm.live') + ' · ' : '') + t('harmonic.estimate')}</p>}
       <div className={styles.row}>

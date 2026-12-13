@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { getStudies, studyAlias, studyCollection, type Study } from '../domain/studies';
+import { moduleKinds } from '../domain/studyModules';
 import { studyIcon } from '../domain/studyIcons';
 import { resolveAdvancedHeatmap } from '../domain/advancedHeatmap';
 import { formatChordSymbol } from '../domain/chordCatalog';
@@ -114,8 +115,10 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
         const tags = filter.index.tagsOf(key(row));
         const folder = filter.index.locations.get(key(row));
         const hasOrganization = Boolean(folder || tags.length > 0);
+        const hasBadges = Boolean(study && moduleKinds.filter(kind => study[kind]).length >= 2);
         const describedBy = [
           hidden ? `hidden-${id}` : '',
+          hasBadges ? `modules-${id}` : '',
           `description-${id}`,
           hasOrganization ? `organization-${id}` : '',
         ].filter(Boolean).join(' ');
@@ -134,7 +137,7 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
                 >
                   {title}
                 </button>
-                {study && <ModuleBadges study={study} />}
+                {study && <ModuleBadges id={hasBadges ? `modules-${id}` : undefined} study={study} />}
                 </span>
                 <span id={`description-${id}`}>{description}</span>
                 {hasOrganization && <span id={`organization-${id}`} className={styles.organization}>
@@ -502,7 +505,7 @@ export default function ExercisesPage() {
       {(study?.cues || definition?.cues) && <p className={styles.note}>{study?.cues ?? definition?.cues}</p>}
       <ExerciseIdentity.Provider value={definition} key={activeId}>
         <Suspense fallback={<div aria-busy="true">{t('common.loading')}</div>}>
-          {study ? <StudyPlayer study={study} onPlayingChange={setPlaying} /> : <ExerciseTrainer definition={definition!} pattern={initialPattern} />}
+          {study ? <StudyPlayer study={study} onPlayingChange={setPlaying} onEdit={() => navigate('/exercises?edit=' + study.id)} /> : <ExerciseTrainer definition={definition!} pattern={initialPattern} />}
         </Suspense>
       </ExerciseIdentity.Provider>
       {pickerOpen && (

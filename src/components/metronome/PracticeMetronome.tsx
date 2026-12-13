@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import { stopAllWebMetronomes } from '../../audio/metronome';
 import { METRONOME_BPM_RANGE } from '../../domain/studioMetronome';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/practiceContext';
 import { Button } from '../ui/Primitives';
 import { MetronomeDeck } from './MetronomeDeck';
+import deckStyles from './MetronomeDeck.module.css';
 import styles from '../../pages/ExercisesPage.module.css';
 
 interface Props {
@@ -31,6 +32,7 @@ function createPreviewController() {
 export function PracticeMetronome({ initialBpm, enableSpaceShortcut = false, children }: Props) {
   const { t } = useI18n();
   const { data } = usePractice();
+  const panelId = useId();
   const { tools } = data.exercisePrefs;
   const [expanded, setExpanded] = useState(false);
   const [bpm, setBpm] = useState(() => Math.max(METRONOME_BPM_RANGE.min,
@@ -46,16 +48,21 @@ export function PracticeMetronome({ initialBpm, enableSpaceShortcut = false, chi
   }, [expanded, preview]);
 
   return <div className={styles.cagedStack}>
-    <div>
-      <Button size="sm" icon="tune" variant="ghost" aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}>{t('study.practiceMetronome')}</Button>
-      {expanded && <MetronomeDeck
-        bpm={bpm} onBpmChange={setBpm}
-        studioPattern={pattern} onStudioPatternChange={setPattern}
-        subdivision={subdivision} onSubdivisionChange={setSubdivision}
-        soundType={sound} onSoundChange={setSound}
-        enableSpaceShortcut={enableSpaceShortcut} onBeforeStart={preview.stop}
-      />}
+    <div className={deckStyles.disclosureStack}>
+      <div className={deckStyles.disclosureActions}>
+        <Button size="sm" icon="tune" variant="ghost" aria-expanded={expanded}
+          aria-controls={expanded ? panelId : undefined}
+          onClick={() => setExpanded(!expanded)}>{t('study.practiceMetronome')}</Button>
+      </div>
+      {expanded && <div id={panelId}>
+        <MetronomeDeck
+          bpm={bpm} onBpmChange={setBpm}
+          studioPattern={pattern} onStudioPatternChange={setPattern}
+          subdivision={subdivision} onSubdivisionChange={setSubdivision}
+          soundType={sound} onSoundChange={setSound}
+          enableSpaceShortcut={enableSpaceShortcut} onBeforeStart={preview.stop}
+        />
+      </div>}
     </div>
     {children(beginPreview, expanded ? bpm : initialBpm)}
   </div>;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { normalizeAdvancedHeatmapSettings } from '../../domain/advancedHeatmap';
 import { DEFAULT_CHORD_SPEC } from '../../domain/chordCatalog';
@@ -16,10 +16,11 @@ import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { TuningControls } from '../settings/GuitarTuningCard';
 import { AdvancedHeatmapFields } from '../exercises/AdvancedHeatmap';
 import { Button, Card, ModalDialog } from '../ui/Primitives';
+import { dismissAppToast, showAppToast } from '../ui/AppToast';
 import { Duration, HarmonyFields, MelodyFields, NumberField, RhythmFields } from './StudyFields';
 import { indexOrganization, tagChanges, type OrganizationChange } from '../../domain/exerciseOrganization';
 import { TagPicker } from '../exercises/ExerciseOrganization';
-import { moduleKinds as kinds, moduleLabels as types, moduleViews, newBlankStudy } from '../../domain/studyModules';
+import { detachModuleViews, moduleKinds as kinds, moduleLabels as types, moduleViews, newBlankStudy } from '../../domain/studyModules';
 import { ModuleBadges } from './ModuleBadges';
 import { StudyIconPicker } from './StudyIconPicker';
 import { StudyMetronomeEditor } from './StudyMetronome';
@@ -66,6 +67,11 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   const navigate = useNavigate();
   const stringsGroupId = useId();
   const tonesGroupId = useId();
+  const addModuleTrayId = useId();
+  const addModuleButtonRef = useRef<HTMLButtonElement>(null);
+  const moduleHeadingRefs = useRef<Partial<Record<Kind, HTMLHeadingElement | null>>>({});
+  const pendingFocusRef = useRef<{ type: 'module'; kind: Kind } | { type: 'add' } | null>(null);
+  const detachToastIdsRef = useRef<number[]>([]);
   const blank = (): Study => ({ ...newBlankStudy(instrument.id), tuning: data.guitarTuning,
     strings: data.guitarTuning.midiNotes.map((_,i) => i+1) });
   const initialStudy = useMemo<Study>(
@@ -149,6 +155,22 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
     return () => setGuard(null);
   }, [dirty, initialTags, saveStudy, setGuard, stale, study, t]);
 
+  useEffect(() => () => {
+    for (const id of detachToastIdsRef.current) dismissAppToast(id);
+    detachToastIdsRef.current = [];
+  }, []);
+
+  useLayoutEffect(() => {
+    const target = pendingFocusRef.current;
+    if (!target) return;
+    pendingFocusRef.current = null;
+    if (target.type === 'module') {
+      moduleHeadingRefs.current[target.kind]?.focus({ preventScroll: true });
+    } else {
+      addModuleButtonRef.current?.focus({ preventScroll: true });
+    }
+  }, [study]);
+
   const applyTemplateSelection = (nextTemplateId: string) => {
     setTemplate(nextTemplateId);
     const base = templates.find(s => s.id === nextTemplateId);
@@ -179,13 +201,16 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   };
   const attach = (material: Material) => {
     const kind = material.kind;
+    const isNewAttachment = !study[kind];
+    setAdding(false);
     const next: Partial<Study> = { [kind]: material };
     const view = moduleViews[kind];
-    if (view && !study[kind] && !study.views.includes(view)) next.views = [...study.views,view];
-    if (kind === 'metronome' && !study.metronome) next.click = true;
+    if (view && isNewAttachment && !study.views.includes(view)) next.views = [...study.views,view];
+    if (kind === 'metronome' && isNewAttachment) next.click = true;
     if (kind === 'tab' && (study.tab?.id !== material.id || study.bpm === study.tab?.bpm)) {
       next.bpm = Math.max(20, Math.min(400, material.bpm));
     }
+    if (isNewAttachment) pendingFocusRef.current = { type: 'module', kind };
     // Imported TAB keeps its original fingering. Attaching chords must never
     // change the tuning of an existing TAB or discard any strings.
     if (kind === 'tab' || kind === 'harmony') {
@@ -196,10 +221,34 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
     } else update(next);
   };
   const detach = (kind: Kind) => {
-    const remaining = kinds.filter(k => k !== kind && study[k] && moduleViews[k]);
-    const views = !remaining.length ? [] : study.views.filter(view =>
-      view !== moduleViews[kind] || remaining.some(k => moduleViews[k] === view));
-    update({ [kind]: undefined, views, ...(kind === 'metronome' ? { click: false } : {}) });
+    const removed = study[kind];
+    if (!removed) return;
+    const nextViews = detachModuleViews(study, kind);
+    const removedViews = study.views.filter(view => !nextViews.includes(view));
+    const prevClick = study.click;
+    const attached = kinds.filter(k => study[k]);
+    const idx = attached.indexOf(kind);
+    const adjacentKind = attached[idx + 1] ?? attached[idx - 1];
+    pendingFocusRef.current = adjacentKind ? { type: 'module', kind: adjacentKind } : { type: 'add' };
+    update({ [kind]: undefined, views: nextViews, ...(kind === 'metronome' ? { click: false } : {}) });
+    const toastId = showAppToast({
+      message: `${t('settings.models.remove')} · ${t(types[kind])}`,
+      tone: 'info',
+      durationMs: 6000,
+      action: {
+        label: t('common.undo'),
+        onClick: () => {
+          pendingFocusRef.current = { type: 'module', kind };
+          setStudy(current => ({
+            ...current,
+            [kind]: removed,
+            views: Array.from(new Set([...current.views, ...removedViews])),
+            ...(kind === 'metronome' ? { click: prevClick } : {}),
+          }));
+        },
+      },
+    });
+    detachToastIdsRef.current.push(toastId);
   };
   const saveMaterial = async (m: Material, copy: boolean) => {
     const row = reviseStudy(copy ? duplicateStudy(m, m.title) : m, library);
@@ -222,7 +271,7 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
     const changed = head && head.revision !== (m.basedOnRevision ?? m.revision);
     return <Card key={kind} className={styles.stack}>
       <div className={styles.section}>
-        <h2>{t(types[kind])}</h2>
+        <h2 tabIndex={-1} ref={el => { moduleHeadingRefs.current[kind] = el; }}>{t(types[kind])}</h2>
         <Button size="sm" variant="ghost" icon="close" aria-label={t('settings.models.remove') + ' · ' + t(types[kind])}
           onClick={() => detach(kind)} />
       </div>
@@ -290,10 +339,27 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
           </details>
           <div className={styles.section}>
             <h2>{t('study.materials')}</h2>
-            {kinds.some(k => !study[k]) && <Button size="sm" icon="add" aria-expanded={adding}
+            {kinds.some(k => !study[k]) && <Button ref={addModuleButtonRef} size="sm" icon="add"
+              aria-expanded={adding && kinds.some(k => !study[k])}
+              aria-controls={adding && kinds.some(k => !study[k]) ? addModuleTrayId : undefined}
+              onKeyDown={e => {
+                if (adding && e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setAdding(false);
+                }
+              }}
               onClick={() => setAdding(!adding)}>{t('study.addModule')}</Button>}
           </div>
-          {adding && <div className={styles.row}>
+          {adding && kinds.some(k => !study[k]) && <div id={addModuleTrayId} className={styles.row}
+            onKeyDown={e => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                setAdding(false);
+                addModuleButtonRef.current?.focus({ preventScroll: true });
+              }
+            }}>
             {kinds.filter(k => !study[k]).map(kind =>
               <Button size="sm" key={kind} onClick={() => { attach(create(kind)); setAdding(false); }}>
                 {t(types[kind])}

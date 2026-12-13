@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   STUDIO_ACCENT_INTERVALS,
   STUDIO_METERS,
@@ -87,6 +87,10 @@ export function PulseControls({ pulses, activeTick, meta, note, accent, onNote, 
   onPulse, settings, followMeter, compact, disabled }: PulseControlsProps) {
   const { t } = useI18n();
   const grid = useRef<HTMLDivElement>(null);
+  const pulseRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [focusedIndex, setFocusedIndex] = useState(0);
+  const [announcement, setAnnouncement] = useState('');
+  const safeFocusedIndex = pulses.length > 0 ? Math.min(focusedIndex, pulses.length - 1) : 0;
   useLayoutEffect(() => {
     const row = grid.current;
     if (!compact || !row || activeTick === undefined || row.scrollWidth <= row.clientWidth) return;
@@ -105,8 +109,14 @@ export function PulseControls({ pulses, activeTick, meta, note, accent, onNote, 
     return byBeat;
   }, [pulses]);
 
+  const moveFocus = (nextIndex: number) => {
+    setFocusedIndex(nextIndex);
+    pulseRefs.current[nextIndex]?.focus();
+  };
+
   return (
     <div className={styles.editor}>
+      <span className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</span>
       <div className={styles.pulseRow}>
         <div ref={grid} data-compact={compact || undefined} role="group" aria-label={t('metronome.pulsePattern')} className={styles.grid}>
           {groups.map((indices, beat) => (
@@ -117,8 +127,10 @@ export function PulseControls({ pulses, activeTick, meta, note, accent, onNote, 
                 return (
                   <button
                     key={tick}
+                    ref={(el) => { pulseRefs.current[index] = el; }}
                     type="button"
                     className={styles.pulse}
+                    tabIndex={index === safeFocusedIndex ? 0 : -1}
                     data-tick={tick}
                     data-main={main}
                     data-state={state}
@@ -128,7 +140,28 @@ export function PulseControls({ pulses, activeTick, meta, note, accent, onNote, 
                     aria-current={tick === activeTick ? 'step' : undefined}
                     title={label}
                     disabled={disabled}
-                    onClick={() => onPulse(tick, NEXT_STATE[state])}
+                    onFocus={() => setFocusedIndex(index)}
+                    onKeyDown={(event) => {
+                      if (!pulses.length) return;
+                      if (event.key === 'ArrowRight') {
+                        event.preventDefault();
+                        moveFocus((index + 1) % pulses.length);
+                      } else if (event.key === 'ArrowLeft') {
+                        event.preventDefault();
+                        moveFocus((index - 1 + pulses.length) % pulses.length);
+                      } else if (event.key === 'Home') {
+                        event.preventDefault();
+                        moveFocus(0);
+                      } else if (event.key === 'End') {
+                        event.preventDefault();
+                        moveFocus(pulses.length - 1);
+                      }
+                    }}
+                    onClick={() => {
+                      const nextState = NEXT_STATE[state];
+                      setAnnouncement(t('metronome.pulseLabel', { n: index + 1, state: t(STATE_LABELS[nextState]) }));
+                      onPulse(tick, nextState);
+                    }}
                   >
                     <span className={styles.dot} aria-hidden="true" />
                   </button>

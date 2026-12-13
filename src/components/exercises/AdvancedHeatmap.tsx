@@ -298,6 +298,7 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
         </div>
       )}
       <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern}
+        onClear={() => setClickPattern(undefined)}
         disabled={playing} bar={pulse?.barIndex} tick={pulse?.studioTick} />
       <MobileDisclosure label={t('tools.scaleExplorer')} summaryHint={position} icon="tune">
         <AdvancedHeatmapFields value={value} onChange={setValue} />

@@ -54,9 +54,9 @@
     position: relative;
     display: grid;
     place-items: center;
-    inline-size: 1.85rem;
-    block-size: 2rem;
-    min-block-size: 2rem;
+    inline-size: 2rem;
+    block-size: 2.25rem;
+    min-block-size: 2.25rem;
     padding: 0;
     border-radius: var(--radius-sm);
   }
@@ -124,17 +124,18 @@
     margin-block-start: var(--space-1);
   }
 
-  .settings label {
+  .editor .settings label {
     display: grid;
     font-size: var(--text-xs);
     color: var(--text-secondary);
     align-content: end;
+    align-items: stretch;
     gap: var(--space-1);
     font-weight: var(--weight-semibold);
     min-inline-size: 0;
   }
 
-  .settings select {
+  .editor .settings select {
     inline-size: 100%;
     font: inherit;
   }

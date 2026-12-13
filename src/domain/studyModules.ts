@@ -18,3 +18,11 @@ export function newBlankStudy(...args: Parameters<typeof newStudy>): Study {
 export function isBlankStudy(study: Study) {
   return !study.views.length && !study.click && !study.countIn && !moduleKinds.some(kind => study[kind]);
 }
+
+/** Remove only the detached module's default view if no remaining attached module uses it. */
+export function detachModuleViews(study: Pick<Study, ModuleKind | 'views'>, kind: ModuleKind): View[] {
+  const defaultView = moduleViews[kind];
+  if (!defaultView) return study.views;
+  const sharedByOther = moduleKinds.some(k => k !== kind && study[k] && moduleViews[k] === defaultView);
+  return sharedByOther ? study.views : study.views.filter(view => view !== defaultView);
+}

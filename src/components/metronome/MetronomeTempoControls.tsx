@@ -53,10 +53,10 @@ export function MetronomeTempoControls({
             −10%
           </button>
         )}
-        <button type="button" disabled={disabled} className={styles.nudgeBtn} onClick={() => nudgeBpm(-5)} aria-label="Decrease tempo by 5 BPM">
+        <button type="button" disabled={disabled} className={styles.nudgeBtn} onClick={() => nudgeBpm(-5)} aria-label={t('rhythm.slower', { bpm: 5 })}>
           −5
         </button>
-        <button type="button" disabled={disabled} className={styles.nudgeBtn} onClick={() => nudgeBpm(-1)} aria-label="Decrease tempo by 1 BPM">
+        <button type="button" disabled={disabled} className={styles.nudgeBtn} onClick={() => nudgeBpm(-1)} aria-label={t('rhythm.slower', { bpm: 1 })}>
           −1
         </button>
       </div>
@@ -99,10 +99,10 @@ export function MetronomeTempoControls({
       </div>
 
       <div className={styles.nudgeGroup}>
-        <button type="button" disabled={disabled} className={styles.nudgeBtn} onClick={() => nudgeBpm(1)} aria-label="Increase tempo by 1 BPM">
+        <button type="button" disabled={disabled} className={styles.nudgeBtn} onClick={() => nudgeBpm(1)} aria-label={t('rhythm.faster', { bpm: 1 })}>
           +1
         </button>
-        <button type="button" disabled={disabled} className={styles.nudgeBtn} onClick={() => nudgeBpm(5)} aria-label="Increase tempo by 5 BPM">
+        <button type="button" disabled={disabled} className={styles.nudgeBtn} onClick={() => nudgeBpm(5)} aria-label={t('rhythm.faster', { bpm: 5 })}>
           +5
         </button>
         {isStudio && (

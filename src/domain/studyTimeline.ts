@@ -3,7 +3,7 @@ import { bassPitchClass, formatChordSymbol, getChordIntervalLabel, getChordQuali
 import { shapeOffsets, transposeChordSpec } from './chordTranspose';
 import { build3NpsPositionCells, isCellInPositionMask } from './fretboardModel';
 import { WHOLE, type Fraction, type Meter, type MetronomeMaterial, type Pulse, type Study } from './studyTypes';
-import { pulsesForMeter, STUDIO_TICKS_PER_WHOLE } from './studioMetronome';
+import { meterTickStride, pulsesForMeter, STUDIO_TICKS_PER_WHOLE } from './studioMetronome';
 
 // TAB columns are evenly spaced fractions of their own bar, never rounded to this grid.
 export const ticks = ([n,d]: Fraction) => WHOLE * n / d;
@@ -256,13 +256,21 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
       if (pitch !== undefined) frame.pitches = [...(frame.pitches ?? []), pitch];
     } else if (current) frame.pitches = current.pitches;
   }
-  return { duration, frames, offset, position, response, chords, scale, bars, tab: transposeTab(s.tab, offset) };
+  const written = s.tab ? s.tab.bars.map((_, i) => studyMeterAt(s, i)) : s.meters;
+  const tickStride = meterTickStride(written);
+  return { duration, frames, offset, position, response, chords, scale, bars, tickStride, tab: transposeTab(s.tab, offset) };
 }
 export type StudyTimeline = ReturnType<typeof resolveStudy>;
 
-export function studyPulses(pattern: MetronomeMaterial, meter: Meter, elapsedTicks = 0, elapsedGroups = 0) {
+export function studyPulses(
+  pattern: MetronomeMaterial,
+  meter: Meter,
+  elapsedTicks = 0,
+  elapsedGroups = 0,
+  tickStride?: number,
+) {
   const overrides = pattern.overrides[meter.beats + '/' + meter.unit] ?? {};
-  return pulsesForMeter({ ...pattern, overrides }, meter, elapsedTicks, elapsedGroups);
+  return pulsesForMeter({ ...pattern, overrides }, meter, elapsedTicks, elapsedGroups, tickStride);
 }
 
 /** Keep the extra pulse grid bounded to one bar. A live edit never regenerates
@@ -271,7 +279,7 @@ export function studyBarFrames(timeline: StudyTimeline, index: number, pattern?:
   const bar = timeline.bars[index]!;
   const frames = timeline.frames.slice(bar.firstFrame, timeline.bars[index + 1]?.firstFrame);
   if (!pattern) return frames;
-  const pulses = studyPulses(pattern, bar.meter, bar.elapsedTicks, bar.elapsedGroups);
+  const pulses = studyPulses(pattern, bar.meter, bar.elapsedTicks, bar.elapsedGroups, timeline.tickStride);
   const result: StudyFrame[] = [];
   let i = 0;
   for (const pulse of pulses) {

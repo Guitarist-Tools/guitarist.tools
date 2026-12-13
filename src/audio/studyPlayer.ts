@@ -3,7 +3,7 @@ import { TabPlaybackEngine } from './guitarSynth';
 import { triggerMetronomeClick } from './clickSynth';
 import { resolveStudy, ticks, type StudyFrame, type StudyRange, type StudyTimeline } from '../domain/studyTimeline';
 import type { Study } from '../domain/studyTypes';
-import type { TabColumn } from '../domain/tabModel';
+import type { TabBar, TabColumn } from '../domain/tabModel';
 import type { PracticeData } from '../domain/types';
 
 export interface Cursor {
@@ -18,6 +18,30 @@ export interface Cursor {
   count?: number;
 }
 
+// Preserve absolute bar indices and keep the full score visible. The synth
+// follows ties by scanning ahead, so only give it bars through the last beat.
+export function studyAudioBars(bars: TabBar[], range?: StudyRange) {
+  return range && range.to + 1 < bars.length ? bars.slice(0, range.to + 1) : bars;
+}
+
+function hasPriorLoopAttackOnString(
+  bars: TabBar[],
+  loopStartBar: number,
+  barIndex: number,
+  step: number,
+  stringIndex: number,
+): boolean {
+  for (let b = barIndex; b >= loopStartBar; b--) {
+    const cols = bars[b]?.columns;
+    if (!cols) continue;
+    const end = b === barIndex ? step - 1 : cols.length - 1;
+    for (let s = end; s >= 0; s--) {
+      if (cols[s]?.notes.some(n => n.stringIndex === stringIndex)) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * The score labels the start of a slur. Only its landing needs a soft attack.
  * Read unmodified notes in this transposed pass, never outside its loop range.
@@ -30,7 +54,8 @@ export function studyAttackColumn(timeline: StudyTimeline, barIndex: number, ste
 
   // Empty subdivisions can belong to a held note. A rest or any intervening
   // attack (including one on a different string) breaks the connection.
-  const previous = barIndex > timeline.bars[0]!.index ? bars[barIndex - 1] : undefined;
+  const loopStartBar = timeline.bars[0]!.index;
+  const previous = barIndex > loopStartBar ? bars[barIndex - 1] : undefined;
   let source: TabColumn | undefined;
   let distance = 0;
   if (!column.pickStroke && !column.isPalmMuted) {
@@ -42,12 +67,18 @@ export function studyAttackColumn(timeline: StudyTimeline, barIndex: number, ste
   }
 
   const notes = column.notes.map(note => {
-    if (note.technique && note.technique !== 'h' && note.technique !== 'p') return note;
+    const tied = note.tied
+      ? hasPriorLoopAttackOnString(bars, loopStartBar, barIndex, step, note.stringIndex)
+      : note.tied;
+    if (note.technique && note.technique !== 'h' && note.technique !== 'p') {
+      return tied === note.tied ? note : { ...note, tied };
+    }
     const from = source?.notes.find(n => n.stringIndex === note.stringIndex);
-    const slurred = from && !from.dead && !note.dead && !note.tied && (from.durationSteps ?? 1) >= distance &&
+    const slurred = from && !from.dead && !note.dead && !tied && (from.durationSteps ?? 1) >= distance &&
       ((from.technique === 'h' && note.fret > from.fret) || (from.technique === 'p' && note.fret < from.fret));
     const technique = slurred ? from.technique : undefined;
-    return technique === note.technique ? note : { ...note, technique };
+    if (tied === note.tied && technique === note.technique) return note;
+    return technique === note.technique ? { ...note, tied } : { ...note, tied, technique };
   });
   return { ...column, notes };
 }
@@ -90,8 +121,9 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   const tab = study.tab && new TabPlaybackEngine();
   if (tab && study.tab && timeline.tab) {
     tab.configure({ bars: timeline.tab.bars, activeTrackInstrument: study.instrument, capo: study.tab.capo,
+      studyBarSeconds: new Map(timeline.bars.map(({ index, meter, rate }) => [index, ticks([meter.beats, meter.unit]) * rate])),
       baseBpm: study.bpm, speedRatio: 1, volume: .8, pedalboard, loopEnabled: false, loopRange: null, clickEnabled: false });
-    tab.startStudyPlayback(timeline.tab.bars, study.bpm, study.tab.bpm);
+    tab.startStudyPlayback(studyAudioBars(timeline.tab.bars, range), study.bpm, study.tab.bpm);
   }
   const { meter, rate } = timeline.bars[0]!;
   const spacing = ticks([1,meter.unit]) * rate;
@@ -119,7 +151,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
         start += timeline.duration;
         if (!study.loop && pass + 1 >= study.repeats * (study.echo ? 2 : 1)) { end = start; break; }
         timeline = resolveStudy(study, ++pass, range);
-        if (timeline.tab) tab?.syncStudyPass(timeline.tab.bars);
+        if (timeline.tab) tab?.syncStudyPass(studyAudioBars(timeline.tab.bars, range));
         index = 0;
         continue;
       }

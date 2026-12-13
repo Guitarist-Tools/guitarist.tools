@@ -8,20 +8,8 @@ import { BpmInput } from '../tabs/BpmInput';
 import { MetronomePopoverControl } from '../tabs/MetronomePopoverControl';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
 import type { TabBuilderToolbarProps } from './TabBuilderToolbar';
+import { TimeSignatureSelect } from './TimeSignatureSelect';
 import styles from './TabBuilder.module.css';
-
-const TIME_SIGNATURES = [
-  { value: '4/4', beats: 4, beatType: 4 as const },
-  { value: '3/4', beats: 3, beatType: 4 as const },
-  { value: '2/4', beats: 2, beatType: 4 as const },
-  { value: '5/4', beats: 5, beatType: 4 as const },
-  { value: '6/4', beats: 6, beatType: 4 as const },
-  { value: '7/4', beats: 7, beatType: 4 as const },
-  { value: '6/8', beats: 6, beatType: 8 as const },
-  { value: '7/8', beats: 7, beatType: 8 as const },
-  { value: '9/8', beats: 9, beatType: 8 as const },
-  { value: '12/8', beats: 12, beatType: 8 as const },
-] as const;
 
 const MOBILE_SPEED_PRESETS = [0.5, 0.75, 0.9, 1.0] as const;
 
@@ -63,7 +51,6 @@ export function MobileTabPlaybackPanel(
   const volumeSliderId = useId();
   const lastNonZeroVolumeRef = useRef(0.82);
   const volumePct = Math.round(props.volume * 100);
-  const currentTimeSig = `${props.activeBar?.beats ?? 4}/${props.activeBar?.beatType ?? 4}`;
   const activeBarIdx = props.activeBar?.index ?? 0;
 
   const handleToggleMute = () => {
@@ -168,24 +155,24 @@ export function MobileTabPlaybackPanel(
             <BpmInput value={props.bpm} onChange={props.onChangeBpm} ariaLabel="Tempo BPM" />
           </label>
 
-          <label className={styles.mobileFieldCard}>
+          <label
+            className={styles.mobileFieldCard}
+            title={
+              props.timeSignatureScope
+                ? `${t('tabs.measureTimeSignature')} (${props.timeSignatureScope})`
+                : t('tabs.measureTimeSignature')
+            }
+          >
             <span className={styles.mobileFieldLabel}>{t('tabs.time')}</span>
-            <select
-              value={currentTimeSig}
-              onChange={(e) => {
-                const chosen = TIME_SIGNATURES.find((item) => item.value === e.target.value);
-                if (chosen) props.onChangeTimeSig(chosen.beats, chosen.beatType);
-              }}
-              aria-label="Measure time signature"
-            >
-              {!TIME_SIGNATURES.some(ts => ts.value === currentTimeSig) &&
-                <option value={currentTimeSig}>{currentTimeSig}</option>}
-              {TIME_SIGNATURES.map((ts) => (
-                <option key={ts.value} value={ts.value}>
-                  {ts.value}
-                </option>
-              ))}
-            </select>
+            <TimeSignatureSelect
+              value={props.timeSignature}
+              title={
+                props.timeSignatureScope
+                  ? `${t('tabs.measureTimeSignature')} (${props.timeSignatureScope})`
+                  : undefined
+              }
+              onChange={props.onChangeTimeSig}
+            />
           </label>
         </div>
       </div>

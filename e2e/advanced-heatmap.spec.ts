@@ -59,7 +59,7 @@ test('a sustained F spans changing chords, saves an ungraded take and releases i
     };
   });
   await openHeatmap(page);
-  await page.getByLabel('Tempo · 1/4').fill('150');
+  await page.getByLabel('Tempo (BPM) · 1/4').fill('150');
   await page.getByRole('checkbox', { name: 'Harmonic Heatmap' }).check();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.heatmapInput?.readyState)).toBe('live');

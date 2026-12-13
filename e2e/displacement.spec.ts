@@ -47,7 +47,7 @@ test.describe('Advanced displacement', () => {
     await page.getByRole('button', { name: /^Run / }).click();
     await expect(page.getByText('7/8', { exact: true })).toBeVisible();
     await expect(page.getByText('3+2+2', { exact: true })).toBeVisible();
-    await expect(page.getByLabel('Tempo · 1/4')).toHaveValue('165');
+    await expect(page.getByLabel('Tempo (BPM) · 1/4')).toHaveValue('165');
     await button('Play').click();
     await expect(page.getByText('Play it back', { exact: true })).toBeVisible({ timeout: 8000 });
     await expect(page.getByText('Listen', { exact: true })).toBeVisible({ timeout: 8000 });
@@ -74,7 +74,7 @@ test.describe('Advanced displacement', () => {
     await installDesktopHarness(page);
     const errors = attachErrorWatchers(page);
     await gotoAppRoute(page, '#/exercises?tab=rhythmic-displacement');
-    await page.getByLabel('Tempo · 1/4').fill('180');
+    await page.getByLabel('Tempo (BPM) · 1/4').fill('180');
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await expect(page.getByText('Repetitions · 1')).toBeVisible();
     await page.getByRole('button', { name: 'Change exercise' }).click();

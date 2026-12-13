@@ -1,4 +1,4 @@
-import { useEffect, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   activateGlobalLiveRig,
@@ -7,6 +7,7 @@ import {
 } from '../../audio/liveSongRigController';
 import type { PedalboardConfig, SavedRigPreset } from '../../domain/pedalboard';
 import { useI18n } from '../../i18n/useI18n';
+import { SYNC_RIG_ASSETS_UPDATED_EVENT } from '../../sync/rigAssetSync';
 import styles from './AppShell.module.css';
 
 interface GlobalRigBridgeProps {
@@ -37,11 +38,33 @@ export default function GlobalRigBridge({
 }: GlobalRigBridgeProps) {
   const { t } = useI18n();
   const globalRig = useLiveSongRig(savedRigs);
+  const pedalboardRef = useRef(pedalboard);
+  useLayoutEffect(() => {
+    pedalboardRef.current = pedalboard;
+  }, [pedalboard]);
 
+  // Always activate on mount and whenever the chosen rig changes — including on Rig Builder —
+  // so reloading/restarting or switching presets keeps the persisted global rig live.
+  useEffect(() => {
+    if (!activeRigId) return;
+    void activateGlobalLiveRig(activeRigId, pedalboardRef.current, { retryIfError: true });
+  }, [activeRigId]);
+
+  // Sync live pedalboard edits outside Rig Builder (LiveInputPanel handles knob edits inside it).
   useEffect(() => {
     if (!activeRigId || skipBoardSync) return;
-    void activateGlobalLiveRig(activeRigId, pedalboard);
+    void activateGlobalLiveRig(activeRigId, pedalboard, { retryIfError: false });
   }, [activeRigId, pedalboard, skipBoardSync]);
+
+  // Re-sync after disk-mirrored custom NAM/IR assets finish hydrating into IndexedDB at startup.
+  useEffect(() => {
+    const onAssetsUpdated = () => {
+      if (!activeRigId) return;
+      void activateGlobalLiveRig(activeRigId, pedalboardRef.current, { retryIfError: false });
+    };
+    window.addEventListener(SYNC_RIG_ASSETS_UPDATED_EVENT, onAssetsUpdated);
+    return () => window.removeEventListener(SYNC_RIG_ASSETS_UPDATED_EVENT, onAssetsUpdated);
+  }, [activeRigId]);
 
   useEffect(() => {
     return subscribeExternalGlobalRigStop(onExternalStop);
@@ -118,6 +141,17 @@ export default function GlobalRigBridge({
             onClick={globalRig.confirmHeadphones}
           >
             {t('rig.live.headphonesConfirm')}
+          </button>
+        )}
+        {errorText && activeRigId && (
+          <button
+            type="button"
+            className={styles.globalRigConfirmBtn}
+            onClick={() =>
+              void activateGlobalLiveRig(activeRigId, pedalboard, { retryIfError: true })
+            }
+          >
+            {t('common.retry')}
           </button>
         )}
         <button

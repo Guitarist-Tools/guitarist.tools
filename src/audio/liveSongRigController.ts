@@ -3,7 +3,12 @@ import type { PedalboardConfig, SavedRigPreset } from '../domain/pedalboard';
 import { getSharedNativeLiveRig, type NativeLiveRigSnapshot } from './nativeLiveRig';
 import { isTauriRuntime } from './nativeRhythmBridge';
 
-export type SelectRigOutcome = 'live' | 'awaiting-headphones' | 'error' | 'web';
+export type SelectRigOutcome = 'live' | 'awaiting-headphones' | 'error' | 'web' | 'bypassed';
+
+export interface ActivateGlobalRigOptions {
+  /** When false, skips re-calling `engine.start()` if the engine is already in `'error'` for the same rig. */
+  readonly retryIfError?: boolean;
+}
 
 export interface LiveRigEngineAdapter {
   getSnapshot(): NativeLiveRigSnapshot;
@@ -28,6 +33,7 @@ export class SongLiveRigController {
   private readonly engine: LiveRigEngineAdapter;
   private readonly isNative: () => boolean;
   private selectedRigId: string | null = null;
+  private pendingStart: Promise<void> | null = null;
   private listeners = new Set<() => void>();
   private externalStopListeners = new Set<() => void>();
   private state: SongLiveRigState;
@@ -58,9 +64,11 @@ export class SongLiveRigController {
 
   /** Stops NAM processing so the guitarist hears their amp modeler or audio interface directly. */
   public async selectBypass(): Promise<void> {
+    const wasSelected = this.selectedRigId !== null;
     this.selectedRigId = null;
+    this.pendingStart = null;
     this.publish();
-    if (this.isNative()) {
+    if (this.isNative() && (wasSelected || this.engine.getSnapshot().status !== 'idle')) {
       await this.engine.stop();
     }
   }
@@ -69,39 +77,50 @@ export class SongLiveRigController {
   public async selectRig(preset: SavedRigPreset): Promise<SelectRigOutcome> {
     this.selectedRigId = preset.id;
     this.publish();
-    if (!this.isNative()) return 'web';
-
-    const currentStatus = this.engine.getSnapshot().status;
-    if (currentStatus === 'live') {
-      await this.engine.syncBoard(preset.board);
-    } else {
-      await this.engine.start(preset.board);
-    }
-
-    const next = this.engine.getSnapshot();
-    if (next.status === 'error' || next.loadError) return 'error';
-    if (next.awaitingHeadphones) return 'awaiting-headphones';
-    return 'live';
+    return this.ensureStartedOrSynced(preset.board, true);
   }
 
   /** Activates or updates the app-wide global rig using the active rig ID and live pedalboard config. */
   public async activateGlobalRig(
     rigId: string,
     board: PedalboardConfig,
+    options?: ActivateGlobalRigOptions,
   ): Promise<SelectRigOutcome> {
+    const isNewSelection = this.selectedRigId !== rigId;
     this.selectedRigId = rigId;
     this.publish();
+    const retryIfError = options?.retryIfError ?? isNewSelection;
+    return this.ensureStartedOrSynced(board, retryIfError);
+  }
+
+  private async ensureStartedOrSynced(
+    board: PedalboardConfig,
+    retryIfError: boolean,
+  ): Promise<SelectRigOutcome> {
     if (!this.isNative()) return 'web';
 
     const currentStatus = this.engine.getSnapshot().status;
-    if (currentStatus === 'live' || currentStatus === 'connecting') {
+    if (this.pendingStart || currentStatus === 'live' || currentStatus === 'connecting') {
       await this.engine.syncBoard(board);
+      if (this.pendingStart) {
+        await this.pendingStart;
+      }
+    } else if (currentStatus === 'error' && !retryIfError) {
+      return 'error';
     } else {
-      await this.engine.start(board);
+      const startPromise = this.engine.start(board).finally(() => {
+        if (this.pendingStart === startPromise) {
+          this.pendingStart = null;
+        }
+      });
+      this.pendingStart = startPromise;
+      await startPromise;
     }
 
     const next = this.engine.getSnapshot();
+    if (this.selectedRigId === null) return 'bypassed';
     if (next.status === 'error' || next.loadError) return 'error';
+    if (next.status === 'idle') return 'bypassed';
     if (next.awaitingHeadphones) return 'awaiting-headphones';
     return 'live';
   }
@@ -125,6 +144,7 @@ export class SongLiveRigController {
       return;
     }
     this.selectedRigId = null;
+    this.pendingStart = null;
     this.publish();
     if (wasSelected) {
       this.externalStopListeners.forEach((listener) => listener());
@@ -178,8 +198,9 @@ export function stopSharedSongLiveRig(): Promise<void> {
 export function activateGlobalLiveRig(
   rigId: string,
   board: PedalboardConfig,
+  options?: ActivateGlobalRigOptions,
 ): Promise<SelectRigOutcome> {
-  return sharedSongLiveRig.activateGlobalRig(rigId, board);
+  return sharedSongLiveRig.activateGlobalRig(rigId, board, options);
 }
 
 /** Switches the app-wide global play-through rig into Bypass (stopping live DSP). */

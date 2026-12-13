@@ -896,6 +896,435 @@ export function NativeCoreAudioSync({
   const exerciseStats = getExerciseStats(bpmId, data.bpmLogs);
   const gatePercent = Math.min(100, Math.round((threshold / 0.15) * 100));
 
+  const timingCard = (
+    <TimingTelemetryCard
+      stats={stats}
+      lastJudgment={lastJudgment}
+      onReset={() => {
+        setJudgments([]);
+        setLastJudgment(null);
+        setSlotGrades({});
+        barGradesRef.current.clear();
+        canvasStateRef.current.markers = [];
+      }}
+    />
+  );
+
+  const audioInterfaceCard = (
+    <Card key="audio-interface" className={styles.controlCard}>
+      <div className={styles.cardTop}>
+        <div>
+          <h3 className={styles.cardHeading}>{t('settings.audio.title')}</h3>
+          <p className={styles.cardHint}>{t('rhythm.nativeSetup')}</p>
+        </div>
+        <Badge tone={isConnecting ? 'accent' : engineRunning ? 'success' : 'danger'}>
+          {t(isConnecting ? 'ui.starting' : engineRunning ? 'rhythm.live' : 'rhythm.stopped')}
+        </Badge>
+      </div>
+
+      {engineError && (
+        <div className={styles.errorBox} role="alert">
+          {engineError}
+        </div>
+      )}
+
+      <div className={styles.meterWrap}>
+        <div className={styles.meterLabelRow}>
+          <span>{t('rhythm.inputLevelVsGate')}</span>
+          <span className="mono-tabular">{Math.round(threshold * 1000)}</span>
+        </div>
+        <div className={styles.levelTrack} aria-hidden="true">
+          <div ref={levelBarRef} className={styles.levelFill} />
+          <div className={styles.gateMarker} style={{ insetInlineStart: `${gatePercent}%` }} />
+        </div>
+      </div>
+
+      <MobileDisclosure
+        label={t('rhythm.audioGate')}
+        summaryHint={`${t('rig.live.gate')} ${Math.round(threshold * 1000)}`}
+        icon="tune"
+      >
+        <div className={styles.mobileDisclosureStack}>
+          {devices && (
+            <>
+              <label className={styles.inlineField}>
+                <span>{t('rhythm.inputDevice')}</span>
+                <select
+                  value={inputDevice}
+                  onChange={(e) => {
+                    saveNativeAudioPrefs({ inputDevice: e.target.value });
+                    handleRestartWith({ inDev: e.target.value });
+                  }}
+                >
+                  <AudioDeviceSelectOptions
+                    devices={devices.inputs}
+                    selectedValue={inputDevice}
+                    showAdvanced={showAdvancedEndpoints}
+                  />
+                </select>
+              </label>
+
+              <label className={styles.inlineField}>
+                <span>{t('rhythm.outputDevice')}</span>
+                <select
+                  value={outputDevice}
+                  onChange={(e) => {
+                    saveNativeAudioPrefs({ outputDevice: e.target.value });
+                    handleRestartWith({ outDev: e.target.value });
+                  }}
+                >
+                  <AudioDeviceSelectOptions
+                    devices={devices.outputs}
+                    selectedValue={outputDevice}
+                    showAdvanced={showAdvancedEndpoints}
+                  />
+                </select>
+              </label>
+
+              {hasAdvancedAudioDevices(devices) && (
+                <div className={styles.inlineField}>
+                  <span id={endpointsLabelId}>{t('rhythm.endpoints')}</span>
+                  <Button
+                    variant={showAdvancedEndpoints ? 'secondary' : 'ghost'}
+                    size="sm"
+                    aria-pressed={showAdvancedEndpoints}
+                    aria-describedby={endpointsLabelId}
+                    onClick={() => setShowAdvancedEndpoints((v) => !v)}
+                  >
+                    {t(showAdvancedEndpoints ? 'rhythm.allAlsa' : 'rhythm.filtered')}
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+
+          <label className={styles.inlineField}>
+            <span>{t('rhythm.channel')}</span>
+            <select
+              value={channelMode}
+              onChange={(e) => {
+                setChannelMode(e.target.value);
+                saveNativeAudioPrefs({ channelMode: e.target.value });
+                void updateNativeAudioParams({ channelMode: e.target.value });
+              }}
+            >
+              <option value="auto">{t('settings.audio.strongest')}</option>
+              <option value="ch1-2">{t('rig.live.channel', { n: '1–2' })} ({t('settings.audio.main')} / Hi-Z)</option>
+              <option value="ch3-4">{t('rig.live.channel', { n: '3–4' })} (Dry DI / Aux)</option>
+              <option value="ch5-6">{t('rig.live.channel', { n: '5–6' })} ({t('settings.audio.multi')})</option>
+              <option value="ch7-8">{t('rig.live.channel', { n: '7–8' })} (Helix / 8ch Dry DI)</option>
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                <option key={n} value={`ch${n}`}>{t('rig.live.channel', { n })}</option>
+              ))}
+            </select>
+          </label>
+
+          <div className={styles.inlineField}>
+            <span>{t('rhythm.monitor')}</span>
+            <ExerciseMonitorControl
+              enabled={monitorEnabled}
+              gain={monitorGain}
+              onToggle={(next) => {
+                setMonitorEnabled(next);
+                saveNativeAudioPrefs({ monitorEnabled: next });
+                void updateNativeAudioParams({ monitorEnabled: next });
+              }}
+              onChangeGain={(next) => {
+                const clamped = clampMonitorGain(next);
+                setMonitorGain(clamped);
+                saveNativeAudioPrefs({ monitorGain: clamped });
+                void updateNativeAudioParams({ monitorGain: clamped });
+              }}
+            />
+          </div>
+
+          <div className={styles.channelMeters} role="group" aria-label={t('rhythm.levels')}>
+            {[1, 2, 3, 4].map((n, idx) => (
+              <div key={n} className={styles.chMeterItem}>
+                <span className="mono-tabular">{t('rig.live.channel', { n })}</span>
+                <div className={styles.chTrack}>
+                  <div
+                    ref={(el) => {
+                      chBarRefs.current[idx] = el;
+                    }}
+                    className={styles.chFill}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className={styles.sliderField}>
+            <div className={styles.sliderTop}>
+              <label htmlFor={thresholdSliderId}>{t('rhythm.pickSensitivity')}</label>
+              <span className="mono-tabular">{Math.round(threshold * 1000)}</span>
+            </div>
+            <span id={thresholdHintId} className={styles.calHint}>{t('rhythm.lowerGate')}</span>
+            <input
+              id={thresholdSliderId}
+              type="range"
+              min={0.003}
+              max={0.15}
+              step={0.002}
+              value={threshold}
+              aria-describedby={thresholdHintId}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setThreshold(v);
+                canvasStateRef.current.threshold = v;
+                updateExercisePrefs('gallop', { threshold: v });
+                void updateNativeAudioParams({ threshold: v });
+              }}
+            />
+          </div>
+        </div>
+      </MobileDisclosure>
+    </Card>
+  );
+
+  const metronomeCard = (
+    <Card key="metronome" className={styles.controlCard}>
+      <div className={styles.cardTop}>
+        <div>
+          <h3 className={styles.cardHeading}>{t('rhythm.hwMetronomeLock')}</h3>
+          <p className={styles.cardHint}>{t('rhythm.clockHint')}</p>
+        </div>
+        <div
+          className={styles.soundChips}
+          role="radiogroup"
+          aria-label={t('tools.metronome')}
+          onKeyDown={radioNav.onKeyDown}
+        >
+          {SOUNDS.map((s, idx) => {
+            const checked = sound === s.value;
+            return (
+              <button
+                key={s.value}
+                type="button"
+                role="radio"
+                tabIndex={radioNav.getTabIndex(checked, idx, SOUNDS.some((o) => o.value === sound))}
+                aria-checked={checked}
+                className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
+                onClick={() => {
+                  if (clickPattern) setClickPattern({ ...clickPattern, sound: s.value });
+                  else setMetronomeSound(s.value);
+                }}
+              >
+                {t(s.labelKey)}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className={styles.bpmRow}>
+        <div className={styles.nudgePair}>
+          <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.slower', { bpm: 5 })} onClick={() => updateBpm(bpm - 5)}>−5</button>
+          <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.slower', { bpm: 1 })} onClick={() => updateBpm(bpm - 1)}>−1</button>
+        </div>
+        <div className={styles.bpmReadout}>
+          <span className={`${styles.bpmDigits} mono-tabular`}>{bpm}</span>
+          <span className={styles.bpmUnit}>BPM</span>
+        </div>
+        <div className={styles.nudgePair}>
+          <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.faster', { bpm: 1 })} onClick={() => updateBpm(bpm + 1)}>+1</button>
+          <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.faster', { bpm: 5 })} onClick={() => updateBpm(bpm + 5)}>+5</button>
+        </div>
+      </div>
+
+      <input
+        type="range"
+        min={40}
+        max={240}
+        value={bpm}
+        aria-label={`${t('common.tempo')} (BPM)`}
+        onChange={(e) => updateBpm(Number(e.target.value))}
+      />
+
+      <MobileDisclosure
+        label={t('rhythm.clickCycle')}
+        summaryHint={`${clickLabel} · ${playBars}/${restBars}`}
+        icon="speed"
+      >
+        <div className={styles.mobileDisclosureStack}>
+          <div className={styles.calibrateRow}>
+            <span className={styles.calHint}>{t('rhythm.skillLadder')}</span>
+            <SpeedRampControl
+              config={speedRampConfig}
+              state={speedRampState}
+              bounds={GALLOP_BPM_RAMP_BOUNDS}
+              passNoun="bars"
+              supportsAccuracyGate
+              onChangeConfig={handleChangeSpeedRamp}
+              onResetRamp={handleResetSpeedRamp}
+            />
+          </div>
+
+          <div className={styles.calibrateRow}>
+            <span className={styles.calHint}>{t('rhythm.clickSubdivision')}</span>
+            <div
+              className={styles.soundChips}
+              role="radiogroup"
+              aria-label={t('rhythm.clickSubdivision')}
+              onKeyDown={radioNav.onKeyDown}
+            >
+              {CLICK_SUBDIVISIONS.map((sub, idx) => {
+                const checked = !clickPattern && clickSubdivision === sub.value;
+                return (
+                  <button
+                    key={sub.value}
+                    type="button"
+                    role="radio"
+                    disabled={!!clickPattern && isPlaying}
+                    tabIndex={radioNav.getTabIndex(checked, idx, !clickPattern && CLICK_SUBDIVISIONS.some((o) => o.value === clickSubdivision))}
+                    aria-checked={checked}
+                    title={t(sub.titleKey)}
+                    className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
+                    onClick={() => handleClickSubdivisionChange(sub.value)}
+                  >
+                    {sub.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className={styles.calibrateRow}>
+            <span className={styles.calHint}>{t('rhythm.playCycle')}</span>
+            <div
+              className={styles.soundChips}
+              role="radiogroup"
+              aria-label={t('rhythm.playCycle')}
+              onKeyDown={radioNav.onKeyDown}
+            >
+              {BAR_CYCLE_PRESETS.map((preset, idx) => {
+                const isSelected = playBars === preset.playBars && restBars === preset.restBars;
+                const hasCycleChecked = BAR_CYCLE_PRESETS.some(
+                  (p) => playBars === p.playBars && restBars === p.restBars,
+                );
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    role="radio"
+                    tabIndex={radioNav.getTabIndex(isSelected, idx, hasCycleChecked)}
+                    aria-checked={isSelected}
+                    className={`${styles.soundChip} ${isSelected ? styles.soundChipActive : ''}`}
+                    onClick={() => handleCycleChange(preset.playBars, preset.restBars)}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className={styles.cycleCustomRow}>
+            <label className={styles.cycleSelect}>
+              <span>{t('rhythm.playBars')}</span>
+              <select
+                value={playBars}
+                onChange={(e) => handleCycleChange(Number(e.target.value), restBars)}
+              >
+                {[1, 2, 3, 4, 8].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={styles.cycleSelect}>
+              <span>{t('rhythm.restBars')}</span>
+              <select
+                value={restBars}
+                onChange={(e) => handleCycleChange(playBars, Number(e.target.value))}
+              >
+                {[0, 1, 2, 4].map((n) => (
+                  <option key={n} value={n}>
+                    {n === 0 ? t('metronome.noAccent') : n}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+      </MobileDisclosure>
+
+      <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern}
+        onClear={() => setClickPattern(undefined)} disabled={isPlaying}
+        initialNote={({ '1/2': 'half', '1/4': 'quarter', '1/8': 'eighth', '1/16': 'sixteenth' } as const)[clickSubdivision]}
+        bar={isPlaying ? pulse?.bar : 0} tick={isPlaying ? pulse?.tick : undefined} />
+      <div className={styles.transportStack}>
+        <div className={styles.transportRow}>
+          <Button
+            variant="primary"
+            size="md"
+            icon={isPlaying ? 'stop' : 'play_arrow'}
+            className={styles.startBtn}
+            disabled={isConnecting || !engineRunning}
+            onClick={togglePlay}
+          >
+            {t(isPlaying ? 'common.stop' : 'common.start')}
+          </Button>
+          <Button
+            variant={justLogged ? 'primary' : 'secondary'}
+            size="md"
+            icon={justLogged ? 'check' : 'bookmark_add'}
+            className="mono-tabular"
+            style={{ minInlineSize: '7.4rem' }}
+            onClick={() => {
+              const note = `CoreAudio ${pattern.title} (${stats.onGridPercent}% on-grid)`;
+              logBpm(bpmId, bpm, pattern.subdivision,
+                bpmId === pattern.linkedExerciseId ? note : `${definition?.title} · ${note}`);
+              setJustLogged(true);
+              if (justLoggedTimerRef.current !== null) {
+                window.clearTimeout(justLoggedTimerRef.current);
+              }
+              justLoggedTimerRef.current = window.setTimeout(() => {
+                justLoggedTimerRef.current = null;
+                setJustLogged(false);
+              }, 1600);
+            }}
+          >
+            {justLogged ? t('metronome.logged') : t('metronome.logBpm', { bpm })}
+          </Button>
+        </div>
+        {!isPhone && (
+          <div className={styles.diagActionRow}>
+            <Button
+              variant={diagRecording ? 'danger' : 'ghost'}
+              size="sm"
+              icon={diagRecording ? 'stop_circle' : 'bug_report'}
+              className="mono-tabular"
+              disabled={isConnecting || !engineRunning}
+              onClick={() => void handleToggleDiagnostics()}
+            >
+              {diagRecording ? `${t('common.stop')} (${diagCountdown} s)` : t('rhythm.captureDebug')}
+            </Button>
+          </div>
+        )}
+      </div>
+      {diagError && (
+        <div role="alert" className={styles.errorBox}>
+          {diagError}
+        </div>
+      )}
+      {diagSummary && (
+        <div className={styles.cardHint} role="status" style={{ marginBlockStart: '0.5rem' }}>
+          <strong>{t('rhythm.debugSaved')} ({diagSummary.durationSecs} s · {diagSummary.bpm} BPM)</strong>{' '}
+          {diagSummary.attackCount} attacks · {diagSummary.stepCount} steps · Max Ch1–4:{' '}
+          <span className="mono-tabular">
+            {diagSummary.maxChannelPeaks.map((v) => v.toFixed(3)).join(' / ')}
+          </span>{' '}
+          · Max fastEnv{' '}
+          <span className="mono-tabular">
+            {diagSummary.maxFastEnv.toFixed(4)} / gate {diagSummary.threshold.toFixed(3)}
+          </span>
+        </div>
+      )}
+    </Card>
+  );
+
   return (
     <div className={styles.wrapper}>
       <Card className={styles.patternCard}>
@@ -985,430 +1414,23 @@ export function NativeCoreAudioSync({
         </div>
       </Card>
 
+      {isPhone && timingCard}
+
       <div className={styles.controlGrid}>
-        <Card className={styles.controlCard}>
-          <div className={styles.cardTop}>
-            <div>
-              <h3 className={styles.cardHeading}>{t('settings.audio.title')}</h3>
-              <p className={styles.cardHint}>{t('rhythm.nativeSetup')}</p>
-            </div>
-            <Badge tone={isConnecting ? 'accent' : engineRunning ? 'success' : 'danger'}>
-              {t(isConnecting ? 'ui.starting' : engineRunning ? 'rhythm.live' : 'rhythm.stopped')}
-            </Badge>
-          </div>
-
-          {engineError && (
-            <div className={styles.errorBox} role="alert">
-              {engineError}
-            </div>
-          )}
-
-          <div className={styles.meterWrap}>
-            <div className={styles.meterLabelRow}>
-              <span>{t('rhythm.inputLevelVsGate')}</span>
-              <span className="mono-tabular">{Math.round(threshold * 1000)}</span>
-            </div>
-            <div className={styles.levelTrack} aria-hidden="true">
-              <div ref={levelBarRef} className={styles.levelFill} />
-              <div className={styles.gateMarker} style={{ insetInlineStart: `${gatePercent}%` }} />
-            </div>
-          </div>
-
-          <MobileDisclosure
-            label={t('rhythm.audioGate')}
-            summaryHint={`${t('rig.live.gate')} ${Math.round(threshold * 1000)}`}
-            icon="tune"
-          >
-            <div className={styles.mobileDisclosureStack}>
-              {devices && (
-                <>
-                  <label className={styles.inlineField}>
-                    <span>{t('rhythm.inputDevice')}</span>
-                    <select
-                      value={inputDevice}
-                      onChange={(e) => {
-                        saveNativeAudioPrefs({ inputDevice: e.target.value });
-                        handleRestartWith({ inDev: e.target.value });
-                      }}
-                    >
-                      <AudioDeviceSelectOptions
-                        devices={devices.inputs}
-                        selectedValue={inputDevice}
-                        showAdvanced={showAdvancedEndpoints}
-                      />
-                    </select>
-                  </label>
-
-                  <label className={styles.inlineField}>
-                    <span>{t('rhythm.outputDevice')}</span>
-                    <select
-                      value={outputDevice}
-                      onChange={(e) => {
-                        saveNativeAudioPrefs({ outputDevice: e.target.value });
-                        handleRestartWith({ outDev: e.target.value });
-                      }}
-                    >
-                      <AudioDeviceSelectOptions
-                        devices={devices.outputs}
-                        selectedValue={outputDevice}
-                        showAdvanced={showAdvancedEndpoints}
-                      />
-                    </select>
-                  </label>
-
-                  {hasAdvancedAudioDevices(devices) && (
-                    <div className={styles.inlineField}>
-                      <span id={endpointsLabelId}>{t('rhythm.endpoints')}</span>
-                      <Button
-                        variant={showAdvancedEndpoints ? 'secondary' : 'ghost'}
-                        size="sm"
-                        aria-pressed={showAdvancedEndpoints}
-                        aria-describedby={endpointsLabelId}
-                        onClick={() => setShowAdvancedEndpoints((v) => !v)}
-                      >
-                        {t(showAdvancedEndpoints ? 'rhythm.allAlsa' : 'rhythm.filtered')}
-                      </Button>
-                    </div>
-                  )}
-                </>
-              )}
-
-              <label className={styles.inlineField}>
-                <span>{t('rhythm.channel')}</span>
-                <select
-                  value={channelMode}
-                  onChange={(e) => {
-                    setChannelMode(e.target.value);
-                    saveNativeAudioPrefs({ channelMode: e.target.value });
-                    void updateNativeAudioParams({ channelMode: e.target.value });
-                  }}
-                >
-                  <option value="auto">{t('settings.audio.strongest')}</option>
-                  <option value="ch1-2">{t('rig.live.channel', { n: '1–2' })} ({t('settings.audio.main')} / Hi-Z)</option>
-                  <option value="ch3-4">{t('rig.live.channel', { n: '3–4' })} (Dry DI / Aux)</option>
-                  <option value="ch5-6">{t('rig.live.channel', { n: '5–6' })} ({t('settings.audio.multi')})</option>
-                  <option value="ch7-8">{t('rig.live.channel', { n: '7–8' })} (Helix / 8ch Dry DI)</option>
-                  {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                    <option key={n} value={`ch${n}`}>{t('rig.live.channel', { n })}</option>
-                  ))}
-                </select>
-              </label>
-
-              <div className={styles.inlineField}>
-                <span>{t('rhythm.monitor')}</span>
-                <ExerciseMonitorControl
-                  enabled={monitorEnabled}
-                  gain={monitorGain}
-                  onToggle={(next) => {
-                    setMonitorEnabled(next);
-                    saveNativeAudioPrefs({ monitorEnabled: next });
-                    void updateNativeAudioParams({ monitorEnabled: next });
-                  }}
-                  onChangeGain={(next) => {
-                    const clamped = clampMonitorGain(next);
-                    setMonitorGain(clamped);
-                    saveNativeAudioPrefs({ monitorGain: clamped });
-                    void updateNativeAudioParams({ monitorGain: clamped });
-                  }}
-                />
-              </div>
-
-              <div className={styles.channelMeters} role="group" aria-label={t('rhythm.levels')}>
-                {[1, 2, 3, 4].map((n, idx) => (
-                  <div key={n} className={styles.chMeterItem}>
-                    <span className="mono-tabular">{t('rig.live.channel', { n })}</span>
-                    <div className={styles.chTrack}>
-                      <div
-                        ref={(el) => {
-                          chBarRefs.current[idx] = el;
-                        }}
-                        className={styles.chFill}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className={styles.sliderField}>
-                <div className={styles.sliderTop}>
-                  <label htmlFor={thresholdSliderId}>{t('rhythm.pickSensitivity')}</label>
-                  <span className="mono-tabular">{Math.round(threshold * 1000)}</span>
-                </div>
-                <span id={thresholdHintId} className={styles.calHint}>{t('rhythm.lowerGate')}</span>
-                <input
-                  id={thresholdSliderId}
-                  type="range"
-                  min={0.003}
-                  max={0.15}
-                  step={0.002}
-                  value={threshold}
-                  aria-describedby={thresholdHintId}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    setThreshold(v);
-                    canvasStateRef.current.threshold = v;
-                    updateExercisePrefs('gallop', { threshold: v });
-                    void updateNativeAudioParams({ threshold: v });
-                  }}
-                />
-              </div>
-            </div>
-          </MobileDisclosure>
-        </Card>
-
-        <Card className={styles.controlCard}>
-          <div className={styles.cardTop}>
-            <div>
-              <h3 className={styles.cardHeading}>{t('rhythm.hwMetronomeLock')}</h3>
-              <p className={styles.cardHint}>{t('rhythm.clockHint')}</p>
-            </div>
-            <div
-              className={styles.soundChips}
-              role="radiogroup"
-              aria-label={t('tools.metronome')}
-              onKeyDown={radioNav.onKeyDown}
-            >
-              {SOUNDS.map((s, idx) => {
-                const checked = sound === s.value;
-                return (
-                  <button
-                    key={s.value}
-                    type="button"
-                    role="radio"
-                    tabIndex={radioNav.getTabIndex(checked, idx, SOUNDS.some((o) => o.value === sound))}
-                    aria-checked={checked}
-                    className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
-                    onClick={() => {
-                      if (clickPattern) setClickPattern({ ...clickPattern, sound: s.value });
-                      else setMetronomeSound(s.value);
-                    }}
-                  >
-                    {t(s.labelKey)}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className={styles.bpmRow}>
-            <div className={styles.nudgePair}>
-              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.slower', { bpm: 5 })} onClick={() => updateBpm(bpm - 5)}>−5</button>
-              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.slower', { bpm: 1 })} onClick={() => updateBpm(bpm - 1)}>−1</button>
-            </div>
-            <div className={styles.bpmReadout}>
-              <span className={`${styles.bpmDigits} mono-tabular`}>{bpm}</span>
-              <span className={styles.bpmUnit}>BPM</span>
-            </div>
-            <div className={styles.nudgePair}>
-              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.faster', { bpm: 1 })} onClick={() => updateBpm(bpm + 1)}>+1</button>
-              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.faster', { bpm: 5 })} onClick={() => updateBpm(bpm + 5)}>+5</button>
-            </div>
-          </div>
-
-          <input
-            type="range"
-            min={40}
-            max={240}
-            value={bpm}
-            aria-label={`${t('common.tempo')} (BPM)`}
-            onChange={(e) => updateBpm(Number(e.target.value))}
-          />
-
-          <MobileDisclosure
-            label={t('rhythm.clickCycle')}
-            summaryHint={`${clickLabel} · ${playBars}/${restBars}`}
-            icon="speed"
-          >
-            <div className={styles.mobileDisclosureStack}>
-              <div className={styles.calibrateRow}>
-                <span className={styles.calHint}>{t('rhythm.skillLadder')}</span>
-                <SpeedRampControl
-                  config={speedRampConfig}
-                  state={speedRampState}
-                  bounds={GALLOP_BPM_RAMP_BOUNDS}
-                  passNoun="bars"
-                  supportsAccuracyGate
-                  onChangeConfig={handleChangeSpeedRamp}
-                  onResetRamp={handleResetSpeedRamp}
-                />
-              </div>
-
-              <div className={styles.calibrateRow}>
-                <span className={styles.calHint}>{t('rhythm.clickSubdivision')}</span>
-                <div
-                  className={styles.soundChips}
-                  role="radiogroup"
-                  aria-label={t('rhythm.clickSubdivision')}
-                  onKeyDown={radioNav.onKeyDown}
-                >
-                  {CLICK_SUBDIVISIONS.map((sub, idx) => {
-                    const checked = !clickPattern && clickSubdivision === sub.value;
-                    return (
-                      <button
-                        key={sub.value}
-                        type="button"
-                        role="radio"
-                        disabled={!!clickPattern && isPlaying}
-                        tabIndex={radioNav.getTabIndex(checked, idx, !clickPattern && CLICK_SUBDIVISIONS.some((o) => o.value === clickSubdivision))}
-                        aria-checked={checked}
-                        title={t(sub.titleKey)}
-                        className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
-                        onClick={() => handleClickSubdivisionChange(sub.value)}
-                      >
-                        {sub.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className={styles.calibrateRow}>
-                <span className={styles.calHint}>{t('rhythm.playCycle')}</span>
-                <div
-                  className={styles.soundChips}
-                  role="radiogroup"
-                  aria-label={t('rhythm.playCycle')}
-                  onKeyDown={radioNav.onKeyDown}
-                >
-                  {BAR_CYCLE_PRESETS.map((preset, idx) => {
-                    const isSelected = playBars === preset.playBars && restBars === preset.restBars;
-                    const hasCycleChecked = BAR_CYCLE_PRESETS.some(
-                      (p) => playBars === p.playBars && restBars === p.restBars,
-                    );
-                    return (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        role="radio"
-                        tabIndex={radioNav.getTabIndex(isSelected, idx, hasCycleChecked)}
-                        aria-checked={isSelected}
-                        className={`${styles.soundChip} ${isSelected ? styles.soundChipActive : ''}`}
-                        onClick={() => handleCycleChange(preset.playBars, preset.restBars)}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className={styles.cycleCustomRow}>
-                <label className={styles.cycleSelect}>
-                  <span>{t('rhythm.playBars')}</span>
-                  <select
-                    value={playBars}
-                    onChange={(e) => handleCycleChange(Number(e.target.value), restBars)}
-                  >
-                    {[1, 2, 3, 4, 8].map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className={styles.cycleSelect}>
-                  <span>{t('rhythm.restBars')}</span>
-                  <select
-                    value={restBars}
-                    onChange={(e) => handleCycleChange(playBars, Number(e.target.value))}
-                  >
-                    {[0, 1, 2, 4].map((n) => (
-                      <option key={n} value={n}>
-                        {n === 0 ? t('metronome.noAccent') : n}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </div>
-          </MobileDisclosure>
-
-          <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern}
-            onClear={() => setClickPattern(undefined)} disabled={isPlaying}
-            initialNote={({ '1/2': 'half', '1/4': 'quarter', '1/8': 'eighth', '1/16': 'sixteenth' } as const)[clickSubdivision]}
-            bar={isPlaying ? pulse?.bar : 0} tick={isPlaying ? pulse?.tick : undefined} />
-          <div className={styles.transportStack}>
-            <div className={styles.transportRow}>
-              <Button
-                variant="primary"
-                size="md"
-                icon={isPlaying ? 'stop' : 'play_arrow'}
-                className={styles.startBtn}
-                disabled={isConnecting || !engineRunning}
-                onClick={togglePlay}
-              >
-                {t(isPlaying ? 'common.stop' : 'common.start')}
-              </Button>
-              <Button
-                variant={justLogged ? 'primary' : 'secondary'}
-                size="md"
-                icon={justLogged ? 'check' : 'bookmark_add'}
-                className="mono-tabular"
-                style={{ minInlineSize: '7.4rem' }}
-                onClick={() => {
-                  const note = `CoreAudio ${pattern.title} (${stats.onGridPercent}% on-grid)`;
-                  logBpm(bpmId, bpm, pattern.subdivision,
-                    bpmId === pattern.linkedExerciseId ? note : `${definition?.title} · ${note}`);
-                  setJustLogged(true);
-                  if (justLoggedTimerRef.current !== null) {
-                    window.clearTimeout(justLoggedTimerRef.current);
-                  }
-                  justLoggedTimerRef.current = window.setTimeout(() => {
-                    justLoggedTimerRef.current = null;
-                    setJustLogged(false);
-                  }, 1600);
-                }}
-              >
-                {justLogged ? t('metronome.logged') : t('metronome.logBpm', { bpm })}
-              </Button>
-            </div>
-            {!isPhone && (
-              <div className={styles.diagActionRow}>
-                <Button
-                  variant={diagRecording ? 'danger' : 'ghost'}
-                  size="sm"
-                  icon={diagRecording ? 'stop_circle' : 'bug_report'}
-                  className="mono-tabular"
-                  disabled={isConnecting || !engineRunning}
-                  onClick={() => void handleToggleDiagnostics()}
-                >
-                  {diagRecording ? `${t('common.stop')} (${diagCountdown} s)` : t('rhythm.captureDebug')}
-                </Button>
-              </div>
-            )}
-          </div>
-          {diagError && (
-            <div role="alert" className={styles.errorBox}>
-              {diagError}
-            </div>
-          )}
-          {diagSummary && (
-            <div className={styles.cardHint} role="status" style={{ marginBlockStart: '0.5rem' }}>
-              <strong>{t('rhythm.debugSaved')} ({diagSummary.durationSecs} s · {diagSummary.bpm} BPM)</strong>{' '}
-              {diagSummary.attackCount} attacks · {diagSummary.stepCount} steps · Max Ch1–4:{' '}
-              <span className="mono-tabular">
-                {diagSummary.maxChannelPeaks.map((v) => v.toFixed(3)).join(' / ')}
-              </span>{' '}
-              · Max fastEnv{' '}
-              <span className="mono-tabular">
-                {diagSummary.maxFastEnv.toFixed(4)} / gate {diagSummary.threshold.toFixed(3)}
-              </span>
-            </div>
-          )}
-        </Card>
+        {isPhone ? (
+          <>
+            {metronomeCard}
+            {audioInterfaceCard}
+          </>
+        ) : (
+          <>
+            {audioInterfaceCard}
+            {metronomeCard}
+          </>
+        )}
       </div>
 
-      <TimingTelemetryCard
-        stats={stats}
-        lastJudgment={lastJudgment}
-        onReset={() => {
-          setJudgments([]);
-          setLastJudgment(null);
-          setSlotGrades({});
-          barGradesRef.current.clear();
-          canvasStateRef.current.markers = [];
-        }}
-      />
+      {!isPhone && timingCard}
 
       <LatencyTestBench
         hal={hal}

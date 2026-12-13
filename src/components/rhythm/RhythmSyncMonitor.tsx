@@ -4,6 +4,7 @@ import type { MetronomeMaterial } from '../../domain/studyTypes';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import { ExerciseIdentity, usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
@@ -85,6 +86,7 @@ export function RhythmSyncMonitor({
     updateExercisePrefs,
   } = usePractice();
   const savedGallop = data.exercisePrefs.gallop;
+  const isPhone = useIsPhone();
   const thresholdSliderId = useId();
   const thresholdHintId = useId();
   const latencySliderId = useId();
@@ -562,6 +564,312 @@ export function RhythmSyncMonitor({
     : t('rhythm.connectHint');
   const gatePercent = Math.min(100, Math.round((inputSnap.threshold / 0.25) * 100));
 
+  const timingCard = (
+    <TimingTelemetryCard
+      stats={stats}
+      lastJudgment={lastJudgment}
+      onReset={() => {
+        setJudgments([]);
+        setLastJudgment(null);
+        setSlotGrades({});
+        canvasStateRef.current.markers = [];
+      }}
+    />
+  );
+
+  const audioInputCard = (
+    <Card key="audio-input" className={styles.controlCard}>
+      <div className={styles.cardTop}>
+        <div className={styles.cardHeadCopy}>
+          <h3 className={styles.cardHeading}>{t('rhythm.guitarInput')}</h3>
+          <p className={styles.cardHint} title={inputHint}>{inputHint}</p>
+        </div>
+        <Button
+          variant={isConnected ? 'secondary' : 'primary'}
+          size="sm"
+          icon={isConnected ? 'mic_off' : 'mic'}
+          onClick={() => (isConnected ? rhythmInput.disconnect() : void rhythmInput.connect())}
+        >
+          {inputSnap.status === 'connecting'
+            ? t('common.loading')
+            : isConnected
+              ? t('rhythm.disconnect')
+              : t('rhythm.enableMic')}
+        </Button>
+      </div>
+
+      {inputSnap.error && (
+        <div className={styles.errorBox} role="alert">
+          {inputSnap.error}
+        </div>
+      )}
+
+      <div className={styles.meterWrap}>
+        <div className={styles.meterLabelRow}>
+          <span>{t('rhythm.inputLevelVsGate')}</span>
+          <span className="mono-tabular">{isConnected ? t('rhythm.live') : t('rhythm.idle')}</span>
+        </div>
+        <div className={styles.levelTrack} aria-hidden="true">
+          <div ref={levelBarRef} className={styles.levelFill} />
+          <div className={styles.gateMarker} style={{ insetInlineStart: `${gatePercent}%` }} />
+        </div>
+      </div>
+
+      <MobileDisclosure
+        label={t('rhythm.audioGate')}
+        summaryHint={`${t('rig.live.gate')} ${Math.round(inputSnap.threshold * 1000)} · ${inputSnap.latencyMs > 0 ? '+' : ''}${inputSnap.latencyMs} ms`}
+        icon="tune"
+      >
+        <div className={styles.mobileDisclosureStack}>
+          <label className={styles.inlineField}>
+            <span>{t('rhythm.inputDevice')}</span>
+            <select
+              value={inputSnap.selectedDeviceId}
+              disabled={inputSnap.devices.length <= 1}
+              onChange={(e) => rhythmInput.selectDevice(e.target.value)}
+            >
+              {inputSnap.devices.length === 0 ? (
+                <option value="">{t('rhythm.defaultInput')}</option>
+              ) : (
+                inputSnap.devices.map((d, i) => (
+                  <option key={d.deviceId || i} value={d.deviceId}>
+                    {d.label || `${t('rig.live.input')} ${i + 1}`}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+
+          {isConnected && inputSnap.detectedChannelCount >= 2 && (
+            <label className={styles.inlineField}>
+              <span>{t('rhythm.channel')}</span>
+              <select
+                value={inputSnap.channelMode}
+                onChange={(e) => rhythmInput.setChannelMode(e.target.value as WebInputChannelMode)}
+              >
+                {getWebChannelOptions(inputSnap.detectedChannelCount).map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <div className={styles.slidersRow}>
+            <div className={styles.sliderField}>
+              <div className={styles.sliderTop}>
+                <label htmlFor={thresholdSliderId}>{t('rhythm.pickSensitivity')}</label>
+                <span className="mono-tabular">{Math.round(inputSnap.threshold * 1000)}</span>
+              </div>
+              <span id={thresholdHintId} className={styles.calHint}>{t('rhythm.lowerGate')}</span>
+              <input
+                id={thresholdSliderId}
+                type="range"
+                min={0.01}
+                max={0.22}
+                step={0.005}
+                value={inputSnap.threshold}
+                aria-describedby={thresholdHintId}
+                onChange={(e) => rhythmInput.setThreshold(Number(e.target.value))}
+              />
+            </div>
+
+            <div className={styles.sliderField}>
+              <div className={styles.sliderTop}>
+                <label htmlFor={latencySliderId}>{t('rhythm.latencyOffset')}</label>
+                <span className="mono-tabular">
+                  {inputSnap.latencyMs > 0 ? '+' : ''}
+                  {inputSnap.latencyMs} ms
+                </span>
+              </div>
+              <input
+                id={latencySliderId}
+                type="range"
+                min={-60}
+                max={160}
+                step={2}
+                value={inputSnap.latencyMs}
+                onChange={(e) => rhythmInput.setLatencyMs(Number(e.target.value))}
+              />
+            </div>
+          </div>
+
+          <div className={styles.calibrateRow}>
+            <Button
+              variant={calibrating ? 'primary' : 'secondary'}
+              size="sm"
+              icon="tune"
+              disabled={!isConnected}
+              onClick={() => {
+                if (calibrating) {
+                  calibratingRef.current = false;
+                  setCalibrating(false);
+                  calibrationOffsetsRef.current = [];
+                  return;
+                }
+                calibrationOffsetsRef.current = [];
+                setCalibrationCount(0);
+                calibratingRef.current = true;
+                setCalibrating(true);
+                if (!isPlaying) togglePlay();
+              }}
+            >
+              {calibrating ? `${calibrationCount}/8…` : t('rhythm.autoCalibrate')}
+            </Button>
+            <span className={styles.calHint}>{t('rhythm.latencyHint')}</span>
+          </div>
+        </div>
+      </MobileDisclosure>
+    </Card>
+  );
+
+  const metronomeCard = (
+    <Card key="metronome" className={styles.controlCard}>
+      <div className={styles.cardTop}>
+        <div>
+          <h3 className={styles.cardHeading}>{t('rhythm.metronomeLock')}</h3>
+          <p className={styles.cardHint}>{t('rhythm.spacebarHint')}</p>
+        </div>
+        <div
+          className={styles.soundChips}
+          role="radiogroup"
+          aria-label={t('tools.metronome')}
+          onKeyDown={radioNav.onKeyDown}
+        >
+          {SOUNDS.map((s, idx) => {
+            const checked = sound === s.value;
+            return (
+              <button
+                key={s.value}
+                type="button"
+                role="radio"
+                tabIndex={radioNav.getTabIndex(checked, idx, SOUNDS.some((o) => o.value === sound))}
+                aria-checked={checked}
+                className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
+                onClick={() => {
+                  if (clickPattern) setClickPattern({ ...clickPattern, sound: s.value });
+                  else setMetronomeSound(s.value);
+                }}
+              >
+                {t(s.labelKey)}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className={styles.bpmRow}>
+        <div className={styles.nudgePair}>
+          <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.slower', { bpm: 5 })} onClick={() => updateBpm(bpm - 5)}>
+            −5
+          </button>
+          <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.slower', { bpm: 1 })} onClick={() => updateBpm(bpm - 1)}>
+            −1
+          </button>
+        </div>
+
+        <div className={styles.bpmReadout}>
+          <span className={`${styles.bpmDigits} mono-tabular`}>{bpm}</span>
+          <span className={styles.bpmUnit}>BPM</span>
+        </div>
+
+        <div className={styles.nudgePair}>
+          <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.faster', { bpm: 1 })} onClick={() => updateBpm(bpm + 1)}>
+            +1
+          </button>
+          <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.faster', { bpm: 5 })} onClick={() => updateBpm(bpm + 5)}>
+            +5
+          </button>
+        </div>
+      </div>
+
+      <input
+        type="range"
+        min={40}
+        max={240}
+        value={bpm}
+        onChange={(e) => updateBpm(Number(e.target.value))}
+        aria-label={`${t('common.tempo')} (BPM)`}
+      />
+
+      <MobileDisclosure
+        label={t('rhythm.clickSettings')}
+        summaryHint={clickLabel}
+        icon="speed"
+      >
+        <div className={styles.mobileDisclosureStack}>
+          <div className={styles.calibrateRow}>
+            <span className={styles.calHint}>{t('rhythm.skillLadder')}</span>
+            <SpeedRampControl
+              config={speedRampConfig}
+              state={speedRampState}
+              bounds={GALLOP_BPM_RAMP_BOUNDS}
+              passNoun="bars"
+              supportsAccuracyGate
+              onChangeConfig={handleChangeSpeedRamp}
+              onResetRamp={handleResetSpeedRamp}
+            />
+          </div>
+
+          <div className={styles.calibrateRow}>
+            <span className={styles.calHint}>{t('rhythm.clickSubdivision')}</span>
+            <div
+              className={styles.soundChips}
+              role="radiogroup"
+              aria-label={t('rhythm.clickSubdivision')}
+              onKeyDown={radioNav.onKeyDown}
+            >
+              {CLICK_SUBDIVISIONS.map((sub, idx) => {
+                const checked = !clickPattern && clickSubdivision === sub.value;
+                return (
+                  <button
+                    key={sub.value}
+                    type="button"
+                    role="radio"
+                    disabled={!!clickPattern && isPlaying}
+                    tabIndex={radioNav.getTabIndex(checked, idx, !clickPattern && CLICK_SUBDIVISIONS.some((o) => o.value === clickSubdivision))}
+                    aria-checked={checked}
+                    className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
+                    onClick={() => handleClickSubdivisionChange(sub.value)}
+                  >
+                    {sub.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </MobileDisclosure>
+
+      <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern}
+        onClear={() => setClickPattern(undefined)} disabled={isPlaying}
+        initialNote={({ '1/2': 'half', '1/4': 'quarter', '1/8': 'eighth', '1/16': 'sixteenth' } as const)[clickSubdivision]}
+        bar={pulse?.bar} tick={pulse?.tick} />
+      <div className={styles.transportRow}>
+        <Button
+          variant="primary"
+          size="md"
+          icon={isPlaying ? 'stop' : 'play_arrow'}
+          className={styles.startBtn}
+          onClick={togglePlay}
+        >
+          {isPlaying ? t('common.stop') : t('common.start')}
+        </Button>
+        <Button
+          variant={justLogged ? 'primary' : 'secondary'}
+          size="md"
+          icon={justLogged ? 'check' : 'bookmark_add'}
+          className="mono-tabular"
+          style={{ minInlineSize: '7.4rem' }}
+          onClick={handleLogBpm}
+        >
+          {justLogged ? t('metronome.logged') : t('metronome.logBpm', { bpm })}
+        </Button>
+      </div>
+    </Card>
+  );
+
   return (
     <div className={styles.wrapper}>
       <Card className={styles.patternCard}>
@@ -580,7 +888,10 @@ export function RhythmSyncMonitor({
             ariaLabel={t('rhythm.pattern')}
             value={patternId}
             onChange={handleSelectPattern}
-            options={RHYTHM_PATTERNS.map((p) => ({ value: p.id, label: p.shortLabel }))}
+            options={RHYTHM_PATTERNS.map((p) => ({
+              value: p.id,
+              label: isPhone ? p.shortLabel.replace(/\s*\(.*\)$/, '') : p.shortLabel,
+            }))}
           />
         </div>
       </Card>
@@ -632,307 +943,23 @@ export function RhythmSyncMonitor({
         </div>
       </Card>
 
+      {isPhone && timingCard}
+
       <div className={styles.controlGrid}>
-        <Card className={styles.controlCard}>
-          <div className={styles.cardTop}>
-            <div className={styles.cardHeadCopy}>
-              <h3 className={styles.cardHeading}>{t('rhythm.guitarInput')}</h3>
-              <p className={styles.cardHint} title={inputHint}>{inputHint}</p>
-            </div>
-            <Button
-              variant={isConnected ? 'secondary' : 'primary'}
-              size="sm"
-              icon={isConnected ? 'mic_off' : 'mic'}
-              onClick={() => (isConnected ? rhythmInput.disconnect() : void rhythmInput.connect())}
-            >
-              {inputSnap.status === 'connecting'
-                ? t('common.loading')
-                : isConnected
-                  ? t('rhythm.disconnect')
-                  : t('rhythm.enableMic')}
-            </Button>
-          </div>
-
-          {inputSnap.error && (
-            <div className={styles.errorBox} role="alert">
-              {inputSnap.error}
-            </div>
-          )}
-
-          <div className={styles.meterWrap}>
-            <div className={styles.meterLabelRow}>
-              <span>{t('rhythm.inputLevelVsGate')}</span>
-              <span className="mono-tabular">{isConnected ? t('rhythm.live') : t('rhythm.idle')}</span>
-            </div>
-            <div className={styles.levelTrack} aria-hidden="true">
-              <div ref={levelBarRef} className={styles.levelFill} />
-              <div className={styles.gateMarker} style={{ insetInlineStart: `${gatePercent}%` }} />
-            </div>
-          </div>
-
-          <MobileDisclosure
-            label={t('rhythm.audioGate')}
-            summaryHint={`${t('rig.live.gate')} ${Math.round(inputSnap.threshold * 1000)} · ${inputSnap.latencyMs > 0 ? '+' : ''}${inputSnap.latencyMs} ms`}
-            icon="tune"
-          >
-            <div className={styles.mobileDisclosureStack}>
-              <label className={styles.inlineField}>
-                <span>{t('rhythm.inputDevice')}</span>
-                <select
-                  value={inputSnap.selectedDeviceId}
-                  disabled={inputSnap.devices.length <= 1}
-                  onChange={(e) => rhythmInput.selectDevice(e.target.value)}
-                >
-                  {inputSnap.devices.length === 0 ? (
-                    <option value="">{t('rhythm.defaultInput')}</option>
-                  ) : (
-                    inputSnap.devices.map((d, i) => (
-                      <option key={d.deviceId || i} value={d.deviceId}>
-                        {d.label || `${t('rig.live.input')} ${i + 1}`}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </label>
-
-              {isConnected && inputSnap.detectedChannelCount >= 2 && (
-                <label className={styles.inlineField}>
-                  <span>{t('rhythm.channel')}</span>
-                  <select
-                    value={inputSnap.channelMode}
-                    onChange={(e) => rhythmInput.setChannelMode(e.target.value as WebInputChannelMode)}
-                  >
-                    {getWebChannelOptions(inputSnap.detectedChannelCount).map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-
-              <div className={styles.slidersRow}>
-                <div className={styles.sliderField}>
-                  <div className={styles.sliderTop}>
-                    <label htmlFor={thresholdSliderId}>{t('rhythm.pickSensitivity')}</label>
-                    <span className="mono-tabular">{Math.round(inputSnap.threshold * 1000)}</span>
-                  </div>
-                  <span id={thresholdHintId} className={styles.calHint}>{t('rhythm.lowerGate')}</span>
-                  <input
-                    id={thresholdSliderId}
-                    type="range"
-                    min={0.01}
-                    max={0.22}
-                    step={0.005}
-                    value={inputSnap.threshold}
-                    aria-describedby={thresholdHintId}
-                    onChange={(e) => rhythmInput.setThreshold(Number(e.target.value))}
-                  />
-                </div>
-
-                <div className={styles.sliderField}>
-                  <div className={styles.sliderTop}>
-                    <label htmlFor={latencySliderId}>{t('rhythm.latencyOffset')}</label>
-                    <span className="mono-tabular">
-                      {inputSnap.latencyMs > 0 ? '+' : ''}
-                      {inputSnap.latencyMs} ms
-                    </span>
-                  </div>
-                  <input
-                    id={latencySliderId}
-                    type="range"
-                    min={-60}
-                    max={160}
-                    step={2}
-                    value={inputSnap.latencyMs}
-                    onChange={(e) => rhythmInput.setLatencyMs(Number(e.target.value))}
-                  />
-                </div>
-              </div>
-
-              <div className={styles.calibrateRow}>
-                <Button
-                  variant={calibrating ? 'primary' : 'secondary'}
-                  size="sm"
-                  icon="tune"
-                  disabled={!isConnected}
-                  onClick={() => {
-                    if (calibrating) {
-                      calibratingRef.current = false;
-                      setCalibrating(false);
-                      calibrationOffsetsRef.current = [];
-                      return;
-                    }
-                    calibrationOffsetsRef.current = [];
-                    setCalibrationCount(0);
-                    calibratingRef.current = true;
-                    setCalibrating(true);
-                    if (!isPlaying) togglePlay();
-                  }}
-                >
-                  {calibrating ? `${calibrationCount}/8…` : t('rhythm.autoCalibrate')}
-                </Button>
-                <span className={styles.calHint}>{t('rhythm.latencyHint')}</span>
-              </div>
-            </div>
-          </MobileDisclosure>
-        </Card>
-
-        <Card className={styles.controlCard}>
-          <div className={styles.cardTop}>
-            <div>
-              <h3 className={styles.cardHeading}>{t('rhythm.metronomeLock')}</h3>
-              <p className={styles.cardHint}>{t('rhythm.spacebarHint')}</p>
-            </div>
-            <div
-              className={styles.soundChips}
-              role="radiogroup"
-              aria-label={t('tools.metronome')}
-              onKeyDown={radioNav.onKeyDown}
-            >
-              {SOUNDS.map((s, idx) => {
-                const checked = sound === s.value;
-                return (
-                  <button
-                    key={s.value}
-                    type="button"
-                    role="radio"
-                    tabIndex={radioNav.getTabIndex(checked, idx, SOUNDS.some((o) => o.value === sound))}
-                    aria-checked={checked}
-                    className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
-                    onClick={() => {
-                      if (clickPattern) setClickPattern({ ...clickPattern, sound: s.value });
-                      else setMetronomeSound(s.value);
-                    }}
-                  >
-                    {t(s.labelKey)}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className={styles.bpmRow}>
-            <div className={styles.nudgePair}>
-              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.slower', { bpm: 5 })} onClick={() => updateBpm(bpm - 5)}>
-                −5
-              </button>
-              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.slower', { bpm: 1 })} onClick={() => updateBpm(bpm - 1)}>
-                −1
-              </button>
-            </div>
-
-            <div className={styles.bpmReadout}>
-              <span className={`${styles.bpmDigits} mono-tabular`}>{bpm}</span>
-              <span className={styles.bpmUnit}>BPM</span>
-            </div>
-
-            <div className={styles.nudgePair}>
-              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.faster', { bpm: 1 })} onClick={() => updateBpm(bpm + 1)}>
-                +1
-              </button>
-              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.faster', { bpm: 5 })} onClick={() => updateBpm(bpm + 5)}>
-                +5
-              </button>
-            </div>
-          </div>
-
-          <input
-            type="range"
-            min={40}
-            max={240}
-            value={bpm}
-            onChange={(e) => updateBpm(Number(e.target.value))}
-            aria-label={`${t('common.tempo')} (BPM)`}
-          />
-
-          <MobileDisclosure
-            label={t('rhythm.clickSettings')}
-            summaryHint={clickLabel}
-            icon="speed"
-          >
-            <div className={styles.mobileDisclosureStack}>
-              <div className={styles.calibrateRow}>
-                <span className={styles.calHint}>{t('rhythm.skillLadder')}</span>
-                <SpeedRampControl
-                  config={speedRampConfig}
-                  state={speedRampState}
-                  bounds={GALLOP_BPM_RAMP_BOUNDS}
-                  passNoun="bars"
-                  supportsAccuracyGate
-                  onChangeConfig={handleChangeSpeedRamp}
-                  onResetRamp={handleResetSpeedRamp}
-                />
-              </div>
-
-              <div className={styles.calibrateRow}>
-                <span className={styles.calHint}>{t('rhythm.clickSubdivision')}</span>
-                <div
-                  className={styles.soundChips}
-                  role="radiogroup"
-                  aria-label={t('rhythm.clickSubdivision')}
-                  onKeyDown={radioNav.onKeyDown}
-                >
-                  {CLICK_SUBDIVISIONS.map((sub, idx) => {
-                    const checked = !clickPattern && clickSubdivision === sub.value;
-                    return (
-                      <button
-                        key={sub.value}
-                        type="button"
-                        role="radio"
-                        disabled={!!clickPattern && isPlaying}
-                        tabIndex={radioNav.getTabIndex(checked, idx, !clickPattern && CLICK_SUBDIVISIONS.some((o) => o.value === clickSubdivision))}
-                        aria-checked={checked}
-                        className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
-                        onClick={() => handleClickSubdivisionChange(sub.value)}
-                      >
-                        {sub.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </MobileDisclosure>
-
-          <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern}
-            onClear={() => setClickPattern(undefined)} disabled={isPlaying}
-            initialNote={({ '1/2': 'half', '1/4': 'quarter', '1/8': 'eighth', '1/16': 'sixteenth' } as const)[clickSubdivision]}
-            bar={pulse?.bar} tick={pulse?.tick} />
-          <div className={styles.transportRow}>
-            <Button
-              variant="primary"
-              size="md"
-              icon={isPlaying ? 'stop' : 'play_arrow'}
-              className={styles.startBtn}
-              onClick={togglePlay}
-            >
-              {isPlaying ? t('common.stop') : t('common.start')}
-            </Button>
-            <Button
-              variant={justLogged ? 'primary' : 'secondary'}
-              size="md"
-              icon={justLogged ? 'check' : 'bookmark_add'}
-              className="mono-tabular"
-              style={{ minInlineSize: '7.4rem' }}
-              onClick={handleLogBpm}
-            >
-              {justLogged ? t('metronome.logged') : t('metronome.logBpm', { bpm })}
-            </Button>
-          </div>
-        </Card>
+        {isPhone ? (
+          <>
+            {metronomeCard}
+            {audioInputCard}
+          </>
+        ) : (
+          <>
+            {audioInputCard}
+            {metronomeCard}
+          </>
+        )}
       </div>
 
-      <TimingTelemetryCard
-        stats={stats}
-        lastJudgment={lastJudgment}
-        onReset={() => {
-          setJudgments([]);
-          setLastJudgment(null);
-          setSlotGrades({});
-          canvasStateRef.current.markers = [];
-        }}
-      />
+      {!isPhone && timingCard}
     </div>
   );
 }

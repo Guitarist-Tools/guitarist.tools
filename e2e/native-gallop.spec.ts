@@ -75,3 +75,164 @@ test('web Gallop lights triplets between sixteenth-note slots and clears the pul
   await expect(page.locator('button[data-tick][aria-current="step"]')).toHaveCount(0);
   errors.assertClean();
 });
+
+test('mobile Gallop places compact Timing right after Waveform, followed by Metronome and Audio input', async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  try {
+    await stubExternalNetwork(page);
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/exercises?tab=gallop-sync');
+    const getHeadings = () =>
+      page.locator('[class*="wrapper"] h2, [class*="wrapper"] h3').evaluateAll((els) =>
+        els.map((el) => el.textContent?.trim() ?? ''),
+      );
+    await expect.poll(getHeadings).toEqual([
+      'NWOBHM Gallop',
+      'Waveform and beat grid (1 bar)',
+      'Timing',
+      'Metronome',
+      'Audio input',
+    ]);
+
+    // Idle hint is hidden on phone; all 4 Timing KPI boxes sit in one compact single-row strip
+    await expect(page.locator('[class*="telemetryIdleHint"]')).toBeHidden();
+    const getMetricTops = () =>
+      page.locator('[class*="metricsGrid"] > [class*="metricBox"]').evaluateAll((els) =>
+        els.map((el) => Math.round(el.getBoundingClientRect().top)),
+      );
+    const portraitTops = await getMetricTops();
+    expect(portraitTops).toHaveLength(4);
+    expect(new Set(portraitTops).size).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+
+    // Coarse-pointer phone landscape (852x393) keeps Waveform and all 4 Timing metrics visible simultaneously
+    await page.setViewportSize({ width: 852, height: 393 });
+    await expect.poll(getHeadings).toEqual([
+      'NWOBHM Gallop',
+      'Waveform and beat grid (1 bar)',
+      'Timing',
+      'Metronome',
+      'Audio input',
+    ]);
+    const landscapeTops = await getMetricTops();
+    expect(landscapeTops).toHaveLength(4);
+    expect(new Set(landscapeTops).size).toBe(1);
+    const landscapeBottom = await page.locator('[class*="telemetryCard"]').evaluate((el) =>
+      Math.round(el.getBoundingClientRect().bottom),
+    );
+    expect(landscapeBottom).toBeLessThanOrEqual(393);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+
+    // HiDPI canvas backing store tracks compact landscape height without distortion
+    const landscapeCanvas = await page.locator('canvas[class*="canvas"]').evaluate((el) => {
+      const c = el as HTMLCanvasElement;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      return {
+        clientW: c.clientWidth,
+        clientH: c.clientHeight,
+        width: c.width,
+        height: c.height,
+        expectedW: Math.round(c.clientWidth * dpr),
+        expectedH: Math.round(c.clientHeight * dpr),
+      };
+    });
+    expect(landscapeCanvas.clientH).toBeGreaterThanOrEqual(110);
+    expect(landscapeCanvas.width).toBe(landscapeCanvas.expectedW);
+    expect(landscapeCanvas.height).toBe(landscapeCanvas.expectedH);
+
+    // Desktop viewport preserves original order, restores idle hint, and resizes canvas back up
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await expect.poll(getHeadings).toEqual([
+      'NWOBHM Gallop',
+      'Waveform and beat grid (1 bar)',
+      'Audio input',
+      'Metronome',
+      'Timing',
+    ]);
+    await expect(page.locator('[class*="telemetryIdleHint"]')).toBeVisible();
+    await expect.poll(() =>
+      page.locator('canvas[class*="canvas"]').evaluate((el) => (el as HTMLCanvasElement).clientHeight),
+    ).toBeGreaterThanOrEqual(200);
+    errors.assertClean();
+  } finally {
+    await context.close();
+  }
+});
+
+test('native mobile Gallop places compact Timing right after Waveform and shows live judgment on portrait & landscape', async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  try {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/exercises?tab=gallop-sync');
+    const getHeadings = () =>
+      page.locator('[class*="wrapper"] h2, [class*="wrapper"] h3').evaluateAll((els) =>
+        els.map((el) => el.textContent?.trim() ?? ''),
+      );
+    await expect.poll(async () => (await getHeadings()).slice(0, 5)).toEqual([
+      'NWOBHM Gallop',
+      'Waveform and beat grid (1 bar)',
+      'Timing',
+      'Metronome',
+      'Audio interface',
+    ]);
+    await expect(page.locator('[class*="telemetryIdleHint"]')).toBeHidden();
+
+    // Start and grade a hit to verify live ±ms judgment remains visible on phone
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await emitTauriEvent(page, 'rhythm:step', {
+      slotInBar: 0, barIndex: 0, audioTime: 1, barStartTime: 1, barDurationSec: 2,
+    });
+    await emitTauriEvent(page, 'rhythm:attack', { audioTime: 1.01, rawAudioTime: 1.01, strength: 0.45 });
+    await expect(page.locator('[class*="telemetryLiveHint"]')).toBeVisible();
+    await expect(page.locator('[class*="telemetryLiveHint"]')).toContainText('+10ms');
+
+    // Coarse-pointer native landscape (852x393) fits Waveform + Timing with live judgment inside 393px
+    await page.setViewportSize({ width: 852, height: 393 });
+    await expect.poll(async () => (await getHeadings()).slice(0, 5)).toEqual([
+      'NWOBHM Gallop',
+      'Waveform and beat grid (1 bar)',
+      'Timing',
+      'Metronome',
+      'Audio interface',
+    ]);
+    await expect(page.locator('[class*="telemetryLiveHint"]')).toBeVisible();
+    const landscapeTops = await page.locator('[class*="metricsGrid"] > [class*="metricBox"]').evaluateAll((els) =>
+      els.map((el) => Math.round(el.getBoundingClientRect().top)),
+    );
+    expect(landscapeTops).toHaveLength(4);
+    expect(new Set(landscapeTops).size).toBe(1);
+    const nativeLandscapeBottom = await page.locator('[class*="telemetryCard"]').evaluate((el) =>
+      Math.round(el.getBoundingClientRect().bottom),
+    );
+    expect(nativeLandscapeBottom).toBeLessThanOrEqual(393);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await expect.poll(async () => (await getHeadings()).slice(0, 5)).toEqual([
+      'NWOBHM Gallop',
+      'Waveform and beat grid (1 bar)',
+      'Audio interface',
+      'Metronome',
+      'Timing',
+    ]);
+    errors.assertClean();
+  } finally {
+    await context.close();
+  }
+});

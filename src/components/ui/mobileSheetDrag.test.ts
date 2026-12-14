@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   computeSheetDragOffset,
+  MAX_UPWARD_PULL_PX,
   shouldBlockSheetTouchMove,
   shouldDismissSheetDrag,
 } from './mobileSheetDrag';
@@ -11,7 +14,18 @@ describe('mobileSheetDrag physics & scroll-lock helpers', () => {
     expect(computeSheetDragOffset(75)).toBe(75);
     expect(computeSheetDragOffset(-40)).toBeCloseTo(-9.6, 5);
     // Clamped so upward pull never exposes a gap past the bottom apron
-    expect(computeSheetDragOffset(-300)).toBe(-22);
+    expect(computeSheetDragOffset(-300)).toBe(-MAX_UPWARD_PULL_PX);
+  });
+
+  it('reserves enough top headroom and bottom apron in MobileActionSheet.module.css for full upward pull', () => {
+    const css = readFileSync(resolve(import.meta.dirname, 'MobileActionSheet.module.css'), 'utf8');
+    const headroomMatch = css.match(/--sheet-pull-headroom:\s*(\d+)px/);
+    const apronMatch = css.match(/--sheet-bottom-apron:\s*(\d+)px/);
+
+    expect(headroomMatch).not.toBeNull();
+    expect(apronMatch).not.toBeNull();
+    expect(Number(headroomMatch![1])).toBeGreaterThan(MAX_UPWARD_PULL_PX);
+    expect(Number(apronMatch![1])).toBeGreaterThan(MAX_UPWARD_PULL_PX);
   });
 
   it('dismisses on sufficient downward distance or fast flick, and snaps back otherwise', () => {

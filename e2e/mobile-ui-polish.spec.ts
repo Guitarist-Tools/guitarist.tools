@@ -144,30 +144,46 @@ test.describe('Mobile UI Polish regressions (393x852, hasTouch)', () => {
         const moveEv = new TouchEvent('touchmove', {
           bubbles: true,
           cancelable: true,
-          touches: [makeTouch(x, y - 60)],
-          targetTouches: [makeTouch(x, y - 60)],
-          changedTouches: [makeTouch(x, y - 60)],
+          touches: [makeTouch(x, y - 200)],
+          targetTouches: [makeTouch(x, y - 200)],
+          changedTouches: [makeTouch(x, y - 200)],
         });
         el.dispatchEvent(moveEv);
-        const panel = el.closest('dialog')?.firstElementChild as HTMLElement | null;
+        const dialog = el.closest('dialog');
+        const panel = dialog?.firstElementChild as HTMLElement | null;
+        const pill = el.firstElementChild as HTMLElement | null;
         const translateY = panel ? new DOMMatrixReadOnly(getComputedStyle(panel).transform).m42 : 0;
+        const dialogRect = dialog?.getBoundingClientRect();
+        const panelRect = panel?.getBoundingClientRect();
+        const pillRect = pill?.getBoundingClientRect();
         el.dispatchEvent(
           new TouchEvent('touchend', {
             bubbles: true,
             cancelable: true,
             touches: [],
             targetTouches: [],
-            changedTouches: [makeTouch(x, y - 60)],
+            changedTouches: [makeTouch(x, y - 200)],
           }),
         );
-        return { prevented: moveEv.defaultPrevented, translateY };
+        return {
+          prevented: moveEv.defaultPrevented,
+          translateY,
+          dialogTop: dialogRect?.top ?? 0,
+          dialogBottom: dialogRect?.bottom ?? 0,
+          panelTop: panelRect?.top ?? 0,
+          panelBottom: panelRect?.bottom ?? 0,
+          pillTop: pillRect?.top ?? 0,
+        };
       },
       { x: cx, y: cy },
     );
 
     expect(touchUpResult.prevented).toBe(true);
-    expect(touchUpResult.translateY).toBeLessThan(-4);
+    expect(touchUpResult.translateY).toBeLessThan(-18);
     expect(touchUpResult.translateY).toBeGreaterThanOrEqual(-24);
+    expect(touchUpResult.panelTop).toBeGreaterThanOrEqual(touchUpResult.dialogTop);
+    expect(touchUpResult.pillTop).toBeGreaterThanOrEqual(touchUpResult.dialogTop);
+    expect(touchUpResult.panelBottom).toBeGreaterThanOrEqual(touchUpResult.dialogBottom);
     await expect(sheet).toBeVisible();
     expect(await page.evaluate(() => window.scrollY)).toBe(initialScrollY);
 
@@ -366,6 +382,120 @@ test.describe('Mobile UI Polish regressions (393x852, hasTouch)', () => {
 
     await keepBtn.click();
     await expect(dialog).toBeHidden();
+    errors.assertClean();
+  });
+
+  test('5. Studio MobileActionSheet stays unclipped at max upward drag in portrait and landscape', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/today');
+
+    const assertStudioSheetUpwardDrag = async (shotName?: string) => {
+      const studioBtn = page.locator('nav[data-mobile-nav="true"]').getByRole('button', { name: 'Studio' });
+      await expect(studioBtn).toBeVisible();
+      await studioBtn.click();
+
+      const sheet = page.locator('dialog[open]');
+      await expect(sheet).toBeVisible();
+      const handle = sheet.locator('[data-sheet-handle="true"]');
+      await expect(handle).toBeVisible();
+
+      const handleBox = (await handle.boundingBox())!;
+      const cx = handleBox.x + handleBox.width / 2;
+      const cy = handleBox.y + handleBox.height / 2;
+
+      // Hold sheet at maximum upward elastic pull (-22px) and verify top corners & handle pill are unclipped
+      const draggedMetrics = await handle.evaluate(
+        (el, { x, y }) => {
+          const makeTouch = (clientX: number, clientY: number) =>
+            new Touch({ identifier: 7, target: el, clientX, clientY, pageX: clientX, pageY: clientY });
+          el.dispatchEvent(
+            new TouchEvent('touchstart', {
+              bubbles: true,
+              cancelable: true,
+              touches: [makeTouch(x, y)],
+              targetTouches: [makeTouch(x, y)],
+              changedTouches: [makeTouch(x, y)],
+            }),
+          );
+          el.dispatchEvent(
+            new TouchEvent('touchmove', {
+              bubbles: true,
+              cancelable: true,
+              touches: [makeTouch(x, y - 240)],
+              targetTouches: [makeTouch(x, y - 240)],
+              changedTouches: [makeTouch(x, y - 240)],
+            }),
+          );
+          const dialog = el.closest('dialog')!;
+          const panel = dialog.firstElementChild as HTMLElement;
+          const pill = el.firstElementChild as HTMLElement;
+          const dialogRect = dialog.getBoundingClientRect();
+          const panelRect = panel.getBoundingClientRect();
+          const handleRect = el.getBoundingClientRect();
+          const pillRect = pill.getBoundingClientRect();
+          const translateY = new DOMMatrixReadOnly(getComputedStyle(panel).transform).m42;
+          return {
+            translateY,
+            dialogTop: dialogRect.top,
+            dialogBottom: dialogRect.bottom,
+            panelTop: panelRect.top,
+            panelBottom: panelRect.bottom,
+            handleTop: handleRect.top,
+            pillTop: pillRect.top,
+          };
+        },
+        { x: cx, y: cy },
+      );
+
+      if (shotName) {
+        await maybeSaveShot(page, shotName);
+      }
+
+      // Release touch after measuring / capturing screenshot
+      await handle.evaluate(
+        (el, { x, y }) => {
+          const makeTouch = (clientX: number, clientY: number) =>
+            new Touch({ identifier: 7, target: el, clientX, clientY, pageX: clientX, pageY: clientY });
+          el.dispatchEvent(
+            new TouchEvent('touchend', {
+              bubbles: true,
+              cancelable: true,
+              touches: [],
+              targetTouches: [],
+              changedTouches: [makeTouch(x, y - 240)],
+            }),
+          );
+        },
+        { x: cx, y: cy },
+      );
+
+      expect(draggedMetrics.translateY).toBe(-22);
+      expect(draggedMetrics.panelTop).toBeGreaterThanOrEqual(0);
+      expect(draggedMetrics.panelTop).toBeGreaterThanOrEqual(draggedMetrics.dialogTop);
+      expect(draggedMetrics.handleTop).toBeGreaterThanOrEqual(draggedMetrics.dialogTop);
+      expect(draggedMetrics.pillTop).toBeGreaterThanOrEqual(draggedMetrics.dialogTop);
+      expect(draggedMetrics.panelBottom).toBeGreaterThanOrEqual(draggedMetrics.dialogBottom);
+      await expect(sheet).toBeVisible();
+
+      // Wait for snap-back transition so the resting panel rect settles before tapping the headroom backdrop
+      await page.waitForTimeout(260);
+      const restPanelBox = (await sheet.locator('> div').first().boundingBox())!;
+      await page.mouse.click(restPanelBox.x + restPanelBox.width / 2, restPanelBox.y - 10);
+      await expect(sheet).toBeHidden();
+    };
+
+    // Portrait mobile (393x852)
+    await assertStudioSheetUpwardDrag('fix5-studio-sheet-upward-drag-portrait.png');
+
+    // Landscape phone (852x393 — sheet hits max-height and scrolls internally)
+    await page.setViewportSize({ width: 852, height: 393 });
+    await assertStudioSheetUpwardDrag('fix5-studio-sheet-upward-drag-landscape.png');
+
     errors.assertClean();
   });
 });

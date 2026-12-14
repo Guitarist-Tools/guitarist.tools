@@ -1,15 +1,21 @@
 @layer components {
   .sheet {
+    /* Reserve transparent top headroom >= MAX_UPWARD_PULL_PX (22px) plus border/shadow
+       clearance so upward elastic drag never clips the top corners or grab handle. */
+    --sheet-pull-headroom: 32px;
+    --sheet-bottom-apron: 28px;
+    --sheet-max-panel-height: min(92dvh, 46rem, calc(100dvh - var(--sheet-pull-headroom)));
     position: fixed;
     inset-block: auto 0;
     inset-inline: 0;
     margin: 0;
+    box-sizing: border-box;
     inline-size: 100%;
     max-inline-size: 100%;
-    max-block-size: min(92dvh, 46rem);
+    max-block-size: calc(var(--sheet-max-panel-height) + var(--sheet-pull-headroom));
     border: 0;
     border-radius: 0;
-    padding: 0;
+    padding: var(--sheet-pull-headroom) 0 0;
     background: transparent;
     box-shadow: none;
     color: var(--text-primary);
@@ -36,9 +42,9 @@
     flex-direction: column;
     flex: 1 1 auto;
     min-block-size: 0;
-    max-block-size: calc(min(92dvh, 46rem) + 28px);
-    margin-block-end: -28px;
-    padding-block-end: 28px;
+    max-block-size: calc(var(--sheet-max-panel-height) + var(--sheet-bottom-apron));
+    margin-block-end: calc(-1 * var(--sheet-bottom-apron));
+    padding-block-end: var(--sheet-bottom-apron);
     background: var(--surface-panel);
     border-block-start: 1px solid var(--border-strong);
     border-start-start-radius: var(--radius-lg);
@@ -224,15 +230,11 @@
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .sheet {
+      --sheet-max-panel-height: min(92dvh, calc(100dvh - var(--sheet-pull-headroom)));
       inset-inline: auto;
       inset-inline-start: 50%;
       transform: translateX(-50%);
       max-inline-size: min(36rem, 88vw);
-      max-block-size: 92dvh;
-    }
-
-    .panel {
-      max-block-size: calc(92dvh + 28px);
     }
 
     .scrollBody {

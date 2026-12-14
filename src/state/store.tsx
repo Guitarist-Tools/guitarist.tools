@@ -690,6 +690,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const saveSongPracticeMap = useCallback(
     (jobId: string, updater: (prev: SongPracticeMap) => SongPracticeMap) => {
       if (!jobId) return;
+      flushImmediatelyRef.current = true;
       setData((prev) => {
         const current = prev.trackStudio.songPracticeByJobId[jobId] ?? EMPTY_SONG_PRACTICE_MAP;
         const nextRaw = updater(current);

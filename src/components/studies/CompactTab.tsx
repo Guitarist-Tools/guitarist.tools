@@ -40,6 +40,15 @@ const GUTTER = 36;
 const INSET = 12;
 const SCORE_SPACE_EPSILON_PX = 2;
 
+function barHasWideNotation(measure: TabMaterial['bars'][number]): boolean {
+  return measure.columns.some(column =>
+    Boolean(column.chordName || column.annotation) ||
+    column.notes.some(note =>
+      Boolean(note.ghost || note.whammy) ||
+      note.trillFret !== undefined ||
+      note.bendStyle === 'hold'));
+}
+
 type StaffProps = Pick<Props, 'tab' | 'bar'> & { width: number; fingering: boolean };
 
 const Staff = memo(function Staff({ tab, bar, width, fingering }: StaffProps) {
@@ -183,10 +192,9 @@ export const CompactTab = memo(function CompactTab({
         measure.columns.filter(column => column.notes.length || column.restDurationSteps).length <= 8));
     const pair = sparse && tab.bars.length > 1 && available >= 2 * 280;
     const target = pair ? Math.floor(available / 2) : available;
-    // Text above notes and parenthesized frets keep their size as bars narrow.
-    const compact = sparse && tab.bars.length > 4 && !tab.bars.some(measure =>
-      measure.columns.some(column =>
-        column.chordName || column.annotation || column.notes.some(note => note.ghost)));
+    // Keep 4-bar studies in balanced 2×2 rows, and skip compacting when wide
+    // fixed-size labels or GP8 badges would collide on narrow 8-column bars.
+    const compact = sparse && tab.bars.length > 4 && !tab.bars.some(barHasWideNotation);
     const zoom = sparse
       ? Math.max(1.1, Math.min(compact ? 2.2 : 2.6, target / UNIFORM_MEASURE_MIN_WIDTH_PX))
       : 1.45;

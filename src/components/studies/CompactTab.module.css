@@ -44,7 +44,8 @@
     display: flex;
     width: max-content;
     padding-block: var(--space-2);
-    --heading-line: max(32px, 2em);
+    /* Root-relative so .labels, .heading, and .measure mark resolve identically across 100%–200% text scaling. */
+    --heading-line: max(32px, calc(var(--text-sm) * var(--leading-snug) + 14px));
     --heading-height: var(--heading-line);
   }
   .system[data-headroom=true] { --heading-height: calc(var(--heading-line) + 32px); }
@@ -112,6 +113,11 @@
     text-overflow: ellipsis;
   }
   .heading b { color: var(--text-primary); }
+  .heading svg {
+    inline-size: 1em;
+    block-size: 1.1em;
+    vertical-align: -0.18em;
+  }
   .staff {
     display: block;
     position: relative;

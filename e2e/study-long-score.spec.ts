@@ -53,6 +53,11 @@ test('sparse passages fit four bars across and reserve space for markings by row
   const from = page.getByLabel('Bars · From');
   await from.fill('5');
   await from.press('Enter');
+  const to = page.getByLabel('Bars · To');
+  await to.fill('6');
+  await to.press('Enter');
+  const loop = page.getByRole('checkbox', { name: 'Loop' });
+  if (!(await loop.isChecked())) await loop.check();
   await expect(bar(4)).toBeInViewport();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(bar(5).locator('mark')).toBeInViewport();
@@ -63,6 +68,7 @@ test('sparse passages fit four bars across and reserve space for markings by row
 // Isolate the three cases so one wide bar cannot mask another by widening the whole score.
 for (const kind of ['chordName', 'annotation', 'ghosts'] as const) {
   test(`adjacent eighth notes leave room for ${kind}`, async ({ page }) => {
+    const errors = attachErrorWatchers(page);
     const study = eighthNotes(12);
     const columns = study.tab.bars[0]!.columns;
     const labels = kind === 'chordName' ? ['F#m7(b5)', 'B7(#5#9)'] : ['Palm mute', 'Open tone'];
@@ -79,7 +85,7 @@ for (const kind of ['chordName', 'annotation', 'ghosts'] as const) {
     await page.setViewportSize({ width: 1440, height: 910 });
     await openStudy(page, study);
     const bar = page.locator('[data-bar-index="0"]');
-    if (kind !== 'ghosts') await expect(bar.locator('[class*="heading"]')).toHaveCSS('height', '64px');
+    await expect(bar.locator('[class*="heading"]')).toHaveCSS('height', kind === 'ghosts' ? '32px' : '64px');
     const runs = kind === 'ghosts'
       ? [bar.locator('[data-fret="12"]'), bar.locator('[data-fret="14"]')]
       : [bar.locator('svg text')];
@@ -93,26 +99,60 @@ for (const kind of ['chordName', 'annotation', 'ghosts'] as const) {
         return boxes.length > 1 && boxes.every((box, i) => box.width > 0 && (!i || box.left >= boxes[i - 1]!.right));
       })).toBe(true);
     }
+    errors.assertClean();
   });
 }
 
-test('plain headings fit at 200% text size and tuning labels line up with the strings', async ({ page }) => {
-  const study = eighthNotes(12);
+test('plain and marked headings fit without playhead overlap at 125% and 200% text size', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  const study = eighthNotes(12, 120);
+  study.countIn = 0;
   Object.assign(study.tab.bars[0]!, { bpm: 80, section: 'Verse' });
+  Object.assign(study.tab.bars[8]!, { bpm: 80, section: 'Chorus' });
+  study.tab.bars[8]!.columns[0]!.pickStroke = 'down';
+  await page.setViewportSize({ width: 1440, height: 910 });
   await openStudy(page, study);
-  await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
-  const bar = page.locator('[data-bar-index="0"]');
-  const heading = bar.locator('[class*="heading"]');
-  await expect(heading).toContainText('80 BPM · Verse');
-  await expect.poll(() => heading.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
-  await expect.poll(() => bar.evaluate(el => {
-    const labels = el.parentElement!.querySelectorAll('[class*="labels"] > span');
-    const strings = el.querySelectorAll('[class*="string"]');
-    return labels.length === 6 && strings.length === 6 && [...labels].every((label, i) => {
-      const rect = label.getBoundingClientRect();
-      return Math.abs(rect.top + rect.height / 2 - strings[i]!.getBoundingClientRect().top) <= 1;
-    });
-  })).toBe(true);
+
+  const plainBar = page.locator('[data-bar-index="0"]');
+  const markedBar = page.locator('[data-bar-index="8"]');
+  await expect(plainBar.locator('xpath=ancestor::div[@data-headroom]')).toHaveAttribute('data-headroom', 'false');
+  await expect(markedBar.locator('xpath=ancestor::div[@data-headroom]')).toHaveAttribute('data-headroom', 'true');
+
+  const loop = page.getByRole('checkbox', { name: 'Loop' });
+  if (!(await loop.isChecked())) await loop.check();
+
+  const assertBarLayout = async (barLocator: ReturnType<Page['locator']>, expectedText: string) => {
+    const heading = barLocator.locator('[class*="heading"]');
+    await expect(heading).toContainText(expectedText);
+    await expect.poll(() => heading.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+    await expect.poll(() => barLocator.evaluate(el => {
+      const labels = el.parentElement!.querySelectorAll('[class*="labels"] > span');
+      const strings = el.querySelectorAll('[class*="string"]');
+      return labels.length === 6 && strings.length === 6 && [...labels].every((label, i) => {
+        const rect = label.getBoundingClientRect();
+        return Math.abs(rect.top + rect.height / 2 - strings[i]!.getBoundingClientRect().top) <= 1;
+      });
+    })).toBe(true);
+    await barLocator.click();
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(barLocator.locator('mark')).toBeVisible();
+    await expect.poll(() => barLocator.evaluate(el => {
+      const headingEl = el.querySelector<HTMLElement>('[class*="heading"]');
+      const markEl = el.querySelector<HTMLElement>('mark');
+      if (!headingEl || !markEl) return false;
+      const range = document.createRange();
+      range.selectNodeContents(headingEl);
+      return markEl.getBoundingClientRect().top >= range.getBoundingClientRect().bottom;
+    })).toBe(true);
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  };
+
+  for (const rootFontSize of ['20px', '24px', '32px'] as const) {
+    await page.evaluate(size => { document.documentElement.style.fontSize = size; }, rootFontSize);
+    await assertBarLayout(plainBar, '80 BPM · Verse');
+    await assertBarLayout(markedBar, '80 BPM · Chorus');
+  }
+  errors.assertClean();
 });
 
 // Match the size and tuning of the continuous full-neck study without storing a personal score.

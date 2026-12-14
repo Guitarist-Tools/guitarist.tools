@@ -90,7 +90,6 @@ export function MobileStemMixer({
   const [recCountInBars, setRecCountInBars] = useState(1);
   const [fadersLocked, setFadersLocked] = useState(true);
   const [reviewTake, setReviewTake] = useState<RecordingTake | null>(null);
-  const [setupInputPeak, setSetupInputPeak] = useState(0);
   const [isRecAudioLocked, setIsRecAudioLocked] = useState(false);
 
   const [autoBalanceEnabled, setAutoBalanceEnabled] = useState(
@@ -515,7 +514,10 @@ export function MobileStemMixer({
     isRecording: isRecLive,
     stopRecording: stopRecNow,
     discardRecording: discardMobileRecording,
+    getLiveStatus: getRecLiveStatus,
   } = recorder;
+  const getRecElapsedSec = useCallback(() => getRecLiveStatus().elapsedSec, [getRecLiveStatus]);
+  const handleToggleFadersLocked = useCallback(() => setFadersLocked((prev) => !prev), []);
   const isRecActive = recorder.isRecording || recorder.isCountIn || recorder.phase === 'starting';
   const isRecordingGuardActive = isRecActive || recorder.isStopping;
 
@@ -544,18 +546,6 @@ export function MobileStemMixer({
       setGuard(null, MOBILE_MIXER_RECORDING_GUARD_OWNER);
     };
   }, [discardMobileRecording, isRecordingGuardActive, setGuard, t]);
-
-  // Poll live input peak while the pre-record setup sheet is open so the IN meter responds in real time.
-  useEffect(() => {
-    if (activeSheet !== 'record-setup' || !liveRig.isNativeAvailable) return;
-    const engine = getSharedNativeLiveRig();
-    const timer = window.setInterval(() => {
-      setSetupInputPeak(engine.getSnapshot().rig?.inputPeak ?? 0);
-    }, 90);
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, [activeSheet, liveRig.isNativeAvailable]);
 
   // Auto-stop loop punch-in recording cleanly when playhead reaches loop B end.
   useEffect(() => {
@@ -698,9 +688,10 @@ export function MobileStemMixer({
           <MobileRecordingBanner
             isCountIn={recorder.isCountIn}
             countInBeat={recorder.countInBeat}
-            liveStatus={recorder.liveStatus}
+            getLiveStatus={recorder.getLiveStatus}
+            subscribeLiveStatus={recorder.subscribeLiveStatus}
             fadersLocked={fadersLocked}
-            onToggleFadersLocked={() => setFadersLocked((prev) => !prev)}
+            onToggleFadersLocked={handleToggleFadersLocked}
             markerCount={recorder.markers.length}
           />
         ) : (
@@ -790,9 +781,9 @@ export function MobileStemMixer({
                 stem={stem}
                 state={st}
                 isSilencedBySolo={hasAnySolo && !st.isSolo}
-                onVolumeChange={(v) => handleStemVolumeChange(stem.id, v)}
-                onToggleMute={() => handleToggleStemMute(stem.id)}
-                onToggleSolo={() => handleToggleStemSolo(stem.id)}
+                onVolumeChange={handleStemVolumeChange}
+                onToggleMute={handleToggleStemMute}
+                onToggleSolo={handleToggleStemSolo}
               />
             );
           })}
@@ -845,7 +836,7 @@ export function MobileStemMixer({
       >
         {mobileRecordingEnabled && isRecActive ? (
           <MobileRecordingDock
-            elapsedSec={recorder.liveStatus.elapsedSec}
+            getElapsedSec={getRecElapsedSec}
             isStopping={recorder.isStopping}
             onMarkRiff={() => {
               recorder.addRiffMarker();
@@ -1013,7 +1004,7 @@ export function MobileStemMixer({
               null
             }
             isRigLive={liveRig.isLive}
-            inputPeak={setupInputPeak}
+            isNativeRigAvailable={liveRig.isNativeAvailable}
             captureMode={captureMode}
             onChangeCaptureMode={setCaptureMode}
             guitarGainDb={guitarGainDb}

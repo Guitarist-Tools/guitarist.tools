@@ -17,6 +17,7 @@ import type {
 } from './mobileRecordingTypes';
 
 export type RecorderPhase = 'idle' | 'starting' | 'count-in' | 'recording' | 'stopping';
+export type MobileRecorderLiveStatusListener = (status: RigRecordingLiveStatus) => void;
 
 export interface UseMobileRecorderOptions {
   readonly ensureRigArmed?: () => Promise<void>;
@@ -30,13 +31,13 @@ const STATUS_POLL_MS = 66; // ~15 Hz smooth meter + scrolling waveform updates
 
 /**
  * Shared state machine for mobile live recording (Song Studio & Rig Builder Jam).
- * Handles count-in countdown, auto-arming the native NAM rig, live peak/waveform polling,
- * riff markers, 1-tap retry, and optional background Wi-Fi auto-sync to paired computer.
+ * Handles count-in countdown, auto-arming the native NAM rig, live peak/waveform polling
+ * via ref-backed subscribers (0 parent re-renders per poll tick), riff markers, 1-tap retry,
+ * and optional background Wi-Fi auto-sync to paired computer.
  */
 export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
   const [phase, setPhase] = useState<RecorderPhase>('idle');
   const [countInBeat, setCountInBeat] = useState<number>(0);
-  const [liveStatus, setLiveStatus] = useState<RigRecordingLiveStatus>(EMPTY_LIVE_STATUS);
   const [markers, setMarkers] = useState<RiffMarker[]>([]);
   const [lastSavedTake, setLastSavedTake] = useState<RecordingTake | null>(null);
 
@@ -46,6 +47,8 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
   });
 
   const phaseRef = useRef<RecorderPhase>('idle');
+  const liveStatusRef = useRef<RigRecordingLiveStatus>(EMPTY_LIVE_STATUS);
+  const liveStatusListenersRef = useRef<Set<MobileRecorderLiveStatusListener>>(new Set());
   const sessionGenRef = useRef<number>(0);
   const mountedRef = useRef<boolean>(true);
   const lastStartInputRef = useRef<StartRecordingInput | null>(null);
@@ -55,6 +58,20 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
   const countInTimerRef = useRef<number | null>(null);
   const pollTimerRef = useRef<number | null>(null);
   const pollInFlightRef = useRef(false);
+
+  const publishLiveStatus = useCallback((next: RigRecordingLiveStatus) => {
+    liveStatusRef.current = next;
+    liveStatusListenersRef.current.forEach((listener) => listener(next));
+  }, []);
+
+  const getLiveStatus = useCallback(() => liveStatusRef.current, []);
+
+  const subscribeLiveStatus = useCallback((listener: MobileRecorderLiveStatusListener) => {
+    liveStatusListenersRef.current.add(listener);
+    return () => {
+      liveStatusListenersRef.current.delete(listener);
+    };
+  }, []);
 
   const setPhaseSync = useCallback((next: RecorderPhase) => {
     phaseRef.current = next;
@@ -82,7 +99,7 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
       void getMobileRecordingStatus()
         .then((st) => {
           if (st && phaseRef.current === 'recording') {
-            setLiveStatus(normalizeLiveRecordingStatus(st));
+            publishLiveStatus(normalizeLiveRecordingStatus(st));
           }
         })
         .catch(() => {})
@@ -90,7 +107,7 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
           pollInFlightRef.current = false;
         });
     }, STATUS_POLL_MS);
-  }, []);
+  }, [publishLiveStatus]);
 
   const startCaptureNow = useCallback(
     async (input: StartRecordingInput, expectedGen: number) => {
@@ -119,7 +136,7 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
         }
         markersRef.current = [];
         setMarkers([]);
-        setLiveStatus({ ...EMPTY_LIVE_STATUS, active: true });
+        publishLiveStatus({ ...EMPTY_LIVE_STATUS, active: true });
         setPhaseSync('recording');
         beginLivePolling();
         optionsRef.current.onRecordingStarted?.();
@@ -134,7 +151,7 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
         }
       }
     },
-    [beginLivePolling, clearTimers, setPhaseSync],
+    [beginLivePolling, clearTimers, publishLiveStatus, setPhaseSync],
   );
 
   const startRecording = useCallback(
@@ -195,7 +212,7 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
     try {
       const take = await stopMobileRecording(markersRef.current);
       setLastSavedTake(take);
-      setLiveStatus(EMPTY_LIVE_STATUS);
+      publishLiveStatus(EMPTY_LIVE_STATUS);
       setPhaseSync('idle');
       optionsRef.current.onRecordingStopped?.(take);
 
@@ -211,18 +228,18 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
 
       return take;
     } catch (err) {
-      setLiveStatus(EMPTY_LIVE_STATUS);
+      publishLiveStatus(EMPTY_LIVE_STATUS);
       setPhaseSync('idle');
       optionsRef.current.onError?.(err instanceof Error ? err.message : String(err));
       return null;
     }
-  }, [clearTimers, setPhaseSync]);
+  }, [clearTimers, publishLiveStatus, setPhaseSync]);
 
   const discardRecording = useCallback(async () => {
     sessionGenRef.current += 1;
     clearTimers();
     setCountInBeat(0);
-    setLiveStatus(EMPTY_LIVE_STATUS);
+    publishLiveStatus(EMPTY_LIVE_STATUS);
     markersRef.current = [];
     setMarkers([]);
     const shouldDiscardNative = phaseRef.current === 'recording' || phaseRef.current === 'starting';
@@ -231,7 +248,7 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
       await discardMobileRecording().catch(() => {});
     }
     optionsRef.current.onRecordingDiscarded?.();
-  }, [clearTimers, setPhaseSync]);
+  }, [clearTimers, publishLiveStatus, setPhaseSync]);
 
   const retryRecording = useCallback(async () => {
     const prevInput = lastStartInputRef.current;
@@ -243,20 +260,21 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
     }
   }, [discardRecording, startRecording]);
 
-  const elapsedSec = liveStatus?.elapsedSec ?? 0;
-
   const addRiffMarker = useCallback((customLabel?: string) => {
     if (phaseRef.current !== 'recording') return;
     const idx = markersRef.current.length + 1;
+    const currentElapsedSec = liveStatusRef.current.elapsedSec ?? 0;
     const next: RiffMarker = {
       id: `m-${Date.now().toString(36)}-${idx}`,
-      timeSec: Number(elapsedSec.toFixed(2)),
+      timeSec: Number(currentElapsedSec.toFixed(2)),
       label: customLabel?.trim() || `Riff ${idx}`,
     };
     const updated = [...markersRef.current, next];
     markersRef.current = updated;
     setMarkers(updated);
-  }, [elapsedSec]);
+  }, []);
+
+  const clearLastSavedTake = useCallback(() => setLastSavedTake(null), []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -276,10 +294,11 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
     isCountIn: phase === 'count-in',
     isStopping: phase === 'stopping',
     countInBeat,
-    liveStatus,
+    getLiveStatus,
+    subscribeLiveStatus,
     markers,
     lastSavedTake,
-    clearLastSavedTake: () => setLastSavedTake(null),
+    clearLastSavedTake,
     startRecording,
     stopRecording,
     discardRecording,

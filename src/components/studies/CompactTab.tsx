@@ -1,4 +1,12 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import type { StudyRange } from '../../domain/studyTimeline';
 import type { TabMaterial } from '../../domain/studies';
 import {
@@ -70,7 +78,88 @@ const Staff = memo(function Staff({ tab, bar, width, fingering }: StaffProps) {
   </>;
 });
 
-export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, onSelect }: Props) {
+export interface CompactTabMeasureProps {
+  readonly tab: TabMaterial;
+  readonly measure: TabMaterial['bars'][number];
+  readonly index: number;
+  readonly width: number;
+  readonly fingering: boolean;
+  readonly isActive: boolean;
+  readonly activeStep: number;
+  readonly isEnd: boolean;
+  readonly isTouchAnchor: boolean;
+  readonly isSelected: boolean | undefined;
+  readonly isFocused: boolean;
+  readonly interactive: boolean;
+  readonly activeButtonRef?: RefObject<HTMLButtonElement | null>;
+}
+
+export const CompactTabMeasure = memo(function CompactTabMeasure({
+  tab,
+  measure,
+  index,
+  width,
+  fingering,
+  isActive,
+  activeStep,
+  isEnd,
+  isTouchAnchor,
+  isSelected,
+  isFocused,
+  interactive,
+  activeButtonRef,
+}: CompactTabMeasureProps) {
+  const { t } = useI18n();
+  const geo = useMemo(
+    () => (isActive ? computeBarColumnGeometry(measure.columns, width) : undefined),
+    [isActive, measure.columns, width],
+  );
+  const center = isActive && activeStep >= 0 ? geo?.centers[activeStep] : undefined;
+  const markWidth = center !== undefined && geo ? Math.max(15, geo.widths[activeStep]!) : undefined;
+
+  return (
+    <button
+      type="button"
+      className={styles.measure}
+      data-bar-index={index}
+      data-end={isEnd}
+      data-touch-anchor={isTouchAnchor ? 'true' : undefined}
+      ref={activeButtonRef}
+      style={{ width }}
+      aria-current={isActive ? 'true' : undefined}
+      aria-pressed={isSelected}
+      tabIndex={interactive ? (isFocused ? 0 : -1) : undefined}
+      disabled={!interactive}
+    >
+      <span className={styles.heading}>
+        <b>{t('callResp.barLabel', { n: measure.barNumber ?? index + 1 })}</b>
+        {(!measure.section || measure.beats) && <> · {measure.beats ?? 4}/{measure.beatType ?? 4}</>}
+        {measure.bpm && (
+          <>
+            {' · '}
+            <span aria-hidden="true"><BeatNoteIcon base="quarter" dotted={false} /> = </span>
+            {measure.bpm} BPM
+          </>
+        )}
+        {measure.section && ' · ' + measure.section}
+      </span>
+      {center !== undefined && markWidth !== undefined && (
+        <mark style={{ left: center, width: markWidth }} />
+      )}
+      <Staff tab={tab} bar={index} width={width} fingering={fingering} />
+    </button>
+  );
+});
+
+export const CompactTab = memo(function CompactTab({
+  tab,
+  bar,
+  step,
+  range,
+  isPlaying = false,
+  onRange,
+  onSelect,
+}: Props) {
   const { t } = useI18n();
   const panelRef = useRef<HTMLDivElement>(null);
   const infoRef = useRef<HTMLDivElement>(null);
@@ -78,12 +167,13 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, 
   const current = useRef<HTMLButtonElement>(null);
   const lastSpaceRef = useRef<number | undefined>(undefined);
   const isDraggingRef = useRef(false);
+  const domOverflowsRef = useRef(false);
   const resyncBudgetRef = useRef(0);
   const [width, setWidth] = useState(0);
   const [showFingers, setShowFingers] = useState(true);
   const hasFingers = useMemo(() => tab.bars.some(measure =>
     measure.columns.some(column => column.notes.some(note => note.finger))), [tab]);
-  const labels = getTuningStringLabels(tab.tuning);
+  const labels = useMemo(() => getTuningStringLabels(tab.tuning), [tab.tuning]);
   const systems = useMemo(() => {
     // Keep complete bars together at equal measure width across every system row.
     const available = Math.min(width - INSET * 2 - GUTTER, tab.bars.length * 520);
@@ -98,6 +188,12 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, 
     return packBarsIntoFixedSystems(tab.bars, available + GUTTER, zoom, GUTTER);
   }, [tab, width]);
   const systemStarts = useMemo(() => systems.map(s => s.startOffset), [systems]);
+  const activeSystemIdx = useMemo(() => {
+    for (let i = systems.length - 1; i >= 0; i -= 1) {
+      if (bar >= systems[i]!.startOffset) return i;
+    }
+    return 0;
+  }, [systems, bar]);
   const interactive = Boolean(onRange || onSelect);
   const { isDragging, touchAnchor, focusedBar, isBarSelected, containerProps } = useBarSelection({
     sheet,
@@ -108,8 +204,13 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, 
     onRange,
     onSelect,
   });
-  const overflows = width > 0 && systems.some(system =>
-    system.barWidths.reduce((sum, w) => sum + w, GUTTER + INSET * 2) > width);
+  const overflows = useMemo(
+    () =>
+      width > 0 &&
+      systems.some(system =>
+        system.barWidths.reduce((sum, w) => sum + w, GUTTER + INSET * 2) > width),
+    [systems, width],
+  );
 
   // Screen-reader polite status announcement for touch anchor, selection changes, and clear.
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
@@ -146,6 +247,7 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, 
     // its ancestors) so writing `--score-space` cannot trigger a ResizeObserver loop.
     const measure = () => {
       const nextWidth = node.clientWidth;
+      domOverflowsRef.current = node.scrollWidth > nextWidth + 1;
       setWidth(prev => (prev === nextWidth ? prev : nextWidth));
       const { spacePx, contained } = computeAvailableScoreSpace(node);
       if (contained) {
@@ -206,6 +308,7 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, 
     const node = sheet.current;
     if (!node || width === 0) return;
     const nextWidth = node.clientWidth;
+    domOverflowsRef.current = node.scrollWidth > nextWidth + 1;
     if (nextWidth <= 0 || Math.abs(nextWidth - width) < SCORE_SPACE_EPSILON_PX) return;
     if (nextWidth < width || resyncBudgetRef.current > 0) {
       if (nextWidth > width) resyncBudgetRef.current -= 1;
@@ -213,7 +316,7 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, 
     }
   }, [width, tab, showFingers]);
 
-  const scrollToActive = useCallback(() => {
+  const scrollVerticalToActive = useCallback(() => {
     const node = sheet.current;
     const active = current.current;
     if (!node || !active) return;
@@ -235,24 +338,43 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, 
     if (targetTop !== null) {
       node.scrollTop = targetTop;
     }
+  }, [isPlaying]);
+
+  const scrollHorizontalToActive = useCallback(() => {
+    const node = sheet.current;
+    const active = current.current;
+    if (!node || !active) return;
     const marker = active.querySelector<HTMLElement>('mark');
     const x = active.offsetLeft + (marker?.offsetLeft ?? 0);
     if (x < node.scrollLeft || x + 24 > node.scrollLeft + node.clientWidth) {
       node.scrollLeft = Math.max(0, x - node.clientWidth / 3);
     }
-  }, [isPlaying]);
+  }, []);
 
   useLayoutEffect(() => {
     isDraggingRef.current = isDragging;
-    if (!isDragging && isPlaying) scrollToActive();
-  }, [isDragging, isPlaying, scrollToActive]);
+    if (!isDragging && isPlaying) {
+      scrollVerticalToActive();
+      if (overflows || domOverflowsRef.current) scrollHorizontalToActive();
+    }
+  }, [isDragging, isPlaying, overflows, scrollHorizontalToActive, scrollVerticalToActive]);
 
-  // Follow the cursor inside the score only. Never move page controls out of reach,
-  // and pause cursor auto-scroll while a pointer drag selection is active.
+  // Vertical follow runs ONLY when the active system row or layout changes,
+  // avoiding forced layout reflows on every step tick within the same system.
   useLayoutEffect(() => {
     if (isDraggingRef.current) return;
-    scrollToActive();
-  }, [bar, step, width, showFingers, scrollToActive]);
+    scrollVerticalToActive();
+  }, [activeSystemIdx, width, showFingers, tab, isPlaying, scrollVerticalToActive]);
+
+  // Horizontal follow runs ONLY when the score overflows horizontally.
+  useLayoutEffect(() => {
+    if (isDraggingRef.current) return;
+    if (!overflows && !domOverflowsRef.current) return;
+    scrollHorizontalToActive();
+  }, [bar, step, width, showFingers, overflows, scrollHorizontalToActive]);
+
+  const showMeasureFingering = hasFingers && showFingers;
+  const lastBarIndex = tab.bars.length - 1;
 
   return <div className={styles.panel} ref={panelRef}>
     <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -287,42 +409,28 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, 
           </span>
           {system.bars.map((measure, i) => {
             const index = system.startOffset + i;
-            const active = bar === index;
-            const size = system.barWidths[i]!;
-            const geo = active && step >= 0 ? computeBarColumnGeometry(measure.columns, size) : undefined;
-            const center = geo?.centers[step];
-            return <button
-              key={index}
-              type="button"
-              className={styles.measure}
-              data-bar-index={index}
-              data-end={index === tab.bars.length - 1}
-              data-touch-anchor={touchAnchor === index ? 'true' : undefined}
-              ref={active ? current : undefined}
-              style={{ width: size }}
-              aria-current={active ? 'true' : undefined}
-              aria-pressed={isBarSelected(index)}
-              tabIndex={interactive ? (index === focusedBar ? 0 : -1) : undefined}
-              disabled={!interactive}
-            >
-              <span className={styles.heading}>
-                <b>{t('callResp.barLabel', { n: measure.barNumber ?? index + 1 })}</b>
-                {(!measure.section || measure.beats) && <> · {measure.beats ?? 4}/{measure.beatType ?? 4}</>}
-                {measure.bpm && (
-                  <>
-                    {' · '}
-                    <span aria-hidden="true"><BeatNoteIcon base="quarter" dotted={false} /> = </span>
-                    {measure.bpm} BPM
-                  </>
-                )}
-                {measure.section && ' · ' + measure.section}
-              </span>
-              {center !== undefined && <mark style={{ left: center, width: Math.max(15, geo!.widths[step]!) }} />}
-              <Staff tab={tab} bar={index} width={size} fingering={hasFingers && showFingers} />
-            </button>;
+            const isActive = bar === index;
+            return (
+              <CompactTabMeasure
+                key={index}
+                tab={tab}
+                measure={measure}
+                index={index}
+                width={system.barWidths[i]!}
+                fingering={showMeasureFingering}
+                isActive={isActive}
+                activeStep={isActive ? step : -1}
+                isEnd={index === lastBarIndex}
+                isTouchAnchor={touchAnchor === index}
+                isSelected={isBarSelected(index)}
+                isFocused={index === focusedBar}
+                interactive={interactive}
+                activeButtonRef={isActive ? current : undefined}
+              />
+            );
           })}
         </div>)}
       </div>
     </div>
   </div>;
-}
+});

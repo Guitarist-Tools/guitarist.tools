@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { memo, useId, useState, type FormEvent, type ReactNode } from 'react';
 import {
   findRecommendedDeviceLabel,
   resolveMatchingDeviceValue,
@@ -41,7 +41,7 @@ interface JamControlsPanelProps {
  * 1. Top Jam Stage: Style prompt & presets, compact Band Role switcher, and live mix faders.
  * 2. Bottom Expanders: Audio Interface & Input Gain, and Advanced Config (all 5 AI models + steering).
  */
-export function JamControlsPanel({
+export const JamControlsPanel = memo(function JamControlsPanel({
   settings,
   running,
   workerWarm,
@@ -514,4 +514,4 @@ export function JamControlsPanel({
       </details>
     </div>
   );
-}
+});

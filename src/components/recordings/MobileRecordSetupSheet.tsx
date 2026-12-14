@@ -1,3 +1,5 @@
+import { memo, useEffect, useState } from 'react';
+import { getSharedNativeLiveRig } from '../../audio/nativeLiveRig';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
@@ -5,13 +7,16 @@ import { MobileActionSheet } from '../ui/MobileActionSheet';
 import type { CaptureMode } from '../../recordings/mobileRecordingTypes';
 import styles from './MobileRecordSetupSheet.module.css';
 
+const SETUP_METER_POLL_MS = 90;
+
 interface MobileRecordSetupSheetProps {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly songTitle: string;
   readonly activeRigName: string | null;
   readonly isRigLive: boolean;
-  readonly inputPeak: number;
+  readonly isNativeRigAvailable?: boolean;
+  readonly inputPeak?: number;
   readonly captureMode: CaptureMode;
   readonly onChangeCaptureMode: (mode: CaptureMode) => void;
   readonly guitarGainDb: number;
@@ -39,12 +44,68 @@ const COUNT_IN_OPTIONS: readonly { readonly bars: number; readonly labelKey: Tra
   { bars: 2, labelKey: 'recordings.countInTwoBars' },
 ];
 
+const SetupInputMeterDisplay = memo(function SetupInputMeterDisplay({
+  peak,
+}: {
+  readonly peak: number;
+}) {
+  const { t } = useI18n();
+  const peakPct = Math.round(Math.min(1, Math.max(0, peak)) * 100);
+  return (
+    <div
+      className={styles.meterRow}
+      role="meter"
+      aria-valuenow={peakPct}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuetext={`${peakPct}%`}
+      aria-label={t('recordings.liveInputAria')}
+    >
+      <span className={styles.meterTag}>{t('recordings.inputMeterTag')}</span>
+      <div className={styles.meterTrack}>
+        <div
+          className={`${styles.meterFill} ${peakPct >= 92 ? styles.meterHot : ''}`}
+          style={{ width: `${Math.max(4, peakPct)}%` }}
+        />
+      </div>
+      <span className={`${styles.meterVal} mono-tabular`}>{peakPct}%</span>
+    </div>
+  );
+});
+
+/**
+ * Isolated 11 Hz live input meter mounted ONLY while `MobileRecordSetupSheet` is open,
+ * preventing setup-sheet polling from re-rendering `MobileStemMixer`.
+ */
+export const LiveSetupInputMeter = memo(function LiveSetupInputMeter({
+  isNativeAvailable,
+}: {
+  readonly isNativeAvailable: boolean;
+}) {
+  const [peak, setPeak] = useState(0);
+
+  useEffect(() => {
+    if (!isNativeAvailable) return;
+    const engine = getSharedNativeLiveRig();
+    const timer = window.setInterval(() => {
+      const next = engine.getSnapshot().rig?.inputPeak ?? 0;
+      setPeak((prev) => (prev === next ? prev : next));
+    }, SETUP_METER_POLL_MS);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [isNativeAvailable]);
+
+  return <SetupInputMeterDisplay peak={isNativeAvailable ? peak : 0} />;
+});
+
 export function MobileRecordSetupSheet({
   open,
   onClose,
   songTitle,
   activeRigName,
   isRigLive,
+  isNativeRigAvailable = false,
   inputPeak,
   captureMode,
   onChangeCaptureMode,
@@ -60,7 +121,6 @@ export function MobileRecordSetupSheet({
   const radioNav = useRadioGroupKeyboard();
   const hasCaptureChecked = CAPTURE_OPTIONS.some((opt) => opt.id === captureMode);
   const hasCountInChecked = COUNT_IN_OPTIONS.some((opt) => opt.bars === countInBars);
-  const peakPct = Math.round(Math.min(1, Math.max(0, inputPeak)) * 100);
   const balanceText =
     guitarGainDb > 0
       ? t('recordings.balancePlus', { db: guitarGainDb })
@@ -119,24 +179,13 @@ export function MobileRecordSetupSheet({
               {t('recordings.changeRig')}
             </button>
           </div>
-          <div
-            className={styles.meterRow}
-            role="meter"
-            aria-valuenow={peakPct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuetext={`${peakPct}%`}
-            aria-label={t('recordings.liveInputAria')}
-          >
-            <span className={styles.meterTag}>{t('recordings.inputMeterTag')}</span>
-            <div className={styles.meterTrack}>
-              <div
-                className={`${styles.meterFill} ${peakPct >= 92 ? styles.meterHot : ''}`}
-                style={{ width: `${Math.max(4, peakPct)}%` }}
-              />
-            </div>
-            <span className={`${styles.meterVal} mono-tabular`}>{peakPct}%</span>
-          </div>
+          {inputPeak !== undefined ? (
+            <SetupInputMeterDisplay peak={inputPeak} />
+          ) : open ? (
+            <LiveSetupInputMeter isNativeAvailable={isNativeRigAvailable} />
+          ) : (
+            <SetupInputMeterDisplay peak={0} />
+          )}
         </div>
 
         {captureMode === 'rig_mix' && (

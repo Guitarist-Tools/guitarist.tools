@@ -8,9 +8,9 @@ interface MobileVerticalFaderProps {
   readonly stem: StemMetadata;
   readonly state: TrackMixState;
   readonly isSilencedBySolo: boolean;
-  readonly onVolumeChange: (volume: number) => void;
-  readonly onToggleMute: () => void;
-  readonly onToggleSolo: () => void;
+  readonly onVolumeChange: (stemId: string, volume: number) => void;
+  readonly onToggleMute: (stemId: string) => void;
+  readonly onToggleSolo: (stemId: string) => void;
 }
 
 const MAX_GAIN = 1.5;
@@ -54,7 +54,7 @@ export const MobileVerticalFader = memo(function MobileVerticalFader({
         channelRef.current.style.setProperty('--fill-ratio', nextRatio);
       }
     }
-    onVolumeChange(nextVolume);
+    onVolumeChange(stem.id, nextVolume);
   };
 
   return (
@@ -105,7 +105,7 @@ export const MobileVerticalFader = memo(function MobileVerticalFader({
             : t('songs.muteStem', { stem: stemLabel })
         }
         aria-pressed={state.isMuted}
-        onClick={onToggleMute}
+        onClick={() => onToggleMute(stem.id)}
       >
         <span className="material-symbols-outlined" aria-hidden="true">
           {state.isMuted ? 'volume_off' : meta.icon}
@@ -123,7 +123,7 @@ export const MobileVerticalFader = memo(function MobileVerticalFader({
             : t('songs.soloStem', { stem: stemLabel })
         }
         aria-pressed={state.isSolo}
-        onClick={onToggleSolo}
+        onClick={() => onToggleSolo(stem.id)}
       >
         S
       </button>

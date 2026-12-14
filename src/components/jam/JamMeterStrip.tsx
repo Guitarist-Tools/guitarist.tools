@@ -1,17 +1,24 @@
+import { memo, useCallback, useSyncExternalStore } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import type { JamMetricsEvent } from '../../jam/types';
 import { Badge } from '../ui/Primitives';
 import styles from '../../pages/JamPage.module.css';
 
+const NOOP_SUBSCRIBE = () => () => {};
+
+export type JamMetricsListener = (metrics: JamMetricsEvent | null) => void;
+
 interface JamMeterStripProps {
   readonly running: boolean;
-  readonly metrics: JamMetricsEvent | null;
+  readonly metrics?: JamMetricsEvent | null;
+  readonly getMetrics?: () => JamMetricsEvent | null;
+  readonly subscribeMetrics?: (listener: JamMetricsListener) => () => void;
 }
 
-function dbToPercent(db: number): number {
+function dbToRatio(db: number): number {
   if (!Number.isFinite(db)) return 0;
-  // Map -60 dBFS..0 dBFS onto 0..100%
-  return Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
+  // Map -60 dBFS..0 dBFS onto 0..1
+  return Math.max(0, Math.min(1, (db + 60) / 60));
 }
 
 function formatDb(db: number | undefined): string {
@@ -21,11 +28,24 @@ function formatDb(db: number | undefined): string {
 
 /**
  * Live input/output level meters and real-time inference budget indicator (40 ms/frame target).
+ * Subscribes directly to `subscribeMetrics` so 25 Hz telemetry frames only re-render this strip,
+ * and animates fills via GPU-composited `scaleX`.
  */
-export function JamMeterStrip({ running, metrics }: JamMeterStripProps) {
+export const JamMeterStrip = memo(function JamMeterStrip({
+  running,
+  metrics: staticMetrics = null,
+  getMetrics,
+  subscribeMetrics,
+}: JamMeterStripProps) {
   const { t } = useI18n();
-  const inputPct = running && metrics ? dbToPercent(metrics.inputRmsDb) : 0;
-  const outputPct = running && metrics ? dbToPercent(metrics.outputRmsDb) : 0;
+  const subscribe = running && subscribeMetrics ? subscribeMetrics : NOOP_SUBSCRIBE;
+  const getSnapshot = useCallback(
+    () => (getMetrics ? getMetrics() : staticMetrics),
+    [getMetrics, staticMetrics],
+  );
+  const metrics = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const inputScale = running && metrics ? dbToRatio(metrics.inputRmsDb) : 0;
+  const outputScale = running && metrics ? dbToRatio(metrics.outputRmsDb) : 0;
   const stepMs = metrics?.stepMs ?? 0;
   const rtf = metrics?.rtf ?? 0;
   const speedTone =
@@ -45,7 +65,10 @@ export function JamMeterStrip({ running, metrics }: JamMeterStripProps) {
           <span className="mono-tabular">{running ? formatDb(metrics?.inputRmsDb) : '-∞ dB'}</span>
         </div>
         <div className={styles.meterTrack} aria-hidden="true">
-          <div className={styles.meterFillInput} style={{ width: `${inputPct}%` }} />
+          <div
+            className={styles.meterFillInput}
+            style={{ transform: `scaleX(${inputScale.toFixed(4)})` }}
+          />
           <div className={styles.meterSweetSpot} title={t('jam.sweetSpotTitle')} />
         </div>
       </div>
@@ -56,7 +79,10 @@ export function JamMeterStrip({ running, metrics }: JamMeterStripProps) {
           <span className="mono-tabular">{running ? formatDb(metrics?.outputRmsDb) : '-∞ dB'}</span>
         </div>
         <div className={styles.meterTrack} aria-hidden="true">
-          <div className={styles.meterFillOutput} style={{ width: `${outputPct}%` }} />
+          <div
+            className={styles.meterFillOutput}
+            style={{ transform: `scaleX(${outputScale.toFixed(4)})` }}
+          />
         </div>
       </div>
 
@@ -74,4 +100,4 @@ export function JamMeterStrip({ running, metrics }: JamMeterStripProps) {
       </div>
     </div>
   );
-}
+});

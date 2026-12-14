@@ -1,7 +1,8 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { formatTrackTime } from '../../tracks/audioWaveforms';
 import { MIN_TRACK_LOOP_SEC, normalizeTrackLoopRange } from '../../tracks/trackLoopMath';
+import type { TranscriptionPositionListener } from '../../tracks/transcriptionAudio';
 import { Button } from '../ui/Primitives';
 import { LocationStrip } from './Locations';
 import { type Location } from './locationsModel';
@@ -12,6 +13,8 @@ interface Props extends Range {
   buffer: AudioBuffer;
   duration?: number;
   position: number;
+  getPosition?: () => number;
+  subscribePosition?: (listener: TranscriptionPositionListener) => () => void;
   onSeek: (time: number) => void;
   onRange: (start: number, end: number, newSelection?: boolean) => void;
   anchors?: readonly number[];
@@ -46,18 +49,57 @@ function clock(seconds: number) {
   return formatTrackTime(ms / 1000) + '.' + String(ms % 1000).padStart(3, '0');
 }
 
-export function Waveform({ buffer, duration = buffer.duration, start, end, position, onSeek, onRange, anchors, rows, jump, addMarker }: Props) {
+function cursorTransformFor(time: number, left: number, right: number): string {
+  const spanSec = right - left;
+  const pct = spanSec > 0 ? (100 * (time - left)) / spanSec : 0;
+  return `translate3d(${pct}%, 0, 0)`;
+}
+
+export const Waveform = memo(function Waveform({
+  buffer,
+  duration = buffer.duration,
+  start,
+  end,
+  position,
+  getPosition,
+  subscribePosition,
+  onSeek,
+  onRange,
+  anchors,
+  rows,
+  jump,
+  addMarker,
+}: Props) {
   const { t } = useI18n();
   const id = useId();
   const drag = useRef<{ target: Target; x: number; origin: number } | null>(null);
+  const cursorTrackRef = useRef<HTMLDivElement | null>(null);
+  const seekSliderRef = useRef<HTMLDivElement | null>(null);
   const [preview, setPreview] = useState<Range>();
   const [zoom, setZoom] = useState(false);
   const margin = (end - start) * 0.15;
-  const zoomed = zoom && position >= start - margin && position <= end + margin;
-  const left = zoomed ? Math.max(0, start - margin) : 0;
-  const right = zoomed ? Math.min(duration, end + margin) : duration;
-  if (zoom && !zoomed) setZoom(false);
+  const left = zoom ? Math.max(0, start - margin) : 0;
+  const right = zoom ? Math.min(duration, end + margin) : duration;
   const path = useMemo(() => drawWaveform(buffer, left, right), [buffer, left, right]);
+
+  useLayoutEffect(() => {
+    const syncCursor = (pos: number) => {
+      if (zoom && (pos < start - margin || pos > end + margin)) {
+        setZoom(false);
+      }
+      if (cursorTrackRef.current) {
+        cursorTrackRef.current.style.transform = cursorTransformFor(pos, left, right);
+      }
+      if (seekSliderRef.current) {
+        seekSliderRef.current.setAttribute('aria-valuenow', String(pos));
+        seekSliderRef.current.setAttribute('aria-valuetext', clock(pos));
+      }
+    };
+    syncCursor(getPosition ? getPosition() : position);
+    if (!subscribePosition) return;
+    return subscribePosition(syncCursor);
+  }, [end, getPosition, left, margin, position, right, start, subscribePosition, zoom]);
+
   const percent = (time: number) => 100 * (time - left) / (right - left) + '%';
   const span = (a: number, b: number) => ({ left: percent(a), width: 100 * (b - a) / (right - left) + '%' });
   const timeAt = (e: PointerEvent<HTMLDivElement>) => {
@@ -91,11 +133,12 @@ export function Waveform({ buffer, duration = buffer.duration, start, end, posit
       'aria-valuemin': min,
       'aria-valuemax': max,
       onKeyDown(e: KeyboardEvent) {
+        const currentVal = target === 'seek' && getPosition ? getPosition() : value;
         const step = e.shiftKey ? 0.1 : 0.01;
         const keys: Record<string, number> = {
-          Home: min, End: max, ArrowRight: value + step, ArrowUp: value + step,
-          ArrowLeft: value - step, ArrowDown: value - step,
-          PageUp: value + 1, PageDown: value - 1,
+          Home: min, End: max, ArrowRight: currentVal + step, ArrowUp: currentVal + step,
+          ArrowLeft: currentVal - step, ArrowDown: currentVal - step,
+          PageUp: currentVal + 1, PageDown: currentVal - 1,
         };
         if (!Object.hasOwn(keys, e.key)) return;
         e.preventDefault();
@@ -144,8 +187,19 @@ export function Waveform({ buffer, duration = buffer.duration, start, end, posit
       {rows.map(row => row.end === undefined
         ? <i key={row.id} className={styles.flag} style={{ left:percent(row.start) }}/>
         : <i key={row.id} className={row.complete ? styles.done : styles.region} style={span(row.start, row.end)} />)}
-      <i className={styles.cursor} style={{ left: percent(position) }} />
-      <div {...slider('seek', t('transcription.waveform'), position, 0, duration)} className={styles.seek} />
+      <div
+        ref={cursorTrackRef}
+        className={styles.cursorTrack}
+        style={subscribePosition ? undefined : { transform: cursorTransformFor(position, left, right) }}
+        aria-hidden="true"
+      >
+        <i className={styles.cursor} />
+      </div>
+      <div
+        ref={seekSliderRef}
+        {...slider('seek', t('transcription.waveform'), position, 0, duration)}
+        className={styles.seek}
+      />
       <div {...slider('start', t('markers.from'), a, 0, end - MIN_TRACK_LOOP_SEC)}
         className={styles.start} style={{ left: 'min(' + percent(a) + ', 100% - 1.6rem)' }}>A</div>
       <div {...slider('end', t('markers.to'), b, start + MIN_TRACK_LOOP_SEC, duration)}
@@ -161,9 +215,10 @@ export function Waveform({ buffer, duration = buffer.duration, start, end, posit
       <Button size="sm" variant="ghost" icon={zoom ? 'zoom_out' : 'zoom_in'}
         disabled={!zoom && start <= margin && end + margin >= duration}
         onClick={() => {
-          if (!zoom && (position < start - margin || position > end + margin)) onSeek(start);
+          const currentPos = getPosition ? getPosition() : position;
+          if (!zoom && (currentPos < start - margin || currentPos > end + margin)) onSeek(start);
           setZoom(!zoom);
         }}>{t(zoom ? 'shortcuts.zoomReset' : 'transcription.zoom')}</Button>
     </div>
   </div>;
-}
+});

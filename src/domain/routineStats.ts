@@ -14,7 +14,10 @@ export interface RoutinePlayStats {
 
 /** Returns the exact planned duration (in minutes) for a workout across all its blocks. */
 export function getWorkoutExactDurationMin(workout: Workout): number {
-  return workout.blocks.reduce((sum, block) => sum + Math.max(0, block.durationMin), 0);
+  return workout.blocks.reduce(
+    (sum, block) => sum + (Number.isFinite(block.durationMin) ? Math.max(0, block.durationMin) : 0),
+    0,
+  );
 }
 
 /** Formats seconds into a crisp human duration such as "45m" or "2h 15m". */

@@ -45,7 +45,9 @@ export function RoutineSwitcher({
   const date = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }), [locale]);
 
   useLayoutEffect(() => {
-    search.current?.focus({ preventScroll: true });
+    if (!window.matchMedia?.('(pointer: coarse)').matches) {
+      search.current?.focus({ preventScroll: true });
+    }
   }, []);
 
   useViewportClearanceMaxHeight({
@@ -146,11 +148,15 @@ export function RoutineSwitcher({
                 onKeyDown={(event) => navigateResults(event, index)}
               >
                 <span className={styles.line}>
-                  <span className={styles.name}>{highlight(name, terms)}</span>
+                  <span className={styles.name}>{highlight(name, terms)}</span>{' '}
                   <span className={`${styles.duration} mono-tabular`}>{durationMin} {t('common.min')}</span>
-                </span>
+                </span>{' '}
                 <span className={styles.meta}>
-                  {data.activeTodayWorkoutId === workout.id && <span className={styles.today}>{t('nav.today')}</span>}
+                  {data.activeTodayWorkoutId === workout.id && (
+                    <>
+                      <span className={styles.today}>{t('nav.today')}</span>{' '}
+                    </>
+                  )}
                   {match ? <span>{highlight(match, terms)}</span> : (
                     <>
                       <span>
@@ -158,11 +164,13 @@ export function RoutineSwitcher({
                         {' · '}{playCount} {t(playCount === 1 ? 'common.playSingular' : 'common.playPlural')}
                       </span>
                       {sort === 'recent' && (
-                        <span className={styles.date}>
-                          <span className="sr-only">{t('stats.col.lastPlayed')} </span>
-                          {lastPlayedIso && Number.isFinite(Date.parse(lastPlayedIso))
-                            ? date.format(new Date(lastPlayedIso)) : t('common.never')}
-                        </span>
+                        <>
+                          {' '}
+                          <span className={styles.date}>
+                            <span className="sr-only">{t('stats.col.lastPlayed')} </span>
+                            {lastPlayedIso ? date.format(new Date(lastPlayedIso)) : t('common.never')}
+                          </span>
+                        </>
                       )}
                     </>
                   )}
@@ -176,6 +184,7 @@ export function RoutineSwitcher({
                 title={pinLabel}
                 icon={pinned ? 'star' : 'star_outline'}
                 data-pinned={pinned}
+                onKeyDown={(event) => navigateResults(event, index)}
                 onClick={(event) => {
                   toggledPin.current = event.currentTarget;
                   toggleRoutinePin(workout.id);

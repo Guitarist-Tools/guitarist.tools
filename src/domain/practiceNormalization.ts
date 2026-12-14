@@ -14,7 +14,7 @@ import { normalizeFretCountOverride, normalizeInstrumentFamily, normalizeWorkspa
 import { normalizeParkedWorkspaces, normalizePedalboardConfig } from './modes/workspace';
 import type { SavedRigPreset } from './pedalboard';
 import type { InstrumentFamily } from './modes/types';
-import type { PracticeData, Workout } from './types';
+import type { PracticeData, Workout, WorkoutBlock } from './types';
 
 export const MAX_LOG_HISTORY = 5000;
 
@@ -46,16 +46,38 @@ function hasStoredId(row: unknown): boolean {
   return isPlainObject(row) && typeof row.id === 'string' && row.id.trim().length > 0;
 }
 
+function deduplicateById<T extends { id: string }>(items: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+}
+
+function normalizeStoredBlock(block: WorkoutBlock): WorkoutBlock {
+  const title = typeof block.title === 'string' ? block.title : '';
+  const durationMin =
+    typeof block.durationMin === 'number' && Number.isFinite(block.durationMin) && block.durationMin >= 0
+      ? block.durationMin
+      : 0;
+  if (title === block.title && durationMin === block.durationMin) return block;
+  return { ...block, title, durationMin };
+}
+
 // Recover individual rows before resolving linked exercises or indexing pins.
 function normalizeStoredWorkouts(workouts: Workout[]): Workout[] {
-  return workouts.filter(hasStoredId).map(workout => ({
+  return deduplicateById(workouts.filter(hasStoredId)).map((workout) => ({
     ...workout,
-    ...(workout.instrument !== undefined && { instrument: normalizeInstrumentFamily(workout.instrument, 'guitar') }),
+    ...(workout.instrument !== undefined && {
+      instrument: normalizeInstrumentFamily(workout.instrument, 'guitar'),
+    }),
     name: typeof workout.name === 'string' ? workout.name : '',
+    description: typeof workout.description === 'string' ? workout.description : '',
     updatedAt: typeof workout.updatedAt === 'string' ? workout.updatedAt : '',
-    blocks: Array.isArray(workout.blocks) ? workout.blocks.filter(hasStoredId).map(block =>
-      typeof block.title === 'string' ? block : { ...block, title: '' },
-    ) : [],
+    blocks: Array.isArray(workout.blocks)
+      ? deduplicateById(workout.blocks.filter(hasStoredId)).map(normalizeStoredBlock)
+      : [],
   }));
 }
 

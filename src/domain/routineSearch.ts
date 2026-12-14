@@ -27,12 +27,35 @@ export function routineSearchKey(text: string): string {
     .replace(/[^\p{L}\p{M}\p{N}#♮]+/gu, ' ').trim();
 }
 
+const nameCollators = new Map<string, Intl.Collator>();
+
+function getNameCollator(locale: string): Intl.Collator {
+  let collator = nameCollators.get(locale);
+  if (!collator) {
+    collator = new Intl.Collator(locale, { sensitivity: 'base', numeric: true });
+    nameCollators.set(locale, collator);
+  }
+  return collator;
+}
+
 function blockLabel({ title, widget, songId }: WorkoutBlock): string {
   const song = songId ? SONG_MAP.get(songId) : undefined;
-  const details = widget?.type === 'song' ? [widget.songTitle, widget.artist, widget.sectionQuery]
+  const trimmedTitle = title.trim();
+  const lowerTitle = trimmedTitle.toLowerCase();
+  const rawDetails = widget?.type === 'song' ? [widget.songTitle, widget.artist, widget.sectionQuery]
     : widget?.type === 'exercise' ? [widget.definition.title]
     : [song?.title, song?.artist];
-  return [title, ...details.filter((item) => item && !title.includes(item))].join(' · ');
+  const seen = new Set<string>();
+  const dedupedDetails: string[] = [];
+  for (const item of rawDetails) {
+    const trimmed = item?.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if ((lowerTitle && lowerTitle.includes(lower)) || seen.has(lower)) continue;
+    seen.add(lower);
+    dedupedDetails.push(trimmed);
+  }
+  return [trimmedTitle, ...dedupedDetails].filter(Boolean).join(' · ');
 }
 
 /** Index only the caller's visible routines. Group history once, outside the search loop. */
@@ -52,6 +75,8 @@ export function indexRoutines(
 
   return workouts.map((workout) => {
     const { playCount, lastPlayedIso } = getRoutinePlayStats(workout.id, history.get(workout.id) ?? []);
+    const validLastPlayedIso =
+      lastPlayedIso && Number.isFinite(Date.parse(lastPlayedIso)) ? lastPlayedIso : null;
     const displayName = workout.name.trim() || untitled;
     return {
       workout,
@@ -59,7 +84,7 @@ export function indexRoutines(
       pinned: pinned.has(workout.id),
       durationMin: getWorkoutExactDurationMin(workout),
       playCount,
-      lastPlayedIso,
+      lastPlayedIso: validLastPlayedIso,
       nameKey: routineSearchKey(displayName),
       contents: workout.blocks.map((block) => {
         const label = blockLabel(block);
@@ -96,7 +121,7 @@ export function searchRoutines(
     if (labels.every(Boolean)) results.push({ entry, match: [...new Set(labels)].join(' · ') });
   }
 
-  const names = new Intl.Collator(locale, { sensitivity: 'base', numeric: true });
+  const names = getNameCollator(locale);
   const literal = query.trim();
   const rank = ({ entry, match }: RoutineSearchResult) => {
     if (match) return 3;

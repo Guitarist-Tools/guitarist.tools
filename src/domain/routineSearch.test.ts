@@ -105,4 +105,50 @@ describe('routine search', () => {
     expect(names('long')).toEqual(['Set 2', 'Set 10']);
     expect(entries[0]?.workout.name).toBe('Set 10');
   });
+
+  it('omits empty block titles and case-variant duplicate details from match labels', () => {
+    const untitledSong = createWidgetBlock(
+      { type: 'song', songTitle: 'Corcovado', artist: 'Jobim', sectionQuery: 'jobim' },
+      { title: '   ' },
+    );
+    const casedSong = createWidgetBlock(
+      { type: 'song', songTitle: 'corcovado', artist: 'Antonio Carlos Jobim', sectionQuery: 'BRIDGE' },
+      { title: 'Corcovado — Bridge' },
+    );
+    const entries = indexRoutines([routine('Set A', untitledSong), routine('Set B', casedSong)], []);
+    expect(searchRoutines(entries, 'corcovado', 'name', 'en').map((r) => r.match)).toEqual([
+      'Corcovado · Jobim',
+      'Corcovado — Bridge · Antonio Carlos Jobim',
+    ]);
+  });
+
+  it('ignores invalid lastPlayedIso dates when sorting by recent', () => {
+    const validIso = '2026-12-05T10:00:00Z';
+    const entries = indexRoutines(
+      [routine('Corrupt Date'), routine('Played')],
+      [session('Corrupt Date', 'not-a-date'), session('Played', validIso)],
+    );
+    const hits = searchRoutines(entries, '', 'recent', 'en');
+    expect(hits.map(({ entry }) => entry.workout.name)).toEqual(['Played', 'Corrupt Date']);
+    expect(hits[1]?.entry.lastPlayedIso).toBeNull();
+  });
+
+  it('guards against missing or non-finite block durations when indexing and sorting', () => {
+    const brokenBlock = { ...permutations, id: 'broken', durationMin: Number.NaN };
+    const missingBlock = { ...displacement, id: 'missing', durationMin: undefined as unknown as number };
+    const entries = indexRoutines(
+      [routine('Broken', brokenBlock, missingBlock), routine('Valid', displacement)],
+      [],
+    );
+    expect(entries[0]?.durationMin).toBe(0);
+    expect(entries[1]?.durationMin).toBe(10);
+    expect(searchRoutines(entries, '', 'short', 'en').map(({ entry }) => entry.workout.name)).toEqual([
+      'Broken',
+      'Valid',
+    ]);
+    expect(searchRoutines(entries, '', 'long', 'en').map(({ entry }) => entry.workout.name)).toEqual([
+      'Valid',
+      'Broken',
+    ]);
+  });
 });

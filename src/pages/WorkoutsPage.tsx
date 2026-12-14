@@ -224,17 +224,20 @@ export default function WorkoutsPage() {
     visibleWorkouts[0] ??
     null;
 
+  const routineLabel = (routine: Workout) => routine.name.trim() || t('builder.untitledRoutine');
+
   const persistDraft = (next: Workout) => {
     upsertCustomWorkout(next);
   };
 
   const handleConfirmDeleteWorkout = () => {
     if (!selectedWorkout) return;
-    const deletedName = selectedWorkout.name;
+    const deletedName = routineLabel(selectedWorkout);
     deleteCustomWorkout(selectedWorkout.id);
     const remaining = visibleWorkouts.filter((w) => w.id !== selectedWorkout.id);
     const nextSelectedId = remaining[0]?.id ?? '';
     setSelectedId(nextSelectedId);
+    setSwitcherOpen(false);
     clearIdParamIfPresent();
     setConfirmDeleteOpen(false);
     announce(t('builder.routineDeleted', { name: deletedName }));
@@ -447,7 +450,7 @@ export default function WorkoutsPage() {
                 aria-controls={showSwitcher ? switcherId : undefined}
                 onClick={() => setSwitcherOpen(!showSwitcher)}
               >
-                {t('sync.summary.routines')}
+                {t('sync.summary.routines')}{' '}
                 <span className="mono-tabular">{visibleWorkouts.length}</span>
                 <span className="material-symbols-outlined" aria-hidden="true">
                   {showSwitcher ? 'expand_less' : 'expand_more'}
@@ -479,7 +482,7 @@ export default function WorkoutsPage() {
               <strong>{t('workouts.wrongWorkspaceTitle')}</strong>
               <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-sm)' }}>
                 {t('workouts.wrongWorkspaceBody', {
-                  name: crossModeTarget.name,
+                  name: routineLabel(crossModeTarget),
                   workspace: workspaceLabel,
                 })}
               </p>
@@ -522,7 +525,7 @@ export default function WorkoutsPage() {
             onSelect={(routine) => {
               setSelectedId(routine.id);
               clearIdParamIfPresent();
-              announce(routine.name.trim() || t('builder.untitledRoutine'));
+              announce(routineLabel(routine));
               closeSwitcher();
             }}
           />
@@ -1026,7 +1029,7 @@ export default function WorkoutsPage() {
       {selectedWorkout && (
         <MobileActionSheet
           open={routineSheetOpen}
-          title={selectedWorkout.name}
+          title={routineLabel(selectedWorkout)}
           actions={[
             ...(!isSelectedToday
               ? [
@@ -1102,7 +1105,7 @@ export default function WorkoutsPage() {
         }
       >
         <p className={styles.subtitle}>
-          {t('builder.deleteBody', { name: selectedWorkout?.name ?? '', count: blockCount })}
+          {t('builder.deleteBody', { name: selectedWorkout ? routineLabel(selectedWorkout) : '', count: blockCount })}
         </p>
       </ModalDialog>
     </div>

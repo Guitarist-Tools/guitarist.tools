@@ -22,6 +22,7 @@ import { mergeStudies, migrateStudies, type StudyLibrary } from '../domain/studi
 import { refreshStudyWorkouts } from '../domain/studyWorkouts';
 import { refreshLinkedWorkouts } from '../domain/workoutSnapshots';
 import { DEFAULT_WORKSPACE_MODE } from '../domain/modes/specs';
+import { scrubDeletedWorkoutFromParked } from '../domain/modes/workspace';
 import {
   MAX_LOG_HISTORY,
   normalizePracticeDataWithDefaults,
@@ -155,20 +156,48 @@ export function applyExerciseRevision(
     : merged;
 }
 
+/** Removes a custom routine, pruning quick-switcher pins and recording a sync tombstone. */
+export function removeCustomWorkout(
+  prev: PracticeData,
+  workoutId: string,
+  deletedAtIso: string,
+): PracticeData {
+  const clearedActive = prev.activeTodayWorkoutId === workoutId;
+  return {
+    ...prev,
+    customWorkouts: prev.customWorkouts.filter((w) => w.id !== workoutId),
+    pinnedRoutineIds: prev.pinnedRoutineIds?.filter((id) => id !== workoutId),
+    deletedWorkoutIds: {
+      ...(prev.deletedWorkoutIds ?? {}),
+      [workoutId]: deletedAtIso,
+    },
+    activeTodayWorkoutId: clearedActive ? undefined : prev.activeTodayWorkoutId,
+    ...(clearedActive ? { activeTodayWorkoutUpdatedAt: deletedAtIso } : {}),
+    parkedWorkspaces: scrubDeletedWorkoutFromParked(prev.parkedWorkspaces, workoutId),
+  };
+}
+
 /** A new profile can autosave. An unreadable snapshot must survive the fallback. */
 export function readPracticeSnapshot(studies: StudyLibrary = []): { data: PracticeData; unreadable: boolean } {
-  let unreadable = false;
+  const fallback = () => migrateExerciseCategories({ ...createInitialPracticeData(), studies });
+  let raw: string | null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw !== null) {
-      const parsed = JSON.parse(raw) as Partial<PracticeData>;
-      if (parsed?.version === 2) return { data: normalizePracticeData(parsed, undefined, studies), unreadable: false };
-      unreadable = true;
+    raw = window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return { data: fallback(), unreadable: false };
+  }
+  if (raw === null) {
+    return { data: fallback(), unreadable: false };
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<PracticeData>;
+    if (parsed?.version === 2) {
+      return { data: normalizePracticeData(parsed, undefined, studies), unreadable: false };
     }
   } catch {
-    unreadable = true;
+    // Malformed JSON is treated as unreadable so autosave pauses instead of overwriting it.
   }
-  return { data: migrateExerciseCategories({ ...createInitialPracticeData(), studies }), unreadable };
+  return { data: fallback(), unreadable: true };
 }
 
 export function loadPracticeData(studies: StudyLibrary = []): PracticeData {

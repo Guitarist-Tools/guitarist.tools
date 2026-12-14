@@ -58,7 +58,6 @@ import {
   applyFretCountOverride,
   applyPracticeProfile,
   scrubDeletedRigFromParked,
-  scrubDeletedWorkoutFromParked,
   switchInstrumentWorkspace,
 } from '../domain/modes/workspace';
 import { normalizeLocale, type LocaleCode } from '../i18n/catalog';
@@ -78,6 +77,7 @@ import {
   mergePracticeExercises,
   mergePracticeStudies,
   readPracticeSnapshot,
+  removeCustomWorkout,
   serializePracticeMetadata,
   normalizePracticeData,
   savePracticeData,
@@ -166,6 +166,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const rawDataRef = useRef(rawData);
   const latestDataRef = useRef(data);
   const desktopReadyRef = useRef(desktopReady);
+  const webAutosavePausedRef = useRef(webAutosavePaused);
   const resetGenerationRef = useRef(0);
   const autosaveTimerRef = useRef<number | null>(null);
   const autosaveIdleRef = useRef<number | null>(null);
@@ -175,7 +176,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     rawDataRef.current = rawData;
     latestDataRef.current = data;
     desktopReadyRef.current = desktopReady;
-  }, [rawData, data, desktopReady]);
+    webAutosavePausedRef.current = webAutosavePaused;
+  }, [rawData, data, desktopReady, webAutosavePaused]);
 
   const cancelScheduledAutosave = useCallback(() => {
     if (autosaveTimerRef.current !== null) {
@@ -212,6 +214,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         persistedStudies.current = studies;
         const snapshot = readPracticeSnapshot(studies);
         setData(snapshot.data);
+        webAutosavePausedRef.current = snapshot.unreadable;
         setWebAutosavePaused(snapshot.unreadable);
         setDesktopReady(true);
       });
@@ -870,21 +873,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const deleteCustomWorkout = useCallback((workoutId: string) => {
     flushImmediatelyRef.current = true;
     const deletedAtIso = new Date().toISOString();
-    setData((prev) => {
-      const clearedActive = prev.activeTodayWorkoutId === workoutId;
-      return {
-        ...prev,
-        customWorkouts: prev.customWorkouts.filter((w) => w.id !== workoutId),
-        pinnedRoutineIds: prev.pinnedRoutineIds?.filter(id => id !== workoutId),
-        deletedWorkoutIds: {
-          ...(prev.deletedWorkoutIds ?? {}),
-          [workoutId]: deletedAtIso,
-        },
-        activeTodayWorkoutId: clearedActive ? undefined : prev.activeTodayWorkoutId,
-        ...(clearedActive ? { activeTodayWorkoutUpdatedAt: deletedAtIso } : {}),
-        parkedWorkspaces: scrubDeletedWorkoutFromParked(prev.parkedWorkspaces, workoutId),
-      };
-    });
+    setData((prev) => removeCustomWorkout(prev, workoutId, deletedAtIso));
   }, []);
 
   const toggleRoutinePin = useCallback((workoutId: string) => {
@@ -968,10 +957,11 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       if (isTauriRuntime()) {
         await persistPracticeChange(apply);
       } else {
+        if (webAutosavePausedRef.current) return false;
         const startGen = resetGenerationRef.current;
         let saved = false;
         await onDisk(async () => {
-          if (resetGenerationRef.current !== startGen) return;
+          if (resetGenerationRef.current !== startGen || webAutosavePausedRef.current) return;
           const snapshot = latestDataRef.current;
           const next = apply(snapshot);
           const studies = next.studies ?? [];
@@ -1149,6 +1139,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     flushImmediatelyRef.current = true;
     replaceWebStudies.current = true;
     setData(restored);
+    webAutosavePausedRef.current = false;
     setWebAutosavePaused(false);
   }, []);
 
@@ -1163,6 +1154,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resetAllData = useCallback(() => {
+    webAutosavePausedRef.current = false;
     setWebAutosavePaused(false);
     resetGenerationRef.current += 1;
     flushImmediatelyRef.current = true;

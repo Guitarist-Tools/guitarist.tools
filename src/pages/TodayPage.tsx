@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { RoutineSearchField } from '../components/builder/RoutineSearchField';
-import { indexRoutines, searchRoutines } from '../domain/routineSearch';
+import { indexRoutines, routineSearchKey, searchRoutines } from '../domain/routineSearch';
 import { formatLoggedDuration, getRoutinePlayStats, getWorkoutExactDurationMin } from '../domain/routineStats';
 import {
   buildUnifiedActivityFeed,
@@ -114,7 +114,7 @@ export default function TodayPage() {
     visible.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
     return indexRoutines(visible, data.sessions, [], t('builder.untitledRoutine'));
   }, [data.customWorkouts, data.sessions, activeInstrument, mode.profile.id, t]);
-  const historyRows = useMemo(() => routineQuery.trim() && savedHistory.length > 1
+  const historyRows = useMemo(() => routineSearchKey(routineQuery).length > 0 && savedHistory.length > 1
     ? searchRoutines(savedHistory, routineQuery, 'recent', locale)
     : savedHistory.map(entry => ({ entry, match: null })), [savedHistory, routineQuery, locale]);
 

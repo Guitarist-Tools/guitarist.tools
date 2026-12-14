@@ -23,10 +23,14 @@
 
   .search {
     position: relative;
-    flex: 1;
+    inline-size: 100%;
     min-inline-size: 0;
     display: flex;
     align-items: center;
+  }
+
+  .tools .search {
+    flex: 1;
   }
 
   .search :global(.material-symbols-outlined) {
@@ -42,6 +46,8 @@
     padding-inline-start: 2.25rem;
     min-block-size: var(--control-height-md);
     font-size: var(--text-sm);
+    -webkit-appearance: none;
+    appearance: none;
   }
 
   .tools > button,
@@ -63,6 +69,10 @@
     background-color: transparent;
     border-color: transparent;
     color: var(--text-secondary);
+  }
+
+  .sortBar select:hover {
+    border-color: var(--border-strong);
   }
 
   .results {
@@ -167,6 +177,11 @@
 
   .row .pin[data-pinned='true'] {
     background: var(--accent-primary);
+    color: var(--accent-contrast);
+  }
+
+  .row .pin[data-pinned='true']:hover:not(:disabled) {
+    background: var(--accent-hover);
     color: var(--accent-contrast);
   }
 

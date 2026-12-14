@@ -84,9 +84,41 @@ describe('backup (portable v2/v3 serialization)', () => {
     })));
     expect(data.customWorkouts).toEqual([
       { ...routine, name: '', blocks: [block, { ...block, id: 'other', title: '' }] },
-      { id: 'draft', name: '', updatedAt: '', blocks: [] },
+      { id: 'draft', name: '', description: '', updatedAt: '', blocks: [] },
     ]);
     expect(normalizePracticeData(data).customWorkouts).toEqual(data.customWorkouts);
+  });
+
+  it('normalizes missing or non-finite block durations, descriptions, and deduplicates corrupt IDs', () => {
+    const routine = createInitialPracticeData().customWorkouts[0]!;
+    const block = routine.blocks[0]!;
+    const data = normalizePracticeData({
+      version: 2,
+      customWorkouts: [
+        {
+          ...routine,
+          id: 'dup-workout',
+          description: 123 as unknown as string,
+          blocks: [
+            { ...block, id: 'b-missing', durationMin: undefined as unknown as number },
+            { ...block, id: 'b-nan', durationMin: Number.NaN },
+            { ...block, id: 'b-neg', durationMin: -5 },
+            { ...block, id: 'b-valid', durationMin: 12 },
+            { ...block, id: 'b-valid', durationMin: 99 },
+          ],
+        },
+        { ...routine, id: 'dup-workout', name: 'Duplicate copy', blocks: [] },
+      ],
+    });
+    expect(data.customWorkouts).toHaveLength(1);
+    const normalized = data.customWorkouts[0]!;
+    expect(normalized.description).toBe('');
+    expect(normalized.blocks.map((b) => [b.id, b.durationMin])).toEqual([
+      ['b-missing', 0],
+      ['b-nan', 0],
+      ['b-neg', 0],
+      ['b-valid', 12],
+    ]);
   });
 
   it('restores the old Studio meter and shared subdivision, then round-trips per-dot edits', () => {

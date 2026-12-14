@@ -1122,7 +1122,7 @@ export const de: TranslationDictionary = {
   'settings.backup.confirm': 'Lokale Routinen, Übungsprotokolle, Akkordfolgen, Rigs und Einstellungen werden ersetzt.',
   'settings.backup.confirmTabs': 'Die Tab-Bibliothek wird ebenfalls ersetzt.',
   'settings.backup.contents': 'Routinen ({routines}) · Übungsprotokolle ({sessions}) · Akkordfolgen ({sequences})',
-  'practice.autosavePaused': 'Die gespeicherten Übungsdaten konnten nicht gelesen werden. Um wieder automatisch zu speichern, stelle in den Einstellungen eine Sicherung wieder her oder setze alle Daten zurück.',
+  'practice.autosavePaused': 'Die gespeicherten Übungsdaten konnten nicht gelesen werden. Das automatische Speichern ist pausiert. Um wieder automatisch zu speichern, stelle in den Einstellungen eine Sicherung wieder her oder setze alle Daten zurück.',
   'settings.backup.invalidJson': 'Die Sicherung enthält ungültiges JSON.',
   'settings.backup.invalidFormat': 'Unbekanntes Sicherungsformat.',
   'settings.backup.unsupportedVersion': 'Format oder Version der Sicherung wird nicht unterstützt.',

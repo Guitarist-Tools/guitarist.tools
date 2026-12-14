@@ -47,6 +47,7 @@ export type ExercisePrefsSection = keyof ExercisePreferences;
 export interface PracticeContextValue {
   data: PracticeData;
   desktopReady: boolean;
+  webAutosavePaused?: boolean;
   persistPracticeChange: (apply: (state: PracticeData) => PracticeData) => Promise<PracticeData>;
   setActiveStage: (stageId: string) => void;
   graduateStage: (stageId: string) => void;
@@ -82,6 +83,7 @@ export interface PracticeContextValue {
   updateSongProgress: (songId: string, patch: Partial<SongProgressState>) => void;
   upsertCustomWorkout: (workout: Workout) => void;
   deleteCustomWorkout: (workoutId: string) => void;
+  toggleRoutinePin: (workoutId: string) => void;
   setActiveTodayWorkout: (workoutId: string | undefined) => void;
   applyVoiceRoutine: (workout: Workout) => void;
   upsertTabSong: (song: UploadedTabSong) => void;
@@ -109,7 +111,7 @@ export interface PracticeContextValue {
   resetAllData: () => void;
 }
 
-export type PracticeActionsValue = Omit<PracticeContextValue, 'data' | 'desktopReady'>;
+export type PracticeActionsValue = Omit<PracticeContextValue, 'data' | 'desktopReady' | 'webAutosavePaused'>;
 
 export const PracticeActionsContext = createContext<PracticeActionsValue | null>(null);
 export const PracticeInstrumentContext = createContext<InstrumentFamily>('guitar');

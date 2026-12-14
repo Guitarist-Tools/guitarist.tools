@@ -58,7 +58,6 @@ import {
   applyFretCountOverride,
   applyPracticeProfile,
   scrubDeletedRigFromParked,
-  scrubDeletedWorkoutFromParked,
   switchInstrumentWorkspace,
 } from '../domain/modes/workspace';
 import { normalizeLocale, type LocaleCode } from '../i18n/catalog';
@@ -77,6 +76,8 @@ import {
   MAX_LOG_HISTORY,
   mergePracticeExercises,
   mergePracticeStudies,
+  readPracticeSnapshot,
+  removeCustomWorkout,
   serializePracticeMetadata,
   normalizePracticeData,
   savePracticeData,
@@ -99,9 +100,8 @@ function makeId(prefix: string): string {
 }
 
 export function PracticeProvider({ children }: { children: ReactNode }) {
-  const [rawData, setData] = useState<PracticeData>(() =>
-    isTauriRuntime() ? createInitialPracticeData() : loadPracticeData(),
-  );
+  const [rawData, setData] = useState<PracticeData>(createInitialPracticeData);
+  const [webAutosavePaused, setWebAutosavePaused] = useState(false);
   const [desktopReady, setDesktopReady] = useState(false);
   const persistedStudies = useRef<StudyLibrary>([]);
   const replaceWebStudies = useRef(false);
@@ -166,6 +166,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const rawDataRef = useRef(rawData);
   const latestDataRef = useRef(data);
   const desktopReadyRef = useRef(desktopReady);
+  const webAutosavePausedRef = useRef(webAutosavePaused);
   const resetGenerationRef = useRef(0);
   const autosaveTimerRef = useRef<number | null>(null);
   const autosaveIdleRef = useRef<number | null>(null);
@@ -175,7 +176,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     rawDataRef.current = rawData;
     latestDataRef.current = data;
     desktopReadyRef.current = desktopReady;
-  }, [rawData, data, desktopReady]);
+    webAutosavePausedRef.current = webAutosavePaused;
+  }, [rawData, data, desktopReady, webAutosavePaused]);
 
   const cancelScheduledAutosave = useCallback(() => {
     if (autosaveTimerRef.current !== null) {
@@ -210,7 +212,10 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       void loadWebStudies().then((studies) => {
         if (!active) return;
         persistedStudies.current = studies;
-        setData((prev) => mergePracticeStudies(prev, studies));
+        const snapshot = readPracticeSnapshot(studies);
+        setData(snapshot.data);
+        webAutosavePausedRef.current = snapshot.unreadable;
+        setWebAutosavePaused(snapshot.unreadable);
         setDesktopReady(true);
       });
       return () => { active = false; };
@@ -373,7 +378,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, [cancelScheduledAutosave, onDisk]);
 
   const saveSnapshot = useCallback((): Promise<void> => {
-    if (!desktopReady) return Promise.resolve();
+    if (!desktopReady || webAutosavePaused) return Promise.resolve();
     const snapshot = latestDataRef.current;
     const serialized = savePracticeData(snapshot);
     if (!isTauriRuntime()) {
@@ -404,7 +409,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       }).catch((err) => console.warn('[PracticeProvider] Failed to write practice.json:', err));
     }
     return Promise.resolve();
-  }, [desktopReady, onDisk]);
+  }, [desktopReady, onDisk, webAutosavePaused]);
 
   useEffect(() => {
     return registerPracticeDiskFlusher(async () => {
@@ -868,18 +873,16 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const deleteCustomWorkout = useCallback((workoutId: string) => {
     flushImmediatelyRef.current = true;
     const deletedAtIso = new Date().toISOString();
+    setData((prev) => removeCustomWorkout(prev, workoutId, deletedAtIso));
+  }, []);
+
+  const toggleRoutinePin = useCallback((workoutId: string) => {
+    flushImmediatelyRef.current = true;
     setData((prev) => {
-      const clearedActive = prev.activeTodayWorkoutId === workoutId;
+      const pins = prev.pinnedRoutineIds ?? [];
       return {
         ...prev,
-        customWorkouts: prev.customWorkouts.filter((w) => w.id !== workoutId),
-        deletedWorkoutIds: {
-          ...(prev.deletedWorkoutIds ?? {}),
-          [workoutId]: deletedAtIso,
-        },
-        activeTodayWorkoutId: clearedActive ? undefined : prev.activeTodayWorkoutId,
-        ...(clearedActive ? { activeTodayWorkoutUpdatedAt: deletedAtIso } : {}),
-        parkedWorkspaces: scrubDeletedWorkoutFromParked(prev.parkedWorkspaces, workoutId),
+        pinnedRoutineIds: pins.includes(workoutId) ? pins.filter(id => id !== workoutId) : [...pins, workoutId],
       };
     });
   }, []);
@@ -954,10 +957,11 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       if (isTauriRuntime()) {
         await persistPracticeChange(apply);
       } else {
+        if (webAutosavePausedRef.current) return false;
         const startGen = resetGenerationRef.current;
         let saved = false;
         await onDisk(async () => {
-          if (resetGenerationRef.current !== startGen) return;
+          if (resetGenerationRef.current !== startGen || webAutosavePausedRef.current) return;
           const snapshot = latestDataRef.current;
           const next = apply(snapshot);
           const studies = next.studies ?? [];
@@ -1130,10 +1134,13 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const replaceAllData = useCallback((next: PracticeData) => {
+    const restored = normalizePracticeData(next);
     resetGenerationRef.current += 1;
     flushImmediatelyRef.current = true;
     replaceWebStudies.current = true;
-    setData(normalizePracticeData(next));
+    setData(restored);
+    webAutosavePausedRef.current = false;
+    setWebAutosavePaused(false);
   }, []);
 
   const resetStatisticsOnly = useCallback(() => {
@@ -1147,6 +1154,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resetAllData = useCallback(() => {
+    webAutosavePausedRef.current = false;
+    setWebAutosavePaused(false);
     resetGenerationRef.current += 1;
     flushImmediatelyRef.current = true;
     replaceWebStudies.current = true;
@@ -1185,6 +1194,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       updateSongProgress,
       upsertCustomWorkout,
       deleteCustomWorkout,
+      toggleRoutinePin,
       setActiveTodayWorkout,
       applyVoiceRoutine,
       upsertTabSong,
@@ -1239,6 +1249,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       updateSongProgress,
       upsertCustomWorkout,
       deleteCustomWorkout,
+      toggleRoutinePin,
       setActiveTodayWorkout,
       applyVoiceRoutine,
       upsertTabSong,
@@ -1273,9 +1284,10 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     () => ({
       data,
       desktopReady,
+      webAutosavePaused,
       ...actionsValue,
     }),
-    [data, desktopReady, actionsValue],
+    [data, desktopReady, webAutosavePaused, actionsValue],
   );
 
   if (!desktopReady) return null;

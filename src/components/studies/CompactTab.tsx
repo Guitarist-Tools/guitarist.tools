@@ -183,10 +183,12 @@ export const CompactTab = memo(function CompactTab({
         measure.columns.filter(column => column.notes.length || column.restDurationSteps).length <= 8));
     const pair = sparse && tab.bars.length > 1 && available >= 2 * 280;
     const target = pair ? Math.floor(available / 2) : available;
-    // Keep short drills large, but fit more bars per row in longer passages.
-    const maxSparseZoom = tab.bars.length <= 4 ? 2.6 : 2.2;
+    // Text above notes and parenthesized frets keep their size as bars narrow.
+    const compact = sparse && tab.bars.length > 4 && !tab.bars.some(measure =>
+      measure.columns.some(column =>
+        column.chordName || column.annotation || column.notes.some(note => note.ghost)));
     const zoom = sparse
-      ? Math.max(1.1, Math.min(maxSparseZoom, target / UNIFORM_MEASURE_MIN_WIDTH_PX))
+      ? Math.max(1.1, Math.min(compact ? 2.2 : 2.6, target / UNIFORM_MEASURE_MIN_WIDTH_PX))
       : 1.45;
     return packBarsIntoFixedSystems(tab.bars, available + GUTTER, zoom, GUTTER).map(system => ({
       ...system,

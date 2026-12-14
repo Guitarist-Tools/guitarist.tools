@@ -44,9 +44,10 @@
     display: flex;
     width: max-content;
     padding-block: var(--space-2);
-    --heading-height: 32px;
+    --heading-line: max(32px, 2em);
+    --heading-height: var(--heading-line);
   }
-  .system[data-headroom=true] { --heading-height: 64px; }
+  .system[data-headroom=true] { --heading-height: calc(var(--heading-line) + 32px); }
   .labels {
     display: grid;
     align-content: start;
@@ -139,7 +140,7 @@
     inset-block: 0;
   }
   .measure mark {
-    inset-block-start: 26px;
+    inset-block-start: calc(var(--heading-line) - 6px);
     transform: translateX(-50%);
     background: color-mix(in oklab, var(--accent-primary) 22%, transparent);
     border-inline: 1px solid var(--accent-primary);

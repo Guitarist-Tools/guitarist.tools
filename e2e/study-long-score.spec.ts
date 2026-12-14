@@ -16,22 +16,27 @@ async function openStudy(page: Page, study: Study) {
   await gotoAppRoute(page, '#/exercises?tab=' + study.id);
 }
 
-test('sparse passages fit four bars across and reserve space for markings by row', async ({ page }) => {
-  const errors = attachErrorWatchers(page);
+function eighthNotes(length: number, bpm = 80) {
   const study = newStudy('guitar', 'custom-mixed-rows');
   study.title = 'Eighth notes';
   study.views = ['tab'];
-  study.bpm = 240;
-  study.countIn = 0;
-  study.tab = blankTab(study, study.title);
-  study.tab.bars = Array.from({ length: 16 }, (_, i) => {
+  study.bpm = bpm;
+  const tab = blankTab(study, study.title);
+  tab.bars = Array.from({ length }, (_, i) => {
     const bar = createEmptyBar(i, 4, 8);
     for (const col of bar.columns) col.notes.push({ fret: 12, midiNote: 76, stringIndex: 0, durationSteps: 1 });
     return bar;
   });
+  return { ...study, tab };
+}
+
+test('sparse passages fit four bars across and reserve space for markings by row', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  const study = eighthNotes(16, 240);
+  study.countIn = 0;
   study.tab.bars[5]!.columns[0]!.pickStroke = 'down';
   study.tab.bars[9]!.columns[0]!.isPalmMuted = true;
-  study.tab.bars[13]!.columns[0]!.annotation = 'Clean';
+  study.tab.bars[13]!.columns[0]!.dynamic = 'mf';
 
   await page.setViewportSize({ width: 1900, height: 900 });
   await openStudy(page, study);
@@ -53,6 +58,61 @@ test('sparse passages fit four bars across and reserve space for markings by row
   await expect(bar(5).locator('mark')).toBeInViewport();
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   errors.assertClean();
+});
+
+// Isolate the three cases so one wide bar cannot mask another by widening the whole score.
+for (const kind of ['chordName', 'annotation', 'ghosts'] as const) {
+  test(`adjacent eighth notes leave room for ${kind}`, async ({ page }) => {
+    const study = eighthNotes(12);
+    const columns = study.tab.bars[0]!.columns;
+    const labels = kind === 'chordName' ? ['F#m7(b5)', 'B7(#5#9)'] : ['Palm mute', 'Open tone'];
+    if (kind === 'ghosts') {
+      for (const col of columns) {
+        col.notes = [
+          { fret: 12, midiNote: 76, stringIndex: 0, ghost: true, finger: '1', durationSteps: 1 },
+          { fret: 14, midiNote: 73, stringIndex: 1, ghost: true, finger: '3', durationSteps: 1 },
+        ];
+      }
+    } else {
+      labels.forEach((text, i) => { columns[i + 3]![kind] = text; });
+    }
+    await page.setViewportSize({ width: 1440, height: 910 });
+    await openStudy(page, study);
+    const bar = page.locator('[data-bar-index="0"]');
+    if (kind !== 'ghosts') await expect(bar.locator('[class*="heading"]')).toHaveCSS('height', '64px');
+    const runs = kind === 'ghosts'
+      ? [bar.locator('[data-fret="12"]'), bar.locator('[data-fret="14"]')]
+      : [bar.locator('svg text')];
+    await expect(runs[0]!).toHaveText(kind === 'ghosts' ? Array(8).fill('(12)1') : labels);
+    if (kind === 'ghosts') await expect(runs[1]!).toHaveText(Array(8).fill('(14)3'));
+    await page.evaluate(async () => { await document.fonts.ready; });
+    for (const width of [1440, 1900]) {
+      await page.setViewportSize({ width, height: 910 });
+      for (const run of runs) await expect.poll(() => run.evaluateAll(nodes => {
+        const boxes = nodes.map(node => node.getBoundingClientRect());
+        return boxes.length > 1 && boxes.every((box, i) => box.width > 0 && (!i || box.left >= boxes[i - 1]!.right));
+      })).toBe(true);
+    }
+  });
+}
+
+test('plain headings fit at 200% text size and tuning labels line up with the strings', async ({ page }) => {
+  const study = eighthNotes(12);
+  Object.assign(study.tab.bars[0]!, { bpm: 80, section: 'Verse' });
+  await openStudy(page, study);
+  await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+  const bar = page.locator('[data-bar-index="0"]');
+  const heading = bar.locator('[class*="heading"]');
+  await expect(heading).toContainText('80 BPM · Verse');
+  await expect.poll(() => heading.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+  await expect.poll(() => bar.evaluate(el => {
+    const labels = el.parentElement!.querySelectorAll('[class*="labels"] > span');
+    const strings = el.querySelectorAll('[class*="string"]');
+    return labels.length === 6 && strings.length === 6 && [...labels].every((label, i) => {
+      const rect = label.getBoundingClientRect();
+      return Math.abs(rect.top + rect.height / 2 - strings[i]!.getBoundingClientRect().top) <= 1;
+    });
+  })).toBe(true);
 });
 
 // Match the size and tuning of the continuous full-neck study without storing a personal score.

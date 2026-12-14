@@ -70,8 +70,8 @@ export function FretMarker({
       )}
       {variant === 'triangles' && (
         <g opacity={0.46} transform={leftHanded ? 'translate(100) scale(-1 1)' : undefined}>
-          <path d={double ? 'M 14 7 H 86 V 47 Z' : 'M 14 7 H 86 V 93 Z'} />
-          {double && <path d="M 14 53 H 86 V 93 Z" />}
+          <path d={double ? 'M 14 47 H 86 V 7 Z' : 'M 14 93 H 86 V 7 Z'} />
+          {double && <path d="M 14 93 H 86 V 53 Z" />}
         </g>
       )}
     </svg>

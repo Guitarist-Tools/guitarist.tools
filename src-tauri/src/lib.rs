@@ -199,21 +199,32 @@ async fn write_desktop_document(
 }
 
 #[tauri::command]
-async fn set_desktop_data_dir(
+async fn set_desktop_data_dir<R: tauri::Runtime>(
+    app: AppHandle<R>,
     storage: State<'_, Arc<DesktopStorage>>,
     tracks_mgr: State<'_, Arc<TracksEngineManager>>,
     jam_mgr: State<'_, Arc<JamEngineManager>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
     new_dir: Option<String>,
     migrate_existing: bool,
 ) -> Result<DesktopStorageInfo, String> {
     let storage = Arc::clone(storage.inner());
     let tracks_mgr = Arc::clone(tracks_mgr.inner());
     let jam_mgr = Arc::clone(jam_mgr.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        // Stop sidecars first so locks & model memory are released before switching folders
+        // Stop sidecars and LAN pairing server first so locks, sockets & model memory
+        // are released cleanly before switching folders.
         tracks_mgr.stop();
         jam_mgr.stop(true);
-        storage.set_custom_data_dir(new_dir, migrate_existing)
+        sync_mgr.stop_lan_server(&storage);
+        let _ = app.emit(
+            "sync:status-updated",
+            &serde_json::json!({ "event": "stopped" }),
+        );
+        let info = storage.set_custom_data_dir(new_dir, migrate_existing)?;
+        let _ = app.emit("storage:data-dir-changed", &info);
+        Ok(info)
     })
     .await
     .map_err(|e| format!("Failed to update desktop data directory: {e}"))?

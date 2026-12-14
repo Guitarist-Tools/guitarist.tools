@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   deleteTrackJobArtwork,
   isValidNativeWavBuffer,
+  listAllTrackJobs,
   listTrackJobs,
   syncTrackTab,
   trackArtworkUrl,
@@ -150,5 +151,33 @@ describe('track artwork API helpers', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('http://127.0.0.1:54321/jobs');
     expect(init.cache).toBe('no-store');
+  });
+
+  it('paginates listAllTrackJobs past 25 and 100 songs across multiple pages', async () => {
+    const allJobs = Array.from({ length: 125 }, (_, i) => ({
+      id: `song-${String(i).padStart(3, '0')}`,
+      song_title: `Song #${i}`,
+      status: i === 0 ? 'running' : 'completed',
+    }));
+
+    const fetchMock = vi.fn().mockImplementation(async (rawUrl: string) => {
+      const parsed = new URL(rawUrl);
+      const limit = Number(parsed.searchParams.get('limit') ?? 25);
+      const offset = Number(parsed.searchParams.get('offset') ?? 0);
+      return {
+        ok: true,
+        json: async () => allJobs.slice(offset, offset + limit),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const jobs = await listAllTrackJobs('http://127.0.0.1:8765/api');
+
+    expect(jobs).toHaveLength(125);
+    expect(jobs[0]?.id).toBe('song-000');
+    expect(jobs[124]?.id).toBe('song-124');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:8765/api/jobs?limit=100&offset=0');
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:8765/api/jobs?limit=100&offset=100');
   });
 });

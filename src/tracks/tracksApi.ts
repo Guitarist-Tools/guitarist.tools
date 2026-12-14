@@ -91,21 +91,45 @@ export async function listTrackJobs(apiBaseUrl: string, query?: URLSearchParams)
   return (await response.json()) as TrackJobRecord[];
 }
 
+const TRACK_JOBS_PAGE_SIZE = 100;
+const TRACK_JOBS_MAX_PAGES = 50;
+
+/** Loads all track jobs across pages so libraries with >25 songs are never truncated. */
+export async function listAllTrackJobs(apiBaseUrl: string): Promise<TrackJobRecord[]> {
+  const jobs = new Map<string, TrackJobRecord>();
+  for (let pageIndex = 0; pageIndex < TRACK_JOBS_MAX_PAGES; pageIndex += 1) {
+    const offset = pageIndex * TRACK_JOBS_PAGE_SIZE;
+    const page = await listTrackJobs(
+      apiBaseUrl,
+      new URLSearchParams({
+        limit: String(TRACK_JOBS_PAGE_SIZE),
+        offset: String(offset),
+      }),
+    );
+    const previousCount = jobs.size;
+    for (const job of page) {
+      jobs.set(job.id, job);
+    }
+    if (page.length < TRACK_JOBS_PAGE_SIZE || jobs.size === previousCount) {
+      return [...jobs.values()];
+    }
+  }
+  return [...jobs.values()];
+}
+
 /** Loads completed jobs across pages for features that resolve older songs by ID. */
 export async function listCompletedTrackJobs(apiBaseUrl: string): Promise<TrackJobRecord[]> {
-  const pageSize = 100;
-  const maxPages = 50;
   const jobs = new Map<string, TrackJobRecord>();
-  for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
-    const offset = pageIndex * pageSize;
+  for (let pageIndex = 0; pageIndex < TRACK_JOBS_MAX_PAGES; pageIndex += 1) {
+    const offset = pageIndex * TRACK_JOBS_PAGE_SIZE;
     const page = await listTrackJobs(apiBaseUrl, new URLSearchParams({
-      limit: String(pageSize), offset: String(offset), job_status: 'completed',
+      limit: String(TRACK_JOBS_PAGE_SIZE), offset: String(offset), job_status: 'completed',
     }));
     const previousCount = jobs.size;
     for (const job of page) {
       if (job.status === 'completed') jobs.set(job.id, job);
     }
-    if (page.length < pageSize || jobs.size === previousCount) return [...jobs.values()];
+    if (page.length < TRACK_JOBS_PAGE_SIZE || jobs.size === previousCount) return [...jobs.values()];
   }
   return [...jobs.values()];
 }

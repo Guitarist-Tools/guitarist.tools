@@ -45,6 +45,9 @@ export interface DesktopAudioDevicesMockConfig {
 export interface DesktopHarnessOptions {
   readonly updater?: DesktopUpdaterMockConfig;
   readonly audioDevices?: DesktopAudioDevicesMockConfig;
+  readonly extraJobCount?: number;
+  readonly initialDocsByDir?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly corruptDocKeys?: readonly string[];
 }
 
 interface MockSongStem {
@@ -185,6 +188,33 @@ export async function installDesktopHarness(
       is_variable_tempo: false,
       has_artwork: false,
     },
+    ...Array.from({ length: options.extraJobCount ?? 0 }, (_, idx) => {
+      const num = idx + 1;
+      const padded = String(num).padStart(2, '0');
+      return {
+        id: `job-e2e-extra-${padded}`,
+        original_filename: `paginated_song_${padded}.mp3`,
+        song_title: `Paginated Song ${num}`,
+        artist: 'Pagination Band',
+        album: 'Large Library',
+        mode: 'fast_6stem',
+        output_format: 'mp3',
+        split_guitar: true,
+        status: 'completed',
+        progress: 100,
+        stage_message: 'Completed',
+        duration_seconds: 180.0,
+        created_at: `2026-11-${String((num % 28) + 1).padStart(2, '0')}T12:00:00Z`,
+        updated_at: `2026-11-${String((num % 28) + 1).padStart(2, '0')}T12:00:00Z`,
+        error_message: null,
+        stems: DEFAULT_STEMS,
+        beat_map_status: 'ready',
+        median_bpm: 120,
+        dominant_beats_per_bar: 4,
+        is_variable_tempo: false,
+        has_artwork: false,
+      };
+    }),
   ];
   let beatMap = createMockBeatMap();
   const artworkByJobId = new Map<string, { body: Buffer; contentType: string }>();
@@ -212,10 +242,16 @@ export async function installDesktopHarness(
     }
 
     if (path === '/jobs' && method === 'GET') {
+      const limitParam = url.searchParams.get('limit');
+      const offsetParam = url.searchParams.get('offset');
+      const statusParam = url.searchParams.get('job_status');
+      const limit = limitParam !== null ? Math.max(1, Number(limitParam)) : 25;
+      const offset = offsetParam !== null ? Math.max(0, Number(offsetParam)) : 0;
+      const filtered = statusParam ? jobs.filter((j) => j.status === statusParam) : jobs;
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify(jobs),
+        body: JSON.stringify(filtered.slice(offset, offset + limit)),
       });
       return;
     }
@@ -380,24 +416,69 @@ export async function installDesktopHarness(
       tracksApiUrl,
       initialUpdater,
       initialAudioDevices,
+      initialDocsByDir,
+      corruptDocKeys,
     }: {
       tracksApiUrl: string;
       initialUpdater: DesktopUpdaterMockConfig;
       initialAudioDevices: DesktopAudioDevicesMockConfig | null;
+      initialDocsByDir: Readonly<Record<string, Readonly<Record<string, string>>>> | null;
+      corruptDocKeys: readonly string[];
     }) => {
     const DOC_STORAGE_KEY = '__gt_e2e_tauri_docs_v1';
-    const loadDocs = (): Record<string, string> => {
+    const DIR_STORAGE_KEY = '__gt_e2e_tauri_data_dir_v1';
+    const CORRUPT_STORAGE_KEY = '__gt_e2e_tauri_corrupt_docs_v1';
+    const DEFAULT_DIR = '/Users/test/GuitaristTools';
+
+    const loadAllDocs = (): Record<string, Record<string, string>> => {
       try {
-        return JSON.parse(window.sessionStorage.getItem(DOC_STORAGE_KEY) || '{}') as Record<string, string>;
+        const raw = window.sessionStorage.getItem(DOC_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Record<string, unknown>;
+          // Support both legacy flat map and per-dir nested map
+          if (parsed && typeof parsed === 'object') {
+            const firstVal = Object.values(parsed)[0];
+            if (typeof firstVal === 'string') {
+              return { [DEFAULT_DIR]: parsed as Record<string, string> };
+            }
+            return parsed as Record<string, Record<string, string>>;
+          }
+        }
       } catch {
-        return {};
+        // ignore storage errors
       }
+      if (initialDocsByDir) {
+        const cloned: Record<string, Record<string, string>> = {};
+        for (const [dir, docs] of Object.entries(initialDocsByDir)) {
+          cloned[dir] = { ...docs };
+        }
+        return cloned;
+      }
+      return {};
     };
-    const saveDocs = (docs: Record<string, string>) => {
+    const saveAllDocs = (docsByDir: Record<string, Record<string, string>>) => {
       try {
-        window.sessionStorage.setItem(DOC_STORAGE_KEY, JSON.stringify(docs));
+        window.sessionStorage.setItem(DOC_STORAGE_KEY, JSON.stringify(docsByDir));
       } catch {
         // Ignore storage errors
+      }
+    };
+    const loadCorruptKeys = (): Set<string> => {
+      try {
+        const raw = window.sessionStorage.getItem(CORRUPT_STORAGE_KEY);
+        if (raw) {
+          return new Set(JSON.parse(raw) as string[]);
+        }
+      } catch {
+        // ignore
+      }
+      return new Set(corruptDocKeys);
+    };
+    const saveCorruptKeys = (keys: Set<string>) => {
+      try {
+        window.sessionStorage.setItem(CORRUPT_STORAGE_KEY, JSON.stringify([...keys]));
+      } catch {
+        // ignore
       }
     };
 
@@ -407,7 +488,19 @@ export async function installDesktopHarness(
     const listenersByEvent = new Map<string, Map<number, number>>();
     const calls: Array<{ cmd: string; args: unknown }> = [];
 
-    let dataDir = '/Users/test/GuitaristTools';
+    let dataDir = (() => {
+      try {
+        return window.sessionStorage.getItem(DIR_STORAGE_KEY) || DEFAULT_DIR;
+      } catch {
+        return DEFAULT_DIR;
+      }
+    })();
+    const loadDocs = (): Record<string, string> => loadAllDocs()[dataDir] ?? {};
+    const saveDocs = (docs: Record<string, string>) => {
+      const all = loadAllDocs();
+      all[dataDir] = docs;
+      saveAllDocs(all);
+    };
     let rigRunning = false;
     let rigOutputOpen = true;
     let rigInputChannel = 0;
@@ -621,12 +714,20 @@ export async function installDesktopHarness(
         }
         case 'read_desktop_document': {
           const docKey = String(args?.docKey ?? '');
+          const corrupt = loadCorruptKeys();
+          if (corrupt.has(docKey)) {
+            throw new Error(`Invalid ${docKey}.json: expected value at line 1 column 1`);
+          }
           const docs = loadDocs();
           return docKey in docs ? docs[docKey] : null;
         }
         case 'write_desktop_document': {
           const docKey = String(args?.docKey ?? '');
           const jsonContent = String(args?.jsonContent ?? '');
+          const corrupt = loadCorruptKeys();
+          if (corrupt.delete(docKey)) {
+            saveCorruptKeys(corrupt);
+          }
           const docs = loadDocs();
           // Desktop stores larger study revisions separately from frequent metadata writes.
           if (docKey === 'practice' && docs[docKey]) {
@@ -640,8 +741,26 @@ export async function installDesktopHarness(
           return null;
         }
         case 'set_desktop_data_dir': {
-          const nextDir = args?.newDir;
-          dataDir = typeof nextDir === 'string' && nextDir.trim() ? nextDir.trim() : '/Users/test/GuitaristTools';
+          const prevDir = dataDir;
+          const nextDirRaw = args?.newDir;
+          const migrate = Boolean(args?.migrateExisting);
+          const nextDir = typeof nextDirRaw === 'string' && nextDirRaw.trim() ? nextDirRaw.trim() : DEFAULT_DIR;
+          if (migrate && prevDir !== nextDir) {
+            const all = loadAllDocs();
+            const srcDocs = all[prevDir] ?? {};
+            const dstDocs = { ...(all[nextDir] ?? {}) };
+            for (const [k, v] of Object.entries(srcDocs)) {
+              if (!(k in dstDocs)) dstDocs[k] = v;
+            }
+            all[nextDir] = dstDocs;
+            saveAllDocs(all);
+          }
+          dataDir = nextDir;
+          try {
+            window.sessionStorage.setItem(DIR_STORAGE_KEY, dataDir);
+          } catch {
+            // ignore
+          }
           return buildStorageInfo();
         }
         case 'reveal_desktop_data_dir':
@@ -980,6 +1099,8 @@ export async function installDesktopHarness(
     tracksApiUrl: MOCK_TRACKS_API_URL,
     initialUpdater: options.updater ?? {},
     initialAudioDevices: options.audioDevices ?? null,
+    initialDocsByDir: options.initialDocsByDir ?? null,
+    corruptDocKeys: options.corruptDocKeys ?? [],
   },
   );
 }

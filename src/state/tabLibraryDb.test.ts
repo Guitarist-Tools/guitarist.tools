@@ -5,8 +5,10 @@ import { DEFAULT_GUITAR_TUNING_CONFIG } from '../domain/tuning';
 import { readDesktopDocument } from './desktopStorage';
 import {
   __resetTabLibraryCacheForTests,
+  cancelPendingTabLibraryPersist,
   loadTabLibrary,
   reloadTabLibraryFromDisk,
+  resetAndReloadTabLibraryFromDisk,
   saveTabLibrary,
   verifyTranscriptionAudio,
 } from './tabLibraryDb';
@@ -159,5 +161,97 @@ describe('tabLibraryDb async sync ordering', () => {
     expect(
       loaded.tabs[0]?.bars[0]?.columns[0]?.notes.find((n) => n.stringIndex === 1)?.fret,
     ).toBe(15);
+  });
+
+  it('resetAndReloadTabLibraryFromDisk replaces stale memory from new folder without writing back to disk', async () => {
+    const oldFolderLib = {
+      ...createDefaultTabLibrary(),
+      tabs: [
+        {
+          id: 'old-tab',
+          title: 'Old Folder Tab',
+          artist: '',
+          folderId: null,
+          bpm: 120,
+          timeSignature: '4/4' as const,
+          tuning: DEFAULT_GUITAR_TUNING_CONFIG,
+          bars: [],
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+        },
+      ],
+    };
+    const persistOld = saveTabLibrary(oldFolderLib);
+    writeCalls.shift()!.resolve();
+    await persistOld;
+    expect(writeCalls).toHaveLength(0);
+
+    const newFolderLib = {
+      ...createDefaultTabLibrary(),
+      tabs: [
+        {
+          id: 'new-tab',
+          title: 'Target Folder Tab',
+          artist: '',
+          folderId: null,
+          bpm: 140,
+          timeSignature: '4/4' as const,
+          tuning: DEFAULT_GUITAR_TUNING_CONFIG,
+          bars: [],
+          createdAt: '2026-12-10T00:00:00Z',
+          updatedAt: '2026-12-10T00:00:00Z',
+        },
+      ],
+    };
+    vi.mocked(readDesktopDocument).mockResolvedValueOnce(JSON.stringify(newFolderLib));
+
+    const reloaded = await resetAndReloadTabLibraryFromDisk();
+    expect(reloaded.tabs.map((t) => t.id)).toEqual(['new-tab']);
+    expect((await loadTabLibrary()).tabs.map((t) => t.id)).toEqual(['new-tab']);
+    // Switching folders must NOT write stale memory over the new folder
+    expect(writeCalls).toHaveLength(0);
+  });
+
+  it('cancelPendingTabLibraryPersist awaits an in-flight write and aborts queued follow-up writes', async () => {
+    const base = createDefaultTabLibrary();
+    const first = {
+      ...base,
+      tabs: [
+        {
+          id: 'tab-1',
+          title: 'First',
+          artist: '',
+          folderId: null,
+          bpm: 120,
+          timeSignature: '4/4' as const,
+          tuning: DEFAULT_GUITAR_TUNING_CONFIG,
+          bars: [],
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+        },
+      ],
+    };
+    const second = {
+      ...first,
+      tabs: [{ ...first.tabs[0]!, title: 'Second' }],
+    };
+
+    const p1 = saveTabLibrary(first);
+    const p2 = saveTabLibrary(second);
+    expect(writeCalls).toHaveLength(1);
+
+    let cancelResolved = false;
+    const cancelPromise = cancelPendingTabLibraryPersist().then(() => {
+      cancelResolved = true;
+    });
+    await Promise.resolve();
+    // Must still be waiting for the in-flight write to finish before switching directories
+    expect(cancelResolved).toBe(false);
+
+    // Completing the first in-flight write unblocks cancel and must NOT start a second write!
+    writeCalls.shift()!.resolve();
+    await Promise.all([p1, p2, cancelPromise]);
+    expect(cancelResolved).toBe(true);
+    expect(writeCalls).toHaveLength(0);
   });
 });

@@ -11,7 +11,7 @@ import {
   fetchTracksHealth,
   getTrackJob,
   getTracksEngineStatus,
-  listTrackJobs,
+  listAllTrackJobs,
   reseparateTrackJob,
   setupTracksEngine,
   startTracksEngine,
@@ -164,7 +164,7 @@ function DesktopTrackExtractionStudio() {
       try {
         const [nextHealth, initialJobs] = await Promise.all([
           fetchTracksHealth(status.apiUrl),
-          listTrackJobs(status.apiUrl),
+          listAllTrackJobs(status.apiUrl),
         ]);
         setHealth(nextHealth);
         writeSongsEngineSnapshot(status, nextHealth);

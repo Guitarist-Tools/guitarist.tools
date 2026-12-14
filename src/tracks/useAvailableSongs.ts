@@ -9,7 +9,7 @@ import {
   writeSongsLibraryJobs,
 } from './songsLibraryCache';
 import { getTrackDisplayMetadata } from './trackMetadata';
-import { getTracksEngineStatus, listCompletedTrackJobs, listTrackJobs, startTracksEngine } from './tracksApi';
+import { getTracksEngineStatus, listAllTrackJobs, listTrackJobs, startTracksEngine } from './tracksApi';
 import type { TrackJobRecord } from './types';
 
 export interface AvailableSongOption {
@@ -80,17 +80,14 @@ export async function fetchExtractedSongs(
   if (!status?.running || !status.apiUrl) {
     return fetchSyncedMobileSongs(updateCache).catch(() => ({ apiBaseUrl: null, jobs: [] }));
   }
-  const [jobs, recentJobs] = await Promise.all([
-    listCompletedTrackJobs(status.apiUrl),
-    updateCache ? listTrackJobs(status.apiUrl) : null,
-  ]);
-  if (recentJobs) {
+  const allJobs = await listAllTrackJobs(status.apiUrl);
+  if (updateCache) {
     writeSongsEngineSnapshot(status, null);
-    writeSongsLibraryJobs(recentJobs);
+    writeSongsLibraryJobs(allJobs);
   }
   return {
     apiBaseUrl: status.apiUrl,
-    jobs,
+    jobs: allJobs.filter((job) => job.status === 'completed'),
   };
 }
 

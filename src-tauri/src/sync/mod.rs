@@ -286,12 +286,9 @@ impl DeviceSyncManager {
         Ok(self.status(storage))
     }
 
-    /// Stops the Desktop LAN pairing server cleanly while preserving paired phones on disk.
-    pub fn stop_pairing_server(
-        &self,
-        app: &AppHandle,
-        storage: &Arc<DesktopStorage>,
-    ) -> DeviceSyncStatus {
+    /// Stops the Desktop LAN pairing server cleanly without requiring a concrete `AppHandle`,
+    /// preserving paired phones on disk before joining the listener thread.
+    pub fn stop_lan_server(&self, storage: &Arc<DesktopStorage>) {
         let stopped = if let Ok(mut guard) = self.lan_server.lock()
             && let Some(mut handle) = guard.take()
         {
@@ -316,6 +313,15 @@ impl DeviceSyncManager {
         if let Some(Some(jh)) = stopped {
             let _ = jh.join();
         }
+    }
+
+    /// Stops the Desktop LAN pairing server cleanly while preserving paired phones on disk.
+    pub fn stop_pairing_server(
+        &self,
+        app: &AppHandle,
+        storage: &Arc<DesktopStorage>,
+    ) -> DeviceSyncStatus {
+        self.stop_lan_server(storage);
         let _ = app.emit("sync:status-updated", &json!({ "event": "stopped" }));
         self.status(storage)
     }

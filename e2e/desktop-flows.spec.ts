@@ -363,4 +363,144 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
 
     errors.assertClean();
   });
+
+  test('Desktop Settings data folder switch with migrateExisting=false reloads target practice.json without clobbering it', async ({
+    page,
+  }) => {
+    const folderAPractice = JSON.stringify({
+      version: 2,
+      customWorkouts: [
+        {
+          id: 'routine-folder-a',
+          name: 'Old Folder Routine',
+          blocks: [],
+          updatedAt: '2026-12-01T10:00:00.000Z',
+        },
+      ],
+      activeTodayWorkoutId: 'routine-folder-a',
+    });
+    const folderBPractice = JSON.stringify({
+      version: 2,
+      customWorkouts: [
+        {
+          id: 'routine-folder-b',
+          name: 'Target Folder Routine',
+          blocks: [],
+          updatedAt: '2026-12-10T10:00:00.000Z',
+        },
+      ],
+      activeTodayWorkoutId: 'routine-folder-b',
+    });
+
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page, {
+      initialDocsByDir: {
+        '/Users/test/GuitaristTools': { practice: folderAPractice },
+        '/Users/test/StudioBackup': { practice: folderBPractice },
+      },
+    });
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    // Confirm initial folder A routine is hydrated first
+    await gotoAppRoute(page, '#/workouts');
+    await expect(page.getByRole('textbox', { name: 'Routine name' })).toHaveValue(
+      'Old Folder Routine',
+    );
+
+    // Switch data folder with migrateExisting = false
+    await gotoAppRoute(page, '#/settings');
+    const pathInput = page.getByLabel(/Folder path/i);
+    await expect(pathInput).toBeVisible();
+    await pathInput.fill('/Users/test/StudioBackup');
+    const copyCheckbox = page.getByRole('checkbox', { name: /Copy JSON files/i });
+    await expect(copyCheckbox).toBeChecked();
+    await copyCheckbox.uncheck();
+
+    await page.getByRole('button', { name: 'Set folder', exact: true }).click();
+    await expect(page.getByText('Now using /Users/test/StudioBackup.')).toBeVisible();
+
+    // Verify target folder's practice.json was hydrated and NOT clobbered
+    const calls = await getTauriInvocations(page);
+    const switchIdx = calls.findIndex((c) => c.cmd === 'set_desktop_data_dir');
+    expect(switchIdx).toBeGreaterThanOrEqual(0);
+    const writesAfterSwitch = calls
+      .slice(switchIdx + 1)
+      .filter(
+        (c) =>
+          c.cmd === 'write_desktop_document' &&
+          (c.args as Record<string, unknown> | undefined)?.docKey === 'practice',
+      );
+    expect(writesAfterSwitch).toHaveLength(0);
+
+    await gotoAppRoute(page, '#/workouts');
+    await expect(page.getByRole('textbox', { name: 'Routine name' })).toHaveValue(
+      'Target Folder Routine',
+    );
+
+    errors.assertClean();
+  });
+
+  test('Desktop corrupt practice.json shows recovery banner, blocks LAN sync push, and recovers via reset', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page, {
+      corruptDocKeys: ['practice'],
+    });
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/settings');
+    const recoveryAlert = page.getByRole('alert').filter({
+      hasText: 'Saved practice data could not be read. Autosave is paused.',
+    });
+    await expect(recoveryAlert.first()).toBeVisible();
+
+    // Attempting to start pairing while autosave is paused must not overwrite corrupt practice.json
+    const sync = page.locator('#settings-sync-cards');
+    await sync.getByRole('button', { name: 'Start pairing' }).click();
+    const callsBeforeReset = await getTauriInvocations(page);
+    expect(
+      callsBeforeReset.some(
+        (c) =>
+          c.cmd === 'write_desktop_document' &&
+          (c.args as Record<string, unknown> | undefined)?.docKey === 'practice',
+      ),
+    ).toBe(false);
+
+    // Resetting all data clears the recovery banner and unlocks disk persistence
+    await page.getByRole('button', { name: 'Reset everything', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Reset everything', exact: true }).click();
+
+    await expect(recoveryAlert).toHaveCount(0);
+    await expect
+      .poll(async () =>
+        (await getTauriInvocations(page)).some(
+          (c) =>
+            c.cmd === 'write_desktop_document' &&
+            (c.args as Record<string, unknown> | undefined)?.docKey === 'practice',
+        ),
+      )
+      .toBe(true);
+
+    errors.assertClean();
+  });
+
+  test('Desktop Songs Studio paginates past 25 songs and renders all mocked songs', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page, { extraJobCount: 30 });
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/track-extraction');
+    await expect(page.getByText('Neon Riff (Studio Session)').first()).toBeVisible();
+    await expect(page.getByText('Paginated Song 30').first()).toBeVisible();
+
+    errors.assertClean();
+  });
 });

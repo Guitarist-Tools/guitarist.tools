@@ -2160,4 +2160,53 @@ mod tests {
         );
         assert_eq!(merged["exerciseVisibility"][0]["hidden"], false);
     }
+
+    #[test]
+    fn merge_chord_sequences_propagates_lww_edits_bidirectionally_via_updated_at() {
+        let older_seq = json!({
+            "id": "seq-cadence",
+            "name": "Minor ii-V (Old)",
+            "updatedAt": "2026-12-10T10:00:00.000Z",
+            "chords": [{ "id": "c1" }]
+        });
+        let newer_seq = json!({
+            "id": "seq-cadence",
+            "name": "Minor ii-V-i (Edited)",
+            "updatedAt": "2026-12-10T12:30:00.000Z",
+            "chords": [{ "id": "c1" }, { "id": "c2" }]
+        });
+        let remote_only_seq = json!({
+            "id": "seq-blues",
+            "name": "12-Bar Blues",
+            "updatedAt": "2026-12-10T11:00:00.000Z",
+            "chords": []
+        });
+
+        // Direction 1: remote has newer edit to existing sequence -> remote wins
+        let local_doc = json!({ "version": 2, "chordSequences": [older_seq] });
+        let remote_doc = json!({ "version": 2, "chordSequences": [newer_seq, remote_only_seq] });
+        let (merged_forward, summary_forward) = merge_practice_documents(&local_doc, &remote_doc);
+        assert_eq!(summary_forward.added_chord_sequences, 1);
+        let fwd_list = merged_forward["chordSequences"]
+            .as_array()
+            .expect("chordSequences array");
+        assert_eq!(fwd_list.len(), 2);
+        let fwd_cadence = fwd_list
+            .iter()
+            .find(|s| s["id"] == "seq-cadence")
+            .expect("cadence");
+        assert_eq!(fwd_cadence["name"], "Minor ii-V-i (Edited)");
+        assert_eq!(fwd_cadence["chords"].as_array().map(Vec::len), Some(2));
+
+        // Direction 2: local has newer edit -> local wins over stale remote
+        let (merged_reverse, summary_reverse) = merge_practice_documents(&remote_doc, &local_doc);
+        assert_eq!(summary_reverse.added_chord_sequences, 0);
+        let rev_cadence = merged_reverse["chordSequences"]
+            .as_array()
+            .expect("chordSequences array")
+            .iter()
+            .find(|s| s["id"] == "seq-cadence")
+            .expect("cadence");
+        assert_eq!(rev_cadence["name"], "Minor ii-V-i (Edited)");
+    }
 }

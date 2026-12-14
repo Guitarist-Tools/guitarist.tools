@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
-import { writeDesktopDocument } from '../../state/desktopStorage';
+import { flushPracticeToDisk } from '../../state/practiceFlush';
 import { usePractice } from '../../state/store';
 import { flushTabLibraryToDisk } from '../../state/tabLibraryDb';
 import {
@@ -46,7 +46,7 @@ export function DeviceSyncTrigger({
   onSynced,
 }: DeviceSyncTriggerProps) {
   const { t } = useI18n();
-  const { data } = usePractice();
+  const { webAutosavePaused } = usePractice();
   const caps = getRuntimeCapabilities();
   const isNative = caps.isDesktopApp;
   const isMobileRole = caps.isMobileNativeApp;
@@ -112,10 +112,17 @@ export function DeviceSyncTrigger({
 
   const handleClick = useCallback(async () => {
     if (isMobileRole && status?.isPaired) {
+      if (webAutosavePaused) {
+        showAppToast({
+          tone: 'danger',
+          message: t('practice.autosavePaused'),
+        });
+        return;
+      }
       setSyncing(true);
       try {
         await Promise.all([
-          writeDesktopDocument('practice', JSON.stringify(data)),
+          flushPracticeToDisk(),
           flushTabLibraryToDisk().catch(() => {}),
         ]);
         const result = await syncProgressTwoWay();
@@ -141,7 +148,7 @@ export function DeviceSyncTrigger({
       return;
     }
     setOpen(true);
-  }, [data, isMobileRole, refreshStatus, setOpen, status?.isPaired, t]);
+  }, [isMobileRole, refreshStatus, setOpen, status?.isPaired, t, webAutosavePaused]);
 
   if (!isNative) return null;
 

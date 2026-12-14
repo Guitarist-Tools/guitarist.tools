@@ -509,6 +509,7 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
       replaceAllData: vi.fn(),
       resetStatisticsOnly: vi.fn(),
       resetAllData: vi.fn(),
+      reloadFromDesktopStorage: vi.fn(),
       setActiveStage: vi.fn(),
       graduateStage: vi.fn(),
       setActiveSong: vi.fn(),

@@ -273,10 +273,23 @@ impl DesktopStorage {
             |path_str| expand_tilde(path_str),
         );
 
-        ensure_layout(&target)?;
         let current = self.data_dir();
+        let norm_current = normalize_path_for_comparison(&current);
+        let norm_target = normalize_path_for_comparison(&target);
 
-        if migrate_existing && current != target {
+        if migrate_existing
+            && norm_current != norm_target
+            && is_nested_or_parent_path(&norm_current, &norm_target)
+        {
+            return Err(
+                "Cannot migrate data into a nested or parent directory of the current data folder."
+                    .to_string(),
+            );
+        }
+
+        ensure_layout(&target)?;
+
+        if migrate_existing && norm_current != norm_target {
             migrate_portable_data(&current, &target)?;
         }
 
@@ -456,12 +469,70 @@ fn expand_tilde(input: &str) -> PathBuf {
     PathBuf::from(input)
 }
 
+fn normalize_path_for_comparison(path: &Path) -> PathBuf {
+    if let Ok(canonical) = fs::canonicalize(path) {
+        return canonical;
+    }
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir().map_or_else(|_| path.to_path_buf(), |cwd| cwd.join(path))
+    };
+
+    let mut lexical = PathBuf::new();
+    for component in abs.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                lexical.pop();
+            }
+            other => lexical.push(other.as_os_str()),
+        }
+    }
+
+    let mut existing = lexical.as_path();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    while !existing.exists() {
+        let Some(name) = existing.file_name() else {
+            break;
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = existing.parent() else {
+            break;
+        };
+        existing = parent;
+    }
+
+    let mut base = fs::canonicalize(existing).unwrap_or_else(|_| existing.to_path_buf());
+    for segment in tail.into_iter().rev() {
+        base.push(segment);
+    }
+    base
+}
+
+fn is_nested_or_parent_path(a: &Path, b: &Path) -> bool {
+    a.starts_with(b) || b.starts_with(a)
+}
+
 fn migrate_portable_data(from_dir: &Path, to_dir: &Path) -> Result<(), String> {
+    let norm_from = normalize_path_for_comparison(from_dir);
+    let norm_to = normalize_path_for_comparison(to_dir);
+    if norm_from == norm_to {
+        return Ok(());
+    }
+    if is_nested_or_parent_path(&norm_from, &norm_to) {
+        return Err(
+            "Cannot migrate data into a nested or parent directory of the current data folder."
+                .to_string(),
+        );
+    }
+
     for filename in [
         "practice.json",
         "studies.json",
         "tab-library.json",
         "audio-prefs.json",
+        "sync-config.json",
     ] {
         let src = from_dir.join(filename);
         let dst = to_dir.join(filename);
@@ -473,6 +544,11 @@ fn migrate_portable_data(from_dir: &Path, to_dir: &Path) -> Result<(), String> {
     copy_dir_missing(&from_dir.join("tracks"), &to_dir.join("tracks"))?;
     copy_dir_missing(&from_dir.join("models_cache"), &to_dir.join("models_cache"))?;
     copy_dir_missing(&from_dir.join("rig-assets"), &to_dir.join("rig-assets"))?;
+    copy_dir_missing(&from_dir.join("recordings"), &to_dir.join("recordings"))?;
+    copy_dir_missing(
+        &from_dir.join("synced-tracks"),
+        &to_dir.join("synced-tracks"),
+    )?;
     Ok(())
 }
 
@@ -632,6 +708,65 @@ mod tests {
         let reloaded =
             DesktopStorage::new(config_dir, default_dir, false).expect("reloads custom dir");
         assert_eq!(reloaded.data_dir(), custom_dir);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn migrates_recordings_synced_tracks_sync_config_and_rejects_nested_paths() {
+        let root = temp_test_dir("migrate-full-and-guard");
+        let config_dir = root.join("config");
+        let default_dir = root.join("data");
+        let target_dir = root.join("migrated_data");
+
+        let storage =
+            DesktopStorage::new(config_dir, default_dir.clone(), false).expect("init storage");
+
+        // Seed recordings/, synced-tracks/, and sync-config.json
+        fs::create_dir_all(default_dir.join("recordings/take-1")).expect("mkdir recordings");
+        fs::write(default_dir.join("recordings/recordings.json"), "[]").expect("write rec index");
+        fs::write(default_dir.join("recordings/take-1/wet.wav"), b"RIFF").expect("write rec wav");
+        fs::create_dir_all(default_dir.join("synced-tracks/song-1/stems"))
+            .expect("mkdir synced-tracks");
+        fs::write(default_dir.join("synced-tracks/jobs.json"), "[]").expect("write synced jobs");
+        fs::write(
+            default_dir.join("synced-tracks/song-1/stems/guitar.wav"),
+            b"RIFF",
+        )
+        .expect("write synced stem");
+        fs::write(
+            default_dir.join("sync-config.json"),
+            r#"{"pairedClients":["iPhone"]}"#,
+        )
+        .expect("write sync-config");
+
+        // Reject nested child destination when migrating existing data
+        let nested_child = default_dir.join("nested_backup");
+        let child_err = storage
+            .set_custom_data_dir(Some(nested_child.to_string_lossy().to_string()), true)
+            .expect_err("nested child migration must be rejected");
+        assert!(child_err.contains("nested or parent"), "err={child_err}");
+        assert!(!nested_child.exists());
+
+        // Reject parent destination when migrating existing data
+        let parent_err = storage
+            .set_custom_data_dir(Some(root.to_string_lossy().to_string()), true)
+            .expect_err("parent directory migration must be rejected");
+        assert!(parent_err.contains("nested or parent"), "err={parent_err}");
+
+        // Sibling destination migrates recordings/, synced-tracks/, and sync-config.json
+        storage
+            .set_custom_data_dir(Some(target_dir.to_string_lossy().to_string()), true)
+            .expect("sibling migration succeeds");
+        assert!(target_dir.join("recordings/recordings.json").is_file());
+        assert!(target_dir.join("recordings/take-1/wet.wav").is_file());
+        assert!(target_dir.join("synced-tracks/jobs.json").is_file());
+        assert!(
+            target_dir
+                .join("synced-tracks/song-1/stems/guitar.wav")
+                .is_file()
+        );
+        assert!(target_dir.join("sync-config.json").is_file());
 
         let _ = fs::remove_dir_all(&root);
     }

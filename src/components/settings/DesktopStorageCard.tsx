@@ -7,6 +7,17 @@ import {
   setDesktopDataDir,
   type DesktopStorageInfo,
 } from '../../state/desktopStorage';
+import {
+  cancelPendingPracticeAutosave,
+  flushPracticeToDisk,
+} from '../../state/practiceFlush';
+import { usePractice } from '../../state/store';
+import {
+  cancelPendingTabLibraryPersist,
+  flushTabLibraryToDisk,
+  resetAndReloadTabLibraryFromDisk,
+} from '../../state/tabLibraryDb';
+import { clearSongsLibraryCache } from '../../tracks/songsLibraryCache';
 import { Badge, Button, Card } from '../ui/Primitives';
 import styles from '../../pages/SettingsPage.module.css';
 
@@ -17,6 +28,7 @@ import styles from '../../pages/SettingsPage.module.css';
  */
 export function DesktopStorageCard() {
   const { t } = useI18n();
+  const { reloadFromDesktopStorage } = usePractice();
   const [info, setInfo] = useState<DesktopStorageInfo | null>(null);
   const [customPath, setCustomPath] = useState('');
   const [migrateExisting, setMigrateExisting] = useState(true);
@@ -50,7 +62,21 @@ export function DesktopStorageCard() {
     setBusy(true);
     setNotice(null);
     try {
+      if (migrateExisting) {
+        await Promise.all([
+          flushPracticeToDisk().catch(() => {}),
+          flushTabLibraryToDisk().catch(() => {}),
+        ]);
+      } else {
+        cancelPendingPracticeAutosave();
+        await cancelPendingTabLibraryPersist();
+      }
       const updated = await setDesktopDataDir(customPath.trim(), migrateExisting);
+      clearSongsLibraryCache();
+      await Promise.all([
+        reloadFromDesktopStorage(),
+        resetAndReloadTabLibraryFromDisk(),
+      ]);
       setInfo(updated);
       setCustomPath(updated.dataDir);
       setNotice({
@@ -70,7 +96,14 @@ export function DesktopStorageCard() {
     setBusy(true);
     setNotice(null);
     try {
+      cancelPendingPracticeAutosave();
+      await cancelPendingTabLibraryPersist();
       const updated = await setDesktopDataDir(null, false);
+      clearSongsLibraryCache();
+      await Promise.all([
+        reloadFromDesktopStorage(),
+        resetAndReloadTabLibraryFromDisk(),
+      ]);
       setInfo(updated);
       setCustomPath(updated.dataDir);
       setNotice({ tone: 'success', text: t('settings.storage.changed', { path: updated.dataDir }) });

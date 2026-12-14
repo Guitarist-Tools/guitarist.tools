@@ -1254,25 +1254,41 @@ fn now_ms() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
+#[cfg(any(test, target_os = "windows"))]
+fn reap_child_in_background(mut child: std::process::Child) {
+    let _ = thread::Builder::new()
+        .name("browser-open-reaper".into())
+        .spawn(move || {
+            let _ = child.wait();
+        });
+}
+
 fn open_system_browser(url: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        std::process::Command::new("rundll32")
+        let child = std::process::Command::new("rundll32")
             .args(["url.dll,FileProtocolHandler", url])
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Could not open browser: {e}"))?;
+        reap_child_in_background(child);
         Ok(())
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open")
+        let status = std::process::Command::new("open")
             .arg(url)
-            .spawn()
+            .status()
             .map_err(|e| format!("Could not open browser: {e}"))?;
-        Ok(())
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "Could not open browser (open exited with status {status})"
+            ))
+        }
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -1507,5 +1523,30 @@ mod tests {
                 "expected redirect {bad:?} to be rejected"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reap_child_in_background_reaps_short_lived_child_without_zombie() {
+        let child = std::process::Command::new("true")
+            .spawn()
+            .expect("spawn true child");
+        let pid = child.id().to_string();
+        reap_child_in_background(child);
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut reaped = false;
+        while Instant::now() < deadline {
+            let output = std::process::Command::new("ps")
+                .args(["-o", "stat=", "-p", &pid])
+                .output()
+                .expect("run ps");
+            if String::from_utf8_lossy(&output.stdout).trim().is_empty() {
+                reaped = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(reaped, "child PID {pid} was left unreaped");
     }
 }

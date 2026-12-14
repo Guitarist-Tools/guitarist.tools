@@ -151,6 +151,7 @@ vi.mock('../tracks/tracksApi', () => ({
   fetchTracksHealth: (...args: unknown[]) => apiMocks.fetchTracksHealth(...args),
   getTrackJob: (...args: unknown[]) => apiMocks.getTrackJob(...args),
   getTracksEngineStatus: (...args: unknown[]) => apiMocks.getTracksEngineStatus(...args),
+  listAllTrackJobs: (...args: unknown[]) => apiMocks.listTrackJobs(...args),
   listTrackJobs: (...args: unknown[]) => apiMocks.listTrackJobs(...args),
   reseparateTrackJob: vi.fn(),
   setupTracksEngine: (...args: unknown[]) => apiMocks.setupTracksEngine(...args),

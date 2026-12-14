@@ -109,12 +109,12 @@ Execute this multi-agent pipeline to exhaustively audit the **web**, **desktop (
 ## Step 7: Cut Patch Release and Deliver Final Summary
 
 1. If zero flaws were found and no commits were made, delete the empty audit branch, deliver the clean audit report artifact, and skip opening a PR or cutting a release.
-2. Run `.agents/skills/release-changelog-extractor/SKILL.md` to prepare release notes covering every fixed flaw and test addition.
+2. Run `.agents/skills/release-changelog-extractor/SKILL.md` to prepare compact, user-facing release notes covering the individual features and fixes in the release (no repeated installer/Gatekeeper/`.deb` boilerplate or verification checklists).
 3. Cut the synchronized patch release on `main`:
    ```bash
    npm run release -- patch
    ```
-4. Once `.github/workflows/release.yml` creates the draft/release for `vX.Y.Z` (after `verify-ci` finishes), update its release notes following `.agents/skills/release-changelog-extractor/SKILL.md` Step 5.3 (`gh release edit --notes-file` preserving installer and Gatekeeper/`.deb` sections).
+4. Once `.github/workflows/release.yml` creates the draft or published release for `vX.Y.Z` (after `verify-ci` finishes), replace its default boilerplate body with the compact release notes following `.agents/skills/release-changelog-extractor/SKILL.md` Step 5.3 (patching the draft release by numeric `id` via `gh api --method PATCH` or updating the published release via `gh release edit --notes-file`).
 5. **Do not stop at a draft release — monitor and retry until published:** Keep monitoring `.github/workflows/release.yml` reactively (using `schedule` timers, never shell `sleep`) until the workflow completes green and `gh release view vX.Y.Z --json isDraft,publishedAt` confirms `isDraft: false` (all desktop installers uploaded and `latest.json` published). If any release job is cancelled or fails from a transient runner, provisioning, or network error (e.g., a runner failing to start with `0` steps or a transient artifact upload error), immediately re-run failed jobs (`gh run rerun <run-id> --failed`) and keep retrying reactively until the release is genuinely published. If a job fails due to a deterministic code or packaging error, diagnose the logs and fix it rather than blindly retrying.
 6. Present the user with the PR URL, local audit report artifact link, pushed commits, CI status, and the published patch release URL and tag.
 

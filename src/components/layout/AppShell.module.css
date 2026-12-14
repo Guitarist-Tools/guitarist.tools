@@ -5,6 +5,14 @@
     background: var(--surface-canvas);
   }
 
+  .recoveryNotice {
+    padding: var(--space-3) var(--space-4);
+    font-size: var(--text-sm);
+    color: var(--text-primary);
+    background: color-mix(in oklab, var(--status-warning) 12%, var(--surface-panel));
+    border-block-end: 1px solid color-mix(in oklab, var(--status-warning) 36%, var(--border-subtle));
+  }
+
   .sidebar {
     box-sizing: border-box;
     position: sticky;
@@ -391,6 +399,11 @@
       --landscape-safe-top: min(var(--safe-top), 1.25rem);
     }
 
+    .recoveryNotice {
+      padding-block: max(var(--space-2), var(--landscape-safe-top)) var(--space-2);
+      padding-inline: var(--space-3);
+    }
+
     .globalRigBar {
       flex-wrap: nowrap;
       gap: var(--space-2);
@@ -399,6 +412,11 @@
       padding-inline: var(--space-3);
     }
 
+    .recoveryNotice ~ [data-update-banner] {
+      padding-block-start: 0.32rem;
+    }
+
+    .recoveryNotice ~ .globalRigBar,
     [data-update-banner] ~ .globalRigBar {
       padding-block-start: 0.2rem;
     }
@@ -619,7 +637,9 @@
       padding-inline: var(--space-3);
     }
 
-    /* Avoid stacking top safe-area inset twice when UpdateBanner or GlobalRigBar already occupies the top edge */
+    /* Avoid stacking top safe-area inset twice when RecoveryNotice, UpdateBanner or GlobalRigBar already occupies the top edge */
+    .recoveryNotice ~ .main,
+    .recoveryNotice ~ .mainFluid,
     .globalRigBar ~ .main,
     .globalRigBar ~ .mainFluid,
     [data-update-banner] ~ .main,

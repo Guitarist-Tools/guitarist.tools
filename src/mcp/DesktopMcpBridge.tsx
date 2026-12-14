@@ -10,7 +10,10 @@ import { hasOpenModalDialog } from '../utils/keyboardShortcuts';
 import type { ToolRequest } from './tools';
 
 function confirmBuilderSelection(id: string): Promise<boolean> {
-  const selected = () => document.querySelector<HTMLElement>('[data-routine-id]')?.dataset.routineId === id;
+  const selected = () => {
+    const editor = document.querySelector<HTMLElement>('[data-routine-id]');
+    return editor?.dataset.routineId === id && editor.getClientRects().length > 0;
+  };
   if (selected()) return Promise.resolve(true);
   return new Promise((resolve) => {
     const finish = (opened: boolean) => {
@@ -23,7 +26,7 @@ function confirmBuilderSelection(id: string): Promise<boolean> {
     });
     const timer = window.setTimeout(() => finish(false), 3000);
     observer.observe(document.body, {
-      subtree: true, childList: true, attributes: true, attributeFilter: ['data-routine-id'],
+      subtree: true, childList: true, attributes: true, attributeFilter: ['data-routine-id', 'data-switching'],
     });
   });
 }

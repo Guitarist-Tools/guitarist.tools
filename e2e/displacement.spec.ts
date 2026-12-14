@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { emitTauriEvent, getTauriInvocations, installDesktopHarness } from './desktop-harness';
-import { attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
+import { attachErrorWatchers, chooseSavedRoutine, gotoAppRoute, stubExternalNetwork } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await stubExternalNetwork(page);
@@ -48,7 +48,7 @@ test.describe('Advanced displacement', () => {
     await dialog.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await gotoAppRoute(page, '#/workouts');
-    await page.getByRole('tab', { name: /Seven in two bars/ }).click();
+    await chooseSavedRoutine(page, 'Seven in two bars');
     await page.getByRole('button', { name: /^Run / }).click();
     await expect(page.getByText('7/8', { exact: true })).toBeVisible();
     await expect(page.getByText('3+2+2', { exact: true })).toBeVisible();

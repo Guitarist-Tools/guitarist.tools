@@ -30,8 +30,8 @@ export interface ViewportClearanceInput {
 }
 
 export interface ComfortScrollInput {
-  /** Current unobstructed max height available for the drawer body (px). */
-  readonly availableHeightPx: number;
+  /** Unobstructed drawer height (px), or null when it starts below the usable viewport. */
+  readonly availableHeightPx: number | null;
   /** Target minimum comfortable height when first opening the drawer (px). */
   readonly minComfortHeightPx: number;
   /** Current viewport `top` of the sticky host container (px). */
@@ -87,7 +87,9 @@ export function computeViewportClearanceMaxHeight(input: ViewportClearanceInput)
     unobstructedBottom = viewportBottom - safeBottom;
   }
 
-  const available = Math.floor(unobstructedBottom - elementTop - trailing - gap);
+  // At the page's scroll limit, rounding down can shorten the page and
+  // clamp scrollY on every measurement, progressively collapsing the drawer.
+  const available = unobstructedBottom - elementTop - trailing - gap;
   if (!Number.isFinite(available) || available <= 0) {
     return null;
   }
@@ -100,7 +102,8 @@ export function computeViewportClearanceMaxHeight(input: ViewportClearanceInput)
  * drawer immediately gets enough vertical room without overlapping the bottom edge.
  */
 export function computeComfortScrollDelta(input: ComfortScrollInput): number {
-  const { availableHeightPx, minComfortHeightPx, stickyHostTopPx, stickyTopOffsetPx } = input;
+  const { minComfortHeightPx, stickyHostTopPx, stickyTopOffsetPx } = input;
+  const availableHeightPx = input.availableHeightPx ?? 0;
   if (availableHeightPx >= minComfortHeightPx) return 0;
   const maxShift = Math.max(0, stickyHostTopPx - stickyTopOffsetPx);
   if (maxShift <= 4) return 0;
@@ -221,8 +224,7 @@ export function useViewportClearanceMaxHeight({
         !dialogRect &&
         elRect.width > 0 &&
         elRect.height > 0 &&
-        available !== null &&
-        available < minComfortHeightPx
+        (available === null || available < minComfortHeightPx)
       ) {
         didInitialComfortNudge = true;
         const host = stickyHostRef?.current ?? null;
@@ -295,6 +297,11 @@ export function useViewportClearanceMaxHeight({
       const { nav } = readVisibleMobileNavRect(el);
       if (nav) observer.observe(nav);
       if (surfaceRef?.current) observer.observe(surfaceRef.current);
+      // A banner or rig bar can move a drawer without resizing it. In AppShell
+      // that either shrinks the flexible main area or grows its column.
+      const main = el.closest('main');
+      if (main) observer.observe(main);
+      if (main?.parentElement) observer.observe(main.parentElement);
     }
 
     return () => {

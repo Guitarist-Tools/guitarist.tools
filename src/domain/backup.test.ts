@@ -39,6 +39,88 @@ describe('backup (portable v2/v3 serialization)', () => {
     expect(bad.ok).toBe(false);
   });
 
+  it('keeps valid routines, pins and practice history when a stored routine is corrupt', () => {
+    const defaults = createInitialPracticeData();
+    const routine = { ...defaults.customWorkouts[0]!, id: 'keep', name: 'Practice set' };
+    const session = {
+      id: 'log', dateIso: '2026-12-01T10:00:00Z', workoutId: routine.id, workoutName: routine.name,
+      durationSec: 30, completedBlockIds: [],
+    };
+    const data = {
+      version: 2, customWorkouts: [null, routine, { id: 42 }, { id: '   ' }],
+      activeTodayWorkoutId: routine.id, pinnedRoutineIds: ['gone', routine.id, 42, routine.id],
+      sessions: [session], lastBpmByExercise: { scales: 99 }, language: 'pt',
+    };
+    const restored = parseBackup(JSON.stringify({ app: 'guitarist.tools', schemaVersion: 2, data }), defaults);
+    expect(restored.ok && restored.data.customWorkouts).toEqual([routine]);
+    expect(restored.ok && restored.data).toMatchObject({
+      activeTodayWorkoutId: routine.id, pinnedRoutineIds: [routine.id],
+      sessions: [session], lastBpmByExercise: { scales: 99 }, language: 'pt',
+    });
+  });
+
+  it('recovers invalid instruments before resolving a linked study', () => {
+    const data = normalizePracticeData(JSON.parse(JSON.stringify({
+      version: 2, customWorkouts: [
+        { id: 'bass', instrument: 'bass', blocks: [] },
+        { id: 'legacy', blocks: [] },
+        { id: 'linked', instrument: 'piano', blocks: [{
+          id: 'b', libraryExerciseId: 'study-guitar-guide', widget: { type: 'study', instrument: 'guitar' },
+        }] },
+      ],
+    })));
+    expect(data.customWorkouts.map(workout => workout.instrument)).toEqual(['bass', undefined, 'guitar']);
+    expect(data.customWorkouts[2]?.blocks[0]?.libraryExerciseId).toBe('study-guitar-guide');
+  });
+
+  it('recovers unnamed routines and keeps usable blocks without changing their revision', () => {
+    const routine = createInitialPracticeData().customWorkouts[0]!;
+    const block = routine.blocks[0]!;
+    const data = normalizePracticeData(JSON.parse(JSON.stringify({
+      version: 2, customWorkouts: [
+        { ...routine, name: undefined, blocks: [null, block, { ...block, id: 'other', title: 42 }] },
+        { id: 'draft', name: false, updatedAt: 42, blocks: null },
+      ],
+    })));
+    expect(data.customWorkouts).toEqual([
+      { ...routine, name: '', blocks: [block, { ...block, id: 'other', title: '' }] },
+      { id: 'draft', name: '', description: '', updatedAt: '', blocks: [] },
+    ]);
+    expect(normalizePracticeData(data).customWorkouts).toEqual(data.customWorkouts);
+  });
+
+  it('normalizes missing or non-finite block durations, descriptions, and deduplicates corrupt IDs', () => {
+    const routine = createInitialPracticeData().customWorkouts[0]!;
+    const block = routine.blocks[0]!;
+    const data = normalizePracticeData({
+      version: 2,
+      customWorkouts: [
+        {
+          ...routine,
+          id: 'dup-workout',
+          description: 123 as unknown as string,
+          blocks: [
+            { ...block, id: 'b-missing', durationMin: undefined as unknown as number },
+            { ...block, id: 'b-nan', durationMin: Number.NaN },
+            { ...block, id: 'b-neg', durationMin: -5 },
+            { ...block, id: 'b-valid', durationMin: 12 },
+            { ...block, id: 'b-valid', durationMin: 99 },
+          ],
+        },
+        { ...routine, id: 'dup-workout', name: 'Duplicate copy', blocks: [] },
+      ],
+    });
+    expect(data.customWorkouts).toHaveLength(1);
+    const normalized = data.customWorkouts[0]!;
+    expect(normalized.description).toBe('');
+    expect(normalized.blocks.map((b) => [b.id, b.durationMin])).toEqual([
+      ['b-missing', 0],
+      ['b-nan', 0],
+      ['b-neg', 0],
+      ['b-valid', 12],
+    ]);
+  });
+
   it('restores the old Studio meter and shared subdivision, then round-trips per-dot edits', () => {
     const defaults = createInitialPracticeData();
     expect(normalizePracticeData({ version: 2, metronomeSubdivision: 4 }).exercisePrefs.tools.metronomePattern.note)

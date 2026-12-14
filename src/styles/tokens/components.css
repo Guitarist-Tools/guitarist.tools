@@ -22,6 +22,8 @@
     --fretboard-wire: #797d85;
     --fretboard-string: #575e6c;
     --fretboard-inlay: #797982;
+    --fretboard-bar-opacity: 0.32;
+    --fretboard-triangle-opacity: 0.46;
     --fretboard-scale-bg: #e5e7ed;
     --fretboard-nut: var(--text-primary);
     --fretboard-root-bg: var(--accent-primary);
@@ -75,6 +77,8 @@
       --fretboard-wire: CanvasText;
       --fretboard-string: CanvasText;
       --fretboard-inlay: GrayText;
+      --fretboard-bar-opacity: 0.8;
+      --fretboard-triangle-opacity: 0.9;
       --fretboard-scale-bg: Canvas;
     }
   }

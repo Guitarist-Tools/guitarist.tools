@@ -333,10 +333,6 @@
     stroke-width: 1.25;
   }
 
-  .fretInlay {
-    fill: var(--fretboard-inlay);
-  }
-
   .fretNumLabel {
     fill: var(--text-secondary);
     font-family: var(--font-mono);

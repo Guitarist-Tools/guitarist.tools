@@ -124,7 +124,7 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
         : []),
       { id: 'nav-tools', label: t('palette.goTools'), group: navGroup, icon: 'straighten', keywords: `${caged} fretboard scale explorer metronome tuner tools`, run: () => go('/tools') },
       { id: 'nav-scale-explorer', label: t('palette.goScaleExplorer'), group: navGroup, icon: 'piano', keywords: 'scale explorer modes symmetric pentatonic bebop fretboard', run: () => go(SCALE_EXPLORER_NAV_TO) },
-      { id: 'nav-settings', label: t('palette.goSettings'), group: navGroup, icon: 'settings', keywords: 'tuning backup json theme gemini api language settings mode', run: () => go('/settings') },
+      { id: 'nav-settings', label: t('palette.goSettings'), group: navGroup, icon: 'settings', keywords: 'tuning backup json theme markers inlays gemini api language settings mode', run: () => go('/settings') },
       {
         id: 'act-toggle-profile',
         label: mode.state.profile === 'advanced' ? t('palette.switchClassic') : t('palette.switchAdvanced'),

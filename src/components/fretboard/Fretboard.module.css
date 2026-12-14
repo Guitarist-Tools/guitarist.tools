@@ -123,17 +123,9 @@
     background: color-mix(in oklab, var(--accent-primary) 10%, transparent);
   }
 
-  .inlayDot {
-    inline-size: 0.65rem;
-    block-size: 0.65rem;
-    border-radius: var(--radius-full);
-    background: var(--fretboard-inlay);
-  }
-
-  .doubleDot {
-    display: flex;
-    flex-direction: column;
-    gap: calc(var(--string-count, 6) * 0.52rem);
+  .inlay {
+    position: absolute;
+    inset: 0;
   }
 
   .stringsLayer {

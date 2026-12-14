@@ -390,11 +390,7 @@
 
   .fretInlay {
     position: absolute;
-    width: 0.55rem;
-    height: 0.55rem;
-    border-radius: 999px;
-    background: var(--fretboard-inlay);
-    pointer-events: none;
+    inset: 0;
   }
 
   .noteDot {

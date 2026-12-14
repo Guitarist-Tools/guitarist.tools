@@ -233,10 +233,34 @@ test.describe('Landing Page (Proposal B — Interactive Studio Showcase)', () =>
       .evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
     expect(heroScaleButtonRows, 'hero Scale Explorer mobile button rows <= 2').toBeLessThanOrEqual(2);
 
-    const compactScaleButtonRows = await page
-      .locator('[data-app-mock="scales-compact"] .gmsc-card button:visible')
+    const compactScaleHost = page.locator('[data-app-mock="scales-compact"]');
+    await compactScaleHost.scrollIntoViewIfNeeded();
+    await expect(compactScaleHost.locator('.gmsc-note').first()).toBeVisible();
+    const compactScaleButtonRows = await compactScaleHost
+      .locator('.gmsc-card button:visible')
       .evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
     expect(compactScaleButtonRows, 'compact Scale Explorer mobile button rows <= 2').toBeLessThanOrEqual(2);
+
+    // Every Scale Explorer fretboard note pill on mobile must stay a true 1:1 circle inside its fret cell
+    for (const selector of ['[data-hero-mock="scales"]', '[data-app-mock="scales-compact"]'] as const) {
+      const noteGeometry = await page.locator(`${selector} .gmsc-note`).evaluateAll((els) =>
+        els.map((el) => {
+          const rect = el.getBoundingClientRect();
+          const cell = el.parentElement!.getBoundingClientRect();
+          return {
+            width: rect.width,
+            height: rect.height,
+            delta: Math.abs(rect.width - rect.height),
+            fitsCell: rect.width <= cell.width - 2 && rect.height <= cell.height - 2,
+          };
+        }),
+      );
+      expect(noteGeometry.length, `${selector} renders fretboard notes`).toBeGreaterThan(0);
+      for (const note of noteGeometry) {
+        expect(note.delta, `${selector} note width (${note.width}) matches height (${note.height})`).toBeLessThanOrEqual(0.5);
+        expect(note.fitsCell, `${selector} note fits cleanly inside its fret cell`).toBe(true);
+      }
+    }
   });
 
   test('AI Jam requirements, Magenta link, and Offline-First Inspect Files toggle work', async ({

@@ -140,7 +140,7 @@ import { TabBuilderToolbar, type TabSectionAnchor } from './TabBuilderToolbar';
 import { createDefaultTabLoopRange } from '../tabs/tabLoopKeyboard';
 import { TabBuilderCanvas } from './TabBuilderCanvas';
 import { useOpenShortcutHelp, useScreenShortcuts } from '../layout/shortcutHelpContext';
-import { hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
+import { hasOpenModalDialog, isMacKeyboard, isPlainSpace } from '../../utils/keyboardShortcuts';
 import { TabEffectsPopover } from './TabEffectsPopover';
 import { TabToolsPopover } from './TabToolsPopover';
 import { TabValidationPopover } from './TabValidationPopover';
@@ -414,7 +414,6 @@ function TrackEditor({
     [],
   );
   const [pedalboardOpen, setPedalboardOpen] = useState(false);
-  useScreenShortcuts('editor');
   const openShortcutHelp = useOpenShortcutHelp();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [validationOpenSignal, setValidationOpenSignal] = useState(0);
@@ -775,6 +774,8 @@ function TrackEditor({
       setIsPlaying(true);
     }
   }, [activeLoopRange, isPlaying, loopEnabled, publishPlayCursor, resetMatchingState]);
+  // Embedded editors only own Space inside their canvas (e.g. Transcription).
+  useScreenShortcuts('editor', compact ? undefined : handleTogglePlay);
 
   const handleSeekPlayCursor = useCallback(
     (pos: { bar: number; step: number }) => {
@@ -1845,9 +1846,9 @@ function TrackEditor({
         return;
       }
 
-      if (key === ' ') {
+      if (isPlainSpace(e.nativeEvent)) {
         e.preventDefault();
-        handleTogglePlay();
+        if (!e.repeat) handleTogglePlay();
         return;
       }
 

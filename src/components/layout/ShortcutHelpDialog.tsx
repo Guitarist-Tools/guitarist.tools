@@ -66,12 +66,22 @@ export default function ShortcutHelpDialog({ scopes, onClose }: {
         );
         break;
       case 'metronome':
-        groups.push({ title: t('tools.metronome'), items: [
+      case 'drill':
+        groups.push({ title: t(scope === 'drill' ? 'nav.exercises' : 'tools.metronome'), items: [
           { keys: 'Space', label: `${t('common.start')} / ${t('common.stop')}` },
         ] });
         break;
+      case 'study':
+        groups.push({ title: t('nav.exercises'), items: [playPause] });
+        break;
+      case 'transcription':
+        groups.push({ title: t('transcription.title'), items: [playPause] });
+        break;
       case 'player':
         groups.push({ title: t('nav.tabs'), items: [playPause] });
+        break;
+      case 'song':
+        groups.push({ title: t('nav.songs'), items: [playPause] });
         break;
       case 'callResponse':
         groups.push({ title: t('nav.exercises'), items: [{ keys: 'Space', label: t('shortcuts.tapResponse') }] });

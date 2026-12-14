@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ShortcutScope } from './shortcutHelpContext';
+import type { ScreenShortcuts, ShortcutScope } from './shortcutHelpContext';
 
 interface HookState {
   slots: unknown[];
@@ -61,7 +61,7 @@ import { ShortcutHelpProvider } from './ShortcutHelpProvider';
 function renderProvider() {
   hookState.index = 0;
   return ShortcutHelpProvider({ children: null }) as ReactElement<{
-    value: { open: () => void; register: (scope: ShortcutScope) => () => void };
+    value: { open: () => void; register: (shortcuts: ScreenShortcuts) => () => void };
     children: [null, ReactElement<{ children: ReactElement<{ scopes: readonly ShortcutScope[] }> }> | null];
   }>;
 }
@@ -84,7 +84,7 @@ describe('ShortcutHelpProvider reactive lazy scope registration', () => {
     expect(dialogBeforeLazy?.props.scopes).toEqual([]);
 
     // 3. Lazy child (e.g. CallResponseDrill) finishes mounting and registers 'callResponse'
-    const unregister = afterOpen.props.value.register('callResponse');
+    const unregister = afterOpen.props.value.register({ scope: 'callResponse' });
     const afterLazyMount = renderProvider();
     const dialogAfterLazy = afterLazyMount.props.children[1]?.props.children;
     expect(dialogAfterLazy?.props.scopes).toEqual(['callResponse']);

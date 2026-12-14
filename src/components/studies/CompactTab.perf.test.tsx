@@ -99,6 +99,7 @@ vi.mock('react', async () => {
       memoWrapped.add(c);
       return c;
     },
+    useEffectEvent: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useRef: <T,>(init: T) => {
       const idx = hookRuntime.index++;
       if (!(idx in hookRuntime.slots)) {

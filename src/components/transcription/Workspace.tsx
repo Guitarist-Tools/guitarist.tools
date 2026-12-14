@@ -17,6 +17,7 @@ import {
   useTranscriptionAudio,
   type TranscriptionPositionListener,
 } from '../../tracks/transcriptionAudio';
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { Button, Card, ModalDialog } from '../ui/Primitives';
 import {
   AddPassageButton,
@@ -136,6 +137,8 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
   const {position, getPosition, subscribePosition, playing, play, pause, seek, error} = useTranscriptionAudio({
     buffer, duration, savedPosition: project.position, start, end, loop, speed,
   });
+  const togglePlayback = playing ? pause : play;
+  useScreenShortcuts('transcription', togglePlayback, !!buffer);
   const rows = useMemo(() => locations(project, t), [project, t]);
 
   usePracticeActivityTracker({
@@ -253,7 +256,7 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
     <Card className={styles.stack}>
       <div className={styles.split}>
         <div className={styles.row}>
-          <Button variant="primary" disabled={!buffer} icon={playing ? 'pause' : 'play_arrow'} onClick={playing ? pause : play}>
+          <Button variant="primary" disabled={!buffer} icon={playing ? 'pause' : 'play_arrow'} onClick={togglePlayback}>
             {t(playing ? 'common.pause' : 'common.play')}
           </Button>
           <PlaybackClock

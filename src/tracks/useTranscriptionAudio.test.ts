@@ -84,6 +84,8 @@ vi.mock('react', async () => {
   return {
     ...actual,
     memo: <T,>(c: T) => c,
+    useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
+    useEffectEvent: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useRef: <T,>(init: T) => {
       const idx = hookRuntime.index++;
       if (!(idx in hookRuntime.slots)) {

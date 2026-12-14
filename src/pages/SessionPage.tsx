@@ -26,6 +26,7 @@ import { SessionReferenceCard } from '../components/session/SessionReferenceCard
 import { SessionWidgetHost } from '../components/session/SessionWidgetHost';
 import { parseAsciiTabToBars, type TabTrack } from '../domain/tabModel';
 import { resolveBlockTabTuning } from '../domain/tuning';
+import { releasePointerFocus } from '../utils/keyboardShortcuts';
 import styles from './SessionPage.module.css';
 
 function parseSessionStepParam(raw: string | null): number {
@@ -354,7 +355,10 @@ export function SessionStepStrip({
             type="button"
             aria-current={isCurrent ? 'step' : undefined}
             className={`${styles.stepPill} ${isCurrent ? styles.stepCurrent : ''} ${isDone ? styles.stepDone : ''}`}
-            onClick={() => onSelectStep(idx)}
+            onClick={(event) => {
+              releasePointerFocus(event);
+              onSelectStep(idx);
+            }}
           >
             {isDone && (
               <span className={`material-symbols-outlined ${styles.stepDoneIcon}`} aria-hidden="true">

@@ -4,6 +4,7 @@ import { makeMetronome, type Meter, type MetronomeMaterial } from '../../domain/
 import { useI18n } from '../../i18n/useI18n';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { usePractice } from '../../state/store';
+import { releasePointerFocus } from '../../utils/keyboardShortcuts';
 import { StudyMetronome } from '../studies/StudyMetronome';
 import { Button } from '../ui/Primitives';
 import styles from './MetronomeDeck.module.css';
@@ -64,7 +65,10 @@ export function TrainerMetronome({
         disabled={disabled && !pattern}
         aria-expanded={visible}
         aria-controls={visible ? panelId : undefined}
-        onClick={() => setExpanded(!visible)}
+        onClick={event => {
+          releasePointerFocus(event);
+          setExpanded(!visible);
+        }}
       >
         {t('study.practiceMetronome')}
       </Button>

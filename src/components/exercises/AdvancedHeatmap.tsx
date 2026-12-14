@@ -18,6 +18,7 @@ import {
 } from '../../domain/scaleHeatmap';
 import { METRONOME_BPM_RANGE } from '../../domain/studioMetronome';
 import { formatTuningSummary } from '../../domain/tuning';
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
@@ -243,6 +244,17 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
     }
   }, [tempo, clickPattern, data.metronomeSound, data.metronomeSubdivision, playing, sessionKey]);
 
+  const toggleMetronome = () => {
+    const click = clickRef.current;
+    if (!click) return;
+    if (click.isPlaying) click.stop();
+    else {
+      click.start();
+      setPlaying(true);
+    }
+  };
+  useScreenShortcuts('metronome', toggleMetronome);
+
   return (
     <Card className={styles.panel}>
       <div className={styles.header}>
@@ -262,15 +274,7 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
           <Button
             icon={playing ? 'stop' : 'play_arrow'}
             aria-pressed={playing}
-            onClick={() => {
-              const click = clickRef.current;
-              if (!click) return;
-              if (click.isPlaying) click.stop();
-              else {
-                click.start();
-                setPlaying(true);
-              }
-            }}
+            onClick={toggleMetronome}
           >
             {t('tools.metronome')}
           </Button>

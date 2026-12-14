@@ -457,6 +457,14 @@ describe('Batch 4 navigation guards and Beat Annotation modal', () => {
       altKey: false,
       preventDefault: vi.fn(),
       target: { tagName: 'DIV', isContentEditable: false },
+      nativeEvent: {
+        code: 'KeyT',
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        defaultPrevented: false,
+        isComposing: false,
+      },
     });
     expect(window.prompt).not.toHaveBeenCalled();
 
@@ -490,6 +498,14 @@ describe('Batch 4 navigation guards and Beat Annotation modal', () => {
       altKey: false,
       preventDefault: vi.fn(),
       target: { tagName: 'DIV', isContentEditable: false },
+      nativeEvent: {
+        code: 'KeyT',
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        defaultPrevented: false,
+        isComposing: false,
+      },
     });
     const tree5 = renderEditor();
     const input5 = collectElements(tree5).find((el) => el.type === 'input' && el.props.value === 'Palm mute');

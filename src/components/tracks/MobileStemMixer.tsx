@@ -30,6 +30,7 @@ import { useMultiTrackAudio } from '../../tracks/useMultiTrackAudio';
 import { useSongAutoBalance } from '../../tracks/useSongAutoBalance';
 import { useTrackBeatMap } from '../../tracks/useTrackBeatMap';
 import { useMobileImmersive } from '../layout/mobileImmersiveContext';
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import {
   MobileRecordingBanner,
   MobileRecordingDock,
@@ -520,6 +521,7 @@ export function MobileStemMixer({
   const handleToggleFadersLocked = useCallback(() => setFadersLocked((prev) => !prev), []);
   const isRecActive = recorder.isRecording || recorder.isCountIn || recorder.phase === 'starting';
   const isRecordingGuardActive = isRecActive || recorder.isStopping;
+  useScreenShortcuts('song', audio.togglePlay, !isRecActive && !isRecAudioLocked && !audio.isLoading && !audio.loadError);
 
   useEffect(() => {
     if (!isRecordingGuardActive) {

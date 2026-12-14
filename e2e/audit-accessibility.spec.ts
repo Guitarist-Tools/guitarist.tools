@@ -231,6 +231,22 @@ test.describe('Batch 2 Accessibility & Offline Icon Font Regression Gate', () =>
     await expect(speedTrigger).toBeVisible();
     await assertAxeClean(page, 'Offline Mobile StemMixer');
 
+    const play = page.getByRole('button', { name: 'Play', exact: true });
+    await expect(play).toBeEnabled();
+    await page.getByRole('main').press('Space');
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    await page.keyboard.press('Space');
+    await expect(play).toBeVisible();
+
+    const lastControl = page.locator('main footer button').last();
+    await lastControl.scrollIntoViewIfNeeded();
+    await expect.poll(() => lastControl.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      const nav = document.querySelector('nav[data-mobile-nav="true"]')?.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      return rect.bottom < (nav?.height ? nav.top : innerHeight) && button.contains(hit);
+    })).toBe(true);
+
     await speedTrigger.click();
     await expect(speedTrigger).toHaveAttribute('aria-expanded', 'true');
     await assertAxeClean(page, 'Offline Mobile Speed Sheet');

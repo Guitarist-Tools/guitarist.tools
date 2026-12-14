@@ -3,6 +3,7 @@ import { stopAllWebMetronomes } from '../../audio/metronome';
 import { METRONOME_BPM_RANGE } from '../../domain/studioMetronome';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/practiceContext';
+import { releasePointerFocus } from '../../utils/keyboardShortcuts';
 import { Button } from '../ui/Primitives';
 import { MetronomeDeck } from './MetronomeDeck';
 import deckStyles from './MetronomeDeck.module.css';
@@ -10,7 +11,6 @@ import styles from '../../pages/ExercisesPage.module.css';
 
 interface Props {
   initialBpm?: number;
-  enableSpaceShortcut?: boolean;
   children: (beginPreview: () => AbortSignal, previewBpm?: number) => ReactNode;
 }
 
@@ -29,7 +29,7 @@ function createPreviewController() {
 }
 
 /** Only for drills without a transport. A reference preview and the click take turns. */
-export function PracticeMetronome({ initialBpm, enableSpaceShortcut = false, children }: Props) {
+export function PracticeMetronome({ initialBpm, children }: Props) {
   const { t } = useI18n();
   const { data } = usePractice();
   const panelId = useId();
@@ -52,7 +52,10 @@ export function PracticeMetronome({ initialBpm, enableSpaceShortcut = false, chi
       <div className={deckStyles.disclosureActions}>
         <Button size="sm" icon="tune" variant="ghost" aria-expanded={expanded}
           aria-controls={expanded ? panelId : undefined}
-          onClick={() => setExpanded(!expanded)}>{t('study.practiceMetronome')}</Button>
+          onClick={event => {
+            if (!expanded) releasePointerFocus(event);
+            setExpanded(!expanded);
+          }}>{t('study.practiceMetronome')}</Button>
       </div>
       {expanded && <div id={panelId}>
         <MetronomeDeck
@@ -60,7 +63,7 @@ export function PracticeMetronome({ initialBpm, enableSpaceShortcut = false, chi
           studioPattern={pattern} onStudioPatternChange={setPattern}
           subdivision={subdivision} onSubdivisionChange={setSubdivision}
           soundType={sound} onSoundChange={setSound}
-          enableSpaceShortcut={enableSpaceShortcut} onBeforeStart={preview.stop}
+          onBeforeStart={preview.stop}
         />
       </div>}
     </div>

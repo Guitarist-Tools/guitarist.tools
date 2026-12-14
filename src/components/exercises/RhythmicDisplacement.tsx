@@ -17,7 +17,7 @@ import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/use
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
-import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
+import { blocksAppShortcut, isPlainSpace } from '../../utils/keyboardShortcuts';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { TrainerMetronome } from '../metronome/TrainerMetronome';
 import { BpmInput } from '../tabs/BpmInput';
@@ -209,7 +209,7 @@ export function RhythmicDisplacement({ settings, bpm = 90, workoutContext }: Rhy
     if (!playing) return;
     tap.current?.focus({ preventScroll: true });
     const onTap = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || blocksAppShortcut(e)) return;
+      if (!isPlainSpace(e) || blocksAppShortcut(e)) return;
       if (e.target instanceof HTMLButtonElement && e.target !== tap.current) return;
       e.preventDefault();
       if (!e.repeat) player.current?.onset(performance.now(), false);

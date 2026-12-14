@@ -12,7 +12,7 @@ import {
 } from '../../domain/studioMetronome';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
-import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
+import { releasePointerFocus } from '../../utils/keyboardShortcuts';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { Button, Card } from '../ui/Primitives';
 import { MetronomeTempoControls } from './MetronomeTempoControls';
@@ -103,7 +103,8 @@ export function CagedMetronomeDeck(props: DeckProps) {
   return <div className={styles.disclosureStack}>
     <div className={styles.disclosureActions}>
       <Button size="sm" icon="tune" variant="ghost" aria-pressed={!!pattern}
-        onClick={() => {
+        onClick={event => {
+          releasePointerFocus(event);
           if (pattern) {
             setPattern(undefined);
             setSound(undefined);
@@ -139,7 +140,6 @@ export function MetronomeDeck({
   studioPattern,
   onStudioPatternChange,
 }: MetronomeDeckProps) {
-  useScreenShortcuts('metronome', enableSpaceShortcut);
   const engineRef = useRef<MetronomeEngine | null>(null);
   const tapTimesRef = useRef<number[]>([]);
   const justLoggedTimerRef = useRef<number | null>(null);
@@ -201,18 +201,7 @@ export function MetronomeDeck({
     }
   }, [onBeforeStart]);
 
-  useEffect(() => {
-    if (!enableSpaceShortcut) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-      if (blocksAppShortcut(e)) return;
-      if (e.target instanceof Element && e.target.closest('button, a[href], [role="button"], [role="radio"]')) return;
-      e.preventDefault();
-      togglePlay();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [enableSpaceShortcut, togglePlay]);
+  useScreenShortcuts('metronome', togglePlay, enableSpaceShortcut);
 
   const handleTap = () => {
     const now = performance.now();

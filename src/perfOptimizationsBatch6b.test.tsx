@@ -193,6 +193,7 @@ vi.mock('react', async () => {
     },
     useId: () => `:b6b-${hookRuntime.idCounter++}:`,
     useContext: readContext,
+    useEffectEvent: <T,>(fn: T) => fn,
     use: (usable: unknown) => {
       if (usable && typeof usable === 'object' && '_currentValue' in usable) {
         return readContext(usable as { _currentValue?: unknown });
@@ -788,7 +789,7 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
     const snapAttempts = () =>
       Array.from(hookRuntime.stateTraces.values()).reduce((sum, t) => sum + t.attempts, 0);
 
-    (startBtn!.props.onClick as () => void)();
+    (startBtn!.props.onClick as (event: { detail: number }) => void)({ detail: 0 });
     renderComponent(CallResponseDrill, {});
 
     // Run 6 RAF frames all within beat 1 (t = 0.05..0.30, beatSec = 0.50)

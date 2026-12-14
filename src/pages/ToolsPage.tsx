@@ -11,6 +11,7 @@ import { useIsPhone } from '../hooks/useIsPhone';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
+import { releasePointerFocus } from '../utils/keyboardShortcuts';
 import { PageHeader } from '../components/ui/PageHeader';
 import styles from './ToolsPage.module.css';
 
@@ -114,7 +115,10 @@ export default function ToolsPage() {
                     variant={visible ? 'primary' : 'secondary'}
                     aria-pressed={visible}
                     aria-controls={visible ? `studio-${panel}` : undefined}
-                    onClick={() => togglePanel(panel)}
+                    onClick={event => {
+                      if (panel === 'metronome' && !visible) releasePointerFocus(event);
+                      togglePanel(panel);
+                    }}
                   >
                     {labels[panel]}
                   </Button>

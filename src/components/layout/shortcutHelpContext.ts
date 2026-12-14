@@ -1,10 +1,17 @@
-import { createContext, useContext, useEffect } from 'react';
+import { createContext, useContext, useEffect, useEffectEvent } from 'react';
 
-export type ShortcutScope = 'editor' | 'metronome' | 'player' | 'callResponse' | 'mixer';
+export type ShortcutScope =
+  | 'editor' | 'metronome' | 'player' | 'callResponse' | 'mixer'
+  | 'song' | 'study' | 'drill' | 'transcription';
+
+export interface ScreenShortcuts {
+  scope: ShortcutScope;
+  togglePlayback?: () => void;
+}
 
 export const ShortcutHelpContext = createContext<{
   open: () => void;
-  register: (scope: ShortcutScope) => () => void;
+  register: (shortcuts: ScreenShortcuts) => () => void;
 } | null>(null);
 
 export function useOpenShortcutHelp() {
@@ -13,10 +20,12 @@ export function useOpenShortcutHelp() {
   return context.open;
 }
 
-/** Advertise exactly the shortcuts enabled by a mounted panel. */
-export function useScreenShortcuts(scope: ShortcutScope, enabled = true) {
+/** Register help and the optional page playback action for the same lifetime. */
+export function useScreenShortcuts(scope: ShortcutScope, togglePlayback?: () => void, enabled = true) {
   const context = useContext(ShortcutHelpContext);
+  const toggle = useEffectEvent(() => togglePlayback?.());
+  const hasPlayback = !!togglePlayback;
   useEffect(() => {
-    if (enabled) return context?.register(scope);
-  }, [context, enabled, scope]);
+    if (enabled) return context?.register({ scope, togglePlayback: hasPlayback ? () => toggle() : undefined });
+  }, [context, enabled, hasPlayback, scope]);
 }

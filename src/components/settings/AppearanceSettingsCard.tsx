@@ -6,7 +6,7 @@ import {
   type ThemePreference,
 } from '../../domain/types';
 import { useI18n } from '../../i18n/useI18n';
-import { useTheme, getAppearance } from '../../state/useTheme';
+import { useTheme, useFretMarkers, getAppearance } from '../../state/useTheme';
 import { FretMarker } from '../fretboard/FretMarker';
 import { Card } from '../ui/Primitives';
 import { InterfaceScaleSection } from './InterfaceScaleSection';
@@ -25,7 +25,9 @@ function FretboardSample({ theme, accent }: { theme: ThemePreference; accent: Ac
 }
 
 export function AppearanceSettingsCard({ leftHanded }: { leftHanded?: boolean }) {
-  const { preference, setPreference, accent, setAccent, fretMarkers, setFretMarkers } = useTheme();
+  const { preference, setPreference, accent, setAccent } = useTheme();
+  const fretMarkers = useFretMarkers();
+  const { setFretMarkers } = getAppearance();
   const { t } = useI18n();
   const themeId = useId();
   const accentId = useId();

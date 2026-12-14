@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { ThemePreference } from '../domain/types';
+import type { FretMarkerStyle, ThemePreference } from '../domain/types';
 
 type AppearanceApi = Window['gtAppearance'];
 
@@ -20,6 +20,7 @@ let fallbackSnapshot: ReturnType<AppearanceApi['getSnapshot']> = {
 };
 
 function updateFallback(changes: Partial<typeof fallbackSnapshot>) {
+  if ('fretMarkers' in changes && fallbackSnapshot.fretMarkers === changes.fretMarkers) return;
   fallbackSnapshot = { ...fallbackSnapshot, ...changes };
   if (typeof window === 'undefined') return;
   if ('fretMarkers' in changes) {
@@ -48,18 +49,34 @@ export function getAppearance(): AppearanceApi {
     : fallbackAppearance;
 }
 
-function subscribe(notify: () => void) {
+function subscribeTheme(notify: () => void) {
   if (typeof window === 'undefined') return () => {};
   window.addEventListener('gt:theme-changed', notify);
-  window.addEventListener('gt:fret-markers-changed', notify);
-  return () => {
-    window.removeEventListener('gt:theme-changed', notify);
-    window.removeEventListener('gt:fret-markers-changed', notify);
-  };
+  return () => window.removeEventListener('gt:theme-changed', notify);
 }
 
+function subscribeFretMarkers(notify: () => void) {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('gt:fret-markers-changed', notify);
+  return () => window.removeEventListener('gt:fret-markers-changed', notify);
+}
+
+function getFretMarkersSnapshot(): FretMarkerStyle {
+  return getAppearance().getSnapshot().fretMarkers;
+}
+
+/** Subscribes to theme and accent changes without re-rendering on fretboard marker updates. */
 export function useTheme() {
-  const { getSnapshot, setPreference, setAccent, setFretMarkers } = getAppearance();
-  const appearance = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-  return { ...appearance, setPreference, setAccent, setFretMarkers };
+  const { getSnapshot, setPreference, setAccent } = getAppearance();
+  const { preference, accent, resolvedScheme, systemPrefersDark } = useSyncExternalStore(
+    subscribeTheme,
+    getSnapshot,
+    getSnapshot,
+  );
+  return { preference, accent, resolvedScheme, systemPrefersDark, setPreference, setAccent };
+}
+
+/** Subscribes only to fretboard marker preference changes, skipping theme and accent redraws. */
+export function useFretMarkers(): FretMarkerStyle {
+  return useSyncExternalStore(subscribeFretMarkers, getFretMarkersSnapshot, getFretMarkersSnapshot);
 }

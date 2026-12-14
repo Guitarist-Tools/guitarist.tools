@@ -68,9 +68,12 @@ test('fretboard markers update across tabs without changing scale degrees', asyn
       await expect(board.locator(`[data-fret-marker="${fret}"] ${shape}`)).toHaveCount(fret === 3 ? 1 : 2);
     }
   }
+  const scrollerBox = await board.boundingBox();
   const sideDot = await markers.first().locator('circle').boundingBox();
   const topNote = await board.locator('[role="cell"] [class*="noteDot"]').first().boundingBox();
-  expect(sideDot!.y + sideDot!.height).toBeLessThan(topNote!.y);
+  expect(sideDot!.y).toBeGreaterThanOrEqual(scrollerBox!.y);
+  // Leave at least 4px above string 1 note dots so .chordTone rings (2px outline + 2px offset) stay clear.
+  expect(sideDot!.y + sideDot!.height).toBeLessThan(topNote!.y - 4);
 
   await group.getByRole('radio', { name: 'None' }).check();
   await expect(markers).toHaveCount(0);
@@ -78,6 +81,60 @@ test('fretboard markers update across tabs without changing scale degrees', asyn
   await expect(page.locator('body')).not.toHaveAttribute('data-palette-changed');
   await settings.reload();
   await expect(group.getByRole('radio', { name: 'None' })).toBeChecked();
+
+  // Clearing localStorage in another tab must also notify marker subscribers back to defaults.
+  await settings.evaluate(() => localStorage.clear());
+  await expect(board.locator('[data-marker-style="dots"]')).toHaveCount(10);
+});
+
+test('side dots clear chord-tone rings without clipping and 4-string bass octave dots sit between strings', async ({ page }) => {
+  await gotoAppRoute(page, '#/settings');
+  await option(page, 'Side dots').check();
+
+  for (const [label, route, viewport] of [
+    ['guitar desktop', '#/scale-explorer?instrument=guitar', { width: 1280, height: 800 }],
+    ['bass desktop', '#/scale-explorer?instrument=bass', { width: 1280, height: 800 }],
+    ['guitar mobile landscape', '#/scale-explorer?instrument=guitar', { width: 844, height: 390 }],
+    ['bass mobile landscape', '#/scale-explorer?instrument=bass', { width: 844, height: 390 }],
+  ] as const) {
+    await page.setViewportSize(viewport);
+    await gotoAppRoute(page, route);
+    const board = page.getByRole('region', { name: /fretboard/i });
+    const scrollerBox = await board.boundingBox();
+    const sideDot = await board.locator('[data-marker-style="sideDots"] circle').first().boundingBox();
+    const topNote = await board.locator('[role="cell"] [class*="noteDot"]').first().boundingBox();
+    expect(sideDot!.y, `${label}: not clipped at top`).toBeGreaterThanOrEqual(scrollerBox!.y);
+    expect(sideDot!.y + sideDot!.height, `${label}: clears chord-tone outline ring`).toBeLessThan(topNote!.y - 4);
+  }
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await gotoAppRoute(page, '#/settings');
+  await option(page, 'Dots').check();
+
+  // Verify 4-string bass 12th-fret double dots sit cleanly between strings 1-2 (G-D) and 3-4 (A-E).
+  await gotoAppRoute(page, '#/exercises?instrument=bass&tab=bass-patterns');
+  const bassDiagram = page.locator('svg[role="group"]');
+  const octaveDots = bassDiagram.locator('[data-fret-marker="12"] circle');
+  await expect(octaveDots).toHaveCount(2);
+  const alignment = await bassDiagram.evaluate((svg) => {
+    const dots = Array.from(svg.querySelectorAll('[data-fret-marker="12"] circle')).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, centerY: r.top + r.height / 2 };
+    });
+    const strings = Array.from(svg.querySelectorAll('line'))
+      .map((line) => line.getBoundingClientRect())
+      .filter((r) => r.width > r.height * 2)
+      .sort((a, b) => a.top - b.top)
+      .map((r) => r.top + r.height / 2);
+    return { dots, strings };
+  });
+  expect(alignment.strings).toHaveLength(4);
+  const [gY, dY, aY, eY] = alignment.strings;
+  const [upperDot, lowerDot] = alignment.dots.sort((a, b) => a.centerY - b.centerY);
+  expect(upperDot.top).toBeGreaterThan(gY);
+  expect(upperDot.bottom).toBeLessThan(dY);
+  expect(lowerDot.top).toBeGreaterThan(aY);
+  expect(lowerDot.bottom).toBeLessThan(eY);
 });
 
 test('triangle previews mirror the frets and keep their tips toward the treble strings', async ({ page }) => {

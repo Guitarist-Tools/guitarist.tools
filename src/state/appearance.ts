@@ -15,6 +15,13 @@
     manuscript: { scheme: 'light', accent: 'blue', canvas: '#e9e4d5' },
   } as const;
   const accents = ['indigo', 'teal', 'copper', 'blue'] as const;
+  const markerStyles: Record<FretMarkerStyle, true> = {
+    dots: true,
+    bars: true,
+    triangles: true,
+    sideDots: true,
+    none: true,
+  };
 
   function read(key: string): string | null {
     try {
@@ -45,8 +52,7 @@
 
   function readFretMarkers(): FretMarkerStyle {
     const value = read(markerKey);
-    return value === 'bars' || value === 'triangles' || value === 'sideDots' || value === 'none'
-      ? value : 'dots';
+    return value && Object.hasOwn(markerStyles, value) ? value as FretMarkerStyle : 'dots';
   }
 
   function getPreset(preference: Theme) {
@@ -77,12 +83,12 @@
     window.dispatchEvent(new Event('gt:fret-markers-changed'));
   }
 
-  function update(preference: Theme, accent: Accent, fretMarkers = snapshot.fretMarkers) {
+  function update(preference: Theme, accent: Accent) {
     // Switch ink and paper in the same frame. Hover transitions on individual
     // controls otherwise leave light labels on light surfaces during a switch.
     const root = document.documentElement;
     root.setAttribute('data-changing-theme', '');
-    snapshot = { ...apply(preference, accent), fretMarkers };
+    snapshot = { ...apply(preference, accent), fretMarkers: snapshot.fretMarkers };
     void root.offsetWidth;
     root.removeAttribute('data-changing-theme');
     window.dispatchEvent(new CustomEvent('gt:theme-changed', { detail: preference }));
@@ -109,10 +115,11 @@
   window.addEventListener('storage', ({ key, storageArea }) => {
     try {
       if (storageArea !== localStorage) return;
-      if (key === markerKey) {
+      if (key === null || key === markerKey) {
         updateMarkers(readFretMarkers());
-      } else if (key === null || key === themeKey || key === accentKey) {
-        update(readTheme(), readAccent(), key === null ? readFretMarkers() : snapshot.fretMarkers);
+      }
+      if (key === null || key === themeKey || key === accentKey) {
+        update(readTheme(), readAccent());
       }
     } catch {
       // Ignore storage events when localStorage access is blocked.

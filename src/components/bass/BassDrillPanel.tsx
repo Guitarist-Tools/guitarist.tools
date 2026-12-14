@@ -15,7 +15,7 @@ import { NOTES, SCALE_DEFINITIONS } from '../../domain/music';
 import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
-import { useTheme } from '../../state/useTheme';
+import { useFretMarkers } from '../../state/useTheme';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { BassExerciseControls } from '../exercises/BassExerciseFields';
 import { FretMarker } from '../fretboard/FretMarker';
@@ -55,6 +55,7 @@ function createEmptyCounters(): BassSessionCounters {
 
 const TELEPROMPTER_THRESHOLD = 12;
 const TELEPROMPTER_WINDOW_SIZE = 5;
+const FOUR_STRING_DOUBLE_Y = ['25%', '75%'] as const;
 
 function resolveBassExerciseType(mode: BassDrillMode): BassTrainerId {
   switch (mode) {
@@ -101,7 +102,7 @@ export function BassDrillPanel({
   leftHanded: leftHandedProp,
 }: BassDrillPanelProps) {
   const { t } = useI18n();
-  const { fretMarkers } = useTheme();
+  const fretMarkers = useFretMarkers();
   const { data } = usePractice();
   const leftHanded = leftHandedProp ?? data.leftHandedMode === true;
   const exerciseType = resolveBassExerciseType(mode);
@@ -727,6 +728,7 @@ export function BassDrillPanel({
                     width={fretWidth}
                     height={(stringCount - 1) * stringGap + 12}
                     sideY={-15}
+                    doubleY={stringCount === 4 ? FOUR_STRING_DOUBLE_Y : undefined}
                   />
                   <text
                     x={centerX}

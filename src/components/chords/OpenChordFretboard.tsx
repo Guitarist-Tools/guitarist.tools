@@ -9,7 +9,7 @@ import {
   type OpenChordId,
 } from '../../domain/openChords';
 import { getTuningStringLabels, type GuitarTuningConfig } from '../../domain/tuning';
-import { useTheme } from '../../state/useTheme';
+import { useFretMarkers } from '../../state/useTheme';
 import { FretMarker } from '../fretboard/FretMarker';
 import styles from './OpenChordProgressionsDrill.module.css';
 
@@ -49,7 +49,7 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
   leftHanded = false,
 }: OpenChordFretboardProps) {
   const { t } = useI18n();
-  const { fretMarkers } = useTheme();
+  const fretMarkers = useFretMarkers();
   const voicing: ChordVoicingSpec = voicingProp ?? OPEN_CHORDS[chordId ?? 'G'];
   const stringLabels = useMemo(() => getTuningStringLabels(tuning).slice(0, 6), [tuning]);
   const windowInfo = useMemo(() => resolveVoicingFretWindow(voicing), [voicing]);

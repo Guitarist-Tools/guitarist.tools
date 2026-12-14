@@ -4,7 +4,7 @@ import {
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import type { BendLiveZone, BendPrompt } from '../../domain/bending';
-import { useTheme } from '../../state/useTheme';
+import { useFretMarkers } from '../../state/useTheme';
 import { FretMarker } from '../fretboard/FretMarker';
 import styles from './BendingDrill.module.css';
 
@@ -26,7 +26,7 @@ export function BendFretboardSvg({
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
   leftHanded = false,
 }: BendFretboardSvgProps) {
-  const { fretMarkers } = useTheme();
+  const fretMarkers = useFretMarkers();
   const stringLabels = getTuningStringLabels(tuning);
   const stringCount = stringLabels.length;
   const minRelevantFret = Math.min(prompt.bendFret, prompt.anchorFret ?? prompt.bendFret);

@@ -103,7 +103,7 @@
   }
   .meter { align-items: start; gap: var(--space-3); }
   .meter > button { margin-inline-start: auto; }
-  .signature select { inline-size: 4.4rem; }
+  .signature select { min-inline-size: 5rem; }
   .stack .accents {
     flex: 1 1 10rem;
     min-inline-size: 0;
@@ -123,8 +123,7 @@
     justify-content: start;
     gap: var(--space-1);
   }
-  .settingHelp { display: contents; }
-  .settingHelp button {
+  .helpButton {
     display: grid;
     place-items: center;
     justify-self: start;
@@ -134,7 +133,7 @@
     color: var(--text-secondary);
     --icon-size: 1rem;
   }
-  .settingHelp button:is(:hover, :focus-visible) {
+  .helpButton:is(:hover, :focus-visible) {
     background: var(--surface-raised);
     color: var(--text-primary);
   }
@@ -191,11 +190,12 @@
     overflow-wrap: anywhere;
     gap: var(--space-2);
   }
-  .modulePicker button[aria-pressed=true] {
+  .modulePicker button[aria-pressed='true'],
+  .modulePicker button[aria-pressed='true']:hover:not(:disabled) {
     background: var(--accent-soft);
     border-color: var(--accent-primary);
   }
-  .modulePicker button[aria-pressed=true] span { color: var(--accent-primary); }
+  .modulePicker button[aria-pressed='true'] span { color: var(--accent-primary); }
   @container (max-width: 30rem) {
     .modulePicker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .modulePicker button { padding-inline: var(--space-2); }

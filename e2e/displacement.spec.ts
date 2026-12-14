@@ -30,10 +30,10 @@ test.describe('Advanced displacement', () => {
     await page.getByLabel('Bar 1 · Denominator').selectOption('8');
     const accents = page.locator('summary').filter({ hasText: 'Accent groups' });
     await accents.click();
-    await page.getByLabel('Accent groups', { exact: true }).fill('3+2+2');
+    await page.getByLabel('Bar 1 · Accent groups', { exact: true }).fill('3+2+2');
     await button('Add bar').click();
     await accents.nth(1).click();
-    await expect(page.getByLabel('Accent groups', { exact: true }).nth(1)).toHaveValue('3+2+2');
+    await expect(page.getByLabel('Bar 2 · Accent groups', { exact: true })).toHaveValue('3+2+2');
     await page.getByLabel('Steps', { exact: true }).fill('14');
     await page.getByLabel('Shift (steps)').fill('3');
     await page.locator('summary').filter({ hasText: 'Playback and sequence' }).click();

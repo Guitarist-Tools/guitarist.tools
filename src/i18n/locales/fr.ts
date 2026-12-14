@@ -102,7 +102,7 @@ export const fr: TranslationDictionary = {
   'study.numerator': "Numérateur",
   'study.denominator': "Dénominateur",
   'study.group': "Groupes d’accentuation",
-  'study.settingHelp': "Aide pour « {setting} »",
+  'study.settingHelp': "Aide pour «\u00a0{setting}\u00a0»",
   'study.groupHelp': "Le premier temps de chaque groupe est accentué.",
   'study.groupError': "Utilisez des nombres positifs dont la somme vaut {beats}.",
   'study.beat': "Figure de note du tempo",

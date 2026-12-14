@@ -20,7 +20,7 @@ import { HarmonyFields, MelodyFields, NumberField, RhythmFields } from './StudyF
 import { indexOrganization, tagChanges, type OrganizationChange } from '../../domain/exerciseOrganization';
 import { TagPicker } from '../exercises/ExerciseOrganization';
 import {
-  attachModuleViews, detachModuleViews, moduleKinds as kinds, moduleLabels as types,
+  attachModuleViews, detachModuleViews, moduleActiveViews, moduleKinds as kinds, moduleLabels as types,
   newBlankStudy, savedViewChoices, viewOwner, type ViewChoices,
 } from '../../domain/studyModules';
 import { ModuleBadges } from './ModuleBadges';
@@ -38,6 +38,22 @@ const displays = {
 interface DetachedModule {
   material: Material;
   settings: Partial<Pick<Study, 'displacement' | 'random'>>;
+  views: View[];
+  edited: boolean;
+}
+
+function draftSnapshot(
+  material: Material,
+  settings: Partial<Pick<Study, 'displacement' | 'random'>>,
+  click?: boolean,
+): string {
+  return JSON.stringify({ material, settings, click });
+}
+
+function defaultModuleSettings(kind: Kind): Partial<Pick<Study, 'displacement' | 'random'>> {
+  if (kind === 'rhythm') return { displacement: 0 };
+  if (kind === 'melody') return { random: false };
+  return {};
 }
 
 // View order is incidental. The player renders each view in a fixed position.
@@ -55,6 +71,7 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   const navigate = useNavigate();
   const moduleButtons = useRef<Partial<Record<Kind, HTMLButtonElement | null>>>({});
   const [paused, setPaused] = useState<Partial<Record<Kind, DetachedModule>>>({});
+  const freshSnapshots = useRef<Partial<Record<Kind, string>>>({});
   const undoToasts = useRef(new Map<Kind, number>());
   const focusModule = useRef<Kind | null>(null);
   const blank = (): Study => ({ ...newBlankStudy(instrument.id), tuning: data.guitarTuning,
@@ -82,7 +99,8 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   const initialTags = useMemo(() => organization.canonicalTags(originalIds), [organization, originalIds]);
   const tags = useMemo(() => organization.canonicalTags(selectedIds), [organization, selectedIds]);
   const musicChanged = useMemo(() => snapshot(study) !== baselineJson, [baselineJson, study]);
-  const dirty = musicChanged || Object.keys(paused).length > 0
+  const hasPausedEdits = useMemo(() => Object.values(paused).some(entry => entry?.edited), [paused]);
+  const dirty = musicChanged || hasPausedEdits
     || initialTags.length !== tags.length || tags.some(id => !initialTags.includes(id));
   const persist = useCallback(async (row: StudyRevision, assignment?: OrganizationChange) => {
     setSaving(true);
@@ -95,11 +113,18 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   const library = useMemo(() => data.studies ?? [], [data.studies]);
   const saved = getMaterials(library, instrument.id);
   const templates = studies.filter(s => s.template && !data.exerciseVisibility.find(v => v.id === s.id)?.hidden);
-  const update = (patch: Partial<Study>) => setStudy({ ...study, ...patch });
+  const update = useCallback((patch: Partial<Study>) => {
+    setStudy(current => ({ ...current, ...patch }));
+  }, []);
   const updateSettings = (patch: Partial<Study>) => {
     if (patch.click !== undefined) choices.current.click = patch.click;
     update(patch);
   };
+  const dismissUndos = useCallback(() => {
+    for (const toast of undoToasts.current.values()) dismissAppToast(toast);
+    undoToasts.current.clear();
+  }, []);
+  useEffect(() => dismissUndos, [dismissUndos]);
   const stale = !duplicate && !!source && source.revision !== study.revision;
   const valid = validateStudy({ ...study, title: study.title || '…' });
   const close = useCallback(() => {
@@ -118,12 +143,14 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
       const row = reviseStudy(copy ? { ...value, category: '' } : value, library);
       if (!await persist(row, assignment)) return false;
     }
+    dismissUndos();
+    freshSnapshots.current = {};
     setPaused({});
     setInitialTags(tags);
     setBaselineJson(snapshot(study));
     if (closeAfter) close();
     return true;
-  }, [close, duplicate, initialTags, library, musicChanged, organize, persist, source, study, tags, valid]);
+  }, [close, dismissUndos, duplicate, initialTags, library, musicChanged, organize, persist, source, study, tags, valid]);
   const commit = useCallback((asCopy = false) => saveStudy(asCopy, true), [saveStudy]);
 
   useEffect(() => {
@@ -137,19 +164,15 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
       message: t('study.unsavedMessage'),
       onSave: () => saveStudy(stale, false),
       onDiscard: () => {
+        dismissUndos();
+        freshSnapshots.current = {};
         setPaused({});
         setTags(initialTags);
         setBaselineJson(snapshot(study));
       },
     });
     return () => setGuard(null);
-  }, [dirty, initialTags, saveStudy, setGuard, stale, study, t]);
-
-  const dismissUndos = useCallback(() => {
-    for (const toast of undoToasts.current.values()) dismissAppToast(toast);
-    undoToasts.current.clear();
-  }, []);
-  useEffect(() => dismissUndos, [dismissUndos]);
+  }, [dirty, dismissUndos, initialTags, saveStudy, setGuard, stale, study, t]);
 
   // Wait for the cards to settle before scrolling the focused picker clear of the navigation.
   useLayoutEffect(() => {
@@ -161,20 +184,23 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
     button?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }, [study]);
 
-  const forgetModule = (kind: Kind) => {
+  const forgetModule = useCallback((kind: Kind) => {
     const toast = undoToasts.current.get(kind);
-    if (toast === undefined) return;
-    dismissAppToast(toast);
-    undoToasts.current.delete(kind);
+    if (toast !== undefined) {
+      dismissAppToast(toast);
+      undoToasts.current.delete(kind);
+    }
     setPaused(current => {
+      if (!(kind in current)) return current;
       const next = { ...current };
       delete next[kind];
       return next;
     });
-  };
+  }, []);
 
   const applyTemplateSelection = (nextTemplateId: string) => {
     dismissUndos();
+    freshSnapshots.current = {};
     setPaused({});
     setTemplate(nextTemplateId);
     const base = templates.find(s => s.id === nextTemplateId);
@@ -223,38 +249,43 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
     }
     forgetModule(kind);
   };
-  const restore = ({ material, settings }: DetachedModule) => {
+  const restore = ({ material, settings, views: savedViews }: DetachedModule) => {
     const { kind } = material;
     // Undo callbacks may outlive several edits. Use the latest display and click choices.
     const preferences = { ...choices.current };
     setStudy(current => {
-      const restored = { ...current, [kind]: material, ...settings,
-        views: attachModuleViews(current, kind, preferences, true),
-        ...(kind === 'metronome' ? { click: preferences.click ?? current.click } : {}) };
-      if (kind !== 'tab' && kind !== 'harmony') return restored;
-      // A TAB may need its original string count if the tuning changed while it was off.
-      const tuned = retuneStudy(restored, current.tuning);
-      if (!tuned && kind === 'tab') return retuneStudy(restored, material.tuning) ?? current;
-      return tuned ?? current;
+      const restored = {
+        ...current,
+        [kind]: material,
+        ...settings,
+        views: attachModuleViews(current, kind, preferences, true, savedViews),
+        ...(kind === 'metronome' ? { click: preferences.click ?? current.click } : {}),
+      };
+      let next: Study | undefined = restored;
+      if (kind === 'tab' || kind === 'harmony') {
+        // A TAB may need its original string count if the tuning changed while it was off.
+        next = retuneStudy(restored, current.tuning);
+        if (!next && kind === 'tab') next = retuneStudy(restored, material.tuning);
+      }
+      if (!next) return current;
+      focusModule.current = kind;
+      return next;
     });
     if (kind === 'tab') setNeedsStrings(false);
     forgetModule(kind);
-    focusModule.current = kind;
   };
   const detach = (kind: Kind, keepDraft = false) => {
     const material = study[kind];
     if (!material) return;
-    const views = detachModuleViews(study, kind);
-    for (const view of study.views) {
-      if (!views.includes(view)) choices.current[view] = true;
-    }
-    const entry: DetachedModule = { material, settings: {} };
+    const views = detachModuleViews(study, kind, choices.current);
+    const savedViews = moduleActiveViews(study, kind);
+    const settings: DetachedModule['settings'] = {};
     const next: Partial<Study> = { [kind]: undefined, views };
     if (kind === 'rhythm') {
-      entry.settings.displacement = study.displacement;
+      settings.displacement = study.displacement;
       next.displacement = 0;
     } else if (kind === 'melody') {
-      entry.settings.random = study.random;
+      settings.random = study.random;
       next.random = false;
     } else if (kind === 'metronome') {
       choices.current.click = study.click;
@@ -262,22 +293,50 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
     } else if (kind === 'tab') {
       setNeedsStrings(false);
     }
-    setStudy({ ...study, ...next });
-    if (keepDraft) setPaused(current => ({ ...current, [kind]: entry }));
-    const toast = showAppToast({
-      message: t('settings.models.remove') + ' · ' + t(types[kind]),
-      tone: 'info',
-      durationMs: 6000,
-      action: { label: t('common.undo'), onClick: () => restore(entry) },
-    });
-    undoToasts.current.set(kind, toast);
+    const freshSnap = freshSnapshots.current[kind];
+    const currentSnap = draftSnapshot(material, settings, kind === 'metronome' ? study.click : undefined);
+    const entry: DetachedModule = {
+      material,
+      settings,
+      views: savedViews,
+      edited: freshSnap === undefined || currentSnap !== freshSnap,
+    };
+    setStudy(current => ({ ...current, ...next }));
+    if (keepDraft) {
+      const existingToast = undoToasts.current.get(kind);
+      if (existingToast !== undefined) {
+        dismissAppToast(existingToast);
+        undoToasts.current.delete(kind);
+      }
+      setPaused(current => ({ ...current, [kind]: entry }));
+    } else {
+      delete freshSnapshots.current[kind];
+      forgetModule(kind);
+      const toast = showAppToast({
+        message: t('settings.models.remove') + ' · ' + t(types[kind]),
+        tone: 'info',
+        durationMs: 6000,
+        action: { label: t('common.undo'), onClick: () => restore(entry) },
+      });
+      undoToasts.current.set(kind, toast);
+    }
     focusModule.current = kind;
   };
   // The picker keeps a draft while off. Removing with × lets the user start fresh.
   const toggleModule = (kind: Kind) => {
-    if (study[kind]) detach(kind, true);
-    else if (paused[kind]) restore(paused[kind]);
-    else attach(create(kind));
+    if (study[kind]) {
+      detach(kind, true);
+    } else if (paused[kind]) {
+      restore(paused[kind]);
+    } else {
+      const material = create(kind);
+      freshSnapshots.current[kind] = draftSnapshot(
+        material,
+        defaultModuleSettings(kind),
+        kind === 'metronome' ? true : undefined,
+      );
+      attach(material);
+    }
   };
   const saveMaterial = async (m: Material, copy: boolean) => {
     const row = reviseStudy(copy ? duplicateStudy(m, m.title) : m, library);
@@ -295,7 +354,12 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   };
   const setView = (view: View, visible: boolean) => {
     choices.current[view] = visible;
-    update({ views: visible ? [...study.views, view] : study.views.filter(v => v !== view) });
+    setStudy(current => ({
+      ...current,
+      views: visible
+        ? (current.views.includes(view) ? current.views : [...current.views, view])
+        : current.views.filter(v => v !== view),
+    }));
   };
   const viewSwitch = (view: View) => (
     <label key={view}>
@@ -416,7 +480,10 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
           {!!saved.length && <label className={styles.field}>{t('study.saved')}
             <select value="" onChange={e => {
               const item = saved.find(s => s.id === e.target.value);
-              if (item) attach(item);
+              if (item) {
+                delete freshSnapshots.current[item.kind];
+                attach(item);
+              }
             }}>
               <option disabled value="">—</option>
               {saved.map(item => <option key={item.id} value={item.id}>{t(types[item.kind])} · {item.title}</option>)}
@@ -432,7 +499,11 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
     </div>
     {pending && <ModalDialog open title={t('study.update')} onClose={() => setPending(undefined)}
       footer={<><Button onClick={() => setPending(undefined)}>{t('common.cancel')}</Button>
-        <Button variant="primary" onClick={() => { attach(pending); setPending(undefined); }}>{t('study.apply')}</Button></>}>
+        <Button variant="primary" onClick={() => {
+          delete freshSnapshots.current[pending.kind];
+          attach(pending);
+          setPending(undefined);
+        }}>{t('study.apply')}</Button></>}>
       <StudyPlayer study={{ ...study, [pending.kind]: pending }} preview />
     </ModalDialog>}
     {pendingTemplateId !== null && <ModalDialog open title={t('study.template')} onClose={() => setPendingTemplateId(null)}

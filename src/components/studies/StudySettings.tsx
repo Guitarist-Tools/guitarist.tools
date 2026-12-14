@@ -1,6 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Meter, Study } from '../../domain/studies';
-import { meterKey } from '../../domain/studyMetronome';
 import { validMeter } from '../../domain/studyValidation';
 import { TAB_BEAT_TYPES } from '../../domain/tabModel';
 import { formatTuningNotesLowToHigh } from '../../domain/tuning';
@@ -8,11 +7,30 @@ import { useI18n } from '../../i18n/useI18n';
 import { TuningControls } from '../settings/GuitarTuningCard';
 import { Button, Card, SegmentedControl } from '../ui/Primitives';
 import { Duration, NumberField } from './StudyFields';
+import {
+  formatArrangementSummary, formatPlaybackSummary, signedSemitones, type SemitoneDirection,
+} from './studySettingsUtils';
 import styles from './Study.module.css';
 
 interface FieldsProps {
   study: Study;
   update: (patch: Partial<Study>) => void;
+}
+
+const HOVER_CLOSE_DELAY_MS = 120;
+
+type AnchoredPopover = HTMLSpanElement & {
+  showPopover: (options?: { source?: HTMLElement }) => void;
+  hidePopover: () => void;
+};
+
+function supportsAnchoredPopover(): boolean {
+  return typeof HTMLElement !== 'undefined'
+    && typeof HTMLElement.prototype.showPopover === 'function'
+    && typeof HTMLElement.prototype.hidePopover === 'function'
+    && typeof CSS !== 'undefined'
+    && typeof CSS.supports === 'function'
+    && CSS.supports('position-area', 'block-start');
 }
 
 function SettingsSection({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
@@ -26,56 +44,158 @@ function SettingsSection({ title, hint, children }: { title: string; hint: strin
   </details>;
 }
 
-const nativePopover = typeof HTMLElement !== 'undefined'
-  && typeof HTMLElement.prototype.showPopover === 'function' && typeof HTMLElement.prototype.hidePopover === 'function';
+function showAnchoredPopover(popover: AnchoredPopover | null, source: HTMLButtonElement) {
+  if (!popover || popover.matches(':popover-open')) return;
+  try {
+    popover.showPopover({ source });
+  } catch {
+    popover.showPopover();
+  }
+}
+
+function hideAnchoredPopover(popover: AnchoredPopover | null) {
+  if (!popover || !popover.matches(':popover-open')) return;
+  popover.hidePopover();
+}
 
 function SettingHelp({ id, label, text }: { id: string; label: string; text: string }) {
   const { t } = useI18n();
-  const tip = useRef<HTMLSpanElement>(null);
-  const [inline, setInline] = useState<'hover' | 'active'>();
-  const show = (source: HTMLButtonElement, mode: 'hover' | 'active') => {
-    if (nativePopover) tip.current?.showPopover({ source });
-    else setInline(mode);
+  const nativePopover = supportsAnchoredPopover();
+  const anchorId = useId();
+  const anchorName = `--setting-help-${anchorId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const tipRef = useRef<AnchoredPopover>(null);
+  const closeTimerRef = useRef<number | undefined>(undefined);
+  const pointerDownRef = useRef(false);
+  const hoverOpenedRef = useRef(false);
+  const [inline, setInline] = useState<'hover' | 'active' | 'closed'>('closed');
+
+  const cancelClose = () => {
+    window.clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = undefined;
   };
-  const hide = () => {
-    if (nativePopover) tip.current?.hidePopover();
-    else setInline(undefined);
+  const scheduleHoverClose = () => {
+    cancelClose();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = undefined;
+      if (nativePopover) {
+        if (hoverOpenedRef.current) {
+          hoverOpenedRef.current = false;
+          hideAnchoredPopover(tipRef.current);
+        }
+        return;
+      }
+      setInline(cur => (cur === 'hover' ? 'closed' : cur));
+    }, HOVER_CLOSE_DELAY_MS);
   };
+
+  useEffect(() => () => window.clearTimeout(closeTimerRef.current), []);
+
+  useLayoutEffect(() => {
+    const button = buttonRef.current;
+    const tip = tipRef.current;
+    if (!button || !tip) return;
+    if (nativePopover) {
+      button.style.setProperty('anchor-name', anchorName);
+      tip.style.setProperty('position-anchor', anchorName);
+    } else {
+      button.style.removeProperty('anchor-name');
+      tip.style.removeProperty('position-anchor');
+    }
+  }, [anchorName, nativePopover]);
+
   useEffect(() => {
-    if (!inline) return;
+    if (!nativePopover) return;
+    const onFocusIn = (event: FocusEvent) => {
+      if (!hoverOpenedRef.current || !(event.target instanceof Node)) return;
+      if (buttonRef.current?.contains(event.target) || tipRef.current?.contains(event.target)) return;
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = undefined;
+      hoverOpenedRef.current = false;
+      hideAnchoredPopover(tipRef.current);
+    };
+    document.addEventListener('focusin', onFocusIn, true);
+    return () => document.removeEventListener('focusin', onFocusIn, true);
+  }, [nativePopover]);
+
+  useEffect(() => {
+    if (nativePopover || inline === 'closed') return;
     // Respect the page's mobile nav scroll padding without moving a hovered trigger.
-    if (inline === 'active') tip.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    if (inline === 'active') tipRef.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !tip.current?.parentElement?.contains(event.target)) setInline(undefined);
+      if (!(event.target instanceof Node)) return;
+      if (buttonRef.current?.contains(event.target) || tipRef.current?.contains(event.target)) return;
+      setInline('closed');
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setInline(undefined);
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setInline('closed');
     };
     document.addEventListener('pointerdown', outside, true);
-    document.addEventListener('keydown', escape);
+    document.addEventListener('keydown', escape, true);
     return () => {
       document.removeEventListener('pointerdown', outside, true);
-      document.removeEventListener('keydown', escape);
+      document.removeEventListener('keydown', escape, true);
     };
-  }, [inline]);
-  return <span className={styles.settingHelp} onPointerLeave={event => {
-    if (event.pointerType !== 'mouse') return;
-    const focused = nativePopover ? event.currentTarget.querySelector(':focus-visible')
-      : event.currentTarget.contains(document.activeElement);
-    if (!focused) hide();
-  }}>
-    <button type="button" aria-label={t('study.settingHelp', { setting: label })} aria-describedby={id}
-      popoverTarget={nativePopover ? id : undefined} popoverTargetAction={nativePopover ? 'show' : undefined}
-      onClick={nativePopover ? undefined : () => setInline('active')}
-      onPointerEnter={event => {
-        if (event.pointerType === 'mouse') show(event.currentTarget, 'hover');
+  }, [inline, nativePopover]);
+
+  return <>
+    <button ref={buttonRef} type="button" className={styles.helpButton}
+      aria-label={t('study.settingHelp', { setting: label })} aria-describedby={id}
+      popoverTarget={nativePopover ? id : undefined} popoverTargetAction={nativePopover ? 'toggle' : undefined}
+      onPointerDown={() => { pointerDownRef.current = true; }}
+      onPointerCancel={() => { pointerDownRef.current = false; }}
+      onClick={() => {
+        pointerDownRef.current = false;
+        cancelClose();
+        if (nativePopover) {
+          hoverOpenedRef.current = false;
+          return;
+        }
+        setInline(cur => (cur === 'active' ? 'closed' : 'active'));
       }}
-      onFocus={event => show(event.currentTarget, 'active')} onBlur={hide}>
+      onPointerEnter={event => {
+        if (event.pointerType !== 'mouse') return;
+        cancelClose();
+        if (nativePopover) {
+          if (!tipRef.current?.matches(':popover-open')) hoverOpenedRef.current = true;
+          showAnchoredPopover(tipRef.current, event.currentTarget);
+        } else {
+          setInline(cur => (cur === 'closed' ? 'hover' : cur));
+        }
+      }}
+      onPointerLeave={event => { if (event.pointerType === 'mouse') scheduleHoverClose(); }}
+      onFocus={event => {
+        if (pointerDownRef.current) return;
+        cancelClose();
+        if (nativePopover) {
+          hoverOpenedRef.current = false;
+          showAnchoredPopover(tipRef.current, event.currentTarget);
+        } else {
+          setInline('active');
+        }
+      }}
+      onBlur={event => {
+        pointerDownRef.current = false;
+        if (event.relatedTarget instanceof Node && tipRef.current?.contains(event.relatedTarget)) return;
+        cancelClose();
+        if (nativePopover) {
+          hoverOpenedRef.current = false;
+          hideAnchoredPopover(tipRef.current);
+        } else {
+          setInline('closed');
+        }
+      }}>
       <span className="material-symbols-outlined" aria-hidden="true">help</span>
     </button>
-    <span id={id} ref={tip} role="tooltip" popover={nativePopover ? 'auto' : undefined}
-      hidden={!nativePopover && !inline} className={styles.tooltip}>{text}</span>
-  </span>;
+    <span id={id} ref={tipRef} role="tooltip" popover={nativePopover ? 'auto' : undefined}
+      hidden={!nativePopover && inline === 'closed'} className={styles.tooltip}
+      onPointerEnter={event => { if (event.pointerType === 'mouse') cancelClose(); }}
+      onPointerLeave={event => { if (event.pointerType === 'mouse') scheduleHoverClose(); }}>
+      {text}
+    </span>
+  </>;
 }
 
 const numerators = Array.from({ length: 128 }, (_, i) => i + 1);
@@ -88,6 +208,7 @@ function MeterField({ meter, index, change, remove }: {
   const helpId = useId();
   const errorId = useId();
   const bar = t('callResp.barLabel', { n: index + 1 });
+  const groupLabel = `${bar} · ${t('study.group')}`;
   const valid = validMeter(meter);
   const groups = meter.groups.join('+');
   return <div className={styles.meter} role="group" aria-label={bar}>
@@ -111,12 +232,12 @@ function MeterField({ meter, index, change, remove }: {
         {valid && meter.groups.length > 1 && <span className={styles.hint}> · {groups}</span>}
       </summary>
       <div className={styles.withHelp}>
-        <input aria-label={t('study.group')} aria-describedby={valid ? helpId : errorId} aria-invalid={!valid}
+        <input aria-label={groupLabel} aria-describedby={valid ? helpId : errorId} aria-invalid={!valid}
           value={draft ?? groups} onChange={e => {
             setDraft(e.target.value);
             change({ ...meter, groups: e.target.value.split('+').map(Number) });
           }} onBlur={() => { if (valid) setDraft(undefined); }} />
-        <SettingHelp id={helpId} label={t('study.group')} text={t('study.groupHelp')}/>
+        <SettingHelp id={helpId} label={groupLabel} text={t('study.groupHelp')}/>
       </div>
       {!valid && <p className={styles.note} id={errorId}>{t('study.groupError', { beats: meter.beats })}</p>}
     </details>
@@ -144,7 +265,7 @@ function Arrangement({ study, update }: FieldsProps) {
       }}>{t('study.addBar')}</Button>
     </div>
     {study.tab && <p className={styles.note}>{t('study.tabMeter', { edit: t('ui.editTab') })}</p>}
-    {meters.map((meter, i) => <MeterField key={keys[i]} index={i} meter={meter}
+    {meters.map((meter, i) => <MeterField key={keys[i] ?? i} index={i} meter={meter}
       remove={meters.length > 1 ? () => {
         setKeys(keys.filter((_, k) => k !== i));
         update({ meters: meters.filter((_, k) => k !== i) });
@@ -173,23 +294,24 @@ function Semitones({ title, value, max, change, help }: {
   const { t } = useI18n();
   const helpId = useId();
   // A direction can be chosen before the interval, even while the offset is zero.
-  const [direction, setDirection] = useState(value < 0 ? 'down' : 'up');
+  const [direction, setDirection] = useState<SemitoneDirection>(value < 0 ? 'down' : 'up');
+  const directionLabel = `${title} · ${t('chords.transpose.down')} / ${t('chords.transpose.up')}`;
   return <div role="group" aria-label={title} aria-describedby={help ? helpId : undefined} className={styles.interval}>
     <div className={styles.withHelp}>
       <strong>{title} <span>· {t('study.semitones')}</span></strong>
       {help && <SettingHelp id={helpId} label={title} text={help}/>}
     </div>
     <div className={styles.row}>
-      <select aria-label={t('study.semitones')} value={Math.abs(value)}
-        onChange={e => change(Number(e.target.value) * (direction === 'down' ? -1 : 1))}>
+      <select aria-label={`${title} · ${t('study.semitones')}`} value={Math.abs(value)}
+        onChange={e => change(signedSemitones(Number(e.target.value), direction))}>
         <option value="0">{t('common.off')}</option>
         {Array.from({ length: max }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
       </select>
-      <SegmentedControl ariaLabel={title} value={direction}
+      <SegmentedControl ariaLabel={directionLabel} value={direction}
         options={[{ value: 'down', label: t('chords.transpose.down') }, { value: 'up', label: t('chords.transpose.up') }]}
         onChange={next => {
           setDirection(next);
-          if (value) change(Math.abs(value) * (next === 'down' ? -1 : 1));
+          if (value) change(signedSemitones(value, next));
         }} />
     </div>
   </div>;
@@ -232,13 +354,11 @@ export function StudySettings({ study, update, template, defaultTuning, onTuning
   const { t } = useI18n();
   const toggle = (values: number[], item: number) =>
     values.includes(item) ? values.filter(v => v !== item) : [...values, item];
-  const first = meterKey(study.meters[0]!);
-  const meter = study.meters.every(m => meterKey(m) === first) ? first : first + ' …';
-  const playback = [study.loop && t('common.loop'), study.click && t('metronome.click'),
-    study.backing && t('study.backing'), study.echo && t('displacement.echo')].filter(Boolean).join(' · ');
+  const arrangement = formatArrangementSummary(study);
+  const playback = formatPlaybackSummary(study, t);
   return <Card className={styles.settings}>
     <h2>{t('study.settings')}</h2>
-    <SettingsSection title={t('study.arrange')} hint={meter + ' · ' + study.bpm + ' BPM'}>
+    <SettingsSection title={t('study.arrange')} hint={arrangement}>
       <Arrangement key={template} study={study} update={update}/>
     </SettingsSection>
     <SettingsSection title={t('settings.workspace.title')} hint={formatTuningNotesLowToHigh(study.tuning)}>

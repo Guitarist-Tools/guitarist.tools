@@ -201,3 +201,51 @@ test('only active modules survive saving and reloading an exercise', async ({ pa
   await choose('Melody');
   await expect(field('Pattern')).toHaveValue('1 2 3 5');
 });
+
+test('removing a module does not force its default views onto a later module', async ({ page }) => {
+  const { choose, field } = await openEditor(page);
+  await choose('Rhythm');
+  await expect(field('Show rhythmic grid')).toBeChecked();
+  await choose('Remove · Rhythm', 'Melody');
+  await expect(field('Show rhythmic grid')).not.toBeChecked();
+  await expect(field('Show fretboard')).toBeChecked();
+  await choose('Remove · Melody', 'Tabs');
+  await expect(field('Show rhythmic grid')).not.toBeChecked();
+  await expect(field('Show tabs')).toBeChecked();
+  await choose('Remove · Tabs', 'Melody');
+  await expect(field('Show fretboard')).toBeChecked();
+  await choose('Remove · Melody', 'Chord progression');
+  await expect(field('Show chord chart')).toBeChecked();
+  await expect(field('Show fretboard')).not.toBeChecked();
+});
+
+test('toggling an unedited module off does not show a Remove toast or mark the editor dirty', async ({ page }) => {
+  const { choose, button } = await openEditor(page);
+  await choose('Melody', 'Melody');
+  await expect(button('Undo')).toHaveCount(0);
+  await button('Cancel').click();
+  await expect(button('New exercise')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Unsaved exercise changes' })).toHaveCount(0);
+});
+
+test('restoring a paused TAB after lowering string count restores the TAB tuning and notes', async ({ page }) => {
+  const { choose, button } = await openEditor(page);
+  await page.locator('summary').filter({ hasText: 'Instrument and fretboard' }).click();
+  const six = page.getByRole('radio', { name: '6 strings' });
+  const seven = page.getByRole('radio', { name: '7 strings' });
+  await seven.click();
+  await choose('Tabs');
+  await button('Edit tab').click();
+  const dialog = page.getByRole('dialog', { name: 'Edit tab' });
+  await dialog.getByRole('button', { name: /^Bar 1, step 1, string / }).last().click();
+  await page.keyboard.press('7');
+  await dialog.getByRole('button', { name: 'Apply update' }).click();
+  await choose('Tabs');
+  await expect(button('Tabs')).toHaveAttribute('aria-pressed', 'false');
+  await six.click();
+  await expect(six).toBeChecked();
+  await choose('Tabs');
+  await expect(button('Tabs')).toHaveAttribute('aria-pressed', 'true');
+  await expect(seven).toBeChecked();
+  await expect(page.getByRole('button', { name: /^Bar 1 ·/ })).toContainText('7');
+});

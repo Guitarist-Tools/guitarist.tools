@@ -6,7 +6,7 @@ Choose **Icon** beside the title to pick a Material Symbol. **Automatic** follow
 
 Personal exercises and compatible workouts follow the instrument across profiles. Classic keeps its graded trainers. Use the menu next to a title to edit, duplicate, hide or add to a workout. **Show hidden exercises** makes hidden items available to restore.
 
-![New exercise with settings collapsed and all six module buttons visible](screenshots/exercise-editor/desktop-after.png)
+![New exercise with settings collapsed and all six module buttons visible](screenshots/exercise-editor/new-exercise.png)
 
 ## Exercise settings
 

@@ -29,16 +29,26 @@ export function savedViewChoices(study: Study): ViewChoices {
   return choices;
 }
 
+/** Return the active views currently applicable to a module, for preserving on a detached draft. */
+export function moduleActiveViews(study: Pick<Study, 'views'>, kind: ModuleKind): View[] {
+  return study.views.filter(view => viewModules[view].includes(kind));
+}
+
 /** An explicit choice applies to every module sharing the view. Only new modules supply defaults. */
 export function attachModuleViews(
-  study: Pick<Study, ModuleKind | 'views'>, kind: ModuleKind, choices: ViewChoices, restoring = false,
+  study: Pick<Study, ModuleKind | 'views'>,
+  kind: ModuleKind,
+  choices: ViewChoices,
+  restoring = false,
+  restoredViews: readonly View[] = [],
 ): View[] {
   const views = [...study.views];
   for (const view of Object.keys(viewModules) as View[]) {
     if (!viewModules[view].includes(kind) || views.includes(view)) continue;
-    const useDefault = !restoring && moduleViews[kind] === view &&
-      !moduleKinds.some(k => study[k] && moduleViews[k] === view);
-    if (choices[view] ?? useDefault) views.push(view);
+    const fallback = restoring
+      ? restoredViews.includes(view)
+      : moduleViews[kind] === view && !moduleKinds.some(k => study[k] && moduleViews[k] === view);
+    if (choices[view] ?? fallback) views.push(view);
   }
   return views;
 }
@@ -52,8 +62,15 @@ export function isBlankStudy(study: Study) {
   return !study.views.length && !study.click && !study.countIn && !moduleKinds.some(kind => study[kind]);
 }
 
-/** Keep shared views and unrelated manual selections when a module is removed. */
-export function detachModuleViews(study: Pick<Study, ModuleKind | 'views'>, kind: ModuleKind): View[] {
-  return study.views.filter(view => !viewModules[view].includes(kind)
-    || viewModules[view].some(k => k !== kind && study[k]));
+/** Keep shared views, explicitly enabled standalone fretboard, and unrelated manual selections on removal. */
+export function detachModuleViews(
+  study: Pick<Study, ModuleKind | 'views'>,
+  kind: ModuleKind,
+  choices?: ViewChoices,
+): View[] {
+  return study.views.filter(view =>
+    !viewModules[view].includes(kind)
+    || viewModules[view].some(k => k !== kind && study[k])
+    || (view === 'fretboard' && choices?.fretboard === true),
+  );
 }

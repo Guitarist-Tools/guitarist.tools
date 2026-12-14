@@ -36,7 +36,7 @@ test('author the 7/8 reference from blank and practice after a reload without in
   await field('Bar 1 · Numerator').selectOption('7');
   await field('Bar 1 · Denominator').selectOption('8');
   await page.locator('summary').filter({ hasText: 'Accent groups' }).click();
-  await field('Accent groups').fill('3+2+2');
+  await field('Bar 1 · Accent groups').fill('3+2+2');
   await button('Add bar').click();
   await button('Rhythm').click();
   await field('Steps').fill('14');
@@ -304,35 +304,71 @@ test('accent groups follow the numerator and the tempo note remains independent'
   await page.locator('summary').filter({ hasText: 'Accent groups' }).click();
   const hint = 'Accents fall on the first beat of each group.';
   await expect(page.getByText(hint)).toBeHidden();
-  await button('Accent groups help').hover();
+  await button('Bar 1 · Accent groups help').hover();
   await expect(page.getByRole('tooltip')).toHaveText(hint);
-  await field('Accent groups').hover();
-  await field('Accent groups').fill('3+2');
+  await field('Bar 1 · Accent groups').hover();
+  await field('Bar 1 · Accent groups').fill('3+2');
   await expect(page.getByText('Use positive numbers that add up to 7.')).toBeVisible();
   await expect(page.getByRole('tooltip')).toBeHidden();
-  await expect(field('Accent groups')).toHaveAttribute('aria-invalid', 'true');
+  await expect(field('Bar 1 · Accent groups')).toHaveAttribute('aria-invalid', 'true');
   await expect(button('Add bar')).toBeDisabled();
   await field('Bar 1 · Numerator').selectOption('6');
-  await expect(field('Accent groups')).toHaveValue('6');
-  await field('Accent groups').fill('3+3');
+  await expect(field('Bar 1 · Accent groups')).toHaveValue('6');
+  await field('Bar 1 · Accent groups').fill('3+3');
   await tempoNote.selectOption('3/8');
-  await expect(arrangement).toContainText('6/8');
+  await expect(arrangement).toContainText('6/8 (3+3)');
+  await expect(arrangement).toContainText('3/8');
   await arrangement.click();
   await button('Metronome').click();
   await expect(page.getByRole('spinbutton', { name: 'Tempo (BPM) · 3/8' })).toBeVisible();
 });
 
-test('key change help opens on focus and closes with Escape', async ({page}) => {
+test('key change help opens on focus, stays hoverable, toggles, and closes with Escape', async ({page}) => {
   const {button} = await author(page);
   await page.locator('summary').filter({ hasText: 'Playback and sequence' }).click();
   const help = button('Key change help');
+  const tip = page.getByRole('tooltip');
   const hint = 'With Loop on, the key changes after each set of repeats.';
   await expect(page.getByText(hint)).toBeHidden();
   await help.focus();
-  await expect(page.getByRole('tooltip')).toHaveText(hint);
+  await expect(tip).toHaveText(hint);
+  await help.press('Enter');
+  await expect(tip).toBeHidden();
+  await help.press('Enter');
+  await expect(tip).toBeVisible();
   await help.press('Escape');
-  await expect(page.getByRole('tooltip')).toBeHidden();
+  await expect(tip).toBeHidden();
   await expect(help).toBeFocused();
+  await help.blur();
+  await help.hover();
+  await expect(tip).toBeVisible();
+  await tip.hover();
+  await page.waitForTimeout(200);
+  await expect(tip).toBeVisible();
+});
+
+test('setting help falls back inline when CSS position-area is unsupported', async ({page}) => {
+  await page.addInitScript(() => {
+    const origSupports = CSS.supports.bind(CSS);
+    CSS.supports = ((...args: [string] | [string, string]) => {
+      if (String(args[0]).includes('position-area')) return false;
+      return origSupports(...(args as [string, string]));
+    }) as typeof CSS.supports;
+  });
+  const {button} = await author(page);
+  await page.locator('summary').filter({ hasText: 'Playback and sequence' }).click();
+  const help = button('Key change help');
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toBeHidden();
+  await help.click();
+  await expect(tip).toBeVisible();
+  await expect(tip).not.toHaveAttribute('popover', 'auto');
+  await help.click();
+  await expect(tip).toBeHidden();
+  await help.click();
+  await expect(tip).toBeVisible();
+  await help.press('Escape');
+  await expect(tip).toBeHidden();
 });
 
 test('Melody and saved module controls share the field baseline', async ({page}) => {
@@ -383,13 +419,19 @@ test.describe('touch exercise composition', () => {
     await expect(tip).toBeHidden();
   });
 
-  test('tap key change help and dismiss it with an outside tap', async ({page}) => {
+  test('tap key change help toggles open and closed and dismisses on outside tap', async ({page}) => {
     const {button, field} = await author(page);
     await page.locator('summary').filter({ hasText: 'Playback and sequence' }).tap();
-    await button('Key change help').tap();
-    await expect(page.getByRole('tooltip')).toBeInViewport({ratio: 1});
+    const help = button('Key change help');
+    const tip = page.getByRole('tooltip');
+    await help.tap();
+    await expect(tip).toBeInViewport({ratio: 1});
+    await help.tap();
+    await expect(tip).toBeHidden();
+    await help.tap();
+    await expect(tip).toBeVisible();
     await field('Count-In · Bars').tap();
-    await expect(page.getByRole('tooltip')).toBeHidden();
+    await expect(tip).toBeHidden();
   });
 
   for (const [locale, labels] of Object.entries({ en, bg, fr, ru })) {

@@ -161,7 +161,7 @@ test('a blank TAB follows a grouped 17/16 arrangement through editing and playba
   await page.getByLabel('Bar 1 · Numerator').selectOption('17');
   await page.getByLabel('Bar 1 · Denominator').selectOption('16');
   await page.locator('summary').filter({ hasText: 'Accent groups' }).click();
-  await page.getByLabel('Accent groups', { exact: true }).fill('4+4+4+5');
+  await page.getByLabel('Bar 1 · Accent groups', { exact: true }).fill('4+4+4+5');
   await button('Tabs').click();
   await button('Edit tab').click();
   const dialog = page.getByRole('dialog', { name: 'Edit tab' });

@@ -104,7 +104,7 @@ export const ko: TranslationDictionary = {
   'study.group': "강세 그룹",
   'study.settingHelp': "{setting} 도움말",
   'study.groupHelp': "각 그룹의 첫 박에 강세가 들어갑니다.",
-  'study.groupError': "합이 {beats}이 되도록 양수를 입력하세요.",
+  'study.groupError': "합이 {beats}이(가) 되도록 양수를 입력하세요.",
   'study.beat': "템포 기준 음표",
   'study.shift': "이동 (칸)",
   'study.shiftHelp': "양수는 리듬을 늦추고 음수는 앞당깁니다. 패턴 끝에 도달하면 처음부터 이어집니다.",

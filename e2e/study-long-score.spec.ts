@@ -31,6 +31,16 @@ test('163 seven-string bars use the remaining viewport and follow the selected s
   }, reviseStudy(study));
   await gotoAppRoute(page, '#/exercises?tab=' + study.id);
   await expect(page.locator('[data-fret]')).toHaveCount(1298);
+
+  // WebKit can round subpixel backgrounds away on a 1x display.
+  const zoom = await page.addStyleTag({ content: 'body { zoom: 85%; }' });
+  const strings = page.locator('[data-bar-index="0"] [class*="string"]');
+  await expect(strings).toHaveCount(7);
+  const heights = await strings.evaluateAll(lines =>
+    lines.map(line => line.getBoundingClientRect().height * devicePixelRatio));
+  expect(Math.min(...heights)).toBeGreaterThanOrEqual(1);
+  await zoom.evaluate(style => style.remove());
+
   const sheet = page.locator('[class*="sheet"]').first();
   for (const [width, height] of [[1680, 1200], [1280, 820], [390, 844], [844, 390], [1280, 900]] as const) {
     await page.setViewportSize({ width, height });

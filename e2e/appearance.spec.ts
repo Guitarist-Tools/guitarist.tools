@@ -179,7 +179,7 @@ async function checkContrast(page: Page, view: 'tokens' | 'bending' | 'legato' |
             const cursor = sheet.querySelector('[class*="tabColCurrent"]')!;
             for (const surface of [sheet, cursor]) {
               checkColors(
-                'legato string', line.backgroundColor, getComputedStyle(surface).backgroundColor,
+                'legato string', line.borderBlockStartColor, getComputedStyle(surface).backgroundColor,
                 3, Number(line.opacity),
               );
             }

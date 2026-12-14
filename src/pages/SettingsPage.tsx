@@ -118,7 +118,7 @@ export default function SettingsPage() {
       <SettingsSections
         general={
           <>
-            <AppearanceSettingsCard />
+            <AppearanceSettingsCard leftHanded={data.leftHandedMode} />
 
             <Card className={styles.section}>
               <div className={styles.rowBetween}>

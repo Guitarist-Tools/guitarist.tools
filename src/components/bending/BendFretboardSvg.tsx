@@ -4,6 +4,8 @@ import {
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import type { BendLiveZone, BendPrompt } from '../../domain/bending';
+import { useFretMarkers } from '../../state/useTheme';
+import { FretMarker } from '../fretboard/FretMarker';
 import styles from './BendingDrill.module.css';
 
 interface BendFretboardSvgProps {
@@ -13,8 +15,6 @@ interface BendFretboardSvgProps {
   /** Mirror the diagram horizontally (frets run right-to-left) for left-handed players. */
   leftHanded?: boolean;
 }
-
-const FRET_INLAYS = new Set([3, 5, 7, 9, 12, 15, 17, 19, 21, 24]);
 
 /**
  * Crisp 6-, 7-, or 8-string fretboard window showing the exact starting fret, bend arrow,
@@ -26,6 +26,7 @@ export function BendFretboardSvg({
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
   leftHanded = false,
 }: BendFretboardSvgProps) {
+  const fretMarkers = useFretMarkers();
   const stringLabels = getTuningStringLabels(tuning);
   const stringCount = stringLabels.length;
   const minRelevantFret = Math.min(prompt.bendFret, prompt.anchorFret ?? prompt.bendFret);
@@ -38,7 +39,7 @@ export function BendFretboardSvg({
   const padEdge = 18;
   const padLeft = leftHanded ? padEdge : padLabel;
   const padRight = leftHanded ? padLabel : padEdge;
-  const padTop = 26;
+  const padTop = fretMarkers === 'sideDots' ? 36 : 26;
   const padBottom = 26;
   const cellW = 54;
   const rowH = 22;
@@ -104,15 +105,16 @@ export function BendFretboardSvg({
             />
             {i < fretCount && (
               <>
-                {FRET_INLAYS.has(fretNum) &&
-                  (fretNum === 12 || fretNum === 24 ? (
-                    <>
-                      <circle cx={cellCenterX} cy={padTop + boardH * 0.25} r={3.5} className={styles.fretInlay} />
-                      <circle cx={cellCenterX} cy={padTop + boardH * 0.75} r={3.5} className={styles.fretInlay} />
-                    </>
-                  ) : (
-                    <circle cx={cellCenterX} cy={padTop + boardH * 0.5} r={3.5} className={styles.fretInlay} />
-                  ))}
+                <FretMarker
+                  fret={fretNum}
+                  variant={fretMarkers}
+                  leftHanded={leftHanded}
+                  x={cellCenterX - cellW / 2}
+                  y={padTop - 8}
+                  width={cellW}
+                  height={boardH + 16}
+                  sideY={-21}
+                />
                 <text
                   x={cellCenterX}
                   y={padTop + boardH + 22}

@@ -11,11 +11,26 @@ export function ShortcutHelpProvider({ children }: { children: ReactNode }) {
   const [help, setHelp] = useState<{ locationKey: string; scopes: ShortcutScope[] } | null>(null);
   const activeHelp = help && help.locationKey === locationKey ? help : null;
 
+  const syncOpenScopes = useCallback(() => {
+    setHelp((prev) => {
+      if (!prev) return prev;
+      const next = [...new Set(registrations.current.values())];
+      if (next.length === prev.scopes.length && next.every((scope, idx) => scope === prev.scopes[idx])) {
+        return prev;
+      }
+      return { ...prev, scopes: next };
+    });
+  }, []);
+
   const register = useCallback((scope: ShortcutScope) => {
     const id = Symbol(scope);
     registrations.current.set(id, scope);
-    return () => { registrations.current.delete(id); };
-  }, []);
+    syncOpenScopes();
+    return () => {
+      registrations.current.delete(id);
+      syncOpenScopes();
+    };
+  }, [syncOpenScopes]);
   const open = useCallback(() => {
     setHelp({ locationKey, scopes: [...new Set(registrations.current.values())] });
   }, [locationKey]);

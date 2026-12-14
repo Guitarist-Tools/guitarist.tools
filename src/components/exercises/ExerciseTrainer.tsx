@@ -1,17 +1,8 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
-import { BassDrillPanel } from '../bass/BassDrillPanel';
-import { BendingDrill } from '../bending/BendingDrill';
-import { OpenChordProgressionsDrill } from '../chords/OpenChordProgressionsDrill';
-import { StrummingPatternsDrill } from '../chords/StrummingPatternsDrill';
-import { CagedStepper, type CagedDrillMode } from '../fretboard/CagedStepper';
-import { LegatoDrill } from '../legato/LegatoDrill';
+import type { CagedDrillMode } from '../fretboard/CagedStepper';
 import { CagedMetronomeDeck } from '../metronome/MetronomeDeck';
 import { PracticeMetronome } from '../metronome/PracticeMetronome';
-import { NativeCoreAudioSync } from '../rhythm/NativeCoreAudioSync';
-import { CallResponseDrill } from '../rhythm/CallResponseDrill';
-import { RhythmSyncMonitor } from '../rhythm/RhythmSyncMonitor';
-import { AdvancedHeatmap } from './AdvancedHeatmap';
 import { EXERCISE_MAP } from '../../data/exercises';
 import type { ExerciseDefinition } from '../../domain/exerciseLibrary';
 import type { ExercisePreferences } from '../../domain/exercisePrefs';
@@ -20,11 +11,65 @@ import type { Subdivision } from '../../domain/types';
 import type { WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { useI18n } from '../../i18n/useI18n';
 import { PracticeContext, usePractice, type PracticeContextValue } from '../../state/practiceContext';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { Card } from '../ui/Primitives';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
-import { GuideTones } from './GuideTones';
-import { RhythmicDisplacement } from './RhythmicDisplacement';
 import styles from '../../pages/ExercisesPage.module.css';
+
+const BassDrillPanel = lazyWithRetry(
+  () => import('../bass/BassDrillPanel').then((m) => ({ default: m.BassDrillPanel })),
+  'trainer-bass-drill',
+);
+const BendingDrill = lazyWithRetry(
+  () => import('../bending/BendingDrill').then((m) => ({ default: m.BendingDrill })),
+  'trainer-bending',
+);
+const OpenChordProgressionsDrill = lazyWithRetry(
+  () =>
+    import('../chords/OpenChordProgressionsDrill').then((m) => ({
+      default: m.OpenChordProgressionsDrill,
+    })),
+  'trainer-open-chords',
+);
+const StrummingPatternsDrill = lazyWithRetry(
+  () =>
+    import('../chords/StrummingPatternsDrill').then((m) => ({
+      default: m.StrummingPatternsDrill,
+    })),
+  'trainer-strumming',
+);
+const CagedStepper = lazyWithRetry(
+  () => import('../fretboard/CagedStepper').then((m) => ({ default: m.CagedStepper })),
+  'trainer-caged',
+);
+const LegatoDrill = lazyWithRetry(
+  () => import('../legato/LegatoDrill').then((m) => ({ default: m.LegatoDrill })),
+  'trainer-legato',
+);
+const NativeCoreAudioSync = lazyWithRetry(
+  () => import('../rhythm/NativeCoreAudioSync').then((m) => ({ default: m.NativeCoreAudioSync })),
+  'trainer-native-core-audio-sync',
+);
+const CallResponseDrill = lazyWithRetry(
+  () => import('../rhythm/CallResponseDrill').then((m) => ({ default: m.CallResponseDrill })),
+  'trainer-call-response',
+);
+const RhythmSyncMonitor = lazyWithRetry(
+  () => import('../rhythm/RhythmSyncMonitor').then((m) => ({ default: m.RhythmSyncMonitor })),
+  'trainer-rhythm-sync-monitor',
+);
+const AdvancedHeatmap = lazyWithRetry(
+  () => import('./AdvancedHeatmap').then((m) => ({ default: m.AdvancedHeatmap })),
+  'trainer-advanced-heatmap',
+);
+const GuideTones = lazyWithRetry(
+  () => import('./GuideTones').then((m) => ({ default: m.GuideTones })),
+  'trainer-guide-tones',
+);
+const RhythmicDisplacement = lazyWithRetry(
+  () => import('./RhythmicDisplacement').then((m) => ({ default: m.RhythmicDisplacement })),
+  'trainer-rhythmic-displacement',
+);
 
 interface CagedExercisePanelProps {
   readonly drillMode: CagedDrillMode;
@@ -151,6 +196,7 @@ function PracticeSettings({ seed, children }: { seed: Partial<ExercisePreference
 
 export function ExerciseTrainer(props: TrainerProps) {
   const { data } = usePractice();
+  const { t } = useI18n();
   const { definition, workoutContext, bpm, pattern } = props;
   const { trainer, settings } = definition;
   const customized = workoutContext || bpm !== undefined ||
@@ -203,5 +249,10 @@ export function ExerciseTrainer(props: TrainerProps) {
   };
 
   const seed = customized ? initialPrefs(props) : undefined;
-  return seed ? <PracticeSettings seed={seed}>{panel()}</PracticeSettings> : panel();
+  const content = (
+    <Suspense fallback={<div role="status" aria-busy="true">{t('common.loading')}</div>}>
+      {panel()}
+    </Suspense>
+  );
+  return seed ? <PracticeSettings seed={seed}>{content}</PracticeSettings> : content;
 }

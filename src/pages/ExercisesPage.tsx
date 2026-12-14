@@ -5,8 +5,6 @@ import { moduleKinds } from '../domain/studyModules';
 import { studyIcon } from '../domain/studyIcons';
 import { resolveAdvancedHeatmap } from '../domain/advancedHeatmap';
 import { formatChordSymbol } from '../domain/chordCatalog';
-import { StudyPlayer } from '../components/studies/StudyPlayer';
-import { ExerciseTrainer } from '../components/exercises/ExerciseTrainer';
 import { ModuleBadges } from '../components/studies/ModuleBadges';
 import { ExerciseFilters } from '../components/exercises/ExerciseOrganization';
 import { useExerciseFilter, type ExerciseFilter } from '../components/exercises/useExerciseFilter';
@@ -36,10 +34,19 @@ import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { PageHeader } from '../components/ui/PageHeader';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import styles from './ExercisesPage.module.css';
 
 const StudyEditor = lazy(() => import('../components/studies/StudyEditor'));
 const Transcription = lazy(() => import('../components/transcription/Transcription'));
+const StudyPlayer = lazyWithRetry(
+  () => import('../components/studies/StudyPlayer').then((m) => ({ default: m.StudyPlayer })),
+  'study-player',
+);
+const ExerciseTrainer = lazyWithRetry(
+  () => import('../components/exercises/ExerciseTrainer').then((m) => ({ default: m.ExerciseTrainer })),
+  'exercise-trainer',
+);
 
 const CATEGORY_KEYS: Readonly<Record<ExerciseCategoryId, TranslationKey>> = {
   chords: 'exercises.cat.chords',
@@ -504,7 +511,7 @@ export default function ExercisesPage() {
       {!study && outside && <p className={styles.note} role="status">{t('exercises.outsideMode.banner')}</p>}
       {(study?.cues || definition?.cues) && <p className={styles.note}>{study?.cues ?? definition?.cues}</p>}
       <ExerciseIdentity.Provider value={definition} key={activeId}>
-        <Suspense fallback={<div aria-busy="true">{t('common.loading')}</div>}>
+        <Suspense fallback={<div role="status" aria-busy="true">{t('common.loading')}</div>}>
           {study ? <StudyPlayer study={study} onPlayingChange={setPlaying} onEdit={() => navigate('/exercises?edit=' + study.id)} /> : <ExerciseTrainer definition={definition!} pattern={initialPattern} />}
         </Suspense>
       </ExerciseIdentity.Provider>

@@ -7,19 +7,20 @@ import {
   MIN_SYNC_COMPENSATION_MS,
 } from '../../tracks/recordingSyncCalibration';
 import {
-  formatRecordingDuration,
   RECORDING_CHANNEL_OPTIONS,
   type RecordingChannelMode,
   type RecordingMediaMode,
 } from '../../tracks/recordingUtils';
 import type {
   PlayAlongRecorderController,
-  RecorderElapsedListener,
   RecorderMeterListener,
   RecorderMeterSnapshot,
 } from '../../tracks/usePlayAlongRecorder';
+import { RecorderElapsedText } from './RecorderElapsedText';
 import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
 import styles from './VideoRecorderPanel.module.css';
+
+export { RecorderElapsedText };
 
 interface VideoRecorderPanelProps {
   readonly recorder: PlayAlongRecorderController;
@@ -60,39 +61,6 @@ function canUseNativePip(videoEl: HTMLVideoElement | null): boolean {
 function formatDbfs(db: number, t: TranslateFn): string {
   return db <= -58 ? t('recorder.dbfsEmpty') : t('recorder.dbfsUnit', { db });
 }
-
-/** Zero-re-render recording clock driven directly via DOM textContent from `subscribeElapsed`. */
-export const RecorderElapsedText = memo(function RecorderElapsedText({
-  getElapsedSec,
-  subscribeElapsed,
-  prefix = '',
-  suffix = '',
-}: {
-  readonly getElapsedSec: () => number;
-  readonly subscribeElapsed: (listener: RecorderElapsedListener) => () => void;
-  readonly prefix?: string;
-  readonly suffix?: string;
-}) {
-  const spanRef = useRef<HTMLSpanElement | null>(null);
-
-  useEffect(() => {
-    const sync = (sec: number) => {
-      if (spanRef.current) {
-        spanRef.current.textContent = `${prefix}${formatRecordingDuration(sec)}${suffix}`;
-      }
-    };
-    sync(getElapsedSec());
-    return subscribeElapsed(sync);
-  }, [getElapsedSec, subscribeElapsed, prefix, suffix]);
-
-  return (
-    <span ref={spanRef} className="mono-tabular">
-      {prefix}
-      {formatRecordingDuration(getElapsedSec())}
-      {suffix}
-    </span>
-  );
-});
 
 /** Zero-re-render compositor-only (`scaleX`) loudness meter(s) driven via `subscribeMeters`. */
 const RecorderDualMeters = memo(function RecorderDualMeters({

@@ -43,10 +43,11 @@ function sleep(ms: number): Promise<void> {
  * Loads a dynamically imported React page or panel module with resilience against transient
  * Vite `504 Outdated Optimize Dep` re-bundling or stale post-deploy chunk hashes.
  */
-export async function importWithRetry<P extends object = Record<string, never>>(
-  factory: () => Promise<{ default: ComponentType<P> }>,
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function importWithRetry<T extends ComponentType<any>>(
+  factory: () => Promise<{ default: T }>,
   options: LazyRetryOptions,
-): Promise<{ default: ComponentType<P> }> {
+): Promise<{ default: T }> {
   const storage = options.storage !== undefined ? options.storage : getDefaultStorage();
   const guardKey = `${RELOAD_GUARD_PREFIX}${options.key}`;
   const retryDelayMs = options.retryDelayMs ?? 120;
@@ -82,7 +83,7 @@ export async function importWithRetry<P extends object = Record<string, never>>(
           });
         triggerReload();
         // Keep Suspense fallback visible while the browser/WebView reloads instead of crashing the tree.
-        return new Promise<{ default: ComponentType<P> }>(() => {});
+        return new Promise<{ default: T }>(() => {});
       }
       throw secondErr;
     }
@@ -90,9 +91,10 @@ export async function importWithRetry<P extends object = Record<string, never>>(
 }
 
 /** React.lazy wrapper with automatic chunk-fetch retry & self-healing reload guard. */
-export function lazyWithRetry<P extends object = Record<string, never>>(
-  factory: () => Promise<{ default: ComponentType<P> }>,
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function lazyWithRetry<T extends ComponentType<any>>(
+  factory: () => Promise<{ default: T }>,
   key: string,
-): LazyExoticComponent<ComponentType<P>> {
-  return lazy(() => importWithRetry<P>(factory, { key }));
+): LazyExoticComponent<T> {
+  return lazy(() => importWithRetry<T>(factory, { key }));
 }

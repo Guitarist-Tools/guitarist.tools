@@ -85,12 +85,13 @@ vi.mock('react', async () => {
       return rt.slots[idx] as { current: T };
     },
     useState: <T,>(init: T | (() => T)) => {
+      const slots = rt.slots;
       const idx = rt.index++;
-      if (!(idx in rt.slots)) rt.slots[idx] = typeof init === 'function' ? (init as () => T)() : init;
+      if (!(idx in slots)) slots[idx] = typeof init === 'function' ? (init as () => T)() : init;
       const setState = (next: T | ((prev: T) => T)) => {
-        rt.slots[idx] = typeof next === 'function' ? (next as (prev: T) => T)(rt.slots[idx] as T) : next;
+        slots[idx] = typeof next === 'function' ? (next as (prev: T) => T)(slots[idx] as T) : next;
       };
-      return [rt.slots[idx] as T, setState] as const;
+      return [slots[idx] as T, setState] as const;
     },
     useMemo: <T,>(factory: () => T, deps?: readonly unknown[]) => {
       const idx = rt.index++;
@@ -340,6 +341,7 @@ vi.mock('./layout/mobileImmersiveContext', () => ({
 
 import { PedalboardModal } from './tabs/PedalboardModal';
 import { TabBuilderEditor } from './tabBuilder/TabBuilderEditor';
+import { RigDesktopRecorderHost, type RigDesktopRecorderHostProps } from './rig/RigDesktopRecorderHost';
 import RigBuilderPage from '../pages/RigBuilderPage';
 import { StemMixer } from './tracks/StemMixer';
 import { MobileStemMixer } from './tracks/MobileStemMixer';
@@ -545,6 +547,35 @@ describe('Batch 4 navigation guards and Beat Annotation modal', () => {
 
   it('AUD-022 & AUD-027: RigBuilderPage disables onSave while recording and guards JSON import when dirty', () => {
     mocks.playAlongStatus = 'recording';
+    const initialTree = renderComponent(RigBuilderPage, {});
+
+    // Open the lazy Desktop recorder panel so RigDesktopRecorderHost mounts and reports active recording
+    const recordBtn = collectElements(initialTree).find(
+      (el) => el.props.title === en['rig.openRecorderTitle'],
+    );
+    expect(recordBtn).toBeDefined();
+    (recordBtn!.props.onClick as () => void)();
+
+    const openTree = renderComponent(RigBuilderPage, {});
+    const hostEl = collectElements(openTree).find(
+      (el) =>
+        typeof el.props.onRecordingActiveChange === 'function' &&
+        typeof el.props.onRecorderStateChange === 'function',
+    );
+    expect(hostEl).toBeDefined();
+
+    // Run RigDesktopRecorderHost in an isolated hook snapshot so its effects feed RigBuilderPage callbacks
+    const savedSlots = rt.slots;
+    const savedIndex = rt.index;
+    const savedEffects = rt.effects;
+    const savedEffectIndex = rt.effectIndex;
+    resetRuntime();
+    renderComponent(RigDesktopRecorderHost, hostEl!.props as unknown as RigDesktopRecorderHostProps);
+    rt.slots = savedSlots;
+    rt.index = savedIndex;
+    rt.effects = savedEffects;
+    rt.effectIndex = savedEffectIndex;
+
     const tree = renderComponent(RigBuilderPage, {});
     const lastGuard = mocks.setGuard.mock.calls.at(-1)?.[0];
     expect(lastGuard).toBeTruthy();
@@ -561,6 +592,10 @@ describe('Batch 4 navigation guards and Beat Annotation modal', () => {
     });
     expect(mocks.guardAction).toHaveBeenCalledTimes(1);
     expect(fakeFile.text).not.toHaveBeenCalled();
+
+    // Discarding via guard resets and closes the desktop recorder cleanly
+    lastGuard?.onDiscard?.();
+    expect(mocks.playAlongResetPreview).toHaveBeenCalledTimes(1);
   });
 
   it('AUD-022: StemMixer and MobileStemMixer register keyed recording guards without churning on recorder ticks', () => {

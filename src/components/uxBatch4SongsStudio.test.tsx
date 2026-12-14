@@ -211,7 +211,7 @@ vi.mock('../sync/syncApi', () => ({
   SYNC_SONGS_UPDATED_EVENT: 'sync:songs',
 }));
 
-import TrackExtractionPage from '../pages/TrackExtractionPage';
+import { DesktopTrackExtractionStudio } from './tracks/DesktopTrackExtractionStudio';
 import { MobileSongsStudio } from './tracks/MobileSongsStudio';
 
 function makeJob(id: string, status: TrackJobRecord['status'] = 'completed'): TrackJobRecord {
@@ -241,8 +241,7 @@ function makeJob(id: string, status: TrackJobRecord['status'] = 'completed'): Tr
 }
 
 function renderDesktopStudio(): ReactNode {
-  const outer = TrackExtractionPage() as ElementLike;
-  return renderComponent(outer.type as () => ReactNode, {});
+  return renderComponent(DesktopTrackExtractionStudio, {});
 }
 
 describe('Batch 4 Songs Studio: URL history sync, delete error toast, and SSE recovery', () => {

@@ -304,6 +304,237 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
     errors.assertClean();
   });
 
+  test('Portrait Tabs view Loop toggle creates a visible range with touch-draggable Start & End handles', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await initPreset(page, 'studio');
+    await seedFortyBarTabAndWorkout(page);
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, `#/tabs?tab=${TAB_ID}`);
+    await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+
+    const toolbar = page.locator('[data-mobile-tab-toolbar="true"]');
+    const loopBtn = toolbar.getByRole('button', { name: /^Loop$/i });
+    await expect(loopBtn).toBeVisible();
+    await expect(loopBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('[data-loop-handle]')).toHaveCount(0);
+    await expect(page.locator('[class*="colSelected"]')).toHaveCount(0);
+
+    // Enable Loop -> immediately seeds a highlighted 1-bar range with Start & End handles
+    await loopBtn.click();
+    await expect(loopBtn).toHaveAttribute('aria-pressed', 'true');
+
+    const startHandle = page.locator('[data-loop-handle="start"]');
+    const endHandle = page.locator('[data-loop-handle="end"]');
+    await expect(startHandle).toBeVisible();
+    await expect(endHandle).toBeVisible();
+    await expect(startHandle).toHaveAttribute('role', 'slider');
+    await expect(endHandle).toHaveAttribute('role', 'slider');
+    await expect(startHandle).toHaveAttribute('aria-valuetext', 'Bar 1, step 1');
+    await expect(endHandle).toHaveAttribute('aria-valuetext', 'Bar 1, step 8');
+
+    const initialSelectedCount = await page.locator('[class*="colSelected"]').count();
+    expect(initialSelectedCount).toBe(8);
+
+    // Zero horizontal overflow with handles rendered
+    const overflowX = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflowX).toBeLessThanOrEqual(1);
+
+    // Touch-drag End handle across to Bar 2
+    const bar2Box = await page.locator('[data-bar-staff="true"][data-bar-idx="1"]').boundingBox();
+    expect(bar2Box).not.toBeNull();
+    await page.evaluate(
+      ({ targetX, targetY }) => {
+        const handle = document.querySelector<HTMLElement>('[data-loop-handle="end"]');
+        if (!handle) throw new Error('Missing end loop handle');
+        const r = handle.getBoundingClientRect();
+        const startX = r.left + r.width / 2;
+        const startY = r.top + r.height / 2;
+        handle.dispatchEvent(
+          new PointerEvent('pointerdown', {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            pointerId: 7,
+            pointerType: 'touch',
+            clientX: startX,
+            clientY: startY,
+          }),
+        );
+        window.dispatchEvent(
+          new PointerEvent('pointermove', {
+            bubbles: true,
+            pointerId: 7,
+            pointerType: 'touch',
+            clientX: targetX,
+            clientY: targetY,
+          }),
+        );
+        window.dispatchEvent(
+          new PointerEvent('pointerup', {
+            bubbles: true,
+            pointerId: 7,
+            pointerType: 'touch',
+            clientX: targetX,
+            clientY: targetY,
+          }),
+        );
+      },
+      {
+        targetX: bar2Box!.x + bar2Box!.width * 0.75,
+        targetY: bar2Box!.y + bar2Box!.height / 2,
+      },
+    );
+
+    await expect(endHandle).toHaveAttribute('aria-valuetext', /^Bar 2,/);
+    const expandedSelectedCount = await page.locator('[class*="colSelected"]').count();
+    expect(expandedSelectedCount).toBeGreaterThan(initialSelectedCount);
+
+    // Touch-drag Start handle rightward within Bar 1
+    const bar1Box = await page.locator('[data-bar-staff="true"][data-bar-idx="0"]').boundingBox();
+    expect(bar1Box).not.toBeNull();
+    await page.evaluate(
+      ({ targetX, targetY }) => {
+        const handle = document.querySelector<HTMLElement>('[data-loop-handle="start"]');
+        if (!handle) throw new Error('Missing start loop handle');
+        const r = handle.getBoundingClientRect();
+        handle.dispatchEvent(
+          new PointerEvent('pointerdown', {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            pointerId: 8,
+            pointerType: 'touch',
+            clientX: r.left + r.width / 2,
+            clientY: r.top + r.height / 2,
+          }),
+        );
+        window.dispatchEvent(
+          new PointerEvent('pointermove', {
+            bubbles: true,
+            pointerId: 8,
+            pointerType: 'touch',
+            clientX: targetX,
+            clientY: targetY,
+          }),
+        );
+        window.dispatchEvent(
+          new PointerEvent('pointerup', {
+            bubbles: true,
+            pointerId: 8,
+            pointerType: 'touch',
+            clientX: targetX,
+            clientY: targetY,
+          }),
+        );
+      },
+      {
+        targetX: bar1Box!.x + bar1Box!.width * 0.5,
+        targetY: bar1Box!.y + bar1Box!.height / 2,
+      },
+    );
+
+    const movedStartVal = Number(await startHandle.getAttribute('aria-valuenow'));
+    expect(movedStartVal).toBeGreaterThan(0);
+
+    // Keyboard arrow nudge adjusts handle and preserves focus
+    await startHandle.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(startHandle).toBeFocused();
+    expect(Number(await startHandle.getAttribute('aria-valuenow'))).toBe(movedStartVal + 1);
+
+    // Disable Loop -> clears range and handles cleanly
+    await loopBtn.click();
+    await expect(loopBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('[data-loop-handle]')).toHaveCount(0);
+    await expect(page.locator('[class*="colSelected"]')).toHaveCount(0);
+
+    errors.assertClean();
+  });
+
+  test('Portrait Session TabPlayer Loop toggle creates a visible range with touch-draggable handles', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await initPreset(page, 'studio');
+    await seedFortyBarTabAndWorkout(page);
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, `#/session/${WORKOUT_ID}`);
+    const scoreViewport = page.locator('[data-tab-scroll-viewport="true"]');
+    await expect(scoreViewport).toBeVisible();
+    await scoreViewport.locator('[data-measure-bar="0"]').waitFor({ state: 'visible' });
+
+    const controls = page.locator('[data-tab-player-controls="true"]');
+    const loopBtn = controls.getByRole('button', { name: /^Loop/i });
+    await expect(loopBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(scoreViewport.locator('[data-loop-handle]')).toHaveCount(0);
+
+    await loopBtn.click();
+    await expect(loopBtn).toHaveAttribute('aria-pressed', 'true');
+
+    const startHandle = scoreViewport.locator('[data-loop-handle="start"]');
+    const endHandle = scoreViewport.locator('[data-loop-handle="end"]');
+    await expect(startHandle).toBeVisible();
+    await expect(endHandle).toBeVisible();
+
+    const endBefore = Number(await endHandle.getAttribute('aria-valuenow'));
+    const bar2Box = await scoreViewport.locator('[data-measure-bar="1"]').boundingBox();
+    expect(bar2Box).not.toBeNull();
+
+    await page.evaluate(
+      ({ targetX, targetY }) => {
+        const handle = document.querySelector<HTMLElement>(
+          '[data-tab-scroll-viewport="true"] [data-loop-handle="end"]',
+        );
+        if (!handle) throw new Error('Missing TabPlayer end loop handle');
+        const r = handle.getBoundingClientRect();
+        handle.dispatchEvent(
+          new PointerEvent('pointerdown', {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            pointerId: 9,
+            pointerType: 'touch',
+            clientX: r.left + r.width / 2,
+            clientY: r.top + r.height / 2,
+          }),
+        );
+        window.dispatchEvent(
+          new PointerEvent('pointermove', {
+            bubbles: true,
+            pointerId: 9,
+            pointerType: 'touch',
+            clientX: targetX,
+            clientY: targetY,
+          }),
+        );
+        window.dispatchEvent(
+          new PointerEvent('pointerup', {
+            bubbles: true,
+            pointerId: 9,
+            pointerType: 'touch',
+            clientX: targetX,
+            clientY: targetY,
+          }),
+        );
+      },
+      {
+        targetX: bar2Box!.x + bar2Box!.width * 0.75,
+        targetY: bar2Box!.y + bar2Box!.height / 2,
+      },
+    );
+
+    const endAfter = Number(await endHandle.getAttribute('aria-valuenow'));
+    expect(endAfter).toBeGreaterThan(endBefore);
+
+    errors.assertClean();
+  });
+
   test('Portrait Tabs view with active GlobalRigBar and 59px safe-top has zero overlap before and after scrolling', async ({
     page,
   }) => {

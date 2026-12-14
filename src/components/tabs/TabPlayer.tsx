@@ -48,6 +48,7 @@ import { BpmInput } from './BpmInput';
 import { MetronomePopoverControl } from './MetronomePopoverControl';
 import { MobileTabPlayerBar } from './MobileTabPlayerBar';
 import { PedalboardModal } from './PedalboardModal';
+import { createDefaultTabLoopRange } from './tabLoopKeyboard';
 import { TabSheetView } from './TabSheetView';
 import { TabTuningControl } from './TabTuningControl';
 import { useI18n } from '../../i18n/useI18n';
@@ -108,7 +109,9 @@ export function TabPlayer({
   });
 
   const [loopEnabled, setLoopEnabled] = useState<boolean>(tabPrefs.loopEnabled);
-  const [loopRange, setLoopRange] = useState<TabLoopRange | null>(null);
+  const [loopRange, setLoopRange] = useState<TabLoopRange | null>(() =>
+    tabPrefs.loopEnabled ? createDefaultTabLoopRange(track.bars, 0) : null,
+  );
   const [metronome, setMetronome] = useState<TabMetronomeConfig>(() => ({
     enabled: tabPrefs.metronomeEnabled,
     beatsPerBar: tabPrefs.metronomeBeatsPerBar,
@@ -291,9 +294,15 @@ export function TabPlayer({
       updateExercisePrefs('tabPlayer', { loopEnabled: false });
       engineRef.current?.setLoop(false, null);
     } else {
+      const nextRange =
+        loopRange ?? createDefaultTabLoopRange(track.bars, cursorPosRef.current?.bar ?? 0);
       setLoopEnabled(true);
+      setLoopRange(nextRange);
       updateExercisePrefs('tabPlayer', { loopEnabled: true });
-      engineRef.current?.setLoop(true, loopRange);
+      engineRef.current?.setLoop(true, nextRange);
+      if (nextRange && !isPlaying) {
+        publishCursor({ bar: nextRange.startBar, step: nextRange.startStep });
+      }
     }
   };
 

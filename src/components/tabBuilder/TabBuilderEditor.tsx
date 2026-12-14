@@ -136,6 +136,7 @@ import { PedalboardModal } from '../tabs/PedalboardModal';
 import { BarContextMenu, type BarContextMenuState } from './BarContextMenu';
 import { applyBarEdit, type BarAnchors, type BarEdit } from './barHistory';
 import { TabBuilderToolbar, type TabSectionAnchor } from './TabBuilderToolbar';
+import { createDefaultTabLoopRange } from '../tabs/tabLoopKeyboard';
 import { TabBuilderCanvas } from './TabBuilderCanvas';
 import { useOpenShortcutHelp, useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
@@ -287,7 +288,7 @@ function TrackEditor({
   const speedRampConfigRef = useRef(speedRampConfig);
   const speedRampStateRef = useRef(speedRampState);
   const lastRampIterationRef = useRef(0);
-  const loopEnabledRef = useRef(true);
+  const loopEnabledRef = useRef(false);
   const matchAccuracyRef = useRef<number | null>(null);
   const updateExercisePrefsRef = useRef(updateExercisePrefs);
   const [volume, setVolume] = useState<number>(tabPrefs.playbackVolume);
@@ -322,7 +323,7 @@ function TrackEditor({
   }, []);
   const [noteClipboard, setNoteClipboard] = useState<TabNoteClipboard | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [loopEnabled, setLoopEnabled] = useState(true);
+  const [loopEnabled, setLoopEnabled] = useState(false);
   useEffect(() => {
     loopEnabledRef.current = loopEnabled;
   }, [loopEnabled]);
@@ -744,7 +745,7 @@ function TrackEditor({
       const maxStep = Math.max(0, (bars[bar]?.stepsPerBar ?? 16) - 1);
       const step = Math.max(0, Math.min(maxStep, pos.step));
       const clampedPos = { bar, step };
-      const { startPos, nextLoopRange } = resolveSeekWithLoop(
+      const { startPos, nextLoopEnabled, nextLoopRange } = resolveSeekWithLoop(
         clampedPos,
         loopEnabled,
         activeLoopRange,
@@ -752,11 +753,15 @@ function TrackEditor({
       if (activeLoopRange && !nextLoopRange) {
         setSelection(null);
         shiftAnchorRef.current = null;
+        if (nextLoopEnabled !== loopEnabled) {
+          loopEnabledRef.current = nextLoopEnabled;
+          setLoopEnabled(nextLoopEnabled);
+        }
       }
       publishPlayCursor(startPos);
       if (isPlaying && engineRef.current) {
         resetMatchingState();
-        engineRef.current.setLoop(loopEnabled, nextLoopRange);
+        engineRef.current.setLoop(nextLoopEnabled, nextLoopRange);
         engineRef.current.start(startPos, { skipCountIn: true });
       }
     },
@@ -863,6 +868,7 @@ function TrackEditor({
         endBar: barIndex,
         endStep: Math.max(0, target.stepsPerBar - 1),
       });
+      loopEnabledRef.current = true;
       setLoopEnabled(true);
       setStatusMessage(`Looping bar ${barIndex + 1}`);
     },
@@ -1170,6 +1176,11 @@ function TrackEditor({
       }
       setSelection(null);
       shiftAnchorRef.current = null;
+      if (loopEnabledRef.current) {
+        loopEnabledRef.current = false;
+        setLoopEnabled(false);
+        engineRef.current?.setLoop(false, null);
+      }
       setCursor(next);
     },
     [safeCursor.barIndex, safeCursor.stepInBar],
@@ -1778,6 +1789,11 @@ function TrackEditor({
         e.preventDefault();
         setSelection(null);
         shiftAnchorRef.current = null;
+        if (loopEnabledRef.current) {
+          loopEnabledRef.current = false;
+          setLoopEnabled(false);
+          engineRef.current?.setLoop(false, null);
+        }
         return;
       }
 
@@ -2071,6 +2087,37 @@ function TrackEditor({
     ],
   );
 
+  const handleToggleLoop = useCallback(() => {
+    if (loopEnabledRef.current) {
+      loopEnabledRef.current = false;
+      setLoopEnabled(false);
+      setSelection(null);
+      shiftAnchorRef.current = null;
+      engineRef.current?.setLoop(false, null);
+      setStatusMessage('Loop disabled');
+      return;
+    }
+
+    loopEnabledRef.current = true;
+    setLoopEnabled(true);
+    const anchorBar = isPlayingRef.current ? playCursorRef.current.bar : safeCursor.barIndex;
+    const nextRange = safeSelection ?? createDefaultTabLoopRange(bars, anchorBar);
+    if (nextRange) {
+      setSelection(nextRange);
+      shiftAnchorRef.current = null;
+      engineRef.current?.setLoop(true, nextRange);
+      if (!isPlayingRef.current) {
+        publishPlayCursor({ bar: nextRange.startBar, step: nextRange.startStep });
+      }
+      setStatusMessage(
+        `Loop enabled: Bar ${nextRange.startBar + 1}.${nextRange.startStep + 1} to Bar ${nextRange.endBar + 1}.${nextRange.endStep + 1}`,
+      );
+    } else {
+      engineRef.current?.setLoop(true, null);
+      setStatusMessage('Loop enabled');
+    }
+  }, [bars, publishPlayCursor, safeCursor.barIndex, safeSelection]);
+
   const handleChangeSpeedRamp = useCallback(
     (next: SpeedRampConfig) => {
       const wasEnabled = speedRampConfigRef.current.enabled;
@@ -2086,13 +2133,20 @@ function TrackEditor({
         setSpeedRatio(ratio);
         updateExercisePrefs('tabPlayer', { speedRamp: next, speedRatio: ratio });
         if (!loopEnabledRef.current) {
+          loopEnabledRef.current = true;
           setLoopEnabled(true);
+          if (!safeSelection) {
+            const defaultRange = createDefaultTabLoopRange(barsRef.current, safeCursor.barIndex);
+            if (defaultRange) {
+              setSelection(defaultRange);
+            }
+          }
         }
       } else {
         updateExercisePrefs('tabPlayer', { speedRamp: next });
       }
     },
-    [updateExercisePrefs],
+    [safeCursor.barIndex, safeSelection, updateExercisePrefs],
   );
 
   const handleResetSpeedRamp = useCallback(() => {
@@ -2198,7 +2252,7 @@ function TrackEditor({
         canvasId={canvasId}
         onTogglePlay={handleTogglePlay}
         onStop={handleStop}
-        onToggleLoop={() => setLoopEnabled((v) => !v)}
+        onToggleLoop={handleToggleLoop}
         onToggleMatch={handleToggleMatch}
         onChangeMetronome={handleMetronomeChange}
         onChangeBpm={handleChangeToolbarBpm}
@@ -2315,6 +2369,7 @@ function TrackEditor({
         tuning={tuning}
         cursor={safeCursor}
         selection={safeSelection}
+        loopEnabled={loopEnabled}
         playCursor={null}
         subscribePlayCursor={subscribePlayCursor}
         isPlaying={isPlaying}

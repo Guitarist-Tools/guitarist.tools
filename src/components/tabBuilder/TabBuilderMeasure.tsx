@@ -160,6 +160,13 @@ export interface TabBuilderMeasureProps {
   playStep?: number;
   selectionStartStep: number;
   selectionEndStep: number;
+  hasLoopStartHandle?: boolean;
+  hasLoopEndHandle?: boolean;
+  loopSliderMax?: number;
+  loopStartValue?: number;
+  loopEndValue?: number;
+  loopStartText?: string;
+  loopEndText?: string;
   isInvalidBar: boolean;
   validationBadge: string | undefined;
   validationMessage: string | undefined;
@@ -168,6 +175,8 @@ export interface TabBuilderMeasureProps {
   matchMap: Readonly<Record<string, NoteMatchStatus>> | undefined;
   onCellPointerDown: (e: ReactPointerEvent<HTMLButtonElement>, cell: TabCursor) => void;
   onCellClick: (e: ReactMouseEvent<HTMLButtonElement>, cell: TabCursor) => void;
+  onLoopHandlePointerDown?: (edge: 'start' | 'end', e: ReactPointerEvent<HTMLButtonElement>) => void;
+  onAdjustLoopHandle?: (edge: 'start' | 'end', key: string) => void;
   onSeekPlayCursor: (pos: { bar: number; step: number }) => void;
   onEditBarLabel: (barIndex: number) => void;
   onCommitBarLabel: (barIndex: number, section: string) => void;
@@ -201,6 +210,13 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   playStep = -1,
   selectionStartStep,
   selectionEndStep,
+  hasLoopStartHandle = false,
+  hasLoopEndHandle = false,
+  loopSliderMax = 0,
+  loopStartValue = 0,
+  loopEndValue = 0,
+  loopStartText = '',
+  loopEndText = '',
   isInvalidBar,
   validationBadge,
   validationMessage,
@@ -209,6 +225,8 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   matchMap,
   onCellPointerDown,
   onCellClick,
+  onLoopHandlePointerDown,
+  onAdjustLoopHandle,
   onSeekPlayCursor,
   onEditBarLabel,
   onCommitBarLabel,
@@ -569,6 +587,84 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
             </div>
           </div>
         ))}
+
+        {(hasLoopStartHandle || hasLoopEndHandle) && (
+          <div className={styles.loopHandlesOverlay} style={colGrid}>
+            {(() => {
+              let firstLoopColIdx = -1;
+              let lastLoopColIdx = -1;
+              if (selectionStartStep >= 0) {
+                for (let i = 0; i < bar.columns.length; i += 1) {
+                  const s = bar.columns[i]!.stepInBar;
+                  if (s >= selectionStartStep && s <= selectionEndStep) {
+                    if (firstLoopColIdx < 0) firstLoopColIdx = i;
+                    lastLoopColIdx = i;
+                  }
+                }
+              }
+              if (bar.columns.length > 0) {
+                if (hasLoopStartHandle && firstLoopColIdx < 0) firstLoopColIdx = 0;
+                if (hasLoopEndHandle && lastLoopColIdx < 0) lastLoopColIdx = bar.columns.length - 1;
+              }
+              return bar.columns.map((col, idx) => {
+                const isLoopStart = hasLoopStartHandle && idx === firstLoopColIdx;
+                const isLoopEnd = hasLoopEndHandle && idx === lastLoopColIdx;
+                return (
+                  <div key={`lh-${col.id}`} className={styles.loopHandleSlot}>
+                    {isLoopStart && (
+                      <button
+                        type="button"
+                        role="slider"
+                        data-loop-handle="start"
+                        className={`${styles.loopHandle} ${styles.loopHandleStart}`}
+                        aria-label="Loop start position"
+                        aria-valuemin={0}
+                        aria-valuemax={loopEndValue}
+                        aria-valuenow={loopStartValue}
+                        aria-valuetext={loopStartText}
+                        title="Drag or use Arrow keys to adjust loop start"
+                        onPointerDown={(e) => onLoopHandlePointerDown?.('start', e)}
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => {
+                          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) {
+                            return;
+                          }
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onAdjustLoopHandle?.('start', e.key);
+                        }}
+                      />
+                    )}
+                    {isLoopEnd && (
+                      <button
+                        type="button"
+                        role="slider"
+                        data-loop-handle="end"
+                        className={`${styles.loopHandle} ${styles.loopHandleEnd}`}
+                        aria-label="Loop end position"
+                        aria-valuemin={loopStartValue}
+                        aria-valuemax={loopSliderMax}
+                        aria-valuenow={loopEndValue}
+                        aria-valuetext={loopEndText}
+                        title="Drag or use Arrow keys to adjust loop end"
+                        onPointerDown={(e) => onLoopHandlePointerDown?.('end', e)}
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => {
+                          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) {
+                            return;
+                          }
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onAdjustLoopHandle?.('end', e.key);
+                        }}
+                      />
+                    )}
+                  </div>
+                );
+              });
+            })()}
+          </div>
+        )}
       </div>
 
       <div

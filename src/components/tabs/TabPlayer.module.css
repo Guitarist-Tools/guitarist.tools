@@ -848,6 +848,8 @@
     z-index: 2;
     pointer-events: auto;
     touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
     transition: transform 80ms ease, filter 80ms ease;
   }
 
@@ -855,8 +857,15 @@
   .loopHandle::before {
     content: '';
     position: absolute;
-    inset-block: -10px;
-    inset-inline: -6px;
+    inset-block: -12px;
+    inset-inline: -10px;
+  }
+
+  @media (pointer: coarse) {
+    .loopHandle::before {
+      inset-block: -14px;
+      inset-inline: -14px;
+    }
   }
 
   /* The grip stays wide at each end without covering two-digit frets. */

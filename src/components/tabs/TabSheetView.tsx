@@ -226,7 +226,7 @@ function LoopHandleButton({
       aria-valuetext={valueText}
       title={hint}
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
         onStartResizeDrag(edge, e.clientX, e.clientY);
@@ -412,7 +412,7 @@ const TabMeasureView = memo(function TabMeasureView({
         data-measure-bar={bar.index}
         data-measure-steps={bar.columns.length}
         onPointerDown={(e) => {
-          if (e.button !== 0 || !loopEnabled || bar.columns.length > 0) return;
+          if (e.pointerType === 'touch' || e.button !== 0 || !loopEnabled || bar.columns.length > 0) return;
           e.preventDefault();
           onStartNewDrag({ bar: bar.index, step: 0 }, e.clientX, e.clientY);
         }}
@@ -498,7 +498,7 @@ const TabMeasureView = memo(function TabMeasureView({
                       : `Bar ${bar.index + 1}.${col.stepInBar + 1} — ${isPlaying ? 'click to jump playback here' : 'click to move cursor here'}`
                   }
                   onPointerDown={(e) => {
-                    if (e.button !== 0 || !loopEnabled) return;
+                    if (e.pointerType === 'touch' || e.button !== 0 || !loopEnabled) return;
                     e.preventDefault();
                     onStartNewDrag({ bar: bar.index, step: col.stepInBar }, e.clientX, e.clientY);
                   }}
@@ -842,7 +842,13 @@ export const TabSheetView = memo(function TabSheetView({
     onJumpToPosRef.current = onJumpToPos;
   });
 
-  const [isPointerTracking, setIsPointerTracking] = useState(false);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
   const [isDraggingLoop, setIsDraggingLoop] = useState(false);
   const [draftLoop, setDraftLoop] = useState<TabLoopRange | null>(null);
   const [containerWidthPx, setContainerWidthPx] = useState<number>(DEFAULT_SHEET_WIDTH_PX);
@@ -1221,8 +1227,8 @@ export const TabSheetView = memo(function TabSheetView({
     });
   }, [subscribeCursor, activeSystemIdx, autoScrollMode, isPlaying, systems.length]);
 
-  useEffect(() => {
-    if (!isPointerTracking) return;
+  const beginPointerTracking = useCallback(() => {
+    dragCleanupRef.current?.();
 
     const root = sheetRef.current;
     const scrollerEl = (root?.closest('[data-tab-scroll-viewport]') as HTMLElement | null) ?? null;
@@ -1312,21 +1318,41 @@ export const TabSheetView = memo(function TabSheetView({
       if (pendingPointerRef.current) scheduleFrame();
     };
 
+    const onWindowTouchMove = (ev: TouchEvent) => {
+      if (dragModeRef.current === 'resize' && ev.cancelable) {
+        ev.preventDefault();
+      }
+    };
+
+    const cleanup = () => {
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerEnd);
+      window.removeEventListener('pointercancel', onPointerEnd);
+      window.removeEventListener('touchmove', onWindowTouchMove);
+      scrollerEl?.removeEventListener('scroll', onScrollerScroll);
+      dragCleanupRef.current = null;
+    };
+
     const onPointerEnd = (e: PointerEvent) => {
       if (rafIdRef.current !== null) {
         window.cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = null;
-        if (e.type === 'pointerup') {
-          flushDragFrame();
-        }
+      }
+      if (e.type === 'pointerup') {
+        pendingPointerRef.current = { x: e.clientX, y: e.clientY };
+        flushDragFrame();
       }
       const mode = dragModeRef.current;
       const wasDrag = hasDraggedRef.current;
       const anchor = dragAnchorRef.current;
       const committed = latestDraftRef.current;
 
+      cleanup();
       resetDragRefs();
-      setIsPointerTracking(false);
       setIsDraggingLoop(false);
       setDraftLoop(null);
       onDraftLoopRangeChangeRef.current?.(null);
@@ -1340,21 +1366,13 @@ export const TabSheetView = memo(function TabSheetView({
       }
     };
 
+    dragCleanupRef.current = cleanup;
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerEnd);
     window.addEventListener('pointercancel', onPointerEnd);
+    window.addEventListener('touchmove', onWindowTouchMove, { passive: false });
     scrollerEl?.addEventListener('scroll', onScrollerScroll, { passive: true });
-    return () => {
-      if (rafIdRef.current !== null) {
-        window.cancelAnimationFrame(rafIdRef.current);
-        rafIdRef.current = null;
-      }
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerEnd);
-      window.removeEventListener('pointercancel', onPointerEnd);
-      scrollerEl?.removeEventListener('scroll', onScrollerScroll);
-    };
-  }, [isPointerTracking]);
+  }, []);
 
   const startNewLoopDrag = useCallback(
     (pos: TabPos, clientX: number, clientY: number) => {
@@ -1366,9 +1384,9 @@ export const TabSheetView = memo(function TabSheetView({
       lastHoveredRef.current = pos;
       latestDraftRef.current = null;
       pendingPointerRef.current = { x: clientX, y: clientY };
-      setIsPointerTracking(true);
+      beginPointerTracking();
     },
-    [loopEnabled],
+    [beginPointerTracking, loopEnabled],
   );
 
   const startResizeLoopDrag = useCallback(
@@ -1390,9 +1408,9 @@ export const TabSheetView = memo(function TabSheetView({
       pendingPointerRef.current = { x: clientX, y: clientY };
       setDraftLoop(current);
       setIsDraggingLoop(true);
-      setIsPointerTracking(true);
+      beginPointerTracking();
     },
-    [loopEnabled],
+    [beginPointerTracking, loopEnabled],
   );
 
   const pendingHandleFocusRef = useRef<'start' | 'end' | null>(null);

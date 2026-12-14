@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { TabBar } from '../../domain/tabModel';
-import { adjustTabLoopRangeByKey, getLoopSliderMetrics } from './tabLoopKeyboard';
+import {
+  adjustTabLoopRangeByKey,
+  createDefaultTabLoopRange,
+  getLoopSliderMetrics,
+} from './tabLoopKeyboard';
 
 function makeBars(): TabBar[] {
   return [
@@ -71,5 +75,54 @@ describe('tabLoopKeyboard', () => {
     expect(metrics.positions).toHaveLength(6);
     expect(metrics.startIdx).toBe(1);
     expect(metrics.endIdx).toBe(3);
+  });
+
+  it('creates a default 1-bar loop range anchored at the preferred bar and handles edge cases', () => {
+    const bars = makeBars();
+    expect(createDefaultTabLoopRange([], 0)).toBeNull();
+
+    expect(createDefaultTabLoopRange(bars, 0)).toEqual({
+      startBar: 0,
+      startStep: 0,
+      endBar: 0,
+      endStep: 3,
+    });
+
+    // Respects sparse columns on bar 1
+    expect(createDefaultTabLoopRange(bars, 1)).toEqual({
+      startBar: 1,
+      startStep: 0,
+      endBar: 1,
+      endStep: 1,
+    });
+
+    // Clamps out-of-range preferred index safely
+    expect(createDefaultTabLoopRange(bars, 99)).toEqual({
+      startBar: 1,
+      startStep: 0,
+      endBar: 1,
+      endStep: 1,
+    });
+    expect(createDefaultTabLoopRange(bars, -5)).toEqual({
+      startBar: 0,
+      startStep: 0,
+      endBar: 0,
+      endStep: 3,
+    });
+
+    // Empty columns bar falls back to stepsPerBar - 1
+    const emptyBar: TabBar = {
+      index: 0,
+      beats: 4,
+      beatType: 4,
+      stepsPerBar: 8,
+      columns: [],
+    };
+    expect(createDefaultTabLoopRange([emptyBar], 0)).toEqual({
+      startBar: 0,
+      startStep: 0,
+      endBar: 0,
+      endStep: 7,
+    });
   });
 });

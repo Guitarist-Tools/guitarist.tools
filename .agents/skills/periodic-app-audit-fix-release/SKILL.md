@@ -114,8 +114,9 @@ Execute this multi-agent pipeline to exhaustively audit the **web**, **desktop (
    ```bash
    npm run release -- patch
    ```
-4. Once `.github/workflows/release.yml` creates the GitHub Release for `vX.Y.Z` (after `verify-ci` finishes), update its release notes following `.agents/skills/release-changelog-extractor/SKILL.md` Step 5.3 (`gh release edit --notes-file` preserving installer and Gatekeeper/`.deb` sections).
-5. Present the user with the PR URL, local audit report artifact link, pushed commits, CI status, and the new patch release tag.
+4. Once `.github/workflows/release.yml` creates the draft/release for `vX.Y.Z` (after `verify-ci` finishes), update its release notes following `.agents/skills/release-changelog-extractor/SKILL.md` Step 5.3 (`gh release edit --notes-file` preserving installer and Gatekeeper/`.deb` sections).
+5. **Do not stop at a draft release — monitor and retry until published:** Keep monitoring `.github/workflows/release.yml` reactively (using `schedule` timers, never shell `sleep`) until the workflow completes green and `gh release view vX.Y.Z --json isDraft,publishedAt` confirms `isDraft: false` (all desktop installers uploaded and `latest.json` published). If any release job is cancelled or fails from a transient runner, provisioning, or network error (e.g., a runner failing to start with `0` steps or a transient artifact upload error), immediately re-run failed jobs (`gh run rerun <run-id> --failed`) and keep retrying reactively until the release is genuinely published. If a job fails due to a deterministic code or packaging error, diagnose the logs and fix it rather than blindly retrying.
+6. Present the user with the PR URL, local audit report artifact link, pushed commits, CI status, and the published patch release URL and tag.
 
 ## Error Handling
 
@@ -124,4 +125,5 @@ Execute this multi-agent pipeline to exhaustively audit the **web**, **desktop (
 - **Native mobile SDK (Xcode/Android SDK) unavailable on host:** Verify all mobile web/touch/portrait/landscape/iOS-UA Tauri-harness flows in Playwright and live browser, verify Rust compilation (`node scripts/run-cargo.mjs check --manifest-path src-tauri/Cargo.toml`), and note any native Xcode/Gradle binary step deferred to CI/device builds.
 - **`publish-audit-screenshots.mjs` push failure:** Check `gh auth status` and remote push permissions; do not commit temporary audit PNGs into `main`.
 - **GitHub Actions CI unavailable or delayed:** Wait reactively using `schedule` timers (never shell `sleep`); never pass `--allow-pending-ci` unless the user explicitly instructs bypassing CI.
+- **Release workflow cancelled or transiently failed:** Never treat a draft release or cancelled platform build as finished; inspect failed/cancelled jobs in `.github/workflows/release.yml` and keep retrying transient runner/provisioning/network failures with `gh run rerun <run-id> --failed` (waiting reactively via `schedule`) until `vX.Y.Z` is confirmed published (`isDraft: false`).
 - **Non-`main` branch or unrelated dirty files in working tree:** Never audit a non-`main` branch; pause and ask the user before discarding/stashing dirty files, switching to `main`, rebasing, merging, or running `npm run release`.

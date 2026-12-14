@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { StudyRange } from '../../domain/studyTimeline';
 import type { TabMaterial } from '../../domain/studies';
+import { barHasHeadroomArticulations } from '../../domain/tabArticulationGeometry';
 import {
   computeBarColumnGeometry,
   packBarsIntoFixedSystems,
@@ -182,10 +183,17 @@ export const CompactTab = memo(function CompactTab({
         measure.columns.filter(column => column.notes.length || column.restDurationSteps).length <= 8));
     const pair = sparse && tab.bars.length > 1 && available >= 2 * 280;
     const target = pair ? Math.floor(available / 2) : available;
+    // Keep short drills large, but fit more bars per row in longer passages.
+    const maxSparseZoom = tab.bars.length <= 4 ? 2.6 : 2.2;
     const zoom = sparse
-      ? Math.max(1.1, Math.min(2.6, target / UNIFORM_MEASURE_MIN_WIDTH_PX))
+      ? Math.max(1.1, Math.min(maxSparseZoom, target / UNIFORM_MEASURE_MIN_WIDTH_PX))
       : 1.45;
-    return packBarsIntoFixedSystems(tab.bars, available + GUTTER, zoom, GUTTER);
+    return packBarsIntoFixedSystems(tab.bars, available + GUTTER, zoom, GUTTER).map(system => ({
+      ...system,
+      // A single mark above the staff needs clearance across the whole row.
+      headroom: system.bars.some(bar => barHasHeadroomArticulations(bar)
+        || bar.columns.some(column => column.pickStroke || column.isPalmMuted)),
+    }));
   }, [tab, width]);
   const systemStarts = useMemo(() => systems.map(s => s.startOffset), [systems]);
   const activeSystemIdx = useMemo(() => {
@@ -403,7 +411,7 @@ export const CompactTab = memo(function CompactTab({
         role={interactive ? 'group' : undefined}
         aria-label={interactive ? t('study.bars') : undefined}
       >
-        {systems.map(system => <div className={styles.system} key={system.startOffset}>
+        {systems.map(system => <div className={styles.system} key={system.startOffset} data-headroom={system.headroom}>
           <span className={styles.labels} style={{ width: GUTTER }} aria-hidden>
             {labels.map((label, index) => <span key={index} style={{ height: ROW }}>{label}</span>)}
           </span>

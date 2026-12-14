@@ -44,8 +44,9 @@
     display: flex;
     width: max-content;
     padding-block: var(--space-2);
-    --heading-height: 64px;
+    --heading-height: 32px;
   }
+  .system[data-headroom=true] { --heading-height: 64px; }
   .labels {
     display: grid;
     align-content: start;

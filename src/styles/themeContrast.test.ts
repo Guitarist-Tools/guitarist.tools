@@ -105,6 +105,31 @@ function contrastRatio(hexA: string, hexB: string): number {
   return (bright + 0.05) / (dark + 0.05);
 }
 
+function compositeRgbaOverHex(rgba: string, bgHex: string): string {
+  const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)/.exec(rgba.trim());
+  if (!m) return bgHex;
+  const [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const a = Number(m[4]);
+  const [br, bg, bb] = parseHexColor(bgHex);
+  const mix = (fg: number, bgC: number) => Math.round(fg * a + bgC * (1 - a)).toString(16).padStart(2, '0');
+  return `#${mix(r, br)}${mix(g, bg)}${mix(b, bb)}`;
+}
+
+function extractChevronStrokeHex(svgDataUrl: string): string {
+  const m = /stroke='%23([0-9a-fA-F]{6})'/.exec(svgDataUrl);
+  if (!m?.[1]) throw new Error(`Expected stroke hex in --select-chevron, received: ${svgDataUrl}`);
+  return `#${m[1]}`;
+}
+
+function extractRuleBody(css: string, selector: string): string {
+  const wanted = normalizeSelector(selector);
+  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const match of stripped.matchAll(/([^{}]+)\{([^{}]+)\}/g)) {
+    if (normalizeSelector(match[1]!) === wanted) return match[2]!;
+  }
+  throw new Error(`Selector not found: ${selector}`);
+}
+
 interface ThemeTokenMap {
   readonly name: string;
   readonly tokens: Record<string, string>;
@@ -258,6 +283,65 @@ describe('CSS theme architecture & WCAG contrast budgets', () => {
         contrastRatio(statusSuccessContrast, statusSuccess),
         `${name} --status-success-contrast vs --status-success`,
       ).toBeGreaterThanOrEqual(4.5);
+
+      const chevronHex = extractChevronStrokeHex(resolveVarValue('--select-chevron', tokens));
+      const surfaces = [['panel', panel], ['elevated', elevated], ['raised', raised]] as const;
+      const statusPairs = [
+        ['--status-danger', '--status-danger-soft'], ['--status-warning', '--status-warning-soft'],
+        ['--status-success', '--status-success-soft'], ['--status-info', '--status-info-soft'],
+      ] as const;
+      for (const [surfaceName, surfaceHex] of surfaces) {
+        expect(contrastRatio(chevronHex, surfaceHex), `${name} chevron vs ${surfaceName}`).toBeGreaterThanOrEqual(3.0);
+        for (const [statusName, softName] of statusPairs) {
+          const fgHex = resolveVarValue(statusName, tokens);
+          const tintedBg = compositeRgbaOverHex(resolveVarValue(softName, tokens), surfaceHex);
+          expect(contrastRatio(fgHex, tintedBg), `${name} ${statusName} on ${surfaceName}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+
+      const stemSoloFg = resolveVarValue('--stem-solo-fg', tokens);
+      const stemTokens = [
+        '--stem-accent-lead-guitar', '--stem-accent-rhythm-guitar', '--stem-accent-guitar',
+        '--stem-accent-vocals', '--stem-accent-drums', '--stem-accent-bass',
+        '--stem-accent-piano', '--stem-accent-other',
+      ] as const;
+      for (const stemToken of stemTokens) {
+        const stemHex = resolveVarValue(stemToken, tokens);
+        expect(contrastRatio(stemHex, panel), `${name} ${stemToken} vs panel`).toBeGreaterThanOrEqual(3.0);
+        expect(contrastRatio(stemHex, elevated), `${name} ${stemToken} vs elevated`).toBeGreaterThanOrEqual(3.0);
+        expect(contrastRatio(stemSoloFg, stemHex), `${name} --stem-solo-fg vs ${stemToken}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('keeps dark pedalboard focus rings, add-block borders, mobile fader focus, and dimmed classes WCAG-compliant (AUD-009..011)', () => {
+    const readSrc = (rel: string) => readFileSync(resolve(SRC_DIR, rel), 'utf8');
+    const boardCaseBody = extractRuleBody(readSrc('landing/landingMocks.css'), '.gmr-board-case');
+    expect(boardCaseBody).toMatch(/--accent-primary:\s*var\(--accent-on-dark\)\s*;/);
+    expect(boardCaseBody).toMatch(/--focus-ring:\s*var\(--accent-primary\)\s*;/);
+
+    const addSlotBody = extractRuleBody(readSrc('components/rig/RigBuilder.module.css'), '.addBlockSlot');
+    const borderHex = /border:\s*[^;]*?(#[0-9a-fA-F]{6})/.exec(addSlotBody)?.[1];
+    expect(borderHex).toBeTruthy();
+    expect(contrastRatio(borderHex!, '#0c0d10')).toBeGreaterThanOrEqual(3.0);
+
+    const mobileFaderCss = readSrc('components/tracks/MobileVerticalFader.module.css');
+    expect(extractRuleBody(mobileFaderCss, '.faderTrackWrap:has(.verticalRange:focus-visible) .faderThumb'))
+      .toMatch(/outline:\s*2px\s+solid\s+var\(--focus-ring\)\s*;/);
+    expect(extractRuleBody(mobileFaderCss, '.soloBtnActive')).toMatch(/color:\s*var\(--stem-solo-fg\)\s*;/);
+
+    const noOpacityRules: ReadonlyArray<readonly [string, string]> = [
+      ['pages/TrackExtractionPage.module.css', '.stemRowDimmed'],
+      ['pages/TrackExtractionPage.module.css', '.jobDeleteBtn'],
+      ['components/tracks/MobileVerticalFader.module.css', '.channelDimmed'],
+      ['landing/landingMocks.css', '.gms-stem-row.is-dimmed'],
+      ['components/tabs/PedalboardModal.module.css', '.pedalBypassed'],
+      ['components/rhythm/RhythmSyncMonitor.module.css', '.slotRest'],
+      ['components/chords/OpenChordProgressionsDrill.module.css', '.strumSlotRest'],
+      ['components/tracks/TrackJobProgress.module.css', '.stageCardPending'],
+    ];
+    for (const [relPath, selector] of noOpacityRules) {
+      expect(extractRuleBody(readSrc(relPath), selector), `${relPath} ${selector}`).not.toMatch(/\bopacity\s*:\s*0?\.\d+/);
     }
   });
 

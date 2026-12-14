@@ -61,6 +61,7 @@ export const StemTrackRow = memo(function StemTrackRow({
   const stemLabel = visualMeta.fullNameKey ? t(visualMeta.fullNameKey) : stem.label;
   const volumePercent = Math.round(mixState.volume * 100);
   const sliderId = `stem-volume-${jobId}-${stem.id}`;
+  const rowVars = { '--stem-accent': accent } as CSSProperties;
   const sliderVars = {
     '--attr-min': 0,
     '--attr-max': 150,
@@ -69,9 +70,9 @@ export const StemTrackRow = memo(function StemTrackRow({
   } as CSSProperties;
 
   return (
-    <li className={`${styles.stemRow} ${isDimmed ? styles.stemRowDimmed : ''}`}>
+    <li className={`${styles.stemRow} ${isDimmed ? styles.stemRowDimmed : ''}`} style={rowVars}>
       <div className={styles.stemIdentity}>
-        <span className={styles.stemBar} style={{ backgroundColor: accent }} aria-hidden="true" />
+        <span className={styles.stemBar} aria-hidden="true" />
         <div className={styles.stemTitles}>
           <div className={styles.stemNameLine}>
             <span className={styles.stemName}>{stemLabel}</span>
@@ -135,6 +136,7 @@ export const StemTrackRow = memo(function StemTrackRow({
           viewStartRatio={viewStartRatio}
           viewEndRatio={viewEndRatio}
           color={accent}
+          colorFallback={visualMeta.accentFallback}
           isInactive={isDimmed}
           onSeekRatio={onSeekRatio}
           onWheelNavigate={onWheelNavigate}

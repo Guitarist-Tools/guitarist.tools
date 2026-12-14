@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { InstrumentFamily } from '../domain/modes/types';
 import type { Subdivision, Workout, WorkoutBlock } from '../domain/types';
@@ -315,6 +315,51 @@ function ActiveBlockRunner({
   );
 }
 
+interface SessionStepStripProps {
+  readonly blocks: readonly WorkoutBlock[];
+  readonly activeIndex: number;
+  readonly completedIds: ReadonlySet<string>;
+  readonly onSelectStep: (index: number) => void;
+  readonly stripRef?: Ref<HTMLElement>;
+}
+
+/** Step selector strip for multi-block workouts with non-color completed indicators. */
+export function SessionStepStrip({
+  blocks,
+  activeIndex,
+  completedIds,
+  onSelectStep,
+  stripRef,
+}: SessionStepStripProps) {
+  const { t } = useI18n();
+  return (
+    <nav ref={stripRef} className={styles.stepStrip} aria-label={t('session.workoutExercisesAria')}>
+      {blocks.map((blk, idx) => {
+        const isCurrent = idx === activeIndex;
+        const isDone = completedIds.has(blk.id);
+        return (
+          <button
+            key={blk.id}
+            type="button"
+            aria-current={isCurrent ? 'step' : undefined}
+            className={`${styles.stepPill} ${isCurrent ? styles.stepCurrent : ''} ${isDone ? styles.stepDone : ''}`}
+            onClick={() => onSelectStep(idx)}
+          >
+            {isDone && (
+              <span className={`material-symbols-outlined ${styles.stepDoneIcon}`} aria-hidden="true">
+                check
+              </span>
+            )}
+            <span className={`${styles.stepIndex} mono-tabular`}>{idx + 1}.</span>
+            <span className={styles.stepTitle}>{blk.title}</span>
+            {isDone && <span className="sr-only"> ({t('transcription.completed')})</span>}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
 function SessionRunner({
   workout,
   initialStep,
@@ -485,24 +530,13 @@ function SessionRunner({
         </div>
 
         {hasMultipleSteps && (
-          <nav ref={stepStripRef} className={styles.stepStrip} aria-label={t('session.workoutExercisesAria')}>
-            {workout.blocks.map((blk, idx) => {
-              const isCurrent = idx === safeStepIndex;
-              const isDone = completedIds.has(blk.id);
-              return (
-                <button
-                  key={blk.id}
-                  type="button"
-                  aria-current={isCurrent ? 'step' : undefined}
-                  className={`${styles.stepPill} ${isCurrent ? styles.stepCurrent : ''} ${isDone ? styles.stepDone : ''}`}
-                  onClick={() => setStepIndex(idx)}
-                >
-                  <span className={`${styles.stepIndex} mono-tabular`}>{idx + 1}.</span>
-                  <span className={styles.stepTitle}>{blk.title}</span>
-                </button>
-              );
-            })}
-          </nav>
+          <SessionStepStrip
+            blocks={workout.blocks}
+            activeIndex={safeStepIndex}
+            completedIds={completedIds}
+            onSelectStep={setStepIndex}
+            stripRef={stepStripRef}
+          />
         )}
       </header>
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeMixPresetTargets,
   detectActiveMixPreset,
+  getStemVisualMeta,
   getVisibleMobileStems,
 } from './mobileMixPresets';
 import type { StemMetadata, TrackMixState } from './types';
@@ -80,5 +81,13 @@ describe('mobileMixPresets', () => {
     expect(mix.guitar?.isMuted).toBe(true);
     expect(mix.vocals?.isMuted).toBe(true);
     expect(detectActiveMixPreset(visible, mix)).toBe('drums-bass');
+  });
+
+  it('exposes theme-aware --stem-accent CSS tokens and valid hex fallbacks for all stems', () => {
+    for (const stem of [...SAMPLE_STEMS, makeStem('other', 'other'), makeStem('synth', 'other')]) {
+      const meta = getStemVisualMeta(stem);
+      expect(meta.accent).toMatch(/^var\(--stem-accent-[a-z-]+\)$/);
+      expect(meta.accentFallback).toMatch(/^#[0-9a-fA-F]{6}$/);
+    }
   });
 });

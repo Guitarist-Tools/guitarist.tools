@@ -53,6 +53,7 @@ export interface StemVisualMeta {
   readonly fullNameKey?: TranslationKey;
   readonly icon: string;
   readonly accent: string;
+  readonly accentFallback: string;
   readonly order: number;
 }
 
@@ -62,7 +63,8 @@ const STEM_VISUAL_MAP: Readonly<Record<string, StemVisualMeta>> = {
     shortLabelKey: 'songs.stem.lead',
     fullNameKey: 'songs.stemName.lead_guitar',
     icon: 'electric_bolt',
-    accent: '#2dd4bf',
+    accent: 'var(--stem-accent-lead-guitar)',
+    accentFallback: '#2dd4bf',
     order: 0,
   },
   rhythm_guitar: {
@@ -70,7 +72,8 @@ const STEM_VISUAL_MAP: Readonly<Record<string, StemVisualMeta>> = {
     shortLabelKey: 'songs.stem.rhythm',
     fullNameKey: 'songs.stemName.rhythm_guitar',
     icon: 'music_note',
-    accent: '#38bdf8',
+    accent: 'var(--stem-accent-rhythm-guitar)',
+    accentFallback: '#38bdf8',
     order: 1,
   },
   guitar: {
@@ -78,7 +81,8 @@ const STEM_VISUAL_MAP: Readonly<Record<string, StemVisualMeta>> = {
     shortLabelKey: 'songs.stem.guitar',
     fullNameKey: 'songs.stemName.guitar',
     icon: 'music_note',
-    accent: '#34d399',
+    accent: 'var(--stem-accent-guitar)',
+    accentFallback: '#34d399',
     order: 0,
   },
   vocals: {
@@ -86,7 +90,8 @@ const STEM_VISUAL_MAP: Readonly<Record<string, StemVisualMeta>> = {
     shortLabelKey: 'songs.stem.vocals',
     fullNameKey: 'songs.stemName.vocals',
     icon: 'mic',
-    accent: '#f472b6',
+    accent: 'var(--stem-accent-vocals)',
+    accentFallback: '#f472b6',
     order: 2,
   },
   drums: {
@@ -94,7 +99,8 @@ const STEM_VISUAL_MAP: Readonly<Record<string, StemVisualMeta>> = {
     shortLabelKey: 'songs.stem.drums',
     fullNameKey: 'songs.stemName.drums',
     icon: 'album',
-    accent: '#fbbf24',
+    accent: 'var(--stem-accent-drums)',
+    accentFallback: '#fbbf24',
     order: 3,
   },
   bass: {
@@ -102,7 +108,8 @@ const STEM_VISUAL_MAP: Readonly<Record<string, StemVisualMeta>> = {
     shortLabelKey: 'songs.stem.bass',
     fullNameKey: 'songs.stemName.bass',
     icon: 'graphic_eq',
-    accent: '#a78bfa',
+    accent: 'var(--stem-accent-bass)',
+    accentFallback: '#a78bfa',
     order: 4,
   },
   piano: {
@@ -110,7 +117,8 @@ const STEM_VISUAL_MAP: Readonly<Record<string, StemVisualMeta>> = {
     shortLabelKey: 'songs.stem.keys',
     fullNameKey: 'songs.stemName.piano',
     icon: 'piano',
-    accent: '#818cf8',
+    accent: 'var(--stem-accent-piano)',
+    accentFallback: '#818cf8',
     order: 5,
   },
   other: {
@@ -118,7 +126,8 @@ const STEM_VISUAL_MAP: Readonly<Record<string, StemVisualMeta>> = {
     shortLabelKey: 'songs.stem.other',
     fullNameKey: 'songs.stemName.other',
     icon: 'layers',
-    accent: '#94a3b8',
+    accent: 'var(--stem-accent-other)',
+    accentFallback: '#94a3b8',
     order: 6,
   },
 };
@@ -126,7 +135,8 @@ const STEM_VISUAL_MAP: Readonly<Record<string, StemVisualMeta>> = {
 const FALLBACK_VISUAL: StemVisualMeta = {
   shortLabel: 'Stem',
   icon: 'tune',
-  accent: '#94a3b8',
+  accent: 'var(--stem-accent-other)',
+  accentFallback: '#94a3b8',
   order: 9,
 };
 

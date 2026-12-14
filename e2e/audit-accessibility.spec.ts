@@ -524,3 +524,166 @@ test.describe('Batch 2 Accessibility & Offline Icon Font Regression Gate', () =>
     errors.assertClean();
   });
 });
+
+test.describe('Batch 2 Accessibility Contrast & Indicators Regression Gate (AUD-009..013)', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    test(`dimmed Songs rows, Landing Songs mock is-dimmed, and PedalboardModal with bypassed pedal pass axe color-contrast in ${theme} mode`, async ({
+      page,
+    }) => {
+      test.setTimeout(60_000);
+      await stubExternalNetwork(page);
+      const errors = await abortGoogleFontsAndTrackErrors(page);
+      await installDesktopHarness(page);
+      await initTheme(page, theme);
+
+      // 1. Landing Songs mock with is-dimmed rows active (simulating Solo isolation)
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
+      const heroSongs = page.locator('[data-hero-mock="songs"]');
+      await expect(heroSongs).toBeVisible();
+      await page.evaluate(() => {
+        const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-hero-mock="songs"] .gms-stem-row'));
+        for (const row of rows.slice(1)) row.classList.add('is-dimmed');
+      });
+      await assertAxeClean(page, `Landing Songs mock is-dimmed (${theme})`, {
+        include: '[data-hero-mock="songs"]',
+        onlyRules: ['color-contrast'],
+      });
+
+      // 2. Desktop Songs Studio with Solo active (triggers .stemRowDimmed on other stems)
+      await gotoAppRoute(page, '#/track-extraction');
+      await page.getByText('Neon Riff (Studio Session)').first().click();
+      const soloLeadBtn = page.getByRole('button', { name: 'Solo Lead Guitar' });
+      await expect(soloLeadBtn).toBeVisible();
+      await soloLeadBtn.click();
+      await expect(soloLeadBtn).toHaveAttribute('aria-pressed', 'true');
+      await assertAxeClean(page, `Desktop Songs Studio Solo dimmed (${theme})`, {
+        onlyRules: ['color-contrast'],
+      });
+
+      // 3. PedalboardModal with bypassed pedal
+      await gotoAppRoute(page, '#/tabs');
+      await page.getByRole('button', { name: /New Tab/i }).first().click();
+      await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+      await page.getByRole('button', { name: /Rig/i }).first().click();
+      const rigDialog = page.locator('dialog[open]').first();
+      await expect(rigDialog.getByRole('heading', { name: /Guitar Rig & Stompbox Pedalboard/i })).toBeVisible();
+      const firstPedalToggle = rigDialog.locator('button[data-block-switch="true"]').first();
+      await expect(firstPedalToggle).toBeVisible();
+      const initialPressed = await firstPedalToggle.getAttribute('aria-pressed');
+      if (initialPressed === 'true') {
+        await firstPedalToggle.click();
+      }
+      await expect(firstPedalToggle).toHaveAttribute('aria-pressed', 'false');
+      await assertAxeClean(page, `PedalboardModal bypassed pedal (${theme})`, {
+        onlyRules: ['color-contrast'],
+      });
+      await page.keyboard.press('Escape');
+
+      errors.assertClean();
+    });
+  }
+
+  test('Landing NAM Rigs .gmr-pedal focus ring in Light mode uses dark-surface --accent-on-dark (AUD-011)', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await initTheme(page, 'light');
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+    await page.click('[data-showcase-tab="rigs"]');
+    const heroRigs = page.locator('[data-hero-mock="rigs"]');
+    await expect(heroRigs).toBeVisible();
+
+    const firstPedal = heroRigs.locator('.gmr-pedal').first();
+    await expect(firstPedal).toBeVisible();
+    await page.keyboard.press('Tab');
+    await firstPedal.focus();
+
+    const colors = await firstPedal.evaluate((el) => {
+      const probe = document.createElement('span');
+      document.body.append(probe);
+      probe.style.color = 'var(--accent-on-dark)';
+      const expected = getComputedStyle(probe).color;
+      probe.remove();
+
+      const cs = getComputedStyle(el);
+      const boardCs = getComputedStyle(el.closest('.gmr-board-case')!);
+      const boardProbe = document.createElement('span');
+      el.closest('.gmr-board-case')!.append(boardProbe);
+      boardProbe.style.color = 'var(--focus-ring)';
+      const boardFocusRing = getComputedStyle(boardProbe).color;
+      boardProbe.remove();
+
+      return {
+        expected,
+        boardFocusRing,
+        outlineColor: cs.outlineColor,
+        outlineStyle: cs.outlineStyle,
+        boardColor: boardCs.color,
+      };
+    });
+
+    expect(colors.boardFocusRing).toBe(colors.expected);
+    if (colors.outlineStyle !== 'none') {
+      expect(colors.outlineColor).toBe(colors.expected);
+    }
+
+    errors.assertClean();
+  });
+
+  test('SessionPage completed step pill exposes completed accessible name and decorative check icon (AUD-012)', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await initTheme(page, 'dark');
+
+    await gotoAppRoute(page, '#/session/daily');
+    const stepNav = page.getByRole('navigation', { name: 'Workout exercises' });
+    await expect(stepNav).toBeVisible();
+    const firstPill = stepNav.getByRole('button').first();
+    await expect(firstPill).toHaveAttribute('aria-current', 'step');
+    await expect(firstPill).not.toHaveAccessibleName(/Completed/i);
+
+    await page.getByRole('button', { name: /Done & Next/i }).click();
+
+    await expect(firstPill).toHaveAccessibleName(/\(Completed\)/);
+    const checkIcon = firstPill.locator('.material-symbols-outlined[aria-hidden="true"]');
+    await expect(checkIcon).toHaveText('check');
+    await expect(checkIcon).toBeVisible();
+    await assertAxeClean(page, 'SessionPage completed step pill');
+
+    errors.assertClean();
+  });
+
+  test('studio, walnut, and manuscript themes pass axe contrast checks across Settings and Songs Studio (AUD-009, AUD-013)', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await stubExternalNetwork(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await installDesktopHarness(page);
+
+    await gotoAppRoute(page, '#/settings');
+    for (const preset of ['studio', 'walnut', 'manuscript'] as const) {
+      await page.evaluate((p: 'studio' | 'walnut' | 'manuscript') => {
+        window.gtAppearance.setPreference(p);
+      }, preset);
+      await gotoAppRoute(page, '#/settings');
+      await expect(page.locator('html')).toHaveAttribute('data-preset', preset);
+      await assertAxeClean(page, `Theme preset ${preset} #/settings`, {
+        onlyRules: ['color-contrast'],
+      });
+
+      await gotoAppRoute(page, '#/track-extraction');
+      await page.getByText('Neon Riff (Studio Session)').first().click();
+      await expect(page.getByRole('button', { name: 'Solo Lead Guitar' })).toBeVisible();
+      await assertAxeClean(page, `Theme preset ${preset} #/track-extraction`, {
+        onlyRules: ['color-contrast'],
+      });
+    }
+
+    errors.assertClean();
+  });
+});

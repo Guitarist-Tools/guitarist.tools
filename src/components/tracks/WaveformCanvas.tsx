@@ -1,7 +1,20 @@
 import { memo, startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import type { PlaybackTimeListener } from '../../tracks/useMultiTrackAudio';
+import { resolveCanvasTokens } from '../../utils/canvasColors';
 import { readTimelinePalette, stemWaveformColor } from './timelineCanvasRenderer';
 import styles from '../../pages/TrackExtractionPage.module.css';
+
+const CSS_VAR_RE = /^var\(\s*(--[a-zA-Z0-9_-]+)(?:\s*,\s*([^)]+))?\s*\)$/;
+
+function resolveStemCanvasColor(el: HTMLElement, color: string, fallback: string): string {
+  const match = CSS_VAR_RE.exec(color.trim());
+  if (!match) return color;
+  const varName = match[1]!;
+  const resolvedFallback = match[2]?.trim() || fallback;
+  return resolveCanvasTokens(el.parentElement ?? el, {
+    stem: [varName, resolvedFallback],
+  }).stem;
+}
 
 interface WaveformCanvasProps {
   readonly peaks: Float32Array | undefined;
@@ -13,6 +26,7 @@ interface WaveformCanvasProps {
   readonly viewStartRatio?: number;
   readonly viewEndRatio?: number;
   readonly color: string;
+  readonly colorFallback?: string;
   readonly isInactive: boolean;
   readonly onSeekRatio: (ratio: number, snapToBar: boolean) => void;
   readonly onWheelNavigate?: (
@@ -34,6 +48,7 @@ function paintStaticStemWaveform(
   viewStartRatio: number,
   viewEndRatio: number,
   color: string,
+  colorFallback: string,
   isInactive: boolean,
 ): void {
   const pxW = Math.max(1, Math.round(width * dpr));
@@ -90,7 +105,8 @@ function paintStaticStemWaveform(
   const barWidth = Math.max(1.25, barSlot - 1.2);
   const midY = height / 2;
 
-  ctx.fillStyle = stemWaveformColor(color, palette);
+  const resolvedColor = resolveStemCanvasColor(canvas, color, colorFallback);
+  ctx.fillStyle = stemWaveformColor(resolvedColor, palette);
   ctx.globalAlpha = isInactive ? 0.2 : 1;
 
   for (let i = 0; i < drawBars; i++) {
@@ -128,6 +144,7 @@ export const WaveformCanvas = memo(function WaveformCanvas({
   viewStartRatio = 0,
   viewEndRatio = 1,
   color,
+  colorFallback = '#94a3b8',
   isInactive,
   onSeekRatio,
   onWheelNavigate,
@@ -262,6 +279,7 @@ export const WaveformCanvas = memo(function WaveformCanvas({
         viewStartRatio,
         viewEndRatio,
         color,
+        colorFallback,
         isInactive,
       );
       updatePlayhead(getCurrentTime());
@@ -276,6 +294,7 @@ export const WaveformCanvas = memo(function WaveformCanvas({
     viewStartRatio,
     viewEndRatio,
     color,
+    colorFallback,
     isInactive,
     measuredWidth,
     getCurrentTime,

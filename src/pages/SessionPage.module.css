@@ -155,6 +155,11 @@
     flex-shrink: 0;
   }
 
+  .stepDoneIcon {
+    --icon-size: 0.9rem;
+    flex-shrink: 0;
+  }
+
   .stepTitle {
     min-inline-size: 0;
     overflow: hidden;

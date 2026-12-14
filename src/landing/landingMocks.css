@@ -752,11 +752,20 @@
     border-radius: var(--radius-md);
     border: 1px solid var(--border-subtle);
     background: var(--surface-panel);
-    transition: opacity 150ms ease;
+    transition: background-color 150ms ease, border-color 150ms ease;
   }
 
   .gms-stem-row.is-dimmed {
-    opacity: 0.42;
+    background: var(--surface-sunken);
+    border-color: var(--border-subtle);
+  }
+
+  .gms-stem-row.is-dimmed .gms-stem-name {
+    color: var(--text-muted);
+  }
+
+  .gms-stem-row.is-dimmed .gms-stem-canvas {
+    opacity: 0.35;
   }
 
   .gms-stem-id {
@@ -1479,6 +1488,9 @@
 
   /* Dark Anodized Dual-Rail Pedalboard Case */
   .gmr-board-case {
+    /* The pedalboard case stays dark even on paper themes. */
+    --accent-primary: var(--accent-on-dark);
+    --focus-ring: var(--accent-primary);
     display: flex;
     flex-direction: column;
     gap: 0.9rem;

@@ -173,7 +173,12 @@
   }
 
   .stageCardPending {
-    opacity: 0.68;
+    background: var(--surface-sunken);
+    border-color: var(--border-subtle);
+  }
+
+  .stageCardPending .stageTitle {
+    color: var(--text-muted);
   }
 
   .stageCardDone {

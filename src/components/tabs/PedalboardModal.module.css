@@ -123,12 +123,18 @@
     border: 1px solid var(--border-strong);
     border-block-start: 4px solid var(--pedal-accent, var(--accent-primary));
     box-shadow: var(--shadow-sm);
-    transition: opacity var(--duration-fast) var(--ease-standard),
+    transition: background-color var(--duration-fast) var(--ease-standard),
       border-color var(--duration-fast) var(--ease-standard);
   }
 
   .pedalBypassed {
-    opacity: 0.55;
+    background: var(--surface-sunken);
+    border-color: var(--border-subtle);
+    border-block-start-color: var(--border-strong);
+  }
+
+  .pedalBypassed .pedalName {
+    color: var(--text-muted);
   }
 
   .pedalTop {

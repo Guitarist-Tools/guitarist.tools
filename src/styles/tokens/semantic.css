@@ -45,6 +45,15 @@
     --status-info-soft: rgba(2, 132, 199, 0.1);
     --scrollbar-track: transparent;
     --scrollbar-thumb: #71717a;
+    --stem-accent-lead-guitar: #0f766e;
+    --stem-accent-rhythm-guitar: #0369a1;
+    --stem-accent-guitar: #047857;
+    --stem-accent-vocals: #be185d;
+    --stem-accent-drums: #b45309;
+    --stem-accent-bass: #6d28d9;
+    --stem-accent-piano: #4338ca;
+    --stem-accent-other: #475569;
+    --stem-solo-fg: #ffffff;
     --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235b5b66' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     --shadow-sm: 0 1px 2px rgba(9, 9, 11, 0.06);
     --shadow-md: 0 4px 14px rgba(9, 9, 11, 0.09);
@@ -94,6 +103,15 @@
     --status-info-soft: rgba(56, 189, 248, 0.12);
     --scrollbar-track: transparent;
     --scrollbar-thumb: #52525e;
+    --stem-accent-lead-guitar: #2dd4bf;
+    --stem-accent-rhythm-guitar: #38bdf8;
+    --stem-accent-guitar: #34d399;
+    --stem-accent-vocals: #f472b6;
+    --stem-accent-drums: #fbbf24;
+    --stem-accent-bass: #a78bfa;
+    --stem-accent-piano: #818cf8;
+    --stem-accent-other: #94a3b8;
+    --stem-solo-fg: #09090b;
     --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238c8c9c' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
     --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.36);
@@ -114,7 +132,9 @@
     --text-muted: #acbabf;
     --btn-primary-bg: #dce9eb;
     --btn-primary-text: #142024;
+    --status-danger: #ffadb0;
     --scrollbar-thumb: #7f8d94;
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23acbabf' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   }
 
   :root[data-preset='walnut'] {
@@ -132,7 +152,9 @@
     --btn-primary-bg: #eddac4;
     --btn-primary-hover: #fff1df;
     --btn-primary-text: #2b1e16;
+    --status-danger: #ffadb0;
     --scrollbar-thumb: #948275;
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23c6b19f' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   }
 
   :root[data-preset='manuscript'] {
@@ -152,6 +174,7 @@
     --btn-primary-bg: #2d3846;
     --btn-primary-hover: #19212d;
     --btn-primary-text: #fff9ea;
+    --status-info: #055479;
     --scrollbar-thumb: #837f72;
   }
 
@@ -213,6 +236,15 @@
       --status-warning: Highlight;
       --status-danger: Highlight;
       --status-info: LinkText;
+      --stem-accent-lead-guitar: Highlight;
+      --stem-accent-rhythm-guitar: Highlight;
+      --stem-accent-guitar: Highlight;
+      --stem-accent-vocals: Highlight;
+      --stem-accent-drums: Highlight;
+      --stem-accent-bass: Highlight;
+      --stem-accent-piano: Highlight;
+      --stem-accent-other: Highlight;
+      --stem-solo-fg: HighlightText;
       --focus-ring: Highlight;
     }
   }

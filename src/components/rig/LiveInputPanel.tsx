@@ -440,7 +440,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
         {audioOpen && (
           <div className={styles.drawer}>
             {canPickDriverType && (
-              <label className={styles.field}>
+              <label className={`${styles.field} ${styles.fieldWide}`}>
                 <span>{t('rig.live.driver')}</span>
                 <select
                   value={driverType}
@@ -454,7 +454,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
             )}
 
             {driverType === 'asio' && asioDrivers.length > 0 ? (
-              <label className={styles.field}>
+              <label className={`${styles.field} ${styles.fieldWide}`}>
                 <span>{t('rig.live.device')}</span>
                 <select
                   value={selectedAsioId}
@@ -471,7 +471,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
             ) : (
               <>
                 {osDevices && osDevices.inputs.length > 0 && (
-                  <label className={styles.field}>
+                  <label className={`${styles.field} ${styles.fieldWide}`}>
                     <span>{t('rig.live.inDevice')}</span>
                     <select
                       value={selectedInDevice}
@@ -488,7 +488,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
                   </label>
                 )}
                 {osDevices && osDevices.outputs.length > 0 && (
-                  <label className={styles.field}>
+                  <label className={`${styles.field} ${styles.fieldWide}`}>
                     <span>{t('rig.live.outDevice')}</span>
                     <select
                       value={selectedOutDevice}
@@ -505,7 +505,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
                   </label>
                 )}
                 {hasAdvancedAudioDevices(osDevices) && (
-                  <div className={styles.field}>
+                  <div className={`${styles.field} ${styles.fieldWide}`}>
                     <span id={endpointsLabelId}>{t('rig.live.endpointsLabel')}</span>
                     <Button
                       variant={showAdvancedEndpoints ? 'secondary' : 'ghost'}
@@ -551,7 +551,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
               </select>
             </label>
 
-            <label className={styles.field}>
+            <label className={`${styles.field} ${styles.fieldWide}`}>
               <span>{t('rig.live.buffer')}</span>
               <select
                 value={snap.bufferFrames}

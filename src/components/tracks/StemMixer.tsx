@@ -2351,7 +2351,7 @@ export function StemMixer({
         summaryHint={mobileLoopHint}
       >
         <div className={styles.mobileDisclosureStack}>
-          <div className={styles.mobileSecondaryActions}>
+          <div className={styles.mobileLoopActionsGrid}>
             <Button
               variant={countInBars > 0 ? 'primary' : 'secondary'}
               size="sm"
@@ -2362,16 +2362,16 @@ export function StemMixer({
             >
               {countInBars > 0 ? 'Count-In On' : 'Count-In Off'}
             </Button>
+            <SpeedRampControl
+              config={speedRampConfig}
+              state={speedRampState}
+              bounds={SONG_SPEED_RAMP_BOUNDS}
+              passNoun="loops"
+              disabled={audio.isLoading || audio.duration <= 0}
+              onChangeConfig={handleChangeSpeedRamp}
+              onResetRamp={handleResetSpeedRamp}
+            />
           </div>
-          <SpeedRampControl
-            config={speedRampConfig}
-            state={speedRampState}
-            bounds={SONG_SPEED_RAMP_BOUNDS}
-            passNoun="loops"
-            disabled={audio.isLoading || audio.duration <= 0}
-            onChangeConfig={handleChangeSpeedRamp}
-            onResetRamp={handleResetSpeedRamp}
-          />
           {loopEnabled && (
             <SongLoopBar
               loopRange={visibleLoop}

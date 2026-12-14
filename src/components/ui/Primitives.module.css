@@ -325,6 +325,36 @@
     background: var(--surface-rail);
   }
 
+  @media (max-width: 640px) {
+    .modalFooter:not(:has(> :not(button))) {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+      align-items: stretch;
+      gap: var(--space-2);
+    }
+
+    .modalFooter:not(:has(> :not(button))) > button {
+      inline-size: 100%;
+      min-inline-size: 0;
+      justify-content: center;
+      white-space: normal;
+      text-align: center;
+      line-height: 1.25;
+      padding-block: 0.45rem;
+    }
+
+    /* 3+ button dialogs (e.g. Keep Editing / Discard Changes / Save & Leave):
+       promote the primary/last button to a full-width top row above a crisp 2-column secondary row. */
+    .modalFooter:not(:has(> :not(button))):has(> button:nth-child(3)) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .modalFooter:not(:has(> :not(button))):has(> button:nth-child(3)) > button:last-child {
+      grid-column: 1 / -1;
+      order: -1;
+    }
+  }
+
   @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .modalBodyInner {
       overflow-y: auto;

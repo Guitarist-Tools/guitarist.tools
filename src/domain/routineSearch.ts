@@ -6,6 +6,7 @@ export type RoutineSort = 'recent' | 'name' | 'short' | 'long';
 
 export interface RoutineEntry {
   readonly workout: Workout;
+  readonly displayName: string;
   readonly durationMin: number;
   readonly playCount: number;
   readonly pinned: boolean;
@@ -22,7 +23,8 @@ export interface RoutineSearchResult {
 export function routineSearchKey(text: string): string {
   // Fold Latin accents while preserving vowel marks and voiced consonants in other scripts.
   return text.normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+    .replaceAll('♯', '#').replaceAll('♭', 'b')
+    .replace(/[^\p{L}\p{M}\p{N}#♮]+/gu, ' ').trim();
 }
 
 function blockLabel({ title, widget, songId }: WorkoutBlock): string {
@@ -38,6 +40,7 @@ export function indexRoutines(
   workouts: readonly Workout[],
   sessions: readonly SessionRecord[],
   pinnedIds: readonly string[] = [],
+  untitled = '',
 ): RoutineEntry[] {
   const pinned = new Set(pinnedIds);
   const history = new Map<string, SessionRecord[]>();
@@ -49,13 +52,15 @@ export function indexRoutines(
 
   return workouts.map((workout) => {
     const { playCount, lastPlayedIso } = getRoutinePlayStats(workout.id, history.get(workout.id) ?? []);
+    const displayName = workout.name.trim() || untitled;
     return {
       workout,
+      displayName,
       pinned: pinned.has(workout.id),
       durationMin: getWorkoutExactDurationMin(workout),
       playCount,
       lastPlayedIso,
-      nameKey: routineSearchKey(workout.name),
+      nameKey: routineSearchKey(displayName),
       contents: workout.blocks.map((block) => {
         const label = blockLabel(block);
         return { label, key: routineSearchKey(label) };
@@ -92,7 +97,12 @@ export function searchRoutines(
   }
 
   const names = new Intl.Collator(locale, { sensitivity: 'base', numeric: true });
-  const rank = ({ entry, match }: RoutineSearchResult) => match ? 2 : key && key === entry.nameKey ? 0 : 1;
+  const literal = query.trim();
+  const rank = ({ entry, match }: RoutineSearchResult) => {
+    if (match) return 3;
+    if (literal && entry.displayName === literal) return 0;
+    return key && key === entry.nameKey ? 1 : 2;
+  };
   return results.sort((left, right) => {
     const priority = rank(left) - rank(right);
     if (priority) return priority;
@@ -108,6 +118,6 @@ export function searchRoutines(
     if ((sort === 'short' || sort === 'long') && a.durationMin !== b.durationMin) {
       return sort === 'short' ? a.durationMin - b.durationMin : b.durationMin - a.durationMin;
     }
-    return names.compare(a.workout.name, b.workout.name);
+    return names.compare(a.displayName, b.displayName);
   });
 }

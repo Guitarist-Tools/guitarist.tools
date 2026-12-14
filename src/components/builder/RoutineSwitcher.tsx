@@ -10,7 +10,7 @@ import styles from './RoutineSwitcher.module.css';
 
 function highlight(text: string, terms: readonly string[]) {
   if (!terms.length) return text;
-  return text.split(/([\p{L}\p{M}\p{N}]+)/u).map((part, index) => {
+  return text.split(/([\p{L}\p{M}\p{N}#♯♭♮]+)/u).map((part, index) => {
     const word = routineSearchKey(part);
     return terms.some(term => word.includes(term)) ? <mark key={index}>{part}</mark> : part;
   });
@@ -37,8 +37,8 @@ export function RoutineSwitcher({
   const list = useRef<HTMLUListElement>(null);
   const toggledPin = useRef<HTMLButtonElement | null>(null);
   const entries = useMemo(
-    () => indexRoutines(workouts, data.sessions, data.pinnedRoutineIds),
-    [workouts, data.sessions, data.pinnedRoutineIds],
+    () => indexRoutines(workouts, data.sessions, data.pinnedRoutineIds, t('builder.untitledRoutine')),
+    [workouts, data.sessions, data.pinnedRoutineIds, t],
   );
   const results = useMemo(() => searchRoutines(entries, query, sort, locale), [entries, query, sort, locale]);
   const terms = routineSearchKey(query).split(' ').filter(Boolean);
@@ -134,8 +134,7 @@ export function RoutineSwitcher({
           </li>
         )}
         {results.map(({ entry, match }, index) => {
-          const { workout, durationMin, playCount, lastPlayedIso, pinned } = entry;
-          const name = workout.name.trim() || t('builder.untitledRoutine');
+          const { workout, displayName: name, durationMin, playCount, lastPlayedIso, pinned } = entry;
           const pinLabel = t(pinned ? 'builder.unpinRoutine' : 'builder.pinRoutine', { name });
           return (
             <li className={styles.row} key={workout.id} data-selected={selectedId === workout.id}>

@@ -90,6 +90,33 @@ test.describe('Core End-to-End User Workflows', () => {
     errors.assertClean();
   });
 
+  test('Builder and Today distinguish a sharp key from the pinned natural', async ({ page }) => {
+    const errors = attachErrorWatchers(page);
+    await stubExternalNetwork(page);
+    await gotoAppRoute(page, '#/workouts');
+    const name = page.getByRole('textbox', { name: 'Routine name' });
+    await name.fill('F major');
+    await page.getByRole('button', { name: 'New Routine', exact: true }).click();
+    await name.fill('F♯ major');
+    await chooseSavedRoutine(page, 'F major');
+
+    await page.getByRole('button', { name: /Routines/ }).click();
+    const region = page.getByRole('region', { name: 'Saved Routines' });
+    await region.getByRole('button', { name: 'Pin F major', exact: true }).click();
+    const search = region.getByRole('searchbox');
+    await search.fill('F# major');
+    await expect(region.getByRole('listitem')).toHaveCount(1);
+    await expect(region.locator('mark').first()).toHaveText('F♯');
+    await search.press('Enter');
+    await expect(name).toHaveValue('F♯ major');
+
+    await gotoAppRoute(page, '#/');
+    await page.getByRole('searchbox', { name: 'Search routines, exercises or songs' }).fill('F# major');
+    await expect(page.getByRole('button', { name: /Edit.*F♯ major/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Edit.*F major/ })).toHaveCount(0);
+    errors.assertClean();
+  });
+
   test('JSON Backup export produces valid snapshot preserving checkForUpdates', async ({ page }) => {
     await stubExternalNetwork(page);
     await initTheme(page, 'dark');

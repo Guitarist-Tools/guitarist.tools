@@ -30,6 +30,30 @@ describe('routine search', () => {
     expect(searchRoutines(entries, 'fund legato', 'recent', 'en')).toEqual([]);
   });
 
+  it.each([
+    ['F major', 'F# major', 'F♯ major'],
+    ['A minor', 'Ab minor', 'A♭ minor'],
+  ])('distinguishes %s from its altered keys and prefers the literal spelling', (natural, ascii, symbol) => {
+    const entries = indexRoutines([routine(natural), routine(ascii), routine(symbol)], [], [natural, symbol]);
+    const names = (query: string) => searchRoutines(entries, query, 'recent', 'en').map(r => r.entry.workout.name);
+    expect(names(ascii)).toEqual([ascii, symbol]);
+    expect(names(symbol)).toEqual([symbol, ascii]);
+    expect(names(natural)[0]).toBe(natural);
+  });
+
+  it('finds an unnamed draft by its localized label without renaming it', () => {
+    const draft = { ...routine('Draft'), name: '' };
+    const entries = indexRoutines([draft], [], [], 'Rotina sem título');
+    expect(searchRoutines(entries, 'sem titulo', 'name', 'pt')[0]?.entry.workout).toBe(draft);
+    expect(draft.name).toBe('');
+  });
+
+  it('matches ASCII accidentals in exercise titles without changing the display text', () => {
+    const block = createWidgetBlock({ type: 'timer' }, { title: 'B♭7 to F♯m' });
+    const entries = indexRoutines([routine('Changes', block)], []);
+    expect(searchRoutines(entries, 'Bb7 F#m', 'name', 'en')[0]?.match).toBe(block.title);
+  });
+
   it('matches renamed songs, sections and artists without losing accented or non-Latin titles', () => {
     const song = createWidgetBlock({
       type: 'song', artist: 'João Gilberto', songTitle: 'Desafinado', sectionQuery: 'Ponte',

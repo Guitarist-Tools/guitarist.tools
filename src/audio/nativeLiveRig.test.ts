@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultPedalboard, createPedalInstance } from '../domain/pedalboard';
-import { buildPedalSpecs, buildRigParams, normalizeBufferFrames, peakToMeter } from './nativeLiveRig';
+import {
+  buildPedalSpecs,
+  buildRigParams,
+  getDefaultLiveVolume,
+  normalizeBufferFrames,
+  peakToMeter,
+} from './nativeLiveRig';
 
 describe('buildRigParams', () => {
   it('copies the amp settings and clamps trim and input gate', () => {
@@ -21,6 +27,8 @@ describe('buildRigParams', () => {
     expect(buildRigParams(board, 0).inputGateDb).toBe(-56);
     expect(buildRigParams(board, 0, -150).inputGateDb).toBe(-90);
     expect(buildRigParams(board, 0, -5).inputGateDb).toBe(-20);
+    expect(getDefaultLiveVolume(false)).toBe(0.85);
+    expect(getDefaultLiveVolume(true)).toBe(1.0);
   });
 });
 

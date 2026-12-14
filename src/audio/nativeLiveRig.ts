@@ -108,6 +108,12 @@ export interface NativeLiveRigSnapshot {
 }
 
 const LIVE_VOLUME = 0.85;
+const IOS_LIVE_VOLUME = 1.0;
+
+/** Default master live-rig volume (unity on iOS for full speaker/iRig headphone loudness). */
+export function getDefaultLiveVolume(ios: boolean = isIosPlatform()): number {
+  return ios ? IOS_LIVE_VOLUME : LIVE_VOLUME;
+}
 const POLL_MS = 125;
 const STORAGE_TRIM_DB = 'gt_live_rig_trim_db';
 const STORAGE_INPUT_GATE_DB = 'gt_live_rig_input_gate_db';
@@ -169,7 +175,7 @@ export function buildRigParams(
     mid: nam.mid,
     treble: nam.treble,
     cabEnabled: nam.cabEnabled,
-    volume: LIVE_VOLUME,
+    volume: getDefaultLiveVolume(),
     voicing: board.voicing ?? 'guitar',
   };
 }

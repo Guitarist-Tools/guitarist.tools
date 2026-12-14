@@ -2,6 +2,7 @@ import { normalizeStudies, migrateStudies, type StudyLibrary } from '../domain/s
 import { refreshStudyWorkouts } from '../domain/studyWorkouts';
 import { loadWebStudies, saveWebStudies } from './studyLibraryDb';
 import { organizeExercises, type OrganizationChange } from '../domain/exerciseOrganization';
+import { applyExerciseNote } from '../domain/exerciseNotes';
 import type { ExerciseDefinition } from '../domain/exerciseLibrary';
 import type { ChordSequence } from '../domain/chordSequence';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -126,6 +127,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       !Array.isArray(rawData.exerciseLibrary) ||
       !Array.isArray(rawData.exerciseVisibility) ||
       !Array.isArray(rawData.exerciseOrganization) ||
+      !Array.isArray(rawData.exerciseNotes) ||
       !rawData.exercisePrefs ||
       !rawData.exercisePrefs.exercisesNav ||
       !rawData.exercisePrefs.gallop ||
@@ -159,6 +161,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       exerciseLibrary: rawData.exerciseLibrary ?? [],
       exerciseVisibility: rawData.exerciseVisibility ?? [],
       exerciseOrganization: rawData.exerciseOrganization ?? [],
+      exerciseNotes: rawData.exerciseNotes ?? [],
       workspaceMode: normalizeWorkspaceMode(rawData.workspaceMode, DEFAULT_WORKSPACE_MODE),
       metronomeSubdivision: normalizeSubdivision(rawData.metronomeSubdivision, 1),
       lastSubdivisionByExercise: rawData.lastSubdivisionByExercise ?? {},
@@ -352,7 +355,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
           webAutosavePausedRef.current = false;
           setWebAutosavePaused(false);
           const merged = refreshStudyWorkouts(migrateStudies(
-            mergePracticeExercises(normalized, latest.exerciseLibrary, latest.exerciseVisibility, latest.exerciseOrganization),
+            mergePracticeExercises(normalized, latest.exerciseLibrary, latest.exerciseVisibility,
+              latest.exerciseOrganization, latest.exerciseNotes),
           ));
           const unchanged = stored.length === merged.studies?.length;
           persistedStudies.current = unchanged ? merged.studies ?? stored : stored;
@@ -1019,6 +1023,9 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     const now = Date.now();
     const apply = (prev: PracticeData) => {
       const next = mergePracticeStudies(prev, incoming);
+      if (organization?.action === 'purge' && next.studies?.find(row => row.id === organization.id)?.value !== null) {
+        throw new Error('Study deletion was superseded.');
+      }
       return organization ? organizeExercises(next, organization, now) : next;
     };
     try {
@@ -1060,6 +1067,11 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     flushImmediatelyRef.current = true;
     const now = Date.now();
     setData(prev => organizeExercises(prev, change, now));
+  }, []);
+
+  const setExerciseNote = useCallback((id: string, text: string) => {
+    const now = Date.now();
+    setData(prev => applyExerciseNote(prev, id, text, now));
   }, []);
 
   const setExerciseHidden = useCallback((id: string, hidden: boolean) => {
@@ -1278,6 +1290,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       saveStudies,
       saveExerciseDefinition,
       removeExerciseDefinition,
+      setExerciseNote,
       setExerciseHidden,
       organize,
       saveChordSequence,
@@ -1334,6 +1347,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       saveStudies,
       saveExerciseDefinition,
       removeExerciseDefinition,
+      setExerciseNote,
       setExerciseHidden,
       organize,
       saveChordSequence,

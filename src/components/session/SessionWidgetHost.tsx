@@ -126,7 +126,8 @@ function StudySessionWidget({ block, workoutContext }: SessionWidgetHostProps) {
   const study = useMemo(() => block.widget?.type === 'study'
     ? resolveWorkoutStudy(block.widget, data.studies ?? [], t) : undefined, [block.widget, data.studies, t]);
   if (!study) return <Card>{t(data.studies ? 'exercises.library.none' : 'common.loading')}</Card>;
-  return <StudyPlayer study={study} bpm={block.defaultBpm} workoutContext={workoutContext} />;
+  return <StudyPlayer study={study} bpm={block.defaultBpm} workoutContext={workoutContext}
+    showNotes={block.libraryExerciseId === study.id} />;
 }
 
 function SessionTrainer({ block, workoutContext }: SessionWidgetHostProps) {

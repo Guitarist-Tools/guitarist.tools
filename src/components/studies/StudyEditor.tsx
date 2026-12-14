@@ -452,8 +452,8 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
               <TagPicker selected={tags} change={setTags} />
             </details>
             <details>
-              <summary>{t('study.notes')}</summary>
-              <textarea aria-label={t('builder.cues')} rows={2} maxLength={1000} value={study.cues}
+              <summary>{t('study.description')}</summary>
+              <textarea aria-label={t('study.description')} rows={4} maxLength={1000} value={study.cues}
                 onChange={e => update({ cues: e.target.value })}/>
             </details>
           </div>

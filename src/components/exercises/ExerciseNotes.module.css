@@ -1,0 +1,36 @@
+@layer components {
+  .panel, .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+  .buttons { margin-inline-start: auto; gap: var(--space-1); }
+  .panel .buttons { margin-inline-start: 0; }
+  .buttons button { font-size: var(--text-sm); }
+  .buttons button[aria-expanded=true] { color: var(--accent-primary); }
+  .notes, .description {
+    flex: 1 0 100%;
+    min-inline-size: 0;
+    color: var(--text-primary);
+    font: var(--text-sm)/1.5 var(--font-sans);
+  }
+  .description {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .panel .description { font-family: var(--font-sans); }
+  .notes textarea {
+    display: block;
+    inline-size: 100%;
+    resize: vertical;
+    font: inherit;
+  }
+  @media (pointer: coarse) {
+    .buttons button { min-block-size: var(--target-size); }
+    .notes textarea { font-size: max(1rem, 16px); }
+  }
+}

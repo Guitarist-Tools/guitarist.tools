@@ -4,6 +4,7 @@ import { formatTuningSummary, normalizeGuitarTuning } from '../../domain/tuning'
 import type { TabTrack } from '../../domain/tabModel';
 import type { WorkoutBlock } from '../../domain/types';
 import { useI18n } from '../../i18n/useI18n';
+import { ExerciseNotes } from '../exercises/ExerciseNotes';
 import { TabPlayer } from '../tabs/TabPlayer';
 import { Button, Card } from '../ui/Primitives';
 import styles from './SessionReferenceCard.module.css';
@@ -72,10 +73,16 @@ export function SessionReferenceCard({
 
   const showInteractivePlayer = !preferStaticTab && playableBlockTrack !== null;
   const hasReferenceTab = Boolean(showInteractivePlayer || block.tab || block.songId);
-  const subtitle = block.subtitle?.split('\n').filter(Boolean).join('\n') === block.cues.join('\n')
-    ? undefined : block.subtitle;
+  const cues = block.cues.join('\n');
+  const shared = block.subtitle?.split('\n').filter(Boolean).join('\n') === cues;
+  const subtitle = shared ? undefined : block.subtitle;
+  // Linked studies put the same description and notes in the score header.
+  const linked = block.libraryExerciseId;
+  const notes = linked && block.widget?.type !== 'study' && (
+    <ExerciseNotes key={linked} exerciseId={linked} description={shared ? block.subtitle! : cues} />
+  );
   const hasAnyContent = Boolean(
-    block.cues.length > 0 ||
+    (!linked && block.cues.length > 0) ||
       subtitle ||
       hasReferenceTab ||
       (block.links && block.links.length > 0),
@@ -95,7 +102,7 @@ export function SessionReferenceCard({
     });
   }, [block.cues, block.tab, block.tabTuning, block.title, bpm, defaultGuitarTuning, subtitle]);
 
-  if (!hasAnyContent) return null;
+  if (!hasAnyContent) return notes || null;
 
   const canExportStaticPdf = !showInteractivePlayer && Boolean(block.tab);
 
@@ -135,7 +142,8 @@ export function SessionReferenceCard({
         )}
       </div>
 
-      <CueList cues={block.cues} />
+      {notes}
+      {!linked && <CueList cues={block.cues} />}
 
       {isEditingTab ? (
         <div className={styles.tabEditor}>

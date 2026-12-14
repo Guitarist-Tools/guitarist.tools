@@ -1,9 +1,8 @@
 //! Pure, deterministic two-way merge logic for `practice.json` and `tab-library.json`.
 //!
 //! Ensures statistics (`practiceActivities`, `bpmLogs`, `sessions`), routines (`customWorkouts`),
-//! exercises (`exerciseLibrary`, `exerciseVisibility`, `exerciseOrganization`), rigs, chord sequences, tabs, folders, and
-//! song markers merge cleanly between Desktop and Mobile without ever overwriting progress from
-//! the other device.
+//! exercises (library, visibility, organization and notes), rigs, chord sequences, tabs, folders
+//! and song markers merge cleanly between Desktop and Mobile.
 
 use std::collections::{HashMap, HashSet};
 
@@ -159,11 +158,13 @@ fn merge_library_and_progress(
         ExerciseField::Library,
         ExerciseField::Visibility,
         ExerciseField::Organization,
+        ExerciseField::Notes,
     ] {
         let key = match field {
             ExerciseField::Library => "exerciseLibrary",
             ExerciseField::Visibility => "exerciseVisibility",
             ExerciseField::Organization => "exerciseOrganization",
+            ExerciseField::Notes => "exerciseNotes",
         };
         let records =
             merge_exercise_revisions(local_obj.get(key), remote_obj.get(key), field, &mut changed);
@@ -480,8 +481,10 @@ enum ExerciseField {
     Library,
     Visibility,
     Organization,
+    Notes,
 }
 
+const MAX_EXERCISE_NOTE_LEN: usize = 4_000;
 const MAX_ORGANIZATION_NAME_LEN: usize = 64;
 const MAX_ORGANIZATION_RAW_NAME_LEN: usize = 256;
 const MAX_ORGANIZATION_ID_LEN: usize = 512;
@@ -583,6 +586,17 @@ impl ExerciseField {
             Self::Organization => record
                 .get("value")
                 .is_some_and(|value| valid_organization_record(id, value)),
+            Self::Notes => {
+                is_valid_exercise_definition_id(id)
+                    && match record.get("value") {
+                        Some(Value::Null) => true,
+                        Some(Value::String(text)) => {
+                            !text.is_empty()
+                                && text.encode_utf16().nth(MAX_EXERCISE_NOTE_LEN).is_none()
+                        }
+                        _ => false,
+                    }
+            }
         }
     }
 
@@ -594,8 +608,8 @@ impl ExerciseField {
                 Self::Visibility => candidate["hidden"]
                     .as_bool()
                     .cmp(&current["hidden"].as_bool()),
-                Self::Organization => {
-                    // Match mergeOrganization: clear wins a tie, then JS UTF-16 ordering.
+                Self::Organization | Self::Notes => {
+                    // A clear wins a tie, then compare strings in JS UTF-16 order.
                     let a = candidate["value"].as_str();
                     let b = current["value"].as_str();
                     a.is_none().cmp(&b.is_none()).then_with(|| {
@@ -625,8 +639,8 @@ impl ExerciseField {
     }
 }
 
-/// Definitions, visibility, folder locations and each tag assignment have independent clocks. Keep both null definitions
-/// and explicit `hidden: false` so stale peers cannot undo a deletion, reset or unhide.
+/// Definitions, visibility, notes, locations and tag assignments have independent clocks.
+/// Keep nulls and explicit `hidden: false` so stale peers cannot undo a deletion, reset or unhide.
 fn merge_exercise_revisions<'a>(
     local: Option<&'a Value>,
     remote: Option<&'a Value>,
@@ -1525,6 +1539,58 @@ mod tests {
             assert_eq!(again["studies"], merged["studies"]);
             assert_eq!(delta.changed_exercises, 0);
         }
+    }
+
+    #[test]
+    fn exercise_notes_converge_independently_and_keep_clears() {
+        let old = "2026-03-01T00:00:00.000Z";
+        let now = "2026-03-02T00:00:00.000Z";
+        let local = json!({"exerciseNotes": [
+            {"id": "custom-a", "value": "1234\n3214", "updatedAtIso": now},
+            {"id": "study-a", "value": null, "updatedAtIso": old},
+            {"id": "gallop-sync", "value": "🎸", "updatedAtIso": now}
+        ]});
+        let remote = json!({
+            "exerciseVisibility": [{"id": "custom-a", "hidden": true, "updatedAtIso": old}],
+            "exerciseNotes": [
+                {"id": "custom-a", "value": null, "updatedAtIso": now},
+                // A BMP private-use character sorts above the guitar's first UTF-16 surrogate.
+                {"id": "gallop-sync", "value": "\u{e000}", "updatedAtIso": now},
+                {"id": "study-a", "value": "Slow\nthen fast", "updatedAtIso": now}
+            ]
+        });
+        let (merged, summary) = merge_practice_documents(&local, &remote);
+        let (reverse, _) = merge_practice_documents(&remote, &local);
+        assert_eq!(summary.changed_exercises, 3);
+        assert_eq!(merged["exerciseNotes"], remote["exerciseNotes"]);
+        assert_eq!(merged["exerciseNotes"], reverse["exerciseNotes"]);
+        for stale in [local, remote, json!({"version": 2})] {
+            let (again, delta) = merge_practice_documents(&merged, &stale);
+            assert_eq!(again["exerciseNotes"], merged["exerciseNotes"]);
+            assert_eq!(delta.changed_exercises, 0);
+        }
+    }
+
+    #[test]
+    fn exercise_notes_validate_ids_timestamps_and_utf16_length_before_merging() {
+        let stamp = "2026-03-01T00:00:00.000Z";
+        let limit = "🎸".repeat(2_000);
+        let remote = json!({"exerciseNotes": [
+            {"id": "custom-a", "value": limit, "updatedAtIso": stamp},
+            {"id": "study-a", "value": " ", "updatedAtIso": stamp},
+            {"id": "study-a", "value": format!("{limit}x"), "updatedAtIso": stamp},
+            {"id": "unknown", "value": null, "updatedAtIso": stamp},
+            {"id": "study-b", "value": "", "updatedAtIso": stamp},
+            {"id": "study-c", "value": true, "updatedAtIso": stamp},
+            {"id": "study-d", "updatedAtIso": stamp},
+            {"id": "study-e", "value": "x", "updatedAtIso": "bad"}
+        ]});
+        let (merged, summary) = merge_practice_documents(&json!({}), &remote);
+        assert_eq!(summary.changed_exercises, 2);
+        assert_eq!(
+            merged["exerciseNotes"],
+            json!([remote["exerciseNotes"][0], remote["exerciseNotes"][1]])
+        );
     }
 
     #[test]

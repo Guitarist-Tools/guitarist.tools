@@ -29,7 +29,7 @@ test('a linked workout follows library edits and keeps the last playable copy af
   await action('Verse picking', 'Edit');
   await dialog.getByLabel('Exercise title').fill('Reverse picking');
   await dialog.getByLabel('Rhythm pattern').selectOption('reverse-gallop');
-  await dialog.getByLabel('Practice notes').fill('Keep the wrist loose.');
+  await dialog.getByLabel('Description').fill('Keep the wrist loose.');
   await save();
 
   await gotoAppRoute(page, '#/workouts');
@@ -44,9 +44,13 @@ test('a linked workout follows library edits and keeps the last playable copy af
   await expect(page.getByRole('heading', { name: 'Reverse Gallop' })).toBeVisible();
   await expect(page.getByText('Keep the wrist loose.')).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Tempo (BPM)' })).toHaveValue('87');
+  const notes = page.getByRole('button', { name: 'Notes', exact: true });
+  await notes.click();
+  await page.getByRole('textbox', { name: 'Notes', exact: true }).fill('Aim for 90.');
 
   await gotoAppRoute(page, '#/exercises');
   await action('Reverse picking', 'Delete');
+  await expect(dialog).toContainText('Deleting this exercise also deletes your notes.');
   await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await gotoAppRoute(page, '#/workouts');
@@ -56,6 +60,8 @@ test('a linked workout follows library edits and keeps the last playable copy af
   await page.getByRole('button', { name: /^Run / }).click();
   await expect(page.getByRole('heading', { name: 'Reverse Gallop' })).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Tempo (BPM)' })).toHaveValue('87');
+  await expect(notes).toHaveCount(0);
+  await expect(page.getByText('Keep the wrist loose.')).toBeVisible();
   errors.assertClean();
 });
 

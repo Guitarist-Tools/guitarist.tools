@@ -123,7 +123,7 @@ for (const [width, height] of [[390, 844], [844, 390]] as const) {
     const editor = page.getByRole('dialog');
     await editor.getByLabel('Exercise title').fill(title);
     await editor.getByLabel('Chord progression').selectOption('three-chord-g');
-    await editor.getByLabel('Practice notes').fill('Count through the change.');
+    await editor.getByLabel('Description').fill('Count through the change.');
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(copy).toBeVisible();
     await action(page, title, 'Hide');

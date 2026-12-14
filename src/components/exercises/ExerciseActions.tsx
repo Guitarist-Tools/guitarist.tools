@@ -123,6 +123,9 @@ export function ExerciseActions({ definition: legacy, study, hidden, onToggleVis
         >
           {failed && <p role="alert">{t('study.saveFailed')}</p>}
           <p>{t(personal ? 'exercises.library.keep' : 'exercises.library.reset')}</p>
+          {personal && data.exerciseNotes.some(note => note.id === definition.id && note.value) && (
+            <p>{t('study.deleteNotes')}</p>
+          )}
         </ModalDialog>
       )}
     </>
@@ -204,7 +207,7 @@ function ExerciseEditor({ source, duplicate, onClose }: {
           />
         ) : <ExerciseFields definition={draft} onChange={setDraft} />}
         <label className={styles.field}>
-          {t('builder.cues')}
+          {t('study.description')}
           <textarea
             rows={3}
             maxLength={1000}

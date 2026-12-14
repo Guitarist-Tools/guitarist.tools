@@ -92,6 +92,7 @@ export interface PracticeContextValue {
   saveStudies: (records: StudyLibrary, organization?: OrganizationChange) => Promise<boolean>;
   saveExerciseDefinition: (definition: ExerciseDefinition) => void;
   removeExerciseDefinition: (id: string) => void;
+  setExerciseNote: (id: string, text: string) => void;
   setExerciseHidden: (id: string, hidden: boolean) => void;
   saveChordSequence: (sequence: ChordSequence) => void;
   deleteChordSequence: (sequenceId: string) => void;

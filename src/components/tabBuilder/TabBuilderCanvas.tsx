@@ -27,7 +27,6 @@ import {
   computeBarColumnGeometry,
   DEFAULT_SHEET_WIDTH_PX,
   packBarsIntoFixedSystems,
-  resolveColumnIndexFromRatio,
   type PackedTabSystem,
 } from '../../domain/tabSheetLayout';
 import {
@@ -56,6 +55,7 @@ import {
   EDITOR_VIRTUAL_OVERSCAN_ABOVE,
   EDITOR_VIRTUAL_OVERSCAN_BELOW,
   getEditorVirtualRowMetrics,
+  resolveStepInBarFromRatio,
   shouldStartCellDragSelection,
 } from './tabCanvasGeometry';
 import styles from './TabBuilder.module.css';
@@ -159,6 +159,7 @@ function packStudyBars(bars: readonly TabBar[], width: number): PackedTabSystem[
 interface CachedBarBox {
   barIndex: number;
   stepsPerBar: number;
+  columns: readonly { readonly stepInBar: number }[];
   normalizedEdges: readonly number[];
   left: number;
   right: number;
@@ -195,10 +196,12 @@ function resolveStepFromBoxes(
   if (!best) return null;
   const width = Math.max(1, best.right - best.left);
   const ratio = Math.max(0, Math.min(0.9999, (clientX - best.left) / width));
-  const stepInBar =
-    best.normalizedEdges.length > 0
-      ? resolveColumnIndexFromRatio(best.normalizedEdges, ratio)
-      : Math.floor(ratio * best.stepsPerBar);
+  const stepInBar = resolveStepInBarFromRatio(
+    best.columns,
+    best.stepsPerBar,
+    best.normalizedEdges,
+    ratio,
+  );
   return {
     barIndex: best.barIndex,
     stepInBar,
@@ -253,10 +256,12 @@ function resolveEditorStepAtClientPoint(
   const normalizedEdges = barObj
     ? computeBarColumnGeometry(barObj.columns, width).normalizedEdges
     : [];
-  const stepInBar =
-    normalizedEdges.length > 0
-      ? resolveColumnIndexFromRatio(normalizedEdges, ratio)
-      : Math.floor(ratio * stepsPerBar);
+  const stepInBar = resolveStepInBarFromRatio(
+    barObj?.columns ?? [],
+    stepsPerBar,
+    normalizedEdges,
+    ratio,
+  );
 
   return { barIndex, stepInBar };
 }
@@ -428,15 +433,6 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   });
 
   useEffect(() => {
-    const edge = pendingLoopHandleFocusRef.current;
-    if (!edge) return;
-    pendingLoopHandleFocusRef.current = null;
-    surfaceRef.current
-      ?.querySelector<HTMLButtonElement>(`[data-loop-handle="${edge}"]`)
-      ?.focus({ preventScroll: true });
-  }, [selection]);
-
-  useEffect(() => {
     return () => {
       const d = dragRef.current;
       if (d?.rafId !== null && d?.rafId !== undefined) {
@@ -505,6 +501,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
           boxes.push({
             barIndex,
             stepsPerBar,
+            columns: barObj?.columns ?? [],
             normalizedEdges,
             left: rect.left,
             right: rect.right,
@@ -630,6 +627,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
           ? { barIndex: current.endBar, stepInBar: current.endStep }
           : { barIndex: current.startBar, stepInBar: current.startStep };
 
+      const handleEl = e.currentTarget;
+      const isTouch = e.pointerType === 'touch';
       const activePointerId = e.pointerId;
       const scroller = findVerticalScrollParent(surfaceRef.current);
       let pendingX = e.clientX;
@@ -672,11 +671,16 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
           }
         } else if (typeof window !== 'undefined') {
           const vh = window.innerHeight || 720;
+          const stickyBottom =
+            document
+              .querySelector<HTMLElement>('[data-mobile-tab-toolbar="true"], [data-tab-player-controls="true"]')
+              ?.getBoundingClientRect().bottom ?? 0;
+          const topEdge = Math.max(AUTO_SCROLL_EDGE_PX, stickyBottom + 24);
           if (pendingY > vh - AUTO_SCROLL_EDGE_PX) {
             const prevY = window.scrollY;
             window.scrollBy(0, AUTO_SCROLL_STEP_PX);
             if (window.scrollY !== prevY) shouldContinueScroll = true;
-          } else if (pendingY < AUTO_SCROLL_EDGE_PX && window.scrollY > 0) {
+          } else if (pendingY < topEdge && window.scrollY > 0) {
             window.scrollBy(0, -AUTO_SCROLL_STEP_PX);
             shouldContinueScroll = true;
           }
@@ -701,9 +705,17 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
         scheduleFrame();
       };
 
-      // Prevent iOS Safari / WKWebView from converting a vertical loop-handle drag into page scroll
-      const onWindowTouchMove = (ev: TouchEvent) => {
+      // Attach non-passive touchmove to BOTH the original touchstart target (handleEl) and window:
+      // under iOS Safari / WKWebView, once React unmounts handleEl across bars mid-drag, touchmove
+      // continues firing directly on handleEl without bubbling to window.
+      const onTouchMove = (ev: TouchEvent) => {
         if (ev.cancelable) ev.preventDefault();
+        if (isTouch && ev.touches.length > 0) {
+          const t = ev.touches[0]!;
+          pendingX = t.clientX;
+          pendingY = t.clientY;
+          scheduleFrame();
+        }
       };
 
       const cleanup = () => {
@@ -716,7 +728,10 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
         window.removeEventListener('pointermove', onWindowMove);
         window.removeEventListener('pointerup', onWindowEnd);
         window.removeEventListener('pointercancel', onWindowEnd);
-        window.removeEventListener('touchmove', onWindowTouchMove);
+        window.removeEventListener('touchmove', onTouchMove);
+        handleEl.removeEventListener('touchmove', onTouchMove);
+        handleEl.removeEventListener('touchend', onHandleTouchEnd);
+        handleEl.removeEventListener('touchcancel', onHandleTouchCancel);
         loopHandleDragCleanupRef.current = null;
         setIsDragging(false);
       };
@@ -730,6 +745,20 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
         lastPointerUpAtRef.current = performance.now();
       };
 
+      const onHandleTouchEnd = (ev: TouchEvent) => {
+        const t = ev.changedTouches[0];
+        if (t) {
+          applyAtPoint(t.clientX, t.clientY);
+        }
+        cleanup();
+        lastPointerUpAtRef.current = performance.now();
+      };
+
+      const onHandleTouchCancel = () => {
+        cleanup();
+        lastPointerUpAtRef.current = performance.now();
+      };
+
       loopHandleDragCleanupRef.current?.();
       loopHandleDragCleanupRef.current = cleanup;
       setIsDragging(true);
@@ -737,7 +766,10 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       window.addEventListener('pointermove', onWindowMove, { passive: true });
       window.addEventListener('pointerup', onWindowEnd);
       window.addEventListener('pointercancel', onWindowEnd);
-      window.addEventListener('touchmove', onWindowTouchMove, { passive: false });
+      window.addEventListener('touchmove', onTouchMove, { passive: false });
+      handleEl.addEventListener('touchmove', onTouchMove, { passive: false });
+      handleEl.addEventListener('touchend', onHandleTouchEnd);
+      handleEl.addEventListener('touchcancel', onHandleTouchCancel);
     },
     [],
   );
@@ -748,6 +780,34 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     const next = adjustTabLoopRangeByKey(barsRef.current, current, edge, key);
     if (!next) return;
     pendingLoopHandleFocusRef.current = edge;
+
+    const targetBar = edge === 'start' ? next.startBar : next.endBar;
+    const targetSysIdx = barToSystemIdxRef.current.get(targetBar) ?? -1;
+    const layout = virtualLayoutRef.current;
+    if (shouldVirtualizeRef.current && layout && targetSysIdx >= 0) {
+      const cur = virtualRangeRef.current;
+      if (targetSysIdx < cur.startIdx || targetSysIdx > cur.endIdx) {
+        pendingScrollSysRef.current = { type: 'cursor', sysIdx: targetSysIdx };
+        const scroller = findVerticalScrollParent(surfaceRef.current);
+        const vpH =
+          scroller?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight || 720 : 720);
+        const targetTop = Math.max(0, (layout.offsets[targetSysIdx] ?? 0) - 8);
+        const nextWin = computeVirtualSystemWindow({
+          layout,
+          scrollTop: targetTop,
+          viewportHeight: vpH,
+          overscanAbove: VIRTUAL_OVERSCAN_ABOVE,
+          overscanBelow: VIRTUAL_OVERSCAN_BELOW,
+          pinnedSystemIdx: targetSysIdx,
+        });
+        setVirtualRange((prev) =>
+          prev.startIdx === nextWin.startIdx && prev.endIdx === nextWin.endIdx
+            ? prev
+            : { startIdx: nextWin.startIdx, endIdx: nextWin.endIdx },
+        );
+      }
+    }
+
     callbacksRef.current.onSelectionChange(next);
   }, []);
 
@@ -832,6 +892,17 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   const renderEnd = shouldVirtualize
     ? Math.max(renderStart, Math.min(virtualRange.endIdx, systems.length - 1))
     : systems.length - 1;
+
+  useEffect(() => {
+    const edge = pendingLoopHandleFocusRef.current;
+    if (!edge) return;
+    const handle = surfaceRef.current?.querySelector<HTMLButtonElement>(
+      `[data-loop-handle="${edge}"]`,
+    );
+    if (!handle) return;
+    pendingLoopHandleFocusRef.current = null;
+    handle.focus({ preventScroll: true });
+  }, [selection, renderStart, renderEnd]);
 
   const virtualTopSpacerPx =
     shouldVirtualize && virtualLayout && renderStart > 0

@@ -702,7 +702,7 @@
   }
 
   .clefFooterSpacer {
-    block-size: 1rem;
+    block-size: 20px;
   }
 
   .systemMeasures {
@@ -1234,6 +1234,7 @@
     border-inline-start: 1px dotted var(--tab-line);
   }
 
+  .measureStaffSelected,
   .colSelected {
     background: var(--tab-selection);
     box-shadow: var(--tab-range-edges);
@@ -1279,7 +1280,12 @@
     touch-action: none;
     -webkit-user-select: none;
     user-select: none;
-    transition: transform 80ms ease, filter 80ms ease;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .loopHandle {
+      transition: transform 80ms ease, filter 80ms ease;
+    }
   }
 
   /* Generous invisible grab target so touch & mouse resizing never misses */
@@ -1327,7 +1333,7 @@
 
     .loopHandle::before {
       inset-block: -14px;
-      inset-inline: -14px;
+      inset-inline: -16px;
     }
 
     .loopHandleStart {
@@ -1472,12 +1478,12 @@
     flex-direction: column;
     gap: 0.06rem;
     padding-inline: 0.12rem;
-    min-block-size: 1rem;
+    min-block-size: 20px;
   }
 
   .rhythmSvg {
     inline-size: 100%;
-    block-size: 1.05rem;
+    block-size: 20px;
     color: var(--tab-label);
     display: block;
     overflow: visible;

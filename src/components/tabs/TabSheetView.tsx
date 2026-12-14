@@ -185,10 +185,18 @@ interface MemoMeasureProps {
   loopEndText: string;
   barMatchStates: string;
   isPlaying: boolean;
-  onStartNewDrag: (pos: TabPos, clientX: number, clientY: number) => void;
-  onStartResizeDrag: (edge: 'start' | 'end', clientX: number, clientY: number) => void;
+  onStartNewDrag: (pos: TabPos, clientX: number, clientY: number, pointerId: number) => void;
+  onStartResizeDrag: (
+    edge: 'start' | 'end',
+    clientX: number,
+    clientY: number,
+    pointerId: number,
+    pointerType: string,
+    handleEl: HTMLElement,
+  ) => void;
   onAdjustLoopHandle: (edge: 'start' | 'end', key: string) => void;
   onJumpToPos: (pos: TabPos) => void;
+  onTapJumpToPos: (pos: TabPos) => void;
 }
 
 interface LoopHandleButtonProps {
@@ -197,7 +205,14 @@ interface LoopHandleButtonProps {
   readonly valueMin: number;
   readonly valueMax: number;
   readonly valueText: string;
-  readonly onStartResizeDrag: (edge: 'start' | 'end', clientX: number, clientY: number) => void;
+  readonly onStartResizeDrag: (
+    edge: 'start' | 'end',
+    clientX: number,
+    clientY: number,
+    pointerId: number,
+    pointerType: string,
+    handleEl: HTMLElement,
+  ) => void;
   readonly onAdjustLoopHandle: (edge: 'start' | 'end', key: string) => void;
 }
 
@@ -229,7 +244,7 @@ function LoopHandleButton({
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
-        onStartResizeDrag(edge, e.clientX, e.clientY);
+        onStartResizeDrag(edge, e.clientX, e.clientY, e.pointerId, e.pointerType, e.currentTarget);
       }}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
@@ -273,6 +288,7 @@ const TabMeasureView = memo(function TabMeasureView({
   onStartResizeDrag,
   onAdjustLoopHandle,
   onJumpToPos,
+  onTapJumpToPos,
 }: MemoMeasureProps) {
   const pmSpans = useMemo(() => {
     const spans: Array<{ start: number; end: number }> = [];
@@ -414,11 +430,14 @@ const TabMeasureView = memo(function TabMeasureView({
         onPointerDown={(e) => {
           if (e.pointerType === 'touch' || e.button !== 0 || !loopEnabled || bar.columns.length > 0) return;
           e.preventDefault();
-          onStartNewDrag({ bar: bar.index, step: 0 }, e.clientX, e.clientY);
+          onStartNewDrag({ bar: bar.index, step: 0 }, e.clientX, e.clientY, e.pointerId);
         }}
         onClick={(e) => {
-          if (loopEnabled) return;
           const step = resolveStepFromClientX(e.clientX, e.currentTarget);
+          if (loopEnabled) {
+            onTapJumpToPos({ bar: bar.index, step });
+            return;
+          }
           onJumpToPos({ bar: bar.index, step });
         }}
       >
@@ -500,11 +519,13 @@ const TabMeasureView = memo(function TabMeasureView({
                   onPointerDown={(e) => {
                     if (e.pointerType === 'touch' || e.button !== 0 || !loopEnabled) return;
                     e.preventDefault();
-                    onStartNewDrag({ bar: bar.index, step: col.stepInBar }, e.clientX, e.clientY);
+                    onStartNewDrag({ bar: bar.index, step: col.stepInBar }, e.clientX, e.clientY, e.pointerId);
                   }}
                   onClick={(e) => {
-                    if (!loopEnabled) {
-                      e.stopPropagation();
+                    e.stopPropagation();
+                    if (loopEnabled) {
+                      onTapJumpToPos({ bar: bar.index, step: col.stepInBar });
+                    } else {
                       onJumpToPos({ bar: bar.index, step: col.stepInBar });
                     }
                   }}
@@ -579,8 +600,11 @@ const TabMeasureView = memo(function TabMeasureView({
       <div
         className={styles.measureFooter}
         onClick={(e) => {
-          if (loopEnabled) return;
           const step = resolveStepFromClientX(e.clientX, e.currentTarget);
+          if (loopEnabled) {
+            onTapJumpToPos({ bar: bar.index, step });
+            return;
+          }
           onJumpToPos({ bar: bar.index, step });
         }}
       >
@@ -646,10 +670,18 @@ interface TabSystemRowProps {
   readonly hasMatchEntries: boolean;
   readonly matchMap: Record<string, 'hit' | 'miss'>;
   readonly isPlaying: boolean;
-  readonly onStartNewDrag: (pos: TabPos, clientX: number, clientY: number) => void;
-  readonly onStartResizeDrag: (edge: 'start' | 'end', clientX: number, clientY: number) => void;
+  readonly onStartNewDrag: (pos: TabPos, clientX: number, clientY: number, pointerId: number) => void;
+  readonly onStartResizeDrag: (
+    edge: 'start' | 'end',
+    clientX: number,
+    clientY: number,
+    pointerId: number,
+    pointerType: string,
+    handleEl: HTMLElement,
+  ) => void;
   readonly onAdjustLoopHandle: (edge: 'start' | 'end', key: string) => void;
   readonly onJumpToPos: (pos: TabPos) => void;
+  readonly onTapJumpToPos: (pos: TabPos) => void;
   readonly activeRef?: (el: HTMLDivElement | null) => void;
 }
 
@@ -680,6 +712,7 @@ const TabSystemRow = memo(function TabSystemRow({
   onStartResizeDrag,
   onAdjustLoopHandle,
   onJumpToPos,
+  onTapJumpToPos,
   activeRef,
 }: TabSystemRowProps) {
   const measuresGridStyle = useMemo(
@@ -777,6 +810,7 @@ const TabSystemRow = memo(function TabSystemRow({
               onStartResizeDrag={onStartResizeDrag}
               onAdjustLoopHandle={onAdjustLoopHandle}
               onJumpToPos={onJumpToPos}
+              onTapJumpToPos={onTapJumpToPos}
             />
           );
         })}
@@ -843,6 +877,8 @@ export const TabSheetView = memo(function TabSheetView({
   });
 
   const dragCleanupRef = useRef<(() => void) | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
+  const lastPointerEndAtRef = useRef(0);
   useEffect(() => {
     return () => {
       dragCleanupRef.current?.();
@@ -1227,155 +1263,196 @@ export const TabSheetView = memo(function TabSheetView({
     });
   }, [subscribeCursor, activeSystemIdx, autoScrollMode, isPlaying, systems.length]);
 
-  const beginPointerTracking = useCallback(() => {
-    dragCleanupRef.current?.();
+  const beginPointerTracking = useCallback(
+    (pointerId: number, options?: { readonly handleEl?: HTMLElement; readonly isTouch?: boolean }) => {
+      dragCleanupRef.current?.();
+      activePointerIdRef.current = pointerId;
+      const handleEl = options?.handleEl ?? null;
+      const isTouch = Boolean(options?.isTouch);
 
-    const root = sheetRef.current;
-    const scrollerEl = (root?.closest('[data-tab-scroll-viewport]') as HTMLElement | null) ?? null;
-    dragScrollerRef.current = scrollerEl;
+      const root = sheetRef.current;
+      const scrollerEl = (root?.closest('[data-tab-scroll-viewport]') as HTMLElement | null) ?? null;
+      dragScrollerRef.current = scrollerEl;
 
-    const AUTO_SCROLL_EDGE_PX = 36;
-    const AUTO_SCROLL_STEP_PX = 14;
+      const AUTO_SCROLL_EDGE_PX = 36;
+      const AUTO_SCROLL_STEP_PX = 14;
+      let finished = false;
 
-    const resetDragRefs = () => {
-      dragModeRef.current = null;
-      dragAnchorRef.current = null;
-      pointerDownOriginRef.current = null;
-      hasDraggedRef.current = false;
-      lastHoveredRef.current = null;
-      latestDraftRef.current = null;
-      pendingPointerRef.current = null;
-      dragScrollerRef.current = null;
-    };
+      const resetDragRefs = () => {
+        activePointerIdRef.current = null;
+        dragModeRef.current = null;
+        dragAnchorRef.current = null;
+        pointerDownOriginRef.current = null;
+        hasDraggedRef.current = false;
+        lastHoveredRef.current = null;
+        latestDraftRef.current = null;
+        pendingPointerRef.current = null;
+        dragScrollerRef.current = null;
+      };
 
-    const flushDragFrame = () => {
-      rafIdRef.current = null;
-      const activeRoot = sheetRef.current;
-      const pt = pendingPointerRef.current;
-      const anchor = dragAnchorRef.current;
-      if (!activeRoot || !pt || !anchor) return;
+      const flushDragFrame = () => {
+        rafIdRef.current = null;
+        if (finished) return;
+        const activeRoot = sheetRef.current;
+        const pt = pendingPointerRef.current;
+        const anchor = dragAnchorRef.current;
+        if (!activeRoot || !pt || !anchor) return;
 
-      const scroller = dragScrollerRef.current;
-      let shouldContinueScroll = false;
-      if (scroller && hasDraggedRef.current) {
-        const sRect = scroller.getBoundingClientRect();
-        if (
-          pt.y > sRect.bottom - AUTO_SCROLL_EDGE_PX &&
-          scroller.scrollTop < scroller.scrollHeight - scroller.clientHeight
-        ) {
-          scroller.scrollTop += AUTO_SCROLL_STEP_PX;
-          shouldContinueScroll = true;
-        } else if (pt.y < sRect.top + AUTO_SCROLL_EDGE_PX && scroller.scrollTop > 0) {
-          scroller.scrollTop = Math.max(0, scroller.scrollTop - AUTO_SCROLL_STEP_PX);
-          shouldContinueScroll = true;
+        const scroller = dragScrollerRef.current;
+        let shouldContinueScroll = false;
+        if (scroller && hasDraggedRef.current) {
+          const sRect = scroller.getBoundingClientRect();
+          if (
+            pt.y > sRect.bottom - AUTO_SCROLL_EDGE_PX &&
+            scroller.scrollTop < scroller.scrollHeight - scroller.clientHeight
+          ) {
+            scroller.scrollTop += AUTO_SCROLL_STEP_PX;
+            shouldContinueScroll = true;
+          } else if (pt.y < sRect.top + AUTO_SCROLL_EDGE_PX && scroller.scrollTop > 0) {
+            scroller.scrollTop = Math.max(0, scroller.scrollTop - AUTO_SCROLL_STEP_PX);
+            shouldContinueScroll = true;
+          }
         }
-      }
 
-      const hovered = resolvePosAtClientPoint(activeRoot, barByIndexRef.current, pt.x, pt.y);
-      if (!hovered) return;
+        const hovered = resolvePosAtClientPoint(activeRoot, barByIndexRef.current, pt.x, pt.y);
+        if (!hovered) return;
 
-      if (!hasDraggedRef.current) {
-        const origin = pointerDownOriginRef.current;
-        const dist = origin ? Math.hypot(pt.x - origin.x, pt.y - origin.y) : Infinity;
-        const compareRef = dragModeRef.current === 'resize' ? lastHoveredRef.current : anchor;
-        const movedToOtherStep =
-          compareRef !== null && (hovered.bar !== compareRef.bar || hovered.step !== compareRef.step);
-        if (dist < LOOP_DRAG_THRESHOLD_PX && !movedToOtherStep) return;
-        hasDraggedRef.current = true;
-        setIsDraggingLoop(true);
-      }
+        if (!hasDraggedRef.current) {
+          const origin = pointerDownOriginRef.current;
+          const dist = origin ? Math.hypot(pt.x - origin.x, pt.y - origin.y) : Infinity;
+          const compareRef = dragModeRef.current === 'resize' ? lastHoveredRef.current : anchor;
+          const movedToOtherStep =
+            compareRef !== null && (hovered.bar !== compareRef.bar || hovered.step !== compareRef.step);
+          if (dist < LOOP_DRAG_THRESHOLD_PX && !movedToOtherStep) return;
+          hasDraggedRef.current = true;
+          setIsDraggingLoop(true);
+        }
 
-      const prev = lastHoveredRef.current;
-      if (prev && prev.bar === hovered.bar && prev.step === hovered.step && latestDraftRef.current) {
+        const prev = lastHoveredRef.current;
+        if (prev && prev.bar === hovered.bar && prev.step === hovered.step && latestDraftRef.current) {
+          if (shouldContinueScroll && rafIdRef.current === null) {
+            rafIdRef.current = window.requestAnimationFrame(flushDragFrame);
+          }
+          return;
+        }
+        lastHoveredRef.current = hovered;
+        const nextRange = normalizeLoopRange(anchor, hovered);
+        latestDraftRef.current = nextRange;
+        setDraftLoop(nextRange);
+        onDraftLoopRangeChangeRef.current?.(nextRange);
+
         if (shouldContinueScroll && rafIdRef.current === null) {
           rafIdRef.current = window.requestAnimationFrame(flushDragFrame);
         }
-        return;
-      }
-      lastHoveredRef.current = hovered;
-      const nextRange = normalizeLoopRange(anchor, hovered);
-      latestDraftRef.current = nextRange;
-      setDraftLoop(nextRange);
-      onDraftLoopRangeChangeRef.current?.(nextRange);
+      };
 
-      if (shouldContinueScroll && rafIdRef.current === null) {
-        rafIdRef.current = window.requestAnimationFrame(flushDragFrame);
-      }
-    };
-
-    const scheduleFrame = () => {
-      if (rafIdRef.current === null) {
-        rafIdRef.current = window.requestAnimationFrame(flushDragFrame);
-      }
-    };
-
-    const onPointerMove = (e: PointerEvent) => {
-      pendingPointerRef.current = { x: e.clientX, y: e.clientY };
-      scheduleFrame();
-    };
-
-    const onScrollerScroll = () => {
-      if (pendingPointerRef.current) scheduleFrame();
-    };
-
-    const onWindowTouchMove = (ev: TouchEvent) => {
-      if (dragModeRef.current === 'resize' && ev.cancelable) {
-        ev.preventDefault();
-      }
-    };
-
-    const cleanup = () => {
-      if (rafIdRef.current !== null) {
-        window.cancelAnimationFrame(rafIdRef.current);
-        rafIdRef.current = null;
-      }
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerEnd);
-      window.removeEventListener('pointercancel', onPointerEnd);
-      window.removeEventListener('touchmove', onWindowTouchMove);
-      scrollerEl?.removeEventListener('scroll', onScrollerScroll);
-      dragCleanupRef.current = null;
-    };
-
-    const onPointerEnd = (e: PointerEvent) => {
-      if (rafIdRef.current !== null) {
-        window.cancelAnimationFrame(rafIdRef.current);
-        rafIdRef.current = null;
-      }
-      if (e.type === 'pointerup') {
-        pendingPointerRef.current = { x: e.clientX, y: e.clientY };
-        flushDragFrame();
-      }
-      const mode = dragModeRef.current;
-      const wasDrag = hasDraggedRef.current;
-      const anchor = dragAnchorRef.current;
-      const committed = latestDraftRef.current;
-
-      cleanup();
-      resetDragRefs();
-      setIsDraggingLoop(false);
-      setDraftLoop(null);
-      onDraftLoopRangeChangeRef.current?.(null);
-
-      if (wasDrag) {
-        if (committed) {
-          onLoopRangeChangeRef.current(committed);
+      const scheduleFrame = () => {
+        if (rafIdRef.current === null) {
+          rafIdRef.current = window.requestAnimationFrame(flushDragFrame);
         }
-      } else if (mode === 'sweep' && e.type === 'pointerup' && anchor) {
-        onJumpToPosRef.current(anchor);
-      }
-    };
+      };
 
-    dragCleanupRef.current = cleanup;
-    window.addEventListener('pointermove', onPointerMove, { passive: true });
-    window.addEventListener('pointerup', onPointerEnd);
-    window.addEventListener('pointercancel', onPointerEnd);
-    window.addEventListener('touchmove', onWindowTouchMove, { passive: false });
-    scrollerEl?.addEventListener('scroll', onScrollerScroll, { passive: true });
-  }, []);
+      const onPointerMove = (e: PointerEvent) => {
+        if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return;
+        pendingPointerRef.current = { x: e.clientX, y: e.clientY };
+        scheduleFrame();
+      };
+
+      const onScrollerScroll = () => {
+        if (pendingPointerRef.current) scheduleFrame();
+      };
+
+      // Attach non-passive touchmove to BOTH handleEl and window so iOS Safari / WKWebView keeps
+      // preventing scroll even after React unmounts handleEl across bars mid-drag.
+      const onTouchMove = (ev: TouchEvent) => {
+        if (dragModeRef.current === 'resize') {
+          if (ev.cancelable) ev.preventDefault();
+          if (isTouch && ev.touches.length > 0) {
+            const t = ev.touches[0]!;
+            pendingPointerRef.current = { x: t.clientX, y: t.clientY };
+            scheduleFrame();
+          }
+        }
+      };
+
+      const cleanup = () => {
+        if (finished) return;
+        finished = true;
+        if (rafIdRef.current !== null) {
+          window.cancelAnimationFrame(rafIdRef.current);
+          rafIdRef.current = null;
+        }
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerEnd);
+        window.removeEventListener('pointercancel', onPointerEnd);
+        window.removeEventListener('touchmove', onTouchMove);
+        handleEl?.removeEventListener('touchmove', onTouchMove);
+        handleEl?.removeEventListener('touchend', onHandleTouchEnd);
+        handleEl?.removeEventListener('touchcancel', onHandleTouchCancel);
+        scrollerEl?.removeEventListener('scroll', onScrollerScroll);
+        dragCleanupRef.current = null;
+      };
+
+      const commitAndFinish = (isCommit: boolean, finalPt?: { x: number; y: number }) => {
+        if (finished) return;
+        if (rafIdRef.current !== null) {
+          window.cancelAnimationFrame(rafIdRef.current);
+          rafIdRef.current = null;
+        }
+        if (isCommit && finalPt) {
+          pendingPointerRef.current = finalPt;
+          flushDragFrame();
+        }
+        const mode = dragModeRef.current;
+        const wasDrag = hasDraggedRef.current;
+        const anchor = dragAnchorRef.current;
+        const committed = latestDraftRef.current;
+
+        cleanup();
+        resetDragRefs();
+        lastPointerEndAtRef.current = performance.now();
+        setIsDraggingLoop(false);
+        setDraftLoop(null);
+        onDraftLoopRangeChangeRef.current?.(null);
+
+        if (wasDrag) {
+          if (committed) {
+            onLoopRangeChangeRef.current(committed);
+          }
+        } else if (mode === 'sweep' && isCommit && anchor) {
+          onJumpToPosRef.current(anchor);
+        }
+      };
+
+      const onPointerEnd = (e: PointerEvent) => {
+        if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return;
+        commitAndFinish(e.type === 'pointerup', { x: e.clientX, y: e.clientY });
+      };
+
+      const onHandleTouchEnd = (ev: TouchEvent) => {
+        const t = ev.changedTouches[0];
+        commitAndFinish(true, t ? { x: t.clientX, y: t.clientY } : undefined);
+      };
+
+      const onHandleTouchCancel = () => {
+        commitAndFinish(false);
+      };
+
+      dragCleanupRef.current = cleanup;
+      window.addEventListener('pointermove', onPointerMove, { passive: true });
+      window.addEventListener('pointerup', onPointerEnd);
+      window.addEventListener('pointercancel', onPointerEnd);
+      window.addEventListener('touchmove', onTouchMove, { passive: false });
+      handleEl?.addEventListener('touchmove', onTouchMove, { passive: false });
+      handleEl?.addEventListener('touchend', onHandleTouchEnd);
+      handleEl?.addEventListener('touchcancel', onHandleTouchCancel);
+      scrollerEl?.addEventListener('scroll', onScrollerScroll, { passive: true });
+    },
+    [],
+  );
 
   const startNewLoopDrag = useCallback(
-    (pos: TabPos, clientX: number, clientY: number) => {
+    (pos: TabPos, clientX: number, clientY: number, pointerId: number) => {
       if (!loopEnabled) return;
       dragModeRef.current = 'sweep';
       dragAnchorRef.current = pos;
@@ -1384,13 +1461,20 @@ export const TabSheetView = memo(function TabSheetView({
       lastHoveredRef.current = pos;
       latestDraftRef.current = null;
       pendingPointerRef.current = { x: clientX, y: clientY };
-      beginPointerTracking();
+      beginPointerTracking(pointerId);
     },
     [beginPointerTracking, loopEnabled],
   );
 
   const startResizeLoopDrag = useCallback(
-    (edge: 'start' | 'end', clientX: number, clientY: number) => {
+    (
+      edge: 'start' | 'end',
+      clientX: number,
+      clientY: number,
+      pointerId: number,
+      pointerType: string,
+      handleEl: HTMLElement,
+    ) => {
       const current = loopRangeRef.current;
       if (!loopEnabled || !current) return;
       dragModeRef.current = 'resize';
@@ -1408,10 +1492,15 @@ export const TabSheetView = memo(function TabSheetView({
       pendingPointerRef.current = { x: clientX, y: clientY };
       setDraftLoop(current);
       setIsDraggingLoop(true);
-      beginPointerTracking();
+      beginPointerTracking(pointerId, { handleEl, isTouch: pointerType === 'touch' });
     },
     [beginPointerTracking, loopEnabled],
   );
+
+  const handleTapJumpToPos = useCallback((pos: TabPos) => {
+    if (performance.now() - lastPointerEndAtRef.current < 120) return;
+    onJumpToPosRef.current(pos);
+  }, []);
 
   const pendingHandleFocusRef = useRef<'start' | 'end' | null>(null);
   const barsRef = useRef(bars);
@@ -1422,11 +1511,11 @@ export const TabSheetView = memo(function TabSheetView({
   useEffect(() => {
     const edge = pendingHandleFocusRef.current;
     if (!edge) return;
+    const handle = sheetRef.current?.querySelector<HTMLButtonElement>(`[data-loop-handle="${edge}"]`);
+    if (!handle) return;
     pendingHandleFocusRef.current = null;
-    sheetRef.current
-      ?.querySelector<HTMLButtonElement>(`[data-loop-handle="${edge}"]`)
-      ?.focus({ preventScroll: true });
-  }, [loopRange]);
+    handle.focus({ preventScroll: true });
+  }, [loopRange, renderStart, renderEnd]);
 
   const adjustLoopHandleByKey = useCallback(
     (edge: 'start' | 'end', key: string) => {
@@ -1435,9 +1524,35 @@ export const TabSheetView = memo(function TabSheetView({
       const next = adjustTabLoopRangeByKey(barsRef.current, current, edge, key);
       if (!next) return;
       pendingHandleFocusRef.current = edge;
+      const targetBar = edge === 'start' ? next.startBar : next.endBar;
+      const targetSysIdx = barToSystemIdx.get(targetBar) ?? -1;
+      if (shouldVirtualize && virtualLayout && targetSysIdx >= 0) {
+        const cur = virtualRangeRef.current;
+        if (targetSysIdx < cur.startIdx || targetSysIdx > cur.endIdx) {
+          const scroller =
+            (sheetRef.current?.closest('[data-tab-scroll-viewport]') as HTMLElement | null) ?? null;
+          const targetTop = Math.max(0, (virtualLayout.offsets[targetSysIdx] ?? 0) - 8);
+          if (scroller) {
+            scroller.scrollTop = targetTop;
+          }
+          const nextWin = computeVirtualSystemWindow({
+            layout: virtualLayout,
+            scrollTop: targetTop,
+            viewportHeight: scroller?.clientHeight || 472,
+            overscanAbove: 3,
+            overscanBelow: 5,
+            pinnedSystemIdx: targetSysIdx,
+          });
+          setVirtualRange((prev) =>
+            prev.startIdx === nextWin.startIdx && prev.endIdx === nextWin.endIdx
+              ? prev
+              : { startIdx: nextWin.startIdx, endIdx: nextWin.endIdx },
+          );
+        }
+      }
       onLoopRangeChangeRef.current(next);
     },
-    [loopEnabled],
+    [barToSystemIdx, loopEnabled, shouldVirtualize, virtualLayout],
   );
 
   const loopMetrics = useMemo(
@@ -1536,6 +1651,7 @@ export const TabSheetView = memo(function TabSheetView({
             onStartResizeDrag={startResizeLoopDrag}
             onAdjustLoopHandle={adjustLoopHandleByKey}
             onJumpToPos={onJumpToPos}
+            onTapJumpToPos={handleTapJumpToPos}
             activeRef={isSystemActive ? setActiveSystemNode : undefined}
           />
         );

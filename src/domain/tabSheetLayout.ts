@@ -131,7 +131,7 @@ export function computeBarColumnGeometry(
     centers,
     widths,
     normalizedEdges,
-    gridTemplateColumns: weights.map((w) => `${Number(w.toFixed(2))}fr`).join(' '),
+    gridTemplateColumns: weights.map((w) => `minmax(0, ${Number(w.toFixed(2))}fr)`).join(' '),
   };
 }
 

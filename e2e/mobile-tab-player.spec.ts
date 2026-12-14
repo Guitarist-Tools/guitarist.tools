@@ -344,11 +344,35 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
     );
     expect(overflowX).toBeLessThanOrEqual(1);
 
-    // Touch-drag End handle across to Bar 2
+    // Verify rhythm stems in Bar 1 align sub-pixel directly underneath their corresponding notes
+    const maxStemDeltaPx = await page.evaluate(() => {
+      const staff = document.querySelector<HTMLElement>('[data-bar-staff="true"][data-bar-idx="0"]');
+      const measure = staff?.parentElement;
+      if (!staff || !measure) return 999;
+      let maxDelta = 0;
+      for (let step = 0; step < 8; step += 1) {
+        const stem = measure.querySelector<SVGLineElement>(`[data-rhythm-stem="stem-${step}"]`);
+        const noteCell = staff.querySelector<HTMLElement>(`[data-play-note-step="${step}"]`);
+        if (!stem || !noteCell) return 999;
+        const sr = stem.getBoundingClientRect();
+        const nr = noteCell.getBoundingClientRect();
+        const stemX = sr.left + sr.width / 2;
+        const noteX = nr.left + nr.width / 2;
+        maxDelta = Math.max(maxDelta, Math.abs(stemX - noteX));
+      }
+      return maxDelta;
+    });
+    expect(maxStemDeltaPx, 'Tab Builder rhythm stems must align under their note columns').toBeLessThanOrEqual(1.5);
+
+    // WCAG 2.1 AA check with active loop handles mounted
+    await assertAxeClean(page, 'Portrait Tabs Loop Handles Active (studio)');
+
+    // Multi-step incremental touch-drag on End handle from Bar 1 across to Bar 2,
+    // verifying non-passive touchmove cancellation stays active on the original handle even after unmount across bars
     const bar2Box = await page.locator('[data-bar-staff="true"][data-bar-idx="1"]').boundingBox();
     expect(bar2Box).not.toBeNull();
-    await page.evaluate(
-      ({ targetX, targetY }) => {
+    const detachedTouchPrevented = await page.evaluate(
+      async ({ targetX, targetY }) => {
         const handle = document.querySelector<HTMLElement>('[data-loop-handle="end"]');
         if (!handle) throw new Error('Missing end loop handle');
         const r = handle.getBoundingClientRect();
@@ -365,15 +389,26 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
             clientY: startY,
           }),
         );
-        window.dispatchEvent(
-          new PointerEvent('pointermove', {
-            bubbles: true,
-            pointerId: 7,
-            pointerType: 'touch',
-            clientX: targetX,
-            clientY: targetY,
-          }),
-        );
+        for (let step = 1; step <= 4; step += 1) {
+          const frac = step / 4;
+          const x = startX + (targetX - startX) * frac;
+          const y = startY + (targetY - startY) * frac;
+          window.dispatchEvent(
+            new PointerEvent('pointermove', {
+              bubbles: true,
+              pointerId: 7,
+              pointerType: 'touch',
+              clientX: x,
+              clientY: y,
+            }),
+          );
+          await new Promise((res) => requestAnimationFrame(res));
+        }
+        // Dispatch a cancelable touchmove directly on the now-detached original handleEl (iOS WKWebView behavior)
+        const postDetachTouchMove = new Event('touchmove', { bubbles: true, cancelable: true });
+        Object.defineProperty(postDetachTouchMove, 'touches', { value: [] });
+        handle.dispatchEvent(postDetachTouchMove);
+
         window.dispatchEvent(
           new PointerEvent('pointerup', {
             bubbles: true,
@@ -383,12 +418,14 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
             clientY: targetY,
           }),
         );
+        return postDetachTouchMove.defaultPrevented;
       },
       {
         targetX: bar2Box!.x + bar2Box!.width * 0.75,
         targetY: bar2Box!.y + bar2Box!.height / 2,
       },
     );
+    expect(detachedTouchPrevented).toBe(true);
 
     await expect(endHandle).toHaveAttribute('aria-valuetext', /^Bar 2,/);
     const expandedSelectedCount = await page.locator('[class*="colSelected"]').count();
@@ -531,6 +568,42 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
 
     const endAfter = Number(await endHandle.getAttribute('aria-valuenow'));
     expect(endAfter).toBeGreaterThan(endBefore);
+
+    // Sheet keeps vertical touch scrolling enabled (pan-y) even while Loop is active
+    const sheetTouchAction = await scoreViewport.evaluate((vp) => {
+      const sheet = vp.querySelector<HTMLElement>('[class*="sheetLoopMode"]');
+      return sheet ? window.getComputedStyle(sheet).touchAction : '';
+    });
+    expect(sheetTouchAction).toBe('pan-y');
+
+    // Rhythm stems align sub-pixel underneath their corresponding fret glyphs in TabPlayer too
+    const maxPlayerStemDeltaPx = await scoreViewport.evaluate((vp) => {
+      const staff = vp.querySelector<HTMLElement>('[data-measure-bar="0"]');
+      const measure = staff?.parentElement;
+      if (!staff || !measure) return 999;
+      const frets = Array.from(staff.querySelectorAll<HTMLElement>('[data-fret-step]'));
+      if (frets.length === 0) return 999;
+      let maxDelta = 0;
+      const seen = new Set<string>();
+      for (const fret of frets) {
+        const step = fret.dataset.fretStep;
+        if (!step || seen.has(step)) continue;
+        seen.add(step);
+        const colIdx = Number(step);
+        const stem = measure.querySelector<SVGLineElement>(`[data-rhythm-stem="stem-${colIdx}"]`);
+        if (!stem) continue;
+        const sr = stem.getBoundingClientRect();
+        const fr = fret.getBoundingClientRect();
+        maxDelta = Math.max(maxDelta, Math.abs((sr.left + sr.width / 2) - (fr.left + fr.width / 2)));
+      }
+      return seen.size > 0 ? maxDelta : 999;
+    });
+    expect(maxPlayerStemDeltaPx, 'TabPlayer rhythm stems must align under their note columns').toBeLessThanOrEqual(1.5);
+
+    // Tapping a bar past the loop range on touch still seeks and exits Loop cleanly
+    await scoreViewport.locator('[data-measure-bar="3"] [data-col-step="0"]').first().click();
+    await expect(loopBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(scoreViewport.locator('[data-loop-handle]')).toHaveCount(0);
 
     errors.assertClean();
   });

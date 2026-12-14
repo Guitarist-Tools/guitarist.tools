@@ -112,6 +112,34 @@ export function TabPlayer({
   const [loopRange, setLoopRange] = useState<TabLoopRange | null>(() =>
     tabPrefs.loopEnabled ? createDefaultTabLoopRange(track.bars, 0) : null,
   );
+
+  // Keep loopRange valid & in-bounds across track switches, bar deletions, and ASCII re-parses
+  const effectiveLoopRange = useMemo<TabLoopRange | null>(() => {
+    if (!loopEnabled || track.bars.length === 0) return null;
+    if (!loopRange) return createDefaultTabLoopRange(track.bars, 0);
+    const minBarIdx = track.bars[0]!.index;
+    const maxBarIdx = track.bars[track.bars.length - 1]!.index;
+    const startBar = Math.max(minBarIdx, Math.min(maxBarIdx, loopRange.startBar));
+    const endBar = Math.max(startBar, Math.min(maxBarIdx, loopRange.endBar));
+    const startBarObj = track.bars.find((b) => b.index === startBar) ?? track.bars[0]!;
+    const endBarObj = track.bars.find((b) => b.index === endBar) ?? track.bars[track.bars.length - 1]!;
+    const startMinStep = startBarObj.columns[0]?.stepInBar ?? 0;
+    const startMaxStep =
+      startBarObj.columns.length > 0
+        ? startBarObj.columns[startBarObj.columns.length - 1]!.stepInBar
+        : Math.max(0, startBarObj.stepsPerBar - 1);
+    const endMinStep = endBarObj.columns[0]?.stepInBar ?? 0;
+    const endMaxStep =
+      endBarObj.columns.length > 0
+        ? endBarObj.columns[endBarObj.columns.length - 1]!.stepInBar
+        : Math.max(0, endBarObj.stepsPerBar - 1);
+    const startStep = Math.max(startMinStep, Math.min(startMaxStep, loopRange.startStep));
+    const endStep =
+      startBar === endBar
+        ? Math.max(startStep, Math.min(endMaxStep, loopRange.endStep))
+        : Math.max(endMinStep, Math.min(endMaxStep, loopRange.endStep));
+    return { startBar, startStep, endBar, endStep };
+  }, [loopEnabled, loopRange, track.bars]);
   const [metronome, setMetronome] = useState<TabMetronomeConfig>(() => ({
     enabled: tabPrefs.metronomeEnabled,
     beatsPerBar: tabPrefs.metronomeBeatsPerBar,
@@ -245,7 +273,7 @@ export function TabPlayer({
       metronome,
       metronomeSound: data.metronomeSound,
       loopEnabled,
-      loopRange,
+      loopRange: effectiveLoopRange,
     });
   }, [
     track.bars,
@@ -259,7 +287,7 @@ export function TabPlayer({
     volume,
     metronome,
     loopEnabled,
-    loopRange,
+    effectiveLoopRange,
   ]);
 
   const togglePlay = useCallback(() => {
@@ -271,13 +299,13 @@ export function TabPlayer({
       setCountInStatus(null);
     } else {
       resetMatchingState();
-      const startPos = resolvePlayStartPos(cursorPosRef.current, loopEnabled, loopRange);
+      const startPos = resolvePlayStartPos(cursorPosRef.current, loopEnabled, effectiveLoopRange);
       publishCursor(startPos);
-      engine.setLoop(loopEnabled, loopRange);
+      engine.setLoop(loopEnabled, effectiveLoopRange);
       engine.start(startPos);
       setIsPlaying(true);
     }
-  }, [isPlaying, loopEnabled, loopRange, publishCursor, resetMatchingState]);
+  }, [effectiveLoopRange, isPlaying, loopEnabled, publishCursor, resetMatchingState]);
 
   const handleStop = useCallback(() => {
     engineRef.current?.stop();
@@ -346,10 +374,10 @@ export function TabPlayer({
       const { startPos, nextLoopEnabled, nextLoopRange } = resolveSeekWithLoop(
         pos,
         loopEnabled,
-        loopRange,
+        effectiveLoopRange,
       );
       if (nextLoopEnabled !== loopEnabled) setLoopEnabled(nextLoopEnabled);
-      if (nextLoopRange !== loopRange) setLoopRange(nextLoopRange);
+      if (nextLoopRange !== effectiveLoopRange) setLoopRange(nextLoopRange);
       resetMatchingState();
       publishCursor(startPos);
       engine.setLoop(nextLoopEnabled, nextLoopRange);
@@ -357,7 +385,7 @@ export function TabPlayer({
         engine.start(startPos);
       }
     },
-    [isPlaying, loopEnabled, loopRange, publishCursor, resetMatchingState],
+    [effectiveLoopRange, isPlaying, loopEnabled, publishCursor, resetMatchingState],
   );
 
   const trackTuning = normalizeGuitarTuning(track.tuning);
@@ -651,13 +679,13 @@ export function TabPlayer({
         </div>
         <p
           className={`${styles.loopHint} ${loopEnabled ? styles.loopHintActive : ''}`}
-          title={loopEnabled && loopRange ? t('ui.loopLeadIn') : undefined}
+          title={loopEnabled && effectiveLoopRange ? t('ui.loopLeadIn') : undefined}
         >
           {loopEnabled
-            ? loopRange
+            ? effectiveLoopRange
               ? t('ui.loopRange', {
-                  from: `${loopRange.startBar + 1}.${loopRange.startStep + 1}`,
-                  to: `${loopRange.endBar + 1}.${loopRange.endStep + 1}`,
+                  from: `${effectiveLoopRange.startBar + 1}.${effectiveLoopRange.startStep + 1}`,
+                  to: `${effectiveLoopRange.endBar + 1}.${effectiveLoopRange.endStep + 1}`,
                 })
               : t('ui.dragLoop')
             : t('ui.seek')}
@@ -754,7 +782,7 @@ export function TabPlayer({
             subscribeCursor={subscribeCursor}
             matchMap={matchMap}
             loopEnabled={loopEnabled}
-            loopRange={loopRange}
+            loopRange={effectiveLoopRange}
             isPlaying={isPlaying}
             zoom={safeTabZoom}
             autoScrollMode="container-top"

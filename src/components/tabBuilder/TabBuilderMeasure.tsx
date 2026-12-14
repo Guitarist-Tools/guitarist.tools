@@ -3,7 +3,6 @@ import type { TabBar, TabColumn } from '../../domain/tabModel';
 import type { NoteMatchStatus } from '../../domain/tabMatcher';
 import {
   computeBarColumnGeometry,
-  computeBarColumnWeights,
   resolveColumnIndexFromRatio,
 } from '../../domain/tabSheetLayout';
 import type { TabCursor } from '../../domain/tabBuilder';
@@ -237,18 +236,16 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   onBarContextMenu,
   onInspectBarValidation,
 }: TabBuilderMeasureProps) {
-  const colGrid = useMemo(
-    () => ({
-      gridTemplateColumns: computeBarColumnWeights(bar.columns)
-        .map((w) => `${Number(w.toFixed(2))}fr`)
-        .join(' '),
-    }),
-    [bar.columns],
-  );
-  const colEdges = useMemo(
-    () => computeBarColumnGeometry(bar.columns, Math.max(1, barWidthPx - EDITOR_STAFF_PADDING_X_PX * 2)).normalizedEdges,
+  const barColGeom = useMemo(
+    () =>
+      computeBarColumnGeometry(bar.columns, Math.max(1, barWidthPx - EDITOR_STAFF_PADDING_X_PX * 2)),
     [bar.columns, barWidthPx],
   );
+  const colGrid = useMemo(
+    () => ({ gridTemplateColumns: barColGeom.gridTemplateColumns }),
+    [barColGeom.gridTemplateColumns],
+  );
+  const colEdges = barColGeom.normalizedEdges;
   const beatSteps = Math.max(1, Math.round(bar.stepsPerBar / (bar.beats ?? 4)));
 
   const handleScrubPlayCursor = (e: ReactMouseEvent<HTMLDivElement>) => {
@@ -482,7 +479,12 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
       )}
 
       <div
-        className={styles.measureStaff}
+        className={[
+          styles.measureStaff,
+          bar.columns.length === 0 && selectionStartStep >= 0 ? styles.measureStaffSelected : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
         data-bar-staff="true"
         data-bar-idx={bar.index}
         data-steps={bar.stepsPerBar}
@@ -589,8 +591,59 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
         ))}
 
         {(hasLoopStartHandle || hasLoopEndHandle) && (
-          <div className={styles.loopHandlesOverlay} style={colGrid}>
-            {(() => {
+          <div className={styles.loopHandlesOverlay} style={bar.columns.length > 0 ? colGrid : undefined}>
+            {bar.columns.length === 0 ? (
+              <div className={styles.loopHandleSlot}>
+                {hasLoopStartHandle && (
+                  <button
+                    type="button"
+                    role="slider"
+                    data-loop-handle="start"
+                    className={`${styles.loopHandle} ${styles.loopHandleStart}`}
+                    aria-label="Loop start position"
+                    aria-valuemin={0}
+                    aria-valuemax={loopEndValue}
+                    aria-valuenow={loopStartValue}
+                    aria-valuetext={loopStartText}
+                    title="Drag or use Arrow keys to adjust loop start"
+                    onPointerDown={(e) => onLoopHandlePointerDown?.('start', e)}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) {
+                        return;
+                      }
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onAdjustLoopHandle?.('start', e.key);
+                    }}
+                  />
+                )}
+                {hasLoopEndHandle && (
+                  <button
+                    type="button"
+                    role="slider"
+                    data-loop-handle="end"
+                    className={`${styles.loopHandle} ${styles.loopHandleEnd}`}
+                    aria-label="Loop end position"
+                    aria-valuemin={loopStartValue}
+                    aria-valuemax={loopSliderMax}
+                    aria-valuenow={loopEndValue}
+                    aria-valuetext={loopEndText}
+                    title="Drag or use Arrow keys to adjust loop end"
+                    onPointerDown={(e) => onLoopHandlePointerDown?.('end', e)}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) {
+                        return;
+                      }
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onAdjustLoopHandle?.('end', e.key);
+                    }}
+                  />
+                )}
+              </div>
+            ) : (() => {
               let firstLoopColIdx = -1;
               let lastLoopColIdx = -1;
               if (selectionStartStep >= 0) {

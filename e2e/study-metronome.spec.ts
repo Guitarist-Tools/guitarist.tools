@@ -24,7 +24,6 @@ test('save a metronome by itself, open its compact grid and pause a single trans
   const { button, field, pulses, combo } = controls(page);
   await button('New exercise').click();
   await field('Exercise title').fill('Offbeat practice');
-  await button('Add module').click();
   await button('Metronome').click();
   await combo('Metronome sound').selectOption('cowbell');
   await combo('Note value').selectOption('eighth');

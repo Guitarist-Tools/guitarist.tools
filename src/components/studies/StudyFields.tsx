@@ -107,7 +107,7 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
   const patchSpec = (patch: Partial<ChordSpec>) => replace({ spec: { ...spec, ...patch },
     frets: null, sourceFrets: undefined, overlay: null });
   return <>
-    <div className={styles.row}>
+    <div className={styles.formRow}>
       <label className={styles.field}>{t('chords.library')}
         <select value={source?.id ?? ''} onChange={e => {
           const next = saved.find(s => s.id === e.target.value);
@@ -180,8 +180,8 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
 export function MelodyFields({ value, onChange }: FieldProps<MelodyMaterial>) {
   const { t } = useI18n();
   const [text,setText] = useState<string>();
-  return <div className={styles.row}>
-    <label>{t('study.melody')}
+  return <div className={styles.formRow}>
+    <label className={styles.field}>{t('study.melody')}
       <select value={value.mode} onChange={e => {
         const mode = e.target.value as MelodyMaterial['mode'];
         setText(undefined);

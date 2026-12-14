@@ -58,6 +58,7 @@ export const TabRhythmSvg = memo(function TabRhythmSvg({
     <svg
       className={className}
       viewBox={`0 0 ${staffInnerW} ${viewH}`}
+      preserveAspectRatio="none"
       aria-hidden="true"
     >
       {geom.rests.map((rest) => (
@@ -75,6 +76,7 @@ export const TabRhythmSvg = memo(function TabRhythmSvg({
       {geom.stems.map((stem) => (
         <g key={stem.key}>
           <line
+            data-rhythm-stem={stem.key}
             x1={stem.x}
             y1={stem.yTop}
             x2={stem.x}

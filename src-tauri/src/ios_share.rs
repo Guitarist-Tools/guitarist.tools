@@ -175,7 +175,7 @@ fn call_main_activity_method(
 }
 
 #[cfg(target_os = "ios")]
-fn run_on_main_thread<F>(work: F) -> Result<(), String>
+pub fn run_on_main_thread<F>(work: F) -> Result<(), String>
 where
     F: FnOnce(objc2::MainThreadMarker) -> Result<(), String> + Send + 'static,
 {
@@ -200,7 +200,7 @@ where
 }
 
 #[cfg(target_os = "ios")]
-fn find_topmost_view_controller(
+pub fn find_topmost_view_controller(
     mtm: objc2::MainThreadMarker,
 ) -> Option<objc2::rc::Retained<objc2_ui_kit::UIViewController>> {
     use objc2_ui_kit::{UIApplication, UIWindowScene};

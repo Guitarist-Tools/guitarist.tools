@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import {
   formatCompactCount,
   formatGearBadge,
@@ -257,6 +257,127 @@ export function Tone3000ModelsSkeleton() {
   );
 }
 
+interface CompactAccountMenuProps {
+  readonly username: string;
+  readonly authBusy: boolean;
+  readonly busyModelId: number | null;
+  readonly showSettings: boolean;
+  readonly onPickInBrowser: () => void;
+  readonly onToggleSettings: () => void;
+  readonly onSignOut: () => void;
+}
+
+export function Tone3000CompactAccountMenu({
+  username,
+  authBusy,
+  busyModelId,
+  showSettings,
+  onPickInBrowser,
+  onToggleSettings,
+  onSignOut,
+}: CompactAccountMenuProps) {
+  const { t } = useI18n();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (ev: PointerEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(ev.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [menuOpen]);
+
+  return (
+    <div ref={wrapRef} className={styles.accountMenuWrap}>
+      <button
+        type="button"
+        className={styles.accountMenuTrigger}
+        aria-label={`@${username} — ${t('tone3k.accountMenuAria')}`}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        aria-controls={menuOpen ? menuId : undefined}
+        title={t('tone3k.signedInTitle', { username })}
+        onClick={() => setMenuOpen((prev) => !prev)}
+      >
+        <span className="material-symbols-outlined" aria-hidden="true">
+          account_circle
+        </span>
+        <span className={styles.accountMenuUser}>@{username}</span>
+        <span className="material-symbols-outlined" aria-hidden="true">
+          {menuOpen ? 'expand_less' : 'expand_more'}
+        </span>
+      </button>
+
+      {menuOpen && (
+        <div id={menuId} role="menu" className={styles.accountMenuPopover}>
+          {!authBusy && (
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.accountMenuItem}
+              onClick={() => {
+                setMenuOpen(false);
+                onPickInBrowser();
+              }}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">
+                open_in_new
+              </span>
+              <span>{t('tone3k.pickInBrowser')}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            className={styles.accountMenuItem}
+            onClick={() => {
+              setMenuOpen(false);
+              onToggleSettings();
+            }}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              settings
+            </span>
+            <span>{showSettings ? t('ui.toneHide') : t('tone3k.oauthTitle')}</span>
+          </button>
+          <div className={styles.accountMenuDivider} role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            className={`${styles.accountMenuItem} ${styles.accountMenuDanger}`}
+            disabled={busyModelId !== null}
+            onClick={() => {
+              setMenuOpen(false);
+              onSignOut();
+            }}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              logout
+            </span>
+            <span>{t('tone3k.signOut')}</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface ToneDetailProps {
   readonly tone: T3kTone | null;
   readonly models: readonly T3kModel[];
@@ -271,6 +392,9 @@ interface ToneDetailProps {
   readonly activeIrId: string | null;
   readonly savedNamIds: ReadonlySet<string>;
   readonly savedIrIds: ReadonlySet<string>;
+  readonly showMobileBackBar?: boolean;
+  readonly backBtnRef?: RefObject<HTMLButtonElement | null>;
+  readonly onBackToResults?: () => void;
   readonly onRetryModels: (tone: T3kTone) => void;
   readonly onToggleFavorite: (tone: T3kTone) => void;
   readonly onSearchChip: (term: string) => void;
@@ -293,6 +417,9 @@ export function Tone3000ToneDetail({
   activeIrId,
   savedNamIds,
   savedIrIds,
+  showMobileBackBar = false,
+  backBtnRef,
+  onBackToResults,
   onRetryModels,
   onToggleFavorite,
   onSearchChip,
@@ -325,6 +452,33 @@ export function Tone3000ToneDetail({
 
   return (
     <div className={styles.detailWrap}>
+      {showMobileBackBar && onBackToResults && (
+        <div className={styles.mobileDetailTopBar}>
+          <button
+            ref={backBtnRef}
+            type="button"
+            className={styles.mobileBackBtn}
+            onClick={onBackToResults}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              arrow_back
+            </span>
+            <span>{t('tone3k.backToResults')}</span>
+          </button>
+
+          <Button
+            variant={tone.is_favorite ? 'secondary' : 'ghost'}
+            size="sm"
+            icon={tone.is_favorite ? 'star' : 'star_border'}
+            className={`${styles.favBtn}${tone.is_favorite ? ` ${styles.favBtnActive}` : ''}`}
+            aria-pressed={tone.is_favorite}
+            onClick={() => onToggleFavorite(tone)}
+          >
+            {tone.is_favorite ? t('tone3k.favorited') : t('tone3k.favorite')}
+          </Button>
+        </div>
+      )}
+
       <div className={styles.detailSummary}>
         <div className={styles.detailHeader}>
           <div className={styles.detailTitleCol}>
@@ -353,16 +507,18 @@ export function Tone3000ToneDetail({
             </div>
           </div>
 
-          <Button
-            variant={tone.is_favorite ? 'secondary' : 'ghost'}
-            size="sm"
-            icon={tone.is_favorite ? 'star' : 'star_border'}
-            className={`${styles.favBtn}${tone.is_favorite ? ` ${styles.favBtnActive}` : ''}`}
-            aria-pressed={tone.is_favorite}
-            onClick={() => onToggleFavorite(tone)}
-          >
-            {tone.is_favorite ? t('tone3k.favorited') : t('tone3k.favorite')}
-          </Button>
+          {!showMobileBackBar && (
+            <Button
+              variant={tone.is_favorite ? 'secondary' : 'ghost'}
+              size="sm"
+              icon={tone.is_favorite ? 'star' : 'star_border'}
+              className={`${styles.favBtn}${tone.is_favorite ? ` ${styles.favBtnActive}` : ''}`}
+              aria-pressed={tone.is_favorite}
+              onClick={() => onToggleFavorite(tone)}
+            >
+              {tone.is_favorite ? t('tone3k.favorited') : t('tone3k.favorite')}
+            </Button>
+          )}
         </div>
 
         <div className={styles.detailBadgesRow}>

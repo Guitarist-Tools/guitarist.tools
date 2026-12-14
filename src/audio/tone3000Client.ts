@@ -1,4 +1,16 @@
 import { isTauriRuntime } from './nativeRhythmBridge';
+import {
+  clearPendingRedirectTx,
+  consumePendingT3kModalResume,
+  readPendingRedirectTx,
+  scrubOAuthQueryParams,
+  shouldUseSameTabOAuthRedirect,
+  writePendingModalResume,
+  writePendingRedirectTx,
+  type PendingT3kModalResume,
+} from './tone3000WebOAuth';
+
+export { consumePendingT3kModalResume, type PendingT3kModalResume };
 
 export const T3K_API_ORIGIN = 'https://www.tone3000.com';
 /** Public OAuth 2.0 `client_id` for guitarist.tools (never a secret key). */
@@ -381,15 +393,7 @@ export function handleWebOAuthCallbackIfPresent(): boolean {
   };
 
   // Scrub OAuth parameters from the URL so codes/errors do not linger in browser history.
-  try {
-    const cleanUrl = new URL(window.location.href);
-    for (const key of ['code', 'state', 'error', 'tone_id', 'canceled']) {
-      cleanUrl.searchParams.delete(key);
-    }
-    window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
-  } catch {
-    // Ignore history API restrictions
-  }
+  scrubOAuthQueryParams();
 
   try {
     window.opener?.postMessage(payload, window.location.origin);
@@ -404,6 +408,121 @@ export function handleWebOAuthCallbackIfPresent(): boolean {
     // BroadcastChannel unavailable
   }
   window.close();
+  return true;
+}
+
+async function exchangeWebAuthCode(params: {
+  code: string;
+  verifier: string;
+  redirectUri: string;
+  clientId: string;
+  signal?: AbortSignal;
+}): Promise<WebTokens> {
+  const tokenRes = await fetch(`${T3K_API_ORIGIN}/api/v1/oauth/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    signal: params.signal,
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: params.code,
+      code_verifier: params.verifier,
+      redirect_uri: params.redirectUri,
+      client_id: params.clientId,
+    }),
+  });
+  if (!tokenRes.ok) {
+    throw new Error(`TONE3000 token exchange failed (HTTP ${tokenRes.status}). Check your Redirect URI.`);
+  }
+  const tokenData = (await tokenRes.json()) as {
+    access_token: string;
+    refresh_token: string;
+    expires_in: number;
+  };
+  return {
+    access_token: tokenData.access_token,
+    refresh_token: tokenData.refresh_token,
+    expires_at: Date.now() + tokenData.expires_in * 1000,
+  };
+}
+
+/**
+ * Completes a mobile-web / PWA same-tab PKCE redirect callback if one is pending.
+ * Exchanges the authorization code for tokens, restores the previous hash route,
+ * queues a one-shot modal resume payload, and returns `true` so `main.tsx` mounts the app.
+ */
+export async function completePendingWebOAuthRedirectIfPresent(): Promise<boolean> {
+  if (typeof window === 'undefined' || isTauriRuntime()) return false;
+  if (window.name === OAUTH_CHANNEL || Boolean(window.opener)) return false;
+
+  const params = new URLSearchParams(window.location.search);
+  const hasOAuth = params.has('code') || params.has('error') || params.get('canceled') === 'true';
+  if (!hasOAuth) return false;
+
+  const tx = readPendingRedirectTx();
+  if (!tx) return false;
+
+  clearPendingRedirectTx();
+  const code = params.get('code');
+  const state = params.get('state');
+  const error = params.get('error');
+  const toneIdRaw = params.get('tone_id');
+  const canceled = params.get('canceled') === 'true';
+  scrubOAuthQueryParams(tx.returnHash);
+
+  if (state !== tx.state) {
+    writePendingModalResume({
+      format: tx.format,
+      selectedToneId: null,
+      authError: 'OAuth state mismatch — please try signing in again.',
+    });
+    return true;
+  }
+  if (canceled) {
+    writePendingModalResume({
+      format: tx.format,
+      selectedToneId: null,
+      authError: 'Sign-in canceled.',
+    });
+    return true;
+  }
+  if (error) {
+    writePendingModalResume({
+      format: tx.format,
+      selectedToneId: null,
+      authError: `TONE3000 sign-in error: ${error}`,
+    });
+    return true;
+  }
+  if (!code) {
+    writePendingModalResume({
+      format: tx.format,
+      selectedToneId: null,
+      authError: 'Missing authorization code from TONE3000.',
+    });
+    return true;
+  }
+
+  try {
+    const tokens = await exchangeWebAuthCode({
+      code,
+      verifier: tx.verifier,
+      redirectUri: tx.redirectUri,
+      clientId: tx.clientId,
+    });
+    writeWebTokens(tokens);
+    const selectedToneId = toneIdRaw && /^\d+$/.test(toneIdRaw) ? Number(toneIdRaw) : null;
+    writePendingModalResume({
+      format: tx.format,
+      selectedToneId,
+      authError: null,
+    });
+  } catch (err) {
+    writePendingModalResume({
+      format: tx.format,
+      selectedToneId: null,
+      authError: err instanceof Error ? err.message : String(err),
+    });
+  }
   return true;
 }
 
@@ -520,7 +639,10 @@ async function webAuthedFetch(urlOrPath: string, init?: RequestInit): Promise<Re
   return res;
 }
 
-async function runWebOAuthPopup(extra: Record<string, string> = {}): Promise<{ user: T3kUser; toneId: string | null }> {
+async function runWebOAuthPopup(
+  extra: Record<string, string> = {},
+  options: { mode?: 'sign_in' | 'select_tone'; format?: T3kFormatFilter } = {},
+): Promise<{ user: T3kUser; toneId: string | null }> {
   // Cancel any in-flight popup flow so concurrent sign-ins never race.
   activeWebAuthCancel?.();
 
@@ -529,6 +651,12 @@ async function runWebOAuthPopup(extra: Record<string, string> = {}): Promise<{ u
   if (cfg.publishableKey.startsWith('t3k_cs_')) {
     throw new Error('Use the Publishable Key (t3k_pub_...), never the Secret Key (t3k_cs_...).');
   }
+
+  const preferSameTabRedirect = shouldUseSameTabOAuthRedirect();
+  // Open the popup synchronously before async SHA-256 so desktop browsers preserve user gesture.
+  const popup = preferSameTabRedirect
+    ? null
+    : window.open('about:blank', OAUTH_CHANNEL, 'width=520,height=720,resizable=yes,scrollbars=yes');
 
   const gen = webAuthGeneration;
   const verifier = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
@@ -544,15 +672,33 @@ async function runWebOAuthPopup(extra: Record<string, string> = {}): Promise<{ u
   url.searchParams.set('state', state);
   for (const [k, v] of Object.entries(extra)) url.searchParams.set(k, v);
 
-  writePendingOAuthState(state);
-  const popup = window.open(
-    url.toString(),
-    OAUTH_CHANNEL,
-    'width=520,height=720,resizable=yes,scrollbars=yes',
-  );
+  // Mobile browsers, installed PWAs, and popup-blocked desktop browsers use same-tab PKCE redirect.
   if (!popup) {
-    clearPendingOAuthState();
-    throw new Error('Popup blocked — allow popups for this site to sign in to TONE3000.');
+    writePendingRedirectTx({
+      state,
+      verifier,
+      redirectUri: cfg.redirectUri,
+      clientId: cfg.publishableKey,
+      returnHash: window.location.hash || '#/rig-builder',
+      mode: options.mode ?? 'sign_in',
+      format: options.format ?? 'nam',
+      ts: Date.now(),
+    });
+    window.location.assign(url.toString());
+    return new Promise<{ user: T3kUser; toneId: string | null }>((_resolve, reject) => {
+      activeWebAuthCancel = () => {
+        clearPendingRedirectTx();
+        activeWebAuthCancel = null;
+        reject(new Error('Sign-in canceled.'));
+      };
+    });
+  }
+
+  writePendingOAuthState(state);
+  try {
+    popup.location.replace(url.toString());
+  } catch {
+    popup.location.href = url.toString();
   }
 
   const callback = await new Promise<{
@@ -637,34 +783,17 @@ async function runWebOAuthPopup(extra: Record<string, string> = {}): Promise<{ u
   activeWebAuthCancel = cancelExchange;
 
   try {
-    const tokenRes = await fetch(`${T3K_API_ORIGIN}/api/v1/oauth/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    const tokens = await exchangeWebAuthCode({
+      code: callback.code,
+      verifier,
+      redirectUri: cfg.redirectUri,
+      clientId: cfg.publishableKey,
       signal: exchangeAbort.signal,
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        code: callback.code,
-        code_verifier: verifier,
-        redirect_uri: cfg.redirectUri,
-        client_id: cfg.publishableKey,
-      }),
     });
-    if (!tokenRes.ok) {
-      throw new Error(`TONE3000 token exchange failed (HTTP ${tokenRes.status}). Check your Redirect URI.`);
-    }
-    const tokenData = (await tokenRes.json()) as {
-      access_token: string;
-      refresh_token: string;
-      expires_in: number;
-    };
     if (gen !== webAuthGeneration || exchangeAbort.signal.aborted) {
       throw new Error('Sign-in canceled.');
     }
-    writeWebTokens({
-      access_token: tokenData.access_token,
-      refresh_token: tokenData.refresh_token,
-      expires_at: Date.now() + tokenData.expires_in * 1000,
-    });
+    writeWebTokens(tokens);
 
     const userRes = await webAuthedFetch('/api/v1/user', { signal: exchangeAbort.signal });
     const user = (await userRes.json()) as T3kUser;
@@ -734,16 +863,29 @@ export async function selectToneInBrowserT3k(format: T3kFormatFilter): Promise<T
   if (isTauriRuntime()) {
     return invokeTauri<T3kSelectedToneResult>('t3k_select_tone', { format });
   }
-  const { user, toneId } = await runWebOAuthPopup({
-    prompt: 'select_tone',
-    format,
-    preview: 'true',
-  });
+  const { user, toneId } = await runWebOAuthPopup(
+    {
+      prompt: 'select_tone',
+      format,
+      preview: 'true',
+    },
+    { mode: 'select_tone', format },
+  );
   if (!toneId || !/^\d+$/.test(toneId)) return { user, tone: null, models: [] };
   const toneRes = await webAuthedFetch(`/api/v1/tones/${toneId}`);
   const tone = normalizeTone((await toneRes.json()) as RawToneApi);
   const models = await fetchT3kModels(tone.id, tone.a2_models_count > 0);
   return { user, tone, models };
+}
+
+/** Fetches a single tone and its models by ID (used to resume web `select_tone` redirects). */
+export async function fetchT3kToneWithModels(
+  toneId: number,
+): Promise<{ tone: T3kTone; models: T3kModel[] }> {
+  const toneRes = await webAuthedFetch(`/api/v1/tones/${toneId}`);
+  const tone = normalizeTone((await toneRes.json()) as RawToneApi);
+  const models = await fetchT3kModels(tone.id, tone.a2_models_count > 0);
+  return { tone, models };
 }
 
 export async function fetchT3kFeed(query: T3kFeedQuery): Promise<T3kPaginatedTones> {

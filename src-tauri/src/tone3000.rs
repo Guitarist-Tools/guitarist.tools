@@ -1,14 +1,14 @@
-//! TONE3000 API v1 client and OAuth 2.0 + PKCE loopback handler for the Tauri desktop app.
+//! TONE3000 API v1 client and OAuth 2.0 + PKCE loopback handler for Desktop, iOS, and Android.
 //!
 //! Shares the same on-disk config & token store (`guitarist-tools/tone3000/{config,tokens}.json`)
-//! as `rig-egui` so signing in once works across both desktop frontends. Uses only the public
-//! OAuth publishable key (`t3k_pub_...` as `client_id`) — never a client secret.
+//! as `rig-egui` on desktop, and uses the OS app config sandbox on iOS/Android. Uses only the
+//! public OAuth publishable key (`t3k_pub_...` as `client_id`) — never a client secret.
 
 use std::collections::HashSet;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Shutdown, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -16,21 +16,24 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use reqwest::Url;
-use reqwest::blocking::{Client, Response};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::State;
+use url::Url;
 
 pub const T3K_API_ORIGIN: &str = "https://www.tone3000.com";
-/// Public OAuth 2.0 `client_id` for guitarist.tools (safe to ship in desktop clients; no secret).
+/// Public OAuth 2.0 `client_id` for guitarist.tools (safe to ship in native clients; no secret).
 pub const DEFAULT_PUBLISHABLE_KEY: &str = "t3k_pub_GEG4qamWMa7h0NwM8zLG_Q3qTlYyW1yr";
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub const DEFAULT_REDIRECT_URI: &str = "http://localhost:3001";
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub const DEFAULT_REDIRECT_URI: &str = "auto";
 const OAUTH_TIMEOUT: Duration = Duration::from_secs(180);
 const REFRESH_MARGIN_MS: u64 = 60_000;
 const MAX_JSON_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_MODEL_RESPONSE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_LOOPBACK_REQUEST_BYTES: usize = 16 * 1024;
+const MAX_REDIRECT_HOPS: usize = 5;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -252,7 +255,8 @@ pub struct T3kDownloadedFile {
 }
 
 struct Inner {
-    client: Client,
+    agent: ureq::Agent,
+    state_dir: PathBuf,
     config: T3kConfig,
     tokens: Option<StoredTokens>,
     auth_generation: u64,
@@ -265,27 +269,43 @@ pub struct Tone3000Manager {
 
 impl Tone3000Manager {
     pub fn new() -> Self {
-        let client = Client::builder()
-            .timeout(Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                if attempt.previous().len() >= 5 {
-                    return attempt.error("Too many redirects");
-                }
-                if let Err(msg) = validate_external_https_url(attempt.url()) {
-                    return attempt.error(msg);
-                }
-                attempt.follow()
-            }))
-            .build()
-            .unwrap_or_else(|_| Client::new());
+        #[expect(
+            deprecated,
+            reason = "ring provider avoids aws-lc-sys CMake/NDK cross-compile failures on iOS and Android"
+        )]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let http_cfg = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(30)))
+            .https_only(true)
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .build();
+        let state_dir = default_t3k_state_dir();
+        let config = load_saved_config(&state_dir);
+        let tokens = load_saved_tokens(&state_dir);
         Self {
             inner: Mutex::new(Inner {
-                client,
-                config: load_saved_config(),
-                tokens: load_saved_tokens(),
+                agent: ureq::Agent::new_with_config(http_cfg),
+                state_dir,
+                config,
+                tokens,
                 auth_generation: 0,
             }),
             active_auth_cancel: Mutex::new(None),
+        }
+    }
+
+    /// Overrides the config/token persistence directory (used on iOS & Android to store TONE3000
+    /// state inside the OS-sandboxed app config directory) and reloads persisted state from it.
+    #[cfg_attr(
+        not(any(test, target_os = "ios", target_os = "android")),
+        expect(dead_code, reason = "Used on iOS and Android during Tauri app setup")
+    )]
+    pub fn configure_state_dir(&self, state_dir: PathBuf) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.config = load_saved_config(&state_dir);
+            inner.tokens = load_saved_tokens(&state_dir);
+            inner.state_dir = state_dir;
         }
     }
 
@@ -328,11 +348,11 @@ impl Tone3000Manager {
 
     pub fn update_config(&self, cfg: T3kConfig) -> Result<T3kConfig, String> {
         validate_redirect_uri(&cfg.redirect_uri)?;
-        save_config(&cfg)?;
         let mut inner = self
             .inner
             .lock()
             .map_err(|_| "TONE3000 lock poisoned".to_string())?;
+        save_config(&inner.state_dir, &cfg)?;
         inner.config = cfg.clone();
         Ok(cfg)
     }
@@ -353,24 +373,24 @@ impl Tone3000Manager {
             .map_err(|_| "TONE3000 lock poisoned".to_string())?;
         inner.auth_generation = inner.auth_generation.saturating_add(1);
         inner.tokens = None;
-        clear_saved_tokens();
+        clear_saved_tokens(&inner.state_dir);
         Ok(())
     }
 
     pub fn sign_in(&self) -> Result<T3kUser, String> {
         let cancel = self.begin_auth_cancel_token();
-        let (client, config, start_gen) = {
+        let (agent, config, start_gen) = {
             let inner = self
                 .inner
                 .lock()
                 .map_err(|_| "TONE3000 lock poisoned".to_string())?;
             (
-                inner.client.clone(),
+                inner.agent.clone(),
                 inner.config.clone(),
                 inner.auth_generation,
             )
         };
-        let (tokens, _) = run_oauth_flow(&client, &config, &cancel, &[])?;
+        let (tokens, _) = run_oauth_flow(&agent, &config, &cancel, &[])?;
         let mut inner = self
             .inner
             .lock()
@@ -378,20 +398,20 @@ impl Tone3000Manager {
         if inner.auth_generation != start_gen || cancel.load(Ordering::SeqCst) {
             return Err("Sign-in canceled.".to_string());
         }
-        save_tokens(&tokens)?;
+        save_tokens(&inner.state_dir, &tokens)?;
         inner.tokens = Some(tokens);
         authed_get_json::<T3kUser>(&mut inner, "/api/v1/user")
     }
 
     pub fn select_tone(&self, format: &str) -> Result<T3kSelectedToneResponse, String> {
         let cancel = self.begin_auth_cancel_token();
-        let (client, config, start_gen) = {
+        let (agent, config, start_gen) = {
             let inner = self
                 .inner
                 .lock()
                 .map_err(|_| "TONE3000 lock poisoned".to_string())?;
             (
-                inner.client.clone(),
+                inner.agent.clone(),
                 inner.config.clone(),
                 inner.auth_generation,
             )
@@ -408,7 +428,7 @@ impl Tone3000Manager {
             ),
             ("preview", "true".to_string()),
         ];
-        let (tokens, tone_id_opt) = run_oauth_flow(&client, &config, &cancel, &extra)?;
+        let (tokens, tone_id_opt) = run_oauth_flow(&agent, &config, &cancel, &extra)?;
         let mut inner = self
             .inner
             .lock()
@@ -416,7 +436,7 @@ impl Tone3000Manager {
         if inner.auth_generation != start_gen || cancel.load(Ordering::SeqCst) {
             return Err("Sign-in canceled.".to_string());
         }
-        save_tokens(&tokens)?;
+        save_tokens(&inner.state_dir, &tokens)?;
         inner.tokens = Some(tokens);
         let user = authed_get_json::<T3kUser>(&mut inner, "/api/v1/user")?;
         if let Some(tone_id) = tone_id_opt.and_then(|s| s.parse::<u64>().ok()) {
@@ -486,15 +506,20 @@ impl Tone3000Manager {
             .map_err(|_| "TONE3000 lock poisoned".to_string())?;
         let token = ensure_access_token(&mut inner)?;
         let url = format!("{T3K_API_ORIGIN}/api/v1/tones/{tone_id}/favorite");
-        let req = if favorite {
-            inner.client.put(&url)
+        let resp = if favorite {
+            inner
+                .agent
+                .put(&url)
+                .header("Authorization", &format!("Bearer {token}"))
+                .send_empty()
         } else {
-            inner.client.delete(&url)
-        };
-        let resp = req
-            .bearer_auth(&token)
-            .send()
-            .map_err(|e| format!("Favorite request failed: {e}"))?;
+            inner
+                .agent
+                .delete(&url)
+                .header("Authorization", &format!("Bearer {token}"))
+                .call()
+        }
+        .map_err(|e| format!("Favorite request failed: {e}"))?;
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
             return Err(format!("Favorite update failed (HTTP {status})."));
@@ -579,22 +604,19 @@ fn refresh_session(inner: &mut Inner, refresh_token: &str) -> Result<String, Str
         return Err("Missing TONE3000 publishable key.".to_string());
     }
     let url = format!("{T3K_API_ORIGIN}/api/v1/oauth/token");
-    let body = encode_query_pairs(&[
-        ("grant_type", "refresh_token".to_string()),
-        ("refresh_token", refresh_token.to_string()),
-        ("client_id", key),
-    ]);
     let resp = inner
-        .client
+        .agent
         .post(&url)
-        .header("Content-Type", "application/x-www-form-urlencoded")
-        .body(body)
-        .send()
+        .send_form([
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token),
+            ("client_id", key.as_str()),
+        ])
         .map_err(|e| format!("Token refresh network error: {e}"))?;
     let status = resp.status().as_u16();
     if status == 400 || status == 401 {
         inner.tokens = None;
-        clear_saved_tokens();
+        clear_saved_tokens(&inner.state_dir);
         return Err("TONE3000 session expired. Please sign in again.".to_string());
     }
     if !(200..300).contains(&status) {
@@ -608,30 +630,36 @@ fn refresh_session(inner: &mut Inner, refresh_token: &str) -> Result<String, Str
         refresh_token: parsed.refresh_token,
         expires_at_ms: now_ms().saturating_add(parsed.expires_in.saturating_mul(1000)),
     };
-    save_tokens(&next)?;
+    save_tokens(&inner.state_dir, &next)?;
     inner.tokens = Some(next);
     Ok(parsed.access_token)
 }
 
-fn read_bounded_body(mut resp: Response, max_bytes: u64) -> Result<Vec<u8>, String> {
-    if let Some(len) = resp.content_length()
+fn read_bounded_body(
+    resp: ureq::http::Response<ureq::Body>,
+    max_bytes: u64,
+) -> Result<Vec<u8>, String> {
+    if let Some(len) = resp.body().content_length()
         && len > max_bytes
     {
         return Err(format!(
             "TONE3000 response exceeded size limit ({len} > {max_bytes} bytes)."
         ));
     }
-    let mut buf = Vec::new();
-    resp.by_ref()
-        .take(max_bytes.saturating_add(1))
-        .read_to_end(&mut buf)
-        .map_err(|e| format!("Failed reading response body: {e}"))?;
-    if u64::try_from(buf.len()).unwrap_or(u64::MAX) > max_bytes {
-        return Err(format!(
-            "TONE3000 response exceeded size limit ({max_bytes} bytes)."
-        ));
-    }
-    Ok(buf)
+    resp.into_body()
+        .with_config()
+        .limit(max_bytes)
+        .read_to_vec()
+        .map_err(|e| format!("Failed reading response body: {e}"))
+}
+
+fn resolve_redirect_url(current_url: &str, location: &str) -> Result<(String, bool), String> {
+    let base = Url::parse(current_url).map_err(|e| format!("Invalid base URL: {e}"))?;
+    let next = base
+        .join(location.trim())
+        .map_err(|e| format!("Invalid redirect URL: {e}"))?;
+    let send_auth = validate_external_https_url(&next)?;
+    Ok((next.into(), send_auth))
 }
 
 fn authed_get_bytes(
@@ -639,29 +667,59 @@ fn authed_get_bytes(
     url_or_path: &str,
     max_bytes: u64,
 ) -> Result<Vec<u8>, String> {
-    let (full_url, attach_bearer) = resolve_validated_url(url_or_path)?;
-    let mut req = inner.client.get(&full_url);
-    if attach_bearer {
-        let token = ensure_access_token(inner)?;
-        req = req.bearer_auth(&token);
-    }
-    let mut resp = req
-        .send()
-        .map_err(|e| format!("TONE3000 request failed: {e}"))?;
+    let (mut current_url, mut attach_bearer) = resolve_validated_url(url_or_path)?;
 
-    if attach_bearer
-        && resp.status().as_u16() == 401
-        && let Some(refresh) = inner.tokens.as_ref().map(|t| t.refresh_token.clone())
-    {
-        let retry_token = refresh_session(inner, &refresh)?;
-        resp = inner
-            .client
-            .get(&full_url)
-            .bearer_auth(&retry_token)
-            .send()
-            .map_err(|e| format!("TONE3000 retry failed: {e}"))?;
+    let mut final_resp = None;
+    for hop in 0..=MAX_REDIRECT_HOPS {
+        let mut resp = if attach_bearer {
+            let token = ensure_access_token(inner)?;
+            inner
+                .agent
+                .get(&current_url)
+                .header("Authorization", &format!("Bearer {token}"))
+                .call()
+                .map_err(|e| format!("TONE3000 request failed: {e}"))?
+        } else {
+            inner
+                .agent
+                .get(&current_url)
+                .call()
+                .map_err(|e| format!("TONE3000 request failed: {e}"))?
+        };
+
+        if attach_bearer
+            && resp.status().as_u16() == 401
+            && let Some(refresh) = inner.tokens.as_ref().map(|t| t.refresh_token.clone())
+        {
+            let retry_token = refresh_session(inner, &refresh)?;
+            resp = inner
+                .agent
+                .get(&current_url)
+                .header("Authorization", &format!("Bearer {retry_token}"))
+                .call()
+                .map_err(|e| format!("TONE3000 retry failed: {e}"))?;
+        }
+
+        let status = resp.status().as_u16();
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            if hop == MAX_REDIRECT_HOPS {
+                return Err("Too many redirects from TONE3000.".to_string());
+            }
+            let location = resp
+                .headers()
+                .get("location")
+                .and_then(|v| v.to_str().ok())
+                .ok_or_else(|| "Redirect response missing valid Location header.".to_string())?;
+            let (next_url, next_bearer) = resolve_redirect_url(&current_url, location)?;
+            current_url = next_url;
+            attach_bearer = next_bearer;
+            continue;
+        }
+        final_resp = Some(resp);
+        break;
     }
 
+    let resp = final_resp.ok_or_else(|| "Too many redirects from TONE3000.".to_string())?;
     let status = resp.status().as_u16();
     let bytes = read_bounded_body(resp, max_bytes)?;
     if status == 429 {
@@ -763,9 +821,9 @@ fn bind_oauth_listener(configured_redirect: &str) -> Result<(TcpListener, String
 }
 
 fn run_oauth_flow(
-    client: &Client,
+    agent: &ureq::Agent,
     config: &T3kConfig,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
     extra: &[(&str, String)],
 ) -> Result<(StoredTokens, Option<String>), String> {
     let key = config.publishable_key.trim().to_string();
@@ -804,7 +862,7 @@ fn run_oauth_flow(
         "{T3K_API_ORIGIN}/api/v1/oauth/authorize?{}",
         encode_query_pairs(&pairs)
     );
-    open_system_browser(&auth_url)?;
+    let browser_session = crate::mobile_oauth::launch_oauth_browser(&auth_url, Arc::clone(cancel))?;
 
     let deadline = Instant::now() + OAUTH_TIMEOUT;
     let callback = loop {
@@ -820,12 +878,16 @@ fn run_oauth_flow(
                     break cb;
                 }
             }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::Interrupted =>
+            {
                 thread::sleep(Duration::from_millis(60));
             }
             Err(e) => return Err(format!("Loopback listener error: {e}")),
         }
     };
+    browser_session.finish();
 
     if callback.state.as_deref() != Some(state.as_str()) {
         return Err("OAuth state mismatch — please try signing in again.".to_string());
@@ -841,18 +903,15 @@ fn run_oauth_flow(
     };
 
     let token_url = format!("{T3K_API_ORIGIN}/api/v1/oauth/token");
-    let form_body = encode_query_pairs(&[
-        ("grant_type", "authorization_code".to_string()),
-        ("code", code),
-        ("code_verifier", code_verifier),
-        ("redirect_uri", redirect_uri),
-        ("client_id", key),
-    ]);
-    let resp = client
+    let resp = agent
         .post(&token_url)
-        .header("Content-Type", "application/x-www-form-urlencoded")
-        .body(form_body)
-        .send()
+        .send_form([
+            ("grant_type", "authorization_code"),
+            ("code", code.as_str()),
+            ("code_verifier", code_verifier.as_str()),
+            ("redirect_uri", redirect_uri.as_str()),
+            ("client_id", key.as_str()),
+        ])
         .map_err(|e| format!("Token exchange network error: {e}"))?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
@@ -936,9 +995,9 @@ fn handle_loopback_connection(
 
     let ok = cb.code.is_some() && cb.error.is_none() && !cb.canceled;
     let body = if ok {
-        "<!doctype html><html><body style='background:#0d0f14;color:#e8edf5;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><div style='text-align:center'><h2 style='color:#22d3ee'>Connected to TONE3000</h2><p style='color:#9aa5b8'>You can close this tab and return to guitarist.tools.</p></div></body></html>"
+        "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'></head><body style='background:#0d0f14;color:#e8edf5;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh;margin:0;padding:1.5rem'><div style='text-align:center'><h2 style='color:#818cf8;margin:0 0 0.5rem'>Connected to TONE3000</h2><p style='color:#9aa5b8;margin:0'>Returning to guitarist.tools. You can close this tab if it stays open.</p></div></body></html>"
     } else {
-        "<!doctype html><html><body style='background:#0d0f14;color:#e8edf5;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><div style='text-align:center'><h2 style='color:#f59e0b'>Sign-in Not Completed</h2><p style='color:#9aa5b8'>You can close this tab and return to guitarist.tools.</p></div></body></html>"
+        "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'></head><body style='background:#0d0f14;color:#e8edf5;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh;margin:0;padding:1.5rem'><div style='text-align:center'><h2 style='color:#f59e0b;margin:0 0 0.5rem'>Sign-in Not Completed</h2><p style='color:#9aa5b8;margin:0'>You can close this tab and return to guitarist.tools.</p></div></body></html>"
     };
     let response = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -950,7 +1009,7 @@ fn handle_loopback_connection(
     Some(cb)
 }
 
-fn t3k_state_dir() -> PathBuf {
+fn default_t3k_state_dir() -> PathBuf {
     let base = {
         #[cfg(target_os = "windows")]
         {
@@ -976,8 +1035,8 @@ fn t3k_state_dir() -> PathBuf {
     base.join("guitarist-tools").join("tone3000")
 }
 
-fn load_saved_config() -> T3kConfig {
-    let path = t3k_state_dir().join("config.json");
+fn load_saved_config(dir: &Path) -> T3kConfig {
+    let path = dir.join("config.json");
     let mut cfg = fs::read_to_string(&path)
         .ok()
         .and_then(|s| serde_json::from_str::<StoredConfigFile>(&s).ok())
@@ -1001,9 +1060,8 @@ fn load_saved_config() -> T3kConfig {
     cfg
 }
 
-fn save_config(cfg: &T3kConfig) -> Result<(), String> {
-    let dir = t3k_state_dir();
-    fs::create_dir_all(&dir).map_err(|e| format!("Could not create config dir: {e}"))?;
+fn save_config(dir: &Path, cfg: &T3kConfig) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|e| format!("Could not create config dir: {e}"))?;
     let file = StoredConfigFile {
         publishable_key: cfg.publishable_key.trim().to_string(),
         redirect_uri: cfg.redirect_uri.trim().to_string(),
@@ -1012,19 +1070,18 @@ fn save_config(cfg: &T3kConfig) -> Result<(), String> {
     fs::write(dir.join("config.json"), json).map_err(|e| format!("Write error: {e}"))
 }
 
-fn load_saved_tokens() -> Option<StoredTokens> {
-    fs::read_to_string(t3k_state_dir().join("tokens.json"))
+fn load_saved_tokens(dir: &Path) -> Option<StoredTokens> {
+    fs::read_to_string(dir.join("tokens.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<StoredTokens>(&s).ok())
 }
 
-fn save_tokens(tokens: &StoredTokens) -> Result<(), String> {
-    let dir = t3k_state_dir();
-    fs::create_dir_all(&dir).map_err(|e| format!("Could not create token dir: {e}"))?;
+fn save_tokens(dir: &Path, tokens: &StoredTokens) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|e| format!("Could not create token dir: {e}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
             .map_err(|e| format!("Could not secure token dir permissions: {e}"))?;
     }
     let json = serde_json::to_string_pretty(tokens).map_err(|e| format!("Serialize error: {e}"))?;
@@ -1050,8 +1107,8 @@ fn save_tokens(tokens: &StoredTokens) -> Result<(), String> {
     Ok(())
 }
 
-fn clear_saved_tokens() {
-    let _ = fs::remove_file(t3k_state_dir().join("tokens.json"));
+fn clear_saved_tokens(dir: &Path) {
+    let _ = fs::remove_file(dir.join("tokens.json"));
 }
 
 fn validate_redirect_uri(redirect_uri: &str) -> Result<(), String> {
@@ -1252,49 +1309,6 @@ fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-}
-
-#[cfg(any(test, target_os = "windows"))]
-fn reap_child_in_background(mut child: std::process::Child) {
-    let _ = thread::Builder::new()
-        .name("browser-open-reaper".into())
-        .spawn(move || {
-            let _ = child.wait();
-        });
-}
-
-fn open_system_browser(url: &str) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let child = std::process::Command::new("rundll32")
-            .args(["url.dll,FileProtocolHandler", url])
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(|e| format!("Could not open browser: {e}"))?;
-        reap_child_in_background(child);
-        Ok(())
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let status = std::process::Command::new("open")
-            .arg(url)
-            .status()
-            .map_err(|e| format!("Could not open browser: {e}"))?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(format!(
-                "Could not open browser (open exited with status {status})"
-            ))
-        }
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        crate::host_env::open_linux_target(std::ffi::OsStr::new(url), true)
-            .map_err(|e| format!("Could not open browser: {e}"))
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1525,28 +1539,24 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
-    fn reap_child_in_background_reaps_short_lived_child_without_zombie() {
-        let child = std::process::Command::new("true")
-            .spawn()
-            .expect("spawn true child");
-        let pid = child.id().to_string();
-        reap_child_in_background(child);
+    fn configures_custom_state_dir_for_mobile_sandbox_storage() {
+        let dir = std::env::temp_dir().join(format!("gt-t3k-state-dir-test-{}", now_ms()));
+        let _ = fs::remove_dir_all(&dir);
+        let mgr = Tone3000Manager::new();
+        mgr.configure_state_dir(dir.clone());
+        let saved = mgr
+            .update_config(T3kConfig {
+                publishable_key: "t3k_pub_mobile_test".to_string(),
+                redirect_uri: "auto".to_string(),
+            })
+            .expect("save config in sandbox dir");
+        assert_eq!(saved.redirect_uri, "auto");
+        assert!(dir.join("config.json").is_file());
 
-        let deadline = Instant::now() + Duration::from_secs(3);
-        let mut reaped = false;
-        while Instant::now() < deadline {
-            let output = std::process::Command::new("ps")
-                .args(["-o", "stat=", "-p", &pid])
-                .output()
-                .expect("run ps");
-            if String::from_utf8_lossy(&output.stdout).trim().is_empty() {
-                reaped = true;
-                break;
-            }
-            thread::sleep(Duration::from_millis(20));
-        }
-        assert!(reaped, "child PID {pid} was left unreaped");
+        let reloaded = load_saved_config(&dir);
+        assert_eq!(reloaded.publishable_key, "t3k_pub_mobile_test");
+        assert_eq!(reloaded.redirect_uri, "auto");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

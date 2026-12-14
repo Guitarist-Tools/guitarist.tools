@@ -1,4 +1,4 @@
-import { useMemo, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   clonePedalboardConfig,
@@ -8,6 +8,11 @@ import {
 } from '../../domain/pedalboard';
 import type { RigAuditionControls } from '../../audio/guitarSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import {
+  clearPendingT3kModalResume,
+  peekPendingT3kModalResume,
+  type PendingT3kModalResume,
+} from '../../audio/tone3000WebOAuth';
 import { useI18n } from '../../i18n/useI18n';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
@@ -48,7 +53,16 @@ export function PedalboardModal({
   const { isTone3000Available } = getRuntimeCapabilities();
   const [newRigName, setNewRigName] = useState('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [t3kOpen, setT3kOpen] = useState(false);
+  const [pendingT3kResume, setPendingT3kResume] = useState<PendingT3kModalResume | null>(() =>
+    isTone3000Available ? peekPendingT3kModalResume() : null,
+  );
+  const [t3kOpen, setT3kOpen] = useState(() => pendingT3kResume !== null);
+
+  useEffect(() => {
+    if (open && pendingT3kResume) {
+      clearPendingT3kModalResume();
+    }
+  }, [open, pendingT3kResume]);
 
   const resolvedAuditionControls = useMemo<RigAuditionControls>(
     () =>
@@ -217,12 +231,16 @@ export function PedalboardModal({
         {isTone3000Available && (
           <Tone3000Modal
             open={open && t3kOpen}
-            initialFormat="nam"
+            initialFormat={pendingT3kResume?.format ?? 'nam'}
+            initialResume={pendingT3kResume}
             board={board}
             engineStatus={namStatus}
             auditionControls={resolvedAuditionControls}
             onChangeBoard={onChange}
-            onClose={() => setT3kOpen(false)}
+            onClose={() => {
+              setPendingT3kResume(null);
+              setT3kOpen(false);
+            }}
           />
         )}
       </div>

@@ -3363,6 +3363,9 @@ export const ko: TranslationDictionary = {
   "tone3k.auditionBtn": "미리 듣기",
   "tone3k.loadBtn": "불러오기",
   "tone3k.saveAndLoadBtn": "저장 후 불러오기",
+  'tone3k.backToResults': '결과',
+  'tone3k.filtersBtn': '필터',
+  'tone3k.accountMenuAria': 'TONE3000 계정 작업',
 
   // AUD-033: Exercises, Heatmap, Tuner, Metronome, AI Jam, Statistics & Mobile Waveform
   "heatmap.statsAria": "스케일 히트맵 음표 통계",

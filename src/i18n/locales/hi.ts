@@ -3363,6 +3363,9 @@ export const hi: TranslationDictionary = {
   "tone3k.auditionBtn": "सुनें",
   "tone3k.loadBtn": "लोड करें",
   "tone3k.saveAndLoadBtn": "सहेजें और लोड करें",
+  'tone3k.backToResults': 'परिणाम',
+  'tone3k.filtersBtn': 'फ़िल्टर',
+  'tone3k.accountMenuAria': 'TONE3000 खाता क्रियाएँ',
 
   // AUD-033: Exercises, Heatmap, Tuner, Metronome, AI Jam, Statistics & Mobile Waveform
   "heatmap.statsAria": "स्केल हीटमैप नोट आँकड़े",

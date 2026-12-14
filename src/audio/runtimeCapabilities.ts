@@ -13,7 +13,7 @@ export interface RuntimeCapabilities {
   readonly isTabUploadAvailable: boolean;
   /** Local AI stem separation & Python sidecar require the Desktop app (macOS/Windows/Linux). */
   readonly isTrackExtractionAvailable: boolean;
-  /** TONE3000 OAuth integration is supported on Desktop and desktop Web, not mobile iOS/Android. */
+  /** TONE3000 OAuth & library browser is supported on Desktop, Web, and Mobile (iOS/Android). */
   readonly isTone3000Available: boolean;
   /** Concise short label for audio connection buttons ("Interface" vs "Mic"). */
   readonly inputShortLabel: string;
@@ -52,7 +52,7 @@ export function getRuntimeCapabilities(
     audioBackend: isNative ? 'native' : 'web-audio',
     isTabUploadAvailable: true,
     isTrackExtractionAvailable: isNative && !isMobileNativeApp,
-    isTone3000Available: !isMobile,
+    isTone3000Available: true,
     inputShortLabel: isNative ? 'Interface' : 'Mic',
   };
 }

@@ -3407,6 +3407,9 @@ export const en = {
   'tone3k.auditionBtn': 'Audition',
   'tone3k.loadBtn': 'Load',
   'tone3k.saveAndLoadBtn': 'Save & Load',
+  'tone3k.backToResults': 'Results',
+  'tone3k.filtersBtn': 'Filters',
+  'tone3k.accountMenuAria': 'TONE3000 account actions',
 
   // AUD-033: Exercises, Heatmap, Tuner, Metronome, AI Jam, Statistics & Mobile Waveform
   'heatmap.statsAria': 'Scale heatmap note statistics',

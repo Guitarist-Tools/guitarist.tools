@@ -382,4 +382,124 @@ test.describe('TONE3000 Library Modal — Design System, Workflows & WCAG AA', (
       errors.assertClean();
     });
   }
+
+  test('Mobile Portrait (393x852): 1-tap T3K entry, collapsible filters, Master->Detail drill-down, sticky audition dock, and WCAG AA', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 393, height: 852 },
+      hasTouch: true,
+      isMobile: true,
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    });
+    const page = await context.newPage();
+    try {
+      await stubExternalNetwork(page);
+      await installMockTone3000Api(page, { signedIn: true });
+      await initTheme(page, 'dark');
+      const errors = attachErrorWatchers(page);
+
+      await gotoAppRoute(page, '#/rig-builder');
+      // 1-tap T3K trigger button in phone preset bar
+      const t3kBtn = page.getByRole('button', { name: /Browse TONE3000 library/i });
+      await expect(t3kBtn).toBeVisible();
+      await t3kBtn.click();
+
+      const dialog = page.locator('dialog[open]').first();
+      await expect(dialog).toBeVisible();
+
+      // Compact account menu & collapsed Filters drawer keep results above the fold
+      await expect(dialog.getByRole('button', { name: /TONE3000 account actions/i })).toBeVisible();
+      const filtersBtn = dialog.getByRole('button', { name: /Filters/i });
+      await expect(filtersBtn).toBeVisible();
+      await expect(filtersBtn).toHaveAttribute('aria-expanded', 'false');
+
+      // Expand filters -> toggle NAM A2 Only -> verify active count badge updates
+      await filtersBtn.click();
+      await expect(filtersBtn).toHaveAttribute('aria-expanded', 'true');
+      await dialog.getByRole('switch', { name: /NAM A2 Only/i }).click();
+      await expect(dialog.getByText('Twin Reverb 1965 Full Rig')).toHaveCount(0);
+      await filtersBtn.click();
+
+      // Tap tone card -> drills into Detail pane with sticky Back button
+      await dialog.getByRole('button', { name: /5150 III Blue Channel/i }).click();
+      const backBtn = dialog.getByRole('button', { name: 'Results' });
+      await expect(backBtn).toBeVisible();
+      await expect(dialog.getByRole('heading', { name: '5150 III Blue Channel — Studio Crunch' })).toBeVisible();
+
+      // Audition model -> sticky Live Audition dock visible & hit-testable above mobile nav
+      const firstModel = dialog.getByRole('listitem').filter({ hasText: 'Blue Ch Gain 5 (Standard)' });
+      await firstModel.getByRole('button', { name: 'Audition' }).click();
+      const saveToRigBtn = dialog.getByRole('button', { name: 'Save to Rig' });
+      await expect(saveToRigBtn).toBeVisible();
+
+      // Navigate back to Master list -> sticky Live Audition dock stays visible
+      await backBtn.click();
+      await expect(dialog.getByRole('button', { name: /5150 III Blue Channel/i })).toBeVisible();
+      await expect(saveToRigBtn).toBeVisible();
+
+      // Account menu opens cleanly with Pick in Browser / OAuth settings / Sign Out
+      await dialog.getByRole('button', { name: /TONE3000 account actions/i }).click();
+      await expect(dialog.getByRole('menuitem', { name: 'Pick in Browser' })).toBeVisible();
+      await expect(dialog.getByRole('menuitem', { name: 'Sign Out' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeVisible();
+
+      // WCAG 2.1 AA audit on mobile portrait modal
+      const axe = await new AxeBuilder({ page })
+        .include('dialog[open]')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze();
+      expect(
+        axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious'),
+      ).toEqual([]);
+
+      errors.assertClean();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('Mobile Landscape (852x393): compact 2-column split with side-by-side list and detail', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 852, height: 393 },
+      hasTouch: true,
+      isMobile: true,
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    });
+    const page = await context.newPage();
+    try {
+      await stubExternalNetwork(page);
+      await installMockTone3000Api(page, { signedIn: true });
+      await initTheme(page, 'light');
+      const errors = attachErrorWatchers(page);
+
+      await gotoAppRoute(page, '#/rig-builder');
+      await page.getByRole('button', { name: /Browse TONE3000 library/i }).click();
+
+      const dialog = page.locator('dialog[open]').first();
+      await expect(dialog).toBeVisible();
+      // Both tone list and selected tone detail are visible simultaneously side-by-side
+      const toneBtn = dialog.getByRole('button', { name: /5150 III Blue Channel/i });
+      const detailHeading = dialog.getByRole('heading', { name: '5150 III Blue Channel — Studio Crunch' });
+      await expect(toneBtn).toBeVisible();
+      await expect(detailHeading).toBeVisible();
+
+      const [listBox, detailBox] = await Promise.all([
+        toneBtn.boundingBox(),
+        detailHeading.boundingBox(),
+      ]);
+      expect(listBox).not.toBeNull();
+      expect(detailBox).not.toBeNull();
+      expect(detailBox!.x).toBeGreaterThan(listBox!.x + listBox!.width - 10);
+
+      errors.assertClean();
+    } finally {
+      await context.close();
+    }
+  });
 });

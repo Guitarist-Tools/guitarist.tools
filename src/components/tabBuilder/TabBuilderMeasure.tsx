@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import type { TabBar, TabColumn } from '../../domain/tabModel';
 import type { NoteMatchStatus } from '../../domain/tabMatcher';
 import {
@@ -28,6 +29,7 @@ function InlineBarLabelInput({
   onCommit,
   onCancel,
 }: InlineBarLabelInputProps) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState(initialValue);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const cancelledRef = useRef(false);
@@ -45,8 +47,8 @@ function InlineBarLabelInput({
       type="text"
       className={styles.inlineLabelInput}
       value={draft}
-      placeholder="Section label…"
-      aria-label={`Bar ${barNumber} label`}
+      placeholder={t('tabMeasure.sectionLabelPlaceholder')}
+      aria-label={t('tabMeasure.barLabelAria', { bar: barNumber })}
       onChange={(e) => setDraft(e.target.value)}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
@@ -83,6 +85,7 @@ function InlineBarTempoInput({
   onCommit,
   onCancel,
 }: InlineBarTempoInputProps) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState(String(initialValue));
   const inputRef = useRef<HTMLInputElement | null>(null);
   const cancelledRef = useRef(false);
@@ -117,7 +120,7 @@ function InlineBarTempoInput({
       className={`${styles.inlineTempoInput} mono-tabular`}
       value={draft}
       placeholder="BPM"
-      aria-label={`Bar ${barNumber} tempo BPM`}
+      aria-label={t('tabMeasure.barTempoAria', { bar: barNumber })}
       onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, ''))}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
@@ -236,6 +239,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   onBarContextMenu,
   onInspectBarValidation,
 }: TabBuilderMeasureProps) {
+  const { t } = useI18n();
   const barColGeom = useMemo(
     () =>
       computeBarColumnGeometry(bar.columns, Math.max(1, barWidthPx - EDITOR_STAFF_PADDING_X_PX * 2)),
@@ -320,7 +324,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
       <div
         className={`${styles.measureMetaRow} ${styles.playScrubZone}`}
         onClick={handleScrubPlayCursor}
-        title="Click above or below the tab to move the playback cursor"
+        title={t('tabMeasure.scrubTitle')}
       >
         <span className={`${styles.measureNum} mono-tabular`}>{barNum}</span>
 
@@ -341,7 +345,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
               e.stopPropagation();
               onEditBarLabel(bar.index);
             }}
-            title={`Edit Bar ${barNum} label`}
+            title={t('tabMeasure.editLabelTitle', { bar: barNum })}
           >
             {bar.section}
           </button>
@@ -355,9 +359,9 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
               e.stopPropagation();
               onEditBarLabel(bar.index);
             }}
-            title={`Add custom label to Bar ${barNum}`}
+            title={t('tabMeasure.addLabelTitle', { bar: barNum })}
           >
-            + label
+            {t('tabMeasure.addLabelBtn')}
           </button>
         )}
 
@@ -378,7 +382,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
               e.stopPropagation();
               onEditBarTempo(bar.index);
             }}
-            title={`Tempo change: ♩=${bar.bpm} BPM (click to edit)`}
+            title={t('tabMeasure.tempoChangeTitle', { bpm: bar.bpm })}
           >
             ♩={bar.bpm}
           </button>
@@ -391,55 +395,55 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
         )}
 
         {bar.keySignature && (
-          <span className={styles.measureGpBadge} title={`Key of ${bar.keySignature}`}>
-            Key:{bar.keySignature}
+          <span className={styles.measureGpBadge} title={t('tabMeasure.keyTitle', { key: bar.keySignature })}>
+            {t('tabMeasure.keyBadge', { key: bar.keySignature })}
           </span>
         )}
 
         {bar.anacrusis && (
-          <span className={styles.measureGpBadge} title="Pickup / Anacrusis measure">
-            Pickup
+          <span className={styles.measureGpBadge} title={t('tabMeasure.pickupTitle')}>
+            {t('tabTools.pickup')}
           </span>
         )}
 
         {bar.freeTime && (
-          <span className={styles.measureGpBadge} title="Free time measure">
-            Free
+          <span className={styles.measureGpBadge} title={t('tabMeasure.freeTimeTitle')}>
+            {t('tabMeasure.freeBadge')}
           </span>
         )}
 
         {bar.tripletFeel && bar.tripletFeel !== 'none' && (
-          <span className={styles.measureGpBadge} title={`Swing / triplet feel (${bar.tripletFeel})`}>
-            Swing {bar.tripletFeel}
+          <span className={styles.measureGpBadge} title={t('tabMeasure.swingTitle', { feel: bar.tripletFeel })}>
+            {t('tabMeasure.swingBadge', { feel: bar.tripletFeel })}
           </span>
         )}
 
         {bar.tempoRamp && (
-          <span className={`${styles.measureGpBadge} ${styles.measureItalicBadge}`} title={bar.tempoRamp === 'rit' ? 'Ritardando (slow down)' : 'Accelerando (speed up)'}>
+          <span className={`${styles.measureGpBadge} ${styles.measureItalicBadge}`} title={bar.tempoRamp === 'rit' ? t('tabMeasure.ritTitle') : t('tabMeasure.accelTitle')}>
             {bar.tempoRamp}.
           </span>
         )}
 
         {bar.fermata && (
-          <span className={styles.measureGpBadge} title="Fermata (hold)">
+          <span className={styles.measureGpBadge} title={t('tabMeasure.fermataTitle')}>
             𝄐
           </span>
         )}
 
         {roadmapLabel && (
-          <span className={styles.measureRoadmapBadge} title={`Navigation marker: ${roadmapLabel}`}>
+          <span className={styles.measureRoadmapBadge} title={t('tabMeasure.roadmapTitle', { label: roadmapLabel })}>
             {roadmapLabel}
           </span>
         )}
 
         {bar.volta && (
-          <span className={`${styles.measureVoltaBracket} mono-tabular`} title={`Alternate ending ${bar.volta}`}>
+          <span className={`${styles.measureVoltaBracket} mono-tabular`} title={t('tabMeasure.voltaTitle', { volta: bar.volta })}>
             {bar.volta}.
           </span>
         )}
 
         {bar.repeatEnd && (
-          <span className={`${styles.measureRepeatBadge} mono-tabular`} title={`Repeat section ${bar.repeatEnd}×`}>
+          <span className={`${styles.measureRepeatBadge} mono-tabular`} title={t('tabMeasure.repeatTitle', { count: bar.repeatEnd })}>
             {bar.repeatEnd}×
           </span>
         )}
@@ -448,9 +452,9 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           <button
             type="button"
             className={styles.measureErrorIcon}
-            aria-label={validationMessage ?? 'Measure exceeds beat capacity'}
-            data-tooltip={validationMessage ?? 'Measure exceeds beat capacity'}
-            title={validationMessage ?? 'Measure exceeds beat capacity'}
+            aria-label={validationMessage ?? t('tabMeasure.exceedsCapacity')}
+            data-tooltip={validationMessage ?? t('tabMeasure.exceedsCapacity')}
+            title={validationMessage ?? t('tabMeasure.exceedsCapacity')}
             onKeyDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
@@ -468,7 +472,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
         <div
           className={`${styles.measureArtBand} ${styles.playScrubZone}`}
           onClick={handleScrubPlayCursor}
-          title="Click above or below the tab to move the playback cursor"
+          title={t('tabMeasure.scrubTitle')}
         >
           {studyRowHeight && <div className={styles.pickGrid} style={colGrid} aria-hidden="true">
             {bar.columns.map(column => <span key={column.id}>
@@ -573,7 +577,26 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
                         stringIndex: sIdx,
                       })
                     }
-                    aria-label={`Bar ${barNum}, step ${col.stepInBar + 1}, string ${strLabel}${note ? `, fret ${note.fret}` : col.restDurationSteps ? ', rest' : ', empty'}`}
+                    aria-label={
+                      note
+                        ? t('tabMeasure.cellFretAria', {
+                            bar: barNum,
+                            step: col.stepInBar + 1,
+                            string: strLabel,
+                            fret: note.fret,
+                          })
+                        : col.restDurationSteps
+                          ? t('tabMeasure.cellRestAria', {
+                              bar: barNum,
+                              step: col.stepInBar + 1,
+                              string: strLabel,
+                            })
+                          : t('tabMeasure.cellEmptyAria', {
+                              bar: barNum,
+                              step: col.stepInBar + 1,
+                              string: strLabel,
+                            })
+                    }
                   >
                     {note ? (
                       <span className={styles.fretGlyph}>
@@ -600,12 +623,12 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
                     role="slider"
                     data-loop-handle="start"
                     className={`${styles.loopHandle} ${styles.loopHandleStart}`}
-                    aria-label="Loop start position"
+                    aria-label={t('tabMeasure.loopStartAria')}
                     aria-valuemin={0}
                     aria-valuemax={loopEndValue}
                     aria-valuenow={loopStartValue}
                     aria-valuetext={loopStartText}
-                    title="Drag or use Arrow keys to adjust loop start"
+                    title={t('tabMeasure.loopStartTitle')}
                     onPointerDown={(e) => onLoopHandlePointerDown?.('start', e)}
                     onClick={(e) => e.stopPropagation()}
                     onKeyDown={(e) => {
@@ -624,12 +647,12 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
                     role="slider"
                     data-loop-handle="end"
                     className={`${styles.loopHandle} ${styles.loopHandleEnd}`}
-                    aria-label="Loop end position"
+                    aria-label={t('tabMeasure.loopEndAria')}
                     aria-valuemin={loopStartValue}
                     aria-valuemax={loopSliderMax}
                     aria-valuenow={loopEndValue}
                     aria-valuetext={loopEndText}
-                    title="Drag or use Arrow keys to adjust loop end"
+                    title={t('tabMeasure.loopEndTitle')}
                     onPointerDown={(e) => onLoopHandlePointerDown?.('end', e)}
                     onClick={(e) => e.stopPropagation()}
                     onKeyDown={(e) => {
@@ -670,12 +693,12 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
                         role="slider"
                         data-loop-handle="start"
                         className={`${styles.loopHandle} ${styles.loopHandleStart}`}
-                        aria-label="Loop start position"
+                        aria-label={t('tabMeasure.loopStartAria')}
                         aria-valuemin={0}
                         aria-valuemax={loopEndValue}
                         aria-valuenow={loopStartValue}
                         aria-valuetext={loopStartText}
-                        title="Drag or use Arrow keys to adjust loop start"
+                        title={t('tabMeasure.loopStartTitle')}
                         onPointerDown={(e) => onLoopHandlePointerDown?.('start', e)}
                         onClick={(e) => e.stopPropagation()}
                         onKeyDown={(e) => {
@@ -694,12 +717,12 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
                         role="slider"
                         data-loop-handle="end"
                         className={`${styles.loopHandle} ${styles.loopHandleEnd}`}
-                        aria-label="Loop end position"
+                        aria-label={t('tabMeasure.loopEndAria')}
                         aria-valuemin={loopStartValue}
                         aria-valuemax={loopSliderMax}
                         aria-valuenow={loopEndValue}
                         aria-valuetext={loopEndText}
-                        title="Drag or use Arrow keys to adjust loop end"
+                        title={t('tabMeasure.loopEndTitle')}
                         onPointerDown={(e) => onLoopHandlePointerDown?.('end', e)}
                         onClick={(e) => e.stopPropagation()}
                         onKeyDown={(e) => {
@@ -723,7 +746,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
       <div
         className={`${styles.measureFooter} ${styles.playScrubZone}`}
         onClick={handleScrubPlayCursor}
-        title="Click above or below the tab to move the playback cursor"
+        title={t('tabMeasure.scrubTitle')}
       >
         <TabRhythmSvg
           columns={bar.columns}

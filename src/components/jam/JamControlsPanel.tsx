@@ -88,7 +88,7 @@ export function JamControlsPanel({
     resolveMatchingDeviceValue(devices?.inputs, audioPrefs.inputDevice) ??
     (devices?.recommendedInput
       ? findRecommendedDeviceLabel(devices.inputs, devices.recommendedInput)
-      : 'Auto-Detect');
+      : t('jam.autoDetect'));
   const gainSummary =
     settings.inputGainDb >= 0 ? `+${settings.inputGainDb} dB` : `${settings.inputGainDb} dB`;
 
@@ -216,7 +216,9 @@ export function JamControlsPanel({
                 max={1.5}
                 step={0.05}
                 value={settings.accompanimentLevel}
-                aria-valuetext={`${Math.round(settings.accompanimentLevel * 100)} percent`}
+                aria-valuetext={t('songs.percentValue', {
+                  pct: Math.round(settings.accompanimentLevel * 100),
+                })}
                 onChange={(e) => onUpdateSettings({ accompanimentLevel: Number(e.target.value) })}
               />
             </div>
@@ -236,7 +238,9 @@ export function JamControlsPanel({
                 max={1}
                 step={0.05}
                 value={settings.dryMonitorLevel}
-                aria-valuetext={`${Math.round(settings.dryMonitorLevel * 100)} percent`}
+                aria-valuetext={t('songs.percentValue', {
+                  pct: Math.round(settings.dryMonitorLevel * 100),
+                })}
                 onChange={(e) => onUpdateSettings({ dryMonitorLevel: Number(e.target.value) })}
               />
             </div>
@@ -291,7 +295,7 @@ export function JamControlsPanel({
                 onChange={(e) => onUpdateAudioPrefs({ inputDevice: e.target.value || null })}
               >
                 <option value="">
-                  Auto-Detect
+                  {t('jam.autoDetect')}
                   {devices?.recommendedInput
                     ? ` (${findRecommendedDeviceLabel(devices.inputs, devices.recommendedInput)})`
                     : ''}
@@ -317,7 +321,7 @@ export function JamControlsPanel({
                 onChange={(e) => onUpdateAudioPrefs({ outputDevice: e.target.value || null })}
               >
                 <option value="">
-                  Auto-Detect
+                  {t('jam.autoDetect')}
                   {devices?.recommendedOutput
                     ? ` (${findRecommendedDeviceLabel(devices.outputs, devices.recommendedOutput)})`
                     : ''}
@@ -342,15 +346,15 @@ export function JamControlsPanel({
                 value={audioPrefs.channelMode}
                 onChange={(e) => onUpdateAudioPrefs({ channelMode: e.target.value })}
               >
-                <option value="auto">Auto (Ch 1–2)</option>
-                <option value="ch1-2">Ch 1–2 (Main / Hi-Z)</option>
-                <option value="ch3-4">Ch 3–4 (Dry DI / Aux)</option>
-                <option value="ch5-6">Ch 5–6 (Multi-Ch DI)</option>
-                <option value="ch7-8">Ch 7–8 (8ch Dry DI)</option>
-                <option value="ch1">Ch 1 Only</option>
-                <option value="ch2">Ch 2 Only</option>
-                <option value="ch3">Ch 3 Only</option>
-                <option value="ch4">Ch 4 Only</option>
+                <option value="auto">{t('jam.chan.auto')}</option>
+                <option value="ch1-2">{t('jam.chan.ch12')}</option>
+                <option value="ch3-4">{t('jam.chan.ch34')}</option>
+                <option value="ch5-6">{t('jam.chan.ch56')}</option>
+                <option value="ch7-8">{t('jam.chan.ch78')}</option>
+                <option value="ch1">{t('jam.chan.ch1')}</option>
+                <option value="ch2">{t('jam.chan.ch2')}</option>
+                <option value="ch3">{t('jam.chan.ch3')}</option>
+                <option value="ch4">{t('jam.chan.ch4')}</option>
               </select>
             </label>
           </div>
@@ -368,7 +372,7 @@ export function JamControlsPanel({
               max={24}
               step={1}
               value={settings.inputGainDb}
-              aria-valuetext={`${settings.inputGainDb} decibels`}
+              aria-valuetext={t('jam.dbValueText', { db: settings.inputGainDb })}
               onChange={(e) => onUpdateSettings({ inputGainDb: Number(e.target.value) })}
             />
           </div>

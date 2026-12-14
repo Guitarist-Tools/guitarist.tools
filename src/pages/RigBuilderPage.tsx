@@ -292,11 +292,14 @@ export default function RigBuilderPage() {
       const existingNames = new Set(data.savedRigs.map((r) => r.name.trim().toLowerCase()));
       let uniqueName = baseName;
       if (existingNames.has(uniqueName.toLowerCase())) {
-        const copyBase = baseName.replace(/\s+(Custom|Copy)(\s+\d+)?$/i, '');
-        uniqueName = `${copyBase} Custom`;
+        const customWord = t('rig.customCopyWord');
+        const escapedCustom = customWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const suffixRe = new RegExp(`\\s+(Custom|Copy|${escapedCustom})(\\s+\\d+)?$`, 'i');
+        const copyBase = baseName.replace(suffixRe, '');
+        uniqueName = `${copyBase} ${customWord}`;
         let suffix = 2;
         while (existingNames.has(uniqueName.toLowerCase())) {
-          uniqueName = `${copyBase} Custom ${suffix}`;
+          uniqueName = `${copyBase} ${customWord} ${suffix}`;
           suffix += 1;
         }
       }

@@ -103,7 +103,7 @@ export function PedalboardModal({
   return (
     <ModalDialog
       open={open}
-      title="Guitar Rig & Stompbox Pedalboard"
+      title={t('pedalboard.modalTitle')}
       size="xl"
       onClose={handleClose}
       footer={
@@ -121,16 +121,16 @@ export function PedalboardModal({
               fontWeight: 500,
             }}
           >
-            Open Full Rig Builder →
+            {t('pedalboard.openFullBuilder')}
           </Link>
           <Button variant="secondary" size="md" icon="music_note" onClick={onAuditionClean}>
-            Test Chord
+            {t('pedalboard.testChord')}
           </Button>
           <Button variant="secondary" size="md" icon="electric_bolt" onClick={onAuditionRiff}>
-            Test Riff
+            {t('pedalboard.testRiff')}
           </Button>
           <Button variant="primary" size="md" onClick={handleClose}>
-            Done
+            {t('songs.done')}
           </Button>
         </>
       }
@@ -140,7 +140,7 @@ export function PedalboardModal({
           <div className={rigStyles.presetRow}>
             <div className={rigStyles.presetFields}>
               <label className={rigStyles.fieldCol}>
-                <span>Load Saved Rig</span>
+                <span>{t('pedalboard.loadSavedRig')}</span>
                 <span className={rigStyles.selectWrap}>
                   <select
                     value={data.activeRigId ?? ''}
@@ -161,11 +161,11 @@ export function PedalboardModal({
               </label>
 
               <label className={`${rigStyles.fieldCol} ${rigStyles.fieldColName}`}>
-                <span>Save Current Setup as New Preset</span>
+                <span>{t('pedalboard.saveAsNewPreset')}</span>
                 <input
                   type="text"
                   value={newRigName}
-                  placeholder="Name new preset (e.g. Studio Lead)…"
+                  placeholder={t('pedalboard.newPresetPlaceholder')}
                   onChange={(e) => setNewRigName(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -183,7 +183,7 @@ export function PedalboardModal({
                   variant="secondary"
                   size="sm"
                   icon="cloud_download"
-                  aria-label="Browse TONE3000 library"
+                  aria-label={t('rig.browseTone')}
                   onClick={() => setT3kOpen(true)}
                 >
                   TONE3000…
@@ -196,7 +196,7 @@ export function PedalboardModal({
                 disabled={!newRigName.trim()}
                 onClick={handleQuickSave}
               >
-                Save Preset
+                {t('pedalboard.savePreset')}
               </Button>
             </div>
           </div>

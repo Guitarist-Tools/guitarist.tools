@@ -46,7 +46,7 @@ export function JamMeterStrip({ running, metrics }: JamMeterStripProps) {
         </div>
         <div className={styles.meterTrack} aria-hidden="true">
           <div className={styles.meterFillInput} style={{ width: `${inputPct}%` }} />
-          <div className={styles.meterSweetSpot} title="Target ~ -32 dBFS RMS" />
+          <div className={styles.meterSweetSpot} title={t('jam.sweetSpotTitle')} />
         </div>
       </div>
 

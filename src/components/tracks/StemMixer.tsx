@@ -144,10 +144,6 @@ const EMPTY_LOOP_SEGMENTS: readonly TrackLoopRange[] = [];
 const DEFAULT_STEM_MIX_STATE = { volume: 1, isMuted: false, isSolo: false } as const;
 const QUICK_LOOP_SPAN_SEC = 8;
 const MIX_PRESET_SAVE_DEBOUNCE_MS = 220;
-const GUITAR_MODE_OPTIONS = [
-  { value: 'split' as const, label: 'Lead & Rhythm' },
-  { value: 'combined' as const, label: 'Full Guitar' },
-];
 
 const STEM_MIXER_RECORDING_GUARD_OWNER = 'stem-mixer-recording';
 
@@ -479,7 +475,7 @@ export function StemMixer({
       if (fromM && toM) {
         const lo = Math.min(fromM.number, toM.number);
         const hi = Math.max(fromM.number, toM.number);
-        return `Markers ${lo} → ${hi}`;
+        return t('songs.markersRangeSummary', { from: lo, to: hi });
       }
     }
     return '';
@@ -489,6 +485,7 @@ export function StemMixer({
     markerSelection.toMarkerId,
     numberedMarkers,
     songPracticeMap.sections,
+    t,
   ]);
 
   const hasTempMarkerAdjustment = Boolean(markerDrivenLoopRange && loopRange);
@@ -1375,11 +1372,11 @@ export function StemMixer({
     if (!initialSectionRange || initialAutoLoop === false || savedSectionAppliedRef.current) return;
     savedSectionAppliedRef.current = true;
     applyResolvedSection({
-      label: initialSectionQuery ?? 'Saved section',
+      label: initialSectionQuery ?? t('songs.savedSectionFallback'),
       range: initialSectionRange,
       source: 'marker',
     });
-  }, [initialAutoLoop, initialSectionQuery, initialSectionRange, applyResolvedSection]);
+  }, [initialAutoLoop, initialSectionQuery, initialSectionRange, applyResolvedSection, t]);
 
   // If the section resolved while stems were still decoding (duration === 0), zoom & seek once decoded
   useEffect(() => {
@@ -2054,6 +2051,14 @@ export function StemMixer({
   const isRecorderRecording = recorder.status === 'recording';
   const isRecorderBusy = isRecorderRecording || recorder.status === 'saving';
 
+  const guitarModeOptions = useMemo(
+    () => [
+      { value: 'split' as const, label: t('songs.guitarModeSplit') },
+      { value: 'combined' as const, label: t('songs.guitarModeCombined') },
+    ],
+    [t],
+  );
+
   const speedSliderControl = (
     <div className={styles.masterVolumeControl}>
       <button
@@ -2061,15 +2066,15 @@ export function StemMixer({
         className={styles.masterVolumeBtn}
         disabled={audio.isLoading}
         onClick={() => handlePlaybackRateChange(DEFAULT_SONG_PLAYBACK_RATE)}
-        aria-label="Reset song speed to 100 percent"
-        title="Reset speed to 100% (pitch is preserved automatically)"
+        aria-label={t('songs.resetSpeedAria')}
+        title={t('songs.resetSpeedTitle')}
       >
         <span className="material-symbols-outlined" aria-hidden="true">
           speed
         </span>
       </button>
       <label htmlFor={speedSliderId} className={styles.masterVolumeLabel}>
-        Speed
+        {t('common.speed')}
       </label>
       <input
         id={speedSliderId}
@@ -2079,7 +2084,7 @@ export function StemMixer({
         step={1}
         value={Math.round(audio.playbackRate * 100)}
         disabled={audio.isLoading}
-        aria-valuetext={`${Math.round(audio.playbackRate * 100)} percent speed`}
+        aria-valuetext={t('songs.speedValueText', { pct: Math.round(audio.playbackRate * 100) })}
         className={`${styles.studioSlider} ${styles.transportSlider}`}
         style={
           {
@@ -2098,7 +2103,7 @@ export function StemMixer({
             : ''
         }`}
         disabled={audio.isLoading}
-        title="Click to reset speed to 100%"
+        title={t('songs.clickResetSpeedTitle')}
         onClick={() => handlePlaybackRateChange(DEFAULT_SONG_PLAYBACK_RATE)}
       >
         {Math.round(audio.playbackRate * 100)}%
@@ -2112,8 +2117,8 @@ export function StemMixer({
         type="button"
         className={styles.masterVolumeBtn}
         onClick={handleToggleMasterMute}
-        aria-label={audio.masterVolume <= 0.001 ? 'Unmute song master volume' : 'Mute song master volume'}
-        title={audio.masterVolume <= 0.001 ? 'Unmute song' : 'Mute song'}
+        aria-label={audio.masterVolume <= 0.001 ? t('songs.unmuteMaster') : t('songs.muteMaster')}
+        title={audio.masterVolume <= 0.001 ? t('songs.unmuteSongTitle') : t('songs.muteSongTitle')}
       >
         <span className="material-symbols-outlined" aria-hidden="true">
           {audio.masterVolume <= 0.001
@@ -2124,7 +2129,7 @@ export function StemMixer({
         </span>
       </button>
       <label htmlFor={masterVolumeId} className={styles.masterVolumeLabel}>
-        Song Vol
+        {t('songs.songVol')}
       </label>
       <input
         id={masterVolumeId}
@@ -2133,7 +2138,7 @@ export function StemMixer({
         max={150}
         step={1}
         value={Math.round(audio.masterVolume * 100)}
-        aria-valuetext={`${Math.round(audio.masterVolume * 100)} percent`}
+        aria-valuetext={t('songs.percentValue', { pct: Math.round(audio.masterVolume * 100) })}
         className={`${styles.studioSlider} ${styles.transportSlider}`}
         style={
           {
@@ -2149,7 +2154,7 @@ export function StemMixer({
           audio.masterVolume <= 0.001 ? styles.masterVolumeMuted : ''
         }`}
       >
-        {audio.masterVolume <= 0.001 ? 'MUTE' : `${Math.round(audio.masterVolume * 100)}%`}
+        {audio.masterVolume <= 0.001 ? t('songs.muteBadge') : `${Math.round(audio.masterVolume * 100)}%`}
       </span>
       <button
         type="button"
@@ -2167,8 +2172,12 @@ export function StemMixer({
         <span className="material-symbols-outlined" aria-hidden="true">
           auto_fix_high
         </span>
-        <span>Auto</span>
-        <span className="sr-only">-Balance song and guitar</span>
+        <span>{t('songs.autoBtn')}</span>
+        <span className="sr-only">
+          {t('songs.autoBalanceBtn').startsWith(t('songs.autoBtn'))
+            ? t('songs.autoBalanceBtn').slice(t('songs.autoBtn').length)
+            : ` — ${t('songs.autoBalanceBtn')}`}
+        </span>
       </button>
     </div>
   );
@@ -2247,7 +2256,7 @@ export function StemMixer({
 
   const stemRackNode = (
     <Card className={styles.stemRack}>
-      <ul className={styles.stemList} role="list" aria-label="Separated audio tracks">
+      <ul className={styles.stemList} role="list" aria-label={t('songs.separatedTracksAria')}>
         {visibleStems.map((stem) => {
           const state = audio.mixState[stem.id] ?? DEFAULT_STEM_MIX_STATE;
           const isDimmed = state.isMuted || (hasAnySolo && !state.isSolo);
@@ -2281,13 +2290,16 @@ export function StemMixer({
 
   const mobileStemsHint =
     audio.masterVolume <= 0.001
-      ? 'Muted'
-      : `${visibleStems.length} stems · ${Math.round(audio.masterVolume * 100)}%`;
+      ? t('songs.mutedState')
+      : t('songs.mobileStemsHint', {
+          count: visibleStems.length,
+          pct: Math.round(audio.masterVolume * 100),
+        });
   const mobileLoopHint = [
-    loopEnabled ? 'Loop' : null,
-    countInBars > 0 ? 'Count-In' : null,
-    speedRampConfig.enabled ? 'Ramp' : null,
-    numberedMarkers.length > 0 ? `${numberedMarkers.length} markers` : null,
+    loopEnabled ? t('common.loop') : null,
+    countInBars > 0 ? t('songs.countIn') : null,
+    speedRampConfig.enabled ? t('ramp.label') : null,
+    numberedMarkers.length > 0 ? t('songs.markersCountHint', { count: numberedMarkers.length }) : null,
   ]
     .filter(Boolean)
     .join(' · ') || undefined;
@@ -2304,23 +2316,26 @@ export function StemMixer({
             icon={audio.isLoading ? 'progress_activity' : audio.isPlaying ? 'pause' : 'play_arrow'}
             disabled={audio.isLoading || Boolean(audio.loadError)}
             onClick={audio.togglePlay}
-            aria-label={
+            title={
               audio.isLoading
-                ? 'Loading… stems'
+                ? t('songs.loadingStemsAria')
                 : audio.countInState
-                  ? `${audio.countInState.currentBeat}/${audio.countInState.beatsPerBar} count-in`
+                  ? t('songs.countInBeatAria', {
+                      beat: audio.countInState.currentBeat,
+                      total: audio.countInState.beatsPerBar,
+                    })
                   : audio.isPlaying
-                    ? 'Pause all stems'
-                    : 'Play all stems'
+                    ? t('songs.pauseAllStemsAria')
+                    : t('songs.playAllStemsAria')
             }
           >
             {audio.isLoading
-              ? 'Loading…'
+              ? t('common.loading')
               : audio.countInState
                 ? `${audio.countInState.currentBeat}/${audio.countInState.beatsPerBar}`
                 : audio.isPlaying
-                  ? 'Pause'
-                  : 'Play'}
+                  ? t('common.pause')
+                  : t('common.play')}
           </Button>
           <Button
             variant="secondary"
@@ -2331,7 +2346,7 @@ export function StemMixer({
               (!audio.isPlaying && !audio.countInState && audio.currentTime <= 0.01)
             }
             onClick={() => audio.stop()}
-            aria-label="Stop playback and return to start"
+            aria-label={t('songs.stopPlaybackAria')}
           />
           <Button
             variant={loopEnabled ? 'primary' : 'secondary'}
@@ -2339,7 +2354,7 @@ export function StemMixer({
             icon="repeat"
             disabled={audio.isLoading || audio.duration <= 0}
             aria-pressed={loopEnabled}
-            aria-label="Toggle loop"
+            aria-label={t('songs.toggleLoop')}
             onClick={handleToggleLoop}
           />
           <Button
@@ -2348,10 +2363,10 @@ export function StemMixer({
             icon="library_music"
             disabled={audio.isLoading || audio.duration <= 0}
             aria-pressed={isSyncedTabOpen}
-            aria-label="Tabs: toggle synced tablature"
+            title={t('songs.tabsToggleAria')}
             onClick={() => updateTrackStudioPrefs({ syncedTabsOpen: !isSyncedTabOpen })}
           >
-            Tabs
+            {t('nav.tabs')}
           </Button>
         </div>
 
@@ -2363,15 +2378,15 @@ export function StemMixer({
       {syncedTabPreviewNode}
 
       {/* Secondary controls cleanly grouped into disclosures */}
-      <MobileDisclosure label="Stems & Mix" icon="tune" summaryHint={mobileStemsHint}>
+      <MobileDisclosure label={t('songs.stemsAndMix')} icon="tune" summaryHint={mobileStemsHint}>
         <div className={styles.mobileDisclosureStack}>
           {masterVolumeControl}
           {audio.hasSplitGuitar && (
             <SegmentedControl<GuitarMixMode>
-              ariaLabel="Guitar track mode"
+              ariaLabel={t('songs.guitarTrackModeAria')}
               value={audio.guitarMode}
               onChange={handleGuitarModeChange}
-              options={GUITAR_MODE_OPTIONS}
+              options={guitarModeOptions}
             />
           )}
           {stemRackNode}
@@ -2379,7 +2394,7 @@ export function StemMixer({
       </MobileDisclosure>
 
       <MobileDisclosure
-        label="Loop, Speed Ramp & Markers"
+        label={t('songs.loopRampMarkers')}
         icon="repeat"
         summaryHint={mobileLoopHint}
       >
@@ -2393,7 +2408,7 @@ export function StemMixer({
               aria-pressed={countInBars > 0}
               onClick={() => setCountInEnabled(countInBars === 0)}
             >
-              {countInBars > 0 ? 'Count-In On' : 'Count-In Off'}
+              {countInBars > 0 ? t('songs.countInOn') : t('songs.countInOff')}
             </Button>
             <SpeedRampControl
               config={speedRampConfig}
@@ -2459,9 +2474,9 @@ export function StemMixer({
       </MobileDisclosure>
 
       <MobileDisclosure
-        label="Smart Metronome"
+        label={t('songs.smartMetronomeBtn')}
         icon="timer"
-        summaryHint={metronomeSettings.enabled ? 'On' : 'Off'}
+        summaryHint={metronomeSettings.enabled ? t('common.on') : t('common.off')}
       >
         <SmartMetronomeBar
           beatMap={beatState.beatMap}
@@ -2492,23 +2507,29 @@ export function StemMixer({
               icon={audio.isLoading ? 'progress_activity' : audio.isPlaying ? 'pause' : 'play_arrow'}
               disabled={audio.isLoading || Boolean(audio.loadError)}
               onClick={audio.togglePlay}
-              aria-label={
+              title={
                 audio.isLoading
-                  ? 'Decoding… stems'
+                  ? t('songs.decodingStemsAria')
                   : audio.countInState
-                    ? `Count ${audio.countInState.currentBeat}/${audio.countInState.beatsPerBar} — cancel count-in`
+                    ? t('songs.countInCancelAria', {
+                        beat: audio.countInState.currentBeat,
+                        total: audio.countInState.beatsPerBar,
+                      })
                     : audio.isPlaying
-                      ? 'Pause all stems'
-                      : 'Play all stems'
+                      ? t('songs.pauseAllStemsAria')
+                      : t('songs.playAllStemsAria')
               }
             >
               {audio.isLoading
-                ? 'Decoding…'
+                ? t('songs.decodingEllipsis')
                 : audio.countInState
-                  ? `Count ${audio.countInState.currentBeat}/${audio.countInState.beatsPerBar}`
+                  ? t('songs.countInShort', {
+                      beat: audio.countInState.currentBeat,
+                      total: audio.countInState.beatsPerBar,
+                    })
                   : audio.isPlaying
-                    ? 'Pause'
-                    : 'Play'}
+                    ? t('common.pause')
+                    : t('common.play')}
             </Button>
 
             <Button
@@ -2520,9 +2541,9 @@ export function StemMixer({
                 (!audio.isPlaying && !audio.countInState && audio.currentTime <= 0.01)
               }
               onClick={() => audio.stop()}
-              aria-label="Stop playback and return to start"
+              title={t('songs.stopPlaybackAria')}
             >
-              Stop
+              {t('common.stop')}
             </Button>
 
             <Button
@@ -2533,7 +2554,7 @@ export function StemMixer({
               aria-pressed={loopEnabled}
               onClick={handleToggleLoop}
             >
-              Loop
+              {t('common.loop')}
             </Button>
 
             <Button
@@ -2542,10 +2563,10 @@ export function StemMixer({
               icon="timer"
               disabled={audio.isLoading || audio.duration <= 0}
               aria-pressed={countInBars > 0}
-              title="Global count-in setting: play a 1-bar tempo count-in before the song and each loop pass"
+              title={t('songs.countInGlobalTitle')}
               onClick={() => setCountInEnabled(countInBars === 0)}
             >
-              Count-In
+              {t('songs.countIn')}
             </Button>
 
             <Button
@@ -2556,12 +2577,12 @@ export function StemMixer({
               aria-pressed={isSyncedTabOpen}
               title={
                 autoTabMatch
-                  ? `Synchronize & preview "${autoTabMatch.candidate.title}" tabs along with this song`
-                  : 'Synchronize & preview an existing tab along with this song'
+                  ? t('songs.syncedTabsMatchTitle', { title: autoTabMatch.candidate.title })
+                  : t('songs.syncedTabsDefaultTitle')
               }
               onClick={() => updateTrackStudioPrefs({ syncedTabsOpen: !isSyncedTabOpen })}
             >
-              {autoTabMatch ? 'Synced Tabs · Match' : 'Synced Tabs'}
+              {autoTabMatch ? t('songs.syncedTabsMatch') : t('songs.syncedTabs')}
             </Button>
 
             <Button
@@ -2580,21 +2601,21 @@ export function StemMixer({
               aria-expanded={isRecorderOpen}
               title={
                 isRecorderOpen
-                  ? 'Close the right-hand recorder split panel'
-                  : 'Open the right-hand audio and video recorder split panel'
+                  ? t('songs.closeRecorderPanelTitle')
+                  : t('songs.openRecorderPanelTitle')
               }
               onClick={handleToggleRecorderOpen}
             >
               {recorder.status === 'saving' ? (
-                'Saving…'
+                t('recordings.saving')
               ) : isRecorderRecording ? (
                 <RecorderElapsedText
                   getElapsedSec={recorder.getElapsedSec}
                   subscribeElapsed={recorder.subscribeElapsed}
-                  prefix="REC "
+                  prefix={t('recorder.recPrefix')}
                 />
               ) : (
-                'Record'
+                t('rig.recordBtn')
               )}
             </Button>
           </div>
@@ -2622,23 +2643,23 @@ export function StemMixer({
 
             {audio.hasSplitGuitar && (
               <SegmentedControl<GuitarMixMode>
-                ariaLabel="Guitar track mode"
+                ariaLabel={t('songs.guitarTrackModeAria')}
                 value={audio.guitarMode}
                 onChange={handleGuitarModeChange}
-                options={GUITAR_MODE_OPTIONS}
+                options={guitarModeOptions}
               />
             )}
           </div>
 
           {resolvedSection && (
             <Badge tone="accent">
-              Section: {resolvedSection.label}
+              {t('songs.sectionBadge', { label: resolvedSection.label })}
               {resolvedSection.source === 'tab'
-                ? ' (synced tab)'
+                ? t('songs.sectionSourceTab')
                 : resolvedSection.source === 'stem-energy'
-                  ? ' (lead stem — drag edges to fine-tune)'
+                  ? t('songs.sectionSourceStem')
                   : resolvedSection.source === 'structure-estimate'
-                    ? ' (estimated — drag edges to fine-tune)'
+                    ? t('songs.sectionSourceEst')
                     : ''}
             </Badge>
           )}
@@ -2747,7 +2768,7 @@ export function StemMixer({
               icon="arrow_back"
               onClick={() => guardAction(onBackToLibrary)}
             >
-              Back to Songs
+              {t('songs.backToSongs')}
             </Button>
           )}
           <TrackArtwork
@@ -2768,7 +2789,7 @@ export function StemMixer({
               {!isPhone && (
                 <>
                   <Badge tone="accent">{pipelineBadge(job.mode)}</Badge>
-                  <Badge tone="neutral">{job.stems.length} tracks</Badge>
+                  <Badge tone="neutral">{t('songs.tracksCount', { count: job.stems.length })}</Badge>
                   <Badge tone="neutral">{job.output_format.toUpperCase()}</Badge>
                   {audio.duration > 0 && <Badge tone="neutral">{formatTrackTime(audio.duration)}</Badge>}
                 </>
@@ -2797,7 +2818,11 @@ export function StemMixer({
                 size="sm"
                 icon="speaker"
                 aria-haspopup="dialog"
-                title={activeRigName ? `Play-through rig: ${activeRigName}` : 'Play-through rig: Bypass'}
+                title={
+                  activeRigName
+                    ? t('songs.playRig', { name: activeRigName })
+                    : t('songs.playRig', { name: t('songs.bypass') })
+                }
                 onClick={onOpenRigPicker}
               >
                 {formatRigButtonLabel(activeRigName)}
@@ -2821,7 +2846,7 @@ export function StemMixer({
                 icon="edit"
                 onClick={() => onEditMetadata(job)}
               >
-                Edit Metadata
+                {t('songs.editMetadata')}
               </Button>
             )}
             {!getRuntimeCapabilities().isMobileNativeApp && (
@@ -2832,7 +2857,7 @@ export function StemMixer({
                   icon="folder_open"
                   onClick={() => void revealDesktopDataDir(job.id)}
                 >
-                  Open Stems Folder
+                  {t('songs.openStemsFolder')}
                 </Button>
                 <a
                   href={downloadAllStemsUrl(apiBaseUrl, job.id)}
@@ -2842,7 +2867,7 @@ export function StemMixer({
                   <span className="material-symbols-outlined" aria-hidden="true">
                     download
                   </span>
-                  <span>Export .zip</span>
+                  <span>{t('songs.exportZip')}</span>
                 </a>
               </>
             )}
@@ -2891,12 +2916,12 @@ export function StemMixer({
               role="separator"
               tabIndex={0}
               aria-orientation="vertical"
-              aria-label="Resize song and video panels"
+              aria-label={t('songs.resizePanelsAria')}
               aria-valuemin={Math.round((1 - MAX_RECORDER_SPLIT_RATIO) * 100)}
               aria-valuemax={Math.round((1 - MIN_RECORDER_SPLIT_RATIO) * 100)}
               aria-valuenow={songPanePct}
-              aria-valuetext={`${songPanePct}% song, ${videoPanePct}% video`}
-              title="Drag to resize song & video split (double-click to reset to 70% / 30%)"
+              aria-valuetext={t('songs.resizePanelsValue', { songPct: songPanePct, videoPct: videoPanePct })}
+              title={t('songs.resizePanelsTitle')}
               className={`${styles.workspaceSplitter} ${isDraggingSplitter ? styles.workspaceSplitterActive : ''}`}
               onPointerDown={handleSplitterPointerDown}
               onPointerMove={handleSplitterPointerMove}
@@ -2910,7 +2935,7 @@ export function StemMixer({
               <span className={styles.workspaceSplitterGrip} aria-hidden="true" />
             </div>
 
-            <aside className={styles.workspaceVideoPane} aria-label="Recording studio panel">
+            <aside className={styles.workspaceVideoPane} aria-label={t('songs.recordingStudioAria')}>
               <VideoRecorderPanel
                 recorder={recorder}
                 hasBackingTrack

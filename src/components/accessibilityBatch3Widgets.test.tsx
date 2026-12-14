@@ -121,7 +121,17 @@ vi.mock('react', async () => {
   };
 });
 
-vi.mock('../i18n/useI18n', () => ({ useI18n: () => ({ locale: 'en-US', t: (key: string) => key }) }));
+vi.mock('../i18n/useI18n', async () => {
+  const { translateFromDict } = await import('../i18n/loader');
+  const { en } = await import('../i18n/locales/en');
+  return {
+    useI18n: () => ({
+      locale: 'en-US',
+      t: (key: keyof typeof en, vars?: Record<string, string | number>) =>
+        translateFromDict(en, key, vars),
+    }),
+  };
+});
 vi.mock('../state/useTheme', () => ({
   useTheme: () => ({ resolvedScheme: 'dark', preference: 'dark', accent: 'amber' }),
 }));

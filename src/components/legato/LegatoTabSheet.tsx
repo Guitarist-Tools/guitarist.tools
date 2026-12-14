@@ -5,6 +5,7 @@ import {
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import type { LegatoStep } from '../../domain/legato';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './LegatoDrill.module.css';
 
 interface LegatoTabSheetProps {
@@ -159,6 +160,7 @@ export function LegatoTabSheet({
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
   onPreviewStep,
 }: LegatoTabSheetProps) {
+  const { t } = useI18n();
   const systems = splitIntoSystems(steps);
   const stringLabels = getTuningStringLabels(tuning);
   const currentMeasure = useRef<HTMLDivElement>(null);
@@ -181,7 +183,7 @@ export function LegatoTabSheet({
       className={styles.tabSheetWrap}
       style={{ '--string-count': tuning.stringCount } as CSSProperties}
       role="region"
-      aria-label={`Legato ${tuning.stringCount}-string guitar tablature`}
+      aria-label={t('legato.tabAria', { count: tuning.stringCount })}
     >
       {systems.map((sys, sysIdx) => {
         const colCount = sys.steps.length;
@@ -215,7 +217,7 @@ export function LegatoTabSheet({
                   </div>
                 </div>
               </div>
-              <div className={`${styles.clefFingerLabel} mono-tabular`}>Fgr</div>
+              <div className={`${styles.clefFingerLabel} mono-tabular`}>{t('legato.fingerShort')}</div>
             </div>
 
             {/* Right Engraved 6-Line Measure Area */}
@@ -280,10 +282,10 @@ export function LegatoTabSheet({
                         const isRepicked = repickedIndices.has(globalIdx);
                         const artText =
                           step.articulation === 'pick'
-                            ? 'Pick'
+                            ? t('legato.artPick')
                             : step.articulation === 'h'
-                              ? 'Hammer-on'
-                              : 'Pull-off';
+                              ? t('legato.artHammer')
+                              : t('legato.artPull');
 
                         return (
                           <div key={step.index} className={styles.noteSlot}>
@@ -300,11 +302,28 @@ export function LegatoTabSheet({
                                 .filter(Boolean)
                                 .join(' ')}
                               onClick={() => onPreviewStep?.(step)}
-                              aria-label={`${artText}: string ${step.stringLabel} fret ${step.fret} (${step.noteName}), finger ${step.finger}`}
+                              aria-label={t('legato.noteAria', {
+                                art: artText,
+                                string: step.stringLabel,
+                                fret: step.fret,
+                                note: step.noteName,
+                                finger: step.finger,
+                              })}
                               title={
                                 isRepicked
-                                  ? `${step.stringLabel}-${step.fret} (${step.noteName}) · Re-picked! Try smoother ${artText.toLowerCase()}`
-                                  : `${step.stringLabel}-${step.fret} (${step.noteName}) · ${artText} · Finger ${step.finger}`
+                                  ? t('legato.noteRepickedTitle', {
+                                      string: step.stringLabel,
+                                      fret: step.fret,
+                                      note: step.noteName,
+                                      art: artText.toLowerCase(),
+                                    })
+                                  : t('legato.noteTitle', {
+                                      string: step.stringLabel,
+                                      fret: step.fret,
+                                      note: step.noteName,
+                                      art: artText,
+                                      finger: step.finger,
+                                    })
                               }
                             >
                               {step.fret}
@@ -337,18 +356,18 @@ export function LegatoTabSheet({
         );
       })}
 
-      <div className={styles.tabLegend} role="group" aria-label="Tablature legend">
+      <div className={styles.tabLegend} role="group" aria-label={t('legato.legendAria')}>
         <span>
-          <strong className="mono-tabular">⊓</strong> Pick once
+          <strong className="mono-tabular">⊓</strong> {t('legato.legendPickOnce')}
         </span>
         <span>
-          <strong className="mono-tabular">⌒ H</strong> Hammer-on
+          <strong className="mono-tabular">⌒ H</strong> {t('legato.artHammer')}
         </span>
         <span>
-          <strong className="mono-tabular">⌒ P</strong> Pull-off
+          <strong className="mono-tabular">⌒ P</strong> {t('legato.artPull')}
         </span>
         <span>
-          <strong className="mono-tabular">Fgr</strong> Fretting finger (1–4)
+          <strong className="mono-tabular">{t('legato.fingerShort')}</strong> {t('legato.legendFinger')}
         </span>
       </div>
     </div>

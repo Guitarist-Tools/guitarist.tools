@@ -14,6 +14,7 @@ import {
 } from '../../domain/pedalboard';
 import { findBundledNamProfile } from '../../domain/namBuiltins';
 import { useI18n } from '../../i18n/useI18n';
+import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Button, ModalDialog } from '../ui/Primitives';
 import { AddBlockModal } from './AddBlockModal';
 import { AmpHeadBlock, SpeakerCabBlock } from './AmpAndCabBlocks';
@@ -48,6 +49,8 @@ interface RigBoardViewProps {
  */
 export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewProps) {
   const { t } = useI18n();
+  const mode = useWorkspaceMode();
+  const isBassRig = board.voicing ? board.voicing === 'bass' : mode.state.instrument === 'bass';
   const [selectedBlock, setSelectedBlock] = useState<SelectedRigBlock>({ kind: 'nam-amp' });
   const [addModalSlot, setAddModalSlot] = useState<PedalSlotPosition | null>(null);
   const [contextMenu, setContextMenu] = useState<RigBlockContextMenuState | null>(null);
@@ -156,7 +159,7 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
   const bundledProfile = board.nam.activeProfileId
     ? findBundledNamProfile(board.nam.activeProfileId)
     : undefined;
-  const ampLabel = bundledProfile?.shortName ?? board.nam.activeProfileName ?? 'NAM Amp';
+  const ampLabel = bundledProfile?.shortName ?? board.nam.activeProfileName ?? t('rig.namAmpFallback');
 
   const openContextMenu = (target: RigContextTarget, x: number, y: number) => {
     menuSeqRef.current += 1;
@@ -230,7 +233,7 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
         <div className={styles.railSection}>
           <div className={styles.railHeader}>
             <span className={styles.railLabel}>{t('rig.topRail')}</span>
-            <span className={styles.railFlowHint}>AMP HEAD → SPEAKER CAB → POST FX → STEREO OUT</span>
+            <span className={styles.railFlowHint}>{t('rig.topRailFlow')}</span>
           </div>
 
           <div
@@ -277,7 +280,7 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
                 openContextMenu(
                   {
                     kind: 'cab-ir',
-                    label: board.nam.activeIrName ?? 'Speaker Cabinet IR',
+                    label: board.nam.activeIrName ?? t('rig.speakerCabIrFallback'),
                     enabled: board.nam.enabled && board.nam.cabEnabled,
                   },
                   x,
@@ -326,7 +329,9 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
         <div className={styles.railSection}>
           <div className={styles.railHeader}>
             <span className={styles.railLabel}>{t('rig.bottomRail')}</span>
-            <span className={styles.railFlowHint}>GUITAR IN → DYNAMICS / DRIVE → AMP INPUT</span>
+            <span className={styles.railFlowHint}>
+              {isBassRig ? t('rig.bottomRailFlowBass') : t('rig.bottomRailFlowGuitar')}
+            </span>
           </div>
 
           <div

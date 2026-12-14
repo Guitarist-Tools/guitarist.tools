@@ -128,10 +128,11 @@ export const Fretboard = memo(function Fretboard({
   focusFret,
   activeFretWindow = null,
   livePosition = null,
-  ariaLabel = 'Interactive guitar fretboard',
+  ariaLabel,
   leftHanded = false,
 }: FretboardProps) {
   const i18n = useContext(I18nContext);
+  const resolvedAriaLabel = ariaLabel ?? (i18n ? i18n.t('fretboard.guitarAria') : 'Interactive guitar fretboard');
   const fretMarkers = useFretMarkers();
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<PopoverCapableDiv | null>(null);
@@ -248,7 +249,7 @@ export const Fretboard = memo(function Fretboard({
         className={styles.scroller}
         role="region"
         tabIndex={0}
-        aria-label={ariaLabel}
+        aria-label={resolvedAriaLabel}
       >
         <div className={styles.boardFrame} style={{ minInlineSize: minBoardWidth }}>
           <div
@@ -284,7 +285,7 @@ export const Fretboard = memo(function Fretboard({
               })}
             </div>
 
-            <div className={styles.stringsLayer} role="table" aria-label={ariaLabel}>
+            <div className={styles.stringsLayer} role="table" aria-label={resolvedAriaLabel}>
               <div className="sr-only" role="row">
                 <span role="columnheader">{stringColLabel}</span>
                 {displayFrets.map((fret) => (
@@ -440,10 +441,11 @@ export function FretboardLegend({
 
 /** Legend for Scale Heatmap density tiers (in-scale cool-to-hot ramp + outside-scale crimson ramp). */
 export function FretboardHeatmapLegend() {
+  const { t } = useI18n();
   return (
     <div className={styles.legend}>
       <span className={styles.legendItem}>
-        <span className={`${styles.swatch} ${styles.heatIn_0}`} /> Unplayed Scale
+        <span className={`${styles.swatch} ${styles.heatIn_0}`} /> {t('heatmap.legendUnplayed')}
       </span>
       <span className={styles.legendItem}>
         <span className={styles.heatRamp} aria-hidden="true">
@@ -453,7 +455,7 @@ export function FretboardHeatmapLegend() {
           <span className={`${styles.swatch} ${styles.heatIn_4}`} />
           <span className={`${styles.swatch} ${styles.heatIn_5}`} />
         </span>
-        In-Scale Density (Low → High)
+        {t('heatmap.legendInScale')}
       </span>
       <span className={styles.legendItem}>
         <span className={styles.heatRamp} aria-hidden="true">
@@ -461,9 +463,9 @@ export function FretboardHeatmapLegend() {
           <span className={`${styles.swatch} ${styles.heatOut_3}`} />
           <span className={`${styles.swatch} ${styles.heatOut_5}`} />
         </span>
-        Outside Scale (Low → High)
+        {t('heatmap.legendOutside')}
       </span>
-      <span className={styles.legendItem}>Hover any note for play count</span>
+      <span className={styles.legendItem}>{t('heatmap.legendHover')}</span>
     </div>
   );
 }

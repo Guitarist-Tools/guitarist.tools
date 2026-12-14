@@ -9,16 +9,9 @@ import {
   type BendCurveShapeId,
   type BendCurveSnapshot,
 } from '../../domain/bendCurve';
-import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
+import { CURVE_SHAPE_LABEL_KEYS } from './bendCurveLabels';
 import styles from './BendCurveCard.module.css';
-
-const CURVE_SHAPE_LABEL_KEYS: Readonly<Record<BendCurveShapeId, TranslationKey>> = {
-  'bend-hold': 'bend.curve.hold',
-  'bend-release': 'bend.curve.bendRel',
-  'pre-bend-release': 'bend.curve.preBend',
-  vibrato: 'bend.curve.vibrato',
-};
 
 interface BendCurveCardProps {
   readonly prompt: BendPrompt;
@@ -150,11 +143,17 @@ export function BendCurveCard({
         ? snapshot.inCorridor
           ? t('bend.curve.onTarget', { accuracy: snapshot.accuracyPct })
           : (snapshot.errorCents ?? 0) > 0
-            ? `Sharp +${Math.round(snapshot.errorCents ?? 0)}¢ — ease back`
-            : `Flat ${Math.round(snapshot.errorCents ?? 0)}¢ — push higher`
+            ? t('bend.sharpEaseBack', { cents: Math.round(snapshot.errorCents ?? 0) })
+            : t('bend.curve.flatPushHigher', { cents: Math.round(snapshot.errorCents ?? 0) })
         : shapeId === 'pre-bend-release'
-          ? `Pre-bend ${prompt.bendStringLabel}-${prompt.bendFret} to ${prompt.targetNoteName} to start`
-          : `Strike ${prompt.bendStringLabel}-${prompt.bendFret} (${prompt.baseNoteName}) to start sweep`;
+          ? t('bend.curve.preBendStart', {
+              bend: `${prompt.bendStringLabel}-${prompt.bendFret}`,
+              note: prompt.targetNoteName,
+            })
+          : t('bend.curve.strikeToStart', {
+              bend: `${prompt.bendStringLabel}-${prompt.bendFret}`,
+              base: prompt.baseNoteName,
+            });
 
   const lastSample = snapshot.samples[snapshot.samples.length - 1] ?? null;
 
@@ -163,17 +162,17 @@ export function BendCurveCard({
       <div className={styles.curveHeader}>
         <span className={`${styles.statusPill} ${statusToneClass}`}>{statusText}</span>
         <div className={styles.metricsCluster}>
-          <span className={`${styles.metricChip} mono-tabular`} title="Percentage of pitch frames inside the target curve corridor">
+          <span className={`${styles.metricChip} mono-tabular`} title={t('bend.curve.accuracyTooltip')}>
             {snapshot.samples.length > 0 ? `${snapshot.accuracyPct}%` : '—'}
           </span>
-          <span className={`${styles.metricSub} mono-tabular`} title="RMS cents error across the sweep">
+          <span className={`${styles.metricSub} mono-tabular`} title={t('bend.curve.rmsTooltip')}>
             {snapshot.rmsErrorCents !== null ? `RMS ±${snapshot.rmsErrorCents.toFixed(1)}¢` : `±${toleranceCents}¢`}
           </span>
         </div>
       </div>
 
       <div className={styles.shapeBar}>
-        <div className={styles.shapeChips} role="group" aria-label="Bend curve contour">
+        <div className={styles.shapeChips} role="group" aria-label={t('bend.curve.contourAria')}>
           {BEND_CURVE_SHAPES.map((spec) => (
             <button
               key={spec.id}
@@ -188,7 +187,7 @@ export function BendCurveCard({
           ))}
         </div>
 
-        <div className={styles.durationGroup} role="group" aria-label="Curve sweep duration">
+        <div className={styles.durationGroup} role="group" aria-label={t('bend.curve.durationAria')}>
           {DURATION_OPTIONS.map((opt) => (
             <button
               key={opt.ms}
@@ -206,12 +205,12 @@ export function BendCurveCard({
       <div className={styles.canvasBox}>
         <svg
           role="img"
-          aria-label={`Continuous bend curve contour (${shapeSpec.label}) with live pitch tracking`}
+          aria-label={t('bend.curve.svgAria', { shape: t(CURVE_SHAPE_LABEL_KEYS[shapeId]) })}
           className={styles.curveSvg}
           viewBox={`0 0 ${SVG_W} ${SVG_H}`}
           preserveAspectRatio="none"
         >
-          <title>{shapeSpec.label} target curve and live pitch trace</title>
+          <title>{t('bend.curve.svgTitle', { shape: t(CURVE_SHAPE_LABEL_KEYS[shapeId]) })}</title>
 
           {/* Horizontal reference grid */}
           <line x1={PAD_L} y1={targetY} x2={SVG_W - PAD_R} y2={targetY} className={styles.refTargetLine} />

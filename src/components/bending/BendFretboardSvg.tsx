@@ -4,6 +4,7 @@ import {
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import type { BendLiveZone, BendPrompt } from '../../domain/bending';
+import { useI18n } from '../../i18n/useI18n';
 import { useFretMarkers } from '../../state/useTheme';
 import { FretMarker } from '../fretboard/FretMarker';
 import styles from './BendingDrill.module.css';
@@ -26,6 +27,7 @@ export function BendFretboardSvg({
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
   leftHanded = false,
 }: BendFretboardSvgProps) {
+  const { t } = useI18n();
   const fretMarkers = useFretMarkers();
   const stringLabels = getTuningStringLabels(tuning);
   const stringCount = stringLabels.length;
@@ -67,8 +69,21 @@ export function BendFretboardSvg({
 
   const diagramTitle =
     prompt.mode === 'unison'
-      ? `Unison bend diagram: hold ${prompt.anchorStringLabel} string fret ${prompt.anchorFret}, bend ${prompt.bendStringLabel} string fret ${prompt.bendFret} up ${prompt.interval.label} to ${prompt.targetNoteName}`
-      : `Regular bend diagram: bend ${prompt.bendStringLabel} string fret ${prompt.bendFret} (${prompt.baseNoteName}) up ${prompt.interval.label} to ${prompt.targetNoteName}`;
+      ? t('bend.svg.unisonTitle', {
+          anchorString: prompt.anchorStringLabel ?? '',
+          anchorFret: prompt.anchorFret ?? 0,
+          bendString: prompt.bendStringLabel,
+          bendFret: prompt.bendFret,
+          interval: prompt.interval.label,
+          target: prompt.targetNoteName,
+        })
+      : t('bend.svg.regularTitle', {
+          bendString: prompt.bendStringLabel,
+          bendFret: prompt.bendFret,
+          base: prompt.baseNoteName,
+          interval: prompt.interval.label,
+          target: prompt.targetNoteName,
+        });
 
   return (
     <svg
@@ -179,7 +194,7 @@ export function BendFretboardSvg({
               textAnchor="middle"
               className={styles.anchorCaption}
             >
-              HOLD
+              {t('bend.svg.holdCap')}
             </text>
           </g>
         )}

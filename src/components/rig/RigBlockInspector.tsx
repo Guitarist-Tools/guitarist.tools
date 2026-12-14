@@ -9,6 +9,7 @@ import {
   type GuitarPickupId,
   type PedalboardConfig,
 } from '../../domain/pedalboard';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Button, Card, SegmentedControl } from '../ui/Primitives';
@@ -37,16 +38,16 @@ interface RigBlockInspectorProps {
  * Contextual parameter inspector for whichever pedal, NAM Amp Head, or Speaker Cabinet block
  * is currently selected. Deleting blocks is performed via right-click contextual menu on the board.
  */
-const GUITAR_PICKUP_OPTIONS: readonly { value: GuitarPickupId; label: string }[] = [
-  { value: 'humbucker-bridge', label: 'Bridge HB' },
-  { value: 'humbucker-neck', label: 'Neck HB' },
-  { value: 'single-coil', label: 'Single Coil' },
+const GUITAR_PICKUP_OPTIONS: readonly { value: GuitarPickupId; labelKey: TranslationKey }[] = [
+  { value: 'humbucker-bridge', labelKey: 'rig.pickup.bridgeHb' },
+  { value: 'humbucker-neck', labelKey: 'rig.pickup.neckHb' },
+  { value: 'single-coil', labelKey: 'rig.pickup.singleCoil' },
 ];
 
-const BASS_PICKUP_OPTIONS: readonly { value: GuitarPickupId; label: string }[] = [
-  { value: 'p-bass', label: 'P-Bass' },
-  { value: 'j-bass', label: 'J-Bass' },
-  { value: 'bass-active-hb', label: 'Active HB' },
+const BASS_PICKUP_OPTIONS: readonly { value: GuitarPickupId; labelKey: TranslationKey }[] = [
+  { value: 'p-bass', labelKey: 'rig.pickup.pBass' },
+  { value: 'j-bass', labelKey: 'rig.pickup.jBass' },
+  { value: 'bass-active-hb', labelKey: 'rig.pickup.activeHb' },
 ];
 
 export function RigBlockInspector({
@@ -94,8 +95,8 @@ export function RigBlockInspector({
             <div>
               <h2 className={styles.inspectorTitle}>
                 {isAmp
-                  ? `${ampSpec.brand} ${ampSpec.model} — Neural Amp Modeler`
-                  : 'Speaker Cabinet Impulse Response (IR)'}
+                  ? t('rig.inspectorAmpTitle', { brand: ampSpec.brand, model: ampSpec.model })
+                  : t('rig.inspectorCabTitle')}
               </h2>
               <p className={styles.inspectorDesc}>
                 {t(isAmp ? 'ui.ampHint' : 'ui.cabHint')}
@@ -119,7 +120,7 @@ export function RigBlockInspector({
               ariaLabel={t('rig.pickupLabel')}
               value={activePickup}
               onChange={(pickup) => onChangeBoard({ ...board, pickup })}
-              options={[...pickupOptions]}
+              options={pickupOptions.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
             />
           </div>
         </div>
@@ -168,7 +169,7 @@ export function RigBlockInspector({
             className={styles.inspectorPowerBtn}
             onClick={() => onChangeBoard(togglePedalBypass(board, pedal.id))}
           >
-            {pedal.enabled ? 'Engaged' : 'Bypassed'}
+            {pedal.enabled ? t('rig.stateEngaged') : t('rig.stateBypassedLabel')}
           </Button>
           <Button
             variant="secondary"
@@ -176,16 +177,16 @@ export function RigBlockInspector({
             icon="swap_horiz"
             className={styles.inspectorSlotBtn}
             onClick={() => onChangeBoard(togglePedalPosition(board, pedal.id))}
-            title="Move block between Front of Amp (Pre) and FX Loop (Post)"
+            title={t('rig.moveSlotTitle')}
           >
-            {pedal.position === 'pre' ? 'Pre-Amp → FX Loop' : 'FX Loop → Pre-Amp'}
+            {pedal.position === 'pre' ? t('rig.preToPost') : t('rig.postToPre')}
           </Button>
           <Button
             variant="ghost"
             size="sm"
             icon="arrow_back"
             disabled={slotIdx <= 0}
-            aria-label="Move block earlier in signal chain"
+            aria-label={t('rig.moveEarlierAria')}
             onClick={() => onChangeBoard(movePedalInSlot(board, pedal.id, -1))}
           />
           <Button
@@ -193,14 +194,14 @@ export function RigBlockInspector({
             size="sm"
             icon="arrow_forward"
             disabled={slotIdx >= sameSlot.length - 1}
-            aria-label="Move block later in signal chain"
+            aria-label={t('rig.moveLaterAria')}
             onClick={() => onChangeBoard(movePedalInSlot(board, pedal.id, 1))}
           />
           <Button
             variant="danger"
             size="sm"
             icon="delete"
-            aria-label={`Remove ${spec.brand} ${spec.title}`}
+            aria-label={t('rig.removeBlockAria', { label: `${spec.brand} ${spec.title}` })}
             onClick={() => {
               if (onRequestDeletePedal) {
                 onRequestDeletePedal(pedal.id, `${spec.brand} ${spec.title}`);

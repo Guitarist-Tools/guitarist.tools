@@ -14,7 +14,7 @@
     min-block-size: var(--target-size);
     padding: 0;
     border: 1px solid transparent;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-full);
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;

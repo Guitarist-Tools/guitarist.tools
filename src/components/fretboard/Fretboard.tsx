@@ -17,16 +17,18 @@ import {
 } from '../../domain/tuning';
 import type { FretNote, FretNoteGetter } from '../../domain/caged';
 import { I18nContext, useI18n } from '../../i18n/useI18n';
+import { useFretMarkers } from '../../state/useTheme';
 import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
+import { FretMarker } from './FretMarker';
 import styles from './Fretboard.module.css';
 
-const SINGLE_DOTS = new Set([3, 5, 7, 9, 15, 17, 19, 21]);
 const FRET_WIDTH_PX = 38;
 const NUT_WIDTH_PX = 44;
 const TOOLTIP_GAP_PX = 8;
 const TOOLTIP_VIEWPORT_MARGIN_PX = 8;
 const TOOLTIP_FLIP_THRESHOLD_PX = 44;
 const TOOLTIP_HIDE_DELAY_MS = 90;
+const FOUR_STRING_DOUBLE_Y = ['25%', '75%'] as const;
 
 interface ActiveNoteTooltip {
   readonly key: string;
@@ -130,6 +132,7 @@ export const Fretboard = memo(function Fretboard({
   leftHanded = false,
 }: FretboardProps) {
   const i18n = useContext(I18nContext);
+  const fretMarkers = useFretMarkers();
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<PopoverCapableDiv | null>(null);
   const hideTimerRef = useRef<number | null>(null);
@@ -267,13 +270,15 @@ export const Fretboard = memo(function Fretboard({
                       .filter(Boolean)
                       .join(' ')}
                   >
-                    {SINGLE_DOTS.has(fret) && <span className={styles.inlayDot} />}
-                    {(fret === 12 || fret === 24) && (
-                      <span className={styles.doubleDot}>
-                        <span className={styles.inlayDot} />
-                        <span className={styles.inlayDot} />
-                      </span>
-                    )}
+                    <FretMarker
+                      className={styles.inlay}
+                      fret={fret}
+                      variant={fretMarkers}
+                      leftHanded={leftHanded}
+                      dotRadius="0.325rem"
+                      sideY={0}
+                      doubleY={tuning.stringCount === 4 ? FOUR_STRING_DOUBLE_Y : undefined}
+                    />
                   </div>
                 );
               })}

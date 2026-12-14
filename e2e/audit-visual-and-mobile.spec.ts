@@ -1069,6 +1069,117 @@ test.describe('Batch 1 Visual, Theme & Mobile Regression Audit', () => {
         await rigDock.getByRole('button', { name: /Stop/i }).click();
         errors.assertClean();
       });
+
+      test('Landscape Exercise header avoids double safe-top padding under GlobalRigBar', async ({
+        page,
+      }) => {
+        await stubExternalNetwork(page);
+        await initTheme(page, 'dark');
+        const errors = attachErrorWatchers(page);
+
+        await gotoAppRoute(page, '#/rig-builder');
+        const globalRigSwitch = page.getByRole('switch', { name: /Use globally/i });
+        await globalRigSwitch.click();
+        await expect(globalRigSwitch).toHaveAttribute('aria-checked', 'true');
+
+        await gotoAppRoute(page, '#/exercises?tab=gallop-sync');
+        await expect(page.getByRole('region', { name: 'Active global rig' })).toBeVisible();
+        await page.addStyleTag({
+          content: ':root { --android-safe-top: 44px; --android-safe-bottom: 21px; }',
+        });
+
+        const geom = await page.evaluate(() => {
+          const rig = document.querySelector('[aria-label="Active global rig"]')?.getBoundingClientRect();
+          const hdr = document.querySelector('header[class*="practiceHeader"]');
+          const hdrRect = hdr?.getBoundingClientRect();
+          const padTop = hdr ? Number.parseFloat(getComputedStyle(hdr).paddingTop) : -1;
+          return {
+            gap: rig && hdrRect ? hdrRect.top - rig.bottom : -1,
+            padTop,
+          };
+        });
+
+        expect(geom.padTop).toBeGreaterThanOrEqual(0);
+        expect(geom.padTop).toBeLessThanOrEqual(8);
+        expect(geom.gap).toBeGreaterThanOrEqual(0);
+        expect(geom.gap).toBeLessThanOrEqual(20);
+        errors.assertClean();
+      });
+    });
+  });
+
+  test('Desktop Builder drop-zone and Bend Intonation cards avoid oversized empty voids', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/workouts');
+    await page.getByRole('button', { name: /New Routine/i }).click();
+    await page.getByRole('button', { name: /Add/i }).first().click();
+    await page.getByRole('radio', { name: /Songs/i }).click();
+
+    const builderGeom = await page.evaluate(() => {
+      const zone = document.querySelector('div[class*="dropZone"]')?.getBoundingClientRect();
+      const list = document.querySelector('div[class*="dropZone"] > ul')?.getBoundingClientRect();
+      const emptySongs = document
+        .querySelector('[class*="paletteList"] div[class*="emptyDrop"]')
+        ?.getBoundingClientRect();
+      return {
+        zoneH: zone?.height ?? -1,
+        listH: list?.height ?? -1,
+        emptySongsH: emptySongs?.height ?? -1,
+      };
+    });
+    expect(builderGeom.zoneH).toBeGreaterThan(0);
+    expect(builderGeom.zoneH).toBeLessThanOrEqual(builderGeom.listH + 40);
+    expect(builderGeom.emptySongsH).toBeGreaterThan(0);
+    expect(builderGeom.emptySongsH).toBeLessThanOrEqual(140);
+
+    await gotoAppRoute(page, '#/exercises?tab=bending');
+    const bendCardH = await page
+      .locator('[class*="promptCard"]')
+      .first()
+      .evaluate((el) => el.getBoundingClientRect().height);
+    expect(bendCardH).toBeGreaterThan(150);
+    expect(bendCardH).toBeLessThanOrEqual(345);
+
+    errors.assertClean();
+  });
+
+  test.describe('Mobile Touch Summary & Jam Spacing (393x852)', () => {
+    test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+
+    test('Touch <summary> centers vertically and JamPage drops redundant bottom padding', async ({
+      page,
+    }) => {
+      await stubExternalNetwork(page);
+      await initTheme(page, 'dark');
+      const errors = attachErrorWatchers(page);
+
+      await gotoAppRoute(page, '#/track-extraction');
+      const summaryMetrics = await page
+        .locator('details summary')
+        .first()
+        .evaluate((el) => ({
+          alignContent: getComputedStyle(el).alignContent,
+          height: el.getBoundingClientRect().height,
+        }));
+      expect(summaryMetrics.alignContent).toBe('center');
+      expect(summaryMetrics.height).toBeGreaterThanOrEqual(44);
+
+      await gotoAppRoute(page, '#/jam');
+      const jamPageCss = await page.locator('main > div > div').first().evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return {
+          paddingBottom: Number.parseFloat(cs.paddingBottom),
+          rowGap: Number.parseFloat(cs.rowGap),
+        };
+      });
+      expect(jamPageCss.paddingBottom).toBe(0);
+      expect(jamPageCss.rowGap).toBeLessThanOrEqual(14);
+      errors.assertClean();
     });
   });
 });

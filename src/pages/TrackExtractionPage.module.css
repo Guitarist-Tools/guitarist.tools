@@ -601,7 +601,6 @@
     font-weight: var(--weight-medium);
     color: var(--text-primary);
     cursor: pointer;
-    margin-block-start: var(--space-1);
   }
 
   .accentCheckbox {

@@ -27,7 +27,8 @@ function sectionTargets(
     const heading = subheading && title.parentElement?.contains(subheading) ? subheading : title;
     return [{ id, heading }];
   });
-  const inset = trigger.offsetHeight ? nav.offsetHeight + 8 : 20;
+  const stickyTop = Number.parseFloat(window.getComputedStyle(nav).top) || 0;
+  const inset = trigger.offsetHeight ? stickyTop + nav.offsetHeight + 8 : 20;
   const end = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
   // Reserve separate stops for short groups near the end of the page. Otherwise
   // both AI and Data can land at the scroll limit and AI never becomes current.

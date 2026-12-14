@@ -378,6 +378,13 @@ function SessionRunner({
   const [startedAtMs] = useState<number>(() => Date.now());
   const [finishedSummary, setFinishedSummary] = useState<{ elapsedMin: number; completedCount: number } | null>(null);
   const stepStripRef = useRef<HTMLElement | null>(null);
+  const summaryHeadingRef = useRef<HTMLHeadingElement | null>(null);
+
+  useEffect(() => {
+    if (finishedSummary) {
+      summaryHeadingRef.current?.focus();
+    }
+  }, [finishedSummary]);
 
   const safeStepIndex = Math.max(0, Math.min(workout.blocks.length - 1, stepIndex));
   const activeBlock = workout.blocks[safeStepIndex]!;
@@ -459,7 +466,7 @@ function SessionRunner({
     return (
       <Card className={styles.summaryCard}>
         <Badge tone="success">{t('session.complete')}</Badge>
-        <h1 className={styles.summaryTitle}>{workout.name}</h1>
+        <h1 ref={summaryHeadingRef} tabIndex={-1} className={styles.summaryTitle}>{workout.name}</h1>
         <p className={styles.summarySub}>
           {finishedSummary.completedCount} / {workout.blocks.length} {t('common.exercises')} (~
           {finishedSummary.elapsedMin} {t('common.min')})

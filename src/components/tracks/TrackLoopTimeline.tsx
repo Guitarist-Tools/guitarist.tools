@@ -264,11 +264,16 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
       const wholeSec = Math.floor(Math.max(0, timeSec));
       if (forceCanvas || wholeSec !== lastTimecodeSecRef.current) {
         lastTimecodeSecRef.current = wholeSec;
+        const formattedTime = formatTrackTime(timeSec);
         if (timecodeRef.current) {
-          timecodeRef.current.textContent = formatTrackTime(timeSec);
+          timecodeRef.current.textContent = formattedTime;
         }
         if (scrubberInputRef.current) {
           scrubberInputRef.current.value = String(wholeSec);
+          scrubberInputRef.current.setAttribute(
+            'aria-valuetext',
+            `${formattedTime} of ${formatTrackTime(duration)}`,
+          );
         }
       }
 

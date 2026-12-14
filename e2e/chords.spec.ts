@@ -107,7 +107,7 @@ test('transposes a cadence in position, chooses another voicing and reopens the 
   const pickerName = /Other voicings for chord 2/;
   const pickerButton = page.getByRole('button', { name: pickerName });
   await pickerButton.click();
-  const picker = page.getByRole('group', { name: pickerName });
+  const picker = page.getByRole('dialog', { name: pickerName });
   const alternative = picker.getByRole('button').first();
   const chosen = (await alternative.innerText()).trim();
   await alternative.click();

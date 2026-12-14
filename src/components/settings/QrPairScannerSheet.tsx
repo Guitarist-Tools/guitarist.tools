@@ -192,6 +192,8 @@ export function QrPairScannerSheet({ open, onScanned, onClose }: QrPairScannerSh
     }
   };
 
+  const isErrorHint = hint instanceof Error || hint !== 'sync.qrAim';
+
   return (
     <MobileActionSheet open={open} onClose={onClose} title={t('sync.scan')}>
       <div className={styles.wrap}>
@@ -225,7 +227,13 @@ export function QrPairScannerSheet({ open, onScanned, onClose }: QrPairScannerSh
         )}
 
         <canvas ref={canvasRef} className={styles.hiddenCanvas} aria-hidden="true" />
-        <p className={styles.hint}>{hint instanceof Error ? hint.message : t(hint)}</p>
+        <p
+          className={styles.hint}
+          role={isErrorHint ? 'alert' : 'status'}
+          aria-live={isErrorHint ? 'assertive' : 'polite'}
+        >
+          {hint instanceof Error ? hint.message : t(hint)}
+        </p>
 
         <input
           ref={fileInputRef}

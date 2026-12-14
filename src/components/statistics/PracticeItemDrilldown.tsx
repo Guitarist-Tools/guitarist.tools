@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { buildSpeedAccuracyFrontier } from '../../domain/exerciseAnalytics';
 import { buildWeakSpotHotspots } from '../../domain/exerciseDiagnostics';
 import { formatLoggedDuration } from '../../domain/routineStats';
@@ -68,6 +68,12 @@ export function PracticeItemDrilldown({
   onPracticeNow,
   onDeleteEntry,
 }: PracticeItemDrilldownProps) {
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, [summary.itemId]);
+
   const dateTimeFmt = useMemo(
     () =>
       new Intl.DateTimeFormat(locale, {
@@ -208,7 +214,7 @@ export function PracticeItemDrilldown({
             <Badge tone="accent">{sourceLabel}</Badge>
             <Badge tone="neutral">{categoryLabel}</Badge>
           </div>
-          <h2 className={styles.title}>{summary.title}</h2>
+          <h2 ref={headingRef} tabIndex={-1} className={styles.title}>{summary.title}</h2>
           {summary.subtitle && <p className={styles.subtitle}>{summary.subtitle}</p>}
         </div>
 

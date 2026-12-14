@@ -195,7 +195,11 @@ export function LatencyTestBench({
             </Button>
           </div>
 
-          {loopbackError && <div className={styles.errText}>{loopbackError}</div>}
+          {loopbackError && (
+            <div role="alert" className={styles.errText}>
+              {loopbackError}
+            </div>
+          )}
 
           {loopbackResult && (
             <div className={`${styles.resultBox} ${loopbackResult.success ? styles.resOk : styles.resWarn}`}>

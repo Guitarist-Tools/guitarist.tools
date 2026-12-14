@@ -97,16 +97,15 @@ export function BarContextMenu({
         className={styles.barContextMenuPopover}
         onContextMenu={(e) => e.preventDefault()}
       >
+        <div className={`${styles.barContextHeader} mono-tabular`}>
+          {t('barMenu.header', { bar: barNumber })}
+        </div>
         <div
           ref={groupRef}
           role="menu"
           className={styles.barContextMenuGroup}
           aria-label={t('barMenu.aria', { bar: barNumber })}
         >
-          <div className={`${styles.barContextHeader} mono-tabular`}>
-            {t('barMenu.header', { bar: barNumber })}
-          </div>
-
           <button
             type="button"
             role="menuitem"

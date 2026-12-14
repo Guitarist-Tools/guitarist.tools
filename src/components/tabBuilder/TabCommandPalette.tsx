@@ -38,14 +38,17 @@ export function TabCommandPalette({
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const optionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const shouldScrollActiveRef = useRef(false);
   const listboxId = useId();
 
   useEffect(() => {
     if (!open) return;
-    window.requestAnimationFrame(() => {
+    const rafId = window.requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.select();
     });
+    return () => window.cancelAnimationFrame(rafId);
   }, [open]);
 
   const filtered = useMemo(() => {
@@ -66,6 +69,12 @@ export function TabCommandPalette({
     visibleCommands.length === 0 ? 0 : Math.min(selectedIdx, visibleCommands.length - 1);
   const activeCmd = visibleCommands[clampedIdx];
   const activeOptionId = activeCmd ? `${listboxId}-opt-${activeCmd.id}` : undefined;
+
+  useEffect(() => {
+    if (!open || !activeCmd || !shouldScrollActiveRef.current) return;
+    shouldScrollActiveRef.current = false;
+    optionRefs.current.get(activeCmd.id)?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, activeCmd]);
 
   const execute = (cmd: TabPaletteCommand | undefined) => {
     if (!cmd) return;
@@ -107,11 +116,13 @@ export function TabCommandPalette({
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') {
               e.preventDefault();
+              shouldScrollActiveRef.current = true;
               setSelectedIdx((i) =>
                 visibleCommands.length > 0 ? (i + 1) % visibleCommands.length : 0,
               );
             } else if (e.key === 'ArrowUp') {
               e.preventDefault();
+              shouldScrollActiveRef.current = true;
               setSelectedIdx((i) =>
                 visibleCommands.length > 0
                   ? (i - 1 + visibleCommands.length) % visibleCommands.length
@@ -138,6 +149,13 @@ export function TabCommandPalette({
             {visibleCommands.map((cmd, idx) => (
               <button
                 key={cmd.id}
+                ref={(el) => {
+                  if (el) {
+                    optionRefs.current.set(cmd.id, el);
+                  } else {
+                    optionRefs.current.delete(cmd.id);
+                  }
+                }}
                 id={`${listboxId}-opt-${cmd.id}`}
                 type="button"
                 role="option"

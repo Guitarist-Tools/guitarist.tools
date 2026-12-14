@@ -10,7 +10,7 @@
   .popover {
     inset: auto;
     margin: 0;
-    padding: 0;
+    padding: var(--space-1);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
     background: var(--surface-panel);
@@ -38,7 +38,6 @@
   .group {
     display: flex;
     flex-direction: column;
-    padding: var(--space-1);
     gap: 2px;
   }
 

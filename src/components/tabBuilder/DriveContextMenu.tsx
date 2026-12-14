@@ -85,6 +85,7 @@ export function DriveContextMenu({
           {target?.kind === 'tab' && onExportPdf && (
             <button
               type="button"
+              role="menuitem"
               className={styles.contextMenuItem}
               onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
               onClick={() => runAction((t) => t.kind === 'tab' && onExportPdf(t.item))}
@@ -97,6 +98,7 @@ export function DriveContextMenu({
           )}
           <button
             type="button"
+            role="menuitem"
             className={styles.contextMenuItem}
             onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
             onClick={() => runAction(onRename)}
@@ -109,6 +111,7 @@ export function DriveContextMenu({
           {onMove && (
             <button
               type="button"
+              role="menuitem"
               className={styles.contextMenuItem}
               onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
               onClick={() => runAction(onMove)}
@@ -122,6 +125,7 @@ export function DriveContextMenu({
           <hr className={styles.contextMenuSep} />
           <button
             type="button"
+            role="menuitem"
             className={`${styles.contextMenuItem} ${styles.contextMenuDanger}`}
             onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
             onClick={() => runAction(onDelete)}

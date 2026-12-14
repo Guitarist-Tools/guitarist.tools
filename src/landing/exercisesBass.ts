@@ -125,6 +125,59 @@ function renderStaticBassDiagrams(
   }
 }
 
+function syncBerkleeTeleprompter(
+  teleprompterHost: HTMLElement,
+  stringCount: BassStringCount,
+  showFingering: boolean,
+  activeCueIdx: number,
+  onSelectCue: (idx: number) => void,
+): void {
+  const tuning = BASS_TUNINGS[stringCount];
+  const bottomIdx = stringCount - 1;
+  const existingButtons = Array.from(
+    teleprompterHost.querySelectorAll<HTMLButtonElement>('button.ex-cue-pill'),
+  );
+  const canUpdateInPlace = existingButtons.length === BERKLEE_CUES.length;
+  const hadFocus = !canUpdateInPlace && teleprompterHost.contains(document.activeElement);
+
+  if (!canUpdateInPlace) {
+    teleprompterHost.replaceChildren();
+  }
+
+  const renderedButtons: HTMLButtonElement[] = [];
+  BERKLEE_CUES.forEach((cue, idx) => {
+    const strRow = Math.max(0, bottomIdx - cue.stringIdxFromBottom);
+    const strName = tuning.labels[strRow] ?? 'E';
+    const isActive = idx === activeCueIdx;
+    const isDone = idx < activeCueIdx;
+
+    const btn = canUpdateInPlace ? existingButtons[idx]! : document.createElement('button');
+    if (!canUpdateInPlace) {
+      btn.type = 'button';
+      btn.addEventListener('click', () => onSelectCue(idx));
+      teleprompterHost.appendChild(btn);
+    }
+
+    btn.className = `ex-cue-pill${isActive ? ' is-active' : isDone ? ' is-done' : ''}`;
+    btn.setAttribute('aria-pressed', String(isActive));
+
+    let strongEl = btn.querySelector('strong');
+    let spanEl = btn.querySelector('span');
+    if (!strongEl || !spanEl) {
+      strongEl = document.createElement('strong');
+      spanEl = document.createElement('span');
+      btn.replaceChildren(strongEl, spanEl);
+    }
+    strongEl.textContent = `${showFingering ? cue.finger : cue.interval} · ${cue.note}`;
+    spanEl.textContent = `${strName}-${cue.fret}`;
+    renderedButtons.push(btn);
+  });
+
+  if (hadFocus) {
+    renderedButtons[activeCueIdx]?.focus();
+  }
+}
+
 /** Wires the interactive /bass/ exercise showcase controls and returns a locale-refresh callback. */
 export function initBassPage(resolveText: LandingTextResolver): () => void {
   let stringCount: BassStringCount = 5;
@@ -146,9 +199,19 @@ export function initBassPage(resolveText: LandingTextResolver): () => void {
     );
   };
 
+  const handleSelectCue = (idx: number): void => {
+    activeCueIdx = idx;
+    const cue = BERKLEE_CUES[idx];
+    if (cue) {
+      const currentTuning = BASS_TUNINGS[stringCount];
+      const strRow = Math.max(0, stringCount - 1 - cue.stringIdxFromBottom);
+      playPluck((currentTuning.openMidis[strRow] ?? 28) + cue.fret, true);
+    }
+    renderAllBassVisuals();
+  };
+
   const renderAllBassVisuals = (): void => {
     const tuning = BASS_TUNINGS[stringCount];
-    const bottomIdx = stringCount - 1;
     const berkleeDots =
       activeCueIdx === 0 && !showFingering
         ? getBerkleeDots(stringCount, false)
@@ -184,23 +247,13 @@ export function initBassPage(resolveText: LandingTextResolver): () => void {
     renderStaticBassDiagrams(stringCount, berkleeDots, resolveText);
 
     if (teleprompterHost) {
-      teleprompterHost.replaceChildren();
-      BERKLEE_CUES.forEach((cue, idx) => {
-        const strRow = Math.max(0, bottomIdx - cue.stringIdxFromBottom);
-        const strName = tuning.labels[strRow] ?? 'E';
-        const openMidi = tuning.openMidis[strRow] ?? 28;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `ex-cue-pill${idx === activeCueIdx ? ' is-active' : idx < activeCueIdx ? ' is-done' : ''}`;
-        btn.setAttribute('aria-pressed', String(idx === activeCueIdx));
-        btn.innerHTML = `<strong>${showFingering ? cue.finger : cue.interval} · ${cue.note}</strong><span>${strName}-${cue.fret}</span>`;
-        btn.addEventListener('click', () => {
-          activeCueIdx = idx;
-          playPluck(openMidi + cue.fret, true);
-          renderAllBassVisuals();
-        });
-        teleprompterHost.appendChild(btn);
-      });
+      syncBerkleeTeleprompter(
+        teleprompterHost,
+        stringCount,
+        showFingering,
+        activeCueIdx,
+        handleSelectCue,
+      );
     }
   };
 

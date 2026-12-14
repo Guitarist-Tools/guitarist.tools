@@ -74,7 +74,7 @@ export function ExerciseAnalyticsTab({
     : 'all';
 
   return (
-    <div role="tabpanel" aria-labelledby="stats-tab-exercises" className={pageStyles.tabStack}>
+    <div role="tabpanel" aria-labelledby="stats-tab-exercises" tabIndex={-1} className={pageStyles.tabStack}>
       <ExerciseMasteryGrid
         exercises={exercises}
         categoryFilter={effectiveCategory}

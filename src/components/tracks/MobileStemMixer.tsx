@@ -29,6 +29,7 @@ import { useMultiTrackAudio } from '../../tracks/useMultiTrackAudio';
 import { useSongAutoBalance } from '../../tracks/useSongAutoBalance';
 import { useTrackBeatMap } from '../../tracks/useTrackBeatMap';
 import { useMobileImmersive } from '../layout/mobileImmersiveContext';
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import {
   MobileRecordingBanner,
   MobileRecordingDock,
@@ -510,6 +511,7 @@ export function MobileStemMixer({
 
   const { isRecording: isRecLive, stopRecording: stopRecNow } = recorder;
   const isRecActive = recorder.isRecording || recorder.isCountIn || recorder.phase === 'starting';
+  useScreenShortcuts('song', audio.togglePlay, !isRecActive && !isRecAudioLocked && !audio.isLoading && !audio.loadError);
 
   // Poll live input peak while the pre-record setup sheet is open so the IN meter responds in real time.
   useEffect(() => {

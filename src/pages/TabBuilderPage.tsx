@@ -110,7 +110,7 @@ function TabReader({ doc, onEdit, onBack }: {
         <Button icon="edit" size="sm" onClick={() => onEdit(track.id)}>{t('ui.editTab')}</Button>
       </>} />
     <Suspense fallback={t('common.loading')}>
-      {study ? <StudyPlayer key={track.id} study={study} preview /> : t('studyTab.noTrack')}
+      {study ? <StudyPlayer key={track.id} study={study} preview shortcutScope="player" /> : t('studyTab.noTrack')}
     </Suspense>
   </div>;
 }

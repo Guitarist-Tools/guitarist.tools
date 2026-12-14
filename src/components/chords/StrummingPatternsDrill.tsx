@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { formatEighthSlotLabel } from '../../domain/practiceActivity';
 import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
@@ -618,6 +619,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
     }
     setIsRunning(true);
   };
+  useScreenShortcuts('drill', handleToggleStart);
 
   const handleChangePracticeMode = (nextMode: StrumPracticeMode) => {
     if (nextMode === practiceMode) return;

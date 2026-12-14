@@ -19,6 +19,7 @@ vi.mock('react', async () => {
   return {
     ...actual,
     useContext: () => null,
+    useEffectEvent: <T,>(fn: T) => fn,
     useId: () => {
       const idx = runtime.index++;
       if (!(idx in runtime.slots)) runtime.slots[idx] = `:r${idx}:`;

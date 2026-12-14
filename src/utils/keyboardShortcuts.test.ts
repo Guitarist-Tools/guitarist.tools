@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { blocksAppShortcut, hasOpenModalDialog } from './keyboardShortcuts';
+import { blocksAppShortcut, hasOpenModalDialog, isPlaybackSpace } from './keyboardShortcuts';
 
 class FakeElement {
   private readonly selectorMatches: ReadonlySet<string>;
@@ -30,11 +30,17 @@ function stubDom(openModal: boolean) {
 }
 
 function makeKeyEvent(overrides: Partial<{
+  code: string;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  metaKey: boolean;
   defaultPrevented: boolean;
   isComposing: boolean;
   target: unknown;
 }> = {}): KeyboardEvent {
   return {
+    code: 'Space',
     defaultPrevented: false,
     isComposing: false,
     target: new FakeHTMLElement(),
@@ -52,6 +58,22 @@ describe('keyboardShortcuts', () => {
     expect(hasOpenModalDialog()).toBe(false);
     stubDom(true);
     expect(hasOpenModalDialog()).toBe(true);
+  });
+
+  it('reserves only plain Space outside of controls and dialogs for playback', () => {
+    stubDom(false);
+    expect(isPlaybackSpace(makeKeyEvent())).toBe(true);
+    for (const override of [
+      { code: 'Enter' }, { metaKey: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: true },
+      { isComposing: true }, { defaultPrevented: true },
+    ]) {
+      expect(isPlaybackSpace(makeKeyEvent(override))).toBe(false);
+    }
+    for (const selector of ['input', 'button', 'summary', 'a[href]', '[role="radio"]', '[role="switch"]', '[role="slider"]']) {
+      expect(isPlaybackSpace(makeKeyEvent({ target: new FakeHTMLElement([selector]) }))).toBe(false);
+    }
+    stubDom(true);
+    expect(isPlaybackSpace(makeKeyEvent())).toBe(false);
   });
 
   it('blocks shortcuts for prevented/composing events, editable fields, popovers, and open modals', () => {

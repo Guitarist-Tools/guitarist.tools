@@ -1,7 +1,7 @@
 import { TrainerMetronome } from '../metronome/TrainerMetronome';
 import type { MetronomeMaterial } from '../../domain/studies';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
-import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
+import { isPlaybackSpace, releasePointerFocus } from '../../utils/keyboardShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
@@ -247,12 +247,10 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
   // Spacebar tap fallback during active Response phase
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || e.repeat || blocksAppShortcut(e)) return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'BUTTON') return;
+      if (!isPlaybackSpace(e)) return;
       if (phaseRef.current === 'response' || phaseRef.current === 'call') {
         e.preventDefault();
-        registerHitOnset(performance.now());
+        if (!e.repeat) registerHitOnset(performance.now());
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -597,7 +595,10 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
               size="sm"
               icon={phase !== 'idle' ? 'stop' : 'play_arrow'}
               className={styles.startBtn}
-              onClick={handleToggleStart}
+              onClick={event => {
+                if (phase === 'idle') releasePointerFocus(event);
+                handleToggleStart();
+              }}
             >
               {phase !== 'idle' ? t('common.stop') : t('callResp.start')}
             </Button>
@@ -944,6 +945,9 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
               type="button"
               className={styles.tapPadBtn}
               onPointerDown={() => registerHitOnset(performance.now())}
+              onClick={event => {
+                if (event.detail === 0) registerHitOnset(performance.now());
+              }}
             >
               {t('callResp.tapHit')}
             </button>

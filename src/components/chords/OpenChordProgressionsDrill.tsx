@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import { getSharedAudioContext } from '../../audio/audioContext';
@@ -532,6 +533,7 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
     }
     setIsRunning(true);
   };
+  useScreenShortcuts('drill', handleToggleStart);
 
   const handleSelectProgression = (nextId: string) => {
     updateExercisePrefs(prefsKey, { progressionId: nextId });

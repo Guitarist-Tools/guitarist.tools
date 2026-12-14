@@ -19,6 +19,38 @@ function controls(page: Page) {
   return { button, field, pulses, combo };
 }
 
+test('Space follows study playback, keeps the mix and respects focus and shortcut help', async ({ page }) => {
+  await gotoAppRoute(page, '#/exercises?tab=study-guitar-displacement');
+  const { button, field } = controls(page);
+  const practice = button('Practice metronome');
+  await practice.click();
+  await page.keyboard.down('Space');
+  await expect(button('Pause')).toBeVisible();
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  await expect(button('Pause')).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(button('Play')).toBeVisible();
+  await expect(button('Stop')).toBeVisible();
+
+  await field('Click').press('Space');
+  await expect(field('Click')).not.toBeChecked();
+  await expect(button('Play')).toBeVisible();
+  await page.getByRole('main').press('Shift+Space');
+  await expect(button('Play')).toBeVisible();
+  await page.keyboard.press('Shift+Slash');
+  const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await help.getByText('Play / Pause', { exact: true }).click();
+  await page.keyboard.press('Space');
+  await expect(button('Play')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('main').press('Space');
+  await expect(button('Pause')).toBeVisible();
+  await expect(field('Click')).not.toBeChecked();
+  await expect(field('Play backing')).toBeChecked();
+  await button('Stop').click();
+});
+
 test('save a metronome by itself, open its compact grid and pause a single transport', async ({ page }) => {
   await gotoAppRoute(page, '#/exercises');
   const { button, field, pulses, combo } = controls(page);

@@ -17,6 +17,7 @@ import {
 } from '../../domain/guideTonesPractice';
 import type { PracticeActivityMetrics } from '../../domain/practiceActivity';
 import { METRONOME_BPM_RANGE } from '../../domain/studioMetronome';
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
@@ -277,12 +278,14 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
     engine.start();
     setPlaying(true);
   };
+  const togglePlay = () => playing ? clock.current?.stop() : start();
+  useScreenShortcuts('drill', togglePlay);
 
   return (
     <Card className={styles.panel}>
       <div className={styles.row}>
         <Button variant="primary" icon={playing ? 'stop' : 'play_arrow'}
-          onClick={() => playing ? clock.current?.stop() : start()}>
+          onClick={togglePlay}>
           {t(playing ? 'common.stop' : 'common.start')}
         </Button>
         <label>

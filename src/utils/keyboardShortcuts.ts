@@ -1,3 +1,5 @@
+import type { MouseEvent } from 'react';
+
 export const isMacKeyboard =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
@@ -12,4 +14,23 @@ export function blocksAppShortcut(event: KeyboardEvent): boolean {
     (event.target instanceof HTMLElement && event.target.isContentEditable)
   )) return true;
   return hasOpenModalDialog();
+}
+
+export function isPlainSpace(event: KeyboardEvent): boolean {
+  return event.code === 'Space' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
+    !event.defaultPrevented && !event.isComposing;
+}
+
+/** Keep Space available for native activation, including controls with ARIA roles. */
+export function isPlaybackSpace(event: KeyboardEvent): boolean {
+  if (!isPlainSpace(event) || blocksAppShortcut(event)) return false;
+  return !(event.target instanceof Element && event.target.closest(
+    'button, a[href], summary, audio[controls], video[controls], [role="button"], [role="radio"], ' +
+    '[role="switch"], [role="checkbox"], [role="tab"], [role="menuitem"], [role="option"], [role="slider"]',
+  ));
+}
+
+/** Let Space reach the player after a pointer click. Keyboard activation retains button focus. */
+export function releasePointerFocus(event: MouseEvent<HTMLButtonElement>) {
+  if (event.detail > 0) event.currentTarget.blur();
 }

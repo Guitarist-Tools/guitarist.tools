@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { assertLayoutAndControlGeometry, attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
+import { assertLayoutAndControlGeometry, attachErrorWatchers, chooseSavedRoutine, gotoAppRoute, stubExternalNetwork } from './helpers';
 
 test('a linked workout follows library edits and keeps the last playable copy after deletion', async ({ page }) => {
   await stubExternalNetwork(page);
@@ -33,7 +33,7 @@ test('a linked workout follows library edits and keeps the last playable copy af
   await save();
 
   await gotoAppRoute(page, '#/workouts');
-  await page.getByRole('tab', { name: /Tempo study/ }).click();
+  await chooseSavedRoutine(page, 'Tempo study');
   await expect(page.getByRole('button', { name: 'Add · Reverse picking' })).toBeVisible();
   const block = page.getByRole('listitem').filter({ hasText: 'Reverse picking' });
   await expect(block.getByText('Linked', { exact: true })).toBeVisible();
@@ -50,7 +50,7 @@ test('a linked workout follows library edits and keeps the last playable copy af
   await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await gotoAppRoute(page, '#/workouts');
-  await page.getByRole('tab', { name: /Tempo study/ }).click();
+  await chooseSavedRoutine(page, 'Tempo study');
   await expect(page.getByRole('button', { name: 'Add · Reverse picking' })).toHaveCount(0);
   await expect(block.getByText('Linked', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: /^Run / }).click();

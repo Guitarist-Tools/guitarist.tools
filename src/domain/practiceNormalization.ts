@@ -178,6 +178,12 @@ export function normalizePracticeDataWithDefaults(
       ? parsed.activeTodayWorkoutUpdatedAt
       : undefined;
 
+  const customWorkouts = refreshLinkedWorkouts(
+    Array.isArray(parsed.customWorkouts) ? parsed.customWorkouts : defaults.customWorkouts,
+    exerciseLibrary,
+    language,
+  );
+  const workoutIds = new Set(customWorkouts.map(workout => workout.id));
   const normalized: PracticeData = {
     ...defaults,
     ...parsed,
@@ -217,11 +223,10 @@ export function normalizePracticeDataWithDefaults(
     exerciseVisibility: normalizeExerciseVisibility(parsed.exerciseVisibility),
     exerciseOrganization: normalizeOrganization(parsed.exerciseOrganization),
     studies: mergeStudies(normalizeStudies(parsed.studies), storedStudies),
-    customWorkouts: refreshLinkedWorkouts(
-      Array.isArray(parsed.customWorkouts) ? parsed.customWorkouts : defaults.customWorkouts,
-      exerciseLibrary,
-      language,
-    ),
+    customWorkouts,
+    pinnedRoutineIds: Array.isArray(parsed.pinnedRoutineIds)
+      ? [...new Set(parsed.pinnedRoutineIds.filter(id => typeof id === 'string' && workoutIds.has(id)))]
+      : undefined,
     ...(deletedWorkoutIds ? { deletedWorkoutIds } : { deletedWorkoutIds: undefined }),
     activeTodayWorkoutId:
       typeof parsed.activeTodayWorkoutId === 'string'

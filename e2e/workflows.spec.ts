@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
   assertLayoutAndControlGeometry,
   attachErrorWatchers,
+  chooseSavedRoutine,
   gotoAppRoute,
   initTheme,
   stubExternalNetwork,
@@ -76,20 +77,14 @@ test.describe('Core End-to-End User Workflows', () => {
     const errors = attachErrorWatchers(page);
 
     await gotoAppRoute(page, '#/workouts');
-    const newBtn = page.getByRole('button', { name: /New Routine/i }).first();
-    if (await newBtn.isVisible()) {
-      await newBtn.click();
-    }
-
-    const nameInput = page.locator('input[type="text"]').first();
-    if (await nameInput.isVisible()) {
-      await nameInput.fill('E2E Shred Warmup');
-    }
+    await page.getByRole('button', { name: 'New Routine', exact: true }).first().click();
+    await page.getByRole('textbox', { name: 'Routine name' }).fill('E2E Shred Warmup');
 
     await assertLayoutAndControlGeometry(page, 'Builder (after editing)');
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('#main-content').waitFor({ state: 'visible' });
     await page.locator('h1').first().waitFor({ state: 'visible' });
+    await chooseSavedRoutine(page, 'E2E Shred Warmup');
     await assertLayoutAndControlGeometry(page, 'Builder (after reload)');
 
     errors.assertClean();

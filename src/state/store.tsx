@@ -873,6 +873,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       return {
         ...prev,
         customWorkouts: prev.customWorkouts.filter((w) => w.id !== workoutId),
+        pinnedRoutineIds: prev.pinnedRoutineIds?.filter(id => id !== workoutId),
         deletedWorkoutIds: {
           ...(prev.deletedWorkoutIds ?? {}),
           [workoutId]: deletedAtIso,
@@ -880,6 +881,17 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         activeTodayWorkoutId: clearedActive ? undefined : prev.activeTodayWorkoutId,
         ...(clearedActive ? { activeTodayWorkoutUpdatedAt: deletedAtIso } : {}),
         parkedWorkspaces: scrubDeletedWorkoutFromParked(prev.parkedWorkspaces, workoutId),
+      };
+    });
+  }, []);
+
+  const toggleRoutinePin = useCallback((workoutId: string) => {
+    flushImmediatelyRef.current = true;
+    setData((prev) => {
+      const pins = prev.pinnedRoutineIds ?? [];
+      return {
+        ...prev,
+        pinnedRoutineIds: pins.includes(workoutId) ? pins.filter(id => id !== workoutId) : [...pins, workoutId],
       };
     });
   }, []);
@@ -1185,6 +1197,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       updateSongProgress,
       upsertCustomWorkout,
       deleteCustomWorkout,
+      toggleRoutinePin,
       setActiveTodayWorkout,
       applyVoiceRoutine,
       upsertTabSong,
@@ -1239,6 +1252,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       updateSongProgress,
       upsertCustomWorkout,
       deleteCustomWorkout,
+      toggleRoutinePin,
       setActiveTodayWorkout,
       applyVoiceRoutine,
       upsertTabSong,

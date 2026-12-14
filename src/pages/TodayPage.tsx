@@ -1,5 +1,7 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { RoutineSearchField } from '../components/builder/RoutineSearchField';
+import { indexRoutines, searchRoutines } from '../domain/routineSearch';
 import { formatLoggedDuration, getRoutinePlayStats, getWorkoutExactDurationMin } from '../domain/routineStats';
 import {
   buildUnifiedActivityFeed,
@@ -81,7 +83,7 @@ function RoutineBlockList({
 }
 
 export default function TodayPage() {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const isPhone = useIsPhone();
   const emptyBlocksNoteId = useId();
   const [moreActionsOpen, setMoreActionsOpen] = useState(false);
@@ -106,13 +108,15 @@ export default function TodayPage() {
   const unifiedFeed = useMemo(() => buildUnifiedActivityFeed(data), [data]);
   const streak = useMemo(() => computeUnifiedStreaks(unifiedFeed).currentStreakDays, [unifiedFeed]);
   const weeklyMin = useMemo(() => getUnifiedWeeklyMinutes(data), [data]);
-  const savedHistory = useMemo(
-    () =>
-      [...filterWorkoutsByInstrument(data.customWorkouts, activeInstrument, mode.profile.id)].sort((a, b) =>
-        (b.updatedAt || '').localeCompare(a.updatedAt || ''),
-      ),
-    [data.customWorkouts, activeInstrument, mode.profile.id],
-  );
+  const [routineQuery, setRoutineQuery] = useState('');
+  const savedHistory = useMemo(() => {
+    const visible = filterWorkoutsByInstrument(data.customWorkouts, activeInstrument, mode.profile.id);
+    visible.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    return indexRoutines(visible, data.sessions);
+  }, [data.customWorkouts, data.sessions, activeInstrument, mode.profile.id]);
+  const historyRows = useMemo(() => routineQuery.trim() && savedHistory.length > 1
+    ? searchRoutines(savedHistory, routineQuery, 'recent', locale)
+    : savedHistory.map(entry => ({ entry, match: null })), [savedHistory, routineQuery, locale]);
 
   const offerBassStarter = activeInstrument === 'bass' && mode.profile.id === 'classic';
 
@@ -178,11 +182,13 @@ export default function TodayPage() {
           </div>
         </div>
 
+        {savedHistory.length > 1 && (
+          <RoutineSearchField value={routineQuery} onChange={event => setRoutineQuery(event.target.value)} />
+        )}
+        {historyRows.length === 0 && <p role="status">{t('builder.noRoutinesFound')}</p>}
         <div className={styles.pinnedList}>
-          {savedHistory.map((routine) => {
+          {historyRows.map(({ entry: { workout: routine, playCount, durationMin }, match }) => {
             const isActiveToday = todayWorkout?.id === routine.id;
-            const stats = getRoutinePlayStats(routine.id, data.sessions);
-            const mins = getWorkoutExactDurationMin(routine);
             return (
               <div key={routine.id} className={styles.pinnedRow}>
                 <div>
@@ -191,12 +197,13 @@ export default function TodayPage() {
                     {isActiveToday && <Badge tone="success">{t('today.activeToday')}</Badge>}
                     {routine.source === 'voice' && <Badge tone="info">Gemini</Badge>}
                   </div>
+                  {match && <div className={styles.pinnedMeta}>{match}</div>}
                   <div className={`${styles.pinnedMeta} mono-tabular`}>
-                    {mins} {t('common.min')} · {routine.blocks.length}{' '}
+                    {durationMin} {t('common.min')} · {routine.blocks.length}{' '}
                     {routine.blocks.length === 1 ? t('common.exercise') : t('common.exercises')} ·{' '}
                     {t('today.played', {
-                      count: stats.playCount,
-                      unit: stats.playCount === 1 ? t('common.timeSingular') : t('common.timePlural'),
+                      count: playCount,
+                      unit: playCount === 1 ? t('common.timeSingular') : t('common.timePlural'),
                     })}
                   </div>
                 </div>

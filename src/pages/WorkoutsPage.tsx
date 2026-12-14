@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -17,6 +16,7 @@ import {
   type BuilderPreset,
 } from '../domain/linkedWorkouts';
 import type { Workout, WorkoutBlock } from '../domain/types';
+import type { RoutineSort } from '../domain/routineSearch';
 import { getRoutinePlayStats, getWorkoutExactDurationMin } from '../domain/routineStats';
 import {
   createBlockFromPresetId,
@@ -49,6 +49,7 @@ import { MobileActionSheet, type MobileSheetAction } from '../components/ui/Mobi
 import { useIsPhone } from '../hooks/useIsPhone';
 import { BlockEditorModal } from '../components/builder/BlockEditorModal';
 import { ExerciseLibraryPalette } from '../components/builder/ExerciseLibraryPalette';
+import { RoutineSwitcher } from '../components/builder/RoutineSwitcher';
 import { NumericDraftInput } from '../components/builder/NumericDraftInput';
 import { useBuilderPointerDrag } from '../components/builder/useBuilderPointerDrag';
 import { DeviceSyncTrigger } from '../components/settings/DeviceSyncTrigger';
@@ -153,14 +154,16 @@ export default function WorkoutsPage() {
     announce(t('sync.syncedAnnouncement'));
   }, [announce, t]);
 
-  const tabIdPrefix = useId();
-  const routinePanelId = `${tabIdPrefix}-panel`;
+  const switcherId = useId();
+  const switcherButton = useRef<HTMLButtonElement>(null);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [routineSort, setRoutineSort] = useState<RoutineSort>('recent');
+  const showSwitcher = switcherOpen && visibleWorkouts.length > 0;
   const dropZoneRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
   const libraryWrapRef = useRef<HTMLDivElement | null>(null);
   const routineTitleInputRef = useRef<HTMLInputElement | null>(null);
   const newRoutineBtnRef = useRef<HTMLButtonElement | null>(null);
-  const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const moveUpRefs = useRef(new Map<string, HTMLButtonElement>());
   const moveDownRefs = useRef(new Map<string, HTMLButtonElement>());
   const removeBtnRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -174,6 +177,7 @@ export default function WorkoutsPage() {
   }, [searchParams, setSearchParams]);
 
   const handleCreateNewRoutine = useCallback(() => {
+    setSwitcherOpen(false);
     const fresh = createBlankRoutine(activeInstrument, t('builder.newRoutineName'));
     upsertCustomWorkout(fresh);
     setSelectedId(fresh.id);
@@ -231,7 +235,7 @@ export default function WorkoutsPage() {
     announce(t('builder.routineDeleted', { name: deletedName }));
     window.requestAnimationFrame(() => {
       const nextTarget = nextSelectedId
-        ? tabRefs.current.get(nextSelectedId)
+        ? switcherButton.current
         : newRoutineBtnRef.current;
       nextTarget?.focus();
     });
@@ -399,37 +403,9 @@ export default function WorkoutsPage() {
     details.scrollIntoView({ behavior: getPreferredScrollBehavior(), block: 'nearest' });
   };
 
-  const activeTabIdx = visibleWorkouts.findIndex((w) => w.id === selectedWorkout?.id);
-  const focusableTabIdx = activeTabIdx >= 0 ? activeTabIdx : 0;
-  const selectedTabId =
-    activeTabIdx >= 0 ? `${tabIdPrefix}-tab-${visibleWorkouts[activeTabIdx]!.id}` : undefined;
-
-  const selectTabAtIndex = (nextIdx: number) => {
-    if (visibleWorkouts.length === 0) return;
-    const wrapped = ((nextIdx % visibleWorkouts.length) + visibleWorkouts.length) % visibleWorkouts.length;
-    const target = visibleWorkouts[wrapped];
-    if (!target) return;
-    setSelectedId(target.id);
-    clearIdParamIfPresent();
-    const tabBtn = tabRefs.current.get(target.id);
-    tabBtn?.focus();
-    tabBtn?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  };
-
-  const handleTabKeyDown = (idx: number, e: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      selectTabAtIndex(idx + 1);
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      selectTabAtIndex(idx - 1);
-    } else if (e.key === 'Home') {
-      e.preventDefault();
-      selectTabAtIndex(0);
-    } else if (e.key === 'End') {
-      e.preventDefault();
-      selectTabAtIndex(visibleWorkouts.length - 1);
-    }
+  const closeSwitcher = () => {
+    setSwitcherOpen(false);
+    switcherButton.current?.focus();
   };
 
   return (
@@ -457,49 +433,25 @@ export default function WorkoutsPage() {
             >
               {t('builder.newRoutine')}
             </Button>
+            {visibleWorkouts.length > 0 && (
+              <Button
+                ref={switcherButton}
+                className={styles.switcherButton}
+                icon="library_music"
+                aria-expanded={showSwitcher}
+                aria-controls={showSwitcher ? switcherId : undefined}
+                onClick={() => setSwitcherOpen(!showSwitcher)}
+              >
+                {t('sync.summary.routines')}
+                <span className="mono-tabular">{visibleWorkouts.length}</span>
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  {showSwitcher ? 'expand_less' : 'expand_more'}
+                </span>
+              </Button>
+            )}
           </>
         }
       />
-
-      {visibleWorkouts.length > 0 && (
-        <div className={styles.savedStrip} role="tablist" aria-label={t('today.savedRoutines')}>
-          {visibleWorkouts.map((w, idx) => {
-            const isCurrent = selectedWorkout?.id === w.id;
-            const isToday = data.activeTodayWorkoutId === w.id;
-            const stats = getRoutinePlayStats(w.id, data.sessions);
-            const mins = getWorkoutExactDurationMin(w);
-            return (
-              <button
-                key={w.id}
-                ref={(el) => registerElementRef(tabRefs.current, w.id, el)}
-                id={`${tabIdPrefix}-tab-${w.id}`}
-                type="button"
-                role="tab"
-                aria-selected={isCurrent}
-                aria-controls={routinePanelId}
-                tabIndex={idx === focusableTabIdx ? 0 : -1}
-                className={`${styles.savedTab} ${isCurrent ? styles.savedTabActive : ''}`}
-                onClick={(e) => {
-                  setSelectedId(w.id);
-                  clearIdParamIfPresent();
-                  e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-                }}
-                onKeyDown={(e) => handleTabKeyDown(idx, e)}
-              >
-                <span className={styles.savedNameRow}>
-                  {isToday && <span className={styles.todayDot} title={t('today.activeToday')} aria-hidden="true" />}
-                  <span className={styles.savedName}>{w.name}</span>
-                </span>
-                <span className={`${styles.savedMeta} mono-tabular`}>
-                  {mins} {t('common.min')} · {stats.playCount}{' '}
-                  {stats.playCount === 1 ? t('common.playSingular') : t('common.playPlural')}
-                  {isToday ? ` · ${t('nav.today')}` : ''}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
 
       {crossModeTarget && (() => {
         const targetInstrument = crossModeTarget.instrument ?? 'guitar';
@@ -553,14 +505,25 @@ export default function WorkoutsPage() {
         );
       })()}
 
-      <div className={styles.builderLayout}>
+      <div className={styles.builderLayout} data-switching={showSwitcher}>
+        {showSwitcher && (
+          <RoutineSwitcher
+            id={switcherId}
+            workouts={visibleWorkouts}
+            selectedId={selectedWorkout?.id}
+            sort={routineSort}
+            onSort={setRoutineSort}
+            onClose={closeSwitcher}
+            onSelect={(routine) => {
+              setSelectedId(routine.id);
+              clearIdParamIfPresent();
+              announce(routine.name);
+              closeSwitcher();
+            }}
+          />
+        )}
         <Card className={styles.canvasCard}>
-          <div
-            id={routinePanelId}
-            role={selectedTabId ? 'tabpanel' : undefined}
-            aria-labelledby={selectedTabId}
-            className={styles.canvasPanel}
-          >
+          <div className={styles.canvasPanel}>
           {selectedWorkout ? (
             <>
               <div
@@ -1033,7 +996,7 @@ export default function WorkoutsPage() {
           </div>
         </Card>
 
-        <div ref={libraryWrapRef}>
+        <div ref={libraryWrapRef} hidden={showSwitcher}>
           <MobileDisclosure
             label={t('builder.addItems')}
             icon="add_circle"

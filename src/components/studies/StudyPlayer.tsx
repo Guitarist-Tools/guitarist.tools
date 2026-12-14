@@ -8,8 +8,10 @@ import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/use
 import { useHarmonicAnalysis } from '../../hooks/useHarmonicAnalysis';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
+import { releasePointerFocus } from '../../utils/keyboardShortcuts';
 import { commitNumericDraft, sanitizeNumericDraft } from '../builder/numericDraftUtils';
 import { Fretboard } from '../fretboard/Fretboard';
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { Button, Card } from '../ui/Primitives';
 import HarmonicReview from './HarmonicReview';
 import { ProgressionChart } from './ProgressionChart';
@@ -107,6 +109,7 @@ interface Props {
   bpm?: number;
   workoutContext?: WorkoutContext;
   preview?: boolean;
+  shortcutScope?: 'study' | 'player';
   onEdit?: () => void;
   onPlayingChange?: (study?: Study) => void;
   onMetronomeChange?: (pattern: MetronomeMaterial) => void;
@@ -160,7 +163,7 @@ export function StudyPlayer(props: Props) {
   return <StudyTransport key={props.study.id} {...props} />;
 }
 
-function StudyTransport({ study: source, bpm, workoutContext, preview, onEdit, onPlayingChange, onMetronomeChange }: Props) {
+function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutScope, onEdit, onPlayingChange, onMetronomeChange }: Props) {
   const { t } = useI18n();
   const { data } = usePractice();
   const metronomePanelId = useId();
@@ -205,9 +208,10 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, onEdit, o
     metronomeButtonRef.current?.focus({ preventScroll: true });
   }, [metronome, metronomeExpanded]);
   const blank = isBlankStudy(source);
-  const toggleMetronome = () => {
+  const toggleMetronome = (event: React.MouseEvent<HTMLButtonElement>) => {
+    releasePointerFocus(event);
     if (!metronome) {
-      if (blank) restoreMetronomeFocus.current = true;
+      if (blank) restoreMetronomeFocus.current = event.detail === 0;
       setPracticePattern(makeMetronome(study.instrument, t('tools.metronome'), data.metronomeSound));
       setClickOverride(true);
     }
@@ -293,6 +297,8 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, onEdit, o
     if (capture) stop(performance.now());
     setPaused(true);
   };
+  const togglePlayback = running ? pause : start;
+  useScreenShortcuts(shortcutScope ?? 'study', togglePlayback, !blank || !!metronome);
   const initial = useMemo(() => resolveStudy(study, 0, bounded), [study, bounded]);
   const timeline = cursor?.timeline ?? initial;
   const { scale, chords, tab: displayedTab } = timeline;
@@ -352,7 +358,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, onEdit, o
   }}>
     <Card className={longChart ? `${styles.stack} ${styles.progressionControls}` : styles.stack}>
       <div className={styles.row}>
-        <Button variant="primary" icon={running ? 'pause' : 'play_arrow'} onClick={running ? pause : start}>
+        <Button variant="primary" icon={running ? 'pause' : 'play_arrow'} onClick={togglePlayback}>
           {t(running ? 'common.pause' : 'common.play')}
         </Button>
         {playing && <Button icon="stop" onClick={finish}>{t('common.stop')}</Button>}

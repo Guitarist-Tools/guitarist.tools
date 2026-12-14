@@ -19,14 +19,28 @@ for (const trainer of ['open-chords', 'barre-chords', 'strumming', 'call-respons
     await panel.click();
     await expect(page.getByRole('combobox', { name: 'Note value' })).toHaveValue('eighth-triplet');
     if (trainer !== 'gallop-sync') {
-      const start = trainer === 'call-response' ? 'Start Call & Response' : 'Start';
-      await page.getByRole('button', { name: start, exact: true }).click();
+      const start = page.getByRole('button', { name: 'Start Call & Response', exact: true });
+      if (trainer === 'call-response') {
+        await page.getByRole('main').press('Space');
+        await expect(start).toBeVisible();
+        await start.click();
+      } else {
+        await page.keyboard.press('Space');
+      }
       // Triplets fall between beat, eighth and sixteenth grading slots.
       await page.waitForFunction(() => {
         const dot = document.querySelector('button[data-tick][aria-current="step"]');
         return dot && Number(dot.getAttribute('data-tick')) % 6 !== 0;
       });
-      await page.getByRole('button', { name: 'Stop', exact: true }).click();
+      if (trainer === 'call-response') {
+        await expect(page.getByRole('button', { name: 'Tap Hit (Space)' })).toBeVisible({ timeout: 15000 });
+        await page.keyboard.press('Space');
+        await expect(page.locator('[class*="slotLiveHit"]').first()).toBeVisible();
+        await page.getByRole('button', { name: 'Stop', exact: true }).click();
+      } else {
+        await page.keyboard.press('Space');
+        await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+      }
       await expect(pulses.locator('[aria-current="step"]')).toHaveCount(0);
     }
     errors.assertClean();

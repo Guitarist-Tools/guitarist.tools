@@ -2,7 +2,6 @@ import { TrainerMetronome } from '../metronome/TrainerMetronome';
 import { fourBeatPattern, type TrainerPulsePosition } from '../../audio/trainerPulse';
 import type { MetronomeMaterial } from '../../domain/studyTypes';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
-import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
@@ -74,7 +73,6 @@ export function RhythmSyncMonitor({
   initialBpm,
   workoutContext,
 }: RhythmSyncMonitorProps) {
-  useScreenShortcuts('metronome');
   const { t } = useI18n();
   const radioNav = useRadioGroupKeyboard();
   const {
@@ -436,17 +434,7 @@ export function RhythmSyncMonitor({
     }
   }, []);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || blocksAppShortcut(e)) return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'BUTTON') return;
-      e.preventDefault();
-      togglePlay();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [togglePlay]);
+  useScreenShortcuts('metronome', togglePlay);
 
   const updateBpm = useCallback(
     (next: number) => {

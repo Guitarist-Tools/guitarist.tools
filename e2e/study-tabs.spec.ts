@@ -44,6 +44,28 @@ test('compare picked and legato bars at reading size without scrolling sideways'
   errors.assertClean();
 });
 
+test('Space plays and pauses the tab in both the editor and reading view', async ({ page }) => {
+  await gotoAppRoute(page, '#/tabs');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('New Tab').first().click();
+  await page.getByRole('button', { name: /^Bar 1, step 1, string G,/ }).click();
+  await page.keyboard.press('7');
+  await expect(page.getByRole('application', { name: /tablature editor/ })).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(button('Pause')).toBeVisible();
+  await page.getByRole('main').press('Space');
+  await expect(button('Play')).toBeVisible();
+
+  await button('Reading view').click();
+  await expect(button('Edit tab')).toBeVisible();
+  await expect(button('Play')).toBeVisible();
+  await page.getByRole('main').press('Space');
+  await expect(button('Pause')).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(button('Play')).toBeVisible();
+  await expect(button('Stop')).toBeVisible();
+});
+
 test('read a tab on a phone and return to the current draft', async ({ page }) => {
   const errors = attachErrorWatchers(page);
   await page.setViewportSize({ width: 390, height: 844 });

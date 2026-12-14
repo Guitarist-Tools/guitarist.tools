@@ -2,6 +2,26 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { gotoAppRoute, initTheme, stubExternalNetwork } from './helpers';
 
+test('Space plays an opened Studio metronome and respects keyboard focus on its toggle', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/tools?tool=metronome');
+  const toggle = page.getByRole('button', { name: 'Metronome', exact: true });
+  const deck = page.getByRole('region', { name: 'Metronome', exact: true });
+  await toggle.press('Space');
+  await expect(toggle).toBeFocused();
+  await expect(deck).toBeHidden();
+  await page.getByRole('main').press('Shift+Slash');
+  const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(help).toBeVisible();
+  await expect(help.getByText('Space', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await toggle.click();
+  await page.keyboard.press('Space');
+  await expect(deck.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(deck.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+});
+
 test('Studio edits pulse states by keyboard and restores the pattern with the click stopped', async ({ page }) => {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/tools?tool=metronome');

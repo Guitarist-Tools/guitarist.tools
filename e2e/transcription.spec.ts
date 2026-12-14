@@ -75,6 +75,27 @@ for (const desktop of [false, true]) {
   });
 }
 
+test('Space controls the WAV unless the tab editor has focus', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, library);
+  await importWav(page);
+  await page.getByRole('main').press('Space');
+  await expect(button(page, 'Pause')).toBeVisible();
+  await expect.poll(async () => Number(await waveform(page).getAttribute('aria-valuenow'))).toBeGreaterThan(0);
+  await page.keyboard.press('Space');
+  await expect(button(page, 'Play')).toBeVisible();
+
+  await button(page, 'Edit tab').click();
+  await page.getByRole('button', { name: /^Bar 1, step 1, string G,/ }).click();
+  await page.keyboard.press('7');
+  const editor = page.getByRole('group', { name: 'Playback transport' });
+  await page.keyboard.press('Space');
+  await expect(editor.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(button(page, 'Play')).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(button(page, 'Play')).toHaveCount(2);
+});
+
 test('a synced passage switch invalidates Delete and adopts the paused playhead', async ({page}) => {
   await stubExternalNetwork(page);
   await installDesktopHarness(page);

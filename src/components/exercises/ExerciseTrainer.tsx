@@ -177,11 +177,11 @@ export function ExerciseTrainer(props: TrainerProps) {
       case 'strumming':
         return <StrummingPatternsDrill workoutContext={workoutContext} />;
       case 'bending':
-        return <PracticeMetronome initialBpm={bpm} enableSpaceShortcut={!workoutContext}>
+        return <PracticeMetronome initialBpm={bpm}>
           {beginPreview => <BendingDrill beginPreview={beginPreview} workoutContext={workoutContext} />}
         </PracticeMetronome>;
       case 'legato':
-        return <PracticeMetronome initialBpm={bpm} enableSpaceShortcut={!workoutContext}>
+        return <PracticeMetronome initialBpm={bpm}>
           {(beginPreview, previewBpm) => <LegatoDrill beginPreview={beginPreview}
             previewBpm={previewBpm} workoutContext={workoutContext} />}
         </PracticeMetronome>;
@@ -194,7 +194,7 @@ export function ExerciseTrainer(props: TrainerProps) {
           'bass-patterns': 'patterns', 'bass-arpeggios': 'arpeggios', 'bass-3nps': '3nps',
           'bass-horizontal': 'horizontal', 'bass-berklee': 'berklee',
         } as const;
-        return <PracticeMetronome initialBpm={bpm} enableSpaceShortcut={!workoutContext}>
+        return <PracticeMetronome initialBpm={bpm}>
           {(beginPreview, previewBpm) => <BassDrillPanel mode={modes[trainer]} settings={settings}
             beginPreview={beginPreview} bpm={previewBpm} workoutContext={workoutContext} />}
         </PracticeMetronome>;

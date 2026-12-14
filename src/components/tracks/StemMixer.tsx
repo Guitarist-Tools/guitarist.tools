@@ -175,7 +175,6 @@ export function StemMixer({
   const { t } = useI18n();
   const isPhone = useIsPhone();
   const [crossoverHintDismissed, setCrossoverHintDismissed] = useState(false);
-  useScreenShortcuts('mixer');
   const {
     data: practiceData,
     setCountInEnabled,
@@ -508,7 +507,6 @@ export function StemMixer({
     seek: seekAudio,
     stop: stopAudio,
     play: playAudio,
-    togglePlay: togglePlayAudio,
     setMasterVolume: setAudioMasterVolume,
     setPlaybackRate: setAudioPlaybackRate,
     setVolume: setAudioStemVolume,
@@ -1918,16 +1916,12 @@ export function StemMixer({
     [audio.duration, beatState.effectiveBeats, handleSongSeek],
   );
 
+  useScreenShortcuts('mixer', audio.isLoading || audio.loadError ? undefined : audio.togglePlay);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (blocksAppShortcut(event)) return;
-      const targetEl = event.target as HTMLElement | null;
-      const tag = targetEl?.tagName;
-      if (event.code === 'Space') {
-        if (tag === 'BUTTON') return;
-        event.preventDefault();
-        togglePlayAudio();
-      } else if (event.key.toLowerCase() === 'l' && !event.metaKey && !event.ctrlKey) {
+      if (event.key.toLowerCase() === 'l' && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
         handleToggleLoop();
       } else if (event.key.toLowerCase() === 'm' && !event.metaKey && !event.ctrlKey && !event.altKey) {
@@ -1971,7 +1965,6 @@ export function StemMixer({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    togglePlayAudio,
     audio.playbackRate,
     handleToggleLoop,
     handleAddMarkerAtPlayhead,

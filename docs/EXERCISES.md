@@ -31,6 +31,8 @@ A blank exercise starts with no modules, click or count-in. You can save just a 
 
 Choose a note value, accent pattern and sound. Tap a dot to cycle through normal, accented and silent. The click follows the playhead through tempo changes, pauses and loops. Use **Click** and **Play backing** to mute either part independently.
 
+Press **Space** to play or pause an exercise, or to start or stop a standalone click. The workout timer runs independently. In **Call & Response**, Space taps the beat. Press **?** for shortcuts on the current screen.
+
 ![Eighth-note metronome and TAB playhead during an alternate picking exercise](screenshots/exercise-modules/metronome.png)
 
 ## Studies to try

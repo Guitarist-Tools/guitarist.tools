@@ -19,7 +19,8 @@ test('native Gallop sends Studio pulses without changing sixteenth-note grading'
   await notes.selectOption('eighth-triplet');
   await page.locator('button[data-tick="8"]').click();
   await expect.poll(async () => (await lastPulses())?.slice(0, 9)).toEqual([3, 0, 0, 0, 0, 0, 0, 0, 3]);
-  await button('Start').click();
+  await expect(button('Start')).toBeEnabled();
+  await page.getByRole('main').press('Space');
   await expect(notes).toBeDisabled();
   await emitTauriEvent(page, 'rhythm:step', {
     slotInBar: 0, barIndex: 0, audioTime: 1, barStartTime: 1, barDurationSec: 2,

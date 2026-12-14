@@ -4,7 +4,6 @@ import { trainerPulses, type TrainerPulsePosition } from '../../audio/trainerPul
 import { STUDIO_TICKS_PER_WHOLE } from '../../domain/studioMetronome';
 import type { MetronomeMaterial } from '../../domain/studyTypes';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
-import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useCallback, useContext, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
@@ -100,7 +99,6 @@ export function NativeCoreAudioSync({
   initialBpm?: number;
   workoutContext?: WorkoutContext;
 }) {
-  useScreenShortcuts('metronome');
   const { t } = useI18n();
   const {
     data,
@@ -677,17 +675,7 @@ export function NativeCoreAudioSync({
     void setNativeMetronomeRunning(next);
   }, [clearPulseTimers, engineRunning, isConnecting, isPlaying, resetBarClock]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || blocksAppShortcut(e)) return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'BUTTON') return;
-      e.preventDefault();
-      togglePlay();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [togglePlay]);
+  useScreenShortcuts('metronome', togglePlay, engineRunning && !isConnecting);
 
   const handleStopDiagnostics = useCallback(async () => {
     if (diagTimerRef.current !== null) {

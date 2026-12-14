@@ -108,65 +108,69 @@ export function ClassicCagedExplorer({
         summaryHint={formatScaleTitle(tools.cagedKeyIndex, tools.cagedScaleType)}
         icon="tune"
       >
-        <div className={styles.controlBar}>
-          <label className={styles.selectField}>
-            <span>{t('tools.key')}</span>
-            <select
-              value={tools.cagedKeyIndex}
-              onChange={(e) => onUpdateTools({ cagedKeyIndex: Number(e.target.value) })}
-            >
-              {NOTES.map((note, idx) => (
-                <option key={note} value={idx}>
-                  {note}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className={styles.mobileControlsStack}>
+          <div className={styles.selectGrid}>
+            <label className={styles.selectField}>
+              <span>{t('tools.key')}</span>
+              <select
+                value={tools.cagedKeyIndex}
+                onChange={(e) => onUpdateTools({ cagedKeyIndex: Number(e.target.value) })}
+              >
+                {NOTES.map((note, idx) => (
+                  <option key={note} value={idx}>
+                    {note}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <label className={styles.selectField}>
-            <span>{t('tools.scale')}</span>
-            <select
-              value={tools.cagedScaleType}
-              onChange={(e) => onUpdateTools({ cagedScaleType: e.target.value as ScaleType })}
-            >
-              {(Object.keys(SCALE_DEFINITIONS) as ScaleType[]).map((key) => (
-                <option key={key} value={key}>
-                  {SCALE_DEFINITIONS[key].label}
-                </option>
-              ))}
-            </select>
-          </label>
+            <label className={styles.selectField}>
+              <span>{t('tools.scale')}</span>
+              <select
+                value={tools.cagedScaleType}
+                onChange={(e) => onUpdateTools({ cagedScaleType: e.target.value as ScaleType })}
+              >
+                {(Object.keys(SCALE_DEFINITIONS) as ScaleType[]).map((key) => (
+                  <option key={key} value={key}>
+                    {SCALE_DEFINITIONS[key].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
 
-          <ExplorerRadioGroup<'notes' | 'intervals'>
-            ariaLabel={t('bass.drill.dotDisplayLabel')}
-            options={labelModeOptions}
-            value={tools.cagedLabelMode}
-            onChange={(cagedLabelMode) => onUpdateTools({ cagedLabelMode })}
-          />
-          <button
-            type="button"
-            aria-pressed={tools.cagedShowPentatonic}
-            className={`${styles.chip} ${tools.cagedShowPentatonic ? styles.chipOn : ''}`}
-            onClick={() => onUpdateTools({ cagedShowPentatonic: !tools.cagedShowPentatonic })}
-          >
-            {t('tools.pentatonic')}
-          </button>
-          <button
-            type="button"
-            aria-pressed={tools.cagedShowChord}
-            className={`${styles.chip} ${tools.cagedShowChord ? styles.chipOn : ''}`}
-            onClick={() => onUpdateTools({ cagedShowChord: !tools.cagedShowChord })}
-          >
-            {t('tools.triads')}
-          </button>
-          <button
-            type="button"
-            aria-pressed={tools.cagedShowBluesNote}
-            className={`${styles.chip} ${tools.cagedShowBluesNote ? styles.chipOn : ''}`}
-            onClick={() => onUpdateTools({ cagedShowBluesNote: !tools.cagedShowBluesNote })}
-          >
-            {t('tools.blueNote')}
-          </button>
+          <div className={styles.controlBar}>
+            <ExplorerRadioGroup<'notes' | 'intervals'>
+              ariaLabel={t('bass.drill.dotDisplayLabel')}
+              options={labelModeOptions}
+              value={tools.cagedLabelMode}
+              onChange={(cagedLabelMode) => onUpdateTools({ cagedLabelMode })}
+            />
+            <button
+              type="button"
+              aria-pressed={tools.cagedShowPentatonic}
+              className={`${styles.chip} ${tools.cagedShowPentatonic ? styles.chipOn : ''}`}
+              onClick={() => onUpdateTools({ cagedShowPentatonic: !tools.cagedShowPentatonic })}
+            >
+              {t('tools.pentatonic')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={tools.cagedShowChord}
+              className={`${styles.chip} ${tools.cagedShowChord ? styles.chipOn : ''}`}
+              onClick={() => onUpdateTools({ cagedShowChord: !tools.cagedShowChord })}
+            >
+              {t('tools.triads')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={tools.cagedShowBluesNote}
+              className={`${styles.chip} ${tools.cagedShowBluesNote ? styles.chipOn : ''}`}
+              onClick={() => onUpdateTools({ cagedShowBluesNote: !tools.cagedShowBluesNote })}
+            >
+              {t('tools.blueNote')}
+            </button>
+          </div>
         </div>
       </MobileDisclosure>
 

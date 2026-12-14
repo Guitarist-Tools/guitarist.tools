@@ -382,7 +382,7 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
           onClick={() => detach(kind)} />
       </div>
       {materialFields(m)}
-      {kind === 'rhythm' && <div className={styles.row}>
+      {kind === 'rhythm' && <div className={styles.shiftRow}>
         <NumberField label={t('study.shift')} min={-4096} max={4096}
           value={study.displacement} onChange={displacement => update({ displacement })}/>
         <span className={styles.help}>{t('study.shiftHelp')}</span>

@@ -178,6 +178,51 @@
     color: var(--status-danger);
   }
 
+  @media (max-width: 640px) {
+    .controlsRow {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .inlineControls {
+      --control-height: var(--control-height-md);
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: end;
+      gap: var(--space-2);
+      inline-size: 100%;
+    }
+
+    .selectWrap {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: stretch;
+      gap: var(--space-1);
+      min-inline-size: 0;
+    }
+
+    .selectWrap select {
+      inline-size: 100%;
+      min-inline-size: 0;
+      min-block-size: var(--control-height);
+    }
+
+    .inlineControls > [role='radiogroup'] {
+      grid-column: 1 / -1;
+      inline-size: 100%;
+    }
+
+    .inlineControls .toggleChip {
+      inline-size: 100%;
+      min-block-size: var(--control-height);
+      justify-content: center;
+    }
+
+    .inlineControls .toggleChip:last-child:nth-of-type(odd) {
+      grid-column: 1 / -1;
+    }
+  }
+
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .wrapper {
       gap: var(--space-2);

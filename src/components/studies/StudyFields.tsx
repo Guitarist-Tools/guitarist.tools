@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { DEFAULT_CHORD_SPEC, CHORD_NOTE_NAMES, CHORD_QUALITIES, formatFretTab, getChordQuality, type ChordSpec } from '../../domain/chordCatalog';
 import { findChordVoicings } from '../../domain/chordVoicings';
 import { fromSequence, newId, type Fraction, type HarmonyMaterial, type MelodyMaterial, type Pulse, type RhythmMaterial, type Study } from '../../domain/studies';
@@ -14,9 +14,10 @@ interface FieldProps<T> {
   onChange: (value: T) => void;
 }
 
-export function NumberField({ value, onChange, label, min, max }: FieldProps<number> & { label: string; min: number; max: number }) {
-  const [text,setText] = useState<string>();
-  return <label>{label}
+export function NumberField({ value, onChange, label, min, max, className }: FieldProps<number> & { label: string; min: number; max: number; className?: string }) {
+  const [text, setText] = useState<string>();
+  return <label className={className ?? styles.field}>
+    <span>{label}</span>
     <input type="number" min={min} max={max} value={text ?? value} onChange={e => {
       setText(e.target.value);
       const n = e.currentTarget.valueAsNumber;
@@ -25,14 +26,31 @@ export function NumberField({ value, onChange, label, min, max }: FieldProps<num
   </label>;
 }
 
-export function Duration({ value, onChange, label }: FieldProps<Fraction> & { label: string }) {
-  return <div className={styles.row}>
-    <NumberField label={label} value={value[0]} min={1} max={128} onChange={n => onChange([n,value[1]])} />
-    <span aria-hidden="true">/</span>
-    <select aria-label={label + ' (1/n)'} value={value[1]} onChange={e => onChange([value[0],Number(e.target.value)])}>
-      {[...new Set([1,2,3,4,5,6,7,8,10,12,14,16,20,24,28,32,40,48,56,64,80,96,112,128,value[1]])].map(n =>
-        <option key={n} value={n}>{n}</option>)}
-    </select>
+export function Duration({ value, onChange, label, className }: FieldProps<Fraction> & { label: string; className?: string }) {
+  const numeratorId = useId();
+  const [text, setText] = useState<string>();
+  return <div className={`${styles.field} ${styles.durationField}${className ? ` ${className}` : ''}`}>
+    <label htmlFor={numeratorId} className={styles.fieldLabel}>{label}</label>
+    <div className={styles.fraction}>
+      <input
+        id={numeratorId}
+        type="number"
+        min={1}
+        max={128}
+        value={text ?? value[0]}
+        onChange={e => {
+          setText(e.target.value);
+          const n = e.currentTarget.valueAsNumber;
+          if (Number.isInteger(n) && n >= 1 && n <= 128) onChange([n, value[1]]);
+        }}
+        onBlur={() => setText(undefined)}
+      />
+      <span className={styles.fractionSlash} aria-hidden="true">/</span>
+      <select aria-label={label + ' (1/n)'} value={value[1]} onChange={e => onChange([value[0], Number(e.target.value)])}>
+        {[...new Set([1,2,3,4,5,6,7,8,10,12,14,16,20,24,28,32,40,48,56,64,80,96,112,128,value[1]])].map(n =>
+          <option key={n} value={n}>{n}</option>)}
+      </select>
+    </div>
   </div>;
 }
 
@@ -44,10 +62,11 @@ export function RhythmFields({ value, onChange }: FieldProps<RhythmMaterial>) {
   const step = steps[i]!;
   const update = (patch: Partial<Pulse>) => onChange({ ...value, steps: steps.map((s,k) => k === i ? { ...s, ...patch } : s) });
   return <>
-    <div className={styles.row}>
+    <div className={`${styles.fieldGrid} ${styles.fieldGrid2}`}>
       <NumberField label={t('study.steps')} min={1} max={1024} value={steps.length}
         onChange={n => onChange({ ...value, steps: Array.from({ length: n }, (_,k) => steps[k % steps.length]!) })} />
-      <label>{t('builder.subdivision')}
+      <label className={styles.field}>
+        <span>{t('builder.subdivision')}</span>
         <select value={steps.every(s => s.duration.join('/') === steps[0]!.duration.join('/')) ? steps[0]!.duration.join('/') : ''}
           onChange={e => {
             const [n,d] = e.target.value.split('/').map(Number);
@@ -58,6 +77,8 @@ export function RhythmFields({ value, onChange }: FieldProps<RhythmMaterial>) {
             .map(d => <option key={d}>{d}</option>)}
         </select>
       </label>
+    </div>
+    <div className={styles.fieldActions}>
       <Button size="sm" icon="content_copy" onClick={() => onChange({ ...value, steps: steps.concat(steps) })}>
         {t('exercises.library.duplicate')}
       </Button>
@@ -68,18 +89,22 @@ export function RhythmFields({ value, onChange }: FieldProps<RhythmMaterial>) {
           s.accent ? 'metronome.accent' : 'displacement.hit') + ' · ' + s.duration.join('/')}
         onClick={() => setSelected(k)}><PulseMark step={s} /></button>)}
     </div>
-    <div className={styles.row}>
+    <div className={styles.stepHeader}>
       <strong>#{i+1}</strong>
-      <label>{t('tabs.rhythm')}
+      <label><input type="checkbox" disabled={step.action !== 'play'} checked={!!step.accent}
+        onChange={e => update({ accent: e.target.checked })} />{t('metronome.accent')}</label>
+    </div>
+    <div className={styles.fieldGrid}>
+      <label className={styles.field}>
+        <span>{t('tabs.rhythm')}</span>
         <select value={step.action} onChange={e => update({ action: e.target.value as Pulse['action'] })}>
           <option value="play">{t('displacement.hit')}</option>
           <option value="rest">{t('displacement.rest')}</option>
           <option value="tie">{t('tabs.tie')}</option>
         </select>
       </label>
-      <label><input type="checkbox" disabled={step.action !== 'play'} checked={!!step.accent}
-        onChange={e => update({ accent: e.target.checked })} />{t('metronome.accent')}</label>
-      <label>{t('tabs.technique')}
+      <label className={styles.field}>
+        <span>{t('tabs.technique')}</span>
         <select disabled={step.action !== 'play'} value={step.direction ?? ''} onChange={e => update({ direction: e.target.value as Pulse['direction'] || undefined })}>
           <option value="">—</option><option value="down">↓ {t('study.pickDown')}</option>
           <option value="up">↑ {t('study.pickUp')}</option><option value="mute">× {t('chords.editor.muted')}</option>
@@ -134,24 +159,28 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
         <small>{durations[k]!.join('/')}</small>
       </button>)}
     </div>
-    <div className={styles.row}>
-      <label>{t('fretboard.root')}
+    <div className={styles.fieldGrid}>
+      <label className={styles.field}>
+        <span>{t('fretboard.root')}</span>
         <select value={spec.rootPc} onChange={e => patchSpec({ rootPc: Number(e.target.value), bassPc: undefined })}>
           {CHORD_NOTE_NAMES.map((note,k) => <option key={note} value={k}>{note}</option>)}
         </select>
       </label>
-      <label>{t('chords.editor.quality')}
+      <label className={styles.field}>
+        <span>{t('chords.editor.quality')}</span>
         <select value={spec.quality} onChange={e => patchSpec({ quality: e.target.value as ChordSpec['quality'], inversion: 0 })}>
           {CHORD_QUALITIES.map(q => <option key={q.id} value={q.id}>{q.symbol || t('chords.major')}</option>)}
         </select>
       </label>
-      <label>{t('chords.editor.inversion')}
+      <label className={styles.field}>
+        <span>{t('chords.editor.inversion')}</span>
         <select value={spec.inversion} onChange={e => patchSpec({ inversion: Number(e.target.value), bassPc: undefined })}>
           {getChordQuality(spec.lower?.quality ?? spec.quality).intervals.map((n,k) =>
             <option key={n} value={k}>{k} · {CHORD_NOTE_NAMES[((spec.lower ?? spec).rootPc+n)%12]}</option>)}
         </select>
       </label>
-      <label>{t('chords.editor.spacing')}
+      <label className={styles.field}>
+        <span>{t('chords.editor.spacing')}</span>
         <select value={spec.spacing} onChange={e => patchSpec({ spacing: e.target.value as ChordSpec['spacing'] })}>
           <option value="any">{t('chords.editor.any')}</option>
           <option value="close">{t('chords.editor.close')}</option>
@@ -160,7 +189,8 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
       </label>
       <Duration label={t('stats.col.duration')} value={durations[i]!}
         onChange={d => onChange({ ...value, durations: durations.map((prev,k) => k === i ? d : prev) })} />
-      <label>{t('chords.editor.choose')}
+      <label className={`${styles.field} ${styles.fieldWideCompact}`}>
+        <span>{t('chords.editor.choose')}</span>
         <select value={current.frets ? formatFretTab(current.frets) : ''} onChange={e => replace({
           frets: shapes.find(shape => formatFretTab(shape.frets) === e.target.value)?.frets ?? null, sourceFrets: undefined,
         })}>
@@ -169,7 +199,9 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
             .map(label => <option key={label}>{label}</option>)}
         </select>
       </label>
-      <Button variant="ghost" icon="delete" disabled={chords.length === 1} onClick={() =>
+    </div>
+    <div className={styles.fieldActions}>
+      <Button variant="danger" icon="delete" disabled={chords.length === 1} onClick={() =>
         onChange({ ...value, sequence: { ...sequence, chords: chords.filter((_,k) => k!==i) }, durations: durations.filter((_,k) => k!==i) })}>
         {t('chords.remove')}
       </Button>

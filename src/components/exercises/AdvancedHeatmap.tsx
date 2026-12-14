@@ -57,20 +57,20 @@ export const AdvancedHeatmapFields = memo(function AdvancedHeatmapFields({
 
   return (
     <div className={styles.fields}>
-      <ExplorerRadioGroup<ScaleExplorerPrefs['category']>
-        ariaLabel={t('tools.scaleExplorer')}
-        options={[
-          { value: 'families', label: t('explorer.cat.families') },
-          { value: 'symmetric', label: t('explorer.cat.symmetric') },
-          { value: 'pentatonic', label: t('explorer.cat.pentatonic') },
-          { value: 'bebop-blues', label: t('explorer.cat.bebopBlues') },
-        ]}
-        value={value.category}
-        onChange={(category) => update({ category })}
-      />
-      <div className={explorer.controlBar}>
-        <AdvancedHarmonicControls explorer={value} onUpdateExplorer={update} />
+      <div className={explorer.categoryWrap}>
+        <ExplorerRadioGroup<ScaleExplorerPrefs['category']>
+          ariaLabel={t('tools.scaleExplorer')}
+          options={[
+            { value: 'families', label: t('explorer.cat.families') },
+            { value: 'symmetric', label: t('explorer.cat.symmetric') },
+            { value: 'pentatonic', label: t('explorer.cat.pentatonic') },
+            { value: 'bebop-blues', label: t('explorer.cat.bebopBlues') },
+          ]}
+          value={value.category}
+          onChange={(category) => update({ category })}
+        />
       </div>
+      <AdvancedHarmonicControls explorer={value} onUpdateExplorer={update} />
       <div className={explorer.controlBar}>
         <ExplorerRadioGroup
           ariaLabel={t('explorer.position')}

@@ -7,7 +7,6 @@
     gap: var(--space-3);
   }
 
-  .controls,
   .transport,
   .legend,
   .tempo,
@@ -26,23 +25,68 @@
   }
 
   .controls {
-    column-gap: var(--space-3);
-    align-items: flex-end;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
   }
 
-  .controls label {
+  .fieldGrid {
+    --control-height: var(--control-height-md);
     display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+    align-items: end;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     font-size: var(--text-xs);
     min-inline-size: 0;
   }
 
-  .controls label::first-letter {
+  .field > span::first-letter {
     text-transform: uppercase;
   }
 
-  .controls select {
-    max-inline-size: 100%;
+  .field select {
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: none;
+    min-block-size: var(--control-height);
+  }
+
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  @media (max-width: 640px) {
+    .fieldGrid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2);
+    }
+
+    .presets {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .presets button {
+      inline-size: 100%;
+      min-inline-size: 0;
+    }
   }
 
   .legend {

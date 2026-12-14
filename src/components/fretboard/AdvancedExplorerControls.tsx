@@ -102,73 +102,153 @@ export function AdvancedHarmonicControls({
 
   return (
     <>
-      {explorer.category === 'families' && (
-        <>
-          <PitchClassSelect
-            label={t('explorer.parentKey')}
-            value={explorer.parentRootPc}
-            accidentalStyle={explorer.accidentalStyle}
-            onChange={(parentRootPc) => onUpdateExplorer({ parentRootPc })}
-          />
+      <div className={styles.selectGrid}>
+        {explorer.category === 'families' && (
+          <>
+            <PitchClassSelect
+              label={t('explorer.parentKey')}
+              value={explorer.parentRootPc}
+              accidentalStyle={explorer.accidentalStyle}
+              onChange={(parentRootPc) => onUpdateExplorer({ parentRootPc })}
+            />
 
-          <label className={styles.selectField}>
-            <span>{t('explorer.family')}</span>
-            <select
-              value={explorer.family}
-              onChange={(e) =>
-                onUpdateExplorer({ family: e.target.value as ScaleExplorerFamilyId })
-              }
-            >
-              {(Object.keys(SCALE_FAMILIES) as ScaleExplorerFamilyId[]).map((famId) => (
-                <option key={famId} value={famId}>
-                  {SCALE_FAMILIES[famId].label}
+            <label className={styles.selectField}>
+              <span>{t('explorer.family')}</span>
+              <select
+                value={explorer.family}
+                onChange={(e) =>
+                  onUpdateExplorer({ family: e.target.value as ScaleExplorerFamilyId })
+                }
+              >
+                {(Object.keys(SCALE_FAMILIES) as ScaleExplorerFamilyId[]).map((famId) => (
+                  <option key={famId} value={famId}>
+                    {SCALE_FAMILIES[famId].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className={styles.selectField}>
+              <span>{t('explorer.mode')}</span>
+              <select
+                value={explorer.modeDegree}
+                onChange={(e) =>
+                  onUpdateExplorer({
+                    modeDegree: Number(e.target.value) as ScaleExplorerPrefs['modeDegree'],
+                  })
+                }
+              >
+                {SCALE_FAMILIES[explorer.family].modes.map((m) => (
+                  <option key={m.degree} value={m.degree}>
+                    {m.degree}. {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
+
+        {explorer.category === 'symmetric' && (
+          <>
+            <label className={styles.selectField}>
+              <span>{t('tools.scale')}</span>
+              <select
+                value={explorer.symmetricVariant}
+                onChange={(e) =>
+                  onUpdateExplorer({
+                    symmetricVariant: e.target.value as SymmetricScaleId,
+                    symmetricCollection: 0,
+                    symmetricRootPc: undefined,
+                  })
+                }
+              >
+                {(Object.keys(SYMMETRIC_SCALES) as SymmetricScaleId[]).map((id) => (
+                  <option key={id} value={id}>
+                    {SYMMETRIC_SCALES[id].name} ({SYMMETRIC_SCALES[id].formula})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <PitchClassSelect
+              label={t('fretboard.root')}
+              value={explorer.symmetricRootPc ?? activeSymmetricCollection}
+              pitchClasses={getSymmetricCollectionRoots(explorer.symmetricVariant, activeSymmetricCollection)}
+              accidentalStyle={explorer.accidentalStyle}
+              formatName={formatSymmetricRootName}
+              onChange={(symmetricRootPc) => onUpdateExplorer({ symmetricRootPc })}
+            />
+          </>
+        )}
+
+        {explorer.category === 'pentatonic' && (
+          <>
+            <PitchClassSelect
+              label={t('tools.key')}
+              value={explorer.parentRootPc}
+              accidentalStyle={explorer.accidentalStyle}
+              onChange={(parentRootPc) => onUpdateExplorer({ parentRootPc })}
+            />
+
+            <label className={styles.selectField}>
+              <span>{t('tools.scale')}</span>
+              <select
+                value={isPentMajMin ? 'major' : explorer.pentatonicVariant}
+                onChange={(e) =>
+                  onUpdateExplorer({
+                    pentatonicVariant: e.target.value as PentatonicVariantId,
+                  })
+                }
+              >
+                <option value="major">
+                  {t('explorer.relativeMajor')} / {t('explorer.relativeMinor')}
                 </option>
-              ))}
-            </select>
-          </label>
+                {(['ryukyu', 'inaka-bushi', 'iwato', 'kumoi'] as const).map((id) => (
+                  <option key={id} value={id}>
+                    {PENTATONIC_SCALES[id].name} ({PENTATONIC_SCALES[id].formula})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
 
-          <label className={styles.selectField}>
-            <span>{t('explorer.mode')}</span>
-            <select
-              value={explorer.modeDegree}
-              onChange={(e) =>
-                onUpdateExplorer({
-                  modeDegree: Number(e.target.value) as ScaleExplorerPrefs['modeDegree'],
-                })
-              }
-            >
-              {SCALE_FAMILIES[explorer.family].modes.map((m) => (
-                <option key={m.degree} value={m.degree}>
-                  {m.degree}. {m.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </>
-      )}
+        {explorer.category === 'bebop-blues' && (
+          <>
+            <PitchClassSelect
+              label={t('tools.key')}
+              value={explorer.parentRootPc}
+              accidentalStyle={explorer.accidentalStyle}
+              onChange={(parentRootPc) => onUpdateExplorer({ parentRootPc })}
+            />
 
-      {explorer.category === 'symmetric' && (
-        <>
-          <label className={styles.selectField}>
-            <span>{t('tools.scale')}</span>
-            <select
-              value={explorer.symmetricVariant}
-              onChange={(e) =>
-                onUpdateExplorer({
-                  symmetricVariant: e.target.value as SymmetricScaleId,
-                  symmetricCollection: 0,
-                  symmetricRootPc: undefined,
-                })
-              }
-            >
-              {(Object.keys(SYMMETRIC_SCALES) as SymmetricScaleId[]).map((id) => (
-                <option key={id} value={id}>
-                  {SYMMETRIC_SCALES[id].name} ({SYMMETRIC_SCALES[id].formula})
-                </option>
-              ))}
-            </select>
-          </label>
+            <label className={styles.selectField}>
+              <span>{t('tools.scale')}</span>
+              <select
+                value={explorer.bebopVariant}
+                onChange={(e) =>
+                  onUpdateExplorer({ bebopVariant: e.target.value as BebopBluesVariantId })
+                }
+              >
+                {(Object.keys(BEBOP_BLUES_SCALES) as BebopBluesVariantId[]).map((id) => (
+                  <option key={id} value={id}>
+                    {BEBOP_BLUES_SCALES[id].name} ({BEBOP_BLUES_SCALES[id].formula})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
 
+        <SpellingSelect
+          className={styles.selectField}
+          value={explorer.accidentalStyle}
+          onChange={(accidentalStyle) => onUpdateExplorer({ accidentalStyle })}
+        />
+      </div>
+
+      <div className={styles.controlBar}>
+        {explorer.category === 'symmetric' && (
           <ExplorerRadioGroup<number>
             ariaLabel={t('explorer.collection')}
             options={symmetricOptions}
@@ -180,101 +260,28 @@ export function AdvancedHarmonicControls({
               })
             }
           />
-          <PitchClassSelect
-            label={t('fretboard.root')}
-            value={explorer.symmetricRootPc ?? activeSymmetricCollection}
-            pitchClasses={getSymmetricCollectionRoots(explorer.symmetricVariant, activeSymmetricCollection)}
-            accidentalStyle={explorer.accidentalStyle}
-            formatName={formatSymmetricRootName}
-            onChange={(symmetricRootPc) => onUpdateExplorer({ symmetricRootPc })}
+        )}
+
+        {explorer.category === 'pentatonic' && isPentMajMin && (
+          <ExplorerRadioGroup<'major' | 'minor'>
+            ariaLabel={t('explorer.relativeCenter')}
+            options={relativeCenterOptions}
+            value={explorer.pentatonicRelativeMinor ? 'minor' : 'major'}
+            onChange={(next) =>
+              onUpdateExplorer({
+                pentatonicRelativeMinor: next === 'minor',
+              })
+            }
           />
-        </>
-      )}
+        )}
 
-      {explorer.category === 'pentatonic' && (
-        <>
-          <PitchClassSelect
-            label={t('tools.key')}
-            value={explorer.parentRootPc}
-            accidentalStyle={explorer.accidentalStyle}
-            onChange={(parentRootPc) => onUpdateExplorer({ parentRootPc })}
-          />
-
-          <label className={styles.selectField}>
-            <span>{t('tools.scale')}</span>
-            <select
-              value={isPentMajMin ? 'major' : explorer.pentatonicVariant}
-              onChange={(e) =>
-                onUpdateExplorer({
-                  pentatonicVariant: e.target.value as PentatonicVariantId,
-                })
-              }
-            >
-              <option value="major">
-                {t('explorer.relativeMajor')} / {t('explorer.relativeMinor')}
-              </option>
-              {(['ryukyu', 'inaka-bushi', 'iwato', 'kumoi'] as const).map((id) => (
-                <option key={id} value={id}>
-                  {PENTATONIC_SCALES[id].name} ({PENTATONIC_SCALES[id].formula})
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {isPentMajMin && (
-            <ExplorerRadioGroup<'major' | 'minor'>
-              ariaLabel={t('explorer.relativeCenter')}
-              options={relativeCenterOptions}
-              value={explorer.pentatonicRelativeMinor ? 'minor' : 'major'}
-              onChange={(next) =>
-                onUpdateExplorer({
-                  pentatonicRelativeMinor: next === 'minor',
-                })
-              }
-            />
-          )}
-        </>
-      )}
-
-      {explorer.category === 'bebop-blues' && (
-        <>
-          <PitchClassSelect
-            label={t('tools.key')}
-            value={explorer.parentRootPc}
-            accidentalStyle={explorer.accidentalStyle}
-            onChange={(parentRootPc) => onUpdateExplorer({ parentRootPc })}
-          />
-
-          <label className={styles.selectField}>
-            <span>{t('tools.scale')}</span>
-            <select
-              value={explorer.bebopVariant}
-              onChange={(e) =>
-                onUpdateExplorer({ bebopVariant: e.target.value as BebopBluesVariantId })
-              }
-            >
-              {(Object.keys(BEBOP_BLUES_SCALES) as BebopBluesVariantId[]).map((id) => (
-                <option key={id} value={id}>
-                  {BEBOP_BLUES_SCALES[id].name} ({BEBOP_BLUES_SCALES[id].formula})
-                </option>
-              ))}
-            </select>
-          </label>
-        </>
-      )}
-
-      <ExplorerRadioGroup<'notes' | 'intervals'>
-        ariaLabel={t('bass.drill.dotDisplayLabel')}
-        options={labelModeOptions}
-        value={explorer.labelMode}
-        onChange={(labelMode) => onUpdateExplorer({ labelMode })}
-      />
-
-      <SpellingSelect
-        className={styles.selectField}
-        value={explorer.accidentalStyle}
-        onChange={(accidentalStyle) => onUpdateExplorer({ accidentalStyle })}
-      />
+        <ExplorerRadioGroup<'notes' | 'intervals'>
+          ariaLabel={t('bass.drill.dotDisplayLabel')}
+          options={labelModeOptions}
+          value={explorer.labelMode}
+          onChange={(labelMode) => onUpdateExplorer({ labelMode })}
+        />
+      </div>
     </>
   );
 }

@@ -240,14 +240,14 @@ export function FretboardExplorer({ profile }: { profile?: PracticeProfileId }) 
         icon="tune"
       >
         <div className={styles.mobileControlsStack}>
-          <div className={styles.controlBar}>
-            {isAdvanced ? (
-              <AdvancedHarmonicControls
-                explorer={explorer}
-                onUpdateExplorer={(patch) => updateExercisePrefs('scaleExplorer', patch)}
-              />
-            ) : (
-              <>
+          {isAdvanced ? (
+            <AdvancedHarmonicControls
+              explorer={explorer}
+              onUpdateExplorer={(patch) => updateExercisePrefs('scaleExplorer', patch)}
+            />
+          ) : (
+            <>
+              <div className={styles.selectGrid}>
                 <label className={styles.selectField}>
                   <span>{t('tools.key')}</span>
                   <select
@@ -279,7 +279,9 @@ export function FretboardExplorer({ profile }: { profile?: PracticeProfileId }) 
                     ))}
                   </select>
                 </label>
+              </div>
 
+              <div className={styles.controlBar}>
                 <ExplorerRadioGroup<'notes' | 'intervals'>
                   ariaLabel={t('bass.drill.dotDisplayLabel')}
                   options={labelModeOptions}
@@ -297,9 +299,9 @@ export function FretboardExplorer({ profile }: { profile?: PracticeProfileId }) 
                 >
                   {t('explorer.bassGuideTones')}
                 </button>
-              </>
-            )}
-          </div>
+              </div>
+            </>
+          )}
 
           <div className={styles.controlBar}>
             <ExplorerRadioGroup<PositionMaskKind>

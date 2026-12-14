@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { installDesktopHarness, MOCK_TRACKS_API_URL } from './desktop-harness';
+import { buildDeterministicWavBuffer, installDesktopHarness, MOCK_TRACKS_API_URL } from './desktop-harness';
 import { attachErrorWatchers, gotoAppRoute, initTheme, stubExternalNetwork, type ThemeMode } from './helpers';
 
 const STORAGE_KEY = 'guitarist_tools_v2_data';
@@ -533,6 +533,542 @@ test.describe('Batch 1 Visual, Theme & Mobile Regression Audit', () => {
 
       expect(overflow.scrollW).toBeLessThanOrEqual(overflow.clientW + 1);
       errors.assertClean();
+    });
+  });
+
+  test.describe('Batch 1 Periodic Audit (AUD-001 to AUD-008)', () => {
+    test('Desktop Study Editor Modules buttons keep uniform row heights (AUD-001)', async ({ page }) => {
+      await stubExternalNetwork(page);
+      await initTheme(page, 'dark');
+      const errors = attachErrorWatchers(page);
+
+      await gotoAppRoute(page, '#/exercises');
+      await page.getByRole('button', { name: 'New exercise', exact: true }).click();
+      await page.getByRole('heading', { name: 'Modules', exact: true }).waitFor({ state: 'visible' });
+
+      const heights = await page.evaluate(() => {
+        const picker = document.querySelector('[class*="modulePicker"]');
+        if (!picker) return [];
+        return Array.from(picker.querySelectorAll('button')).map((btn) =>
+          Math.round(btn.getBoundingClientRect().height * 10) / 10,
+        );
+      });
+      expect(heights.length).toBeGreaterThanOrEqual(4);
+      const minH = Math.min(...heights);
+      const maxH = Math.max(...heights);
+      expect(maxH - minH, `Module picker heights should be uniform (${heights.join(', ')})`).toBeLessThanOrEqual(2);
+
+      errors.assertClean();
+    });
+
+    test.describe('Mobile Portrait Form & Control Grid Alignment (393x852, hasTouch)', () => {
+      test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+
+      test('Study Editor Chord Progression, Rhythm & Scale modules align grids, heights >= 44px, and flush Remove chord (AUD-001, AUD-002)', async ({
+        page,
+      }) => {
+        await stubExternalNetwork(page);
+        await initTheme(page, 'dark');
+        const errors = attachErrorWatchers(page);
+
+        await gotoAppRoute(page, '#/exercises');
+        await page.getByRole('button', { name: 'New exercise', exact: true }).click();
+
+        // Enable Chord progression, Rhythm, and Scale Explorer modules
+        await page.getByRole('button', { name: 'Chord progression', exact: true }).click();
+        await page.getByRole('button', { name: 'Rhythm', exact: true }).click();
+        await page.getByRole('button', { name: 'Scale Explorer', exact: true }).click();
+
+        // 1. Chord progression module alignment
+        const rootBox = await page.getByRole('combobox', { name: 'Root', exact: true }).boundingBox();
+        const qualityBox = await page.getByRole('combobox', { name: 'Quality', exact: true }).boundingBox();
+        const inversionBox = await page.getByRole('combobox', { name: 'Inversion', exact: true }).boundingBox();
+        const spacingBox = await page.getByRole('combobox', { name: 'Spacing', exact: true }).boundingBox();
+        const durationNumBox = await page.getByLabel('Exact Duration', { exact: true }).last().boundingBox();
+        const durationDenBox = await page.getByRole('combobox', { name: 'Exact Duration (1/n)', exact: true }).last().boundingBox();
+        const shapeBox = await page.getByRole('combobox', { name: 'Choose a shape', exact: true }).boundingBox();
+        const removeBtnBox = await page.getByRole('button', { name: 'Remove chord', exact: true }).boundingBox();
+
+        expect(rootBox && qualityBox && inversionBox && spacingBox && durationNumBox && durationDenBox && shapeBox && removeBtnBox).toBeTruthy();
+
+        // Column 1 alignment (Root, Inversion, Duration numerator, Shape, flush Remove chord)
+        expect(Math.abs(rootBox!.x - inversionBox!.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(rootBox!.x - durationNumBox!.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(rootBox!.x - shapeBox!.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(rootBox!.x - removeBtnBox!.x)).toBeLessThanOrEqual(2);
+
+        // Column 2 right-edge alignment (Quality, Spacing, Duration denominator, Shape)
+        const col2Right = qualityBox!.x + qualityBox!.width;
+        expect(Math.abs(col2Right - (spacingBox!.x + spacingBox!.width))).toBeLessThanOrEqual(2);
+        expect(Math.abs(col2Right - (durationDenBox!.x + durationDenBox!.width))).toBeLessThanOrEqual(2);
+        expect(Math.abs(col2Right - (shapeBox!.x + shapeBox!.width))).toBeLessThanOrEqual(2);
+
+        // Touch heights >= 44px and equal row alignment
+        for (const box of [rootBox!, qualityBox!, inversionBox!, spacingBox!, durationNumBox!, durationDenBox!, shapeBox!, removeBtnBox!]) {
+          expect(box.height).toBeGreaterThanOrEqual(44);
+        }
+        expect(Math.abs(rootBox!.y - qualityBox!.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(inversionBox!.y - spacingBox!.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(durationNumBox!.y - durationDenBox!.y)).toBeLessThanOrEqual(2);
+
+        // 2. Rhythm module alignment
+        const stepsBox = await page.getByLabel('Steps', { exact: true }).boundingBox();
+        const subdivBox = await page.getByRole('combobox', { name: 'Subdivision', exact: true }).boundingBox();
+        const rhythmBox = await page.getByRole('combobox', { name: 'Rhythm', exact: true }).boundingBox();
+        const techBox = await page.getByRole('combobox', { name: 'Technique', exact: true }).boundingBox();
+        const shiftBox = await page.getByLabel('Shift (steps)', { exact: true }).boundingBox();
+
+        expect(stepsBox && subdivBox && rhythmBox && techBox && shiftBox).toBeTruthy();
+        expect(Math.abs(stepsBox!.y - subdivBox!.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(stepsBox!.x - rhythmBox!.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(stepsBox!.x - shiftBox!.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs((subdivBox!.x + subdivBox!.width) - (techBox!.x + techBox!.width))).toBeLessThanOrEqual(2);
+        for (const box of [stepsBox!, subdivBox!, rhythmBox!, techBox!, shiftBox!]) {
+          expect(box.height).toBeGreaterThanOrEqual(44);
+        }
+
+        // 3. Scale module select grid alignment
+        const parentKeyBox = await page.getByRole('combobox', { name: 'Parent Key', exact: true }).boundingBox();
+        const familyBox = await page.getByRole('combobox', { name: 'Scale Family', exact: true }).boundingBox();
+        const modeBox = await page.getByRole('combobox', { name: 'Mode', exact: true }).boundingBox();
+        const spellingBox = await page.getByRole('combobox', { name: 'Spelling', exact: true }).boundingBox();
+
+        expect(parentKeyBox && familyBox && modeBox && spellingBox).toBeTruthy();
+        expect(Math.abs(parentKeyBox!.x - modeBox!.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(familyBox!.x - spellingBox!.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(parentKeyBox!.y - familyBox!.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(modeBox!.y - spellingBox!.y)).toBeLessThanOrEqual(2);
+
+        const overflowX = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflowX).toBeLessThanOrEqual(0);
+        errors.assertClean();
+      });
+
+      test('Scale Explorer renders 2x2 symmetric category tabs and aligned select grid (AUD-002)', async ({
+        page,
+      }) => {
+        await stubExternalNetwork(page);
+        await initTheme(page, 'dark');
+        const errors = attachErrorWatchers(page);
+
+        await gotoAppRoute(page, '#/scale-explorer');
+
+        const categoryGroup = page.getByRole('radiogroup', { name: 'Scale Explorer' });
+        await expect(categoryGroup).toBeVisible();
+        const tabRects = await categoryGroup.evaluate((group) =>
+          Array.from(group.querySelectorAll('[role="radio"]')).map((el) => {
+            const r = el.getBoundingClientRect();
+            return { x: r.x, y: r.y, width: r.width, height: r.height };
+          }),
+        );
+        expect(tabRects).toHaveLength(4);
+        // Symmetric 2x2 grid: tabs 0 & 1 on row 1, tabs 2 & 3 on row 2, aligned column edges
+        expect(Math.abs(tabRects[0]!.y - tabRects[1]!.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(tabRects[2]!.y - tabRects[3]!.y)).toBeLessThanOrEqual(2);
+        expect(tabRects[2]!.y).toBeGreaterThan(tabRects[0]!.y + 20);
+        expect(Math.abs(tabRects[0]!.x - tabRects[2]!.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(tabRects[1]!.x - tabRects[3]!.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(tabRects[0]!.width - tabRects[3]!.width)).toBeLessThanOrEqual(2);
+
+        // Expand Scale & position mobile disclosure if collapsed, then check 2x2 select alignment
+        const parentKey = page.getByRole('combobox', { name: 'Parent Key', exact: true });
+        const disclosure = page.locator('summary', { hasText: /Scale & position/i }).first();
+        if (!(await parentKey.isVisible()) && (await disclosure.isVisible())) {
+          await disclosure.click();
+        }
+        await expect(parentKey).toBeVisible();
+
+        const parentKeyBox = await parentKey.boundingBox();
+        const familyBox = await page.getByRole('combobox', { name: 'Scale Family', exact: true }).boundingBox();
+        const modeBox = await page.getByRole('combobox', { name: 'Mode', exact: true }).boundingBox();
+        const spellingBox = await page.getByRole('combobox', { name: 'Spelling', exact: true }).boundingBox();
+        expect(parentKeyBox && familyBox && modeBox && spellingBox).toBeTruthy();
+        expect(Math.abs(parentKeyBox!.x - modeBox!.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(familyBox!.x - spellingBox!.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(parentKeyBox!.width - familyBox!.width)).toBeLessThanOrEqual(2);
+        expect(Math.abs(modeBox!.width - spellingBox!.width)).toBeLessThanOrEqual(2);
+
+        const overflowX = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflowX).toBeLessThanOrEqual(0);
+        errors.assertClean();
+      });
+
+      test('Guide Tones, Rhythmic Displacement, Chords Scale Overlay, and Bending Drill align mobile select grids with zero overflow (AUD-003, AUD-004, AUD-006)', async ({
+        page,
+      }) => {
+        await stubExternalNetwork(page);
+        await initTheme(page, 'dark');
+        await page.addInitScript((key: string) => {
+          window.localStorage.setItem(
+            key,
+            JSON.stringify({
+              version: 2,
+              workspaceMode: { instrument: 'guitar', profile: 'classic' },
+              customWorkouts: [
+                {
+                  id: 'audit-batch1',
+                  name: 'Audit Batch 1',
+                  description: 'Batch 1 visual audit workout',
+                  totalDurationMin: 10,
+                  blocks: [
+                    {
+                      id: 'b-gt',
+                      title: 'Guide Tones Audit',
+                      category: 'chords',
+                      durationMin: 5,
+                      defaultBpm: 80,
+                      cues: [],
+                      widget: {
+                        type: 'exercise',
+                        definition: {
+                          id: 'custom-audit-gt',
+                          title: 'Guide Tones Audit',
+                          cues: '',
+                          trainer: 'guide-tones',
+                          settings: {
+                            sequenceId: null,
+                            name: 'ii–V–I',
+                            transpose: 0,
+                            chords: [
+                              { spec: { rootPc: 2, quality: 'm7', inversion: 0, spacing: 'any' }, degree: 3 },
+                              { spec: { rootPc: 7, quality: '7', inversion: 0, spacing: 'any' }, degree: 7 },
+                              { spec: { rootPc: 0, quality: 'maj7', inversion: 0, spacing: 'any' }, degree: 3 },
+                            ],
+                          },
+                        },
+                      },
+                    },
+                    {
+                      id: 'b-rd',
+                      title: 'Displacement Audit',
+                      category: 'rhythm',
+                      durationMin: 5,
+                      defaultBpm: 90,
+                      cues: [],
+                      widget: {
+                        type: 'exercise',
+                        definition: {
+                          id: 'custom-audit-rd',
+                          title: 'Displacement Audit',
+                          cues: '',
+                          trainer: 'rhythmic-displacement',
+                          settings: {
+                            meter: '4/4',
+                            bars: 1,
+                            grouping: '4+4+4+4',
+                            mode: 'loop',
+                            steps: [2, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0],
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            }),
+          );
+        }, STORAGE_KEY);
+        const errors = attachErrorWatchers(page);
+
+        // 1. Guide Tones
+        await gotoAppRoute(page, '#/session/audit-batch1?step=0');
+        const gtSeqBox = await page.getByRole('combobox', { name: 'Sequence', exact: true }).boundingBox();
+        const gtTransBox = await page.getByRole('combobox', { name: 'Transpose', exact: true }).boundingBox();
+        expect(gtSeqBox && gtTransBox).toBeTruthy();
+        expect(Math.abs(gtSeqBox!.y - gtTransBox!.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(gtSeqBox!.width - gtTransBox!.width)).toBeLessThanOrEqual(2);
+        expect(gtSeqBox!.height).toBeGreaterThanOrEqual(44);
+        expect(gtTransBox!.height).toBeGreaterThanOrEqual(44);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+        // 2. Rhythmic Displacement
+        await gotoAppRoute(page, '#/session/audit-batch1?step=1');
+        const rdModeBox = await page.getByRole('combobox', { name: 'Mode', exact: true }).boundingBox();
+        const rdMeterBox = await page.getByRole('combobox', { name: 'Time signature', exact: true }).boundingBox();
+        const rdBarsBox = await page.getByRole('combobox', { name: 'bars', exact: true }).boundingBox();
+        expect(rdModeBox && rdMeterBox && rdBarsBox).toBeTruthy();
+        expect(Math.abs(rdModeBox!.y - rdMeterBox!.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(rdModeBox!.x - rdBarsBox!.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(rdModeBox!.width - rdMeterBox!.width)).toBeLessThanOrEqual(2);
+        expect(rdModeBox!.height).toBeGreaterThanOrEqual(44);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+        // 3. Chords Scale Overlay
+        await gotoAppRoute(page, '#/chords');
+        const overlaySection = page.getByRole('region', { name: /Scale overlay/i });
+        await overlaySection.scrollIntoViewIfNeeded();
+        const overlayFamily = overlaySection.getByRole('combobox', { name: 'Scale Family', exact: true });
+        await overlayFamily.selectOption({ index: 1 });
+        const ovFamBox = await overlayFamily.boundingBox();
+        const ovRootBox = await overlaySection.getByRole('combobox', { name: /Root/i }).boundingBox();
+        const ovModeBox = await overlaySection.getByRole('combobox', { name: 'Mode', exact: true }).boundingBox();
+        expect(ovFamBox && ovRootBox && ovModeBox).toBeTruthy();
+        expect(Math.abs(ovFamBox!.y - ovRootBox!.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(ovFamBox!.x - ovModeBox!.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs((ovRootBox!.x + ovRootBox!.width) - (ovModeBox!.x + ovModeBox!.width))).toBeLessThanOrEqual(2);
+        expect(ovFamBox!.height).toBeGreaterThanOrEqual(44);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+        // 4. Bending Drill
+        await gotoAppRoute(page, '#/exercises?tab=bending');
+        const bendOptions = page.locator('summary', { hasText: /Bend options/i }).first();
+        if (await bendOptions.isVisible()) {
+          await bendOptions.click();
+        }
+        const startNoteBox = await page.getByRole('combobox', { name: 'Start Note', exact: true }).boundingBox();
+        const endNoteBox = await page.getByRole('combobox', { name: 'End Note', exact: true }).boundingBox();
+        expect(startNoteBox && endNoteBox).toBeTruthy();
+        expect(Math.abs(startNoteBox!.y - endNoteBox!.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(startNoteBox!.width - endNoteBox!.width)).toBeLessThanOrEqual(2);
+        expect(startNoteBox!.height).toBeGreaterThanOrEqual(44);
+        expect(endNoteBox!.height).toBeGreaterThanOrEqual(44);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+        errors.assertClean();
+      });
+
+      test('CagedStepper aligns inlineControls grid and keeps listenRight Auto-next compact (AUD-002)', async ({
+        page,
+      }) => {
+        await stubExternalNetwork(page);
+        await initTheme(page, 'dark');
+        const errors = attachErrorWatchers(page);
+
+        await gotoAppRoute(page, '#/exercises?tab=caged-shapes');
+        const keyBox = await page.getByRole('combobox', { name: 'Key', exact: true }).boundingBox();
+        const scaleBox = await page.getByRole('combobox', { name: 'Scale', exact: true }).boundingBox();
+        expect(keyBox && scaleBox).toBeTruthy();
+        expect(Math.abs(keyBox!.y - scaleBox!.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(keyBox!.width - scaleBox!.width)).toBeLessThanOrEqual(2);
+        expect(keyBox!.height).toBeGreaterThanOrEqual(44);
+        expect(scaleBox!.height).toBeGreaterThanOrEqual(44);
+
+        const listenBarBox = await page.locator('[class*="listenBar"]').first().boundingBox();
+        const autoNextBox = await page.getByRole('button', { name: /Auto-next/i }).first().boundingBox();
+        expect(listenBarBox && autoNextBox).toBeTruthy();
+        // Auto-next chip in .listenRight must NOT be stretched to 100% of the listenBar width
+        expect(autoNextBox!.width).toBeLessThan(listenBarBox!.width * 0.85);
+        expect(autoNextBox!.height).toBeGreaterThanOrEqual(44);
+
+        const overflowX = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflowX).toBeLessThanOrEqual(0);
+        errors.assertClean();
+      });
+
+      test('Transcription Studio Workspace, Anchors, and TrimAudio align mobile field grids with zero overflow (AUD-005)', async ({
+        page,
+      }) => {
+        await stubExternalNetwork(page);
+        await initTheme(page, 'dark');
+        const errors = attachErrorWatchers(page);
+
+        await gotoAppRoute(page, '#/exercises?transcription');
+        const picking = page.waitForEvent('filechooser');
+        await page.getByRole('button', { name: 'Import WAV', exact: true }).click();
+        await (await picking).setFiles({
+          name: 'AuditRiff.wav',
+          mimeType: 'audio/wav',
+          buffer: buildDeterministicWavBuffer(440, 8),
+        });
+
+        // 1. Workspace Start/End range fields
+        const startBox = await page.getByLabel('Start (s)', { exact: true }).first().boundingBox();
+        const endBox = await page.getByLabel('End (s)', { exact: true }).first().boundingBox();
+        expect(startBox && endBox).toBeTruthy();
+        expect(Math.abs(startBox!.y - endBox!.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(startBox!.width - endBox!.width)).toBeLessThanOrEqual(2);
+        expect(startBox!.height).toBeGreaterThanOrEqual(44);
+        expect(endBox!.height).toBeGreaterThanOrEqual(44);
+
+        // 2. Anchors (Bar timing) fields
+        const anchorsSummary = page.locator('details summary', { hasText: /Bar timing/i }).first();
+        await anchorsSummary.scrollIntoViewIfNeeded();
+        await anchorsSummary.click();
+        const anchorsDetails = page.locator('details', { hasText: /Bar timing/i }).first();
+        const anchorBarBox = await anchorsDetails.locator('select').first().boundingBox();
+        const anchorStartBox = await anchorsDetails.getByLabel('Start (s)', { exact: true }).boundingBox();
+        expect(anchorBarBox && anchorStartBox).toBeTruthy();
+        expect(Math.abs(anchorBarBox!.y - anchorStartBox!.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(anchorBarBox!.width - anchorStartBox!.width)).toBeLessThanOrEqual(2);
+        expect(anchorBarBox!.height).toBeGreaterThanOrEqual(44);
+        expect(anchorStartBox!.height).toBeGreaterThanOrEqual(44);
+
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+        // 3. TrimAudio modal Before/After fields
+        await page.getByRole('button', { name: /Trim audio/i }).click();
+        const dialog = page.locator('dialog[open]');
+        await expect(dialog).toBeVisible();
+        const beforeBox = await dialog.getByLabel('Pre-roll (s)', { exact: true }).boundingBox();
+        const afterBox = await dialog.getByLabel('Post-roll (s)', { exact: true }).boundingBox();
+        const destBox = await dialog.getByRole('combobox', { name: 'Save as', exact: true }).boundingBox();
+        expect(beforeBox && afterBox && destBox).toBeTruthy();
+        expect(Math.abs(beforeBox!.y - afterBox!.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(beforeBox!.width - afterBox!.width)).toBeLessThanOrEqual(2);
+        expect(Math.abs(beforeBox!.x - destBox!.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs((afterBox!.x + afterBox!.width) - (destBox!.x + destBox!.width))).toBeLessThanOrEqual(2);
+        expect(beforeBox!.height).toBeGreaterThanOrEqual(44);
+        expect(afterBox!.height).toBeGreaterThanOrEqual(44);
+
+        await page.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+        errors.assertClean();
+      });
+    });
+
+    test.describe('Coarse-Pointer Tablet Touch Targets (820x1024, hasTouch)', () => {
+      test.use({ viewport: { width: 820, height: 1024 }, hasTouch: true, isMobile: true });
+
+      test('TabBuilderToolbar sliders and SongMarkersPanel icon/color controls keep >= 44px touch targets (AUD-008)', async ({
+        page,
+      }) => {
+        await stubExternalNetwork(page);
+        await installDesktopHarness(page);
+        await initTheme(page, 'dark');
+        const errors = attachErrorWatchers(page);
+
+        // 1. TabBuilderToolbar speed & volume sliders on coarse-pointer tablet
+        await gotoAppRoute(page, '#/tabs');
+        await page.getByRole('button', { name: /New Tab/i }).first().click();
+        await expect(page.locator('input[class*="speedSlider"]').first()).toBeVisible();
+        await expect(page.locator('input[class*="volumeSlider"]').first()).toBeVisible();
+        const sliderStats = await page.evaluate(() => {
+          const sliders = Array.from(
+            document.querySelectorAll<HTMLInputElement>('input[class*="speedSlider"], input[class*="volumeSlider"]'),
+          ).filter((el) => el.getBoundingClientRect().width > 0);
+          return sliders.map((el) => ({
+            cls: el.className,
+            height: el.getBoundingClientRect().height,
+            thumbVar: window.getComputedStyle(el).getPropertyValue('--slider-thumb-size').trim(),
+          }));
+        });
+        expect(sliderStats.length).toBeGreaterThanOrEqual(2);
+        for (const s of sliderStats) {
+          expect(s.height, `${s.cls} touch height >= 44`).toBeGreaterThanOrEqual(44);
+          expect(s.thumbVar, `${s.cls} coarse --slider-thumb-size`).toBe('1.35rem');
+        }
+
+        // 2. SongMarkersPanel .chipIconBtn and .colorDot touch targets
+        await gotoAppRoute(page, '#/track-extraction');
+        await page.getByText('Neon Riff (Studio Session)').first().click();
+        const addMarkerBtn = page.getByRole('button', { name: /^Marker$/i }).first();
+        await expect(addMarkerBtn).toBeVisible();
+        await addMarkerBtn.click();
+
+        const editMarkerBtn = page.locator('button[class*="chipIconBtn"]').first();
+        await expect(editMarkerBtn).toBeVisible();
+        const chipIconBox = await editMarkerBtn.boundingBox();
+        expect(chipIconBox).not.toBeNull();
+        expect(chipIconBox!.width, 'chipIconBtn width >= 44').toBeGreaterThanOrEqual(44);
+        expect(chipIconBox!.height, 'chipIconBtn height >= 44').toBeGreaterThanOrEqual(44);
+
+        await editMarkerBtn.click();
+        const colorDots = await page.evaluate(() =>
+          Array.from(document.querySelectorAll<HTMLButtonElement>('button[class*="colorDot"]')).map((el) => {
+            const r = el.getBoundingClientRect();
+            return {
+              width: r.width,
+              height: r.height,
+              bgClip: window.getComputedStyle(el).backgroundClip,
+            };
+          }),
+        );
+        expect(colorDots.length).toBeGreaterThanOrEqual(4);
+        for (const dot of colorDots) {
+          expect(dot.width, 'colorDot width >= 44').toBeGreaterThanOrEqual(44);
+          expect(dot.height, 'colorDot height >= 44').toBeGreaterThanOrEqual(44);
+          expect(dot.bgClip, 'colorDot uses content-box background-clip').toBe('content-box');
+        }
+
+        errors.assertClean();
+      });
+    });
+
+    test.describe('Mobile Landscape Safe-Area (852x393, hasTouch)', () => {
+      test.use({ viewport: { width: 852, height: 393 }, hasTouch: true, isMobile: true });
+
+      test('MobileRigJamDock respects --android-safe-bottom in phone landscape (AUD-007)', async ({
+        page,
+      }) => {
+        await stubExternalNetwork(page);
+        await installDesktopHarness(page);
+        await initTheme(page, 'dark');
+        const errors = attachErrorWatchers(page);
+
+        await page.addInitScript(() => {
+          Object.defineProperty(navigator, 'userAgent', { value: 'iPhone', configurable: true });
+          const internals = (
+            window as unknown as {
+              __TAURI_INTERNALS__: {
+                invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+              };
+            }
+          ).__TAURI_INTERNALS__;
+          const origInvoke = internals.invoke;
+          let recActive = false;
+          let recStartedAt = 0;
+          internals.invoke = async (cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'mobile_rec_start') {
+              recActive = true;
+              recStartedAt = Date.now();
+              return 'take-rig-landscape-1';
+            }
+            if (cmd === 'mobile_rec_status') {
+              return {
+                active: recActive,
+                takeId: recActive ? 'take-rig-landscape-1' : null,
+                elapsedSec: recActive ? Math.max(0.2, (Date.now() - recStartedAt) / 1000) : 0,
+                wetPeak: 0.35,
+                dryPeak: 0.28,
+                clipped: false,
+                droppedFrames: 0,
+                sampleRate: 48_000,
+                countInRemainingBeats: 0,
+              };
+            }
+            if (cmd === 'mobile_rec_discard' || cmd === 'mobile_rec_stop') {
+              recActive = false;
+              return null;
+            }
+            return origInvoke(cmd, args);
+          };
+        });
+
+        await gotoAppRoute(page, '#/rig-builder');
+        await page.evaluate(() => {
+          document.documentElement.style.setProperty('--android-safe-bottom', '21px');
+        });
+
+        await page.getByRole('button', { name: /^Record$/i }).click();
+        await page.getByRole('button', { name: /Start Recording/i }).click();
+
+        const rigDock = page.locator('section[aria-label="Live Rig Jam Recording"]');
+        await expect(rigDock).toBeVisible();
+
+        const dockMetrics = await rigDock.evaluate((el) => {
+          const cs = window.getComputedStyle(el);
+          // Scroll to top so sticky dock sits against its inset-block-end clearance
+          window.scrollTo(0, 0);
+          const rect = el.getBoundingClientRect();
+          return {
+            computedBottom: parseFloat(cs.bottom),
+            bottomClearance: window.innerHeight - rect.bottom,
+          };
+        });
+
+        expect(dockMetrics.computedBottom).toBeGreaterThanOrEqual(27);
+        expect(dockMetrics.bottomClearance).toBeGreaterThanOrEqual(26.5);
+
+        await rigDock.getByRole('button', { name: /Stop/i }).click();
+        errors.assertClean();
+      });
     });
   });
 });

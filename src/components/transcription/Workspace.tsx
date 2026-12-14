@@ -27,11 +27,11 @@ interface Props {
   saveClip: SaveClip;
 }
 
-function NumericField({label, value, min, max, change, decimals = 3, disabled = false}: {
-  label: string; value: number; min: number; max: number; change: (value: number) => void; decimals?: 0 | 3; disabled?: boolean;
+function NumericField({label, value, min, max, change, decimals = 3, disabled = false, className}: {
+  label: string; value: number; min: number; max: number; change: (value: number) => void; decimals?: 0 | 3; disabled?: boolean; className?: string;
 }) {
   const [draft, setDraft] = useState<string>();
-  return <label>{label}
+  return <label className={className}><span>{label}</span>
     <input type="number" step={decimals ? 0.001 : 1} min={min} max={max} disabled={disabled} value={draft ?? value.toFixed(decimals)}
       onChange={e => setDraft(e.target.value)}
       onKeyDown={e => {
@@ -67,21 +67,26 @@ function Anchors({passage, times, position, update}: {
   const fieldMax = noRoom ? max : max - 0.001;
   return <details className={styles.anchors}>
     <summary>{t('transcription.anchors')} · {Object.keys(anchors).length}</summary>
-    <div className={styles.row}>
-      <label>{t('ramp.bar')}
-        <select value={bar} onChange={e => select(+e.target.value)}>
-          {times.slice(1,-1).map((_,i) => <option key={i} value={i+1}>{i+2}{anchors[i+1] ? ' •' : ''}</option>)}
-        </select>
-      </label>
-      <NumericField key={bar} label={t('transcription.start')} min={fieldMin} max={fieldMax} disabled={noRoom}
-        value={times[bar]!} change={set}/>
-      <Button size="sm" icon="bookmark_add" disabled={position <= min || position >= max}
-        onClick={() => set(position)}>{t('transcription.pin')}</Button>
-      {anchors[bar] !== undefined && <Button size="sm" onClick={() => {
-        const next = {...anchors};
-        delete next[bar];
-        update({anchors:next});
-      }}>{t('common.reset')}</Button>}
+    <div className={styles.anchorControls}>
+      <div className={styles.fieldGrid}>
+        <label className={styles.field}>
+          <span>{t('ramp.bar')}</span>
+          <select value={bar} onChange={e => select(+e.target.value)}>
+            {times.slice(1,-1).map((_,i) => <option key={i} value={i+1}>{i+2}{anchors[i+1] ? ' •' : ''}</option>)}
+          </select>
+        </label>
+        <NumericField className={styles.field} key={bar} label={t('transcription.start')} min={fieldMin} max={fieldMax} disabled={noRoom}
+          value={times[bar]!} change={set}/>
+      </div>
+      <div className={styles.row}>
+        <Button size="sm" icon="bookmark_add" disabled={position <= min || position >= max}
+          onClick={() => set(position)}>{t('transcription.pin')}</Button>
+        {anchors[bar] !== undefined && <Button size="sm" onClick={() => {
+          const next = {...anchors};
+          delete next[bar];
+          update({anchors:next});
+        }}>{t('common.reset')}</Button>}
+      </div>
     </div>
   </details>;
 }
@@ -210,9 +215,9 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
           <Speed speed={speed} change={speed => patch({speed})}/>
           <label><input type="checkbox" checked={loop} onChange={() => patch({loop:!loop})}/>{t('common.loop')}</label>
         </div>
-        <div className={styles.row} key={passage.id}>
-          <NumericField label={t('transcription.start')} min={0} max={end-0.25} value={start} change={a => range(a,end)}/>
-          <NumericField label={t('transcription.end')} min={start+0.25} max={duration} value={end} change={b => range(start,b)}/>
+        <div className={`${styles.fieldGrid} ${styles.rangeFields}`} key={passage.id}>
+          <NumericField className={styles.field} label={t('transcription.start')} min={0} max={end-0.25} value={start} change={a => range(a,end)}/>
+          <NumericField className={styles.field} label={t('transcription.end')} min={start+0.25} max={duration} value={end} change={b => range(start,b)}/>
         </div>
       </div>
       {error && <p role="alert">{t('transcription.playError')}</p>}
@@ -220,22 +225,25 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
         onRange={range} onSeek={seekTo} anchors={times.slice(1,-1)} rows={rows} jump={jumpToLocation}
         addMarker={() => { pause(); setEdit({kind:'add',start:position}); }}/>}
       <div className={styles.split}>
-        <div className={styles.row}>
-          <label>{t('transcription.passage')}
+        <div className={styles.passageRow}>
+          <label className={`${styles.field} ${styles.passageField}`}>
+            <span>{t('transcription.passage')}</span>
             <select className={styles.passage} value={active} onChange={e => choose(+e.target.value)}>
               {passages.map((p,i) => <option key={p.id} value={i}>
                 {p.complete ? '✓ ' : ''}{p.name || i+1} · {time(p.start)}–{time(p.end)}
               </option>)}
             </select>
           </label>
-          <Button icon="edit" variant="ghost" size="sm" aria-label={t('ui.rename')} title={t('ui.rename')}
-            onClick={() => rename(rows.find(r => r.active)!)}/>
-          <Button icon="add" size="sm" disabled={duration - position < 0.25}
-            onClick={() => choose(passages.length, [...passages, nextPassage(passage, duration, position)])}>
-            {t('transcription.add')}
-          </Button>
-          {passages.length > 1 && <Button size="sm" icon="delete" variant="ghost" aria-label={t('common.delete')} title={t('common.delete')}
-            onClick={() => {pause(); setRemove({id:passage.id, editedAt:project.editedAt});}}/>}
+          <div className={styles.row}>
+            <Button icon="edit" variant="ghost" size="sm" aria-label={t('ui.rename')} title={t('ui.rename')}
+              onClick={() => rename(rows.find(r => r.active)!)}/>
+            <Button icon="add" size="sm" disabled={duration - position < 0.25}
+              onClick={() => choose(passages.length, [...passages, nextPassage(passage, duration, position)])}>
+              {t('transcription.add')}
+            </Button>
+            {passages.length > 1 && <Button size="sm" icon="delete" variant="ghost" aria-label={t('common.delete')} title={t('common.delete')}
+              onClick={() => {pause(); setRemove({id:passage.id, editedAt:project.editedAt});}}/>}
+          </div>
         </div>
         <div className={styles.row}>
           <Button icon={passage.complete ? 'check_circle' : 'radio_button_unchecked'} aria-pressed={passage.complete}

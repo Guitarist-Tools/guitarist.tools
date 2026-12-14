@@ -1,26 +1,56 @@
 @layer components {
   .stack {
     display: grid;
-    min-width: 0;
+    min-inline-size: 0;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-2);
+    gap: var(--space-3);
   }
 
-  .row {
+  .actions {
+    --control-height: var(--control-height-md);
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-2);
-    align-items: end;
+    min-inline-size: 0;
   }
 
-  .row label {
+  .fieldGrid {
+    --control-height: var(--control-height-md);
     display: grid;
-    min-width: 0;
-    max-width: 100%;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+    align-items: end;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .fieldGrid .field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    min-inline-size: 0;
+    max-inline-size: 100%;
     gap: var(--space-1);
     font-size: var(--text-sm);
+    color: var(--text-secondary);
   }
 
-  .row select { min-width: 0; max-width: 100%; }
-  .row input { width: 6rem; }
+  .fieldGrid .field :is(select, input, input[type='number']) {
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    min-block-size: var(--control-height);
+    color: var(--text-primary);
+  }
+
+  @container (max-width: 30rem) {
+    .fieldGrid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2);
+    }
+
+    .fieldWideCompact {
+      grid-column: 1 / -1;
+    }
+  }
 }

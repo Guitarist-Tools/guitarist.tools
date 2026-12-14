@@ -271,9 +271,10 @@ function Arrangement({ study, update }: FieldsProps) {
         update({ meters: meters.filter((_, k) => k !== i) });
       } : undefined}
       change={m => update({ meters: meters.map((v, k) => k === i ? m : v) })} />)}
-    <div className={styles.row}>
+    <div className={styles.fieldGrid}>
       <NumberField label={t('common.tempo') + ' (BPM)'} min={20} max={400} value={study.bpm} onChange={bpm => update({ bpm })}/>
-      <label>{t('study.beat')}
+      <label className={styles.field}>
+        <span>{t('study.beat')}</span>
         <select value={custom ? '' : beat.join('/')} onChange={e => {
           const preset = tempoNotes.find(([note]) => note.join('/') === e.target.value);
           setCustom(!preset);
@@ -320,7 +321,7 @@ function Semitones({ title, value, max, change, help }: {
 function Playback({ study, update }: FieldsProps) {
   const { t } = useI18n();
   return <>
-    <div className={styles.row}>
+    <div className={`${styles.fieldGrid} ${styles.fieldGrid2}`}>
       <NumberField label={t('songs.countIn') + ' · ' + t('study.bars')} min={0} max={8} value={study.countIn}
         onChange={countIn => update({ countIn })}/>
       <NumberField label={t('harmonic.reps')} min={1} max={999} value={study.repeats} onChange={repeats => update({ repeats })}/>
@@ -370,7 +371,7 @@ export function StudySettings({ study, update, template, defaultTuning, onTuning
           aria-label={t('bass.drill.stringLabel') + ' ' + (i+1)}
           onClick={() => update({ strings: toggle(study.strings,i+1) })}>{i+1}</button>)}
       </div>
-      <div className={styles.row}>
+      <div className={`${styles.fieldGrid} ${styles.fieldGrid2}`}>
         <NumberField label={t('builder.baseFret')} min={0} max={24} value={study.frets[0]} onChange={n => update({ frets: [n,study.frets[1]] })}/>
         <NumberField label={t('heatmap.lastFret')} min={0} max={24} value={study.frets[1]} onChange={n => update({ frets: [study.frets[0],n] })}/>
       </div>

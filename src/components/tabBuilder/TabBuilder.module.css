@@ -2705,5 +2705,11 @@
       block-size: auto;
       min-block-size: var(--target-size);
     }
+
+    .speedSlider,
+    .volumeSlider {
+      --slider-thumb-size: 1.35rem;
+      block-size: var(--target-size);
+    }
   }
 }

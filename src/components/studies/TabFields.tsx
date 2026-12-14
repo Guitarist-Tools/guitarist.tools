@@ -53,10 +53,13 @@ export function TabFields({ study, onChange }: Props) {
 
   if (!tab) return null;
   return <div className={styles.stack}>
-    <div className={styles.row}>
+    <div className={styles.actions}>
       <Button size="sm" icon="edit" onClick={() => { setNeedsStrings(false); setDraft(tab); }}>{t('ui.editTab')}</Button>
       <Button size="sm" icon="upload" onClick={() => setUpload(true)}>{t('tabs.uploadTab')}</Button>
-      {tabs.length > 0 && <label>{t('tabs.myTabs')}
+    </div>
+    {tabs.length > 0 && <div className={styles.fieldGrid}>
+      <label className={styles.field}>
+        <span>{t('tabs.myTabs')}</span>
         <select value={doc?.id ?? ''} onChange={e => {
           const item = tabs.find(t => t.id === e.target.value);
           if (item) choose(item);
@@ -64,25 +67,32 @@ export function TabFields({ study, onChange }: Props) {
           <option value="" disabled>—</option>
           {tabs.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
         </select>
-      </label>}
-    </div>
-
-    {doc && !!tracks.length && <div className={styles.row}>
-      <label>{t('ui.trackPart')}
-        <select value={track?.id ?? ''} onChange={e => choose(doc, e.target.value)}>
-          <option value="" disabled>—</option>
-          {tracks.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
       </label>
-      {track && <>
-        <label>{t('markers.from')}
-          <input type="number" min={1} max={to} value={from || ''}
-            onChange={e => setSelection({ ...range!, from: Number(e.target.value) })} />
+    </div>}
+
+    {doc && !!tracks.length && <>
+      <div className={styles.fieldGrid}>
+        <label className={`${styles.field} ${styles.fieldWideCompact}`}>
+          <span>{t('ui.trackPart')}</span>
+          <select value={track?.id ?? ''} onChange={e => choose(doc, e.target.value)}>
+            <option value="" disabled>—</option>
+            {tracks.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
         </label>
-        <label>{t('markers.to')}
-          <input type="number" min={from} max={track.bars.length} value={to || ''}
-            onChange={e => setSelection({ ...range!, to: Number(e.target.value) })} />
-        </label>
+        {track && <>
+          <label className={styles.field}>
+            <span>{t('markers.from')}</span>
+            <input type="number" min={1} max={to} value={from || ''}
+              onChange={e => setSelection({ ...range!, from: Number(e.target.value) })} />
+          </label>
+          <label className={styles.field}>
+            <span>{t('markers.to')}</span>
+            <input type="number" min={from} max={track.bars.length} value={to || ''}
+              onChange={e => setSelection({ ...range!, to: Number(e.target.value) })} />
+          </label>
+        </>}
+      </div>
+      {track && <div className={styles.actions}>
         <Button size="sm" disabled={!valid} onClick={() => {
           const next = tabFromDocument(doc, track, from, to);
           if (updating) {
@@ -92,8 +102,8 @@ export function TabFields({ study, onChange }: Props) {
             setSelection(undefined);
           }
         }}>{t(updating ? 'study.update' : 'studyTab.use')}</Button>
-      </>}
-    </div>}
+      </div>}
+    </>}
     {doc && !tracks.length && <small role="status">{t('studyTab.noTrack')}</small>}
     {updating && doc.updatedAt !== tab.source?.updatedAt && <small role="status">{t('studyTab.changed')}</small>}
 

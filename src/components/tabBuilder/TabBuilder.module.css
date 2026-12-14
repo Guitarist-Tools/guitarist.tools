@@ -702,7 +702,7 @@
   }
 
   .clefFooterSpacer {
-    block-size: 1rem;
+    block-size: 20px;
   }
 
   .systemMeasures {
@@ -1234,6 +1234,7 @@
     border-inline-start: 1px dotted var(--tab-line);
   }
 
+  .measureStaffSelected,
   .colSelected {
     background: var(--tab-selection);
     box-shadow: var(--tab-range-edges);
@@ -1247,6 +1248,101 @@
 
   .colPlaying.colSelected {
     box-shadow: var(--tab-playhead), var(--tab-range-edges);
+  }
+
+  .loopHandlesOverlay {
+    position: absolute;
+    inset-block: var(--ed-inset);
+    inset-inline: 0.12rem;
+    display: grid;
+    pointer-events: none;
+    z-index: 6;
+  }
+
+  .loopHandleSlot {
+    position: relative;
+    block-size: 100%;
+    pointer-events: none;
+  }
+
+  .loopHandle {
+    position: absolute;
+    inset-block: -5px;
+    inline-size: 0.75rem;
+    min-block-size: auto;
+    padding: 0;
+    border: 0;
+    border-block: 4px solid var(--tab-accent);
+    border-radius: 3px;
+    background: transparent;
+    cursor: ew-resize;
+    pointer-events: auto;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .loopHandle {
+      transition: transform 80ms ease, filter 80ms ease;
+    }
+  }
+
+  /* Generous invisible grab target so touch & mouse resizing never misses */
+  .loopHandle::before {
+    content: '';
+    position: absolute;
+    inset-block: -12px;
+    inset-inline: -10px;
+  }
+
+  .loopHandle::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(50% - 1.25px);
+    inline-size: 2.5px;
+    background: var(--tab-accent);
+  }
+
+  .loopHandle:hover,
+  .loopHandle:focus-visible {
+    transform: scaleX(1.18);
+    filter: brightness(1.12);
+  }
+
+  .loopHandle:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .loopHandleStart {
+    inset-inline-start: -0.375rem;
+  }
+
+  .loopHandleEnd {
+    inset-inline-end: -0.375rem;
+  }
+
+  @media (pointer: coarse) {
+    .loopHandle {
+      inset-block: -7px;
+      inline-size: 0.875rem;
+      border-block-width: 5px;
+    }
+
+    .loopHandle::before {
+      inset-block: -14px;
+      inset-inline: -16px;
+    }
+
+    .loopHandleStart {
+      inset-inline-start: -0.4375rem;
+    }
+
+    .loopHandleEnd {
+      inset-inline-end: -0.4375rem;
+    }
   }
 
   .colPlaying::before {
@@ -1382,12 +1478,12 @@
     flex-direction: column;
     gap: 0.06rem;
     padding-inline: 0.12rem;
-    min-block-size: 1rem;
+    min-block-size: 20px;
   }
 
   .rhythmSvg {
     inline-size: 100%;
-    block-size: 1.05rem;
+    block-size: 20px;
     color: var(--tab-label);
     display: block;
     overflow: visible;

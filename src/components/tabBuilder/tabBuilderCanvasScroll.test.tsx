@@ -4,6 +4,7 @@ import {
   buildVirtualLayoutCacheKey,
   computeMountedScrollCompensationPx,
   getEditorVirtualRowMetrics,
+  resolveStepInBarFromRatio,
   shouldStartCellDragSelection,
 } from './tabCanvasGeometry';
 
@@ -14,6 +15,24 @@ describe('TabBuilderCanvas scroll & pointer guards', () => {
     expect(shouldStartCellDragSelection({ button: 0, ctrlKey: true, pointerType: 'mouse' })).toBe(false);
     expect(shouldStartCellDragSelection({ button: 0, ctrlKey: false, pointerType: 'mouse' })).toBe(true);
     expect(shouldStartCellDragSelection({ button: 0, ctrlKey: false, pointerType: 'pen' })).toBe(true);
+  });
+
+  it('maps horizontal drag ratios to actual stepInBar values on sparse and empty bars', () => {
+    const sparseCols = [
+      { stepInBar: 0 },
+      { stepInBar: 4 },
+      { stepInBar: 8 },
+      { stepInBar: 12 },
+    ];
+    const edges = [0.25, 0.5, 0.75, 1];
+    expect(resolveStepInBarFromRatio(sparseCols, 16, edges, 0.1)).toBe(0);
+    expect(resolveStepInBarFromRatio(sparseCols, 16, edges, 0.35)).toBe(4);
+    expect(resolveStepInBarFromRatio(sparseCols, 16, edges, 0.65)).toBe(8);
+    expect(resolveStepInBarFromRatio(sparseCols, 16, edges, 0.9)).toBe(12);
+
+    // Empty bars fall back to uniform stepsPerBar subdivision
+    expect(resolveStepInBarFromRatio([], 8, [], 0.0)).toBe(0);
+    expect(resolveStepInBarFromRatio([], 8, [], 0.99)).toBe(7);
   });
 
   it('uses coarse-pointer 44px touch header height and study layout CSS metrics accurately', () => {

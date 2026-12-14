@@ -27,7 +27,6 @@ import {
   computeBarColumnGeometry,
   DEFAULT_SHEET_WIDTH_PX,
   packBarsIntoFixedSystems,
-  resolveColumnIndexFromRatio,
   type PackedTabSystem,
 } from '../../domain/tabSheetLayout';
 import {
@@ -43,6 +42,10 @@ import {
   type TabSelectionRange,
   type TabStepPos,
 } from '../../domain/tabBuilder';
+import {
+  adjustTabLoopRangeByKey,
+  getLoopSliderMetrics,
+} from '../tabs/tabLoopKeyboard';
 import { TabBuilderMeasure } from './TabBuilderMeasure';
 import {
   buildVirtualLayoutCacheKey,
@@ -52,6 +55,7 @@ import {
   EDITOR_VIRTUAL_OVERSCAN_ABOVE,
   EDITOR_VIRTUAL_OVERSCAN_BELOW,
   getEditorVirtualRowMetrics,
+  resolveStepInBarFromRatio,
   shouldStartCellDragSelection,
 } from './tabCanvasGeometry';
 import styles from './TabBuilder.module.css';
@@ -155,6 +159,7 @@ function packStudyBars(bars: readonly TabBar[], width: number): PackedTabSystem[
 interface CachedBarBox {
   barIndex: number;
   stepsPerBar: number;
+  columns: readonly { readonly stepInBar: number }[];
   normalizedEdges: readonly number[];
   left: number;
   right: number;
@@ -191,14 +196,74 @@ function resolveStepFromBoxes(
   if (!best) return null;
   const width = Math.max(1, best.right - best.left);
   const ratio = Math.max(0, Math.min(0.9999, (clientX - best.left) / width));
-  const stepInBar =
-    best.normalizedEdges.length > 0
-      ? resolveColumnIndexFromRatio(best.normalizedEdges, ratio)
-      : Math.floor(ratio * best.stepsPerBar);
+  const stepInBar = resolveStepInBarFromRatio(
+    best.columns,
+    best.stepsPerBar,
+    best.normalizedEdges,
+    ratio,
+  );
   return {
     barIndex: best.barIndex,
     stepInBar,
   };
+}
+
+function resolveEditorStepAtClientPoint(
+  root: HTMLElement,
+  bars: readonly TabBar[],
+  clientX: number,
+  clientY: number,
+): TabStepPos | null {
+  const staffEls = root.querySelectorAll<HTMLElement>('[data-bar-staff="true"]');
+  if (staffEls.length === 0) return null;
+
+  const barByIndex = new Map<number, TabBar>();
+  for (const b of bars) {
+    barByIndex.set(b.index, b);
+  }
+
+  let bestEl: HTMLElement | null = null;
+  let bestRect: DOMRect | null = null;
+  let bestDist = Infinity;
+
+  for (let i = 0; i < staffEls.length; i += 1) {
+    const el = staffEls[i]!;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    if (clientY >= rect.top - 20 && clientY <= rect.bottom + 20 && clientX >= rect.left && clientX <= rect.right) {
+      bestEl = el;
+      bestRect = rect;
+      break;
+    }
+    const dy = clientY < rect.top ? rect.top - clientY : clientY > rect.bottom ? clientY - rect.bottom : 0;
+    const dx = clientX < rect.left ? rect.left - clientX : clientX > rect.right ? clientX - rect.right : 0;
+    const dist = dy * 4 + dx;
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestEl = el;
+      bestRect = rect;
+    }
+  }
+
+  if (!bestEl || !bestRect) return null;
+  const barIndex = Number(bestEl.dataset.barIdx);
+  const stepsPerBar = Number(bestEl.dataset.steps) || 16;
+  if (!Number.isFinite(barIndex)) return null;
+
+  const barObj = barByIndex.get(barIndex);
+  const width = Math.max(1, bestRect.width);
+  const ratio = Math.max(0, Math.min(0.9999, (clientX - bestRect.left) / width));
+  const normalizedEdges = barObj
+    ? computeBarColumnGeometry(barObj.columns, width).normalizedEdges
+    : [];
+  const stepInBar = resolveStepInBarFromRatio(
+    barObj?.columns ?? [],
+    stepsPerBar,
+    normalizedEdges,
+    ratio,
+  );
+
+  return { barIndex, stepInBar };
 }
 
 function rangesEqual(a: TabSelectionRange | null, b: TabSelectionRange | null): boolean {
@@ -220,6 +285,7 @@ interface TabBuilderCanvasProps {
   tuning?: GuitarTuningConfig;
   cursor: TabCursor;
   selection: TabSelectionRange | null;
+  loopEnabled?: boolean;
   playCursor: { bar: number; step: number } | null;
   subscribePlayCursor?: (
     listener: (pos: { bar: number; step: number } | null) => void,
@@ -256,6 +322,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
   cursor,
   selection,
+  loopEnabled = false,
   playCursor,
   subscribePlayCursor,
   isPlaying = false,
@@ -329,6 +396,10 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   } | null>(null);
 
   const barsRef = useRef(bars);
+  const selectionRef = useRef(selection);
+  const loopEnabledRef = useRef(loopEnabled);
+  const loopHandleDragCleanupRef = useRef<(() => void) | null>(null);
+  const pendingLoopHandleFocusRef = useRef<'start' | 'end' | null>(null);
   const callbacksRef = useRef({
     onSelectCell,
     onSelectionChange,
@@ -344,6 +415,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   });
   useEffect(() => {
     barsRef.current = bars;
+    selectionRef.current = selection;
+    loopEnabledRef.current = loopEnabled;
     callbacksRef.current = {
       onSelectCell,
       onSelectionChange,
@@ -367,6 +440,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       }
       d?.cleanupListeners?.();
       dragRef.current = null;
+      loopHandleDragCleanupRef.current?.();
+      loopHandleDragCleanupRef.current = null;
     };
   }, []);
 
@@ -426,6 +501,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
           boxes.push({
             barIndex,
             stepsPerBar,
+            columns: barObj?.columns ?? [],
             normalizedEdges,
             left: rect.left,
             right: rect.right,
@@ -538,6 +614,213 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     callbacksRef.current.onSelectCell(cell, e.shiftKey);
   }, []);
 
+  const handleLoopHandlePointerDown = useCallback(
+    (edge: 'start' | 'end', e: ReactPointerEvent<HTMLButtonElement>) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const current = selectionRef.current;
+      if (!loopEnabledRef.current || !current) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const anchor: TabStepPos =
+        edge === 'start'
+          ? { barIndex: current.endBar, stepInBar: current.endStep }
+          : { barIndex: current.startBar, stepInBar: current.startStep };
+
+      const handleEl = e.currentTarget;
+      const isTouch = e.pointerType === 'touch';
+      const activePointerId = e.pointerId;
+      const scroller = findVerticalScrollParent(surfaceRef.current);
+      let pendingX = e.clientX;
+      let pendingY = e.clientY;
+      let lastRange: TabSelectionRange | null = current;
+      let rafId: number | null = null;
+      let finished = false;
+
+      const AUTO_SCROLL_EDGE_PX = 64;
+      const AUTO_SCROLL_STEP_PX = 12;
+
+      const applyAtPoint = (clientX: number, clientY: number) => {
+        const surface = surfaceRef.current;
+        if (!surface) return;
+        const hovered = resolveEditorStepAtClientPoint(surface, barsRef.current, clientX, clientY);
+        if (!hovered) return;
+        const nextRange = normalizeSelectionRange(anchor, hovered);
+        if (!rangesEqual(lastRange, nextRange)) {
+          lastRange = nextRange;
+          callbacksRef.current.onSelectionChange(nextRange);
+        }
+      };
+
+      const flushFrame = () => {
+        rafId = null;
+        if (finished) return;
+
+        let shouldContinueScroll = false;
+        if (scroller) {
+          const sRect = scroller.getBoundingClientRect();
+          if (
+            pendingY > sRect.bottom - AUTO_SCROLL_EDGE_PX &&
+            scroller.scrollTop < scroller.scrollHeight - scroller.clientHeight
+          ) {
+            scroller.scrollTop += AUTO_SCROLL_STEP_PX;
+            shouldContinueScroll = true;
+          } else if (pendingY < sRect.top + AUTO_SCROLL_EDGE_PX && scroller.scrollTop > 0) {
+            scroller.scrollTop = Math.max(0, scroller.scrollTop - AUTO_SCROLL_STEP_PX);
+            shouldContinueScroll = true;
+          }
+        } else if (typeof window !== 'undefined') {
+          const vh = window.innerHeight || 720;
+          const stickyBottom =
+            document
+              .querySelector<HTMLElement>('[data-mobile-tab-toolbar="true"], [data-tab-player-controls="true"]')
+              ?.getBoundingClientRect().bottom ?? 0;
+          const topEdge = Math.max(AUTO_SCROLL_EDGE_PX, stickyBottom + 24);
+          if (pendingY > vh - AUTO_SCROLL_EDGE_PX) {
+            const prevY = window.scrollY;
+            window.scrollBy(0, AUTO_SCROLL_STEP_PX);
+            if (window.scrollY !== prevY) shouldContinueScroll = true;
+          } else if (pendingY < topEdge && window.scrollY > 0) {
+            window.scrollBy(0, -AUTO_SCROLL_STEP_PX);
+            shouldContinueScroll = true;
+          }
+        }
+
+        applyAtPoint(pendingX, pendingY);
+        if (shouldContinueScroll && rafId === null) {
+          rafId = window.requestAnimationFrame(flushFrame);
+        }
+      };
+
+      const scheduleFrame = () => {
+        if (rafId === null) {
+          rafId = window.requestAnimationFrame(flushFrame);
+        }
+      };
+
+      const onWindowMove = (ev: PointerEvent) => {
+        if (ev.pointerId !== activePointerId) return;
+        pendingX = ev.clientX;
+        pendingY = ev.clientY;
+        scheduleFrame();
+      };
+
+      // Attach non-passive touchmove to BOTH the original touchstart target (handleEl) and window:
+      // under iOS Safari / WKWebView, once React unmounts handleEl across bars mid-drag, touchmove
+      // continues firing directly on handleEl without bubbling to window.
+      const onTouchMove = (ev: TouchEvent) => {
+        if (ev.cancelable) ev.preventDefault();
+        if (isTouch && ev.touches.length > 0) {
+          const t = ev.touches[0]!;
+          pendingX = t.clientX;
+          pendingY = t.clientY;
+          scheduleFrame();
+        }
+      };
+
+      const cleanup = () => {
+        if (finished) return;
+        finished = true;
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        window.removeEventListener('pointermove', onWindowMove);
+        window.removeEventListener('pointerup', onWindowEnd);
+        window.removeEventListener('pointercancel', onWindowEnd);
+        window.removeEventListener('touchmove', onTouchMove);
+        handleEl.removeEventListener('touchmove', onTouchMove);
+        handleEl.removeEventListener('touchend', onHandleTouchEnd);
+        handleEl.removeEventListener('touchcancel', onHandleTouchCancel);
+        loopHandleDragCleanupRef.current = null;
+        setIsDragging(false);
+      };
+
+      const onWindowEnd = (ev: PointerEvent) => {
+        if (ev.pointerId !== activePointerId) return;
+        if (ev.type === 'pointerup') {
+          applyAtPoint(ev.clientX, ev.clientY);
+        }
+        cleanup();
+        lastPointerUpAtRef.current = performance.now();
+      };
+
+      const onHandleTouchEnd = (ev: TouchEvent) => {
+        const t = ev.changedTouches[0];
+        if (t) {
+          applyAtPoint(t.clientX, t.clientY);
+        }
+        cleanup();
+        lastPointerUpAtRef.current = performance.now();
+      };
+
+      const onHandleTouchCancel = () => {
+        cleanup();
+        lastPointerUpAtRef.current = performance.now();
+      };
+
+      loopHandleDragCleanupRef.current?.();
+      loopHandleDragCleanupRef.current = cleanup;
+      setIsDragging(true);
+
+      window.addEventListener('pointermove', onWindowMove, { passive: true });
+      window.addEventListener('pointerup', onWindowEnd);
+      window.addEventListener('pointercancel', onWindowEnd);
+      window.addEventListener('touchmove', onTouchMove, { passive: false });
+      handleEl.addEventListener('touchmove', onTouchMove, { passive: false });
+      handleEl.addEventListener('touchend', onHandleTouchEnd);
+      handleEl.addEventListener('touchcancel', onHandleTouchCancel);
+    },
+    [],
+  );
+
+  const handleAdjustLoopHandle = useCallback((edge: 'start' | 'end', key: string) => {
+    const current = selectionRef.current;
+    if (!loopEnabledRef.current || !current) return;
+    const next = adjustTabLoopRangeByKey(barsRef.current, current, edge, key);
+    if (!next) return;
+    pendingLoopHandleFocusRef.current = edge;
+
+    const targetBar = edge === 'start' ? next.startBar : next.endBar;
+    const targetSysIdx = barToSystemIdxRef.current.get(targetBar) ?? -1;
+    const layout = virtualLayoutRef.current;
+    if (shouldVirtualizeRef.current && layout && targetSysIdx >= 0) {
+      const cur = virtualRangeRef.current;
+      if (targetSysIdx < cur.startIdx || targetSysIdx > cur.endIdx) {
+        pendingScrollSysRef.current = { type: 'cursor', sysIdx: targetSysIdx };
+        const scroller = findVerticalScrollParent(surfaceRef.current);
+        const vpH =
+          scroller?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight || 720 : 720);
+        const targetTop = Math.max(0, (layout.offsets[targetSysIdx] ?? 0) - 8);
+        const nextWin = computeVirtualSystemWindow({
+          layout,
+          scrollTop: targetTop,
+          viewportHeight: vpH,
+          overscanAbove: VIRTUAL_OVERSCAN_ABOVE,
+          overscanBelow: VIRTUAL_OVERSCAN_BELOW,
+          pinnedSystemIdx: targetSysIdx,
+        });
+        setVirtualRange((prev) =>
+          prev.startIdx === nextWin.startIdx && prev.endIdx === nextWin.endIdx
+            ? prev
+            : { startIdx: nextWin.startIdx, endIdx: nextWin.endIdx },
+        );
+      }
+    }
+
+    callbacksRef.current.onSelectionChange(next);
+  }, []);
+
+  const loopMetrics = useMemo(
+    () => (loopEnabled && selection ? getLoopSliderMetrics(bars, selection) : null),
+    [bars, loopEnabled, selection],
+  );
+  const loopSliderMax = loopMetrics ? Math.max(0, loopMetrics.positions.length - 1) : 0;
+  const loopStartValue = loopMetrics?.startIdx ?? 0;
+  const loopEndValue = loopMetrics?.endIdx ?? 0;
+  const loopStartText = selection ? `Bar ${selection.startBar + 1}, step ${selection.startStep + 1}` : '';
+  const loopEndText = selection ? `Bar ${selection.endBar + 1}, step ${selection.endStep + 1}` : '';
+
   const systems = useMemo(
     () => studyLayout ? packStudyBars(bars, containerWidthPx) : packBarsIntoFixedSystems(bars, containerWidthPx),
     [bars, containerWidthPx, studyLayout],
@@ -609,6 +892,17 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   const renderEnd = shouldVirtualize
     ? Math.max(renderStart, Math.min(virtualRange.endIdx, systems.length - 1))
     : systems.length - 1;
+
+  useEffect(() => {
+    const edge = pendingLoopHandleFocusRef.current;
+    if (!edge) return;
+    const handle = surfaceRef.current?.querySelector<HTMLButtonElement>(
+      `[data-loop-handle="${edge}"]`,
+    );
+    if (!handle) return;
+    pendingLoopHandleFocusRef.current = null;
+    handle.focus({ preventScroll: true });
+  }, [selection, renderStart, renderEnd]);
 
   const virtualTopSpacerPx =
     shouldVirtualize && virtualLayout && renderStart > 0
@@ -1161,6 +1455,9 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                   selectionEndStep =
                     bar.index === selection.endBar ? selection.endStep : Math.max(0, bar.stepsPerBar - 1);
                 }
+                const hasLoopStartHandle = Boolean(loopEnabled && selection && bar.index === selection.startBar);
+                const hasLoopEndHandle = Boolean(loopEnabled && selection && bar.index === selection.endBar);
+                const hasAnyLoopHandle = hasLoopStartHandle || hasLoopEndHandle;
 
                 return (
                   <TabBuilderMeasure
@@ -1182,6 +1479,13 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     playStep={playStep}
                     selectionStartStep={selectionStartStep}
                     selectionEndStep={selectionEndStep}
+                    hasLoopStartHandle={hasLoopStartHandle}
+                    hasLoopEndHandle={hasLoopEndHandle}
+                    loopSliderMax={hasAnyLoopHandle ? loopSliderMax : 0}
+                    loopStartValue={hasAnyLoopHandle ? loopStartValue : 0}
+                    loopEndValue={hasAnyLoopHandle ? loopEndValue : 0}
+                    loopStartText={hasAnyLoopHandle ? loopStartText : ''}
+                    loopEndText={hasAnyLoopHandle ? loopEndText : ''}
                     isInvalidBar={validation ? !validation.isValid : false}
                     validationBadge={validation && !validation.isValid ? (validation.badgeLabel ?? undefined) : undefined}
                     validationMessage={validation && !validation.isValid ? (validation.message ?? undefined) : undefined}
@@ -1190,6 +1494,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     matchMap={matchMap}
                     onCellPointerDown={handleCellPointerDown}
                     onCellClick={handleCellClick}
+                    onLoopHandlePointerDown={handleLoopHandlePointerDown}
+                    onAdjustLoopHandle={handleAdjustLoopHandle}
                     onSeekPlayCursor={stableSeekPlayCursor}
                     onEditBarLabel={stableEditBarLabel}
                     onCommitBarLabel={stableCommitBarLabel}

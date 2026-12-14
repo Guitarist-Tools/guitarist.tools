@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { StudyRange } from '../../domain/studyTimeline';
 import type { TabMaterial } from '../../domain/studies';
+import { barHasHeadroomArticulations } from '../../domain/tabArticulationGeometry';
 import {
   computeBarColumnGeometry,
   packBarsIntoFixedSystems,
@@ -38,6 +39,15 @@ const ROW = 24;
 const GUTTER = 36;
 const INSET = 12;
 const SCORE_SPACE_EPSILON_PX = 2;
+
+function barHasWideNotation(measure: TabMaterial['bars'][number]): boolean {
+  return measure.columns.some(column =>
+    Boolean(column.chordName || column.annotation) ||
+    column.notes.some(note =>
+      Boolean(note.ghost || note.whammy) ||
+      note.trillFret !== undefined ||
+      note.bendStyle === 'hold'));
+}
 
 type StaffProps = Pick<Props, 'tab' | 'bar'> & { width: number; fingering: boolean };
 
@@ -182,10 +192,18 @@ export const CompactTab = memo(function CompactTab({
         measure.columns.filter(column => column.notes.length || column.restDurationSteps).length <= 8));
     const pair = sparse && tab.bars.length > 1 && available >= 2 * 280;
     const target = pair ? Math.floor(available / 2) : available;
+    // Keep 4-bar studies in balanced 2×2 rows, and skip compacting when wide
+    // fixed-size labels or GP8 badges would collide on narrow 8-column bars.
+    const compact = sparse && tab.bars.length > 4 && !tab.bars.some(barHasWideNotation);
     const zoom = sparse
-      ? Math.max(1.1, Math.min(2.6, target / UNIFORM_MEASURE_MIN_WIDTH_PX))
+      ? Math.max(1.1, Math.min(compact ? 2.2 : 2.6, target / UNIFORM_MEASURE_MIN_WIDTH_PX))
       : 1.45;
-    return packBarsIntoFixedSystems(tab.bars, available + GUTTER, zoom, GUTTER);
+    return packBarsIntoFixedSystems(tab.bars, available + GUTTER, zoom, GUTTER).map(system => ({
+      ...system,
+      // A single mark above the staff needs clearance across the whole row.
+      headroom: system.bars.some(bar => barHasHeadroomArticulations(bar)
+        || bar.columns.some(column => column.pickStroke || column.isPalmMuted)),
+    }));
   }, [tab, width]);
   const systemStarts = useMemo(() => systems.map(s => s.startOffset), [systems]);
   const activeSystemIdx = useMemo(() => {
@@ -403,7 +421,7 @@ export const CompactTab = memo(function CompactTab({
         role={interactive ? 'group' : undefined}
         aria-label={interactive ? t('study.bars') : undefined}
       >
-        {systems.map(system => <div className={styles.system} key={system.startOffset}>
+        {systems.map(system => <div className={styles.system} key={system.startOffset} data-headroom={system.headroom}>
           <span className={styles.labels} style={{ width: GUTTER }} aria-hidden>
             {labels.map((label, index) => <span key={index} style={{ height: ROW }}>{label}</span>)}
           </span>

@@ -3,7 +3,6 @@
     position: sticky;
     inset-block-end: calc(var(--nav-mobile-height, 64px) + var(--safe-bottom) + 8px);
     z-index: 18;
-    margin-top: 12px;
     padding: 10px 12px;
     border-radius: 16px;
     border: 1px solid var(--border-subtle);

@@ -251,4 +251,61 @@ test.describe('Compact Settings picker', () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     }
   });
+
+  test('notched portrait and landscape settings avoid dead safe-top gap under PageHeader while clearing notch when stuck', async ({
+    page,
+  }) => {
+    const nav = await openSettings(page);
+    await page.addStyleTag({
+      content: ':root { --android-safe-top: 59px; --android-safe-bottom: 34px; }',
+    });
+
+    const header = page.locator('main header').first();
+    const picker = nav.locator('button[aria-expanded]');
+    await expect(header).toBeVisible();
+    await expect(picker).toBeVisible();
+
+    const portraitGap = await page.evaluate(() => {
+      const h = document.querySelector('main header')!.getBoundingClientRect();
+      const p = document.querySelector('main nav button[aria-expanded]')!.getBoundingClientRect();
+      const n = document.querySelector('main nav')!;
+      return {
+        gap: p.top - h.bottom,
+        navPaddingTop: Number.parseFloat(getComputedStyle(n).paddingTop),
+      };
+    });
+    expect(portraitGap.navPaddingTop).toBeLessThanOrEqual(8);
+    expect(portraitGap.gap).toBeGreaterThanOrEqual(0);
+    expect(portraitGap.gap).toBeLessThanOrEqual(24);
+
+    // Jumping to Data sticks the picker below the 59px notch and keeps the Data heading unobstructed.
+    await picker.tap();
+    await nav.getByRole('button', { name: 'Data', exact: true }).tap();
+    await expectJump(page, 'Data');
+    const stuckTop = await nav.evaluate((el) => el.getBoundingClientRect().top);
+    expect(stuckTop).toBeGreaterThanOrEqual(58);
+
+    // Landscape with safe-top inset uses capped --landscape-safe-top (20px) and adds zero dead gap at scrollY=0.
+    await page.setViewportSize({ width: 852, height: 393 });
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    const landscapeGap = await page.evaluate(() => {
+      const h = document.querySelector('main header')!.getBoundingClientRect();
+      const p = document.querySelector('main nav button[aria-expanded]')!.getBoundingClientRect();
+      const n = document.querySelector('main nav')!;
+      return {
+        gap: p.top - h.bottom,
+        navPaddingTop: Number.parseFloat(getComputedStyle(n).paddingTop),
+      };
+    });
+    expect(landscapeGap.navPaddingTop).toBeLessThanOrEqual(8);
+    expect(landscapeGap.gap).toBeGreaterThanOrEqual(0);
+    expect(landscapeGap.gap).toBeLessThanOrEqual(24);
+
+    await picker.tap();
+    await nav.getByRole('button', { name: 'Data', exact: true }).tap();
+    await expectJump(page, 'Data');
+    const landscapeStuckTop = await nav.evaluate((el) => el.getBoundingClientRect().top);
+    expect(landscapeStuckTop).toBeGreaterThanOrEqual(19);
+    expect(landscapeStuckTop).toBeLessThanOrEqual(26);
+  });
 });

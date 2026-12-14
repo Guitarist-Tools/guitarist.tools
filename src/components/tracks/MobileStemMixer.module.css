@@ -590,7 +590,7 @@
         'timeline timeline'
         'faders dock';
       gap: 0.35rem 0.6rem;
-      padding-block: max(0.3rem, var(--safe-top))
+      padding-block: max(0.3rem, var(--landscape-safe-top, min(var(--safe-top), 1.25rem)))
         max(0.35rem, var(--safe-bottom));
       padding-inline: max(0.65rem, var(--safe-left))
         max(0.65rem, var(--safe-right));

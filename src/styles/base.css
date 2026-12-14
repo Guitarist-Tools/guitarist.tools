@@ -79,6 +79,10 @@
     min-block-size: var(--target-size);
   }
 
+  :where(summary) {
+    align-content: center;
+  }
+
   :where(select, input:not([type='checkbox'], [type='radio'], [type='range'])) {
     min-block-size: var(--control-height, var(--control-height-sm));
   }

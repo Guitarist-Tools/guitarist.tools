@@ -35,7 +35,7 @@
 - All CSS `var(--...)` references resolve to real tokens in `src/styles/tokens/` or local component declarations (zero silent fallbacks to unstyled squares or inherited dark-on-dark ink).
 - Primary buttons use `--btn-primary-bg` / `--btn-primary-text` / `--btn-primary-hover` consistently across both themes.
 - Header dividers, card radii, monospace tabular readouts (`mono-tabular`), and spacing remain consistent across pages.
-- Zero horizontal scroll (`document.documentElement.scrollWidth <= window.innerWidth`), minimal layout shift (CLS) on state changes, and zero bottom controls occluded behind `nav[data-mobile-nav="true"]` (scroll every open mobile drawer/panel to its end and verify the last interactive control sits strictly above the fixed bottom nav and responds to hit-testing).
+- Zero horizontal scroll (`document.documentElement.scrollWidth <= window.innerWidth`), minimal layout shift (CLS) on state changes, zero unnecessary empty spaces or double-stacked `--safe-top` / `--safe-bottom` gaps under simulated iOS/Android notch insets (portrait & landscape, at `scrollY = 0` and scrolled), and zero bottom controls occluded behind `nav[data-mobile-nav="true"]` (scroll every open mobile drawer/panel to its end and verify the last interactive control sits strictly above the fixed bottom nav and responds to hit-testing).
 
 ### 4. Functional & Audio Correctness
 - **Desktop vs. Web capture parity:** Every live audio input feature uses native Rust `cpal` (`CoreAudioEngine`, `PlayAlongAudioCapture`, or `NativeLiveRig`) on Desktop and `getUserMedia` fallback on Web.

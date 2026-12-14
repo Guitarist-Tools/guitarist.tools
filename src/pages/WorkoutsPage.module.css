@@ -165,6 +165,10 @@
       box-shadow var(--duration-fast) var(--ease-standard);
   }
 
+  .dropZone:has(> .blockList) {
+    min-block-size: 0;
+  }
+
   .dropZoneReady {
     border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--border-strong));
   }
@@ -187,6 +191,10 @@
     font-size: var(--text-sm);
     color: var(--text-secondary);
     padding: var(--space-4);
+  }
+
+  .paletteList .emptyDrop {
+    min-block-size: 6rem;
   }
 
   .emptyDropIcon {
@@ -526,7 +534,20 @@
     }
 
     .dropZone {
-      min-block-size: 9rem;
+      min-block-size: 7rem;
+      padding: var(--space-2);
+    }
+
+    .emptyDrop {
+      min-block-size: 7rem;
+      padding: var(--space-3);
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .dropZone,
+    .emptyDrop {
+      min-block-size: 5.5rem;
       padding: var(--space-2);
     }
   }

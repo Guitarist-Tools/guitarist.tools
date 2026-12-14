@@ -8,7 +8,7 @@ export interface SheetTouchMoveGuardInput {
   readonly deltaY: number;
 }
 
-const MAX_UPWARD_PULL_PX = 22;
+export const MAX_UPWARD_PULL_PX = 22;
 const UPWARD_PULL_RESISTANCE = 0.24;
 
 /**

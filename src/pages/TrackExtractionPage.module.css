@@ -1428,11 +1428,38 @@
     min-inline-size: 0;
   }
 
-  .mobileSecondaryActions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+  .mobileLoopActionsGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
+    align-items: stretch;
+  }
+
+  .mobileLoopActionsGrid > button {
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: var(--target-size);
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.2;
+  }
+
+  .mobileLoopActionsGrid > div {
+    display: flex;
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .mobileLoopActionsGrid > div > button {
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: var(--target-size);
+    justify-content: center;
+    border-radius: var(--radius-sm);
+    white-space: normal;
+    text-align: center;
+    line-height: 1.2;
   }
 
   @media (max-width: 640px) {

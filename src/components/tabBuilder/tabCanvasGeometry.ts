@@ -1,3 +1,4 @@
+import { resolveColumnIndexFromRatio } from '../../domain/tabSheetLayout';
 import type { VirtualSystemRowMetrics } from '../../domain/tabSheetVirtualization';
 
 export const EDITOR_STUDY_ROW_PX = 28;
@@ -15,6 +16,27 @@ export function shouldStartCellDragSelection(event: {
   readonly pointerType?: string;
 }): boolean {
   return event.button === 0 && !event.ctrlKey && event.pointerType !== 'touch';
+}
+
+/**
+ * Maps a normalized horizontal ratio `[0, 1)` within a measure staff to the actual
+ * column `stepInBar`, preserving real step indices on sparse bars.
+ */
+export function resolveStepInBarFromRatio(
+  columns: readonly { readonly stepInBar: number }[],
+  stepsPerBar: number,
+  normalizedEdges: readonly number[],
+  ratio: number,
+): number {
+  const clampedRatio = Math.max(0, Math.min(0.9999, ratio));
+  if (columns.length > 0) {
+    const colIdx =
+      normalizedEdges.length > 0
+        ? resolveColumnIndexFromRatio(normalizedEdges, clampedRatio)
+        : Math.min(columns.length - 1, Math.floor(clampedRatio * columns.length));
+    return columns[colIdx]?.stepInBar ?? columns[columns.length - 1]?.stepInBar ?? 0;
+  }
+  return Math.floor(clampedRatio * Math.max(1, stepsPerBar));
 }
 
 /**
@@ -40,7 +62,7 @@ export function getEditorVirtualRowMetrics(
     metaRowPx: isCoarsePointer ? 44 : 16.8,
     artBandPx: 29.6,
     staffRowPx: 13.44,
-    footerBasePx: 16.8,
+    footerBasePx: 20,
     footerRailExtraPx: 11.8,
     lyricExtraPx: 14,
     gapPx: 6.4,

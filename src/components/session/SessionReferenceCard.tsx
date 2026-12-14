@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { ExerciseNotes } from '../exercises/ExerciseNotes';
 import { TabPlayer } from '../tabs/TabPlayer';
 import { Button, Card } from '../ui/Primitives';
+import { sessionBlockText } from './sessionBlockText';
 import styles from './SessionReferenceCard.module.css';
 
 interface SessionReferenceCardProps {
@@ -73,13 +74,11 @@ export function SessionReferenceCard({
 
   const showInteractivePlayer = !preferStaticTab && playableBlockTrack !== null;
   const hasReferenceTab = Boolean(showInteractivePlayer || block.tab || block.songId);
-  const cues = block.cues.join('\n');
-  const shared = block.subtitle?.split('\n').filter(Boolean).join('\n') === cues;
-  const subtitle = shared ? undefined : block.subtitle;
-  // Linked studies put the same description and notes in the score header.
+  const { description, subtitle } = sessionBlockText(block);
+  // StudySessionWidget owns linked study notes even while the score is loading.
   const linked = block.libraryExerciseId;
   const notes = linked && block.widget?.type !== 'study' && (
-    <ExerciseNotes key={linked} exerciseId={linked} description={shared ? block.subtitle! : cues} />
+    <ExerciseNotes key={linked} exerciseId={linked} description={description} />
   );
   const hasAnyContent = Boolean(
     (!linked && block.cues.length > 0) ||

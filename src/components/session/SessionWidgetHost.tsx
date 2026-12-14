@@ -15,6 +15,7 @@ import { ExerciseIdentity, type ExerciseActivityIdentity, type WorkoutContext } 
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { BendingDrill } from '../bending/BendingDrill';
+import { ExerciseNotes } from '../exercises/ExerciseNotes';
 import { ExerciseTrainer } from '../exercises/ExerciseTrainer';
 import { AdvancedHeatmap } from '../exercises/AdvancedHeatmap';
 import { CagedStepper } from '../fretboard/CagedStepper';
@@ -26,6 +27,7 @@ import { RhythmSyncMonitor } from '../rhythm/RhythmSyncMonitor';
 import { StudyPlayer } from '../studies/StudyPlayer';
 import { Card } from '../ui/Primitives';
 import { SessionBpmTrendCard } from './SessionBpmTrendCard';
+import { sessionBlockText } from './sessionBlockText';
 import { SessionSongWidget } from './SessionSongWidget';
 
 interface SessionWidgetHostProps {
@@ -125,7 +127,12 @@ function StudySessionWidget({ block, workoutContext }: SessionWidgetHostProps) {
   const { t } = useI18n();
   const study = useMemo(() => block.widget?.type === 'study'
     ? resolveWorkoutStudy(block.widget, data.studies ?? [], t) : undefined, [block.widget, data.studies, t]);
-  if (!study) return <Card>{t(data.studies ? 'exercises.library.none' : 'common.loading')}</Card>;
+  // A synced workout can arrive before its score.
+  if (!study) return <>
+    {block.libraryExerciseId && <ExerciseNotes key={block.libraryExerciseId} exerciseId={block.libraryExerciseId}
+      description={sessionBlockText(block).description} />}
+    <Card>{t(data.studies ? 'exercises.library.none' : 'common.loading')}</Card>
+  </>;
   return <StudyPlayer study={study} bpm={block.defaultBpm} workoutContext={workoutContext}
     showNotes={block.libraryExerciseId === study.id} />;
 }

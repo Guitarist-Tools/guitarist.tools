@@ -543,18 +543,39 @@
     color: var(--text-muted);
   }
 
+  .landscapeSearchBar {
+    display: flex;
+    align-items: center;
+    flex: 1 1 11rem;
+    min-inline-size: 0;
+    padding-block-end: var(--space-1);
+  }
+
+  .landscapeSearchForm {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .landscapeFilterDrawerRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
   .mobileDetailTopBar {
-    position: sticky;
-    inset-block-start: 0;
-    z-index: 4;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    margin: calc(var(--space-3) * -1) calc(var(--space-3) * -1) 0;
     padding: var(--space-2) var(--space-3);
     border-block-end: 1px solid var(--border-subtle);
-    background: var(--surface-panel);
+    background: var(--surface-elevated);
   }
 
   .mobileBackBtn {
@@ -709,12 +730,12 @@
   }
 
   .rightPane {
-    padding: var(--space-3);
+    padding: 0;
+    gap: 0;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-subtle);
     background: var(--surface-panel);
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    overflow: hidden;
   }
 
   .paneSubHeader {
@@ -856,12 +877,25 @@
   .detailWrap {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    flex: 1 1 0%;
+    block-size: 100%;
     min-block-size: 0;
-    flex: 1 0 auto;
+    overflow: hidden;
   }
 
-  .detailWrap .scrollList {
+  .detailScrollBody {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: var(--space-3);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .detailScrollBody .scrollList {
     flex: 0 0 auto;
     overflow-y: visible;
     overscroll-behavior: auto;
@@ -1463,6 +1497,10 @@
       align-items: stretch;
     }
 
+    .modelInfo {
+      flex: 0 0 auto;
+    }
+
     .modelActions {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1475,6 +1513,11 @@
       min-inline-size: 0;
       inline-size: 100%;
       justify-content: center;
+    }
+
+    .modelRow .auditionActionBtn {
+      border: 1px solid var(--border-subtle);
+      background: var(--surface-panel);
     }
 
     .auditionDockMobile .auditionCopy {
@@ -1496,7 +1539,7 @@
 
     .t3kDialog > :nth-child(2) {
       overflow: hidden;
-      padding: var(--space-3);
+      padding: var(--space-2);
     }
 
     .shell {
@@ -1531,25 +1574,41 @@
     }
 
     .rightPane {
-      overflow-y: auto;
-      overscroll-behavior: contain;
+      overflow: hidden;
     }
   }
 
-  /* Wide Phone Landscape (e.g. 852x393): compact 2-column split using full horizontal width */
+  /* Wide Phone Landscape (e.g. 852x393, 874x402): compact 2-column split using full horizontal width */
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) and (min-width: 600px) {
     .t3kDialog {
-      block-size: calc(94dvb - var(--safe-top) - var(--safe-bottom));
-      max-inline-size: calc(100vi - var(--space-4) - var(--safe-left) - var(--safe-right));
+      block-size: calc(96dvb - var(--safe-top) - var(--safe-bottom));
+      max-block-size: calc(96dvb - var(--safe-top) - var(--safe-bottom));
+      max-inline-size: calc(100vi - var(--space-2) - var(--safe-left) - var(--safe-right));
+    }
+
+    .t3kDialog > :first-child {
+      padding-block: 0.2rem;
+      padding-inline: var(--space-3);
+    }
+
+    .t3kDialog > :first-child h2 {
+      font-size: var(--text-sm);
+    }
+
+    .t3kDialog > :first-child > button {
+      min-block-size: 2rem;
+      min-inline-size: 2rem;
+      inline-size: 2rem;
+      block-size: 2rem;
     }
 
     .t3kDialog > :nth-child(2) {
       overflow: hidden;
-      padding: var(--space-2) var(--space-3);
+      padding: 0.35rem var(--space-2);
     }
 
     .shell {
-      gap: var(--space-2);
+      gap: 0.35rem;
       flex: 1 1 0%;
       block-size: 100%;
       min-block-size: 0;
@@ -1557,7 +1616,7 @@
     }
 
     .tabPanel {
-      gap: var(--space-2);
+      gap: 0.35rem;
       flex: 1 1 auto;
       min-block-size: 0;
       overflow: hidden;
@@ -1568,8 +1627,93 @@
       gap: var(--space-2);
     }
 
+    .headerBarLandscape .tablist {
+      flex: 0 1 auto;
+      gap: 0.1rem;
+    }
+
+    .headerBarLandscape .tabBtn {
+      min-block-size: 2.25rem;
+      padding: 0.3rem 0.5rem;
+    }
+
+    .headerBarLandscape .tabIcon {
+      display: none;
+    }
+
+    .headerBarLandscape .searchFieldWrap {
+      flex: 1 1 8rem;
+    }
+
+    .headerBarLandscape .searchInput {
+      min-block-size: 2.15rem;
+      font-size: var(--text-xs);
+      padding-inline: 1.9rem 1.8rem;
+    }
+
+    .headerBarLandscape .searchIcon {
+      inset-inline-start: 0.5rem;
+      --icon-size: 0.9rem;
+    }
+
+    .headerBarLandscape .clearSearchBtn {
+      inline-size: 1.75rem;
+      block-size: 1.75rem;
+    }
+
+    .headerBarLandscape .mobileFiltersToggle {
+      min-block-size: 2.15rem;
+      padding: 0.2rem 0.5rem;
+    }
+
+    .headerBarLandscape .accountRowCompact {
+      padding-block-end: var(--space-1);
+    }
+
+    .headerBarLandscape .accountMenuTrigger {
+      min-block-size: 2.15rem;
+      max-inline-size: 7.5rem;
+      padding: 0.15rem 0.45rem;
+    }
+
     .filterBar {
       padding: 0.35rem var(--space-2);
+      gap: 0.35rem;
+    }
+
+    .formatSortGroup {
+      inline-size: auto;
+      padding-block-start: 0;
+      border-block-start: 0;
+    }
+
+    .secondaryFilterRow {
+      padding-block-start: 0.35rem;
+      gap: 0.35rem;
+    }
+
+    .filterChip {
+      min-block-size: 1.85rem;
+      padding: 0.12rem 0.5rem;
+    }
+
+    .auditionBanner {
+      flex-wrap: nowrap;
+      padding: 0.25rem var(--space-2);
+      gap: var(--space-2);
+    }
+
+    .auditionCopy {
+      flex: 1 1 8rem;
+    }
+
+    .auditionHint {
+      display: none;
+    }
+
+    .auditionActions {
+      flex-wrap: nowrap;
+      gap: var(--space-1);
     }
 
     .settingsBox {
@@ -1579,7 +1723,7 @@
     }
 
     .panes {
-      grid-template-columns: minmax(13rem, 42%) minmax(16rem, 1fr);
+      grid-template-columns: minmax(13rem, 40%) minmax(16rem, 1fr);
       gap: var(--space-2);
       flex: 1 1 auto;
       min-block-size: 0;
@@ -1591,31 +1735,133 @@
       min-block-size: 0;
     }
 
+    .leftPane {
+      padding: 0.35rem;
+      gap: 0.3rem;
+    }
+
+    .paneSubHeader {
+      padding-inline: 0.2rem;
+    }
+
     .leftPane .scrollList {
       flex: 1 1 auto;
       min-block-size: 0;
       overflow-y: auto;
       overscroll-behavior: contain;
+      gap: 0.3rem;
+    }
+
+    .toneCard {
+      padding: 0.4rem 0.55rem;
+      gap: 0.18rem;
+    }
+
+    .toneTitle {
+      font-size: var(--text-xs);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
     }
 
     .rightPane {
-      padding: var(--space-2) var(--space-3);
-      overflow-y: auto;
-      overscroll-behavior: contain;
+      padding: 0;
+      overflow: hidden;
+    }
+
+    .detailScrollBody {
+      padding: 0.45rem 0.65rem;
+      gap: var(--space-2);
+    }
+
+    .detailSummary {
+      gap: 0.35rem;
+      padding-block-end: var(--space-2);
+    }
+
+    .detailTitle {
+      font-size: var(--text-sm);
+    }
+
+    .detailDescClamped {
+      -webkit-line-clamp: 2;
+    }
+
+    .tagRow {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .tagRow::-webkit-scrollbar {
+      display: none;
+    }
+
+    .metaChipBtn,
+    .tagChipBtn {
+      min-block-size: 1.55rem;
+      flex-shrink: 0;
+      white-space: nowrap;
     }
 
     .modelRow {
       flex-direction: row;
       align-items: center;
+      padding: 0.45rem 0.6rem;
+      gap: var(--space-2);
+    }
+
+    .modelInfo {
+      flex: 1 1 8rem;
+    }
+
+    .modelName {
+      font-size: var(--text-xs);
     }
 
     .modelActions {
       display: inline-flex;
       inline-size: auto;
+      gap: var(--space-1);
+    }
+
+    .auditionActionBtn,
+    .saveActionBtn {
+      min-inline-size: 0;
+      inline-size: auto;
+    }
+
+    .modelRow .auditionActionBtn {
+      border-color: transparent;
+      background: transparent;
+    }
+
+    .signInHero {
+      padding: var(--space-3);
+      gap: var(--space-2);
+    }
+
+    .signInBadgeIcon {
+      inline-size: 2.25rem;
+      block-size: 2.25rem;
+    }
+
+    .signInTitle {
+      font-size: var(--text-base);
+    }
+
+    .signInSubtitle {
+      font-size: var(--text-xs);
     }
 
     .featureStrip {
       grid-template-columns: repeat(3, minmax(0, 1fr));
+      margin-block: 0;
+    }
+
+    .featureTile {
+      padding: var(--space-2);
     }
   }
 }

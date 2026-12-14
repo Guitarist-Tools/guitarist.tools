@@ -429,6 +429,11 @@ export function Tone3000ToneDetail({
 }: ToneDetailProps) {
   const { t } = useI18n();
   const [expandedToneId, setExpandedToneId] = useState<number | null>(null);
+  const detailScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    detailScrollRef.current?.scrollTo({ top: 0 });
+  }, [tone?.id]);
 
   if (!tone) {
     return (
@@ -453,7 +458,7 @@ export function Tone3000ToneDetail({
   return (
     <div className={styles.detailWrap}>
       {showMobileBackBar && onBackToResults && (
-        <div className={styles.mobileDetailTopBar}>
+        <div className={styles.mobileDetailTopBar} data-t3k-mobile-back-bar="true">
           <button
             ref={backBtnRef}
             type="button"
@@ -479,6 +484,7 @@ export function Tone3000ToneDetail({
         </div>
       )}
 
+      <div ref={detailScrollRef} className={styles.detailScrollBody} data-t3k-detail-scroll="true">
       <div className={styles.detailSummary}>
         <div className={styles.detailHeader}>
           <div className={styles.detailTitleCol}>
@@ -684,6 +690,7 @@ export function Tone3000ToneDetail({
           })}
         </ul>
       )}
+      </div>
     </div>
   );
 }

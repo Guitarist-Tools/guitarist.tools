@@ -257,7 +257,7 @@ test.describe('Audit Batch 7: 11-Locale i18n Parity & Localization Flows', () =>
     errors.assertClean();
   });
 
-  test('Batch 5 (de): Rig Builder Bass mode shows localized BASS IN signal flow, and mobile omits desktop-only TONE3000 hint', async ({
+  test('Batch 5 (de): Rig Builder Bass mode shows localized BASS IN signal flow, and mobile shows localized TONE3000 entry & hint', async ({
     page,
   }) => {
     await stubExternalNetwork(page);
@@ -277,7 +277,7 @@ test.describe('Audit Batch 7: 11-Locale i18n Parity & Localization Flows', () =>
     await expect(page.getByText(de['rig.bottomRailFlowGuitar'])).toHaveCount(0);
     await assertNoHorizontalOverflow(page, 'Rig Builder Bass de');
 
-    // 2. Mobile Rig Builder (iPhone 393x852) omits desktop-only "Use TONE3000... above" copy
+    // 2. Mobile Rig Builder (iPhone 393x852) exposes localized TONE3000 trigger and hint
     const mobileContext = await page.context().browser()!.newContext({
       viewport: { width: 393, height: 852 },
       isMobile: true,
@@ -294,12 +294,12 @@ test.describe('Audit Batch 7: 11-Locale i18n Parity & Localization Flows', () =>
 
       await gotoAppRoute(mobilePage, '#/rig-builder');
       await expect(mobilePage.locator('html')).toHaveAttribute('lang', 'de');
+      await expect(mobilePage.getByRole('button', { name: de['rig.browseTone'] })).toBeVisible();
       // Click Amp block to open NamAmpPanel inspector
       const ampBtn = mobilePage.locator('button[aria-label*="NAM"]').first();
       await ampBtn.click();
       await expect(mobilePage.getByText(de['nam.hintEngine'])).toBeVisible();
-      await expect(mobilePage.getByText(de['ui.syncRigs'])).toBeVisible();
-      await expect(mobilePage.locator('main')).not.toContainText('TONE3000');
+      await expect(mobilePage.getByText(de['nam.hintDesktopPrefix'].trim())).toBeVisible();
       await assertNoHorizontalOverflow(mobilePage, 'Mobile Rig Builder de');
       mobileErrors.assertClean();
     } finally {

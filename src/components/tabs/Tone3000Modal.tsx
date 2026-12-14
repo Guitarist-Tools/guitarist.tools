@@ -865,6 +865,159 @@ export function Tone3000Modal({
   const auditionLabels = [auditioning.nam?.label, auditioning.ir?.label].filter(Boolean);
   const showMobileDetail = isMobilePortrait && mobilePane === 'detail' && selectedTone !== null;
   const showFiltersInline = !isCompactMobile || mobileFiltersOpen;
+  const tabSupportsSearch = tab === 'search' || tab === 'favorites' || tab === 'downloaded';
+
+  const searchFieldNode = (
+    <div className={styles.searchFieldWrap}>
+      <span
+        className={`material-symbols-outlined ${styles.searchIcon}`}
+        aria-hidden="true"
+      >
+        search
+      </span>
+      <input
+        ref={searchInputRef}
+        type="search"
+        aria-label={t(tab === 'search' ? 'tone3k.searchT3kAria' : 'tone3k.filterLibAria')}
+        placeholder={
+          tab === 'search'
+            ? t('tone3k.searchInputPlaceholder')
+            : tab === 'favorites'
+              ? t('ui.filterFavorites')
+              : t('tone3k.filterHistoryPlaceholder')
+        }
+        autoCorrect="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        enterKeyHint="search"
+        className={styles.searchInput}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {query && (
+        <button
+          type="button"
+          className={styles.clearSearchBtn}
+          aria-label={t('tone3k.clearSearchAria')}
+          onClick={() => {
+            setQuery('');
+            setPage(1);
+            void runFeed({ nextQuery: '', nextPage: 1 });
+            searchInputRef.current?.focus();
+          }}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            close
+          </span>
+        </button>
+      )}
+    </div>
+  );
+
+  const mobileFiltersToggleNode = tab === 'search' && isCompactMobile && (
+    <button
+      type="button"
+      className={`${styles.mobileFiltersToggle}${
+        mobileFiltersOpen || activeFilterCount > 0 ? ` ${styles.mobileFiltersToggleActive}` : ''
+      }`}
+      aria-expanded={mobileFiltersOpen}
+      onClick={() => setMobileFiltersOpen((v) => !v)}
+    >
+      <span className="material-symbols-outlined" aria-hidden="true">
+        tune
+      </span>
+      <span>{t('tone3k.filtersBtn')}</span>
+      {activeFilterCount > 0 && (
+        <span className={`${styles.filterCountBadge} mono-tabular`}>
+          {activeFilterCount}
+        </span>
+      )}
+    </button>
+  );
+
+  const formatSortGroupNode = tab === 'search' && showFiltersInline && (
+    <div className={styles.formatSortGroup}>
+      <SegmentedControl<T3kFormatFilter>
+        ariaLabel={t('tone3k.formatAria')}
+        value={format}
+        options={FORMAT_OPTIONS.map((opt) => ({
+          value: opt.value,
+          label: opt.labelKey ? t(opt.labelKey) : (opt.label ?? ''),
+        }))}
+        onChange={(nextFmt) => {
+          setFormat(nextFmt);
+          setPage(1);
+          void runFeed({ nextFormat: nextFmt, nextPage: 1 });
+        }}
+      />
+
+      <select
+        aria-label={t('tone3k.sortAria')}
+        className={styles.sortSelect}
+        value={sort}
+        onChange={(e) => {
+          const nextSort = e.target.value as T3kSortOption;
+          setSort(nextSort);
+          setPage(1);
+          void runFeed({ nextSort, nextPage: 1 });
+        }}
+      >
+        {SORTS.map((s) => (
+          <option key={s.id} value={s.id}>
+            {t(s.labelKey)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+
+  const secondaryFilterRowNode = tab === 'search' && format === 'nam' && showFiltersInline && (
+    <div className={styles.secondaryFilterRow}>
+      <div className={styles.chipGroup} role="group" aria-label={t('tone3k.gearTypeAria')}>
+        {GEARS.map((g) => (
+          <button
+            key={g.id}
+            type="button"
+            aria-pressed={gear === g.id}
+            className={`${styles.filterChip} ${gear === g.id ? styles.filterChipActive : ''}`}
+            onClick={() => {
+              setGear(g.id);
+              setPage(1);
+              void runFeed({ nextGear: g.id, nextPage: 1 });
+            }}
+          >
+            {t(g.labelKey)}
+          </button>
+        ))}
+      </div>
+
+      <div className={styles.secondaryFilterRight}>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={a2Only}
+          className={`${styles.filterChip} ${a2Only ? styles.filterChipActive : ''}`}
+          onClick={() => {
+            const nextA2 = !a2Only;
+            setA2Only(nextA2);
+            setPage(1);
+            void runFeed({ nextA2, nextPage: 1 });
+          }}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            {a2Only ? 'check_circle' : 'radio_button_unchecked'}
+          </span>
+          <span>{t('tone3k.a2Only')}</span>
+        </button>
+
+        {hasActiveFilters && (
+          <Button variant="ghost" size="sm" icon="restart_alt" onClick={handleResetFilters}>
+            {t('common.reset')}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
 
   const auditionBannerNode = auditionLabels.length > 0 && (
     <div
@@ -978,7 +1131,7 @@ export function Tone3000Modal({
         ) : (
           <>
             {!showMobileDetail && (
-              <div className={styles.headerBar}>
+              <div className={`${styles.headerBar}${isPhoneLandscape ? ` ${styles.headerBarLandscape}` : ''}`}>
                 <div className={styles.tablist} role="tablist" aria-label={t('tone3k.viewsAria')}>
                   {TABS.map((tabItem, idx) => (
                     <button
@@ -1015,6 +1168,22 @@ export function Tone3000Modal({
                     </button>
                   ))}
                 </div>
+
+                {isPhoneLandscape && tabSupportsSearch && (
+                  <search className={styles.landscapeSearchBar} aria-label={t('tone3k.filterBarAria')}>
+                    <form
+                      className={styles.landscapeSearchForm}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        setPage(1);
+                        void runFeed({ nextPage: 1 });
+                      }}
+                    >
+                      {searchFieldNode}
+                      {mobileFiltersToggleNode}
+                    </form>
+                  </search>
+                )}
 
                 {isCompactMobile ? (
                   <div className={styles.accountRowCompact}>
@@ -1097,7 +1266,7 @@ export function Tone3000Modal({
               aria-labelledby={`t3k-tab-${tab}`}
               className={styles.tabPanel}
             >
-              {!showMobileDetail && (tab === 'search' || tab === 'favorites' || tab === 'downloaded') && (
+              {!showMobileDetail && !isPhoneLandscape && tabSupportsSearch && (
                 <search className={styles.filterBar} aria-label={t('tone3k.filterBarAria')}>
                   <form
                     className={styles.searchRow}
@@ -1107,50 +1276,7 @@ export function Tone3000Modal({
                       void runFeed({ nextPage: 1 });
                     }}
                   >
-                    <div className={styles.searchFieldWrap}>
-                      <span
-                        className={`material-symbols-outlined ${styles.searchIcon}`}
-                        aria-hidden="true"
-                      >
-                        search
-                      </span>
-                      <input
-                        ref={searchInputRef}
-                        type="search"
-                        aria-label={t(tab === 'search' ? 'tone3k.searchT3kAria' : 'tone3k.filterLibAria')}
-                        placeholder={
-                          tab === 'search'
-                            ? t('tone3k.searchInputPlaceholder')
-                            : tab === 'favorites'
-                              ? t('ui.filterFavorites')
-                              : t('tone3k.filterHistoryPlaceholder')
-                        }
-                        autoCorrect="off"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        enterKeyHint="search"
-                        className={styles.searchInput}
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                      />
-                      {query && (
-                        <button
-                          type="button"
-                          className={styles.clearSearchBtn}
-                          aria-label={t('tone3k.clearSearchAria')}
-                          onClick={() => {
-                            setQuery('');
-                            setPage(1);
-                            void runFeed({ nextQuery: '', nextPage: 1 });
-                            searchInputRef.current?.focus();
-                          }}
-                        >
-                          <span className="material-symbols-outlined" aria-hidden="true">
-                            close
-                          </span>
-                        </button>
-                      )}
-                    </div>
+                    {searchFieldNode}
 
                     {!isCompactMobile && (
                       <Button type="submit" variant="primary" size="sm" icon="search">
@@ -1158,112 +1284,21 @@ export function Tone3000Modal({
                       </Button>
                     )}
 
-                    {tab === 'search' && isCompactMobile && (
-                      <button
-                        type="button"
-                        className={`${styles.mobileFiltersToggle}${
-                          mobileFiltersOpen || activeFilterCount > 0 ? ` ${styles.mobileFiltersToggleActive}` : ''
-                        }`}
-                        aria-expanded={mobileFiltersOpen}
-                        onClick={() => setMobileFiltersOpen((v) => !v)}
-                      >
-                        <span className="material-symbols-outlined" aria-hidden="true">
-                          tune
-                        </span>
-                        <span>{t('tone3k.filtersBtn')}</span>
-                        {activeFilterCount > 0 && (
-                          <span className={`${styles.filterCountBadge} mono-tabular`}>
-                            {activeFilterCount}
-                          </span>
-                        )}
-                      </button>
-                    )}
-
-                    {tab === 'search' && showFiltersInline && (
-                      <div className={styles.formatSortGroup}>
-                        <SegmentedControl<T3kFormatFilter>
-                          ariaLabel={t('tone3k.formatAria')}
-                          value={format}
-                          options={FORMAT_OPTIONS.map((opt) => ({
-                            value: opt.value,
-                            label: opt.labelKey ? t(opt.labelKey) : (opt.label ?? ''),
-                          }))}
-                          onChange={(nextFmt) => {
-                            setFormat(nextFmt);
-                            setPage(1);
-                            void runFeed({ nextFormat: nextFmt, nextPage: 1 });
-                          }}
-                        />
-
-                        <select
-                          aria-label={t('tone3k.sortAria')}
-                          className={styles.sortSelect}
-                          value={sort}
-                          onChange={(e) => {
-                            const nextSort = e.target.value as T3kSortOption;
-                            setSort(nextSort);
-                            setPage(1);
-                            void runFeed({ nextSort, nextPage: 1 });
-                          }}
-                        >
-                          {SORTS.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {t(s.labelKey)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
+                    {mobileFiltersToggleNode}
+                    {formatSortGroupNode}
                   </form>
 
-                  {tab === 'search' && format === 'nam' && showFiltersInline && (
-                    <div className={styles.secondaryFilterRow}>
-                      <div className={styles.chipGroup} role="group" aria-label={t('tone3k.gearTypeAria')}>
-                        {GEARS.map((g) => (
-                          <button
-                            key={g.id}
-                            type="button"
-                            aria-pressed={gear === g.id}
-                            className={`${styles.filterChip} ${gear === g.id ? styles.filterChipActive : ''}`}
-                            onClick={() => {
-                              setGear(g.id);
-                              setPage(1);
-                              void runFeed({ nextGear: g.id, nextPage: 1 });
-                            }}
-                          >
-                            {t(g.labelKey)}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className={styles.secondaryFilterRight}>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={a2Only}
-                          className={`${styles.filterChip} ${a2Only ? styles.filterChipActive : ''}`}
-                          onClick={() => {
-                            const nextA2 = !a2Only;
-                            setA2Only(nextA2);
-                            setPage(1);
-                            void runFeed({ nextA2, nextPage: 1 });
-                          }}
-                        >
-                          <span className="material-symbols-outlined" aria-hidden="true">
-                            {a2Only ? 'check_circle' : 'radio_button_unchecked'}
-                          </span>
-                          <span>{t('tone3k.a2Only')}</span>
-                        </button>
-
-                        {hasActiveFilters && (
-                          <Button variant="ghost" size="sm" icon="restart_alt" onClick={handleResetFilters}>
-                            {t('common.reset')}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  )}
+                  {secondaryFilterRowNode}
                 </search>
+              )}
+
+              {isPhoneLandscape && tab === 'search' && mobileFiltersOpen && (
+                <div className={styles.filterBar}>
+                  <div className={styles.landscapeFilterDrawerRow}>
+                    {formatSortGroupNode}
+                  </div>
+                  {secondaryFilterRowNode}
+                </div>
               )}
 
               {feedError && (
@@ -1431,7 +1466,7 @@ export function Tone3000Modal({
                 )}
 
                 {(!isMobilePortrait || showMobileDetail) && (
-                <div className={styles.rightPane}>
+                <div className={styles.rightPane} data-t3k-right-pane="true">
                   <Tone3000ToneDetail
                     tone={selectedTone}
                     models={selectedModels}

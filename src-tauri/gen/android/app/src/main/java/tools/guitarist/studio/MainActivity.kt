@@ -15,6 +15,7 @@ import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -27,6 +28,9 @@ import androidx.webkit.WebViewFeature
 import java.io.File
 import java.lang.ref.WeakReference
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 class MainActivity : TauriActivity() {
   companion object {
@@ -89,6 +93,79 @@ class MainActivity : TauriActivity() {
         }
       }
       return null
+    }
+
+    @JvmStatic
+    fun openOAuthBrowser(context: Context, url: String): String? {
+      val trimmed = url.trim()
+      if (!trimmed.startsWith("https://")) {
+        return "Refusing non-HTTPS URL for TONE3000 sign-in."
+      }
+      val parsedUri = runCatching { Uri.parse(trimmed) }.getOrNull()
+        ?: return "Invalid TONE3000 authorization URL."
+      val activity = activeActivityRef?.get()
+      if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+        val latch = CountDownLatch(1)
+        val launchErr = AtomicReference<String?>(null)
+        activity.runOnUiThread {
+          try {
+            if (activity.isFinishing || activity.isDestroyed) {
+              launchErr.set("Activity is no longer active for TONE3000 sign-in.")
+              return@runOnUiThread
+            }
+            val customTabsOk = runCatching {
+              val customTabs = CustomTabsIntent.Builder()
+                .setShowTitle(true)
+                .build()
+              customTabs.launchUrl(activity, parsedUri)
+            }.isSuccess
+            if (!customTabsOk) {
+              val fallback = Intent(Intent.ACTION_VIEW, parsedUri)
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+              if (fallback.resolveActivity(activity.packageManager) == null) {
+                launchErr.set("No web browser found on this device for TONE3000 sign-in.")
+              } else {
+                activity.startActivity(fallback)
+              }
+            }
+          } catch (err: Exception) {
+            launchErr.set("Unable to launch browser for TONE3000 sign-in: ${err.message ?: "unknown error"}")
+          } finally {
+            latch.countDown()
+          }
+        }
+        if (!latch.await(3, TimeUnit.SECONDS)) {
+          return "Timed out launching browser for TONE3000 sign-in."
+        }
+        return launchErr.get()
+      }
+      return try {
+        val fallback = Intent(Intent.ACTION_VIEW, parsedUri).apply {
+          addCategory(Intent.CATEGORY_BROWSABLE)
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(fallback)
+        null
+      } catch (err: Exception) {
+        "Unable to launch browser for TONE3000 sign-in: ${err.message ?: "no browser found"}"
+      }
+    }
+
+    @JvmStatic
+    fun returnFromOAuthBrowser(context: Context): String? {
+      return try {
+        val returnIntent = Intent(context, MainActivity::class.java).apply {
+          addFlags(
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+              Intent.FLAG_ACTIVITY_SINGLE_TOP or
+              Intent.FLAG_ACTIVITY_NEW_TASK,
+          )
+        }
+        context.startActivity(returnIntent)
+        null
+      } catch (err: Exception) {
+        "Unable to return to Guitarist Tools: ${err.message ?: "unknown error"}"
+      }
     }
 
     private fun ensureFileProviderShareable(context: Context, sourceFile: File): File? {

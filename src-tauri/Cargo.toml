@@ -23,6 +23,10 @@ cpal = { version = "0.18", features = ["realtime"] }
 crossbeam-channel = "0.5.17"
 getrandom = "0.3"
 base64 = "0.22"
+sha2 = "0.11.3"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip", "json"] }
+url = "2"
 symphonia = { version = "0.6", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "ogg", "vorbis", "wav", "pcm"] }
 
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
@@ -32,7 +36,6 @@ rmcp = { version = "3.13", default-features = false, features = ["transport-stre
 tokio = { version = "1", features = ["macros", "net", "sync", "time"] }
 tokio-util = "0.7"
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls", "http2"] }
-sha2 = "0.11.3"
 flate2 = "1.1.11"
 tar = "0.4.46"
 zip = { version = "9", default-features = false, features = ["deflate"] }

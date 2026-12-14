@@ -11,6 +11,11 @@ import {
 import { TabPlaybackEngine, type RigAuditionControls } from '../audio/guitarSynth';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import {
+  clearPendingT3kModalResume,
+  peekPendingT3kModalResume,
+  type PendingT3kModalResume,
+} from '../audio/tone3000WebOAuth';
+import {
   deleteDesktopUserPreset,
   overwriteDesktopUserPreset,
   parseRigPresetJson,
@@ -123,7 +128,16 @@ export default function RigBuilderPage() {
   });
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [presetCatalogOpen, setPresetCatalogOpen] = useState(false);
-  const [t3kModalOpen, setT3kModalOpen] = useState(false);
+  const [pendingT3kResume, setPendingT3kResume] = useState<PendingT3kModalResume | null>(() =>
+    isTone3000Available ? peekPendingT3kModalResume() : null,
+  );
+  const [t3kModalOpen, setT3kModalOpen] = useState(() => pendingT3kResume !== null);
+
+  useEffect(() => {
+    if (pendingT3kResume) {
+      clearPendingT3kModalResume();
+    }
+  }, [pendingT3kResume]);
   const [presetSheetOpen, setPresetSheetOpen] = useState(false);
   const [phoneRenameOpen, setPhoneRenameOpen] = useState(false);
   const [recordSetupOpen, setRecordSetupOpen] = useState(false);
@@ -767,6 +781,19 @@ export default function RigBuilderPage() {
                   )}
                 </select>
               </label>
+              {isTone3000Available && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="cloud_download"
+                  className={styles.phoneT3kBtn}
+                  aria-label={t('rig.browseTone')}
+                  title={t('rig.browseTone')}
+                  onClick={() => setT3kModalOpen(true)}
+                >
+                  T3K
+                </Button>
+              )}
               <Button
                 variant="secondary"
                 size="sm"
@@ -1096,12 +1123,16 @@ export default function RigBuilderPage() {
         <Suspense fallback={null}>
           <Tone3000Modal
             open={t3kModalOpen}
-            initialFormat="nam"
+            initialFormat={pendingT3kResume?.format ?? 'nam'}
+            initialResume={pendingT3kResume}
             board={data.pedalboard}
             engineStatus={namStatus}
             auditionControls={auditionControls}
             onChangeBoard={setPedalboard}
-            onClose={() => setT3kModalOpen(false)}
+            onClose={() => {
+              setPendingT3kResume(null);
+              setT3kModalOpen(false);
+            }}
           />
         </Suspense>
       )}

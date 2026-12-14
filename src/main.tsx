@@ -32,8 +32,10 @@ if (hasPotentialOAuthCallback && rootEl) {
   const oauthError = oauthParams?.get('error');
   const oauthCanceled = oauthParams?.get('canceled') === 'true';
   void import('./audio/tone3000Client')
-    .then(({ handleWebOAuthCallbackIfPresent }) => {
-      if (handleWebOAuthCallbackIfPresent()) {
+    .then(async ({ completePendingWebOAuthRedirectIfPresent, handleWebOAuthCallbackIfPresent }) => {
+      if (await completePendingWebOAuthRedirectIfPresent()) {
+        mountApp(rootEl);
+      } else if (handleWebOAuthCallbackIfPresent()) {
         void renderLocalizedOAuthCompleteView(rootEl, {
           error: oauthError,
           canceled: oauthCanceled,

@@ -718,6 +718,18 @@
     min-inline-size: var(--touch-target);
   }
 
+  .phoneT3kBtn {
+    border-color: color-mix(in oklab, var(--accent-primary) 42%, var(--border-strong));
+    background: var(--accent-soft);
+    color: var(--accent-primary);
+    font-weight: var(--weight-semibold);
+    flex-shrink: 0;
+  }
+
+  .phoneT3kBtn:hover:not(:disabled) {
+    border-color: var(--accent-primary);
+  }
+
   .phonePresetSelectWrap {
     flex: 1;
     min-inline-size: 0;

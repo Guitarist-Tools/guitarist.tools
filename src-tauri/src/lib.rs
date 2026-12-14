@@ -18,6 +18,7 @@ mod jam;
 mod linux_media;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod mcp;
+mod mobile_oauth;
 mod mobile_recordings;
 mod mobile_recordings_dsp;
 #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -36,7 +37,6 @@ mod sidecars;
 mod storage;
 mod sync;
 mod temp_file;
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod tone3000;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod tracks;
@@ -51,8 +51,6 @@ mod webview_debug;
 use mobile_stubs as jam;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 use mobile_stubs as models_manager;
-#[cfg(any(target_os = "ios", target_os = "android"))]
-use mobile_stubs as tone3000;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 use mobile_stubs as tracks;
 
@@ -1070,6 +1068,8 @@ pub fn run() {
     let mobile_recordings_manager = Arc::new(MobileRecordingsManager::new());
     let mobile_recordings_for_exit = Arc::clone(&mobile_recordings_manager);
     let tone3000_manager = Arc::new(tone3000::Tone3000Manager::new());
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    let tone3000_manager_for_setup = Arc::clone(&tone3000_manager);
     let tone3000_manager_for_exit = Arc::clone(&tone3000_manager);
     let play_along_capture = Arc::new(PlayAlongAudioCapture::new());
     let play_along_capture_for_exit = Arc::clone(&play_along_capture);
@@ -1161,6 +1161,8 @@ pub fn run() {
             }
             #[cfg(any(target_os = "ios", target_os = "android"))]
             {
+                tone3000_manager_for_setup
+                    .configure_state_dir(storage.config_dir().join("tone3000"));
                 let _ = &tracks_manager_for_boot;
                 let _ = &sync_manager_for_boot;
             }

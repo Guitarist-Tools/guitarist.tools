@@ -17,6 +17,7 @@ import {
   downloadT3kModelBytes,
   fetchT3kFeed,
   fetchT3kModels,
+  fetchT3kToneWithModels,
   formatCompactCount,
   formatGearBadge,
   getT3kStatus,
@@ -30,6 +31,7 @@ import {
   tone3000SavedIrId,
   tone3000SavedNamId,
   updateT3kConfig,
+  type PendingT3kModalResume,
   type T3kConfig,
   type T3kFormatFilter,
   type T3kGearFilter,
@@ -45,6 +47,7 @@ import { showAppToast } from '../ui/AppToast';
 import { Badge, Button, ModalDialog, SegmentedControl } from '../ui/Primitives';
 import {
   Tone3000ApiSettingsPanel,
+  Tone3000CompactAccountMenu,
   Tone3000FeedSkeleton,
   Tone3000SignInView,
   Tone3000ToneDetail,
@@ -54,6 +57,7 @@ import styles from './Tone3000Modal.module.css';
 interface Tone3000ModalProps {
   open: boolean;
   initialFormat?: T3kFormatFilter;
+  initialResume?: PendingT3kModalResume | null;
   board: PedalboardConfig;
   engineStatus?: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string };
   savedNamIds?: Set<string>;
@@ -145,9 +149,41 @@ function applyAuditionRevert(board: PedalboardConfig, audition: AuditionState): 
   return { ...board, nam: nextNam };
 }
 
+const MOBILE_LANDSCAPE_MQ =
+  '(orientation: landscape) and (max-height: 500px) and (max-width: 960px) and (min-width: 600px)';
+const MOBILE_PORTRAIT_MQ = '(max-width: 780px)';
+
+function useTone3000LayoutMode(): { isMobilePortrait: boolean; isPhoneLandscape: boolean } {
+  const readMode = () => {
+    if (typeof window === 'undefined' || !window.matchMedia) {
+      return { isMobilePortrait: false, isPhoneLandscape: false };
+    }
+    const isPhoneLandscape = window.matchMedia(MOBILE_LANDSCAPE_MQ).matches;
+    const isMobilePortrait = !isPhoneLandscape && window.matchMedia(MOBILE_PORTRAIT_MQ).matches;
+    return { isMobilePortrait, isPhoneLandscape };
+  };
+  const [mode, setMode] = useState(readMode);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mqlLandscape = window.matchMedia(MOBILE_LANDSCAPE_MQ);
+    const mqlPortrait = window.matchMedia(MOBILE_PORTRAIT_MQ);
+    const update = () => setMode(readMode());
+    mqlLandscape.addEventListener('change', update);
+    mqlPortrait.addEventListener('change', update);
+    return () => {
+      mqlLandscape.removeEventListener('change', update);
+      mqlPortrait.removeEventListener('change', update);
+    };
+  }, []);
+
+  return mode;
+}
+
 export function Tone3000Modal({
   open,
   initialFormat = 'nam',
+  initialResume = null,
   board,
   engineStatus,
   savedNamIds: savedNamIdsProp,
@@ -158,6 +194,12 @@ export function Tone3000Modal({
   onClose,
 }: Tone3000ModalProps) {
   const { t } = useI18n();
+  const { isMobilePortrait, isPhoneLandscape } = useTone3000LayoutMode();
+  const isCompactMobile = isMobilePortrait || isPhoneLandscape;
+  const [mobilePane, setMobilePane] = useState<'list' | 'detail'>('list');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const mobileBackBtnRef = useRef<HTMLButtonElement | null>(null);
+  const lastMobileCardIdxRef = useRef<number>(0);
   const [internalSavedNamIds, setInternalSavedNamIds] = useState<Set<string>>(() => new Set());
   const [internalSavedIrIds, setInternalSavedIrIds] = useState<Set<string>>(() => new Set());
   const savedNamIds = savedNamIdsProp ?? internalSavedNamIds;
@@ -336,6 +378,7 @@ export function Tone3000Modal({
         } else {
           setSelectedToneId(null);
         }
+        setMobilePane('list');
       } catch (err) {
         if (!openRef.current || reqId !== feedSeqRef.current || epoch !== authEpochRef.current) return;
         setFeedError(err instanceof Error ? err.message : String(err));
@@ -353,19 +396,38 @@ export function Tone3000Modal({
     if (!open || !getRuntimeCapabilities().isTone3000Available) return;
     let active = true;
     void getT3kStatus()
-      .then((st) => {
+      .then(async (st) => {
         if (!active) return;
+        const effectiveFormat = initialResume?.format ?? initialFormat;
+        setMobilePane('list');
+        setMobileFiltersOpen(false);
         setTab('search');
-        setAuthError(null);
+        setAuthError(initialResume?.authError ?? null);
         setFeedError(null);
         setModelsError(null);
         setShowSettings(false);
-        setFormat(initialFormat);
+        setFormat(effectiveFormat);
         setPage(1);
         setConfig(st.config);
         setUser(st.signedIn ? st.user : null);
         if (st.signedIn && st.user) {
-          void runFeed({ nextTab: 'search', nextPage: 1, nextFormat: initialFormat });
+          if (initialResume?.selectedToneId) {
+            try {
+              const picked = await fetchT3kToneWithModels(initialResume.selectedToneId);
+              if (!active) return;
+              setTones([picked.tone]);
+              setModelsByTone((prev) => ({ ...prev, [picked.tone.id]: picked.models }));
+              setSelectedToneId(picked.tone.id);
+              setTotal(1);
+              setTotalPages(1);
+              setMobilePane('detail');
+              return;
+            } catch (err) {
+              if (!active) return;
+              setAuthError(err instanceof Error ? err.message : String(err));
+            }
+          }
+          void runFeed({ nextTab: 'search', nextPage: 1, nextFormat: effectiveFormat });
         }
       })
       .catch((err: unknown) => {
@@ -376,7 +438,7 @@ export function Tone3000Modal({
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialFormat, open]);
+  }, [initialFormat, initialResume, open]);
 
   const handleRevertAudition = useCallback(
     (silent = false) => {
@@ -472,6 +534,9 @@ export function Tone3000Modal({
         setModelsByTone((prev) => ({ ...prev, [picked.id]: res.models }));
         setTones((prev) => (prev.some((t) => t.id === picked.id) ? prev : [picked, ...prev]));
         setSelectedToneId(picked.id);
+        if (isMobilePortrait) {
+          setMobilePane('detail');
+        }
       }
     } catch (err) {
       if (openRef.current) {
@@ -731,9 +796,13 @@ export function Tone3000Modal({
     }
   };
 
-  const selectTab = (nextTab: T3kTabId) => {
+  const selectTab = (nextTab: T3kTabId, tabIdx?: number) => {
     setTab(nextTab);
     setPage(1);
+    setMobilePane('list');
+    if (typeof tabIdx === 'number') {
+      tabButtonRefs.current[tabIdx]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
     if (user) void runFeed({ nextTab, nextPage: 1 });
   };
 
@@ -741,15 +810,40 @@ export function Tone3000Modal({
     setTab('search');
     setQuery(term);
     setPage(1);
+    setMobilePane('list');
     if (user) {
       void runFeed({ nextTab: 'search', nextQuery: term, nextPage: 1 });
     }
     searchInputRef.current?.focus();
   };
 
-  const hasActiveFilters =
-    query.trim().length > 0 ||
-    (tab === 'search' && (sort !== 'trending' || (format === 'nam' && (gear !== 'all' || a2Only))));
+  const handleOpenToneDetail = (tone: T3kTone, idx: number) => {
+    lastMobileCardIdxRef.current = idx;
+    void loadModels(tone);
+    if (isMobilePortrait) {
+      setMobilePane('detail');
+      queueMicrotask(() => {
+        mobileBackBtnRef.current?.focus({ preventScroll: true });
+      });
+    }
+  };
+
+  const handleMobileBackToResults = () => {
+    setMobilePane('list');
+    queueMicrotask(() => {
+      toneCardRefs.current[lastMobileCardIdxRef.current]?.focus({ preventScroll: true });
+    });
+  };
+
+  const activeFilterCount =
+    tab === 'search'
+      ? (format !== 'nam' ? 1 : 0) +
+        (sort !== 'trending' ? 1 : 0) +
+        (format === 'nam' && gear !== 'all' ? 1 : 0) +
+        (format === 'nam' && a2Only ? 1 : 0)
+      : 0;
+
+  const hasActiveFilters = query.trim().length > 0 || activeFilterCount > 0;
 
   const handleResetFilters = () => {
     setQuery('');
@@ -769,6 +863,240 @@ export function Tone3000Modal({
   const selectedTone = tones.find((t) => t.id === selectedToneId) ?? null;
   const selectedModels = selectedTone ? (modelsByTone[selectedTone.id] ?? []) : [];
   const auditionLabels = [auditioning.nam?.label, auditioning.ir?.label].filter(Boolean);
+  const showMobileDetail = isMobilePortrait && mobilePane === 'detail' && selectedTone !== null;
+  const showFiltersInline = !isCompactMobile || mobileFiltersOpen;
+  const tabSupportsSearch = tab === 'search' || tab === 'favorites' || tab === 'downloaded';
+
+  const searchFieldNode = (
+    <div className={styles.searchFieldWrap}>
+      <span
+        className={`material-symbols-outlined ${styles.searchIcon}`}
+        aria-hidden="true"
+      >
+        search
+      </span>
+      <input
+        ref={searchInputRef}
+        type="search"
+        aria-label={t(tab === 'search' ? 'tone3k.searchT3kAria' : 'tone3k.filterLibAria')}
+        placeholder={
+          tab === 'search'
+            ? t('tone3k.searchInputPlaceholder')
+            : tab === 'favorites'
+              ? t('ui.filterFavorites')
+              : t('tone3k.filterHistoryPlaceholder')
+        }
+        autoCorrect="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        enterKeyHint="search"
+        className={styles.searchInput}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {query && (
+        <button
+          type="button"
+          className={styles.clearSearchBtn}
+          aria-label={t('tone3k.clearSearchAria')}
+          onClick={() => {
+            setQuery('');
+            setPage(1);
+            void runFeed({ nextQuery: '', nextPage: 1 });
+            searchInputRef.current?.focus();
+          }}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            close
+          </span>
+        </button>
+      )}
+    </div>
+  );
+
+  const mobileFiltersToggleNode = tab === 'search' && isCompactMobile && (
+    <button
+      type="button"
+      className={`${styles.mobileFiltersToggle}${
+        mobileFiltersOpen || activeFilterCount > 0 ? ` ${styles.mobileFiltersToggleActive}` : ''
+      }`}
+      aria-expanded={mobileFiltersOpen}
+      onClick={() => setMobileFiltersOpen((v) => !v)}
+    >
+      <span className="material-symbols-outlined" aria-hidden="true">
+        tune
+      </span>
+      <span>{t('tone3k.filtersBtn')}</span>
+      {activeFilterCount > 0 && (
+        <span className={`${styles.filterCountBadge} mono-tabular`}>
+          {activeFilterCount}
+        </span>
+      )}
+    </button>
+  );
+
+  const formatSortGroupNode = tab === 'search' && showFiltersInline && (
+    <div className={styles.formatSortGroup}>
+      <SegmentedControl<T3kFormatFilter>
+        ariaLabel={t('tone3k.formatAria')}
+        value={format}
+        options={FORMAT_OPTIONS.map((opt) => ({
+          value: opt.value,
+          label: opt.labelKey ? t(opt.labelKey) : (opt.label ?? ''),
+        }))}
+        onChange={(nextFmt) => {
+          setFormat(nextFmt);
+          setPage(1);
+          void runFeed({ nextFormat: nextFmt, nextPage: 1 });
+        }}
+      />
+
+      <select
+        aria-label={t('tone3k.sortAria')}
+        className={styles.sortSelect}
+        value={sort}
+        onChange={(e) => {
+          const nextSort = e.target.value as T3kSortOption;
+          setSort(nextSort);
+          setPage(1);
+          void runFeed({ nextSort, nextPage: 1 });
+        }}
+      >
+        {SORTS.map((s) => (
+          <option key={s.id} value={s.id}>
+            {t(s.labelKey)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+
+  const secondaryFilterRowNode = tab === 'search' && format === 'nam' && showFiltersInline && (
+    <div className={styles.secondaryFilterRow}>
+      <div className={styles.chipGroup} role="group" aria-label={t('tone3k.gearTypeAria')}>
+        {GEARS.map((g) => (
+          <button
+            key={g.id}
+            type="button"
+            aria-pressed={gear === g.id}
+            className={`${styles.filterChip} ${gear === g.id ? styles.filterChipActive : ''}`}
+            onClick={() => {
+              setGear(g.id);
+              setPage(1);
+              void runFeed({ nextGear: g.id, nextPage: 1 });
+            }}
+          >
+            {t(g.labelKey)}
+          </button>
+        ))}
+      </div>
+
+      <div className={styles.secondaryFilterRight}>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={a2Only}
+          className={`${styles.filterChip} ${a2Only ? styles.filterChipActive : ''}`}
+          onClick={() => {
+            const nextA2 = !a2Only;
+            setA2Only(nextA2);
+            setPage(1);
+            void runFeed({ nextA2, nextPage: 1 });
+          }}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            {a2Only ? 'check_circle' : 'radio_button_unchecked'}
+          </span>
+          <span>{t('tone3k.a2Only')}</span>
+        </button>
+
+        {hasActiveFilters && (
+          <Button variant="ghost" size="sm" icon="restart_alt" onClick={handleResetFilters}>
+            {t('common.reset')}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+
+  const auditionBannerNode = auditionLabels.length > 0 && (
+    <div
+      className={`${styles.auditionBanner}${isMobilePortrait ? ` ${styles.auditionDockMobile}` : ''}`}
+      role="status"
+    >
+      <div className={styles.auditionCopy}>
+        <span className={`material-symbols-outlined ${styles.auditionIcon}`} aria-hidden="true">
+          hearing
+        </span>
+        <div className={styles.auditionTextCol}>
+          <span className={styles.auditionTitle}>
+            {t('tone3k.auditioningLive', { labels: auditionLabels.join(' + ') })}
+          </span>
+          <span className={styles.auditionHint}>
+            {engineStatus?.state === 'error' && engineStatus.message
+              ? engineStatus.message
+              : t('ui.toneRevert')}
+          </span>
+        </div>
+      </div>
+      <div className={styles.auditionActions}>
+        {auditionControls &&
+          (getRigVoicing(board) === 'bass' ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="graphic_eq"
+              disabled={busyModelId !== null}
+              aria-label={t('tone3k.playBassAria')}
+              onClick={() => auditionControls.play('bass', boardRef.current)}
+            >
+              {t('tone3k.playBassBtn')}
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="music_note"
+                disabled={busyModelId !== null}
+                aria-label={t('tone3k.playChordAria')}
+                onClick={() => auditionControls.play('chord', boardRef.current)}
+              >
+                {t('tone3k.chordBtn')}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="electric_bolt"
+                disabled={busyModelId !== null}
+                aria-label={t('tone3k.playRiffAria')}
+                onClick={() => auditionControls.play('riff', boardRef.current)}
+              >
+                {t('tone3k.riffBtn')}
+              </Button>
+            </>
+          ))}
+        <Button
+          variant="primary"
+          size="sm"
+          icon="download"
+          disabled={busyModelId !== null}
+          onClick={() => void handleSaveActiveAudition()}
+        >
+          {t('tone3k.saveToRig')}
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          icon="undo"
+          disabled={busyModelId !== null}
+          onClick={() => handleRevertAudition(false)}
+        >
+          {t('tone3k.revert')}
+        </Button>
+      </div>
+    </div>
+  );
 
   if (!getRuntimeCapabilities().isTone3000Available) {
     return null;
@@ -802,83 +1130,115 @@ export function Tone3000Modal({
           />
         ) : (
           <>
-            <div className={styles.headerBar}>
-              <div className={styles.tablist} role="tablist" aria-label={t('tone3k.viewsAria')}>
-                {TABS.map((tabItem, idx) => (
-                  <button
-                    key={tabItem.id}
-                    ref={(el) => {
-                      tabButtonRefs.current[idx] = el;
-                    }}
-                    id={`t3k-tab-${tabItem.id}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === tabItem.id}
-                    aria-controls="t3k-tabpanel"
-                    tabIndex={tab === tabItem.id ? 0 : -1}
-                    className={styles.tabBtn}
-                    onClick={() => selectTab(tabItem.id)}
-                    onKeyDown={(e) => {
-                      let nextIdx: number | null = null;
-                      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length;
-                      else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + TABS.length) % TABS.length;
-                      else if (e.key === 'Home') nextIdx = 0;
-                      else if (e.key === 'End') nextIdx = TABS.length - 1;
-                      if (nextIdx !== null) {
+            {!showMobileDetail && (
+              <div className={`${styles.headerBar}${isPhoneLandscape ? ` ${styles.headerBarLandscape}` : ''}`}>
+                <div className={styles.tablist} role="tablist" aria-label={t('tone3k.viewsAria')}>
+                  {TABS.map((tabItem, idx) => (
+                    <button
+                      key={tabItem.id}
+                      ref={(el) => {
+                        tabButtonRefs.current[idx] = el;
+                      }}
+                      id={`t3k-tab-${tabItem.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={tab === tabItem.id}
+                      aria-controls="t3k-tabpanel"
+                      tabIndex={tab === tabItem.id ? 0 : -1}
+                      className={styles.tabBtn}
+                      onClick={() => selectTab(tabItem.id, idx)}
+                      onKeyDown={(e) => {
+                        let nextIdx: number | null = null;
+                        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length;
+                        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + TABS.length) % TABS.length;
+                        else if (e.key === 'Home') nextIdx = 0;
+                        else if (e.key === 'End') nextIdx = TABS.length - 1;
+                        if (nextIdx !== null) {
+                          e.preventDefault();
+                          const targetTab = TABS[nextIdx]!;
+                          selectTab(targetTab.id, nextIdx);
+                          tabButtonRefs.current[nextIdx]?.focus();
+                        }
+                      }}
+                    >
+                      <span className={`material-symbols-outlined ${styles.tabIcon}`} aria-hidden="true">
+                        {tabItem.icon}
+                      </span>
+                      <span>{t(tabItem.labelKey)}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {isPhoneLandscape && tabSupportsSearch && (
+                  <search className={styles.landscapeSearchBar} aria-label={t('tone3k.filterBarAria')}>
+                    <form
+                      className={styles.landscapeSearchForm}
+                      onSubmit={(e) => {
                         e.preventDefault();
-                        const targetTab = TABS[nextIdx]!;
-                        selectTab(targetTab.id);
-                        tabButtonRefs.current[nextIdx]?.focus();
-                      }
-                    }}
-                  >
-                    <span className={`material-symbols-outlined ${styles.tabIcon}`} aria-hidden="true">
-                      {tabItem.icon}
-                    </span>
-                    <span>{t(tabItem.labelKey)}</span>
-                  </button>
-                ))}
-              </div>
-
-              <div className={styles.accountRow}>
-                <span className={styles.userPill} title={t('tone3k.signedInTitle', { username: user.username })}>
-                  <span className="material-symbols-outlined" aria-hidden="true">
-                    account_circle
-                  </span>
-                  <span>@{user.username}</span>
-                </span>
-                {!authBusy && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    icon="open_in_new"
-                    onClick={() => void handleSelectInBrowser()}
-                  >
-                    {t('tone3k.pickInBrowser')}
-                  </Button>
+                        setPage(1);
+                        void runFeed({ nextPage: 1 });
+                      }}
+                    >
+                      {searchFieldNode}
+                      {mobileFiltersToggleNode}
+                    </form>
+                  </search>
                 )}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon="logout"
-                  disabled={busyModelId !== null}
-                  onClick={() => void handleSignOut()}
-                >
-                  {t('tone3k.signOut')}
-                </Button>
-                <Button
-                  variant={showSettings ? 'secondary' : 'ghost'}
-                  size="sm"
-                  icon="settings"
-                  aria-label={t('tone3k.oauthAria')}
-                  aria-expanded={showSettings}
-                  title={t('tone3k.oauthTitle')}
-                  onClick={() => setShowSettings((v) => !v)}
-                />
-              </div>
-            </div>
 
-            {showSettings && (
+                {isCompactMobile ? (
+                  <div className={styles.accountRowCompact}>
+                    <Tone3000CompactAccountMenu
+                      username={user.username}
+                      authBusy={authBusy}
+                      busyModelId={busyModelId}
+                      showSettings={showSettings}
+                      onPickInBrowser={() => void handleSelectInBrowser()}
+                      onToggleSettings={() => setShowSettings((v) => !v)}
+                      onSignOut={() => void handleSignOut()}
+                    />
+                  </div>
+                ) : (
+                  <div className={styles.accountRow}>
+                    <span className={styles.userPill} title={t('tone3k.signedInTitle', { username: user.username })}>
+                      <span className="material-symbols-outlined" aria-hidden="true">
+                        account_circle
+                      </span>
+                      <span>@{user.username}</span>
+                    </span>
+                    {!authBusy && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon="open_in_new"
+                        onClick={() => void handleSelectInBrowser()}
+                      >
+                        {t('tone3k.pickInBrowser')}
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon="logout"
+                      disabled={busyModelId !== null}
+                      onClick={() => void handleSignOut()}
+                    >
+                      {t('tone3k.signOut')}
+                    </Button>
+                    <Button
+                      variant={showSettings ? 'secondary' : 'ghost'}
+                      size="sm"
+                      icon="settings"
+                      aria-label={t('tone3k.oauthAria')}
+                      aria-expanded={showSettings}
+                      title={t('tone3k.oauthTitle')}
+                      onClick={() => setShowSettings((v) => !v)}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {showSettings && !showMobileDetail && (
               <Tone3000ApiSettingsPanel
                 config={config}
                 onChangeConfig={setConfig}
@@ -898,81 +1258,7 @@ export function Tone3000Modal({
               </div>
             )}
 
-            {auditionLabels.length > 0 && (
-              <div className={styles.auditionBanner} role="status">
-                <div className={styles.auditionCopy}>
-                  <span className={`material-symbols-outlined ${styles.auditionIcon}`} aria-hidden="true">
-                    hearing
-                  </span>
-                  <div className={styles.auditionTextCol}>
-                    <span className={styles.auditionTitle}>
-                      {t('tone3k.auditioningLive', { labels: auditionLabels.join(' + ') })}
-                    </span>
-                    <span className={styles.auditionHint}>
-                      {engineStatus?.state === 'error' && engineStatus.message
-                        ? engineStatus.message
-                        : t('ui.toneRevert')}
-                    </span>
-                  </div>
-                </div>
-                <div className={styles.auditionActions}>
-                  {auditionControls &&
-                    (getRigVoicing(board) === 'bass' ? (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        icon="graphic_eq"
-                        disabled={busyModelId !== null}
-                        aria-label={t('tone3k.playBassAria')}
-                        onClick={() => auditionControls.play('bass', boardRef.current)}
-                      >
-                        {t('tone3k.playBassBtn')}
-                      </Button>
-                    ) : (
-                      <>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          icon="music_note"
-                          disabled={busyModelId !== null}
-                          aria-label={t('tone3k.playChordAria')}
-                          onClick={() => auditionControls.play('chord', boardRef.current)}
-                        >
-                          {t('tone3k.chordBtn')}
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          icon="electric_bolt"
-                          disabled={busyModelId !== null}
-                          aria-label={t('tone3k.playRiffAria')}
-                          onClick={() => auditionControls.play('riff', boardRef.current)}
-                        >
-                          {t('tone3k.riffBtn')}
-                        </Button>
-                      </>
-                    ))}
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    icon="download"
-                    disabled={busyModelId !== null}
-                    onClick={() => void handleSaveActiveAudition()}
-                  >
-                    {t('tone3k.saveToRig')}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    icon="undo"
-                    disabled={busyModelId !== null}
-                    onClick={() => handleRevertAudition(false)}
-                  >
-                    {t('tone3k.revert')}
-                  </Button>
-                </div>
-              </div>
-            )}
+            {!isMobilePortrait && auditionBannerNode}
 
             <div
               role="tabpanel"
@@ -980,7 +1266,7 @@ export function Tone3000Modal({
               aria-labelledby={`t3k-tab-${tab}`}
               className={styles.tabPanel}
             >
-              {(tab === 'search' || tab === 'favorites' || tab === 'downloaded') && (
+              {!showMobileDetail && !isPhoneLandscape && tabSupportsSearch && (
                 <search className={styles.filterBar} aria-label={t('tone3k.filterBarAria')}>
                   <form
                     className={styles.searchRow}
@@ -990,140 +1276,29 @@ export function Tone3000Modal({
                       void runFeed({ nextPage: 1 });
                     }}
                   >
-                    <div className={styles.searchFieldWrap}>
-                      <span
-                        className={`material-symbols-outlined ${styles.searchIcon}`}
-                        aria-hidden="true"
-                      >
-                        search
-                      </span>
-                      <input
-                        ref={searchInputRef}
-                        type="search"
-                        aria-label={t(tab === 'search' ? 'tone3k.searchT3kAria' : 'tone3k.filterLibAria')}
-                        placeholder={
-                          tab === 'search'
-                            ? t('tone3k.searchInputPlaceholder')
-                            : tab === 'favorites'
-                              ? t('ui.filterFavorites')
-                              : t('tone3k.filterHistoryPlaceholder')
-                        }
-                        autoCorrect="off"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        enterKeyHint="search"
-                        className={styles.searchInput}
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                      />
-                      {query && (
-                        <button
-                          type="button"
-                          className={styles.clearSearchBtn}
-                          aria-label={t('tone3k.clearSearchAria')}
-                          onClick={() => {
-                            setQuery('');
-                            setPage(1);
-                            void runFeed({ nextQuery: '', nextPage: 1 });
-                            searchInputRef.current?.focus();
-                          }}
-                        >
-                          <span className="material-symbols-outlined" aria-hidden="true">
-                            close
-                          </span>
-                        </button>
-                      )}
-                    </div>
+                    {searchFieldNode}
 
-                    <Button type="submit" variant="primary" size="sm" icon="search">
-                      {t(tab === 'search' ? 'tone3k.tabSearch' : 'tone3k.filterBtn')}
-                    </Button>
-
-                    {tab === 'search' && (
-                      <>
-                        <SegmentedControl<T3kFormatFilter>
-                          ariaLabel={t('tone3k.formatAria')}
-                          value={format}
-                          options={FORMAT_OPTIONS.map((opt) => ({
-                            value: opt.value,
-                            label: opt.labelKey ? t(opt.labelKey) : (opt.label ?? ''),
-                          }))}
-                          onChange={(nextFmt) => {
-                            setFormat(nextFmt);
-                            setPage(1);
-                            void runFeed({ nextFormat: nextFmt, nextPage: 1 });
-                          }}
-                        />
-
-                        <select
-                          aria-label={t('tone3k.sortAria')}
-                          className={styles.sortSelect}
-                          value={sort}
-                          onChange={(e) => {
-                            const nextSort = e.target.value as T3kSortOption;
-                            setSort(nextSort);
-                            setPage(1);
-                            void runFeed({ nextSort, nextPage: 1 });
-                          }}
-                        >
-                          {SORTS.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {t(s.labelKey)}
-                            </option>
-                          ))}
-                        </select>
-                      </>
+                    {!isCompactMobile && (
+                      <Button type="submit" variant="primary" size="sm" icon="search">
+                        {t(tab === 'search' ? 'tone3k.tabSearch' : 'tone3k.filterBtn')}
+                      </Button>
                     )}
+
+                    {mobileFiltersToggleNode}
+                    {formatSortGroupNode}
                   </form>
 
-                  {tab === 'search' && format === 'nam' && (
-                    <div className={styles.secondaryFilterRow}>
-                      <div className={styles.chipGroup} role="group" aria-label={t('tone3k.gearTypeAria')}>
-                        {GEARS.map((g) => (
-                          <button
-                            key={g.id}
-                            type="button"
-                            aria-pressed={gear === g.id}
-                            className={`${styles.filterChip} ${gear === g.id ? styles.filterChipActive : ''}`}
-                            onClick={() => {
-                              setGear(g.id);
-                              setPage(1);
-                              void runFeed({ nextGear: g.id, nextPage: 1 });
-                            }}
-                          >
-                            {t(g.labelKey)}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className={styles.secondaryFilterRight}>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={a2Only}
-                          className={`${styles.filterChip} ${a2Only ? styles.filterChipActive : ''}`}
-                          onClick={() => {
-                            const nextA2 = !a2Only;
-                            setA2Only(nextA2);
-                            setPage(1);
-                            void runFeed({ nextA2, nextPage: 1 });
-                          }}
-                        >
-                          <span className="material-symbols-outlined" aria-hidden="true">
-                            {a2Only ? 'check_circle' : 'radio_button_unchecked'}
-                          </span>
-                          <span>{t('tone3k.a2Only')}</span>
-                        </button>
-
-                        {hasActiveFilters && (
-                          <Button variant="ghost" size="sm" icon="restart_alt" onClick={handleResetFilters}>
-                            {t('common.reset')}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  )}
+                  {secondaryFilterRowNode}
                 </search>
+              )}
+
+              {isPhoneLandscape && tab === 'search' && mobileFiltersOpen && (
+                <div className={styles.filterBar}>
+                  <div className={styles.landscapeFilterDrawerRow}>
+                    {formatSortGroupNode}
+                  </div>
+                  {secondaryFilterRowNode}
+                </div>
               )}
 
               {feedError && (
@@ -1151,6 +1326,7 @@ export function Tone3000Modal({
               )}
 
               <div className={styles.panes}>
+                {(!isMobilePortrait || !showMobileDetail) && (
                 <div className={styles.leftPane}>
                   <div className={styles.paneSubHeader}>
                     <span className={styles.paneLabel}>
@@ -1208,7 +1384,7 @@ export function Tone3000Modal({
                               type="button"
                               aria-current={isSelected ? 'true' : undefined}
                               className={`${styles.toneCard} ${isSelected ? styles.toneCardSelected : ''}`}
-                              onClick={() => void loadModels(tone)}
+                              onClick={() => handleOpenToneDetail(tone, idx)}
                               onKeyDown={(e) => {
                                 if (e.key === 'ArrowDown' && idx + 1 < tones.length) {
                                   e.preventDefault();
@@ -1223,9 +1399,19 @@ export function Tone3000Modal({
                             >
                               <div className={styles.toneCardTop}>
                                 <span className={styles.toneTitle}>{tone.title}</span>
-                                <Badge tone={isToneIr(tone) ? 'info' : 'neutral'}>
-                                  {formatGearBadge(tone.gear)}
-                                </Badge>
+                                <span className={styles.toneCardTopEnd}>
+                                  <Badge tone={isToneIr(tone) ? 'info' : 'neutral'}>
+                                    {formatGearBadge(tone.gear)}
+                                  </Badge>
+                                  {isMobilePortrait && (
+                                    <span
+                                      className={`material-symbols-outlined ${styles.toneCardChevron}`}
+                                      aria-hidden="true"
+                                    >
+                                      chevron_right
+                                    </span>
+                                  )}
+                                </span>
                               </div>
                               <div className={styles.toneMetaRow}>
                                 <span className={styles.toneAuthor}>@{tone.user.username}</span>
@@ -1277,8 +1463,10 @@ export function Tone3000Modal({
                     </div>
                   )}
                 </div>
+                )}
 
-                <div className={styles.rightPane}>
+                {(!isMobilePortrait || showMobileDetail) && (
+                <div className={styles.rightPane} data-t3k-right-pane="true">
                   <Tone3000ToneDetail
                     tone={selectedTone}
                     models={selectedModels}
@@ -1293,6 +1481,9 @@ export function Tone3000Modal({
                     activeIrId={board.nam.activeIrId}
                     savedNamIds={savedNamIds}
                     savedIrIds={savedIrIds}
+                    showMobileBackBar={showMobileDetail}
+                    backBtnRef={mobileBackBtnRef}
+                    onBackToResults={handleMobileBackToResults}
                     onRetryModels={(toneToRetry) => void loadModels(toneToRetry, true)}
                     onToggleFavorite={(t) => void handleToggleFavorite(t)}
                     onSearchChip={handleSearchChip}
@@ -1301,8 +1492,10 @@ export function Tone3000Modal({
                     onSaveModel={(t, m) => void handleAuditionOrSave(t, m, true)}
                   />
                 </div>
+                )}
               </div>
             </div>
+            {isMobilePortrait && auditionBannerNode}
           </>
         )}
       </div>

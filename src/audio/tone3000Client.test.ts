@@ -7,7 +7,13 @@ import {
   saveCabinetIrBytes,
 } from './namLibraryDb';
 import {
+  clearPendingT3kModalResume,
+  peekPendingT3kModalResume,
+} from './tone3000WebOAuth';
+import {
   buildSearchQueryString,
+  completePendingWebOAuthRedirectIfPresent,
+  consumePendingT3kModalResume,
   DEFAULT_T3K_PUBLISHABLE_KEY,
   downloadT3kModelBytes,
   formatCompactCount,
@@ -19,6 +25,7 @@ import {
   normalizeTone,
   pickTone3000AuditionSample,
   resolveValidatedT3kUrl,
+  signInT3k,
   tone3000SavedIrId,
   tone3000SavedNamId,
   updateT3kConfig,
@@ -264,6 +271,113 @@ describe('tone3000Client', () => {
     });
     expect(replaceStateSpy).toHaveBeenCalledOnce();
     expect(closeSpy).toHaveBeenCalledOnce();
+  });
+
+  it('uses same-tab PKCE redirect on mobile web and completes token exchange + modal resume on return', async () => {
+    const local = new Map<string, string>();
+    const session = new Map<string, string>();
+    const assignSpy = vi.fn();
+    const replaceStateSpy = vi.fn();
+    const openSpy = vi.fn();
+
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15',
+    });
+    vi.stubGlobal('window', {
+      location: {
+        origin: 'https://guitarist.tools',
+        pathname: '/app.html',
+        search: '',
+        hash: '#/rig-builder',
+        href: 'https://guitarist.tools/app.html#/rig-builder',
+        assign: assignSpy,
+      },
+      name: '',
+      opener: null,
+      open: openSpy,
+      history: { replaceState: replaceStateSpy },
+      localStorage: {
+        getItem: (k: string) => local.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          local.set(k, v);
+        },
+        removeItem: (k: string) => {
+          local.delete(k);
+        },
+      },
+      sessionStorage: {
+        getItem: (k: string) => session.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          session.set(k, v);
+        },
+        removeItem: (k: string) => {
+          session.delete(k);
+        },
+      },
+    });
+
+    // Start mobile web sign-in: must redirect same tab without calling window.open
+    void signInT3k().catch(() => {});
+    await vi.waitFor(() => {
+      expect(assignSpy).toHaveBeenCalledOnce();
+    });
+    expect(openSpy).not.toHaveBeenCalled();
+
+    const redirectedUrl = new URL(assignSpy.mock.calls[0]![0] as string);
+    expect(redirectedUrl.origin).toBe('https://www.tone3000.com');
+    expect(redirectedUrl.pathname).toBe('/api/v1/oauth/authorize');
+    const state = redirectedUrl.searchParams.get('state');
+    expect(state).toBeTruthy();
+    expect(local.has('gt_t3k_oauth_redirect_tx')).toBe(true);
+
+    // Simulate returning from TONE3000 with ?code=...&state=...&tone_id=501
+    (window.location as { search: string; href: string }).search =
+      `?code=mobile-auth-code&state=${encodeURIComponent(state!)}&tone_id=501`;
+    (window.location as { search: string; href: string }).href =
+      `https://guitarist.tools/app.html?code=mobile-auth-code&state=${encodeURIComponent(state!)}&tone_id=501`;
+
+    const fetchSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        access_token: 'mobile-access-token',
+        refresh_token: 'mobile-refresh-token',
+        expires_in: 3600,
+      }),
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const handled = await completePendingWebOAuthRedirectIfPresent();
+    expect(handled).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledOnce();
+    expect(replaceStateSpy).toHaveBeenCalledWith(null, '', '/app.html#/rig-builder');
+    expect(local.has('gt_t3k_oauth_redirect_tx')).toBe(false);
+    expect(JSON.parse(local.get('gt_t3k_web_tokens')!)).toMatchObject({
+      access_token: 'mobile-access-token',
+      refresh_token: 'mobile-refresh-token',
+    });
+
+    // Peek is StrictMode-safe (idempotent across double-invoked initializers) until cleared
+    expect(peekPendingT3kModalResume()).toMatchObject({
+      format: 'nam',
+      selectedToneId: 501,
+      authError: null,
+    });
+    expect(peekPendingT3kModalResume()).toMatchObject({
+      format: 'nam',
+      selectedToneId: 501,
+      authError: null,
+    });
+
+    const resume = consumePendingT3kModalResume();
+    expect(resume).toMatchObject({
+      format: 'nam',
+      selectedToneId: 501,
+      authError: null,
+    });
+    // Consuming once clears the one-shot resume entry
+    expect(consumePendingT3kModalResume()).toBeNull();
+    clearPendingT3kModalResume();
   });
 
   afterEach(() => {

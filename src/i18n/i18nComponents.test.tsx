@@ -562,13 +562,13 @@ describe('Batch 5 11-locale component parity (AUD-031, AUD-032, AUD-033)', () =>
     expect(bassHtml).not.toContain(dict['rig.bottomRailFlowGuitar']);
   });
 
-  it('localizes NamAmpPanel and omits desktop-only TONE3000 copy on mobile (!isTone3000Available)', async () => {
+  it('localizes NamAmpPanel with TONE3000 copy on mobile (isTone3000Available)', async () => {
     const dict = await loadLocaleDictionary('de');
     const { createDefaultPedalboard } = await import('../domain/pedalboard');
     const board = createDefaultPedalboard();
     const noop = () => {};
 
-    // Simulate mobile browser where TONE3000 desktop import button is hidden
+    // Simulate mobile browser where TONE3000 is now enabled
     vi.stubGlobal('navigator', {
       platform: 'iPhone',
       userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15',
@@ -593,10 +593,10 @@ describe('Batch 5 11-locale component parity (AUD-031, AUD-032, AUD-033)', () =>
     );
 
     expect(mobileHtml).toContain(dict['nam.hintEngine']);
-    expect(mobileHtml).toContain(dict['ui.syncRigs']);
+    expect(mobileHtml).toContain(dict['nam.hintDesktopPrefix']);
     expect(mobileHtml).toContain(dict['nam.loadCustomBtn']);
     expect(mobileHtml).toContain(dict['nam.cabSectionTitle']);
-    expect(mobileHtml).not.toContain('TONE3000');
+    expect(mobileHtml).toContain('TONE3000');
     expect(mobileHtml).not.toContain('Use ');
   });
 

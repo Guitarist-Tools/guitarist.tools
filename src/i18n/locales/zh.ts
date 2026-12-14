@@ -3363,6 +3363,9 @@ export const zh: TranslationDictionary = {
   'tone3k.auditionBtn': "试听",
   'tone3k.loadBtn': "加载",
   'tone3k.saveAndLoadBtn': "保存并加载",
+  'tone3k.backToResults': '结果',
+  'tone3k.filtersBtn': '筛选',
+  'tone3k.accountMenuAria': 'TONE3000 账户操作',
 
   // AUD-033: Exercises, Heatmap, Tuner, Metronome, AI Jam, Statistics & Mobile Waveform
   'heatmap.statsAria': "音阶热力图音符统计",

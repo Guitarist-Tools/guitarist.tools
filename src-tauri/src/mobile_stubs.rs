@@ -1,9 +1,7 @@
-//! Lightweight mobile-safe stubs for desktop-only Python sidecars, AI models, and TONE3000 OAuth.
-
-use std::sync::Arc;
+//! Lightweight mobile-safe stubs for desktop-only Python sidecars and local AI models.
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::AppHandle;
 
 use crate::storage::DesktopStorage;
 
@@ -252,116 +250,4 @@ impl JamEngineManager {
     pub const fn reset_context(&self) {}
 
     pub const fn stop(&self, _unload_model: bool) {}
-}
-
-// ---------------------------------------------------------------------------
-// TONE3000 Desktop OAuth Mobile Stubs
-// ---------------------------------------------------------------------------
-
-pub struct Tone3000Manager;
-
-#[expect(
-    clippy::unused_self,
-    reason = "Matches desktop Tone3000Manager method signatures on mobile"
-)]
-impl Tone3000Manager {
-    pub const fn new() -> Self {
-        Self
-    }
-
-    pub const fn cancel_sign_in(&self) {}
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct T3kConfig {
-    pub publishable_key: String,
-    pub redirect_uri: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct T3kStatusResponse {
-    pub signed_in: bool,
-    pub user: Option<serde_json::Value>,
-    pub config: T3kConfig,
-}
-
-#[tauri::command]
-pub async fn t3k_status(
-    _mgr: State<'_, Arc<Tone3000Manager>>,
-) -> Result<T3kStatusResponse, String> {
-    Ok(T3kStatusResponse {
-        signed_in: false,
-        user: None,
-        config: T3kConfig {
-            publishable_key: String::new(),
-            redirect_uri: String::new(),
-        },
-    })
-}
-
-#[tauri::command]
-pub async fn t3k_update_config(
-    _mgr: State<'_, Arc<Tone3000Manager>>,
-    config: T3kConfig,
-) -> Result<T3kConfig, String> {
-    Ok(config)
-}
-
-#[tauri::command]
-pub async fn t3k_sign_in(
-    _mgr: State<'_, Arc<Tone3000Manager>>,
-) -> Result<serde_json::Value, String> {
-    Err("TONE3000 desktop OAuth is unavailable on mobile. Import .nam/.wav files directly or sync rigs from your computer.".to_string())
-}
-
-#[tauri::command]
-pub const fn t3k_cancel_sign_in(_mgr: State<'_, Arc<Tone3000Manager>>) {}
-
-#[tauri::command]
-pub async fn t3k_sign_out(_mgr: State<'_, Arc<Tone3000Manager>>) -> Result<(), String> {
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn t3k_select_tone(
-    _mgr: State<'_, Arc<Tone3000Manager>>,
-    _format: String,
-) -> Result<serde_json::Value, String> {
-    Err("TONE3000 picker is unavailable on mobile.".to_string())
-}
-
-#[tauri::command]
-pub async fn t3k_fetch_feed(
-    _mgr: State<'_, Arc<Tone3000Manager>>,
-    _query: serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    Err("TONE3000 cloud browser is unavailable on mobile.".to_string())
-}
-
-#[tauri::command]
-pub async fn t3k_fetch_models(
-    _mgr: State<'_, Arc<Tone3000Manager>>,
-    _tone_id: u64,
-    _include_a2: bool,
-) -> Result<Vec<serde_json::Value>, String> {
-    Err("TONE3000 cloud browser is unavailable on mobile.".to_string())
-}
-
-#[tauri::command]
-pub async fn t3k_toggle_favorite(
-    _mgr: State<'_, Arc<Tone3000Manager>>,
-    _tone_id: u64,
-    _favorite: bool,
-) -> Result<bool, String> {
-    Err("TONE3000 favorites require the Desktop app.".to_string())
-}
-
-#[tauri::command]
-pub async fn t3k_download_model(
-    _mgr: State<'_, Arc<Tone3000Manager>>,
-    _model_url: String,
-) -> Result<serde_json::Value, String> {
-    Err("TONE3000 downloads require the Desktop app.".to_string())
 }

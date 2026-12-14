@@ -11,6 +11,9 @@ import {
 const initial = createInitialPracticeData();
 const now = Date.parse('2026-12-14T00:00:00.000Z');
 const id = 'custom-' + 'a'.repeat(64);
+const withTrainer = applyExerciseRevision(initial, id, {
+  id, title: 'Triplets', cues: '', trainer: 'gallop-sync', settings: { patternId: 'reverse-gallop' },
+}, now);
 
 describe('personal exercise notes', () => {
   it('keeps exact text across edits and backups without changing the score, coaching cues or workout', () => {
@@ -51,10 +54,7 @@ describe('personal exercise notes', () => {
   });
 
   it('clears notes on custom trainer deletion and keeps them on built-in reset', () => {
-    const saved = applyExerciseRevision(initial, id, {
-      id, title: 'Triplets', cues: '', trainer: 'gallop-sync', settings: { patternId: 'reverse-gallop' },
-    }, now);
-    const notes = applyExerciseNote(applyExerciseNote(saved, id, 'Bar 3', now), 'legato', 'Slow', now);
+    const notes = applyExerciseNote(applyExerciseNote(withTrainer, id, 'Bar 3', now), 'legato', 'Slow', now);
     expect(applyExerciseRevision(notes, id, null, NaN)).toBe(notes);
     const deleted = applyExerciseRevision(notes, id, null, now);
     expect(deleted.exerciseNotes).toEqual([
@@ -64,7 +64,20 @@ describe('personal exercise notes', () => {
     expect(mergePracticeExercises(deleted, [], [], [], notes.exerciseNotes)).toBe(deleted);
     expect(applyExerciseNote(deleted, id, 'Stale workout', now + 100)).toBe(deleted);
     expect(applyExerciseRevision(deleted, 'legato', null, now).exerciseNotes).toBe(deleted.exerciseNotes);
-    expect(applyExerciseRevision(saved, id, null, now).exerciseNotes).toEqual([]);
+  });
+
+  it('supersedes an offline note when the deleting device has no text', () => {
+    const cleared = applyExerciseNote(applyExerciseNote(withTrainer, id, 'Old', now), id, '', now + 1);
+    expect(applyExerciseNote(cleared, id, '', now + 2)).toBe(cleared);
+    const peer = applyExerciseNote(withTrainer, id, 'Offline edit', now + 2);
+    for (const local of [withTrainer, cleared]) {
+      const deleted = applyExerciseRevision(local, id, null, now + 3);
+      expect(deleted.exerciseNotes).toEqual([{ id, value: null, updatedAtIso: new Date(now + 3).toISOString() }]);
+      expect(mergePracticeExercises(deleted, [], [], [], peer.exerciseNotes)).toBe(deleted);
+      const synced = mergePracticeExercises(peer, deleted.exerciseLibrary, [], [], deleted.exerciseNotes);
+      expect(synced.exerciseNotes).toEqual(deleted.exerciseNotes);
+      expect(serializeBackup(synced)).not.toContain('Offline edit');
+    }
   });
 
   it('breaks ties by UTF-16 order with clears winning in both directions', () => {

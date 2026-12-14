@@ -30,13 +30,14 @@ export function exerciseWasDeleted(data: PracticeData, id: string): boolean {
   );
 }
 
-export function applyExerciseNote(data: PracticeData, id: string, text: string, nowMs: number): PracticeData {
+// A null purge must supersede offline edits even when this device has no note.
+export function applyExerciseNote(data: PracticeData, id: string, text: string | null, nowMs: number): PracticeData {
   const value = text === '' ? null : text;
   if (!isExerciseDefinitionId(id) || !isExerciseNoteValue(value)) return data;
   if (value !== null && exerciseWasDeleted(data, id)) return data;
   const notes = data.exerciseNotes ?? [];
   const prior = notes.find(record => record.id === id);
-  if ((prior?.value ?? null) === value) return data;
+  if (text !== null && (prior?.value ?? null) === value) return data;
   const updatedAtIso = revisionTime(prior, nowMs);
   if (!updatedAtIso) return data;
   return { ...data, exerciseNotes: mergeExerciseNotes(notes, [{ id, value, updatedAtIso }]) };

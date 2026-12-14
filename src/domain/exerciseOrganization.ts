@@ -176,7 +176,7 @@ export function organizeExercises(data: PracticeData, change: OrganizationChange
     }
   }
   const next = edits.length ? { ...data, exerciseOrganization: mergeOrganization(records, edits) } : data;
-  return change.action === 'purge' && id.startsWith('custom-') ? applyExerciseNote(next, id, '', now) : next;
+  return change.action === 'purge' && id.startsWith('custom-') ? applyExerciseNote(next, id, null, now) : next;
 }
 
 function truncateUtf16Safe(text: string, maxLen: number) {

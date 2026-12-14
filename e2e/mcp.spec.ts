@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { emitTauriEvent, getTauriInvocations, installDesktopHarness } from './desktop-harness';
-import { gotoAppRoute, stubExternalNetwork } from './helpers';
+import { attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
 async function call(page: Page, tool: string, args: Record<string, unknown> = {}) {
   await expect.poll(async () => (await getTauriInvocations(page))
@@ -19,6 +19,29 @@ async function call(page: Page, tool: string, args: Record<string, unknown> = {}
 test.beforeEach(async ({ page }) => {
   await stubExternalNetwork(page);
   await installDesktopHarness(page);
+});
+
+test('MCP opens and reopens the editor over a filtered switcher in a narrow window', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await page.setViewportSize({ width: 720, height: 820 });
+  await gotoAppRoute(page, '#/workouts');
+  const request = {
+    requestId: 'thirds', name: 'Practice in thirds',
+    blocks: [{ type: 'exercise', exerciseId: 'timer', durationMin: 5 }],
+  };
+  // Retrying the same request navigates to an unchanged routine ID.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.getByRole('button', { name: /Routines/ }).click();
+    const switcher = page.getByRole('region', { name: 'Saved Routines' });
+    await switcher.getByRole('searchbox').fill('missing');
+    await expect(switcher.getByText('No matching routines')).toBeVisible();
+    expect(await call(page, 'create_routine', request)).toMatchObject({ ok: true, data: { opened: true } });
+    await expect(switcher).toBeHidden();
+    const name = page.getByRole('textbox', { name: 'Routine name' });
+    await expect(name).toBeVisible();
+    await expect(name).toHaveValue(request.name);
+  }
+  errors.assertClean();
 });
 
 test('MCP saves a playable excerpt without interrupting a draft or an active session', async ({ page }) => {

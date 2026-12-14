@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   createBlankRoutine,
   createLinkedBlock,
@@ -110,13 +110,18 @@ export default function WorkoutsPage() {
     return out;
   }, [extractedJobs, tabCandidates]);
 
+  const { key: locationKey } = useLocation();
   const requestedId = searchParams.get('id');
-  const [trackedRequestedId, setTrackedRequestedId] = useState<string | null>(requestedId);
+  // A workspace change can resolve an existing link. MCP can also reopen the same ID.
+  const editorKey = `${locationKey}:${activeInstrument}:${mode.profile.id}:${requestedId ?? ''}`;
+  const [trackedEditorKey, setTrackedEditorKey] = useState(editorKey);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string>(
     () => requestedId || data.activeTodayWorkoutId || visibleWorkouts[0]?.id || '',
   );
-  if (trackedRequestedId !== requestedId) {
-    setTrackedRequestedId(requestedId);
+  if (trackedEditorKey !== editorKey) {
+    setTrackedEditorKey(editorKey);
+    setSwitcherOpen(false);
     if (requestedId) {
       setSelectedId(requestedId);
     }
@@ -156,7 +161,6 @@ export default function WorkoutsPage() {
 
   const switcherId = useId();
   const switcherButton = useRef<HTMLButtonElement>(null);
-  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [routineSort, setRoutineSort] = useState<RoutineSort>('recent');
   const showSwitcher = switcherOpen && visibleWorkouts.length > 0;
   const dropZoneRef = useRef<HTMLDivElement | null>(null);

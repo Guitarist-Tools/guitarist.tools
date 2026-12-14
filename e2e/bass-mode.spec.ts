@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { installDesktopHarness } from './desktop-harness';
 import {
   assertLayoutAndControlGeometry,
   attachErrorWatchers,
@@ -10,6 +11,32 @@ import {
 } from './helpers';
 
 const THEMES: readonly ThemeMode[] = ['dark', 'light'];
+
+test.describe('Builder on iPhone', () => {
+  test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, userAgent: 'iPhone' });
+
+  test('switching to the linked Bass workspace dismisses the Guitar filter', async ({ page }) => {
+    const errors = attachErrorWatchers(page);
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    await page.addInitScript(() => {
+      const customWorkouts = ['guitar', 'bass'].map(instrument => ({
+        id: instrument, instrument, name: `My ${instrument}`, description: '', updatedAt: '2026-12-01', blocks: [],
+      }));
+      localStorage.setItem('guitarist_tools_v2_data', JSON.stringify({ version: 2, customWorkouts }));
+    });
+    await gotoAppRoute(page, '#/workouts?id=bass');
+    await page.getByRole('button', { name: /Routines/ }).tap();
+    const switcher = page.getByRole('region', { name: 'Saved Routines' });
+    await switcher.getByRole('searchbox').fill('guitar');
+    await expect(switcher.getByText('My guitar')).toBeVisible();
+    await page.getByRole('button', { name: 'Switch to Bass Workspace' }).tap();
+    await expect(switcher).toBeHidden();
+    await expect(page.locator('[data-routine-id="bass"]')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Routine name' })).toHaveValue('My bass');
+    errors.assertClean();
+  });
+});
 
 test.describe('Bass Workspace Mode & 2x2 Orthogonal Matrix', () => {
   for (const theme of THEMES) {

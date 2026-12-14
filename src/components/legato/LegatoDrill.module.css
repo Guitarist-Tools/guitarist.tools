@@ -236,6 +236,7 @@
     position: absolute;
     inset-inline: 0;
     inset-block-start: 50%;
+    block-size: 0;
     border-block-start: 1px solid var(--tab-line);
   }
 
@@ -449,6 +450,7 @@
     position: absolute;
     inset-inline: -0.35rem;
     inset-block-start: 50%;
+    block-size: 0;
     border-block-start: 1px solid var(--tab-line);
     pointer-events: none;
     z-index: 1;

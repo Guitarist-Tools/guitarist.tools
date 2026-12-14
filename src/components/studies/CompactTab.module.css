@@ -117,6 +117,7 @@
   .string {
     position: absolute;
     inset-inline: 0;
+    block-size: 0;
     /* A 1px background can round to zero when WebKit zooms out. */
     border-block-start: 1px solid color-mix(in oklab, currentColor 44%, transparent);
   }

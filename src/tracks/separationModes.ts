@@ -25,6 +25,17 @@ const MODE_LABEL_KEYS: Readonly<Record<SeparationMode, TranslationKey>> = {
   max_roformer_ensemble: 'songs.modeMaxRoformer',
 };
 
+const MODE_MODEL_SUBTITLES: Readonly<Record<SeparationMode, string>> = {
+  fast_6stem: 'HT-Demucs',
+  ensemble: 'MDX-Net + HT-Demucs',
+  ultra_roformer: 'BS-RoFormer + HT-Demucs',
+  ultra_roformer_6s: 'BS-RoFormer SW',
+  max_roformer_ensemble: 'BS-RoFormer Vocals + SW',
+};
+
+/** Model name shown as a subtle subtitle on the Ultra extra vocal cleanup toggle. */
+export const ULTRA_VOCAL_CLEANUP_MODEL_SUBTITLE = 'BS-RoFormer';
+
 /** Type guard validating persisted or API separation mode values. */
 export function isSeparationMode(value: unknown): value is SeparationMode {
   return typeof value === 'string' && VALID_SEPARATION_MODES.has(value);
@@ -84,4 +95,9 @@ export function formatSeparationPipelineBadge(mode: SeparationMode): string {
 /** Returns the i18n key for the full user-facing mode name. */
 export function getSeparationModeLabelKey(mode: SeparationMode): TranslationKey {
   return MODE_LABEL_KEYS[mode];
+}
+
+/** Returns the concise underlying model subtitle displayed beneath a quality tier title. */
+export function getSeparationModelSubtitle(mode: SeparationMode): string {
+  return MODE_MODEL_SUBTITLES[mode];
 }

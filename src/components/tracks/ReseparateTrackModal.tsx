@@ -1,9 +1,11 @@
 import { useId, useState } from 'react';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
+import { getSeparationModelSubtitle } from '../../tracks/separationModes';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { SeparationMode, TrackJobRecord } from '../../tracks/types';
 import { Badge, Button, ModalDialog } from '../ui/Primitives';
+import { SeparationTradeoffsTooltip } from './SeparationTradeoffsTooltip';
 import styles from './ReseparateTrackModal.module.css';
 
 interface ReseparateTrackModalProps {
@@ -134,6 +136,11 @@ function ReseparateTrackDialogBody({
     >
       <p className={styles.intro}>{t('songs.reseparateHint')}</p>
 
+      <div className={styles.sectionHeader}>
+        <span className={styles.sectionLabel}>{t('songs.separationModel')}</span>
+        <SeparationTradeoffsTooltip supportsSixStemRoformer={supportsSixStemRoformer} />
+      </div>
+
       <div className={styles.optionList} role="radiogroup" aria-label={t('songs.separationModel')}>
         {options.map((option) => {
           const isActive = selectedMode === option.value;
@@ -156,6 +163,9 @@ function ReseparateTrackDialogBody({
                   <strong>{t(option.titleKey)}</strong>
                   {option.recommended && <Badge tone="accent">{t('songs.recommendedBadge')}</Badge>}
                   {isCurrent && <Badge tone="neutral">{t('songs.currentModelBadge')}</Badge>}
+                </span>
+                <span className={styles.optionModelSubtitle}>
+                  {getSeparationModelSubtitle(option.value)}
                 </span>
                 <small>{t(option.detailKey)}</small>
               </span>

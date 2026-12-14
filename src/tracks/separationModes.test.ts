@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   formatSeparationPipelineBadge,
   getSeparationModeLabelKey,
+  getSeparationModelSubtitle,
   isHeavyRoformerStage,
   isSeparationMode,
   isSinglePassSeparationMode,
   isUltraRoformerSelection,
   resolveEffectiveSeparationMode,
+  ULTRA_VOCAL_CLEANUP_MODEL_SUBTITLE,
   usesDemucsInstruments,
 } from './separationModes';
 import { normalizeTrackStudioPreferences } from '../domain/trackStudioPrefs';
@@ -53,6 +55,12 @@ describe('separationModes', () => {
     );
     expect(getSeparationModeLabelKey('ultra_roformer_6s')).toBe('songs.modeRoformerSixStem');
     expect(getSeparationModeLabelKey('max_roformer_ensemble')).toBe('songs.modeMaxRoformer');
+    expect(getSeparationModelSubtitle('fast_6stem')).toBe('HT-Demucs');
+    expect(getSeparationModelSubtitle('ensemble')).toBe('MDX-Net + HT-Demucs');
+    expect(getSeparationModelSubtitle('ultra_roformer_6s')).toBe('BS-RoFormer SW');
+    expect(getSeparationModelSubtitle('max_roformer_ensemble')).toBe('BS-RoFormer Vocals + SW');
+    expect(getSeparationModelSubtitle('ultra_roformer')).toBe('BS-RoFormer + HT-Demucs');
+    expect(ULTRA_VOCAL_CLEANUP_MODEL_SUBTITLE).toBe('BS-RoFormer');
   });
 
   it('normalizes persisted modes against 6-stem BS-RoFormer platform support', () => {

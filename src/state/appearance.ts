@@ -70,6 +70,13 @@
 
   let snapshot = { ...apply(readTheme(), readAccent()), fretMarkers: readFretMarkers() };
 
+  // Inlays don't change the palette or require a layout flush and canvas repaint.
+  function updateMarkers(fretMarkers: FretMarkerStyle) {
+    if (snapshot.fretMarkers === fretMarkers) return;
+    snapshot = { ...snapshot, fretMarkers };
+    window.dispatchEvent(new Event('gt:fret-markers-changed'));
+  }
+
   function update(preference: Theme, accent: Accent, fretMarkers = snapshot.fretMarkers) {
     // Switch ink and paper in the same frame. Hover transitions on individual
     // controls otherwise leave light labels on light surfaces during a switch.
@@ -94,15 +101,18 @@
     },
     setFretMarkers(fretMarkers) {
       write(markerKey, fretMarkers === 'dots' ? null : fretMarkers);
-      update(snapshot.preference, snapshot.accent, fretMarkers);
+      updateMarkers(fretMarkers);
     },
   };
 
   system.addEventListener('change', () => update(snapshot.preference, snapshot.accent));
   window.addEventListener('storage', ({ key, storageArea }) => {
     try {
-      if ((key === null || key === themeKey || key === accentKey || key === markerKey) && storageArea === localStorage) {
-        update(readTheme(), readAccent(), readFretMarkers());
+      if (storageArea !== localStorage) return;
+      if (key === markerKey) {
+        updateMarkers(readFretMarkers());
+      } else if (key === null || key === themeKey || key === accentKey) {
+        update(readTheme(), readAccent(), key === null ? readFretMarkers() : snapshot.fretMarkers);
       }
     } catch {
       // Ignore storage events when localStorage access is blocked.

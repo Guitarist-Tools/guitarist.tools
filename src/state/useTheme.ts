@@ -21,7 +21,10 @@ let fallbackSnapshot: ReturnType<AppearanceApi['getSnapshot']> = {
 
 function updateFallback(changes: Partial<typeof fallbackSnapshot>) {
   fallbackSnapshot = { ...fallbackSnapshot, ...changes };
-  if (typeof window !== 'undefined') {
+  if (typeof window === 'undefined') return;
+  if ('fretMarkers' in changes) {
+    window.dispatchEvent(new Event('gt:fret-markers-changed'));
+  } else {
     window.dispatchEvent(new CustomEvent('gt:theme-changed', { detail: fallbackSnapshot.preference }));
   }
 }
@@ -48,7 +51,11 @@ export function getAppearance(): AppearanceApi {
 function subscribe(notify: () => void) {
   if (typeof window === 'undefined') return () => {};
   window.addEventListener('gt:theme-changed', notify);
-  return () => window.removeEventListener('gt:theme-changed', notify);
+  window.addEventListener('gt:fret-markers-changed', notify);
+  return () => {
+    window.removeEventListener('gt:theme-changed', notify);
+    window.removeEventListener('gt:fret-markers-changed', notify);
+  };
 }
 
 export function useTheme() {

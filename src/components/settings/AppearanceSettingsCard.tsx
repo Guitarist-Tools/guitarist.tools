@@ -24,7 +24,7 @@ function FretboardSample({ theme, accent }: { theme: ThemePreference; accent: Ac
   );
 }
 
-export function AppearanceSettingsCard() {
+export function AppearanceSettingsCard({ leftHanded }: { leftHanded?: boolean }) {
   const { preference, setPreference, accent, setAccent, fretMarkers, setFretMarkers } = useTheme();
   const { t } = useI18n();
   const themeId = useId();
@@ -93,7 +93,11 @@ export function AppearanceSettingsCard() {
                 checked={fretMarkers === variant}
                 onChange={() => setFretMarkers(variant)}
               />
-              <span aria-hidden="true" className={styles.markerSample}>
+              <span
+                aria-hidden="true"
+                className={styles.markerSample}
+                style={leftHanded ? { transform: 'scaleX(-1)' } : undefined}
+              >
                 <FretMarker fret={9} variant={variant} width="25%" sideY={6} />
                 <FretMarker fret={12} variant={variant} width="25%" sideY={6} />
               </span>

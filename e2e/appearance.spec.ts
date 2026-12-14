@@ -49,6 +49,9 @@ test('fretboard markers update across tabs without changing scale degrees', asyn
   expect(await markers.evaluateAll((els) => els.map((el) => Number(el.getAttribute('data-fret-marker')))))
     .toEqual([3, 5, 7, 9, 12, 15, 17, 19, 21, 24]);
   const degrees = await board.getByRole('table').textContent();
+  await page.evaluate(() => {
+    window.addEventListener('gt:theme-changed', () => document.body.dataset.paletteChanged = 'true');
+  });
 
   const settings = await context.newPage();
   await stubExternalNetwork(settings);
@@ -72,8 +75,36 @@ test('fretboard markers update across tabs without changing scale degrees', asyn
   await group.getByRole('radio', { name: 'None' }).check();
   await expect(markers).toHaveCount(0);
   expect(await board.getByRole('table').textContent()).toBe(degrees);
+  await expect(page.locator('body')).not.toHaveAttribute('data-palette-changed');
   await settings.reload();
   await expect(group.getByRole('radio', { name: 'None' })).toBeChecked();
+});
+
+test('triangle previews mirror the frets and keep their tips toward the treble strings', async ({ page }) => {
+  await gotoAppRoute(page, '#/settings');
+  const sample = page.locator('[data-marker-style="triangles"]');
+  await option(page, 'Bars').check();
+  await page.keyboard.press('ArrowRight');
+  await expect(option(page, 'Triangles')).toBeFocused();
+  await expect(option(page, 'Triangles')).toBeChecked();
+
+  for (const leftHanded of [false, true]) {
+    if (leftHanded) await page.getByRole('switch', { name: /Left-handed fretboard/i }).click();
+    const single = await sample.first().boundingBox();
+    const octave = await sample.last().boundingBox();
+    expect(octave!.x < single!.x).toBe(leftHanded);
+
+    // Probe the rendered shape in screen coordinates, including the mirrored preview.
+    const tips = await sample.locator('path').evaluateAll((paths) => paths.map((path) => {
+      const triangle = path as SVGPathElement;
+      const { x, y, width, height } = triangle.getBoundingClientRect();
+      const inverse = triangle.getScreenCTM()!.inverse();
+      const filled = (u: number, v: number) =>
+        triangle.isPointInFill(new DOMPoint(x + u * width, y + v * height).matrixTransform(inverse));
+      return [filled(0.15, 0.25), filled(0.85, 0.25), filled(0.5, 0.75)];
+    }));
+    expect(tips).toEqual(Array(3).fill([leftHanded, !leftHanded, true]));
+  }
 });
 
 test('bar inlays leave a margin at both ends of the fret wires on drill diagrams', async ({ page }) => {

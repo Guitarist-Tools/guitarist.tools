@@ -2,6 +2,7 @@ import {
   DEFAULT_LOCALE,
   normalizeLocale,
   readStoredLocale,
+  writePendingLocale,
   writeStoredLocale,
   type LocaleCode,
 } from '../i18n/catalog';
@@ -170,6 +171,7 @@ function initLanguageSwitcher(): void {
     langSelect.addEventListener('change', () => {
       const next = normalizeLocale(langSelect.value);
       writeStoredLocale(next);
+      writePendingLocale(next);
       void applyLandingLocale(next);
     });
   }

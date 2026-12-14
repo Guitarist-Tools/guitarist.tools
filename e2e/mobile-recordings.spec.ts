@@ -194,4 +194,49 @@ test.describe('Mobile Recording Studio UX & Controls', () => {
       .poll(async () => (await getTauriInvocations(page)).some((c) => c.cmd === 'mobile_rec_export'))
       .toBe(true);
   });
+
+  test('Mobile Songs Studio pushes ?song= history on open so Back returns to Songs list', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    await page.addInitScript(
+      ({ apiUrl }) => {
+        Object.defineProperty(navigator, 'userAgent', { value: 'iPhone', configurable: true });
+        const internals = (
+          window as unknown as {
+            __TAURI_INTERNALS__: {
+              invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+            };
+          }
+        ).__TAURI_INTERNALS__;
+        const origInvoke = internals.invoke;
+        internals.invoke = async (cmd: string, args?: Record<string, unknown>) => {
+          if (cmd === 'get_device_sync_status') {
+            return {
+              isPaired: true,
+              pairedDeviceName: 'Studio MacBook Pro',
+              autoSyncRecordings: true,
+              syncedTracksApiUrl: apiUrl,
+              syncedSongsCount: 1,
+            };
+          }
+          return origInvoke(cmd, args);
+        };
+      },
+      { apiUrl: MOCK_TRACKS_API_URL },
+    );
+
+    await gotoAppRoute(page, '#/track-extraction');
+    const songRow = page.getByRole('button', { name: /Neon Riff/i }).first();
+    await expect(songRow).toBeVisible();
+    await songRow.click();
+
+    await expect(page).toHaveURL(/#\/track-extraction\?song=job-e2e-neon-riff$/);
+    await expect(page.getByRole('button', { name: 'Back to Songs', exact: true })).toBeVisible();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/track-extraction$/);
+    await expect(songRow).toBeVisible();
+  });
 });

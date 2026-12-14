@@ -340,4 +340,27 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
     await assertLayoutAndControlGeometry(page, 'Desktop AI Jam Setup Card');
     errors.assertClean();
   });
+
+  test('Desktop Songs Studio pushes ?song= URL on open so browser Back returns cleanly to library', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/track-extraction');
+    const openBtn = page.getByRole('button', { name: 'Open', exact: true }).first();
+    await expect(openBtn).toBeVisible();
+    await openBtn.click();
+
+    await expect(page).toHaveURL(/#\/track-extraction\?song=job-e2e-neon-riff$/);
+    await expect(page.getByRole('button', { name: 'Back to Songs', exact: true })).toBeVisible();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/track-extraction$/);
+    await expect(page.getByRole('button', { name: 'Open', exact: true }).first()).toBeVisible();
+
+    errors.assertClean();
+  });
 });

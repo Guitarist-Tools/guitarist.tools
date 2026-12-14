@@ -515,11 +515,52 @@ describe('Batch 3 UX & state consistency regressions', () => {
       expect(html).not.toContain(`>${en['tools.scaleExplorer']}<`);
     });
 
-    it('omits /track-extraction Songs CTA in Statistics empty state on Web', () => {
-      const html = renderToStaticMarkup(wrapProviders(createElement(StatisticsPage)));
-      expect(html).toContain(en['nav.exercises']);
-      expect(html).toContain(en['nav.tabs']);
-      expect(html).not.toContain(`>${en['nav.songs']}<`);
+    it('omits /track-extraction Songs CTA in Statistics empty state on Web, while Desktop Tauri and Mobile Tauri both show Songs CTA', () => {
+      const webHtml = renderToStaticMarkup(wrapProviders(createElement(StatisticsPage)));
+      expect(webHtml).toContain(en['nav.exercises']);
+      expect(webHtml).toContain(en['nav.tabs']);
+      expect(webHtml).toContain(`>${en['nav.chords']}<`);
+      expect(webHtml).not.toContain(`>${en['nav.songs']}<`);
+
+      const prevWindow = globalThis.window;
+      const prevNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+      try {
+        // Desktop Tauri (macOS desktop UA + __TAURI_INTERNALS__)
+        Object.defineProperty(globalThis, 'window', {
+          value: { __TAURI_INTERNALS__: {} },
+          configurable: true,
+          writable: true,
+        });
+        Object.defineProperty(globalThis, 'navigator', {
+          value: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' },
+          configurable: true,
+        });
+        const desktopHtml = renderToStaticMarkup(wrapProviders(createElement(StatisticsPage)));
+        expect(desktopHtml).toContain(`>${en['nav.songs']}<`);
+        expect(desktopHtml).not.toContain(`>${en['nav.chords']}<`);
+
+        // Mobile Tauri (iPhone UA + __TAURI_INTERNALS__)
+        Object.defineProperty(globalThis, 'navigator', {
+          value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' },
+          configurable: true,
+        });
+        const mobileHtml = renderToStaticMarkup(wrapProviders(createElement(StatisticsPage)));
+        expect(mobileHtml).toContain(`>${en['nav.songs']}<`);
+        expect(mobileHtml).not.toContain(`>${en['nav.chords']}<`);
+      } finally {
+        if (prevWindow === undefined) {
+          delete (globalThis as { window?: unknown }).window;
+        } else {
+          Object.defineProperty(globalThis, 'window', {
+            value: prevWindow,
+            configurable: true,
+            writable: true,
+          });
+        }
+        if (prevNavigator) {
+          Object.defineProperty(globalThis, 'navigator', prevNavigator);
+        }
+      }
     });
   });
 });

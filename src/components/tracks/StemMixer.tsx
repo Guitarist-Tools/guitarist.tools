@@ -26,6 +26,7 @@ import {
 import { revealDesktopDataDir } from '../../state/desktopStorage';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { formatRigButtonLabel } from '../../domain/rigSearch';
+import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import { useTabLibrary } from '../../state/tabLibraryDb';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
@@ -148,6 +149,8 @@ const GUITAR_MODE_OPTIONS = [
   { value: 'combined' as const, label: 'Full Guitar' },
 ];
 
+const STEM_MIXER_RECORDING_GUARD_OWNER = 'stem-mixer-recording';
+
 function pipelineBadge(mode: TrackJobRecord['mode']): string {
   return formatSeparationPipelineBadge(mode);
 }
@@ -173,6 +176,7 @@ export function StemMixer({
   headingLevel = 'h1',
 }: StemMixerProps) {
   const { t } = useI18n();
+  const { setGuard, guardAction } = useNavigationGuard();
   const isPhone = useIsPhone();
   const [crossoverHintDismissed, setCrossoverHintDismissed] = useState(false);
   useScreenShortcuts('mixer');
@@ -862,21 +866,50 @@ export function StemMixer({
     onGainsChange: handleRecorderGainsChange,
   });
 
+  const { resetPreview: resetRecorderPreview } = recorder;
+  const isRecorderActiveForGuard =
+    recorder.status === 'recording' || recorder.status === 'saving';
+
   const handleToggleRecorderOpen = useCallback(() => {
-    if (recorder.status === 'recording' || recorder.status === 'saving') return;
+    if (isRecorderActiveForGuard) return;
     if (isRecorderOpen) {
-      recorder.resetPreview();
+      resetRecorderPreview();
       setIsRecorderOpen(false);
     } else {
       setIsRecorderOpen(true);
     }
-  }, [isRecorderOpen, recorder]);
+  }, [isRecorderActiveForGuard, isRecorderOpen, resetRecorderPreview]);
 
   const handleCloseRecorder = useCallback(() => {
-    if (recorder.status === 'recording' || recorder.status === 'saving') return;
-    recorder.resetPreview();
+    if (isRecorderActiveForGuard) return;
+    resetRecorderPreview();
     setIsRecorderOpen(false);
-  }, [recorder]);
+  }, [isRecorderActiveForGuard, resetRecorderPreview]);
+
+  useEffect(() => {
+    if (!isRecorderActiveForGuard) {
+      setGuard(null, STEM_MIXER_RECORDING_GUARD_OWNER);
+      return;
+    }
+    setGuard(
+      {
+        isDirty: true,
+        title: t('guard.recordingTitle'),
+        message: t('guard.recordingMessage'),
+        keepLabel: t('guard.keepRecording'),
+        discardLabel: t('guard.discardRecording'),
+        onSave: null,
+        onDiscard: () => {
+          resetRecorderPreview();
+          setIsRecorderOpen(false);
+        },
+      },
+      STEM_MIXER_RECORDING_GUARD_OWNER,
+    );
+    return () => {
+      setGuard(null, STEM_MIXER_RECORDING_GUARD_OWNER);
+    };
+  }, [isRecorderActiveForGuard, resetRecorderPreview, setGuard, t]);
 
   const applyLiveSplitStyle = useCallback((ratio: number) => {
     const container = splitContainerRef.current;
@@ -2708,7 +2741,12 @@ export function StemMixer({
       >
         <div className={styles.mixerHero}>
           {onBackToLibrary && (
-            <Button variant="secondary" size="sm" icon="arrow_back" onClick={onBackToLibrary}>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="arrow_back"
+              onClick={() => guardAction(onBackToLibrary)}
+            >
               Back to Songs
             </Button>
           )}

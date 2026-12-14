@@ -12,6 +12,7 @@ import { isMobileRecordingEnabled } from '../../recordings/mobileRecordingMath';
 import { ensureSongRigArmedForRecording } from '../../recordings/songRigGuard';
 import type { CaptureMode, RecordingTake, StemMixEntry } from '../../recordings/mobileRecordingTypes';
 import { useMobileRecorder } from '../../recordings/useMobileRecorder';
+import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import type { TrackMixPresetPatch } from '../../state/practiceContext';
 import { computeMasterWaveformPeaks } from '../../tracks/audioWaveforms';
@@ -58,6 +59,7 @@ interface MobileStemMixerProps {
 
 const DEFAULT_STEM_STATE = { volume: 1, isMuted: false, isSolo: false } as const;
 const MIX_SAVE_DEBOUNCE_MS = 220;
+const MOBILE_MIXER_RECORDING_GUARD_OWNER = 'stem-mixer-recording';
 
 /**
  * Full-bleed, Moises-inspired mobile stem player & practice mixer.
@@ -73,6 +75,7 @@ export function MobileStemMixer({
 }: MobileStemMixerProps) {
   useMobileImmersive(true);
   const { t } = useI18n();
+  const { setGuard, guardAction } = useNavigationGuard();
 
   const { data: practiceData, saveTrackMixPreset } = usePractice();
   const savedMixPreset = practiceData.trackStudio.trackMixByJobId[job.id];
@@ -508,8 +511,39 @@ export function MobileStemMixer({
     },
   });
 
-  const { isRecording: isRecLive, stopRecording: stopRecNow } = recorder;
+  const {
+    isRecording: isRecLive,
+    stopRecording: stopRecNow,
+    discardRecording: discardMobileRecording,
+  } = recorder;
   const isRecActive = recorder.isRecording || recorder.isCountIn || recorder.phase === 'starting';
+  const isRecordingGuardActive = isRecActive || recorder.isStopping;
+
+  useEffect(() => {
+    if (!isRecordingGuardActive) {
+      setGuard(null, MOBILE_MIXER_RECORDING_GUARD_OWNER);
+      return;
+    }
+    setGuard(
+      {
+        isDirty: true,
+        title: t('guard.recordingTitle'),
+        message: t('guard.recordingMessage'),
+        keepLabel: t('guard.keepRecording'),
+        discardLabel: t('guard.discardRecording'),
+        onSave: null,
+        onDiscard: () => {
+          setIsRecAudioLocked(false);
+          audioStopRef.current(0);
+          void discardMobileRecording();
+        },
+      },
+      MOBILE_MIXER_RECORDING_GUARD_OWNER,
+    );
+    return () => {
+      setGuard(null, MOBILE_MIXER_RECORDING_GUARD_OWNER);
+    };
+  }, [discardMobileRecording, isRecordingGuardActive, setGuard, t]);
 
   // Poll live input peak while the pre-record setup sheet is open so the IN meter responds in real time.
   useEffect(() => {
@@ -605,8 +639,10 @@ export function MobileStemMixer({
             className={styles.iconBtn}
             aria-label={t('songs.backToSongs')}
             onClick={() => {
-              audio.stop(0);
-              onBackToLibrary();
+              guardAction(() => {
+                audio.stop(0);
+                onBackToLibrary();
+              });
             }}
           >
             <span className="material-symbols-outlined" aria-hidden="true">arrow_back</span>

@@ -183,4 +183,37 @@ test.describe('Audit Batch 7: 11-Locale i18n Parity & Localization Flows', () =>
 
     errors.assertClean();
   });
+
+  test('Landing page language switch persists into app.html for returning users with saved PracticeData.language', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = attachErrorWatchers(page);
+    await page.setViewportSize({ width: 1280, height: 820 });
+
+    // 1. Seed a returning user with English explicitly persisted in PracticeData.language
+    await gotoAppRoute(page, '#/settings');
+    await page.getByRole('combobox', { name: 'Language' }).selectOption('de');
+    await expect(page.locator('h1').first()).toHaveText(de['settings.title']);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    await page.getByRole('combobox', { name: de['settings.language.label'] }).selectOption('en');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+
+    // 2. Visit landing page and switch language to German (de)
+    await page.goto('/index.html', { waitUntil: 'domcontentloaded' });
+    await page.selectOption('#lang-select', 'de');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+
+    // 3. Open app.html -> German must persist instead of snapping back to stale English
+    await page.goto('/app.html#/settings', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    await expect(page.locator('h1').first()).toHaveText(de['settings.title']);
+
+    // Pending marker must be consumed and PracticeData.language updated across reload
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    await expect(page.locator('h1').first()).toHaveText(de['settings.title']);
+
+    errors.assertClean();
+  });
 });

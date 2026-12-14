@@ -6,6 +6,7 @@ import {
   DEFAULT_LOCALE,
   normalizeLocale,
   readStoredLocale,
+  writePendingLocale,
   writeStoredLocale,
   type LocaleCode,
 } from '../i18n/catalog';
@@ -95,6 +96,7 @@ function initThemeAndLocale(onLocaleApplied: () => void): void {
     select.addEventListener('change', () => {
       const next = normalizeLocale(select.value);
       writeStoredLocale(next);
+      writePendingLocale(next);
       void applySharedLocale(next);
     });
   }

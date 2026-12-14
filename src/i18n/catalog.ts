@@ -24,6 +24,7 @@ export interface LanguageOption {
 export const DEFAULT_LOCALE: LocaleCode = 'en';
 
 export const LOCALE_STORAGE_KEY = 'gt_language';
+export const PENDING_LOCALE_STORAGE_KEY = 'gt_language_pending';
 
 /**
  * 10 most popular global languages plus Bulgarian (11 total).
@@ -74,6 +75,31 @@ export function readStoredLocale(): LocaleCode {
 export function writeStoredLocale(locale: LocaleCode): void {
   try {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  } catch {
+    // Ignore private browsing / quota storage failures.
+  }
+}
+
+export function readPendingLocale(): LocaleCode | null {
+  try {
+    const raw = window.localStorage.getItem(PENDING_LOCALE_STORAGE_KEY);
+    return isSupportedLocale(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writePendingLocale(locale: LocaleCode): void {
+  try {
+    window.localStorage.setItem(PENDING_LOCALE_STORAGE_KEY, locale);
+  } catch {
+    // Ignore private browsing / quota storage failures.
+  }
+}
+
+export function clearPendingLocale(): void {
+  try {
+    window.localStorage.removeItem(PENDING_LOCALE_STORAGE_KEY);
   } catch {
     // Ignore private browsing / quota storage failures.
   }

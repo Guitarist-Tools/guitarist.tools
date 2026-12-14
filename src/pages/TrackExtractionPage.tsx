@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useLiveSongRig } from '../audio/liveSongRigController';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { useI18n } from '../i18n/useI18n';
@@ -51,11 +52,21 @@ import {
 import { TrackJobProgress } from '../components/tracks/TrackJobProgress';
 import { TrackLibraryView } from '../components/tracks/TrackLibraryView';
 import { TrackUploadDropzone } from '../components/tracks/TrackUploadDropzone';
+import { showAppToast } from '../components/ui/AppToast';
 import { Badge, Button, ModalDialog } from '../components/ui/Primitives';
 import { PageHeader } from '../components/ui/PageHeader';
 import styles from './TrackExtractionPage.module.css';
 
 type TrackStudioView = 'library' | 'upload' | 'song';
+
+const SSE_RECONNECT_BASE_DELAY_MS = 2_000;
+const SSE_RECONNECT_MAX_DELAY_MS = 10_000;
+const SSE_MAX_RECONNECT_ATTEMPTS = 5;
+const SSE_POLL_FALLBACK_DELAY_MS = 2_000;
+
+function isTerminalJobStatus(status: TrackJobRecord['status']): boolean {
+  return status === 'completed' || status === 'failed';
+}
 
 function upsertJob(jobs: readonly TrackJobRecord[], updated: TrackJobRecord): TrackJobRecord[] {
   const exists = jobs.some((job) => job.id === updated.id);
@@ -90,12 +101,12 @@ function DesktopTrackExtractionStudio() {
   const [hasLoadedJobs, setHasLoadedJobs] = useState<boolean>(
     () => initialCache.hasLoadedFromEngine || initialCache.jobs.length > 0,
   );
+  const [hasFreshJobs, setHasFreshJobs] = useState<boolean>(false);
   const [setupLog, setSetupLog] = useState<string | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
 
+  const [searchParams, setSearchParams] = useSearchParams();
   const [jobs, setJobs] = useState<TrackJobRecord[]>(() => [...initialCache.jobs]);
-  const [view, setView] = useState<TrackStudioView>('library');
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<TrackJobRecord | null>(null);
   const [editingMetadataJobId, setEditingMetadataJobId] = useState<string | null>(null);
   const [reseparatingJobId, setReseparatingJobId] = useState<string | null>(null);
@@ -105,11 +116,29 @@ function DesktopTrackExtractionStudio() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [lastHeartbeatAt, setLastHeartbeatAt] = useState<string | null>(null);
 
+  const selectedJobId = searchParams.get('song');
+  const requestedView = searchParams.get('view');
+  const view: TrackStudioView = selectedJobId
+    ? 'song'
+    : requestedView === 'upload'
+      ? 'upload'
+      : 'library';
+
   const apiBaseUrl = engineStatus?.running ? engineStatus.apiUrl : null;
   const selectedJob = jobs.find((job) => job.id === selectedJobId) ?? null;
   const editingMetadataJob = jobs.find((job) => job.id === editingMetadataJobId) ?? null;
   const reseparatingJob = jobs.find((job) => job.id === reseparatingJobId) ?? null;
+  const isWaitingForDeepLinkedSong = Boolean(
+    selectedJobId && !selectedJob && (booting || !hasFreshJobs) && !engineError,
+  );
   const activeView: TrackStudioView = view === 'song' && !selectedJob ? 'library' : view;
+
+  useEffect(() => {
+    if (booting || !hasFreshJobs || !selectedJobId || selectedJob) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('song');
+    setSearchParams(next, { replace: true });
+  }, [booting, hasFreshJobs, searchParams, selectedJob, selectedJobId, setSearchParams]);
 
   const updateJobs = useCallback(
     (updater: TrackJobRecord[] | ((prev: TrackJobRecord[]) => TrackJobRecord[])) => {
@@ -141,6 +170,7 @@ function DesktopTrackExtractionStudio() {
         writeSongsEngineSnapshot(status, nextHealth);
         updateJobs(initialJobs);
         setHasLoadedJobs(true);
+        setHasFreshJobs(true);
         setEngineError(null);
       } catch (err) {
         const fallbackMessage = err instanceof Error ? err.message : String(err);
@@ -201,28 +231,127 @@ function DesktopTrackExtractionStudio() {
   }, [hydrateFromEngine]);
 
   const isSelectedJobActive =
-    selectedJob !== null && selectedJob.status !== 'completed' && selectedJob.status !== 'failed';
+    selectedJob !== null && !isTerminalJobStatus(selectedJob.status);
 
   useEffect(() => {
     if (!apiBaseUrl || !selectedJobId || !isSelectedJobActive) return;
 
-    return subscribeToTrackJob(
-      apiBaseUrl,
-      selectedJobId,
-      (updated) => {
-        setLastHeartbeatAt(updated.updated_at);
-        updateJobs((prev) => upsertJob(prev, updated));
-      },
-      () => {
+    let disposed = false;
+    let reconnectAttempt = 0;
+    let recoveryTimer: number | null = null;
+    let unsubscribeStream: (() => void) | null = null;
+
+    const clearRecoveryTimer = () => {
+      if (recoveryTimer !== null) {
+        window.clearTimeout(recoveryTimer);
+        recoveryTimer = null;
+      }
+    };
+
+    const applyUpdate = (record: TrackJobRecord) => {
+      if (disposed) return;
+      setLastHeartbeatAt(record.updated_at);
+      updateJobs((prev) => upsertJob(prev, record));
+    };
+
+    const schedulePollFallback = () => {
+      if (disposed) return;
+      clearRecoveryTimer();
+      recoveryTimer = window.setTimeout(() => {
+        recoveryTimer = null;
+        if (disposed) return;
         void getTrackJob(apiBaseUrl, selectedJobId)
           .then((latest) => {
-            setLastHeartbeatAt(latest.updated_at);
-            updateJobs((prev) => upsertJob(prev, latest));
+            if (disposed) return;
+            applyUpdate(latest);
+            if (!isTerminalJobStatus(latest.status)) {
+              schedulePollFallback();
+            }
           })
-          .catch(() => {});
-      },
-      (heartbeatIso) => setLastHeartbeatAt(heartbeatIso),
-    );
+          .catch(() => {
+            if (!disposed) {
+              schedulePollFallback();
+            }
+          });
+      }, SSE_POLL_FALLBACK_DELAY_MS);
+    };
+
+    const scheduleRecovery = () => {
+      if (disposed) return;
+      if (reconnectAttempt < SSE_MAX_RECONNECT_ATTEMPTS) {
+        const delayMs = Math.min(
+          SSE_RECONNECT_BASE_DELAY_MS * 2 ** reconnectAttempt,
+          SSE_RECONNECT_MAX_DELAY_MS,
+        );
+        reconnectAttempt += 1;
+        clearRecoveryTimer();
+        recoveryTimer = window.setTimeout(() => {
+          recoveryTimer = null;
+          if (!disposed) connectStream();
+        }, delayMs);
+        return;
+      }
+      schedulePollFallback();
+    };
+
+    const connectStream = () => {
+      if (disposed) return;
+      unsubscribeStream?.();
+      unsubscribeStream = null;
+      let closed = false;
+      const closeCurrentStream = () => {
+        if (closed) return;
+        closed = true;
+        const unsub = unsubscribeStream;
+        unsubscribeStream = null;
+        unsub?.();
+      };
+      unsubscribeStream = subscribeToTrackJob(
+        apiBaseUrl,
+        selectedJobId,
+        (updated) => {
+          if (disposed || closed) return;
+          reconnectAttempt = 0;
+          clearRecoveryTimer();
+          if (isTerminalJobStatus(updated.status)) {
+            closed = true;
+            unsubscribeStream = null;
+          }
+          applyUpdate(updated);
+        },
+        () => {
+          if (disposed || closed) return;
+          closeCurrentStream();
+          void getTrackJob(apiBaseUrl, selectedJobId)
+            .then((latest) => {
+              if (disposed) return;
+              applyUpdate(latest);
+              if (!isTerminalJobStatus(latest.status)) {
+                scheduleRecovery();
+              }
+            })
+            .catch(() => {
+              if (!disposed) {
+                scheduleRecovery();
+              }
+            });
+        },
+        (heartbeatIso) => {
+          if (disposed || closed) return;
+          reconnectAttempt = 0;
+          setLastHeartbeatAt(heartbeatIso);
+        },
+      );
+    };
+
+    connectStream();
+
+    return () => {
+      disposed = true;
+      clearRecoveryTimer();
+      unsubscribeStream?.();
+      unsubscribeStream = null;
+    };
   }, [apiBaseUrl, selectedJobId, isSelectedJobActive, updateJobs]);
 
   const runEngineAction = useCallback(
@@ -254,6 +383,28 @@ function DesktopTrackExtractionStudio() {
 
   const handleReinstallEngine = () => runEngineAction(() => setupTracksEngine());
 
+  const openTrackInUrl = useCallback(
+    (jobId: string, replace = false) => {
+      if (!replace && searchParams.get('song') === jobId && !searchParams.has('view')) return;
+      const next = new URLSearchParams(searchParams);
+      next.set('song', jobId);
+      next.delete('view');
+      setSearchParams(next, { replace });
+    },
+    [searchParams, setSearchParams],
+  );
+
+  const navigateToLibraryUrl = useCallback(
+    (replace = false) => {
+      if (!searchParams.has('song') && !searchParams.has('view')) return;
+      const next = new URLSearchParams(searchParams);
+      next.delete('song');
+      next.delete('view');
+      setSearchParams(next, { replace });
+    },
+    [searchParams, setSearchParams],
+  );
+
   const handleUpload = useCallback(
     async (file: File, options: TrackUploadOptions) => {
       if (!apiBaseUrl) return;
@@ -262,15 +413,14 @@ function DesktopTrackExtractionStudio() {
       try {
         const created = await uploadTrackForExtraction(apiBaseUrl, file, options);
         updateJobs((prev) => upsertJob(prev, created));
-        setSelectedJobId(created.id);
-        setView('song');
+        openTrackInUrl(created.id, true);
       } catch (error) {
         setUploadError(error instanceof Error ? error.message : t('songs.uploadFailed'));
       } finally {
         setIsUploading(false);
       }
     },
-    [apiBaseUrl, t, updateJobs],
+    [apiBaseUrl, openTrackInUrl, t, updateJobs],
   );
 
   const handleConfirmDelete = async () => {
@@ -280,15 +430,14 @@ function DesktopTrackExtractionStudio() {
     try {
       await deleteTrackJob(apiBaseUrl, targetId);
       updateJobs((prev) => prev.filter((job) => job.id !== targetId));
-      setSelectedJobId((current) => {
-        if (current === targetId) {
-          setView('library');
-          return null;
-        }
-        return current;
-      });
+      if (selectedJobId === targetId) {
+        navigateToLibraryUrl(true);
+      }
     } catch (error) {
-      setUploadError(error instanceof Error ? error.message : t('songs.deleteFailed'));
+      showAppToast({
+        tone: 'danger',
+        message: error instanceof Error ? error.message : t('songs.deleteFailed'),
+      });
     }
   };
 
@@ -314,20 +463,26 @@ function DesktopTrackExtractionStudio() {
     [updateJobs],
   );
 
-  const handleOpenUpload = () => {
+  const handleOpenUpload = useCallback(() => {
     setUploadError(null);
-    setView('upload');
-  };
+    if (!searchParams.has('song') && searchParams.get('view') === 'upload') return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('song');
+    next.set('view', 'upload');
+    setSearchParams(next, { replace: false });
+  }, [searchParams, setSearchParams]);
 
-  const handleBackToLibrary = () => {
-    setView('library');
+  const handleBackToLibrary = useCallback(() => {
     setUploadError(null);
-  };
+    navigateToLibraryUrl(false);
+  }, [navigateToLibraryUrl]);
 
-  const handleOpenTrack = (jobId: string) => {
-    setSelectedJobId(jobId);
-    setView('song');
-  };
+  const handleOpenTrack = useCallback(
+    (jobId: string) => {
+      openTrackInUrl(jobId, false);
+    },
+    [openTrackInUrl],
+  );
 
   const handleOpenContextMenu = useCallback(
     (job: TrackJobRecord, x: number, y: number, showOpenAction: boolean) => {
@@ -349,10 +504,9 @@ function DesktopTrackExtractionStudio() {
       }
       const updated = await reseparateTrackJob(apiBaseUrl, jobId, { mode });
       updateJobs((prev) => upsertJob(prev, updated));
-      setSelectedJobId(updated.id);
-      setView('song');
+      openTrackInUrl(updated.id, selectedJobId === updated.id);
     },
-    [apiBaseUrl, t, updateJobs],
+    [apiBaseUrl, openTrackInUrl, selectedJobId, t, updateJobs],
   );
 
   const handleSaveMetadata = useCallback(
@@ -398,6 +552,17 @@ function DesktopTrackExtractionStudio() {
       )}
     </>
   );
+
+  if (isWaitingForDeepLinkedSong) {
+    return (
+      <div className={styles.page}>
+        <PageHeader title={t('songs.title')} subtitle={t('songs.subtitle')} badges={engineBadges} />
+        <p role="status" aria-busy="true">
+          {t('songs.loadingLibrary')}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.page}>

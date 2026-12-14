@@ -93,7 +93,8 @@ function ClassicStatisticsPage() {
   const { data, setActiveTodayWorkout, upsertPracticeActivity, deletePracticeActivity } = usePractice();
   const mode = useWorkspaceMode();
   const isPhone = useIsPhone();
-  const { isTrackExtractionAvailable } = getRuntimeCapabilities();
+  const { isTrackExtractionAvailable, isMobileNativeApp } = getRuntimeCapabilities();
+  const showSongsStudioCta = isTrackExtractionAvailable || isMobileNativeApp;
   const navigate = useNavigate();
   const pageRef = useRef<HTMLDivElement | null>(null);
   const tabButtonRefs = useRef<Partial<Record<DashboardTabId, HTMLButtonElement | null>>>({});
@@ -878,7 +879,7 @@ function ClassicStatisticsPage() {
                     <Button variant="secondary" icon="library_music" onClick={() => navigate('/tabs')}>
                       {t('nav.tabs')}
                     </Button>
-                    {isTrackExtractionAvailable ? (
+                    {showSongsStudioCta ? (
                       <Button variant="secondary" icon="graphic_eq" onClick={() => navigate('/track-extraction')}>
                         {t('nav.songs')}
                       </Button>
@@ -954,7 +955,7 @@ function ClassicStatisticsPage() {
                       <Button variant="secondary" icon="library_music" onClick={() => navigate('/tabs')}>
                         {t('nav.tabs')}
                       </Button>
-                      {isTrackExtractionAvailable ? (
+                      {showSongsStudioCta ? (
                         <Button variant="secondary" icon="graphic_eq" onClick={() => navigate('/track-extraction')}>
                           {t('nav.songs')}
                         </Button>

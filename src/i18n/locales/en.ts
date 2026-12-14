@@ -2953,6 +2953,17 @@ export const en = {
   'songs.crossoverJumpAria': 'Jump to {span}',
   'songs.reseparateUltraBtn': 'Re-separate with Ultra 6-Stem',
   'settings.models.unsupportedPlatform': 'Unsupported platform',
+  'tabs.beatAnnotationTitle': 'Beat annotation',
+  'tabs.beatAnnotationLabel': 'Annotation text',
+  'tabs.beatAnnotationPlaceholder': 'e.g. Let ring, Palm mute, Slide in…',
+  'tabs.beatAnnotationHint': 'Leave empty to clear the annotation on this beat.',
+  'tabs.beatAnnotationSaved': 'Updated beat annotation',
+  'tabs.beatAnnotationCleared': 'Cleared beat annotation',
+  'guard.recordingTitle': 'Recording in progress',
+  'guard.recordingMessage': 'A recording is currently in progress. Stop and save it first, or discard this take and leave?',
+  'guard.keepRecording': 'Keep Recording',
+  'guard.discardRecording': 'Discard & Leave',
+  'guard.saveFailed': 'Failed to save changes.',
 } as const;
 
 export type TranslationKey = keyof typeof en;

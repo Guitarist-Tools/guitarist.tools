@@ -96,6 +96,7 @@ export function MobileSongsStudio({
   const selectedJobId = searchParams.get('song');
   const selectSongId = useCallback(
     (jobId: string | null) => {
+      if (jobId && searchParams.get('song') === jobId) return;
       const nextParams = new URLSearchParams(searchParams);
       if (jobId) {
         nextParams.set('song', jobId);
@@ -103,7 +104,7 @@ export function MobileSongsStudio({
       } else {
         nextParams.delete('song');
       }
-      setSearchParams(nextParams, { replace: true });
+      setSearchParams(nextParams, { replace: jobId === null });
     },
     [searchParams, setSearchParams],
   );

@@ -6,6 +6,47 @@
     overflow-anchor: none;
   }
 
+  .annotationForm {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .annotationField {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .annotationLabel {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--text-secondary);
+  }
+
+  .annotationInput {
+    inline-size: 100%;
+    min-block-size: var(--control-height-md);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-sunken);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+  }
+
+  .annotationInput:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+
+  .annotationHint {
+    margin: 0;
+    font-size: var(--text-xs);
+    line-height: 1.5;
+    color: var(--text-muted);
+  }
+
   .toolbarStickyHost {
     position: sticky;
     inset-block-start: var(--safe-top);

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useMemo, useState, type MouseEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   clonePedalboardConfig,
   formatChainSummary,
@@ -9,6 +9,7 @@ import {
 import type { RigAuditionControls } from '../../audio/guitarSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
+import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import { RigBoardView } from '../rig/RigBoardView';
 import { Button, ModalDialog } from '../ui/Primitives';
@@ -41,6 +42,8 @@ export function PedalboardModal({
   onClose,
 }: PedalboardModalProps) {
   const { t } = useI18n();
+  const navigate = useNavigate();
+  const { guardAction } = useNavigationGuard();
   const { data, selectRigPreset, saveRigPreset } = usePractice();
   const { isTone3000Available } = getRuntimeCapabilities();
   const [newRigName, setNewRigName] = useState('');
@@ -81,6 +84,22 @@ export function PedalboardModal({
     onClose();
   };
 
+  const handleOpenRigBuilder = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    handleClose();
+    guardAction(() => navigate('/rig-builder'));
+  };
+
   return (
     <ModalDialog
       open={open}
@@ -91,7 +110,7 @@ export function PedalboardModal({
         <>
           <Link
             to="/rig-builder"
-            onClick={handleClose}
+            onClick={handleOpenRigBuilder}
             style={{
               marginInlineEnd: 'auto',
               display: 'inline-flex',

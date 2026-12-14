@@ -130,6 +130,7 @@ import { useLivePitch } from '../../state/useLivePitch';
 import { usePractice } from '../../state/store';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { dismissAppToast, showAppToast } from '../ui/AppToast';
+import { Button, ModalDialog } from '../ui/Primitives';
 import { rebarScore, selectionMeter } from '../../domain/tabMeter';
 import { useI18n } from '../../i18n/useI18n';
 import { PedalboardModal } from '../tabs/PedalboardModal';
@@ -278,6 +279,13 @@ function TrackEditor({
   );
   const [editingLabelBarIndex, setEditingLabelBarIndex] = useState<number | null>(null);
   const [editingTempoBarIndex, setEditingTempoBarIndex] = useState<number | null>(null);
+  const [annotationModalCursor, setAnnotationModalCursor] = useState<TabCursor | null>(null);
+  const [annotationDraft, setAnnotationDraft] = useState('');
+  const annotationInputRef = useRef<HTMLInputElement | null>(null);
+  const annotationFocusRafRef = useRef<number | null>(null);
+  const annotationFormId = useId();
+  const annotationInputId = useId();
+  const annotationHintId = useId();
   const shiftAnchorRef = useRef<TabStepPos | null>(null);
   const autoAdvanceTimerRef = useRef<number | null>(null);
 
@@ -519,8 +527,22 @@ function TrackEditor({
       if (autoAdvanceTimerRef.current !== null) {
         window.clearTimeout(autoAdvanceTimerRef.current);
       }
+      if (annotationFocusRafRef.current !== null) {
+        window.cancelAnimationFrame(annotationFocusRafRef.current);
+      }
     };
   }, []);
+
+  useEffect(() => {
+    if (!annotationModalCursor) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const input = annotationInputRef.current;
+      if (!input) return;
+      input.focus();
+      input.select();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [annotationModalCursor]);
 
   useEffect(() => {
     const engine = new TabPlaybackEngine();
@@ -1405,12 +1427,39 @@ function TrackEditor({
     showAppToast({ tone: 'success', message: `Chord detected: ${detected}` });
   }, [bars, commitBars, safeCursor]);
 
+  const restoreCanvasFocus = useCallback(() => {
+    if (annotationFocusRafRef.current !== null) {
+      window.cancelAnimationFrame(annotationFocusRafRef.current);
+    }
+    annotationFocusRafRef.current = window.requestAnimationFrame(() => {
+      annotationFocusRafRef.current = null;
+      document.getElementById(canvasId)?.focus({ preventScroll: true });
+    });
+  }, [canvasId]);
+
   const handlePromptBeatAnnotation = useCallback(() => {
     const current = bars[safeCursor.barIndex]?.columns[safeCursor.stepInBar]?.annotation ?? '';
-    const next = window.prompt('Beat annotation text (leave empty to clear):', current);
-    if (next === null) return;
-    commitBars(setColumnMeta(bars, safeCursor, { annotation: next || undefined }), 'Updated beat annotation');
-  }, [bars, commitBars, safeCursor]);
+    setAnnotationDraft(current);
+    setAnnotationModalCursor(safeCursor);
+  }, [bars, safeCursor]);
+
+  const handleCloseBeatAnnotationModal = useCallback(() => {
+    setAnnotationModalCursor(null);
+    restoreCanvasFocus();
+  }, [restoreCanvasFocus]);
+
+  const handleSaveBeatAnnotation = useCallback(() => {
+    const targetCursor = annotationModalCursor;
+    setAnnotationModalCursor(null);
+    if (targetCursor) {
+      const trimmed = annotationDraft.trim();
+      commitBars(
+        setColumnMeta(bars, targetCursor, { annotation: trimmed || undefined }),
+        trimmed ? t('tabs.beatAnnotationSaved') : t('tabs.beatAnnotationCleared'),
+      );
+    }
+    restoreCanvasFocus();
+  }, [annotationDraft, annotationModalCursor, bars, commitBars, restoreCanvasFocus, t]);
 
   const handlePatchActiveBarMeta = useCallback(
     (patch: {
@@ -2445,6 +2494,49 @@ function TrackEditor({
       <p role="status" className="sr-only">
         {statusMessage}
       </p>
+
+      <ModalDialog
+        open={annotationModalCursor !== null}
+        title={t('tabs.beatAnnotationTitle')}
+        onClose={handleCloseBeatAnnotationModal}
+        footer={
+          <>
+            <Button variant="secondary" onClick={handleCloseBeatAnnotationModal}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" form={annotationFormId} variant="primary" icon="check">
+              {t('common.save')}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id={annotationFormId}
+          className={styles.annotationForm}
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSaveBeatAnnotation();
+          }}
+        >
+          <label className={styles.annotationField} htmlFor={annotationInputId}>
+            <span className={styles.annotationLabel}>{t('tabs.beatAnnotationLabel')}</span>
+            <input
+              id={annotationInputId}
+              ref={annotationInputRef}
+              type="text"
+              autoFocus
+              className={styles.annotationInput}
+              value={annotationDraft}
+              placeholder={t('tabs.beatAnnotationPlaceholder')}
+              aria-describedby={annotationHintId}
+              onChange={(e) => setAnnotationDraft(e.target.value)}
+            />
+          </label>
+          <p id={annotationHintId} className={styles.annotationHint}>
+            {t('tabs.beatAnnotationHint')}
+          </p>
+        </form>
+      </ModalDialog>
 
       {commandPaletteOpen && (
         <TabCommandPalette

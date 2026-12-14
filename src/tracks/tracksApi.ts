@@ -291,6 +291,7 @@ export function subscribeToTrackJob(
         source.close();
       }
     } catch {
+      source.close();
       onError();
     }
   };

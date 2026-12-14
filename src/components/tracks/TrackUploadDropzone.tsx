@@ -4,11 +4,14 @@ import { useId, useState } from 'react';
 import { hasAcceptedExtension, useTauriFileDrop } from '../../hooks/useTauriFileDrop';
 import { usePractice } from '../../state/store';
 import {
+  getSeparationModelSubtitle,
   isUltraRoformerSelection,
   resolveEffectiveSeparationMode,
+  ULTRA_VOCAL_CLEANUP_MODEL_SUBTITLE,
 } from '../../tracks/separationModes';
 import type { OutputFormat, SeparationMode, TrackUploadOptions } from '../../tracks/types';
-import { Button, Card } from '../ui/Primitives';
+import { Badge, Button, Card } from '../ui/Primitives';
+import { SeparationTradeoffsTooltip } from './SeparationTradeoffsTooltip';
 import styles from '../../pages/TrackExtractionPage.module.css';
 
 interface TrackUploadDropzoneProps {
@@ -35,33 +38,38 @@ const ACCEPTED_EXTENSIONS =
 
 const AUDIO_FORMAT_LIST = ACCEPTED_AUDIO_EXTENSIONS.map((extension) => extension.slice(1).toUpperCase()).join(', ');
 
-const BASE_MODE_OPTIONS: readonly {
+interface UploadModeOption {
   readonly value: SeparationMode;
   readonly titleKey: TranslationKey;
   readonly detailKey: TranslationKey;
-}[] = [
-  {
-    value: 'ensemble',
-    titleKey: 'songs.modeEnsembleTitle',
-    detailKey: 'songs.ensembleDetail',
-  },
+  readonly recommended?: boolean;
+}
+
+const BASE_MODE_OPTIONS: readonly UploadModeOption[] = [
   {
     value: 'fast_6stem',
     titleKey: 'songs.modeFastTitle',
     detailKey: 'songs.fastDetail',
   },
+  {
+    value: 'ensemble',
+    titleKey: 'songs.modeEnsembleTitle',
+    detailKey: 'songs.ensembleDetail',
+  },
 ];
 
-const ULTRA_SIX_STEM_OPTION = {
-  value: 'ultra_roformer_6s' as const,
-  titleKey: 'songs.modeRoformerSixStemTitle' as const,
-  detailKey: 'songs.roformerSixStemDetail' as const,
+const ULTRA_SIX_STEM_OPTION: UploadModeOption = {
+  value: 'ultra_roformer_6s',
+  titleKey: 'songs.modeRoformerSixStemTitle',
+  detailKey: 'songs.roformerSixStemDetail',
+  recommended: true,
 };
 
-const ULTRA_LEGACY_OPTION = {
-  value: 'ultra_roformer' as const,
-  titleKey: 'songs.modeRoformerTitle' as const,
-  detailKey: 'songs.roformerDetail' as const,
+const ULTRA_LEGACY_OPTION: UploadModeOption = {
+  value: 'ultra_roformer',
+  titleKey: 'songs.modeRoformerTitle',
+  detailKey: 'songs.roformerDetail',
+  recommended: true,
 };
 
 export function TrackUploadDropzone({
@@ -192,9 +200,12 @@ export function TrackUploadDropzone({
           <legend className="sr-only">{t('songs.separationOptions')}</legend>
 
           <div>
-            <span className={styles.sectionLabel} id={modeHintId}>
-              {t('songs.separationModel')}
-            </span>
+            <div className={styles.sectionLabelRow}>
+              <span className={styles.sectionLabel} id={modeHintId}>
+                {t('songs.separationModel')}
+              </span>
+              <SeparationTradeoffsTooltip supportsSixStemRoformer={supportsSixStemRoformer} />
+            </div>
             <div className={styles.modeGrid} role="radiogroup" aria-labelledby={modeHintId}>
               {modeOptions.map((option) => {
                 const isSelected =
@@ -216,7 +227,15 @@ export function TrackUploadDropzone({
                       }
                     />
                     <span className={styles.modeCardCopy}>
-                      <strong>{t(option.titleKey)}</strong>
+                      <span className={styles.modeCardHeading}>
+                        <strong>{t(option.titleKey)}</strong>
+                        {option.recommended && (
+                          <Badge tone="accent">{t('songs.recommendedBadge')}</Badge>
+                        )}
+                      </span>
+                      <span className={styles.modeModelSubtitle}>
+                        {getSeparationModelSubtitle(option.value)}
+                      </span>
                       <small>{t(option.detailKey)}</small>
                     </span>
                   </label>
@@ -238,7 +257,15 @@ export function TrackUploadDropzone({
                     })
                   }
                 />
-                <span>{t('songs.ultraVocalPrepass')}</span>
+                <span className={styles.ultraSubOptionCopy}>
+                  <span className={styles.ultraSubOptionHeading}>
+                    <strong>{t('songs.ultraVocalPrepassTitle')}</strong>
+                    <span className={styles.modeModelSubtitle}>
+                      {ULTRA_VOCAL_CLEANUP_MODEL_SUBTITLE}
+                    </span>
+                  </span>
+                  <small>{t('songs.ultraVocalPrepassDetail')}</small>
+                </span>
               </label>
             )}
           </div>

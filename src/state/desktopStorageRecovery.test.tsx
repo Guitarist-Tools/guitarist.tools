@@ -285,7 +285,7 @@ vi.mock('../i18n/useI18n', () => ({
 
 vi.mock('../components/ui/AppToast', () => toastMocks);
 
-import { PracticeContext } from './practiceContext';
+import { ExerciseNotesStoreContext, PracticeContext, type ExerciseNotesStore } from './practiceContext';
 import { PracticeProvider } from './store';
 import { SYNC_RELOAD_EVENT } from '../sync/syncEvents';
 import { flushPracticeToDisk, registerPracticeDiskFlusher } from './practiceFlush';
@@ -325,6 +325,13 @@ function currentPractice() {
   const provider = findElement(tree, el => el.type === PracticeContext.Provider);
   if (!provider) throw new Error('Practice data is not ready');
   return provider.props.value as PracticeContextValue;
+}
+
+function currentNotesStore() {
+  const tree = renderComponent(PracticeProvider, { children: null });
+  const provider = findElement(tree, el => el.type === ExerciseNotesStoreContext.Provider);
+  if (!provider) throw new Error('Exercise notes store is not ready');
+  return provider.props.value as ExerciseNotesStore;
 }
 
 describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', () => {
@@ -397,6 +404,39 @@ describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', ()
     await flushMicrotasks();
     expect(latestCtx!.webAutosavePaused).toBe(false);
     expect(desktopStorageMocks.writeDesktopDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it('performs zero localStorage or desktop practice.json writes from setExerciseNote when webAutosavePaused is true', async () => {
+    vi.useFakeTimers();
+    installFakeBrowserGlobals();
+    const setItemSpy = vi.spyOn(window.localStorage, 'setItem');
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      desktopStorageMocks.readDesktopDocument.mockRejectedValueOnce(new Error('Invalid practice.json'));
+      renderComponent(PracticeProvider, { children: null });
+      await flushMicrotasks();
+
+      const ctxBefore = currentPractice();
+      expect(ctxBefore.webAutosavePaused).toBe(true);
+      setItemSpy.mockClear();
+      desktopStorageMocks.writeDesktopDocument.mockClear();
+
+      ctxBefore.setExerciseNote('legato', 'Draft note while paused');
+      expect(currentNotesStore().getSnapshot()).toContainEqual(
+        expect.objectContaining({ id: 'legato', value: 'Draft note while paused' }),
+      );
+      expect(currentPractice()).toBe(ctxBefore);
+
+      await vi.advanceTimersByTimeAsync(2000);
+      window.dispatchEvent(new Event('pagehide'));
+      await flushPracticeToDisk();
+
+      expect(setItemSpy).not.toHaveBeenCalled();
+      expect(desktopStorageMocks.writeDesktopDocument).not.toHaveBeenCalled();
+    } finally {
+      warning.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('debounces typing and keeps local exercise notes entered during a sync reload', async () => {

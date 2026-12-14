@@ -14,7 +14,18 @@
     header > .panel { display: contents; }
   }
   .buttons button { font-size: var(--text-sm); }
-  .buttons button[aria-expanded=true] { color: var(--accent-primary); }
+  .buttons button :global(.material-symbols-outlined) { --icon-size: 0.95rem; }
+  .buttons button[aria-expanded='true'],
+  .buttons button[aria-expanded='true']:hover:not(:disabled) {
+    color: var(--accent-primary);
+  }
+  @media (forced-colors: active) {
+    .buttons button[aria-expanded='true'] {
+      border-color: Highlight;
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
+  }
   .notes, .description {
     flex: 1 0 100%;
     min-inline-size: 0;

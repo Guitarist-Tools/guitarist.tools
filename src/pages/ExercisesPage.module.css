@@ -275,8 +275,8 @@
 
   @media (max-width: 640px) {
     .controlLabel { display: none; }
-    .practiceHeader button { min-inline-size: 2.75rem; }
-    .practiceHeader button :global(.material-symbols-outlined) { --icon-size: 1.25rem; }
+    .practiceHeader > button { min-inline-size: 2.75rem; }
+    .practiceHeader > button :global(.material-symbols-outlined) { --icon-size: 1.25rem; }
     .activeTitle { justify-content: center; }
     .practiceHeader h1 { flex-basis: 100%; text-align: center; }
   }

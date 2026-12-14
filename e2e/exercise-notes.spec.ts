@@ -1,8 +1,9 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { createBlankRoutine, createStudyBlock } from '../src/domain/linkedWorkouts';
 import { newStudy, reviseStudy } from '../src/domain/studies';
 import { blankTab } from '../src/domain/studyTab';
-import { attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
+import { attachErrorWatchers, gotoAppRoute, initTheme, stubExternalNetwork } from './helpers';
 
 const exercise = '#/exercises?tab=custom-permutations';
 const description = `1234 | 3214 | 3412 | 1432 | 1342 | 1324
@@ -149,3 +150,21 @@ test.describe('touch', () => {
     errors.assertClean();
   });
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`expanded description and notes panels pass WCAG 2.1 AA in ${theme} mode`, async ({ page }) => {
+    const errors = attachErrorWatchers(page);
+    await initTheme(page, theme);
+    const { notes, button } = await openScore(page);
+    await button('Notes').click();
+    await expect(button('Description')).toHaveAttribute('aria-expanded', 'true');
+    await expect(button('Notes')).toHaveAttribute('aria-expanded', 'true');
+    await notes.fill('Keep alternate picking relaxed at 85 BPM.');
+    const audit = await new AxeBuilder({ page })
+      .include('#main-content')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(audit.violations).toEqual([]);
+    errors.assertClean();
+  });
+}

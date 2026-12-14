@@ -6,7 +6,7 @@ import { updateExerciseSettings, type ExerciseDefinition } from '../../domain/ex
 import { parseRhythmPatternParam } from '../../domain/exercisesCatalog';
 import { RHYTHM_PATTERNS } from '../../domain/rhythm';
 import { useI18n } from '../../i18n/useI18n';
-import { usePractice } from '../../state/store';
+import { useHasExerciseNote, usePractice } from '../../state/store';
 import { AddToWorkoutDialog } from '../builder/AddToWorkoutDialog';
 import { Button, ModalDialog } from '../ui/Primitives';
 import { WidgetConfigFields } from '../builder/WidgetConfigFields';
@@ -16,6 +16,12 @@ import { AssignExercise } from './ExerciseOrganization';
 import { ExerciseFields } from './ExerciseFields';
 import { AdvancedHeatmapFields } from './AdvancedHeatmap';
 import styles from './ExerciseActions.module.css';
+
+function DeleteNotesNotice({ exerciseId }: { exerciseId: string }) {
+  const { t } = useI18n();
+  const hasNote = useHasExerciseNote(exerciseId);
+  return hasNote ? <p>{t('study.deleteNotes')}</p> : null;
+}
 
 type Action = 'edit' | 'duplicate' | 'add' | 'reset' | 'delete' | 'folder' | 'tag';
 
@@ -123,9 +129,7 @@ export function ExerciseActions({ definition: legacy, study, hidden, onToggleVis
         >
           {failed && <p role="alert">{t('study.saveFailed')}</p>}
           <p>{t(personal ? 'exercises.library.keep' : 'exercises.library.reset')}</p>
-          {personal && data.exerciseNotes.some(note => note.id === definition.id && note.value) && (
-            <p>{t('study.deleteNotes')}</p>
-          )}
+          {personal && <DeleteNotesNotice exerciseId={definition.id} />}
         </ModalDialog>
       )}
     </>

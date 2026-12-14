@@ -118,9 +118,10 @@ export function mergePracticeExercises(
   const previous = data.exerciseVisibility ?? [];
   const exerciseVisibility = mergeExerciseVisibility(previous, visibility);
   const exerciseOrganization = mergeOrganization(data.exerciseOrganization, organization);
-  const exerciseNotes = mergeExerciseNotes(data.exerciseNotes, notes);
+  const priorNotes = data.exerciseNotes ?? [];
+  const exerciseNotes = mergeExerciseNotes(priorNotes, notes);
   if (exerciseLibrary === current && exerciseVisibility === previous &&
-      exerciseOrganization === data.exerciseOrganization && exerciseNotes === data.exerciseNotes) return data;
+      exerciseOrganization === data.exerciseOrganization && exerciseNotes === priorNotes) return data;
   return {
     ...data,
     exerciseLibrary,

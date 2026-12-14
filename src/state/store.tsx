@@ -87,9 +87,12 @@ import {
   savePracticeData,
 } from './storage';
 import {
+  createExerciseNotesStore,
+  ExerciseNotesStoreContext,
   PracticeActionsContext,
   PracticeContext,
   PracticeInstrumentContext,
+  type ExerciseNotesStore,
   type ExercisePrefsSection,
   type PracticeActionsValue,
   type PracticeContextValue,
@@ -97,7 +100,7 @@ import {
 } from './practiceContext';
 
 // eslint-disable-next-line react-refresh/only-export-components
-export { usePractice, usePracticeActions } from './practiceContext';
+export { useExerciseNote, useExerciseNotesSnapshot, useHasExerciseNote, usePractice, usePracticeActions } from './practiceContext';
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -105,6 +108,9 @@ function makeId(prefix: string): string {
 
 export function PracticeProvider({ children }: { children: ReactNode }) {
   const [rawData, setData] = useState<PracticeData>(createInitialPracticeData);
+  const [notesStore] = useState<ExerciseNotesStore>(() =>
+    createExerciseNotesStore(rawData.exerciseNotes ?? []),
+  );
   const [webAutosavePaused, setWebAutosavePaused] = useState(false);
   const [desktopReady, setDesktopReady] = useState(false);
   const persistedStudies = useRef<StudyLibrary>([]);
@@ -172,6 +178,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
 
   const rawDataRef = useRef(rawData);
   const latestDataRef = useRef(data);
+  const lastSyncedDataRef = useRef(data);
+  const lastRawNotesRef = useRef(data.exerciseNotes);
   const desktopReadyRef = useRef(desktopReady);
   const webAutosavePausedRef = useRef(webAutosavePaused);
   const resetGenerationRef = useRef(0);
@@ -181,10 +189,21 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const flushImmediatelyRef = useRef(false);
   useLayoutEffect(() => {
     rawDataRef.current = rawData;
-    latestDataRef.current = data;
     desktopReadyRef.current = desktopReady;
     webAutosavePausedRef.current = webAutosavePaused;
-  }, [rawData, data, desktopReady, webAutosavePaused]);
+    if (data !== lastSyncedDataRef.current) {
+      lastSyncedDataRef.current = data;
+      if (data.exerciseNotes !== lastRawNotesRef.current) {
+        lastRawNotesRef.current = data.exerciseNotes;
+        notesStore.setSnapshot(data.exerciseNotes);
+        latestDataRef.current = data;
+      } else {
+        const currentNotes = notesStore.getSnapshot();
+        latestDataRef.current =
+          data.exerciseNotes === currentNotes ? data : { ...data, exerciseNotes: currentNotes };
+      }
+    }
+  }, [rawData, data, desktopReady, webAutosavePaused, notesStore]);
 
   const cancelScheduledAutosave = useCallback(() => {
     if (autosaveTimerRef.current !== null) {
@@ -489,23 +508,13 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     };
   }, [cancelScheduledAutosave, saveSnapshot]);
 
-  useEffect(() => {
-    if (!desktopReady) return;
-    if (suppressNextDiskWriteRef.current) {
-      suppressNextDiskWriteRef.current = false;
-      return;
-    }
+  const scheduleDebouncedAutosave = useCallback(() => {
+    if (!desktopReadyRef.current || webAutosavePausedRef.current) return;
     const writeNow = () => {
       autosaveTimerRef.current = null;
       autosaveIdleRef.current = null;
       saveSnapshot();
     };
-    if (flushImmediatelyRef.current) {
-      flushImmediatelyRef.current = false;
-      cancelScheduledAutosave();
-      writeNow();
-      return;
-    }
     cancelScheduledAutosave();
     autosaveTimerRef.current = window.setTimeout(() => {
       autosaveTimerRef.current = null;
@@ -515,8 +524,24 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         autosaveIdleRef.current = window.setTimeout(writeNow, 0);
       }
     }, 250);
+  }, [cancelScheduledAutosave, saveSnapshot]);
+
+  useEffect(() => {
+    if (!desktopReady) return;
+    if (suppressNextDiskWriteRef.current) {
+      suppressNextDiskWriteRef.current = false;
+      cancelScheduledAutosave();
+      return;
+    }
+    if (flushImmediatelyRef.current) {
+      flushImmediatelyRef.current = false;
+      cancelScheduledAutosave();
+      saveSnapshot();
+      return;
+    }
+    scheduleDebouncedAutosave();
     return cancelScheduledAutosave;
-  }, [cancelScheduledAutosave, data, desktopReady, saveSnapshot]);
+  }, [cancelScheduledAutosave, data, desktopReady, saveSnapshot, scheduleDebouncedAutosave]);
 
   // Flush the latest snapshot synchronously if the window closes or backgrounds before the debounce fires
   useEffect(() => {
@@ -1045,7 +1070,14 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
           replaceWebStudies.current = false;
           persistedStudies.current = studies;
           flushImmediatelyRef.current = true;
-          flushSync(() => setData(prev => prev === snapshot ? next : apply(prev)));
+          flushSync(() =>
+            setData((prev) => {
+              const currentNotes = notesStore.getSnapshot();
+              const base =
+                prev.exerciseNotes === currentNotes ? prev : { ...prev, exerciseNotes: currentNotes };
+              return base === snapshot ? next : apply(base);
+            }),
+          );
           saved = true;
         });
         return saved;
@@ -1055,24 +1087,50 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       console.warn('[PracticeProvider] Failed to save studies:', error);
       return false;
     }
-  }, [onDisk, persistPracticeChange]);
+  }, [notesStore, onDisk, persistPracticeChange]);
 
-  const writeExercise = useCallback((id: string, definition: ExerciseDefinition | null) => {
-    flushImmediatelyRef.current = true;
-    const now = Date.now();
-    setData((prev) => applyExerciseRevision(prev, id, definition, now));
-  }, []);
+  const writeExercise = useCallback(
+    (id: string, definition: ExerciseDefinition | null) => {
+      flushImmediatelyRef.current = true;
+      const now = Date.now();
+      setData((prev) => {
+        const currentNotes = notesStore.getSnapshot();
+        const base =
+          prev.exerciseNotes === currentNotes ? prev : { ...prev, exerciseNotes: currentNotes };
+        const next = applyExerciseRevision(base, id, definition, now);
+        return next === base ? prev : next;
+      });
+    },
+    [notesStore],
+  );
 
-  const organize = useCallback((change: OrganizationChange) => {
-    flushImmediatelyRef.current = true;
-    const now = Date.now();
-    setData(prev => organizeExercises(prev, change, now));
-  }, []);
+  const organize = useCallback(
+    (change: OrganizationChange) => {
+      flushImmediatelyRef.current = true;
+      const now = Date.now();
+      setData((prev) => {
+        const currentNotes = notesStore.getSnapshot();
+        const base =
+          prev.exerciseNotes === currentNotes ? prev : { ...prev, exerciseNotes: currentNotes };
+        const next = organizeExercises(base, change, now);
+        return next === base ? prev : next;
+      });
+    },
+    [notesStore],
+  );
 
-  const setExerciseNote = useCallback((id: string, text: string) => {
-    const now = Date.now();
-    setData(prev => applyExerciseNote(prev, id, text, now));
-  }, []);
+  const setExerciseNote = useCallback(
+    (id: string, text: string) => {
+      const now = Date.now();
+      const current = latestDataRef.current;
+      const next = applyExerciseNote(current, id, text, now);
+      if (next === current) return;
+      latestDataRef.current = next;
+      notesStore.setSnapshot(next.exerciseNotes);
+      scheduleDebouncedAutosave();
+    },
+    [notesStore, scheduleDebouncedAutosave],
+  );
 
   const setExerciseHidden = useCallback((id: string, hidden: boolean) => {
     flushImmediatelyRef.current = true;
@@ -1386,7 +1444,9 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   return (
     <PracticeActionsContext.Provider value={actionsValue}>
       <PracticeInstrumentContext.Provider value={activeInstrument}>
-        <PracticeContext.Provider value={value}>{children}</PracticeContext.Provider>
+        <ExerciseNotesStoreContext.Provider value={notesStore}>
+          <PracticeContext.Provider value={value}>{children}</PracticeContext.Provider>
+        </ExerciseNotesStoreContext.Provider>
       </PracticeInstrumentContext.Provider>
     </PracticeActionsContext.Provider>
   );

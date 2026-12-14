@@ -17,6 +17,18 @@ function isExerciseNoteValue(value: unknown): value is string | null {
     value.length <= MAX_EXERCISE_NOTE_LENGTH && !/\p{Surrogate}/u.test(value));
 }
 
+function truncateUtf16Safe(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  const sliced = text.slice(0, maxLen);
+  const last = sliced.charCodeAt(sliced.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? sliced.slice(0, -1) : sliced;
+}
+
+/** Strips unpaired UTF-16 surrogates and truncates user input safely at the UTF-16 boundary. */
+export function sanitizeExerciseNoteInput(text: string): string {
+  return truncateUtf16Safe(text.replace(/\p{Surrogate}/gu, ''), MAX_EXERCISE_NOTE_LENGTH);
+}
+
 export function mergeExerciseNotes(local: ExerciseNotes, incoming: ExerciseNotes): ExerciseNotes {
   return mergeRevisions(local, incoming, (a, b) =>
     b.value !== null && (a.value === null || a.value > b.value));

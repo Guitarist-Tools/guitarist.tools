@@ -1,5 +1,6 @@
 import type { ChordSequence } from '../domain/chordSequence';
-import { createContext, use, useContext } from 'react';
+import { createContext, use, useContext, useSyncExternalStore } from 'react';
+import type { ExerciseNotes } from '../domain/exerciseNotes';
 import type {
   BpmLogEntry,
   MetronomeSound,
@@ -115,9 +116,74 @@ export interface PracticeContextValue {
 
 export type PracticeActionsValue = Omit<PracticeContextValue, 'data' | 'desktopReady' | 'webAutosavePaused'>;
 
+export interface ExerciseNotesStore {
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => ExerciseNotes;
+  setSnapshot: (next: ExerciseNotes) => void;
+}
+
+export function createExerciseNotesStore(initial: ExerciseNotes): ExerciseNotesStore {
+  let current = initial;
+  const listeners = new Set<() => void>();
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot() {
+      return current;
+    },
+    setSnapshot(next) {
+      if (Object.is(current, next)) return;
+      current = next;
+      for (const listener of listeners) {
+        listener();
+      }
+    },
+  };
+}
+
+export const ExerciseNotesStoreContext = createContext<ExerciseNotesStore | null>(null);
 export const PracticeActionsContext = createContext<PracticeActionsValue | null>(null);
 export const PracticeInstrumentContext = createContext<InstrumentFamily>('guitar');
 export const PracticeContext = createContext<PracticeContextValue | null>(null);
+
+const EMPTY_EXERCISE_NOTES: ExerciseNotes = [];
+const NOOP_SUBSCRIBE = () => () => {};
+
+function readNoteValue(notes: ExerciseNotes, exerciseId: string): string {
+  return notes.find((entry) => entry.id === exerciseId)?.value ?? '';
+}
+
+function readHasNote(notes: ExerciseNotes, exerciseId: string): boolean {
+  return notes.some((entry) => entry.id === exerciseId && Boolean(entry.value));
+}
+
+function useExerciseNotesValue<T>(select: (notes: ExerciseNotes) => T): T {
+  const store = useContext(ExerciseNotesStoreContext);
+  const legacy = store ? null : use(PracticeContext);
+  const fallbackNotes = legacy?.data.exerciseNotes ?? EMPTY_EXERCISE_NOTES;
+  const subscribe = store ? store.subscribe : NOOP_SUBSCRIBE;
+  const getSnapshot = () => select(store ? store.getSnapshot() : fallbackNotes);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/** Subscribes to the isolated exercise notes list without subscribing to full `PracticeData` updates. */
+export function useExerciseNotesSnapshot(): ExerciseNotes {
+  return useExerciseNotesValue((notes) => notes);
+}
+
+/** Subscribes to a single exercise's note text without re-rendering unrelated `usePractice()` consumers. */
+export function useExerciseNote(exerciseId: string): string {
+  return useExerciseNotesValue((notes) => readNoteValue(notes, exerciseId));
+}
+
+/** Subscribes to whether a single exercise currently has a non-empty personal note. */
+export function useHasExerciseNote(exerciseId: string): boolean {
+  return useExerciseNotesValue((notes) => readHasNote(notes, exerciseId));
+}
 
 export function usePractice(): PracticeContextValue {
   const ctx = useContext(PracticeContext);

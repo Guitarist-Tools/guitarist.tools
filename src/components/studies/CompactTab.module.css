@@ -117,8 +117,9 @@
   .string {
     position: absolute;
     inset-inline: 0;
-    height: 1px;
-    background: color-mix(in oklab, currentColor 44%, transparent);
+    block-size: 0;
+    /* A 1px background can round to zero when WebKit zooms out. */
+    border-block-start: 1px solid color-mix(in oklab, currentColor 44%, transparent);
   }
   .staff::before, .staff::after {
     position: absolute;

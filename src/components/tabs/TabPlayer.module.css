@@ -597,8 +597,8 @@
     position: absolute;
     inset-inline: 0;
     inset-block-start: 50%;
-    block-size: 1px;
-    background: var(--tab-line);
+    block-size: 0;
+    border-block-start: 1px solid var(--tab-line);
   }
 
   .clefSignatureInner {
@@ -947,8 +947,8 @@
     position: absolute;
     inset-inline: -0.12rem;
     inset-block-start: 50%;
-    block-size: 1px;
-    background: var(--tab-line);
+    block-size: 0;
+    border-block-start: 1px solid var(--tab-line);
     pointer-events: none;
     z-index: 2;
   }

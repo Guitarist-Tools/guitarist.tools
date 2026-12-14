@@ -152,7 +152,12 @@
     pointer-events: none;
   }
 
-  .gauge_0 { block-size: 1px; }
+  /* Keep the thinnest string visible when WebKit zooms out on a 1x display. */
+  .gauge_0 {
+    block-size: 0;
+    background: none;
+    border-block-start: 1px solid var(--fretboard-string);
+  }
   .gauge_1 { block-size: 1.3px; }
   .gauge_2 { block-size: 1.7px; }
   .gauge_3 { block-size: 2.1px; }

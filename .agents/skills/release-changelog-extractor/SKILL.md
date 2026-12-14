@@ -46,9 +46,9 @@ Follow this procedure whenever cutting a new release or preparing release notes 
 ## Step 5: Cut Release and Publish Notes
 1. Present the drafted compact release notes and recommended semver bump (`patch` or `minor`) clearly to the user.
 2. When instructed to cut the release, execute `npm run release -- <patch|minor|major>` (or open a release-bump PR when `main` is branch-protected, merge on green CI, and push the annotated `vX.Y.Z` tag).
-3. Whenever `gh auth status` is authenticated and `.github/workflows/release.yml` has created the GitHub Release (draft or published) for `vX.Y.Z`, replace its default boilerplate body with the compact release notes:
-   - **Published release:** `gh release edit <tag> --repo Guitarist-Tools/guitarist.tools --notes-file <file>`
-   - **Draft release** (before `publish-release` finishes): look up the draft's numeric release `id` via `gh api repos/Guitarist-Tools/guitarist.tools/releases` and patch it directly with `gh api --method PATCH repos/Guitarist-Tools/guitarist.tools/releases/<id> -f body="$(cat <file>)"` so it publishes with the compact notes intact.
+3. Whenever `gh auth status` is authenticated and `.github/workflows/release.yml` has created the GitHub Release for `vX.Y.Z`, replace its default boilerplate body with the compact release notes:
+   - **Preferred (after `publish-release` completes):** `gh release edit <tag> --repo Guitarist-Tools/guitarist.tools --notes-file <file>`
+   - **If patching a draft release before it publishes:** always pass `-f tag_name=<tag>` alongside `-f body=...` (`gh api --method PATCH repos/Guitarist-Tools/guitarist.tools/releases/<id> -f tag_name=<tag> -f body="$(cat <file>)"`), because omitting `tag_name` on a draft PATCH causes GitHub to reset the draft to `untagged-*` and breaks concurrent `gh release upload <tag>` CI steps.
 
 ## Error Handling
 - **No prior tags found:** Pass `--since <base-commit>` to `scripts/extract-release-commits.mjs`, or inspect `git log --oneline`.

@@ -1122,6 +1122,7 @@ export const pt: TranslationDictionary = {
   'settings.backup.confirm': 'As rotinas, os registros de prática, as sequências de acordes, os rigs e as configurações locais serão substituídos.',
   'settings.backup.confirmTabs': 'A biblioteca de tablaturas também será substituída.',
   'settings.backup.contents': 'Rotinas ({routines}) · Registros de prática ({sessions}) · Sequências de acordes ({sequences})',
+  'practice.autosavePaused': 'Não foi possível ler os dados de prática. O salvamento automático está pausado. Para retomá-lo, restaure um backup ou redefina todos os dados nas configurações.',
   'settings.backup.invalidJson': 'O backup contém JSON inválido.',
   'settings.backup.invalidFormat': 'Formato de backup não reconhecido.',
   'settings.backup.unsupportedVersion': 'Formato ou versão de backup incompatível.',

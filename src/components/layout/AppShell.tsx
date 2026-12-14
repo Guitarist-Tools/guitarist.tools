@@ -165,7 +165,7 @@ function matchesMoreNavItem(itemTo: string, pathname: string, search: string): b
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
-  const { data, setGlobalRigEnabled } = usePractice();
+  const { data, setGlobalRigEnabled, webAutosavePaused } = usePractice();
   const { isDesktopApp, isMobileNativeApp, isTrackExtractionAvailable } = getRuntimeCapabilities();
   const location = useLocation();
   const navigate = useNavigate();
@@ -500,6 +500,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
+        {webAutosavePaused && (
+          <div role="alert" className={styles.recoveryNotice}>{t('practice.autosavePaused')}</div>
+        )}
         {!mobileImmersive && <UpdateBanner />}
 
         {globalRigEnabled && (() => {

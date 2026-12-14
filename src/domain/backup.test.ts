@@ -59,6 +59,20 @@ describe('backup (portable v2/v3 serialization)', () => {
     });
   });
 
+  it('recovers invalid instruments before resolving a linked study', () => {
+    const data = normalizePracticeData(JSON.parse(JSON.stringify({
+      version: 2, customWorkouts: [
+        { id: 'bass', instrument: 'bass', blocks: [] },
+        { id: 'legacy', blocks: [] },
+        { id: 'linked', instrument: 'piano', blocks: [{
+          id: 'b', libraryExerciseId: 'study-guitar-guide', widget: { type: 'study', instrument: 'guitar' },
+        }] },
+      ],
+    })));
+    expect(data.customWorkouts.map(workout => workout.instrument)).toEqual(['bass', undefined, 'guitar']);
+    expect(data.customWorkouts[2]?.blocks[0]?.libraryExerciseId).toBe('study-guitar-guide');
+  });
+
   it('recovers unnamed routines and keeps usable blocks without changing their revision', () => {
     const routine = createInitialPracticeData().customWorkouts[0]!;
     const block = routine.blocks[0]!;

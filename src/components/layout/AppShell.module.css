@@ -5,6 +5,12 @@
     background: var(--surface-canvas);
   }
 
+  .recoveryNotice {
+    padding: var(--space-3) var(--space-4);
+    color: var(--text-primary);
+    background: color-mix(in oklab, var(--status-warning) 12%, var(--surface-panel));
+  }
+
   .sidebar {
     box-sizing: border-box;
     position: sticky;

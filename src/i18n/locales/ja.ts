@@ -1122,6 +1122,7 @@ export const ja: TranslationDictionary = {
   'settings.backup.confirm': '端末のルーティン、練習記録、コード進行、リグ、設定を上書きします。',
   'settings.backup.confirmTabs': 'タブ譜ライブラリも上書きします。',
   'settings.backup.contents': 'ルーティン（{routines}）· 練習記録（{sessions}）· コード進行（{sequences}）',
+  'practice.autosavePaused': '練習データを読み込めなかったため、自動保存を一時停止しました。再開するには、設定でバックアップを復元するか、すべてのデータをリセットしてください。',
   'settings.backup.invalidJson': 'バックアップのJSONが正しくありません。',
   'settings.backup.invalidFormat': 'バックアップ形式を認識できません。',
   'settings.backup.unsupportedVersion': 'このバックアップの形式またはバージョンには対応していません。',

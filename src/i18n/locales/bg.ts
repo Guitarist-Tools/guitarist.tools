@@ -1138,6 +1138,7 @@ export const bg: TranslationDictionary = {
   'settings.backup.confirm': 'Ще се заменят местните програми, дневници, акордни последователности, ригове и настройки.',
   'settings.backup.confirmTabs': 'Ще се замени и библиотеката с табулатури.',
   'settings.backup.contents': 'Програми ({routines}) · Дневници ({sessions}) · Акордни последователности ({sequences})',
+  'practice.autosavePaused': 'Данните за упражненията не могат да се прочетат. Автоматичното записване е спряно. За да го подновите, възстановете резервно копие или нулирайте всички данни в настройките.',
   'settings.backup.invalidJson': 'Архивът съдържа невалиден JSON.',
   'settings.backup.invalidFormat': 'Неразпознат формат на архива.',
   'settings.backup.unsupportedVersion': 'Неподдържан формат или версия на архива.',

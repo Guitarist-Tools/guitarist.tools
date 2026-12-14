@@ -68,6 +68,7 @@ export default function WorkoutsPage() {
   const { t } = useI18n();
   const {
     data,
+    webAutosavePaused,
     upsertCustomWorkout,
     deleteCustomWorkout,
     setActiveTodayWorkout,
@@ -985,9 +986,11 @@ export default function WorkoutsPage() {
                 )}
               </div>
 
-              <div className={styles.canvasFooter}>
-                <span className={styles.autoSaveHint}>{t('builder.autoSaveHint')}</span>
-              </div>
+              {!webAutosavePaused && (
+                <div className={styles.canvasFooter}>
+                  <span className={styles.autoSaveHint}>{t('builder.autoSaveHint')}</span>
+                </div>
+              )}
             </>
           ) : (
             <div className={styles.emptyDrop}>

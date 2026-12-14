@@ -1122,6 +1122,7 @@ export const zh: TranslationDictionary = {
   'settings.backup.confirm': '这会替换本机的练习计划、练习日志、和弦进行、效果链和设置。',
   'settings.backup.confirmTabs': '谱库也会被覆盖。',
   'settings.backup.contents': '练习计划（{routines}）· 练习日志（{sessions}）· 和弦进行（{sequences}）',
+  'practice.autosavePaused': '无法读取已保存的练习数据，自动保存已暂停。请在设置中恢复备份或重置所有数据以恢复自动保存。',
   'settings.backup.invalidJson': '备份中的 JSON 无效。',
   'settings.backup.invalidFormat': '无法识别备份格式。',
   'settings.backup.unsupportedVersion': '不支持此备份格式或版本。',

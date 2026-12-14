@@ -1122,6 +1122,7 @@ export const ru: TranslationDictionary = {
   'settings.backup.confirm': 'Локальные программы, журналы занятий, последовательности аккордов, риги и настройки будут заменены.',
   'settings.backup.confirmTabs': 'Библиотека табулатур также будет заменена.',
   'settings.backup.contents': 'Программы ({routines}) · Журналы занятий ({sessions}) · Последовательности аккордов ({sequences})',
+  'practice.autosavePaused': 'Не удалось прочитать данные о занятиях. Автосохранение приостановлено. Чтобы возобновить его, восстановите резервную копию или сбросьте все данные в настройках.',
   'settings.backup.invalidJson': 'В резервной копии некорректный JSON.',
   'settings.backup.invalidFormat': 'Неизвестный формат резервной копии.',
   'settings.backup.unsupportedVersion': 'Формат или версия резервной копии не поддерживается.',

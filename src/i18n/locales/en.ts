@@ -1144,6 +1144,7 @@ export const en = {
   'settings.backup.confirm': 'This replaces local routines, practice logs, chord sequences, rigs, and settings.',
   'settings.backup.confirmTabs': 'It also replaces the tab library.',
   'settings.backup.contents': 'Routines ({routines}) · Practice logs ({sessions}) · Chord sequences ({sequences})',
+  'practice.autosavePaused': 'Saved practice data could not be read. Autosave is paused. Restore a backup or reset all data in Settings to resume.',
   'settings.backup.invalidJson': 'The backup contains invalid JSON.',
   'settings.backup.invalidFormat': 'Unrecognized backup format.',
   'settings.backup.unsupportedVersion': 'Unsupported backup format or version.',

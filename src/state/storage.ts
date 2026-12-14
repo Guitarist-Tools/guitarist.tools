@@ -155,17 +155,24 @@ export function applyExerciseRevision(
     : merged;
 }
 
-export function loadPracticeData(studies: StudyLibrary = []): PracticeData {
+/** A new profile can autosave. An unreadable snapshot must survive the fallback. */
+export function readPracticeSnapshot(studies: StudyLibrary = []): { data: PracticeData; unreadable: boolean } {
+  let unreadable = false;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) {
+    if (raw !== null) {
       const parsed = JSON.parse(raw) as Partial<PracticeData>;
-      if (parsed?.version === 2) return normalizePracticeData(parsed, undefined, studies);
+      if (parsed?.version === 2) return { data: normalizePracticeData(parsed, undefined, studies), unreadable: false };
+      unreadable = true;
     }
   } catch {
-    // An unreadable local snapshot must not discard separately stored scores.
+    unreadable = true;
   }
-  return migrateExerciseCategories({ ...createInitialPracticeData(), studies });
+  return { data: migrateExerciseCategories({ ...createInitialPracticeData(), studies }), unreadable };
+}
+
+export function loadPracticeData(studies: StudyLibrary = []): PracticeData {
+  return readPracticeSnapshot(studies).data;
 }
 
 export function serializePracticeMetadata(data: PracticeData): string {

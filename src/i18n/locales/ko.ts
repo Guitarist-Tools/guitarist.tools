@@ -1122,6 +1122,7 @@ export const ko: TranslationDictionary = {
   'settings.backup.confirm': '이 기기의 루틴, 연습 기록, 코드 진행, 리그, 설정을 덮어씁니다.',
   'settings.backup.confirmTabs': '타브 악보 보관함도 덮어씁니다.',
   'settings.backup.contents': '루틴({routines}) · 연습 기록({sessions}) · 코드 진행({sequences})',
+  'practice.autosavePaused': '저장된 연습 데이터를 읽을 수 없어 자동 저장을 일시 중지했습니다. 다시 시작하려면 설정에서 백업을 복원하거나 모든 데이터를 초기화하세요.',
   'settings.backup.invalidJson': '백업의 JSON이 올바르지 않습니다.',
   'settings.backup.invalidFormat': '백업 형식을 인식할 수 없습니다.',
   'settings.backup.unsupportedVersion': '지원하지 않는 백업 형식 또는 버전입니다.',

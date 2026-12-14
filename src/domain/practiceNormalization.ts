@@ -10,7 +10,7 @@ import { refreshLinkedWorkouts } from './workoutSnapshots';
 import { normalizePracticeActivities } from './practiceActivity';
 import { normalizeTrackStudioPreferences } from './trackStudioPrefs';
 import { normalizeGuitarTuning } from './tuning';
-import { normalizeFretCountOverride, normalizeWorkspaceMode } from './modes/specs';
+import { normalizeFretCountOverride, normalizeInstrumentFamily, normalizeWorkspaceMode } from './modes/specs';
 import { normalizeParkedWorkspaces, normalizePedalboardConfig } from './modes/workspace';
 import type { SavedRigPreset } from './pedalboard';
 import type { InstrumentFamily } from './modes/types';
@@ -50,6 +50,7 @@ function hasStoredId(row: unknown): boolean {
 function normalizeStoredWorkouts(workouts: Workout[]): Workout[] {
   return workouts.filter(hasStoredId).map(workout => ({
     ...workout,
+    ...(workout.instrument !== undefined && { instrument: normalizeInstrumentFamily(workout.instrument, 'guitar') }),
     name: typeof workout.name === 'string' ? workout.name : '',
     updatedAt: typeof workout.updatedAt === 'string' ? workout.updatedAt : '',
     blocks: Array.isArray(workout.blocks) ? workout.blocks.filter(hasStoredId).map(block =>

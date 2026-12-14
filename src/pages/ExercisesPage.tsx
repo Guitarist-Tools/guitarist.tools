@@ -508,9 +508,9 @@ export default function ExercisesPage() {
         >
           <span className={styles.controlLabel}>{t('exercises.library.change')}</span>
         </Button>
+        {definition && <ExerciseNotes key={definition.id} exerciseId={definition.id} description={definition.cues} />}
       </header>
       {!study && outside && <p className={styles.note} role="status">{t('exercises.outsideMode.banner')}</p>}
-      {definition && <ExerciseNotes key={definition.id} exerciseId={definition.id} description={definition.cues} />}
       <ExerciseIdentity.Provider value={definition} key={activeId}>
         <Suspense fallback={<div role="status" aria-busy="true">{t('common.loading')}</div>}>
           {study ? <StudyPlayer study={study} showNotes onPlayingChange={setPlaying} onEdit={() => navigate('/exercises?edit=' + study.id)} /> : <ExerciseTrainer definition={definition!} pattern={initialPattern} />}

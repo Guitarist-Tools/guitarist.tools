@@ -106,6 +106,29 @@ test('opening a panel keeps the selected row visible without pulling a reader ba
 
 test.describe('touch', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 393, height: 852 } });
+  test('trainer notes stay reachable when opened from the landscape header', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await gotoAppRoute(page, '#/exercises?tab=gallop-sync');
+    const button = page.getByRole('button', { name: 'Notes', exact: true });
+    const notes = page.getByRole('textbox', { name: 'Notes', exact: true });
+    await button.tap();
+    await expect(notes).toBeInViewport({ ratio: 1 });
+    expect(await notes.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      const nav = document.querySelector('nav[data-mobile-nav="true"]')!.getBoundingClientRect();
+      return rect.bottom < nav.top && document.elementFromPoint(rect.left + 10, rect.bottom - 5) === el;
+    })).toBe(true);
+    await notes.fill('Relax the wrist.');
+    await button.tap();
+    await page.setViewportSize({ width: 852, height: 393 });
+    await expect(page.locator('[class*="telemetryCard"]')).toBeInViewport({ ratio: 1 });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(button).toBeInViewport({ ratio: 1 });
+    await button.tap();
+    await expect(notes).toBeInViewport({ ratio: 1 });
+    await expect(notes).toHaveValue('Relax the wrist.');
+  });
+
   test('both panels fit above the scrolling score and preserve a selected bar', async ({ page }) => {
     const errors = attachErrorWatchers(page);
     const { notes, button } = await openScore(page);

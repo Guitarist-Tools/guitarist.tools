@@ -8,6 +8,11 @@
   }
   .buttons { margin-inline-start: auto; gap: var(--space-1); }
   .panel .buttons { margin-inline-start: 0; }
+  header > .panel { flex-basis: 100%; }
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    /* Keep the collapsed controls on the title row to leave room for the trainer. */
+    header > .panel { display: contents; }
+  }
   .buttons button { font-size: var(--text-sm); }
   .buttons button[aria-expanded=true] { color: var(--accent-primary); }
   .notes, .description {

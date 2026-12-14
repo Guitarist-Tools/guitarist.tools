@@ -194,6 +194,7 @@
 
   .practiceHeader {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
     padding-block-end: var(--space-3);
@@ -282,11 +283,13 @@
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .practiceHeader {
-      position: sticky;
       inset-block-start: 0;
       z-index: 5;
       padding-block-start: max(var(--space-1), var(--safe-top));
       background: var(--surface-canvas);
     }
+
+    /* Long descriptions and open notes must scroll away with the page. */
+    .practiceHeader:not(:has([aria-expanded="true"])) { position: sticky; }
   }
 }

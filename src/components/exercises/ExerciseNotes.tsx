@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type MouseEvent } from 'react';
 import { exerciseWasDeleted, MAX_EXERCISE_NOTE_LENGTH } from '../../domain/exerciseNotes';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
@@ -15,9 +15,14 @@ function useDisclosure(key: string, initial: boolean) {
       return initial;
     }
   });
-  function toggle() {
+  function toggle({ currentTarget }: MouseEvent<HTMLButtonElement>) {
     const next = !open;
     setOpen(next);
+    // Expanding the landscape header releases it from its sticky position.
+    const header = next && currentTarget.closest('header');
+    if (header) requestAnimationFrame(() => {
+      if (header.getBoundingClientRect().top < 0) header.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
     try {
       if (next === initial) localStorage.removeItem(key);
       else localStorage.setItem(key, String(next));

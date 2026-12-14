@@ -69,6 +69,17 @@ describe('useViewportClearanceMaxHeight geometry helpers', () => {
     expect(190 + maxHeight! + 8).toBeLessThanOrEqual(393 - 21);
   });
 
+  it('preserves fractional space so remeasuring at the scroll limit does not shrink the page', () => {
+    expect(computeViewportClearanceMaxHeight({
+      elementTop: 172.625,
+      viewportBottom: 393,
+      viewportHeight: 393,
+      mobileNavRect: null,
+      safeBottomPx: 21,
+      trailingChromePx: 8,
+    })).toBe(179.375);
+  });
+
   it('uses visualViewport bottom when soft keyboard shrinks viewport below nav top', () => {
     const maxHeight = computeViewportClearanceMaxHeight({
       elementTop: 220,
@@ -111,6 +122,11 @@ describe('useViewportClearanceMaxHeight geometry helpers', () => {
   });
 
   it('computes comfort scroll nudge only when cramped and sticky host can still move up', () => {
+    // A short landscape viewport can place the first result below the safe area.
+    expect(computeComfortScrollDelta({
+      availableHeightPx: null, minComfortHeightPx: 180, stickyHostTopPx: 176, stickyTopOffsetPx: 0,
+    })).toBe(176);
+
     // Plenty of room on iPhone portrait -> zero scroll jump
     expect(
       computeComfortScrollDelta({

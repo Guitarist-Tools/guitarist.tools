@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { gotoAppRoute, stubExternalNetwork } from './helpers';
+import { attachErrorWatchers, gotoAppRoute, initTheme, stubExternalNetwork } from './helpers';
 
 test.beforeEach(async ({ page, hasTouch }) => {
   await stubExternalNetwork(page);
@@ -43,6 +43,59 @@ function switcher(page: Page) {
   };
 }
 
+async function expectContainedResults(page: Page) {
+  // Last Played adds an absolute screen-reader label to every row.
+  await expect(switcher(page).results).toHaveCount(52);
+  await expect.poll(() => page.evaluate(() =>
+    document.documentElement.scrollHeight - document.body.offsetHeight,
+  )).toBeLessThanOrEqual(1);
+}
+
+async function expectLastRowReachable(page: Page, landscapeInset = 0) {
+  const { region, results } = switcher(page);
+  await expect(results.last()).toContainText('Study 50');
+  await expect(region.getByRole('button', { name: 'Pin Study 50', exact: true })).toHaveCount(1);
+  await expect.poll(() => region.getByRole('list').evaluate((list, inset) => {
+    // Scroll only the results, even if the banner just moved the list.
+    if (list.scrollHeight <= list.clientHeight) return false;
+    list.scrollTop = list.scrollHeight;
+    const nav = document.querySelector('nav[data-mobile-nav="true"]')!.getBoundingClientRect();
+    const portrait = nav.width > nav.height;
+    if (portrait && window.scrollY !== 0) return false;
+    const bottom = portrait ? nav.top : window.innerHeight - inset;
+    const buttons = list.querySelectorAll('li:last-child button');
+    return buttons.length === 2 && Array.from(buttons).every(button => {
+      const rect = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      return rect.top >= list.getBoundingClientRect().top && rect.bottom < bottom && button.contains(hit);
+    });
+  }, landscapeInset)).toBe(true);
+}
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`keyboard focus stays visible when a pin moves to the top in ${theme} mode`, async ({ page }) => {
+    const errors = attachErrorWatchers(page);
+    await initTheme(page, theme);
+    await page.reload();
+    const { toggle, search, region, results } = switcher(page);
+    await toggle.press('Enter');
+    await search.press('ArrowUp');
+    await page.keyboard.press('Tab');
+    await expect(region.getByRole('button', { name: 'Pin Study 50' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    const pinned = region.getByRole('button', { name: 'Unpin Study 50' });
+    await expect(results.first()).toContainText('Study 50');
+    await expect(pinned).toBeFocused();
+    await expect(pinned).toBeInViewport({ ratio: 1 });
+    await expect(pinned).toHaveCSS('outline-style', 'solid');
+    await expect.poll(() => pinned.evaluate(button => {
+      const style = getComputedStyle(button);
+      return style.outlineColor === style.color && style.outlineColor !== style.backgroundColor;
+    })).toBe(true);
+    errors.assertClean();
+  });
+}
+
 test('keyboard search finds exercise and song matches without changing Today', async ({ page }) => {
   const { toggle, name, search, results, region } = switcher(page);
   await expect(name).toHaveValue('Fundamentals');
@@ -79,7 +132,7 @@ test('keyboard search finds exercise and song matches without changing Today', a
 test('sorting and pinning surface routines independently of the active editor', async ({ page }) => {
   const { toggle, sort, results, region, name } = switcher(page);
   await toggle.click();
-  await expect(results).toHaveCount(52);
+  await expectContainedResults(page);
   await expect(results.first()).toContainText('Repertoire');
   await sort.selectOption('name');
   await expect(results.first()).toContainText('Fundamentals');
@@ -129,31 +182,61 @@ test.describe('phone', () => {
   test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true });
 
   test('the last routine and pin stay reachable above the bottom navigation', async ({ page }) => {
-    const { toggle, sort, results, region, name } = switcher(page);
+    const { toggle, sort, results, name } = switcher(page);
     await expect(page.getByRole('region', { name: 'Active global rig' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Builder', level: 1 })).toBeVisible();
     await toggle.tap();
+    await expectContainedResults(page);
     await sort.selectOption('name');
-    const last = results.last();
-    await expect(last).toContainText('Study 50');
-
-    // Only scroll the results, so the page header and rig stay at their original positions.
-    await last.evaluate(button => {
-      let list = button.parentElement;
-      while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement;
-      if (!list || list.scrollHeight <= list.clientHeight) throw new Error('Expected a scrollable routine list');
-      list.scrollTop = list.scrollHeight;
-    });
-    const pin = region.getByRole('button', { name: 'Pin Study 50', exact: true });
-    for (const target of [last, pin]) {
-      await expect.poll(() => target.evaluate(button => {
-        const rect = button.getBoundingClientRect();
-        const nav = document.querySelector('nav[data-mobile-nav="true"]')!.getBoundingClientRect();
-        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-        return window.scrollY === 0 && rect.top >= 0 && rect.bottom < nav.top && button.contains(hit);
-      })).toBe(true);
-    }
-    await last.tap();
+    await expectLastRowReachable(page);
+    await results.last().tap();
     await expect(name).toHaveValue('Study 50');
   });
+
+  test('a late update banner leaves the last row above the nav without a page scroll', async ({ page }) => {
+    const errors = attachErrorWatchers(page);
+    const { promise: ready, resolve: showUpdate } = Promise.withResolvers<void>();
+    await page.route('**/releases/latest', async route => {
+      await ready;
+      await route.fulfill({ json: { tag_name: 'v99.1.0' } });
+    });
+    await page.reload();
+    await expect(page.getByRole('region', { name: 'Active global rig' })).toBeVisible();
+    const { toggle, sort } = switcher(page);
+    await toggle.tap();
+    await sort.selectOption('name');
+    await expectLastRowReachable(page);
+    showUpdate();
+    await expect(page.locator('[data-update-banner]')).toBeVisible();
+    await expectLastRowReachable(page);
+    errors.assertClean();
+  });
+
+  for (const [width, height] of [[852, 393], [568, 320]] as const) {
+    test(`landscape keeps results and pins above the safe inset at ${width}×${height}`, async ({ page }) => {
+      const errors = attachErrorWatchers(page);
+      await page.setViewportSize({ width, height });
+      if (width === 852) {
+        await page.route('**/releases/latest', route => route.fulfill({ json: { tag_name: 'v99.1.0' } }));
+        await page.reload();
+        await expect(page.locator('[data-update-banner]')).toBeVisible();
+      }
+      await page.evaluate(() => document.documentElement.style.setProperty('--android-safe-bottom', '21px'));
+      await expect(page.getByRole('region', { name: 'Active global rig' })).toBeVisible();
+      const { toggle, region, results, name } = switcher(page);
+      await toggle.tap();
+      await expectContainedResults(page);
+      await expectLastRowReachable(page, 21);
+      // At the page's scroll limit a rounding error can shrink the list on every frame.
+      const drift = await region.getByRole('list').evaluate(async list => {
+        const height = list.getBoundingClientRect().height;
+        for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame);
+        return Math.abs(list.getBoundingClientRect().height - height);
+      });
+      expect(drift).toBeLessThan(1);
+      await results.last().tap();
+      await expect(name).toHaveValue('Study 50');
+      errors.assertClean();
+    });
+  }
 });

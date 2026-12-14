@@ -437,4 +437,210 @@ describe('PlayAlongAudioGraph', () => {
     await expect(readyPromise).rejects.toThrow(/Recording graph closed before WAV capture/i);
     expect(createWavSpy).not.toHaveBeenCalled();
   });
+
+  it('disposes the AudioWorklet bridge and leaves zero recording tap when setMonitorGuitar(false) cancels pending init', async () => {
+    const song = createFakeAudioContext();
+    const mixOutputBus = song.ctx.createGain();
+
+    let resolveBridge!: (node: AudioWorkletNode) => void;
+    const bridgeDeferred = new Promise<AudioWorkletNode>((resolve) => {
+      resolveBridge = resolve;
+    });
+    const bridgePort = {
+      onmessage: vi.fn() as ((ev: MessageEvent) => void) | null,
+      postMessage: vi.fn(),
+      close: vi.fn(),
+    };
+    const fakeBridgeNode = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      port: bridgePort,
+    } as unknown as AudioWorkletNode;
+
+    const graph = new PlayAlongAudioGraph({
+      ctx: song.ctx,
+      mixOutputBus,
+      guitarStream: null,
+      channelMode: 'ch1-2',
+      guitarGain: 1.0,
+      backingGain: 1.0,
+      monitorGuitar: false,
+      syncCompensationMs: 90,
+      createNativeBridgeNode: () => bridgeDeferred,
+    });
+
+    // Only the initial passive backingAnalyser tap exists on mixOutputBus
+    expect(mixOutputBus.connect).toHaveBeenCalledTimes(1);
+
+    graph.enableNativeInput(2);
+    graph.setMonitorGuitar(true);
+    // Cancel monitoring before the async AudioWorklet factory resolves
+    graph.setMonitorGuitar(false);
+
+    resolveBridge(fakeBridgeNode);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(bridgePort.postMessage).toHaveBeenCalledWith({ type: 'dispose' });
+    expect(bridgePort.onmessage).toBeNull();
+    expect(bridgePort.close).toHaveBeenCalledTimes(1);
+    expect(fakeBridgeNode.disconnect).toHaveBeenCalledTimes(1);
+    expect(fakeBridgeNode.connect).not.toHaveBeenCalled();
+    // mixOutputBus still only has the initial backingAnalyser tap (no delay/recording branch tap)
+    expect(mixOutputBus.connect).toHaveBeenCalledTimes(1);
+    expect(song.created.delay).toBe(0);
+    expect(song.created.compressor).toBe(0);
+    expect(song.created.mediaStreamDestination).toBe(0);
+
+    graph.dispose();
+  });
+
+  it('disposes the AudioWorklet bridge when releaseRecordingBranch() cancels a pending prepareRecordingStreamAsync()', async () => {
+    const song = createFakeAudioContext();
+    const mixOutputBus = song.ctx.createGain();
+
+    let resolveBridge!: (node: AudioWorkletNode) => void;
+    const bridgeDeferred = new Promise<AudioWorkletNode>((resolve) => {
+      resolveBridge = resolve;
+    });
+    const bridgePort = {
+      onmessage: vi.fn() as ((ev: MessageEvent) => void) | null,
+      postMessage: vi.fn(),
+      close: vi.fn(),
+    };
+    const fakeBridgeNode = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      port: bridgePort,
+    } as unknown as AudioWorkletNode;
+
+    const graph = new PlayAlongAudioGraph({
+      ctx: song.ctx,
+      mixOutputBus,
+      guitarStream: null,
+      channelMode: 'ch1-2',
+      guitarGain: 1.0,
+      backingGain: 1.0,
+      monitorGuitar: false,
+      syncCompensationMs: 90,
+      createNativeBridgeNode: () => bridgeDeferred,
+    });
+
+    graph.enableNativeInput(2);
+    const prepPromise = graph.prepareRecordingStreamAsync();
+    graph.releaseRecordingBranch();
+
+    resolveBridge(fakeBridgeNode);
+
+    await expect(prepPromise).rejects.toThrow(/cancelled before completing/i);
+    expect(bridgePort.postMessage).toHaveBeenCalledWith({ type: 'dispose' });
+    expect(fakeBridgeNode.disconnect).toHaveBeenCalledTimes(1);
+    expect(mixOutputBus.connect).toHaveBeenCalledTimes(1);
+
+    graph.dispose();
+  });
+
+  it('aborts startWavCaptureAsync and disposes WAV worklet when releaseRecordingBranch() runs while monitorGuitar is true', async () => {
+    const makeDeferred = <T,>() => {
+      let resolve!: (val: T) => void;
+      const promise = new Promise<T>((r) => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    };
+
+    // Case A: releaseRecordingBranch() during pending onBranchReady() with monitorGuitar=true
+    const songA = createFakeAudioContext();
+    const mixOutputBusA = songA.ctx.createGain();
+    const bridgeA = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      port: { onmessage: null, postMessage: vi.fn(), close: vi.fn() },
+    } as unknown as AudioWorkletNode;
+    const onBranchReadyEntered = makeDeferred<void>();
+    const onBranchReadyDeferred = makeDeferred<void>();
+    const createWavSpyA = vi.fn();
+
+    const graphA = new PlayAlongAudioGraph({
+      ctx: songA.ctx,
+      mixOutputBus: mixOutputBusA,
+      guitarStream: null,
+      channelMode: 'ch1-2',
+      guitarGain: 1.0,
+      backingGain: 1.0,
+      monitorGuitar: true,
+      syncCompensationMs: 90,
+      createNativeBridgeNode: async () => bridgeA,
+      createWavCaptureNode: createWavSpyA,
+    });
+    graphA.enableNativeInput(2);
+    const wavPromiseA = graphA.startWavCaptureAsync(
+      () => {},
+      () => {
+        onBranchReadyEntered.resolve();
+        return onBranchReadyDeferred.promise;
+      },
+    );
+    await onBranchReadyEntered.promise;
+    // Monitoring stays active so recordingBranch remains alive, but isRecordingActive flips false
+    graphA.releaseRecordingBranch();
+    onBranchReadyDeferred.resolve();
+
+    await expect(wavPromiseA).rejects.toThrow(/Recording graph closed before WAV capture/i);
+    expect(createWavSpyA).not.toHaveBeenCalled();
+    graphA.dispose();
+
+    // Case B: releaseRecordingBranch() during pending createWavCaptureNode() with monitorGuitar=true
+    const songB = createFakeAudioContext();
+    const mixOutputBusB = songB.ctx.createGain();
+    const bridgeB = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      port: { onmessage: null, postMessage: vi.fn(), close: vi.fn() },
+    } as unknown as AudioWorkletNode;
+    const wavEntered = makeDeferred<void>();
+    const wavDeferred = makeDeferred<AudioWorkletNode>();
+    const wavPort = {
+      onmessage: vi.fn() as ((ev: MessageEvent) => void) | null,
+      postMessage: vi.fn(),
+      close: vi.fn(),
+    };
+    const fakeWavNode = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      port: wavPort,
+    } as unknown as AudioWorkletNode;
+
+    const graphB = new PlayAlongAudioGraph({
+      ctx: songB.ctx,
+      mixOutputBus: mixOutputBusB,
+      guitarStream: null,
+      channelMode: 'ch1-2',
+      guitarGain: 1.0,
+      backingGain: 1.0,
+      monitorGuitar: true,
+      syncCompensationMs: 90,
+      createNativeBridgeNode: async () => bridgeB,
+      createWavCaptureNode: () => {
+        wavEntered.resolve();
+        return wavDeferred.promise;
+      },
+    });
+    graphB.enableNativeInput(2);
+    const wavPromiseB = graphB.startWavCaptureAsync(() => {});
+    await wavEntered.promise;
+    const gainCountBeforeResolve = songB.created.gain;
+    graphB.releaseRecordingBranch();
+    wavDeferred.resolve(fakeWavNode);
+
+    await expect(wavPromiseB).rejects.toThrow(/Recording graph closed before WAV capture/i);
+    expect(wavPort.postMessage).toHaveBeenCalledWith({ type: 'dispose' });
+    expect(wavPort.onmessage).toBeNull();
+    expect(wavPort.close).toHaveBeenCalledTimes(1);
+    expect(fakeWavNode.disconnect).toHaveBeenCalledTimes(1);
+    expect(fakeWavNode.connect).not.toHaveBeenCalled();
+    // Zero silentSink GainNode leaked after cancellation
+    expect(songB.created.gain).toBe(gainCountBeforeResolve);
+    graphB.dispose();
+  });
 });

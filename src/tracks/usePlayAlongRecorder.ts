@@ -183,6 +183,7 @@ export interface PlayAlongRecorderController {
 
 const CHUNK_TIMESLICE_MS = 2000;
 const METER_INTERVAL_MS = 66;
+const SYNC_CALIBRATION_WALL_CLOCK_CEILING_MS = 12_000;
 
 function stopStreamTracks(stream: MediaStream | null): void {
   if (!stream) return;
@@ -276,6 +277,9 @@ export function usePlayAlongRecorder(
   );
   const [audioModeInitialized, setAudioModeInitialized] = useState(false);
   const [recordingPhase, setRecordingPhase] = useState<'idle' | 'recording' | 'saving'>('idle');
+  if (!isEnabled && recordingPhase !== 'idle') {
+    setRecordingPhase('idle');
+  }
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [recordingError, setRecordingError] = useState<string | null>(null);
   const [previewStream, setPreviewStream] = useState<MediaStream | null>(null);
@@ -378,6 +382,8 @@ export function usePlayAlongRecorder(
   const monitorGuitarRef = useRef(monitorGuitar);
   const audioArmInFlightRef = useRef<Promise<boolean> | null>(null);
   const audioArmGenRef = useRef(0);
+  const sessionEpochRef = useRef(0);
+  const startInFlightEpochRef = useRef<number | null>(null);
   const nativeAudioActiveRef = useRef(false);
   const autoArmAttemptedRef = useRef(false);
   const prevTrackPlayingRef = useRef(isTrackPlaying);
@@ -527,6 +533,7 @@ export function usePlayAlongRecorder(
     autoBalanceCleanupRef.current?.();
     autoBalanceCleanupRef.current = null;
     passiveObserverRef.current.reset();
+    sessionEpochRef.current += 1;
     audioArmGenRef.current += 1;
     audioArmInFlightRef.current = null;
     setCalibration(IDLE_CALIBRATION);
@@ -1107,6 +1114,7 @@ export function usePlayAlongRecorder(
   // (silent auto-arm) or the user explicitly starts Recording / Calibration / Auto-Balance / Arm Now.
   useEffect(() => {
     if (!isEnabled) {
+      sessionEpochRef.current += 1;
       audioArmGenRef.current += 1;
       audioArmInFlightRef.current = null;
       calibrationCleanupRef.current?.();
@@ -1127,6 +1135,9 @@ export function usePlayAlongRecorder(
         }
       }
       mediaRecorderRef.current = null;
+      const pendingStopResolver = stopResolverRef.current;
+      stopResolverRef.current = null;
+      pendingStopResolver?.();
       const openSink = sinkRef.current;
       sinkRef.current = null;
       if (openSink) void openSink.cancel();
@@ -1431,20 +1442,31 @@ export function usePlayAlongRecorder(
   useEffect(() => {
     return () => {
       isEnabledRef.current = false;
+      sessionEpochRef.current += 1;
       audioArmGenRef.current += 1;
+      audioArmInFlightRef.current = null;
       calibrationCleanupRef.current?.();
       calibrationCleanupRef.current = null;
       autoBalanceCleanupRef.current?.();
       autoBalanceCleanupRef.current = null;
       const activeRecorder = mediaRecorderRef.current;
-      if (activeRecorder && activeRecorder.state !== 'inactive') {
-        try {
-          activeRecorder.stop();
-        } catch {
-          // Already stopped.
+      if (activeRecorder) {
+        activeRecorder.ondataavailable = null;
+        activeRecorder.onerror = null;
+        activeRecorder.onstop = null;
+        if (activeRecorder.state !== 'inactive') {
+          try {
+            activeRecorder.stop();
+          } catch {
+            // Already stopped.
+          }
         }
       }
       mediaRecorderRef.current = null;
+      const pendingStopResolver = stopResolverRef.current;
+      stopResolverRef.current = null;
+      pendingStopResolver?.();
+      activeCaptureKindRef.current = null;
       const openSink = sinkRef.current;
       sinkRef.current = null;
       if (openSink) void openSink.cancel();
@@ -1511,6 +1533,15 @@ export function usePlayAlongRecorder(
 
   const runSyncCalibration = useCallback(async () => {
     if (statusRef.current !== 'ready') return;
+    const epoch = sessionEpochRef.current;
+    const isStale = () => !isEnabledRef.current || epoch !== sessionEpochRef.current;
+    const isRecordingNow = () => statusRef.current === 'recording';
+    const stopNativeStreamingIfSafe = () => {
+      if (!isEnabledRef.current || (!monitorGuitarRef.current && !isRecordingNow())) {
+        void setNativePlayAlongStreaming(false);
+      }
+    };
+
     if (isTrackPlayingRef.current) {
       onStopTrackPlayback();
     }
@@ -1521,10 +1552,10 @@ export function usePlayAlongRecorder(
         getSharedNativeLiveRig().getSnapshot().awaitingHeadphones);
     if (!graphRef.current?.hasGuitarStream || needsLiveRigRearm) {
       const armed = await armAudioInputInternal();
-      if (!armed) return;
+      if (!armed || isStale()) return;
     }
     const graph = graphRef.current;
-    if (!graph) return;
+    if (!graph || isStale()) return;
 
     calibrationCleanupRef.current?.();
     calibrationCleanupRef.current = null;
@@ -1532,18 +1563,44 @@ export function usePlayAlongRecorder(
     const { ctx } = ensureAudioOutputBus();
     if (isAudioContextInterrupted(ctx.state)) {
       await ctx.resume().catch(() => {});
+      if (isStale()) return;
     }
 
     // On Desktop native capture, route calibration through the actual AudioWorklet PCM bridge
     // so measured latency matches the real recording signal path to the millisecond (not 50ms meter packets).
     let activatedNativeCalibrationBranch = false;
     if (nativeAudioActiveRef.current) {
+      let preparedNativeBranch = false;
+      let enabledNativeStreaming = false;
       try {
         await graph.prepareRecordingStreamAsync();
+        preparedNativeBranch = true;
+        if (isStale()) {
+          graph.releaseRecordingBranch();
+          return;
+        }
         await setNativePlayAlongStreaming(true);
+        enabledNativeStreaming = true;
+        if (isStale()) {
+          stopNativeStreamingIfSafe();
+          graph.releaseRecordingBranch();
+          return;
+        }
         await graph.waitForNativeBridgePrimed(140);
+        if (isStale()) {
+          stopNativeStreamingIfSafe();
+          graph.releaseRecordingBranch();
+          return;
+        }
         activatedNativeCalibrationBranch = true;
       } catch {
+        if (enabledNativeStreaming) {
+          stopNativeStreamingIfSafe();
+        }
+        if (preparedNativeBranch && (isStale() || !isRecordingNow())) {
+          graph.releaseRecordingBranch();
+        }
+        if (isStale()) return;
         // Fall back to pre-bridge metering if AudioWorklet initialization fails.
       }
     }
@@ -1575,6 +1632,7 @@ export function usePlayAlongRecorder(
     let noiseSum = 0;
     let armed = true;
     let finished = false;
+    const wallClockStartedAt = Date.now();
 
     setCalibration({
       phase: 'count-in',
@@ -1588,10 +1646,13 @@ export function usePlayAlongRecorder(
       finished = true;
       window.clearInterval(pollId);
       if (activatedNativeCalibrationBranch) {
-        if (nativeAudioActiveRef.current && !monitorGuitarRef.current && statusRef.current !== 'recording') {
+        if (
+          !isEnabledRef.current ||
+          (nativeAudioActiveRef.current && !monitorGuitarRef.current && !isRecordingNow())
+        ) {
           void setNativePlayAlongStreaming(false);
         }
-        if (statusRef.current !== 'recording') {
+        if (isStale() || !isRecordingNow()) {
           graph.releaseRecordingBranch();
         }
       }
@@ -1604,10 +1665,28 @@ export function usePlayAlongRecorder(
 
     const pollId = window.setInterval(() => {
       if (finished) return;
-      if (ctx.state === 'closed') {
+      if (isStale() || ctx.state === 'closed') {
         cleanup();
-        calibrationCleanupRef.current = null;
-        setCalibration(IDLE_CALIBRATION);
+        if (calibrationCleanupRef.current === cleanup) {
+          calibrationCleanupRef.current = null;
+        }
+        if (!isStale()) {
+          setCalibration(IDLE_CALIBRATION);
+        }
+        return;
+      }
+      if (Date.now() - wallClockStartedAt >= SYNC_CALIBRATION_WALL_CLOCK_CEILING_MS) {
+        cleanup();
+        if (calibrationCleanupRef.current === cleanup) {
+          calibrationCleanupRef.current = null;
+        }
+        setCalibration({
+          phase: 'failed',
+          beat: 4,
+          detectedHits: deltasMs.length,
+          message:
+            'Audio clock stalled before calibration finished — ensure your audio output is active and try again.',
+        });
         return;
       }
       const now = ctx.currentTime;
@@ -1723,6 +1802,8 @@ export function usePlayAlongRecorder(
 
   const runAutoBalance = useCallback(async () => {
     if (statusRef.current !== 'ready') return;
+    const epoch = sessionEpochRef.current;
+    const isStale = () => !isEnabledRef.current || epoch !== sessionEpochRef.current;
     const needsLiveRigRearm =
       selectedAudioIdRef.current === LIVE_RIG_CAPTURE_DEVICE_ID &&
       (!nativeAudioActiveRef.current ||
@@ -1730,10 +1811,10 @@ export function usePlayAlongRecorder(
         getSharedNativeLiveRig().getSnapshot().awaitingHeadphones);
     if (!graphRef.current?.hasGuitarStream || needsLiveRigRearm) {
       const armed = await armAudioInputInternal();
-      if (!armed) return;
+      if (!armed || isStale()) return;
     }
     const graph = graphRef.current;
-    if (!graph) return;
+    if (!graph || isStale()) return;
 
     autoBalanceCleanupRef.current?.();
     autoBalanceCleanupRef.current = null;
@@ -1744,6 +1825,7 @@ export function usePlayAlongRecorder(
     const { ctx } = ensureAudioOutputBus();
     if (isAudioContextInterrupted(ctx.state)) {
       await ctx.resume().catch(() => {});
+      if (isStale()) return;
     }
 
     const startedPlaybackLocally = !isTrackPlayingRef.current;
@@ -1773,6 +1855,13 @@ export function usePlayAlongRecorder(
 
     const pollId = window.setInterval(() => {
       if (finished) return;
+      if (isStale()) {
+        cleanup();
+        if (autoBalanceCleanupRef.current === cleanup) {
+          autoBalanceCleanupRef.current = null;
+        }
+        return;
+      }
       const snap = graph.readLoudnessSnapshot();
       sessionObserver.push(snap.rawGuitarRms, snap.rawBackingRms);
 
@@ -1835,87 +1924,323 @@ export function usePlayAlongRecorder(
 
   const startRecording = useCallback(async () => {
     if (statusRef.current !== 'ready') return;
-    const captureMode = recordingModeRef.current;
-    const videoStream = videoStreamRef.current;
-    if (captureMode === 'video' && !videoStream) {
-      setRecordingError('Camera is not ready yet.');
-      return;
-    }
-    const needsLiveRigRearm =
-      selectedAudioIdRef.current === LIVE_RIG_CAPTURE_DEVICE_ID &&
-      (!nativeAudioActiveRef.current ||
-        getSharedNativeLiveRig().getSnapshot().status !== 'live' ||
-        getSharedNativeLiveRig().getSnapshot().awaitingHeadphones);
-    if (!graphRef.current?.hasGuitarStream || needsLiveRigRearm) {
-      const armed = await armAudioInputInternal();
-      if (!armed) return;
-    }
-    const graph = graphRef.current;
-    if (!graph || !graph.hasGuitarStream) {
-      setRecordingError('Guitar audio input is not ready yet.');
-      return;
-    }
+    const epoch = sessionEpochRef.current;
+    if (startInFlightEpochRef.current === epoch) return;
+    startInFlightEpochRef.current = epoch;
 
-    setRecordingError(null);
-    setLastSaved(null);
+    const isStale = () => !isEnabledRef.current || epoch !== sessionEpochRef.current;
+    const isRecordingNow = () => statusRef.current === 'recording';
+    const stopNativeStreamingIfSafe = () => {
+      if (!isEnabledRef.current || (!monitorGuitarRef.current && !isRecordingNow())) {
+        void setNativePlayAlongStreaming(false);
+      }
+    };
+    const rollbackRecordingAttempt = async ({
+      graph,
+      sink,
+      releaseBranch = false,
+      stopNativeStreaming = false,
+      pendingWriteChain,
+    }: {
+      readonly graph: PlayAlongAudioGraph;
+      readonly sink: RecordingSink;
+      readonly releaseBranch?: boolean;
+      readonly stopNativeStreaming?: boolean;
+      readonly pendingWriteChain?: Promise<void>;
+    }) => {
+      if (
+        stopNativeStreaming ||
+        (releaseBranch && nativeAudioActiveRef.current && !monitorGuitarRef.current)
+      ) {
+        stopNativeStreamingIfSafe();
+      }
+      if (releaseBranch) {
+        graph.releaseRecordingBranch();
+      }
+      if (pendingWriteChain) {
+        await pendingWriteChain.catch(() => {});
+      }
+      await sink.cancel();
+    };
 
-    const { ctx } = ensureAudioOutputBus();
-    if (isAudioContextInterrupted(ctx.state)) {
-      await ctx.resume().catch(() => {});
-    }
+    try {
+      const captureMode = recordingModeRef.current;
+      const videoStream = videoStreamRef.current;
+      if (captureMode === 'video' && !videoStream) {
+        setRecordingError('Camera is not ready yet.');
+        return;
+      }
+      const needsLiveRigRearm =
+        selectedAudioIdRef.current === LIVE_RIG_CAPTURE_DEVICE_ID &&
+        (!nativeAudioActiveRef.current ||
+          getSharedNativeLiveRig().getSnapshot().status !== 'live' ||
+          getSharedNativeLiveRig().getSnapshot().awaitingHeadphones);
+      if (!graphRef.current?.hasGuitarStream || needsLiveRigRearm) {
+        const armed = await armAudioInputInternal();
+        if (!armed || isStale()) return;
+      }
+      const graph = graphRef.current;
+      if (!graph || !graph.hasGuitarStream) {
+        if (!isStale()) {
+          setRecordingError('Guitar audio input is not ready yet.');
+        }
+        return;
+      }
+      if (isStale()) return;
 
-    if (captureMode === 'audio') {
-      const fileName = buildRecordingFilename(songTitle, 'wav');
-      let sink: RecordingSink;
-      try {
-        sink = await openRecordingSink(fileName, 'audio/wav', 'audio');
-      } catch (err: unknown) {
-        setRecordingError(formatRecordingError(err, 'Could not open audio file in Music folder.'));
+      setRecordingError(null);
+      setLastSaved(null);
+
+      const { ctx } = ensureAudioOutputBus();
+      if (isAudioContextInterrupted(ctx.state)) {
+        await ctx.resume().catch(() => {});
+        if (isStale()) return;
+      }
+
+      if (captureMode === 'audio') {
+        const fileName = buildRecordingFilename(songTitle, 'wav');
+        let sink: RecordingSink;
+        try {
+          sink = await openRecordingSink(fileName, 'audio/wav', 'audio');
+        } catch (err: unknown) {
+          if (!isStale()) {
+            setRecordingError(formatRecordingError(err, 'Could not open audio file in Music folder.'));
+          }
+          return;
+        }
+        if (isStale()) {
+          await sink.cancel();
+          return;
+        }
+
+        let localWriteChain = Promise.resolve();
+        let localWriteError: Error | null = null;
+        const enqueueAudioBytes = (bytes: Uint8Array) => {
+          if (bytes.byteLength === 0 || isStale()) return;
+          const copy = new Uint8Array(bytes);
+          const nextChain = localWriteChain.then(async () => {
+            if (localWriteError || writeErrorRef.current || isStale()) return;
+            try {
+              await sink.appendChunk(new Blob([copy], { type: 'audio/wav' }));
+            } catch (chunkErr: unknown) {
+              const errObj =
+                chunkErr instanceof Error ? chunkErr : new Error('Failed writing audio chunk.');
+              localWriteError = errObj;
+              if (!isStale()) {
+                writeErrorRef.current = errObj;
+              }
+            }
+          });
+          localWriteChain = nextChain;
+          if (!isStale()) {
+            writeChainRef.current = nextChain;
+          }
+        };
+
+        let enabledNativeStreaming = false;
+        try {
+          writeChainRef.current = Promise.resolve();
+          writeErrorRef.current = null;
+          enqueueAudioBytes(buildPcm24WavHeader(ctx.sampleRate, 2, 0));
+          await graph.startWavCaptureAsync(enqueueAudioBytes, async () => {
+            if (isStale()) {
+              throw new Error('Recording cancelled before WAV capture started.');
+            }
+            if (nativeAudioActiveRef.current) {
+              await setNativePlayAlongStreaming(true);
+              enabledNativeStreaming = true;
+              if (isStale()) {
+                throw new Error('Recording cancelled while starting native audio streaming.');
+              }
+              await graph.waitForNativeBridgePrimed(120);
+              if (isStale()) {
+                throw new Error('Recording cancelled while waiting for native audio bridge.');
+              }
+            }
+          });
+        } catch (err: unknown) {
+          await rollbackRecordingAttempt({
+            graph,
+            sink,
+            releaseBranch: true,
+            stopNativeStreaming: enabledNativeStreaming,
+            pendingWriteChain: localWriteChain,
+          });
+          if (!isStale()) {
+            setRecordingError(
+              formatRecordingError(err, 'Could not initialize lossless WAV audio capture.'),
+            );
+          }
+          return;
+        }
+
+        if (isStale()) {
+          await rollbackRecordingAttempt({
+            graph,
+            sink,
+            releaseBranch: true,
+            stopNativeStreaming: enabledNativeStreaming,
+            pendingWriteChain: localWriteChain,
+          });
+          return;
+        }
+
+        writeChainRef.current = localWriteChain;
+        writeErrorRef.current = localWriteError;
+        sinkRef.current = sink;
+        mediaRecorderRef.current = null;
+        activeCaptureKindRef.current = 'audio';
+        emitElapsed(0);
+        setRecordingPhase('recording');
+
+        if (hasBackingTrack) {
+          if (isTrackPlayingRef.current && isAudioContextInterrupted(ctx.state)) {
+            void ctx.resume().catch(() => {});
+          } else if (syncWithPlayback && !isTrackPlayingRef.current) {
+            onStartTrackPlayback();
+          }
+        }
         return;
       }
 
-      writeChainRef.current = Promise.resolve();
-      writeErrorRef.current = null;
-      const enqueueAudioBytes = (bytes: Uint8Array) => {
-        if (bytes.byteLength === 0) return;
-        const copy = new Uint8Array(bytes);
-        writeChainRef.current = writeChainRef.current.then(async () => {
-          if (writeErrorRef.current) return;
-          try {
-            await sink.appendChunk(new Blob([copy], { type: 'audio/wav' }));
-          } catch (chunkErr: unknown) {
-            writeErrorRef.current =
-              chunkErr instanceof Error ? chunkErr : new Error('Failed writing audio chunk.');
+      if (typeof MediaRecorder === 'undefined') {
+        setRecordingError('MediaRecorder is unavailable in this environment.');
+        return;
+      }
+
+      const mime = pickSupportedVideoMimeType();
+      const fileName = buildRecordingFilename(songTitle, mime.extension);
+
+      let sink: RecordingSink;
+      try {
+        sink = await openRecordingSink(fileName, mime.mimeType, 'video');
+      } catch (err: unknown) {
+        if (!isStale()) {
+          setRecordingError(formatRecordingError(err, 'Could not open video file in Movies folder.'));
+        }
+        return;
+      }
+      if (isStale()) {
+        await sink.cancel();
+        return;
+      }
+
+      let recordedAudioStream: MediaStream;
+      try {
+        recordedAudioStream = await graph.prepareRecordingStreamAsync();
+      } catch (err: unknown) {
+        await sink.cancel();
+        if (!isStale()) {
+          setRecordingError(formatRecordingError(err, 'Could not initialize recording audio mixer.'));
+        }
+        return;
+      }
+      if (isStale()) {
+        await rollbackRecordingAttempt({ graph, sink, releaseBranch: true });
+        return;
+      }
+
+      let enabledNativeStreaming = false;
+      if (nativeAudioActiveRef.current) {
+        try {
+          await setNativePlayAlongStreaming(true);
+          enabledNativeStreaming = true;
+          if (isStale()) {
+            await rollbackRecordingAttempt({
+              graph,
+              sink,
+              releaseBranch: true,
+              stopNativeStreaming: true,
+            });
+            return;
           }
-        });
+          await graph.waitForNativeBridgePrimed(120);
+          if (isStale()) {
+            await rollbackRecordingAttempt({
+              graph,
+              sink,
+              releaseBranch: true,
+              stopNativeStreaming: true,
+            });
+            return;
+          }
+        } catch (err: unknown) {
+          await rollbackRecordingAttempt({
+            graph,
+            sink,
+            releaseBranch: true,
+            stopNativeStreaming: enabledNativeStreaming,
+          });
+          if (!isStale()) {
+            setRecordingError(
+              formatRecordingError(err, 'Could not start native audio capture stream.'),
+            );
+          }
+          return;
+        }
+      }
+
+      const combinedStream = new MediaStream([
+        ...(videoStream?.getVideoTracks() ?? []),
+        ...recordedAudioStream.getAudioTracks(),
+      ]);
+
+      const recorderOptions: MediaRecorderOptions = {
+        videoBitsPerSecond: 4_500_000,
+        audioBitsPerSecond: 192_000,
+        ...(mime.mimeType ? { mimeType: mime.mimeType } : {}),
       };
 
+      let recorder: MediaRecorder;
       try {
-        enqueueAudioBytes(buildPcm24WavHeader(ctx.sampleRate, 2, 0));
-        await graph.startWavCaptureAsync(enqueueAudioBytes, async () => {
-          if (nativeAudioActiveRef.current) {
-            await setNativePlayAlongStreaming(true);
-            await graph.waitForNativeBridgePrimed(120);
-          }
-        });
+        recorder = new MediaRecorder(combinedStream, recorderOptions);
       } catch (err: unknown) {
-        if (nativeAudioActiveRef.current && !monitorGuitarRef.current) {
-          void setNativePlayAlongStreaming(false);
+        await rollbackRecordingAttempt({
+          graph,
+          sink,
+          releaseBranch: true,
+          stopNativeStreaming: enabledNativeStreaming,
+        });
+        if (!isStale()) {
+          setRecordingError(formatRecordingError(err, 'Failed to initialize video encoder.'));
         }
-        graph.releaseRecordingBranch();
-        await sink.cancel();
-        setRecordingError(
-          formatRecordingError(err, 'Could not initialize lossless WAV audio capture.'),
-        );
         return;
       }
 
       sinkRef.current = sink;
-      mediaRecorderRef.current = null;
-      activeCaptureKindRef.current = 'audio';
+      mediaRecorderRef.current = recorder;
+      activeCaptureKindRef.current = 'video';
+      writeChainRef.current = Promise.resolve();
+      writeErrorRef.current = null;
+
+      recorder.ondataavailable = (event: BlobEvent) => {
+        if (!event.data || event.data.size === 0 || isStale()) return;
+        const chunk = event.data;
+        writeChainRef.current = writeChainRef.current.then(async () => {
+          if (writeErrorRef.current || isStale()) return;
+          try {
+            await sink.appendChunk(chunk);
+          } catch (chunkErr: unknown) {
+            writeErrorRef.current =
+              chunkErr instanceof Error ? chunkErr : new Error('Failed writing video chunk.');
+          }
+        });
+      };
+
+      recorder.onstop = () => {
+        stopResolverRef.current?.();
+        stopResolverRef.current = null;
+      };
+
+      recorder.onerror = () => {
+        writeErrorRef.current = new Error('Video encoder encountered an unexpected error.');
+      };
+
+      recorder.start(CHUNK_TIMESLICE_MS);
       emitElapsed(0);
       setRecordingPhase('recording');
 
+      // Keep live song playback uninterrupted if starting MediaRecorder briefly interrupted AudioContext on WKWebView.
       if (hasBackingTrack) {
         if (isTrackPlayingRef.current && isAudioContextInterrupted(ctx.state)) {
           void ctx.resume().catch(() => {});
@@ -1923,102 +2248,9 @@ export function usePlayAlongRecorder(
           onStartTrackPlayback();
         }
       }
-      return;
-    }
-
-    if (typeof MediaRecorder === 'undefined') {
-      setRecordingError('MediaRecorder is unavailable in this environment.');
-      return;
-    }
-
-    const mime = pickSupportedVideoMimeType();
-    const fileName = buildRecordingFilename(songTitle, mime.extension);
-
-    let sink: RecordingSink;
-    try {
-      sink = await openRecordingSink(fileName, mime.mimeType, 'video');
-    } catch (err: unknown) {
-      setRecordingError(formatRecordingError(err, 'Could not open video file in Movies folder.'));
-      return;
-    }
-
-    let recordedAudioStream: MediaStream;
-    try {
-      recordedAudioStream = await graph.prepareRecordingStreamAsync();
-    } catch (err: unknown) {
-      await sink.cancel();
-      setRecordingError(formatRecordingError(err, 'Could not initialize recording audio mixer.'));
-      return;
-    }
-
-    if (nativeAudioActiveRef.current) {
-      await setNativePlayAlongStreaming(true);
-      await graph.waitForNativeBridgePrimed(120);
-    }
-
-    const combinedStream = new MediaStream([
-      ...(videoStream?.getVideoTracks() ?? []),
-      ...recordedAudioStream.getAudioTracks(),
-    ]);
-
-    const recorderOptions: MediaRecorderOptions = {
-      videoBitsPerSecond: 4_500_000,
-      audioBitsPerSecond: 192_000,
-      ...(mime.mimeType ? { mimeType: mime.mimeType } : {}),
-    };
-
-    let recorder: MediaRecorder;
-    try {
-      recorder = new MediaRecorder(combinedStream, recorderOptions);
-    } catch (err: unknown) {
-      if (nativeAudioActiveRef.current && !monitorGuitarRef.current) {
-        void setNativePlayAlongStreaming(false);
-      }
-      graph.releaseRecordingBranch();
-      await sink.cancel();
-      setRecordingError(formatRecordingError(err, 'Failed to initialize video encoder.'));
-      return;
-    }
-
-    sinkRef.current = sink;
-    mediaRecorderRef.current = recorder;
-    activeCaptureKindRef.current = 'video';
-    writeChainRef.current = Promise.resolve();
-    writeErrorRef.current = null;
-
-    recorder.ondataavailable = (event: BlobEvent) => {
-      if (!event.data || event.data.size === 0) return;
-      const chunk = event.data;
-      writeChainRef.current = writeChainRef.current.then(async () => {
-        if (writeErrorRef.current) return;
-        try {
-          await sink.appendChunk(chunk);
-        } catch (chunkErr: unknown) {
-          writeErrorRef.current =
-            chunkErr instanceof Error ? chunkErr : new Error('Failed writing video chunk.');
-        }
-      });
-    };
-
-    recorder.onstop = () => {
-      stopResolverRef.current?.();
-      stopResolverRef.current = null;
-    };
-
-    recorder.onerror = () => {
-      writeErrorRef.current = new Error('Video encoder encountered an unexpected error.');
-    };
-
-    recorder.start(CHUNK_TIMESLICE_MS);
-    emitElapsed(0);
-    setRecordingPhase('recording');
-
-    // Keep live song playback uninterrupted if starting MediaRecorder briefly interrupted AudioContext on WKWebView.
-    if (hasBackingTrack) {
-      if (isTrackPlayingRef.current && isAudioContextInterrupted(ctx.state)) {
-        void ctx.resume().catch(() => {});
-      } else if (syncWithPlayback && !isTrackPlayingRef.current) {
-        onStartTrackPlayback();
+    } finally {
+      if (startInFlightEpochRef.current === epoch) {
+        startInFlightEpochRef.current = null;
       }
     }
   }, [
@@ -2038,6 +2270,9 @@ export function usePlayAlongRecorder(
     if (!sink || statusRef.current !== 'recording') return;
     if (captureKind !== 'audio' && !recorder) return;
 
+    const epoch = sessionEpochRef.current;
+    const isStale = () => !isEnabledRef.current || epoch !== sessionEpochRef.current;
+
     setRecordingPhase('saving');
     if (hasBackingTrack && syncWithPlayback && isTrackPlayingRef.current) {
       onStopTrackPlayback();
@@ -2046,6 +2281,7 @@ export function usePlayAlongRecorder(
     try {
       if (captureKind === 'audio') {
         await graphRef.current?.flushAndStopWavCapture();
+        if (isStale()) return;
       } else if (recorder) {
         await new Promise<void>((resolve) => {
           if (recorder.state === 'inactive') {
@@ -2055,18 +2291,23 @@ export function usePlayAlongRecorder(
           stopResolverRef.current = resolve;
           recorder.stop();
         });
+        if (isStale()) return;
       }
 
       await writeChainRef.current;
+      if (isStale()) return;
       if (writeErrorRef.current) {
         throw writeErrorRef.current;
       }
 
       const saved = await sink.finish();
+      if (isStale()) return;
       setLastSaved(saved);
       setRecordingPhase('idle');
     } catch (err: unknown) {
+      if (isStale()) return;
       await sink.cancel();
+      if (isStale()) return;
       setRecordingError(
         formatRecordingError(
           err,
@@ -2077,20 +2318,22 @@ export function usePlayAlongRecorder(
       );
       setRecordingPhase('idle');
     } finally {
-      if (nativeAudioActiveRef.current && !monitorGuitarRef.current) {
-        void setNativePlayAlongStreaming(false);
-      }
-      graphRef.current?.releaseRecordingBranch();
       if (recorder) {
         recorder.ondataavailable = null;
         recorder.onstop = null;
         recorder.onerror = null;
       }
-      mediaRecorderRef.current = null;
-      sinkRef.current = null;
-      activeCaptureKindRef.current = null;
-      stopResolverRef.current = null;
-      writeChainRef.current = Promise.resolve();
+      if (!isStale()) {
+        if (nativeAudioActiveRef.current && !monitorGuitarRef.current) {
+          void setNativePlayAlongStreaming(false);
+        }
+        graphRef.current?.releaseRecordingBranch();
+        mediaRecorderRef.current = null;
+        sinkRef.current = null;
+        activeCaptureKindRef.current = null;
+        stopResolverRef.current = null;
+        writeChainRef.current = Promise.resolve();
+      }
     }
   }, [hasBackingTrack, syncWithPlayback, onStopTrackPlayback]);
 

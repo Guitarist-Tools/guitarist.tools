@@ -137,6 +137,7 @@ export interface Workout {
   name: string;
   description: string;
   isBuiltIn?: boolean;
+  /** Legacy fallback for Today when no routine is explicitly selected. */
   isPinned?: boolean;
   source?: 'voice' | 'custom' | 'built-in';
   /** Optional instrument tag (`'bass'` for bass routines; omitted or `'guitar'` for guitar routines). */
@@ -236,6 +237,8 @@ export interface PracticeData {
   /** Tombstones (`activityId -> deletedAtIso`) so deleted activities propagate cleanly across synced devices. */
   deletedPracticeActivityIds?: Record<string, string>;
   customWorkouts: Workout[];
+  /** Device-local quick switcher pins. These never change routine revisions or Today's selection. */
+  pinnedRoutineIds?: string[];
   /** Tombstones (`workoutId -> deletedAtIso`) so deleted routines propagate cleanly across synced devices. */
   deletedWorkoutIds?: Record<string, string>;
   /** Optional ID of the custom routine currently active as Today's workout. */

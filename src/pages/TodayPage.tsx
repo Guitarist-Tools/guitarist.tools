@@ -1,5 +1,7 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { RoutineSearchField } from '../components/builder/RoutineSearchField';
+import { indexRoutines, routineSearchKey, searchRoutines } from '../domain/routineSearch';
 import { formatLoggedDuration, getRoutinePlayStats, getWorkoutExactDurationMin } from '../domain/routineStats';
 import {
   buildUnifiedActivityFeed,
@@ -81,7 +83,7 @@ function RoutineBlockList({
 }
 
 export default function TodayPage() {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const isPhone = useIsPhone();
   const emptyBlocksNoteId = useId();
   const [moreActionsOpen, setMoreActionsOpen] = useState(false);
@@ -106,13 +108,15 @@ export default function TodayPage() {
   const unifiedFeed = useMemo(() => buildUnifiedActivityFeed(data), [data]);
   const streak = useMemo(() => computeUnifiedStreaks(unifiedFeed).currentStreakDays, [unifiedFeed]);
   const weeklyMin = useMemo(() => getUnifiedWeeklyMinutes(data), [data]);
-  const savedHistory = useMemo(
-    () =>
-      [...filterWorkoutsByInstrument(data.customWorkouts, activeInstrument, mode.profile.id)].sort((a, b) =>
-        (b.updatedAt || '').localeCompare(a.updatedAt || ''),
-      ),
-    [data.customWorkouts, activeInstrument, mode.profile.id],
-  );
+  const [routineQuery, setRoutineQuery] = useState('');
+  const savedHistory = useMemo(() => {
+    const visible = filterWorkoutsByInstrument(data.customWorkouts, activeInstrument, mode.profile.id);
+    visible.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    return indexRoutines(visible, data.sessions, [], t('builder.untitledRoutine'));
+  }, [data.customWorkouts, data.sessions, activeInstrument, mode.profile.id, t]);
+  const historyRows = useMemo(() => routineSearchKey(routineQuery).length > 0 && savedHistory.length > 1
+    ? searchRoutines(savedHistory, routineQuery, 'recent', locale)
+    : savedHistory.map(entry => ({ entry, match: null })), [savedHistory, routineQuery, locale]);
 
   const offerBassStarter = activeInstrument === 'bass' && mode.profile.id === 'classic';
 
@@ -134,9 +138,11 @@ export default function TodayPage() {
     window.requestAnimationFrame(() => startSessionRef.current?.focus());
   };
 
+  const routineLabel = (routine: Workout) => routine.name.trim() || t('builder.untitledRoutine');
+
   const handleSelectActiveRoutine = (routine: Workout) => {
     setActiveTodayWorkout(routine.id);
-    setStatusMessage(`${routine.name} — ${t('today.activeToday')}`);
+    setStatusMessage(`${routineLabel(routine)} — ${t('today.activeToday')}`);
     window.requestAnimationFrame(() => {
       const target =
         routine.blocks.length > 0
@@ -178,25 +184,28 @@ export default function TodayPage() {
           </div>
         </div>
 
+        {savedHistory.length > 1 && (
+          <RoutineSearchField value={routineQuery} onChange={event => setRoutineQuery(event.target.value)} />
+        )}
+        {historyRows.length === 0 && <p role="status">{t('builder.noRoutinesFound')}</p>}
         <div className={styles.pinnedList}>
-          {savedHistory.map((routine) => {
+          {historyRows.map(({ entry: { workout: routine, displayName: name, playCount, durationMin }, match }) => {
             const isActiveToday = todayWorkout?.id === routine.id;
-            const stats = getRoutinePlayStats(routine.id, data.sessions);
-            const mins = getWorkoutExactDurationMin(routine);
             return (
               <div key={routine.id} className={styles.pinnedRow}>
                 <div>
                   <div className={styles.pinnedName}>
-                    {routine.name}{' '}
+                    {name}{' '}
                     {isActiveToday && <Badge tone="success">{t('today.activeToday')}</Badge>}
                     {routine.source === 'voice' && <Badge tone="info">Gemini</Badge>}
                   </div>
+                  {match && <div className={styles.pinnedMeta}>{match}</div>}
                   <div className={`${styles.pinnedMeta} mono-tabular`}>
-                    {mins} {t('common.min')} · {routine.blocks.length}{' '}
+                    {durationMin} {t('common.min')} · {routine.blocks.length}{' '}
                     {routine.blocks.length === 1 ? t('common.exercise') : t('common.exercises')} ·{' '}
                     {t('today.played', {
-                      count: stats.playCount,
-                      unit: stats.playCount === 1 ? t('common.timeSingular') : t('common.timePlural'),
+                      count: playCount,
+                      unit: playCount === 1 ? t('common.timeSingular') : t('common.timePlural'),
                     })}
                   </div>
                 </div>
@@ -209,7 +218,7 @@ export default function TodayPage() {
                       onClick={() => handleSelectActiveRoutine(routine)}
                     >
                       {t('today.useToday')}
-                      <span className="sr-only">: {routine.name}</span>
+                      <span className="sr-only">: {name}</span>
                     </Button>
                   )}
                   <Button
@@ -220,7 +229,7 @@ export default function TodayPage() {
                     onClick={() => navigate(`/workouts?id=${encodeURIComponent(routine.id)}`)}
                   >
                     {t('common.edit')}
-                    <span className="sr-only">: {routine.name}</span>
+                    <span className="sr-only">: {name}</span>
                   </Button>
                   <Button
                     ref={bindRunButtonRef(routine.id)}
@@ -231,7 +240,7 @@ export default function TodayPage() {
                     onClick={() => navigate(`/session/${routine.id}`)}
                   >
                     {t('today.run')}
-                    <span className="sr-only">: {routine.name}</span>
+                    <span className="sr-only">: {name}</span>
                   </Button>
                 </div>
               </div>
@@ -301,7 +310,7 @@ export default function TodayPage() {
                   })}
                 </Badge>
               </div>
-              <h2 className={styles.heroTitle}>{todayWorkout.name}</h2>
+              <h2 className={styles.heroTitle}>{routineLabel(todayWorkout)}</h2>
             </div>
 
             <div className={styles.heroActions}>

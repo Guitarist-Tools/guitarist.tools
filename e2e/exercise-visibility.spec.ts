@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   assertLayoutAndControlGeometry,
   attachErrorWatchers,
+  chooseSavedRoutine,
   gotoAppRoute,
   initTheme,
   stubExternalNetwork,
@@ -90,7 +91,7 @@ test('a hidden, renamed built-in keeps its settings and stays playable in a link
   await expect(button(page, title)).toHaveCount(0);
 
   await gotoAppRoute(page, '#/workouts');
-  await page.getByRole('tab', { name: /Picking practice/ }).click();
+  await chooseSavedRoutine(page, 'Picking practice');
   await expect(button(page, `Add · ${title}`)).toHaveCount(0);
   await expect(page.getByRole('listitem').filter({ hasText: title })).toContainText('Linked');
   await page.getByRole('button', { name: /^Run / }).click();

@@ -92,6 +92,13 @@ export async function gotoAppRoute(
   await page.locator('h1').first().waitFor({ state: 'visible' });
 }
 
+export async function chooseSavedRoutine(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: /Routines/ }).click();
+  const switcher = page.getByRole('region', { name: 'Saved Routines' });
+  await switcher.getByRole('button').filter({ hasText: name }).click();
+  await expect(page.getByRole('textbox', { name: 'Routine name' })).toHaveValue(name);
+}
+
 interface SelectGeometryIssue {
   readonly label: string;
   readonly height: number;

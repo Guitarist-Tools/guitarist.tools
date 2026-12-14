@@ -138,9 +138,11 @@ export default function TodayPage() {
     window.requestAnimationFrame(() => startSessionRef.current?.focus());
   };
 
+  const routineLabel = (routine: Workout) => routine.name.trim() || t('builder.untitledRoutine');
+
   const handleSelectActiveRoutine = (routine: Workout) => {
     setActiveTodayWorkout(routine.id);
-    setStatusMessage(`${routine.name} — ${t('today.activeToday')}`);
+    setStatusMessage(`${routineLabel(routine)} — ${t('today.activeToday')}`);
     window.requestAnimationFrame(() => {
       const target =
         routine.blocks.length > 0
@@ -189,11 +191,12 @@ export default function TodayPage() {
         <div className={styles.pinnedList}>
           {historyRows.map(({ entry: { workout: routine, playCount, durationMin }, match }) => {
             const isActiveToday = todayWorkout?.id === routine.id;
+            const name = routineLabel(routine);
             return (
               <div key={routine.id} className={styles.pinnedRow}>
                 <div>
                   <div className={styles.pinnedName}>
-                    {routine.name}{' '}
+                    {name}{' '}
                     {isActiveToday && <Badge tone="success">{t('today.activeToday')}</Badge>}
                     {routine.source === 'voice' && <Badge tone="info">Gemini</Badge>}
                   </div>
@@ -216,7 +219,7 @@ export default function TodayPage() {
                       onClick={() => handleSelectActiveRoutine(routine)}
                     >
                       {t('today.useToday')}
-                      <span className="sr-only">: {routine.name}</span>
+                      <span className="sr-only">: {name}</span>
                     </Button>
                   )}
                   <Button
@@ -227,7 +230,7 @@ export default function TodayPage() {
                     onClick={() => navigate(`/workouts?id=${encodeURIComponent(routine.id)}`)}
                   >
                     {t('common.edit')}
-                    <span className="sr-only">: {routine.name}</span>
+                    <span className="sr-only">: {name}</span>
                   </Button>
                   <Button
                     ref={bindRunButtonRef(routine.id)}
@@ -238,7 +241,7 @@ export default function TodayPage() {
                     onClick={() => navigate(`/session/${routine.id}`)}
                   >
                     {t('today.run')}
-                    <span className="sr-only">: {routine.name}</span>
+                    <span className="sr-only">: {name}</span>
                   </Button>
                 </div>
               </div>
@@ -308,7 +311,7 @@ export default function TodayPage() {
                   })}
                 </Badge>
               </div>
-              <h2 className={styles.heroTitle}>{todayWorkout.name}</h2>
+              <h2 className={styles.heroTitle}>{routineLabel(todayWorkout)}</h2>
             </div>
 
             <div className={styles.heroActions}>

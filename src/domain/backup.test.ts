@@ -39,6 +39,42 @@ describe('backup (portable v2/v3 serialization)', () => {
     expect(bad.ok).toBe(false);
   });
 
+  it('keeps valid routines, pins and practice history when a stored routine is corrupt', () => {
+    const defaults = createInitialPracticeData();
+    const routine = { ...defaults.customWorkouts[0]!, id: 'keep', name: 'Practice set' };
+    const session = {
+      id: 'log', dateIso: '2026-12-01T10:00:00Z', workoutId: routine.id, workoutName: routine.name,
+      durationSec: 30, completedBlockIds: [],
+    };
+    const data = {
+      version: 2, customWorkouts: [null, routine, { id: 42 }, { id: '   ' }],
+      activeTodayWorkoutId: routine.id, pinnedRoutineIds: ['gone', routine.id, 42, routine.id],
+      sessions: [session], lastBpmByExercise: { scales: 99 }, language: 'pt',
+    };
+    const restored = parseBackup(JSON.stringify({ app: 'guitarist.tools', schemaVersion: 2, data }), defaults);
+    expect(restored.ok && restored.data.customWorkouts).toEqual([routine]);
+    expect(restored.ok && restored.data).toMatchObject({
+      activeTodayWorkoutId: routine.id, pinnedRoutineIds: [routine.id],
+      sessions: [session], lastBpmByExercise: { scales: 99 }, language: 'pt',
+    });
+  });
+
+  it('recovers unnamed routines and keeps usable blocks without changing their revision', () => {
+    const routine = createInitialPracticeData().customWorkouts[0]!;
+    const block = routine.blocks[0]!;
+    const data = normalizePracticeData(JSON.parse(JSON.stringify({
+      version: 2, customWorkouts: [
+        { ...routine, name: undefined, blocks: [null, block, { ...block, id: 'other', title: 42 }] },
+        { id: 'draft', name: false, updatedAt: 42, blocks: null },
+      ],
+    })));
+    expect(data.customWorkouts).toEqual([
+      { ...routine, name: '', blocks: [block, { ...block, id: 'other', title: '' }] },
+      { id: 'draft', name: '', updatedAt: '', blocks: [] },
+    ]);
+    expect(normalizePracticeData(data).customWorkouts).toEqual(data.customWorkouts);
+  });
+
   it('restores the old Studio meter and shared subdivision, then round-trips per-dot edits', () => {
     const defaults = createInitialPracticeData();
     expect(normalizePracticeData({ version: 2, metronomeSubdivision: 4 }).exercisePrefs.tools.metronomePattern.note)

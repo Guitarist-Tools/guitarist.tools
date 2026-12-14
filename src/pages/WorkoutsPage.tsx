@@ -517,7 +517,7 @@ export default function WorkoutsPage() {
             onSelect={(routine) => {
               setSelectedId(routine.id);
               clearIdParamIfPresent();
-              announce(routine.name);
+              announce(routine.name.trim() || t('builder.untitledRoutine'));
               closeSwitcher();
             }}
           />

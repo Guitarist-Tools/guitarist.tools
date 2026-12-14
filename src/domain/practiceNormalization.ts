@@ -14,7 +14,7 @@ import { normalizeFretCountOverride, normalizeWorkspaceMode } from './modes/spec
 import { normalizeParkedWorkspaces, normalizePedalboardConfig } from './modes/workspace';
 import type { SavedRigPreset } from './pedalboard';
 import type { InstrumentFamily } from './modes/types';
-import type { PracticeData } from './types';
+import type { PracticeData, Workout } from './types';
 
 export const MAX_LOG_HISTORY = 5000;
 
@@ -40,6 +40,22 @@ function trimNewestSessions(
 
 function isPlainObject(val: unknown): val is Record<string, unknown> {
   return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
+function hasStoredId(row: unknown): boolean {
+  return isPlainObject(row) && typeof row.id === 'string' && row.id.trim().length > 0;
+}
+
+// Recover individual rows before resolving linked exercises or indexing pins.
+function normalizeStoredWorkouts(workouts: Workout[]): Workout[] {
+  return workouts.filter(hasStoredId).map(workout => ({
+    ...workout,
+    name: typeof workout.name === 'string' ? workout.name : '',
+    updatedAt: typeof workout.updatedAt === 'string' ? workout.updatedAt : '',
+    blocks: Array.isArray(workout.blocks) ? workout.blocks.filter(hasStoredId).map(block =>
+      typeof block.title === 'string' ? block : { ...block, title: '' },
+    ) : [],
+  }));
 }
 
 function mergeSavedRigs(
@@ -179,7 +195,7 @@ export function normalizePracticeDataWithDefaults(
       : undefined;
 
   const customWorkouts = refreshLinkedWorkouts(
-    Array.isArray(parsed.customWorkouts) ? parsed.customWorkouts : defaults.customWorkouts,
+    Array.isArray(parsed.customWorkouts) ? normalizeStoredWorkouts(parsed.customWorkouts) : defaults.customWorkouts,
     exerciseLibrary,
     language,
   );

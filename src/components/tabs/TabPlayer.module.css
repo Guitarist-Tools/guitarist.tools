@@ -784,8 +784,9 @@
   }
 
   .sheetLoopMode {
+    -webkit-user-select: none;
     user-select: none;
-    touch-action: none;
+    touch-action: pan-y;
   }
 
   .sheetDragging {
@@ -848,15 +849,43 @@
     z-index: 2;
     pointer-events: auto;
     touch-action: none;
-    transition: transform 80ms ease, filter 80ms ease;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .loopHandle {
+      transition: transform 80ms ease, filter 80ms ease;
+    }
   }
 
   /* Generous invisible grab target so resizing never misses into an adjacent column */
   .loopHandle::before {
     content: '';
     position: absolute;
-    inset-block: -10px;
-    inset-inline: -6px;
+    inset-block: -12px;
+    inset-inline: -10px;
+  }
+
+  @media (pointer: coarse) {
+    .loopHandle {
+      inset-block: -6px;
+      inline-size: 0.875rem;
+      border-block-width: 5px;
+    }
+
+    .loopHandle::before {
+      inset-block: -14px;
+      inset-inline: -16px;
+    }
+
+    .loopHandleStart {
+      inset-inline-start: -0.4375rem;
+    }
+
+    .loopHandleEnd {
+      inset-inline-end: -0.4375rem;
+    }
   }
 
   /* The grip stays wide at each end without covering two-digit frets. */
@@ -1045,7 +1074,7 @@
 
   .rhythmSvg {
     inline-size: 100%;
-    block-size: calc(1.05rem * var(--tab-zoom, 1));
+    block-size: calc(20px * var(--tab-zoom, 1));
     color: var(--tab-label);
     display: block;
     overflow: visible;

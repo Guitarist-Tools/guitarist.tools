@@ -65,10 +65,10 @@ export const ProgressionChart = memo(function ProgressionChart({
         const showDiagram = diagram && diagram.rows <= 6;
         return <button key={i} type="button" aria-pressed={active} ref={active ? current : undefined}
           aria-disabled={pass !== undefined} tabIndex={pass === undefined ? 0 : -1}
-          aria-label={[symbol, tab, bar !== undefined && t('ramp.bar') + ' ' + (bar + 1), harmony.durations[index]!.join('/')].filter(Boolean).join(' · ')}
+          aria-label={[symbol, tab, bar !== undefined && t('callResp.barLabel', { n: bar + 1 }), harmony.durations[index]!.join('/')].filter(Boolean).join(' · ')}
           onClick={() => { if (pass === undefined) onSelect(index); }}>
           <small className={styles.location}>
-            <span>{bar === undefined ? index + 1 : t('ramp.bar') + ' ' + (bar + 1)}</span>
+            <span>{bar === undefined ? index + 1 : t('callResp.barLabel', { n: bar + 1 })}</span>
             <span>{harmony.durations[index]!.join('/')}</span>
           </small>
           <b>{symbol}</b>

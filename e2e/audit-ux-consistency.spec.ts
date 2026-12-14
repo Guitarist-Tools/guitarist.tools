@@ -130,7 +130,6 @@ test.describe('Batch 3 UX & State Consistency Audits', () => {
 
     await gotoAppRoute(page, '#/exercises?edit=new');
     await page.getByLabel('Exercise title').fill('Dirty Study Upload');
-    await page.getByRole('button', { name: 'Add module', exact: true }).click();
     await page.getByRole('button', { name: 'Tabs', exact: true }).click();
     await page.getByRole('button', { name: 'Import Tab', exact: true }).click();
 

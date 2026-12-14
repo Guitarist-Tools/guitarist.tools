@@ -68,7 +68,6 @@ test('author TAB in a study and reopen the IndexedDB revision after reload', asy
   const errors = attachErrorWatchers(page);
   await gotoAppRoute(page, '#/exercises?edit=new');
   await page.getByRole('textbox', { name: 'Exercise title' }).fill('New passage');
-  await page.getByRole('button', { name: 'Add module', exact: true }).click();
   await page.getByRole('button', { name: 'Tabs', exact: true }).click();
   await page.getByRole('button', { name: 'Edit tab', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Edit tab' });
@@ -102,7 +101,6 @@ test('keep the selected bars pinned until an updated source is previewed and app
   const original = page.url();
   await gotoAppRoute(page, '#/exercises?edit=new');
   await page.getByRole('textbox', { name: 'Exercise title' }).fill('Excerpt');
-  await page.getByRole('button', { name: 'Add module', exact: true }).click();
   await button('Tabs').click();
   await page.getByRole('combobox', { name: 'My Tabs' }).selectOption({ label: 'Saved part' });
   await page.getByRole('spinbutton', { name: 'From', exact: true }).fill('2');
@@ -134,7 +132,6 @@ test('import all 17 bars of an ASCII tab and play the last bar', async ({ page }
   await gotoAppRoute(page, '#/exercises?edit=new');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.getByRole('textbox', { name: 'Exercise title' }).fill('Long passage');
-  await page.getByRole('button', { name: 'Add module', exact: true }).click();
   await button('Tabs').click();
   await button('Import Tab').click();
   const modal = page.getByRole('dialog', { name: 'Import Tab' });
@@ -160,10 +157,11 @@ test('a blank TAB follows a grouped 17/16 arrangement through editing and playba
   await gotoAppRoute(page, '#/exercises?edit=new');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.getByLabel('Exercise title').fill('Seventeen');
-  await page.getByLabel('bar 1', { exact: true }).fill('17');
-  await page.getByLabel('Time signature 1').selectOption('16');
-  await page.getByLabel('Grouping').fill('4+4+4+5');
-  await page.getByRole('button', { name: 'Add module', exact: true }).click();
+  await page.locator('summary').filter({ hasText: 'Arrangement' }).click();
+  await page.getByLabel('Bar 1 · Numerator').selectOption('17');
+  await page.getByLabel('Bar 1 · Denominator').selectOption('16');
+  await page.locator('summary').filter({ hasText: 'Accent groups' }).click();
+  await page.getByLabel('Bar 1 · Accent groups', { exact: true }).fill('4+4+4+5');
   await button('Tabs').click();
   await button('Edit tab').click();
   const dialog = page.getByRole('dialog', { name: 'Edit tab' });
@@ -177,4 +175,27 @@ test('a blank TAB follows a grouped 17/16 arrangement through editing and playba
   await expect(page.getByText('4+4+4+5')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Bar 1 · 17\/16/ })).toContainText('3');
   await button('Stop').click();
+});
+
+test('removing and restoring Tabs clears a rejected string-count change', async ({ page }) => {
+  await gotoAppRoute(page, '#/exercises?edit=new');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.locator('summary').filter({ hasText: 'Instrument and fretboard' }).click();
+  const seven = page.getByRole('radio', { name: '7 strings' });
+  await seven.click();
+  await button('Tabs').click();
+  await button('Edit tab').click();
+  const editor = page.getByRole('dialog', { name: 'Edit tab' });
+  await editor.getByRole('button', { name: /^Bar 1, step 1, string / }).last().click();
+  await page.keyboard.press('7');
+  await editor.getByRole('button', { name: 'Apply update' }).click();
+  await page.getByRole('radio', { name: '6 strings' }).click();
+  const warning = page.getByRole('alert').filter({ hasText: 'This TAB needs more strings' });
+  await expect(warning).toBeVisible();
+  await expect(seven).toBeChecked();
+  await button('Remove · Tabs').click();
+  await expect(warning).toHaveCount(0);
+  await button('Undo').click();
+  await expect(warning).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Bar 1 ·/ })).toContainText('7');
 });

@@ -140,7 +140,6 @@ test('CompactTab inside a ModalDialog fits cleanly and Escape clears selection b
 
   await gotoAppRoute(page, '#/exercises?edit=new');
   await page.getByRole('textbox', { name: 'Exercise title' }).fill('Modal preview study');
-  await button('Add module').click();
   await button('Tabs').click();
   await page.getByRole('combobox', { name: 'My Tabs' }).selectOption({ label: 'Modal score' });
   await button('Use these bars').click();

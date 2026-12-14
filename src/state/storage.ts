@@ -4,6 +4,7 @@ import {
   organizeExercises,
   type ExerciseOrganization,
 } from '../domain/exerciseOrganization';
+import { mergeExerciseNotes, type ExerciseNotes } from '../domain/exerciseNotes';
 import type { PracticeData, SongProgressState } from '../domain/types';
 import { SONG_LADDER } from '../data/songs';
 import { createDefaultCustomWorkouts } from '../data/presets';
@@ -14,6 +15,7 @@ import {
   mergeExerciseLibraries,
   mergeExerciseVisibility,
   normalizeExerciseLibrary,
+  revisionTime,
   type ExerciseDefinition,
   type ExerciseLibrary,
   type ExerciseVisibility,
@@ -64,6 +66,7 @@ export function createInitialPracticeData(): PracticeData {
     exerciseLibrary: [],
     exerciseVisibility: [],
     exerciseOrganization: [],
+    exerciseNotes: [],
     studies: [],
     pedalboard: createDefaultPedalboard(),
     savedRigs: createDefaultSavedRigs(),
@@ -108,28 +111,27 @@ export function mergePracticeStudies(data: PracticeData, incoming: StudyLibrary)
 // retaining the rest of the merged document and its workout overrides.
 export function mergePracticeExercises(
   data: PracticeData, incoming: ExerciseLibrary, visibility: ExerciseVisibility = [],
-  organization: ExerciseOrganization = [],
+  organization: ExerciseOrganization = [], notes: ExerciseNotes = [],
 ): PracticeData {
   const current = data.exerciseLibrary ?? [];
   const exerciseLibrary = mergeExerciseLibraries(current, incoming);
   const previous = data.exerciseVisibility ?? [];
   const exerciseVisibility = mergeExerciseVisibility(previous, visibility);
   const exerciseOrganization = mergeOrganization(data.exerciseOrganization, organization);
-  if (exerciseLibrary === current && exerciseVisibility === previous && exerciseOrganization === data.exerciseOrganization) return data;
+  const priorNotes = data.exerciseNotes ?? [];
+  const exerciseNotes = mergeExerciseNotes(priorNotes, notes);
+  if (exerciseLibrary === current && exerciseVisibility === previous &&
+      exerciseOrganization === data.exerciseOrganization && exerciseNotes === priorNotes) return data;
   return {
     ...data,
     exerciseLibrary,
     exerciseVisibility,
     exerciseOrganization,
+    exerciseNotes,
     customWorkouts: exerciseLibrary === current
       ? data.customWorkouts
       : refreshLinkedWorkouts(data.customWorkouts, exerciseLibrary, data.language),
   };
-}
-
-// Advance past edits from a device whose clock runs ahead of ours.
-function revisionTime(prior: { updatedAtIso: string } | undefined, nowMs: number) {
-  return new Date(prior ? Math.max(nowMs, Date.parse(prior.updatedAtIso) + 1) : nowMs).toJSON();
 }
 
 export function applyExerciseVisibility(
@@ -151,7 +153,7 @@ export function applyExerciseRevision(
   const prior = data.exerciseLibrary?.find((entry) => entry.id === id);
   const change = normalizeExerciseLibrary([{ id, definition, updatedAtIso: revisionTime(prior, nowMs) }]);
   const merged = mergePracticeExercises(data, change);
-  return definition === null && id.startsWith('custom-')
+  return merged !== data && definition === null && id.startsWith('custom-')
     ? organizeExercises(merged, { action: 'purge', id }, nowMs)
     : merged;
 }

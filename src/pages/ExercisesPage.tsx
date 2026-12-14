@@ -9,6 +9,7 @@ import { ModuleBadges } from '../components/studies/ModuleBadges';
 import { ExerciseFilters } from '../components/exercises/ExerciseOrganization';
 import { useExerciseFilter, type ExerciseFilter } from '../components/exercises/useExerciseFilter';
 import { ExerciseActions } from '../components/exercises/ExerciseActions';
+import { ExerciseNotes } from '../components/exercises/ExerciseNotes';
 import { ExerciseIdentity } from '../hooks/usePracticeActivityTracker';
 import {
   getLibraryDefinitions,
@@ -507,12 +508,12 @@ export default function ExercisesPage() {
         >
           <span className={styles.controlLabel}>{t('exercises.library.change')}</span>
         </Button>
+        {definition && <ExerciseNotes key={definition.id} exerciseId={definition.id} description={definition.cues} />}
       </header>
       {!study && outside && <p className={styles.note} role="status">{t('exercises.outsideMode.banner')}</p>}
-      {(study?.cues || definition?.cues) && <p className={styles.note}>{study?.cues ?? definition?.cues}</p>}
       <ExerciseIdentity.Provider value={definition} key={activeId}>
         <Suspense fallback={<div role="status" aria-busy="true">{t('common.loading')}</div>}>
-          {study ? <StudyPlayer study={study} onPlayingChange={setPlaying} onEdit={() => navigate('/exercises?edit=' + study.id)} /> : <ExerciseTrainer definition={definition!} pattern={initialPattern} />}
+          {study ? <StudyPlayer study={study} showNotes onPlayingChange={setPlaying} onEdit={() => navigate('/exercises?edit=' + study.id)} /> : <ExerciseTrainer definition={definition!} pattern={initialPattern} />}
         </Suspense>
       </ExerciseIdentity.Provider>
       {pickerOpen && (

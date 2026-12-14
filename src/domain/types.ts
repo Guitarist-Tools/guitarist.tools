@@ -3,6 +3,7 @@ import type { TabBar, UploadedTabSong } from './tabModel';
 import type { PedalboardConfig, SavedRigPreset } from './pedalboard';
 import type { PracticeActivityEntry } from './practiceActivity';
 import type { StudyLibrary } from './studyTypes';
+import type { ExerciseNotes } from './exerciseNotes';
 import type { ExerciseOrganization } from './exerciseOrganization';
 import type { ExerciseLibrary, ExerciseVisibility } from './exerciseLibrary';
 import type { ExercisePreferences } from './exercisePrefs';
@@ -251,6 +252,8 @@ export interface PracticeData {
   exerciseLibrary: ExerciseLibrary;
   exerciseVisibility: ExerciseVisibility;
   exerciseOrganization: ExerciseOrganization;
+  /** Personal notes follow an exercise across revisions, independently of coaching cues. */
+  exerciseNotes: ExerciseNotes;
   /** Immutable scores and studies, stored separately from the practice log. */
   studies?: StudyLibrary;
   pedalboard: PedalboardConfig;

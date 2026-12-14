@@ -157,6 +157,11 @@ function tieBreakKey(definition: ExerciseDefinition): string {
   );
 }
 
+// Advance past edits from a device whose clock runs ahead of ours.
+export function revisionTime(prior: { updatedAtIso: string } | undefined, nowMs: number) {
+  return new Date(prior ? Math.max(nowMs, Date.parse(prior.updatedAtIso) + 1) : nowMs).toJSON();
+}
+
 export function mergeRevisions<T extends ExerciseRevision>(
   local: readonly T[],
   incoming: readonly T[],

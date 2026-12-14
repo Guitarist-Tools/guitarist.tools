@@ -13,7 +13,7 @@ import { loadLocaleDictionary, translateFromDict } from '../i18n/loader';
 import { useI18n } from '../i18n/useI18n';
 import { createInitialPracticeData } from '../state/storage';
 import { loadTabLibrary, saveTabLibrary } from '../state/tabLibraryDb';
-import { usePractice } from '../state/store';
+import { useExerciseNotesSnapshot, usePractice } from '../state/store';
 import { Button, Card, ModalDialog } from '../components/ui/Primitives';
 import { AppearanceSettingsCard } from '../components/settings/AppearanceSettingsCard';
 import { SettingsSections } from '../components/settings/SettingsSections';
@@ -35,6 +35,7 @@ import styles from './SettingsPage.module.css';
 
 export default function SettingsPage() {
   const { data, replaceAllData, resetStatisticsOnly, resetAllData } = usePractice();
+  const exerciseNotes = useExerciseNotesSnapshot();
   const { locale, isLoadingLocale, setLocale, t } = useI18n();
   const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
   const languageSelectId = useId();
@@ -62,7 +63,9 @@ export default function SettingsPage() {
 
   const handleExport = async () => {
     const tabLibrary = await loadTabLibrary();
-    const json = serializeBackup(data, tabLibrary);
+    const exportData =
+      exerciseNotes === data.exerciseNotes ? data : { ...data, exerciseNotes };
+    const json = serializeBackup(exportData, tabLibrary);
     const blob = new Blob([json], { type: 'application/json' });
     const dateStamp = new Date().toISOString().slice(0, 10);
     downloadBlobFile(blob, `guitarist-tools-backup-${dateStamp}.json`);

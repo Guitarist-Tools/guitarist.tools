@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import type { StudyRange } from '../../domain/studyTimeline';
@@ -27,6 +28,7 @@ import styles from './CompactTab.module.css';
 
 interface Props {
   tab: TabMaterial;
+  headerTools?: ReactNode;
   bar: number;
   step: number;
   range?: StudyRange;
@@ -163,6 +165,7 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
 
 export const CompactTab = memo(function CompactTab({
   tab,
+  headerTools,
   bar,
   step,
   range,
@@ -277,8 +280,19 @@ export const CompactTab = memo(function CompactTab({
         lastSpaceRef.current === undefined ||
         Math.abs(spacePx - lastSpaceRef.current) >= SCORE_SPACE_EPSILON_PX
       ) {
+        const shrinking = lastSpaceRef.current !== undefined && spacePx < lastSpaceRef.current;
+        const previousHeight = node.clientHeight;
         lastSpaceRef.current = spacePx;
         node.style.setProperty('--score-space', `${spacePx}px`);
+        // Opening a panel can clip a row at the bottom. Leave manual scrolling alone.
+        if (shrinking && !isDraggingRef.current && current.current) {
+          const row = current.current.closest<HTMLElement>(`.${styles.system}`);
+          if (!row || row.offsetTop < node.scrollTop) return;
+          const bottom = row.offsetTop + row.offsetHeight;
+          if (bottom <= node.scrollTop + previousHeight && bottom > node.scrollTop + node.clientHeight) {
+            node.scrollTop = Math.min(row.offsetTop - 4, bottom - node.clientHeight + 4);
+          }
+        }
       }
     };
 
@@ -406,6 +420,7 @@ export const CompactTab = memo(function CompactTab({
         {t('bass.drill.showFingering')}
       </label>}
       {overflows && <span>{t('study.scrollTab')} <span aria-hidden="true">↔</span></span>}
+      {headerTools}
     </div>
     <div
       className={styles.sheet}

@@ -2,6 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
+import { createStudyBlock } from '../domain/linkedWorkouts';
+import { newStudy } from '../domain/studies';
 import type { WorkoutBlock } from '../domain/types';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { en } from '../i18n/locales/en';
@@ -26,6 +28,44 @@ function makeBlock(id: string, title: string): WorkoutBlock {
     cues: [],
   };
 }
+
+describe('linked study session notes', () => {
+  const study = { ...newStudy('guitar'), title: 'Warm-up', cues: 'Play softly.\n\nRelax your wrist.' };
+  const linked = createStudyBlock(study);
+  const updatedAtIso = '2026-12-14T00:00:00.000Z';
+  const score = { id: study.id, revision: study.revision, updatedAtIso, value: study };
+
+  it.each([
+    { state: 'loading', studies: undefined, message: en['common.loading'], block: linked },
+    { state: 'missing', studies: [], message: en['exercises.library.none'], block: { ...linked, subtitle: 'Fingerstyle' } },
+    { state: 'available', studies: [score], message: en['study.practiceMetronome'], block: linked },
+  ])('shows one description and personal note when the score is $state', ({ studies, message, block }) => {
+    const data = createInitialPracticeData();
+    data.studies = studies;
+    data.customWorkouts = [{ id: 'practice', name: 'Practice', description: '', updatedAt: updatedAtIso, blocks: [block] }];
+    data.exerciseNotes = [{ id: study.id, updatedAtIso, value: 'Try at 70 BPM.' }];
+    const html = renderToStaticMarkup(
+      <PracticeContext.Provider value={{ data, desktopReady: true } as PracticeContextValue}>
+        <I18nProvider>
+          <MemoryRouter initialEntries={['/session/practice']}>
+            <NavigationGuardProvider>
+              <Routes><Route path="/session/:workoutId" element={<SessionPage />} /></Routes>
+            </NavigationGuardProvider>
+          </MemoryRouter>
+        </I18nProvider>
+      </PracticeContext.Provider>,
+    );
+    expect(html).toContain(message);
+    if (block.subtitle === 'Fingerstyle') {
+      expect(html.match(/Fingerstyle/g)).toHaveLength(1);
+      expect(html).toContain(block.cues.join('\n'));
+    } else {
+      expect(html).toContain(study.cues);
+    }
+    expect(html.match(/Play softly\./g)).toHaveLength(1);
+    expect(html.match(/Try at 70 BPM\./g)).toHaveLength(1);
+  });
+});
 
 describe('SessionStepStrip completed non-color indicators (AUD-012)', () => {
   it('renders a decorative check icon and sr-only completed text only on completed step pills', () => {

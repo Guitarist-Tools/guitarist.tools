@@ -1,8 +1,9 @@
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChordSequence } from '../domain/chordSequence';
+import { deleteStudy, newStudy, reviseStudy } from '../domain/studies';
 import { DEFAULT_GUITAR_TUNING_CONFIG } from '../domain/tuning';
-import { createInitialPracticeData } from './storage';
+import { createInitialPracticeData, loadPracticeData } from './storage';
 import type { PracticeContextValue } from './practiceContext';
 
 type EffectEntry = {
@@ -284,8 +285,9 @@ vi.mock('../i18n/useI18n', () => ({
 
 vi.mock('../components/ui/AppToast', () => toastMocks);
 
-import { PracticeContext } from './practiceContext';
+import { ExerciseNotesStoreContext, PracticeContext, type ExerciseNotesStore } from './practiceContext';
 import { PracticeProvider } from './store';
+import { SYNC_RELOAD_EVENT } from '../sync/syncEvents';
 import { flushPracticeToDisk, registerPracticeDiskFlusher } from './practiceFlush';
 import { DesktopStorageCard } from '../components/settings/DesktopStorageCard';
 import { DeviceSyncCard } from '../components/settings/DeviceSyncCard';
@@ -316,6 +318,20 @@ async function flushMicrotasks(ticks = 6) {
   for (let i = 0; i < ticks; i += 1) {
     await Promise.resolve();
   }
+}
+
+function currentPractice() {
+  const tree = renderComponent(PracticeProvider, { children: null });
+  const provider = findElement(tree, el => el.type === PracticeContext.Provider);
+  if (!provider) throw new Error('Practice data is not ready');
+  return provider.props.value as PracticeContextValue;
+}
+
+function currentNotesStore() {
+  const tree = renderComponent(PracticeProvider, { children: null });
+  const provider = findElement(tree, el => el.type === ExerciseNotesStoreContext.Provider);
+  if (!provider) throw new Error('Exercise notes store is not ready');
+  return provider.props.value as ExerciseNotesStore;
 }
 
 describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', () => {
@@ -388,6 +404,109 @@ describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', ()
     await flushMicrotasks();
     expect(latestCtx!.webAutosavePaused).toBe(false);
     expect(desktopStorageMocks.writeDesktopDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it('performs zero localStorage or desktop practice.json writes from setExerciseNote when webAutosavePaused is true', async () => {
+    vi.useFakeTimers();
+    installFakeBrowserGlobals();
+    const setItemSpy = vi.spyOn(window.localStorage, 'setItem');
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      desktopStorageMocks.readDesktopDocument.mockRejectedValueOnce(new Error('Invalid practice.json'));
+      renderComponent(PracticeProvider, { children: null });
+      await flushMicrotasks();
+
+      const ctxBefore = currentPractice();
+      expect(ctxBefore.webAutosavePaused).toBe(true);
+      setItemSpy.mockClear();
+      desktopStorageMocks.writeDesktopDocument.mockClear();
+
+      ctxBefore.setExerciseNote('legato', 'Draft note while paused');
+      expect(currentNotesStore().getSnapshot()).toContainEqual(
+        expect.objectContaining({ id: 'legato', value: 'Draft note while paused' }),
+      );
+      expect(currentPractice()).toBe(ctxBefore);
+
+      await vi.advanceTimersByTimeAsync(2000);
+      window.dispatchEvent(new Event('pagehide'));
+      await flushPracticeToDisk();
+
+      expect(setItemSpy).not.toHaveBeenCalled();
+      expect(desktopStorageMocks.writeDesktopDocument).not.toHaveBeenCalled();
+    } finally {
+      warning.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('debounces typing and keeps local exercise notes entered during a sync reload', async () => {
+    vi.useFakeTimers();
+    installFakeBrowserGlobals();
+    try {
+      renderComponent(PracticeProvider, { children: null });
+      await flushMicrotasks();
+      const { setExerciseNote } = currentPractice();
+      setExerciseNote('legato', '80');
+      currentPractice();
+
+      const remote = { id: 'bending', value: 'Check pitch', updatedAtIso: '2026-01-05T00:00:00.000Z' };
+      desktopStorageMocks.readDesktopDocument.mockResolvedValueOnce(JSON.stringify({
+        ...createInitialPracticeData(), exerciseNotes: [remote],
+      }));
+      window.dispatchEvent(new Event(SYNC_RELOAD_EVENT));
+      setExerciseNote('legato', '80 bpm\n');
+      currentPractice();
+      await flushMicrotasks();
+      const { data } = currentPractice();
+      expect(data.exerciseNotes).toContainEqual(remote);
+      expect(data.exerciseNotes).toContainEqual(expect.objectContaining({ id: 'legato', value: '80 bpm\n' }));
+      expect(desktopStorageMocks.writeDesktopDocument).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(desktopStorageMocks.writeDesktopDocument).toHaveBeenCalledTimes(1);
+      const saved = JSON.parse(desktopStorageMocks.writeDesktopDocument.mock.calls[0]![1]);
+      expect(saved.exerciseNotes).toEqual(data.exerciseNotes);
+      expect(saved).not.toHaveProperty('studies');
+      expect(loadPracticeData().exerciseNotes).toEqual(data.exerciseNotes);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears a personal note only when a custom study deletion succeeds, and retains it for built-in resets', async () => {
+    const custom = reviseStudy({ ...newStudy('guitar'), title: 'Triplets' });
+    const builtin = reviseStudy({ ...newStudy('guitar', 'study-guitar-comping'), title: 'My comping' });
+    desktopStorageMocks.readDesktopDocument.mockResolvedValueOnce(JSON.stringify({
+      ...createInitialPracticeData(), studies: [custom, builtin],
+    }));
+    renderComponent(PracticeProvider, { children: null });
+    await flushMicrotasks();
+    const { setExerciseNote, saveStudies } = currentPractice();
+    setExerciseNote(custom.id, 'Bar 3');
+    setExerciseNote(builtin.id, 'Slow');
+    const { data } = currentPractice();
+    const purge = { action: 'purge', id: custom.id } as const;
+    const deletion = deleteStudy(custom.id, data.studies);
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      desktopStorageMocks.writeDesktopDocument.mockRejectedValueOnce(new Error('Disk full'));
+      expect(await saveStudies([deletion], purge)).toBe(false);
+      expect(currentPractice().data).toBe(data);
+      expect(await saveStudies([{ ...deletion, updatedAtIso: '2000-01-01T00:00:00Z' }], purge)).toBe(false);
+      expect(currentPractice().data).toBe(data);
+    } finally {
+      warning.mockRestore();
+    }
+
+    expect(await saveStudies([deletion], purge)).toBe(true);
+    const afterDelete = currentPractice().data;
+    expect(afterDelete.exerciseNotes).toContainEqual(expect.objectContaining({ id: custom.id, value: null }));
+    expect(afterDelete.exerciseNotes).toContainEqual(expect.objectContaining({ id: builtin.id, value: 'Slow' }));
+    setExerciseNote(custom.id, 'Stale workout');
+    expect(currentPractice().data).toBe(afterDelete);
+    expect(await saveStudies([deleteStudy(builtin.id, afterDelete.studies)])).toBe(true);
+    expect(currentPractice().data.exerciseNotes).toBe(afterDelete.exerciseNotes);
+    expect(loadPracticeData().exerciseNotes).toEqual(afterDelete.exerciseNotes);
   });
 
   it('reloadFromDesktopStorage hydrates target folder practice.json without clobbering it and saveChordSequence stamps updatedAt', async () => {

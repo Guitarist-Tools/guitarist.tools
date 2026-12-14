@@ -3,6 +3,7 @@ import { isJamModelId } from '../audio/localModelsApi';
 import { normalizeLocale } from '../i18n/catalog';
 import { normalizeExercisePreferences, normalizeSubdivision, syncStudioSubdivision } from './exercisePrefs';
 import { normalizeOrganization } from './exerciseOrganization';
+import { normalizeExerciseNotes } from './exerciseNotes';
 import { normalizeExerciseLibrary, normalizeExerciseVisibility } from './exerciseLibrary';
 import { mergeStudies, migrateStudies, normalizeStudies, type StudyLibrary } from './studies';
 import { refreshStudyWorkouts } from './studyWorkouts';
@@ -314,6 +315,7 @@ export function normalizePracticeDataWithDefaults(
     exerciseLibrary,
     exerciseVisibility: normalizeExerciseVisibility(parsed.exerciseVisibility),
     exerciseOrganization: normalizeOrganization(parsed.exerciseOrganization),
+    exerciseNotes: normalizeExerciseNotes(parsed.exerciseNotes),
     studies: mergeStudies(normalizeStudies(parsed.studies), storedStudies),
     customWorkouts,
     pinnedRoutineIds: Array.isArray(parsed.pinnedRoutineIds)

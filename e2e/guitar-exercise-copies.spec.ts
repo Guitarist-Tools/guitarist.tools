@@ -15,7 +15,7 @@ async function customize(
   const dialog = page.getByRole('dialog');
   const title = `Study · ${trainer}`;
   await dialog.getByLabel('Exercise title').fill(title);
-  await dialog.getByLabel('Practice notes').fill('Keep a steady pulse.');
+  await dialog.getByLabel('Description').fill('Keep a steady pulse.');
   for (const [name, value] of Object.entries(fields)) {
     await dialog.getByRole('combobox', { name, exact: true }).selectOption(value);
   }

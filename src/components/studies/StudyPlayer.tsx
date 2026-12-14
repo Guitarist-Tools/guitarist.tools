@@ -9,6 +9,7 @@ import { useHarmonicAnalysis } from '../../hooks/useHarmonicAnalysis';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { releasePointerFocus } from '../../utils/keyboardShortcuts';
+import { ExerciseNotes } from '../exercises/ExerciseNotes';
 import { Fretboard } from '../fretboard/Fretboard';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { Button, Card } from '../ui/Primitives';
@@ -40,6 +41,7 @@ interface Props {
   bpm?: number;
   workoutContext?: WorkoutContext;
   preview?: boolean;
+  showNotes?: boolean;
   shortcutScope?: 'study' | 'player';
   onEdit?: () => void;
   onPlayingChange?: (study?: Study) => void;
@@ -94,7 +96,7 @@ export function StudyPlayer(props: Props) {
   return <StudyTransport key={props.study.id} {...props} />;
 }
 
-function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutScope, onEdit, onPlayingChange, onMetronomeChange }: Props) {
+function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes, shortcutScope, onEdit, onPlayingChange, onMetronomeChange }: Props) {
   const { t } = useI18n();
   const { data } = usePractice();
   const metronomePanelId = useId();
@@ -435,11 +437,19 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutS
     [metronomeExpanded, playing, tempo, tempoInput],
   );
 
-  if (blank && !metronome) return <Card className={styles.row}>
-    <p className={styles.note}>{t('study.empty')}</p>
-    {onEdit && <Button variant="secondary" size="sm" icon="add" onClick={onEdit}>{t('study.addModule')}</Button>}
-    {metronomeButton}
-  </Card>;
+  const showTab = study.views.includes('tab') && !!displayedTab;
+  const notes = useMemo(() => showNotes && (
+    <ExerciseNotes key={study.id} exerciseId={study.id} description={study.cues} inline={showTab} />
+  ), [showNotes, showTab, study.id, study.cues]);
+
+  if (blank && !metronome) return <div className={styles.stack}>
+    {notes}
+    <Card className={styles.row}>
+      <p className={styles.note}>{t('study.empty')}</p>
+      {onEdit && <Button variant="secondary" size="sm" icon="add" onClick={onEdit}>{t('study.addModule')}</Button>}
+      {metronomeButton}
+    </Card>
+  </div>;
 
   return <div className={styles.stack} onKeyDown={event => {
     if (
@@ -453,6 +463,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutS
       changeRange();
     }
   }}>
+    {!showTab && notes}
     <Card className={longChart ? `${styles.stack} ${styles.progressionControls}` : styles.stack}>
       {controlsToolbar}
       {metronome && <div id={metronomePanelId} className={deck.disclosureStack}>
@@ -522,7 +533,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutS
         getNote={getFretboardNote}
       />
     </Card>}
-    {study.views.includes('tab') && displayedTab && <CompactTab tab={displayedTab} bar={cursor?.bar ?? from} step={cursor?.step ?? -1}
+    {showTab && displayedTab && <CompactTab tab={displayedTab} headerTools={notes} bar={cursor?.bar ?? from} step={cursor?.step ?? -1}
       range={bounded} isPlaying={!!playing} onRange={canSelectRange ? changeRange : undefined} />}
     {!playing && summary && <HarmonicReview summary={summary} />}
   </div>;

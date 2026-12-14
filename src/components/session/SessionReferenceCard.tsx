@@ -4,8 +4,10 @@ import { formatTuningSummary, normalizeGuitarTuning } from '../../domain/tuning'
 import type { TabTrack } from '../../domain/tabModel';
 import type { WorkoutBlock } from '../../domain/types';
 import { useI18n } from '../../i18n/useI18n';
+import { ExerciseNotes } from '../exercises/ExerciseNotes';
 import { TabPlayer } from '../tabs/TabPlayer';
 import { Button, Card } from '../ui/Primitives';
+import { sessionBlockText } from './sessionBlockText';
 import styles from './SessionReferenceCard.module.css';
 
 interface SessionReferenceCardProps {
@@ -72,10 +74,14 @@ export function SessionReferenceCard({
 
   const showInteractivePlayer = !preferStaticTab && playableBlockTrack !== null;
   const hasReferenceTab = Boolean(showInteractivePlayer || block.tab || block.songId);
-  const subtitle = block.subtitle?.split('\n').filter(Boolean).join('\n') === block.cues.join('\n')
-    ? undefined : block.subtitle;
+  const { description, subtitle } = sessionBlockText(block);
+  // StudySessionWidget owns linked study notes even while the score is loading.
+  const linked = block.libraryExerciseId;
+  const notes = linked && block.widget?.type !== 'study' && (
+    <ExerciseNotes key={linked} exerciseId={linked} description={description} />
+  );
   const hasAnyContent = Boolean(
-    block.cues.length > 0 ||
+    (!linked && block.cues.length > 0) ||
       subtitle ||
       hasReferenceTab ||
       (block.links && block.links.length > 0),
@@ -95,7 +101,7 @@ export function SessionReferenceCard({
     });
   }, [block.cues, block.tab, block.tabTuning, block.title, bpm, defaultGuitarTuning, subtitle]);
 
-  if (!hasAnyContent) return null;
+  if (!hasAnyContent) return notes || null;
 
   const canExportStaticPdf = !showInteractivePlayer && Boolean(block.tab);
 
@@ -135,7 +141,8 @@ export function SessionReferenceCard({
         )}
       </div>
 
-      <CueList cues={block.cues} />
+      {notes}
+      {!linked && <CueList cues={block.cues} />}
 
       {isEditingTab ? (
         <div className={styles.tabEditor}>

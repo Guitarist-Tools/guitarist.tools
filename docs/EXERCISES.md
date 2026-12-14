@@ -20,6 +20,14 @@ Open a section to change its defaults. Close it to make room for modules.
 
 **Playback and sequence** sets the starting transposition and the key change between sets of repeats. For example, set **Key change** to 5 semitones up, **Repetitions** to 2 and **Loop** on to play twice in C, twice in F, twice in B♭ and so on. With **Listen and echo**, a call and response count as one repetition.
 
+## Description and notes
+
+**Description** shows the instructions saved in the editor, including existing practice notes.
+
+Open **Notes** while practicing. Edits save automatically to the exercise, including during a linked workout. Notes sync and appear in backups. A duplicate starts with blank notes. Deleting a custom exercise clears its notes.
+
+For TAB, both sections sit above the scrolling score. Expand or collapse each separately. This device remembers your choice per exercise.
+
 ## Modules and metronome
 
 A blank exercise starts with no modules, click or count-in. You can save just a title. Under **Modules**, select any combination of rhythms, chords, melody, scale, tabs and metronome. A check marks each active module. Toggle a module off and back on to restore its edits. Only active modules are saved. Use **×** to start fresh or **Undo** to recover a removal.

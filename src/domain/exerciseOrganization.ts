@@ -1,4 +1,5 @@
 import { isExerciseDefinitionId, mergeRevisions } from './exerciseLibrary';
+import { applyExerciseNote } from './exerciseNotes';
 import type { PracticeData } from './types';
 
 // A folder or tag name, one location per exercise, and one independently
@@ -174,7 +175,8 @@ export function organizeExercises(data: PracticeData, change: OrganizationChange
       }
     }
   }
-  return edits.length ? { ...data, exerciseOrganization: mergeOrganization(records, edits) } : data;
+  const next = edits.length ? { ...data, exerciseOrganization: mergeOrganization(records, edits) } : data;
+  return change.action === 'purge' && id.startsWith('custom-') ? applyExerciseNote(next, id, null, now) : next;
 }
 
 function truncateUtf16Safe(text: string, maxLen: number) {

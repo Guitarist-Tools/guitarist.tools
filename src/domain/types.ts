@@ -55,6 +55,8 @@ export type RoutineLength = 'quick' | 'full';
 export const THEME_PREFERENCES = ['system', 'light', 'dark', 'studio', 'walnut', 'manuscript'] as const;
 export type ThemePreference = (typeof THEME_PREFERENCES)[number];
 export type AccentPreference = 'default' | 'indigo' | 'teal' | 'copper' | 'blue';
+export const FRET_MARKER_STYLES = ['dots', 'bars', 'triangles', 'sideDots', 'none'] as const;
+export type FretMarkerStyle = (typeof FRET_MARKER_STYLES)[number];
 
 export interface CagedConfig {
   keyIndex: number; // 0 = C ... 11 = B

@@ -40,15 +40,74 @@ test('legacy theme, preset defaults and accent overrides survive reload and foll
     .toEqual([null, null]);
 });
 
+test('fretboard markers update across tabs without changing scale degrees', async ({ page, context }) => {
+  await gotoAppRoute(page, '#/scale-explorer');
+  await option(page, 'Intervals').click();
+  const board = page.getByRole('region', { name: /fretboard/i });
+  const markers = board.locator('[data-fret-marker]');
+  await expect(markers).toHaveCount(10);
+  expect(await markers.evaluateAll((els) => els.map((el) => Number(el.getAttribute('data-fret-marker')))))
+    .toEqual([3, 5, 7, 9, 12, 15, 17, 19, 21, 24]);
+  const degrees = await board.getByRole('table').textContent();
+
+  const settings = await context.newPage();
+  await stubExternalNetwork(settings);
+  await gotoAppRoute(settings, '#/settings');
+  const group = settings.getByRole('radiogroup', { name: 'Fretboard markers' });
+  await expect(group.getByRole('radio', { name: 'Dots', exact: true })).toBeChecked();
+  for (const [label, style, shape] of [
+    ['Dots', 'dots', 'circle'], ['Bars', 'bars', 'rect'],
+    ['Triangles', 'triangles', 'path'], ['Side dots', 'sideDots', 'circle'],
+  ]) {
+    await group.getByRole('radio', { name: label, exact: true }).check();
+    await expect(board.locator(`[data-marker-style="${style}"]`)).toHaveCount(10);
+    for (const fret of [3, 12, 24]) {
+      await expect(board.locator(`[data-fret-marker="${fret}"] ${shape}`)).toHaveCount(fret === 3 ? 1 : 2);
+    }
+  }
+  const sideDot = await markers.first().locator('circle').boundingBox();
+  const topNote = await board.locator('[role="cell"] [class*="noteDot"]').first().boundingBox();
+  expect(sideDot!.y + sideDot!.height).toBeLessThan(topNote!.y);
+
+  await group.getByRole('radio', { name: 'None' }).check();
+  await expect(markers).toHaveCount(0);
+  expect(await board.getByRole('table').textContent()).toBe(degrees);
+  await settings.reload();
+  await expect(group.getByRole('radio', { name: 'None' })).toBeChecked();
+});
+
+test('bar inlays leave a margin at both ends of the fret wires on drill diagrams', async ({ page }) => {
+  await gotoAppRoute(page, '#/settings');
+  await option(page, 'Bars').check();
+  for (const [tab, diagram] of [
+    ['open-chords', 'div[role="img"]'], ['bending', 'svg[role="img"]'], ['bass-berklee', 'svg[role="group"]'],
+  ]) {
+    const instrument = tab === 'bass-berklee' ? 'bass' : 'guitar';
+    await gotoAppRoute(page, `#/exercises?instrument=${instrument}&tab=${tab}`);
+    const bars = page.locator(diagram).locator('[data-marker-style="bars"] rect');
+    await expect(bars.first()).toBeVisible();
+    const inside = await bars.evaluateAll((elements) => elements.every((bar) => {
+      const bounds = bar.getBoundingClientRect();
+      const marker = bar.closest('svg')!;
+      const fret = marker.ownerSVGElement?.querySelector('line') ?? marker;
+      const { top, bottom } = fret.getBoundingClientRect();
+      return bounds.top > top && bounds.bottom < bottom;
+    }));
+    expect(inside, tab).toBe(true);
+  }
+});
+
 test('invalid preferences fall back to System and the palette can switch themes in place', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('color-scheme', 'unknown');
     localStorage.setItem('color-accent', 'unknown');
+    localStorage.setItem('fretboard-markers', 'unknown');
   });
   await gotoAppRoute(page, '#/scale-explorer');
   const root = page.locator('html');
   await expect(root).toHaveAttribute('data-preset', 'system');
   await expect(root).toHaveAttribute('data-accent', 'indigo');
+  await expect(page.locator('[data-marker-style="dots"]')).toHaveCount(10);
   await page.keyboard.press('Control+k');
   await page.getByRole('dialog').getByRole('combobox').fill('Manuscript');
   await page.keyboard.press('Enter');

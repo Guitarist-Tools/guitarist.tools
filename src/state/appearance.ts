@@ -2,8 +2,10 @@
 (() => {
   type Theme = import('../domain/types').ThemePreference;
   type Accent = import('../domain/types').AccentPreference;
+  type FretMarkerStyle = import('../domain/types').FretMarkerStyle;
   const themeKey = 'color-scheme';
   const accentKey = 'color-accent';
+  const markerKey = 'fretboard-markers';
   const system = window.matchMedia('(prefers-color-scheme: dark)');
   const presets = {
     light: { scheme: 'light', accent: 'indigo', canvas: '#fafafa' },
@@ -41,6 +43,12 @@
     return accents.find((accent) => accent === value) ?? 'default';
   }
 
+  function readFretMarkers(): FretMarkerStyle {
+    const value = read(markerKey);
+    return value === 'bars' || value === 'triangles' || value === 'sideDots' || value === 'none'
+      ? value : 'dots';
+  }
+
   function getPreset(preference: Theme) {
     return presets[preference === 'system' ? (system.matches ? 'dark' : 'light') : preference];
   }
@@ -60,14 +68,14 @@
     return { preference, accent, resolvedScheme: preset.scheme, systemPrefersDark: system.matches };
   }
 
-  let snapshot = apply(readTheme(), readAccent());
+  let snapshot = { ...apply(readTheme(), readAccent()), fretMarkers: readFretMarkers() };
 
-  function update(preference: Theme, accent: Accent) {
+  function update(preference: Theme, accent: Accent, fretMarkers = snapshot.fretMarkers) {
     // Switch ink and paper in the same frame. Hover transitions on individual
     // controls otherwise leave light labels on light surfaces during a switch.
     const root = document.documentElement;
     root.setAttribute('data-changing-theme', '');
-    snapshot = apply(preference, accent);
+    snapshot = { ...apply(preference, accent), fretMarkers };
     void root.offsetWidth;
     root.removeAttribute('data-changing-theme');
     window.dispatchEvent(new CustomEvent('gt:theme-changed', { detail: preference }));
@@ -84,13 +92,17 @@
       write(accentKey, accent === 'default' ? null : accent);
       update(snapshot.preference, accent);
     },
+    setFretMarkers(fretMarkers) {
+      write(markerKey, fretMarkers === 'dots' ? null : fretMarkers);
+      update(snapshot.preference, snapshot.accent, fretMarkers);
+    },
   };
 
   system.addEventListener('change', () => update(snapshot.preference, snapshot.accent));
   window.addEventListener('storage', ({ key, storageArea }) => {
     try {
-      if ((key === null || key === themeKey || key === accentKey) && storageArea === localStorage) {
-        update(readTheme(), readAccent());
+      if ((key === null || key === themeKey || key === accentKey || key === markerKey) && storageArea === localStorage) {
+        update(readTheme(), readAccent(), readFretMarkers());
       }
     } catch {
       // Ignore storage events when localStorage access is blocked.

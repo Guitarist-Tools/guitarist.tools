@@ -9,6 +9,8 @@ import {
   type OpenChordId,
 } from '../../domain/openChords';
 import { getTuningStringLabels, type GuitarTuningConfig } from '../../domain/tuning';
+import { useTheme } from '../../state/useTheme';
+import { FretMarker } from '../fretboard/FretMarker';
 import styles from './OpenChordProgressionsDrill.module.css';
 
 export interface PlayedWrongNote {
@@ -31,8 +33,6 @@ export interface OpenChordFretboardProps {
   readonly leftHanded?: boolean;
 }
 
-const INLAY_FRETS = new Set([3, 5, 7, 9, 12, 15]);
-
 /**
  * Minimalistic horizontal 4-fret guitar fretboard supporting both open chords (nut + frets 1–4)
  * and movable barre chords (`baseFret..baseFret+3` with a continuous barre finger indicator).
@@ -49,6 +49,7 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
   leftHanded = false,
 }: OpenChordFretboardProps) {
   const { t } = useI18n();
+  const { fretMarkers } = useTheme();
   const voicing: ChordVoicingSpec = voicingProp ?? OPEN_CHORDS[chordId ?? 'G'];
   const stringLabels = useMemo(() => getTuningStringLabels(tuning).slice(0, 6), [tuning]);
   const windowInfo = useMemo(() => resolveVoicingFretWindow(voicing), [voicing]);
@@ -166,7 +167,6 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
               {windowInfo.frets.map((fret) => {
                 const isTargetHere = target?.fret === fret;
                 const wrongLabel = wrongByCell.get(`${sIdx}:${fret}`);
-                const showInlay = INLAY_FRETS.has(fret) && sIdx === 2;
                 const inBarreSpan =
                   barre !== undefined &&
                   barre.fret === fret &&
@@ -182,8 +182,18 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
                     className={styles.fretCell}
                     style={{ '--string-thickness': `${1 + sIdx * 0.28}px` } as React.CSSProperties}
                   >
+                    {sIdx === 0 && (
+                      <FretMarker
+                        className={styles.fretInlay}
+                        fret={fret}
+                        variant={fretMarkers}
+                        leftHanded={leftHanded}
+                        height={`${stringLabels.length * 100}%`}
+                        dotRadius="0.275rem"
+                        sideY={-2}
+                      />
+                    )}
                     <span className={styles.stringWire} aria-hidden="true" />
-                    {showInlay && <span className={styles.fretInlay} aria-hidden="true" />}
 
                     {/* Light fretting-hand dampener strip when practicing muted strumming */}
                     {showMutedRestBar && (

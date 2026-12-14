@@ -9,13 +9,16 @@ describe('getAppearance fallback', () => {
 
     api.setPreference('studio');
     api.setAccent('teal');
+    api.setFretMarkers('triangles');
     expect(api.getSnapshot()).toMatchObject({
       preference: 'studio',
       accent: 'teal',
+      fretMarkers: 'triangles',
       resolvedScheme: 'dark',
     });
 
     api.setPreference('system');
     api.setAccent('default');
+    api.setFretMarkers('dots');
   });
 });

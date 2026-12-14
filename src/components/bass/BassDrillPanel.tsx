@@ -15,8 +15,10 @@ import { NOTES, SCALE_DEFINITIONS } from '../../domain/music';
 import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
+import { useTheme } from '../../state/useTheme';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { BassExerciseControls } from '../exercises/BassExerciseFields';
+import { FretMarker } from '../fretboard/FretMarker';
 import { useBassExerciseOptions } from './useBassExerciseOptions';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
 import { Badge, Card } from '../ui/Primitives';
@@ -51,8 +53,6 @@ function createEmptyCounters(): BassSessionCounters {
   };
 }
 
-const FRET_MARKERS = new Set([3, 5, 7, 9, 12, 15, 17, 19, 21, 24]);
-const DOUBLE_MARKERS = new Set([12, 24]);
 const TELEPROMPTER_THRESHOLD = 12;
 const TELEPROMPTER_WINDOW_SIZE = 5;
 
@@ -101,6 +101,7 @@ export function BassDrillPanel({
   leftHanded: leftHandedProp,
 }: BassDrillPanelProps) {
   const { t } = useI18n();
+  const { fretMarkers } = useTheme();
   const { data } = usePractice();
   const leftHanded = leftHandedProp ?? data.leftHandedMode === true;
   const exerciseType = resolveBassExerciseType(mode);
@@ -471,7 +472,8 @@ export function BassDrillPanel({
   const padEdge = 24;
   const padLeft = leftHanded ? padEdge : padLabel;
   const padRight = leftHanded ? padLabel : padEdge;
-  const padTop = mode === 'berklee' ? 34 : 28;
+  // Leave space between the position label and any side dots above the first string.
+  const padTop = mode === 'berklee' ? (fretMarkers === 'sideDots' ? 44 : 34) : 28;
   const padBottom = 26;
   const fretWidth = visibleFrets > 16 ? 42 : 54;
   const stringGap = stringCount >= 6 ? 26 : 32;
@@ -706,7 +708,6 @@ export function BassDrillPanel({
               const fretNum = startFret + i + 1;
               const x = leftHanded ? boardRight - (i + 1) * fretWidth : boardLeft + (i + 1) * fretWidth;
               const centerX = leftHanded ? x + fretWidth / 2 : x - fretWidth / 2;
-              const midY = (padTop + (svgHeight - padBottom)) / 2;
               return (
                 <g key={fretNum}>
                   <line
@@ -717,15 +718,16 @@ export function BassDrillPanel({
                     stroke="var(--fretboard-wire)"
                     strokeWidth={1}
                   />
-                  {FRET_MARKERS.has(fretNum) &&
-                    (DOUBLE_MARKERS.has(fretNum) ? (
-                      <>
-                        <circle cx={centerX} cy={midY - 18} r={3.5} fill="var(--fretboard-inlay)" />
-                        <circle cx={centerX} cy={midY + 18} r={3.5} fill="var(--fretboard-inlay)" />
-                      </>
-                    ) : (
-                      <circle cx={centerX} cy={midY} r={3.5} fill="var(--fretboard-inlay)" />
-                    ))}
+                  <FretMarker
+                    fret={fretNum}
+                    variant={fretMarkers}
+                    leftHanded={leftHanded}
+                    x={centerX - fretWidth / 2}
+                    y={padTop - 6}
+                    width={fretWidth}
+                    height={(stringCount - 1) * stringGap + 12}
+                    sideY={-15}
+                  />
                   <text
                     x={centerX}
                     y={svgHeight - 6}

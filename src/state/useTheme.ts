@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { AccentPreference, ThemePreference } from '../domain/types';
+import type { ThemePreference } from '../domain/types';
 
 type AppearanceApi = Window['gtAppearance'];
 
@@ -14,28 +14,29 @@ const FALLBACK_PRESETS = {
 let fallbackSnapshot: ReturnType<AppearanceApi['getSnapshot']> = {
   preference: 'system',
   accent: 'default',
+  fretMarkers: 'dots',
   resolvedScheme: 'dark',
   systemPrefersDark: true,
 };
+
+function updateFallback(changes: Partial<typeof fallbackSnapshot>) {
+  fallbackSnapshot = { ...fallbackSnapshot, ...changes };
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('gt:theme-changed', { detail: fallbackSnapshot.preference }));
+  }
+}
 
 const fallbackAppearance: AppearanceApi = {
   getPreset(value: ThemePreference) {
     return FALLBACK_PRESETS[value === 'system' ? 'dark' : value];
   },
   getSnapshot: () => fallbackSnapshot,
-  setPreference(preference: ThemePreference) {
+  setPreference(preference) {
     const preset = fallbackAppearance.getPreset(preference);
-    fallbackSnapshot = { ...fallbackSnapshot, preference, resolvedScheme: preset.scheme };
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('gt:theme-changed', { detail: preference }));
-    }
+    updateFallback({ preference, resolvedScheme: preset.scheme });
   },
-  setAccent(accent: AccentPreference) {
-    fallbackSnapshot = { ...fallbackSnapshot, accent };
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('gt:theme-changed', { detail: fallbackSnapshot.preference }));
-    }
-  },
+  setAccent: (accent) => updateFallback({ accent }),
+  setFretMarkers: (fretMarkers) => updateFallback({ fretMarkers }),
 };
 
 export function getAppearance(): AppearanceApi {
@@ -51,7 +52,7 @@ function subscribe(notify: () => void) {
 }
 
 export function useTheme() {
-  const { getSnapshot, setPreference, setAccent } = getAppearance();
+  const { getSnapshot, setPreference, setAccent, setFretMarkers } = getAppearance();
   const appearance = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-  return { ...appearance, setPreference, setAccent };
+  return { ...appearance, setPreference, setAccent, setFretMarkers };
 }

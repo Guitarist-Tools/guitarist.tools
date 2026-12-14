@@ -28,7 +28,6 @@ test('a template passes its icon to a new exercise which can return to automatic
   await initTheme(page, 'dark');
   const { errors, button, title, icon, picker, glyph } = await newExercise(page);
   await expect(icon).toContainText('graphic_eq');
-  await page.getByRole('button', { name: 'Add module', exact: true }).click();
   await button('Chord progression').click();
   await expect(icon).toContainText('piano');
   await title.fill('My template');

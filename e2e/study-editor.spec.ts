@@ -1,8 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { bg } from '../src/i18n/locales/bg';
+import { en } from '../src/i18n/locales/en';
+import { fr } from '../src/i18n/locales/fr';
+import { ru } from '../src/i18n/locales/ru';
 import { assertLayoutAndControlGeometry, gotoAppRoute, initTheme, stubExternalNetwork } from './helpers';
 
-async function author(page: Page) {
+async function author(page: Page, newExercise = 'New exercise') {
   await stubExternalNetwork(page);
   await page.addInitScript(() => {
     if (localStorage.getItem('guitarist_tools_v2_data')) return;
@@ -17,7 +21,7 @@ async function author(page: Page) {
   await gotoAppRoute(page,'#/exercises');
   const button = (name:string) => page.getByRole('button',{name,exact:true});
   const field = (name:string) => page.getByLabel(name,{exact:true});
-  await button('New exercise').click();
+  await button(newExercise).click();
   return { button, field };
 }
 
@@ -28,33 +32,36 @@ test('author the 7/8 reference from blank and practice after a reload without in
   await button('Create tag').click();
   await field('Tag name').fill('Voice leading');
   await page.getByRole('dialog', { name: 'Create tag' }).getByRole('button', { name: 'Save', exact: true }).click();
-  await field('bar 1').fill('7');
-  await field('Time signature 1').selectOption('8');
-  await field('Grouping').fill('3+2+2');
-  await button('bar').click();
-  await page.getByRole('button', { name: 'Add module', exact: true }).click();
+  await page.locator('summary').filter({ hasText: 'Arrangement' }).click();
+  await field('Bar 1 · Numerator').selectOption('7');
+  await field('Bar 1 · Denominator').selectOption('8');
+  await page.locator('summary').filter({ hasText: 'Accent groups' }).click();
+  await field('Accent groups').fill('3+2+2');
+  await button('Add bar').click();
   await button('Rhythm').click();
   await field('Steps').fill('14');
   await field('Accent').check();
   await page.getByRole('button',{name:'3 · Hit · 1/8',exact:true}).click();
   await page.getByRole('combobox',{name:'Rhythm',exact:true}).selectOption('rest');
-  await page.getByRole('button', { name: 'Add module', exact: true }).click();
   await button('Chord progression').click();
   await page.getByRole('combobox',{name:'Saved sequences'}).selectOption('source');
   await button('G7 7/8').first().click();
   await field('Exact Duration').last().fill('3');
   await button('Cmaj7 7/8').first().click();
   await field('Exact Duration').last().fill('4');
-  const instrument = page.locator('section').filter({has:page.getByRole('heading',{name:'Instrument and fretboard'})}).last();
-  const stringGroup = instrument.getByRole('group', { name: 'Strings' });
-  const toneGroup = instrument.getByRole('group', { name: 'Chord tones' });
+  await field('Show fretboard').check();
+  await page.locator('summary').filter({ hasText: 'Instrument and fretboard' }).click();
+  const stringGroup = page.getByRole('group', { name: 'Strings', exact: true });
+  const toneGroup = page.getByRole('group', { name: 'Chord tones', exact: true });
   for (const n of [1,5,6]) await stringGroup.getByRole('button',{name:`String ${n}`,exact:true}).click();
   for (const n of [3,7]) await toneGroup.getByRole('button',{name:`Chord tones ${n}`,exact:true}).click();
   await field('Starting fret').fill('5');
   await field('Last fret').fill('12');
-  await page.getByRole('combobox',{name:'Key rotation (semitones)'}).selectOption('5');
-  await field('Fretboard & Scales').check();
-  await field('Count-In · bars').fill('0');
+  await page.locator('summary').filter({ hasText: 'Playback and sequence' }).click();
+  const keyChange = page.getByRole('group', { name: 'Key change', exact: true });
+  await keyChange.getByRole('combobox', { name: 'Semitones' }).selectOption('5');
+  await expect(keyChange.getByRole('radio', { name: 'Up' })).toBeChecked();
+  await field('Count-In · Bars').fill('0');
   await button('Save').first().click();
   await expect(page.getByText('#Voice leading', { exact: true })).toBeVisible();
   await page.reload();
@@ -88,6 +95,9 @@ for (const theme of ['dark','light'] as const) {
     const {button,field} = await author(page);
     await page.getByRole('combobox',{name:'Template'}).selectOption('study-guitar-guide');
     await field('Exercise title').fill('Custom');
+    for (const hasText of ['Arrangement', 'Instrument and fretboard', 'Playback and sequence']) {
+      await page.locator('summary').filter({ hasText }).press('Enter');
+    }
     for (const [width,height] of [[1280,820],[390,844],[844,390]]) {
       await page.setViewportSize({ width:width!,height:height! });
       await assertLayoutAndControlGeometry(page,'Study editor',{maxSelectHeightPx:50});
@@ -105,7 +115,6 @@ for (const theme of ['dark','light'] as const) {
 test('saved rhythm revisions require an explicit update',async ({page}) => {
   const {button,field} = await author(page);
   await field('Exercise title').fill('First');
-  await page.getByRole('button', { name: 'Add module', exact: true }).click();
   await button('Rhythm').click();
   await page.getByText('Saved modules',{exact:true}).click();
   await button('Save As New').click();
@@ -166,6 +175,7 @@ async function openTuningSettings(page: Page) {
   const newExercise = async () => {
     await nav.getByRole('link', { name: 'Exercises', exact: true }).click();
     await button('New exercise').click();
+    await page.locator('summary').filter({ hasText: 'Instrument and fretboard' }).click();
   };
   await radio('Advanced').click();
   return { nav, radio, button, preset, newExercise };
@@ -210,6 +220,7 @@ test('blank and template exercises inherit Settings tuning and save overrides lo
   await page.reload();
   await button('Local tuning').click();
   await button('Edit').click();
+  await page.locator('summary').filter({ hasText: 'Instrument and fretboard' }).click();
   await expect(selected).toHaveText('Custom — B E A D G C F');
   await button('Cancel').click();
   await nav.getByRole('link', { name: 'Settings', exact: true }).click();
@@ -247,5 +258,161 @@ test('Giant Steps retains the spread voices when saving a seven-string B♭ stud
   await button('Seven-string changes').click();
   const chart = page.getByRole('group', { name: 'Chord chart' });
   await expect(chart.getByRole('button')).toHaveCount(26);
-  await expect(chart.getByRole('button').first()).toHaveAccessibleName(/Bmaj7 · x 8 7 5 x x 7 · bar 1/);
+  await expect(chart.getByRole('button').first()).toHaveAccessibleName(/Bmaj7 · x 8 7 5 x x 7 · Bar 1/);
+});
+
+test('module switches keep drafts and shared displays, while removal allows a fresh module', async ({page}) => {
+  const {button, field} = await author(page);
+  const melody = button('Melody');
+  await expect(button('Add module')).toHaveCount(0);
+  await expect(melody).toHaveAttribute('aria-pressed', 'false');
+  await melody.press('Space');
+  await expect(melody).toBeFocused();
+  await expect(melody).toHaveAttribute('aria-pressed', 'true');
+  await field('Pattern').fill('1 4 5 7');
+  await field('Show fretboard').uncheck();
+  await button('Scale Explorer').click();
+  await expect(field('Show fretboard')).not.toBeChecked();
+  await field('Show fretboard').check();
+  await button('Rhythm').click();
+  await expect(field('Show rhythmic grid')).toBeChecked();
+  await melody.click();
+  await expect(field('Pattern')).toHaveCount(0);
+  await expect(field('Show fretboard')).toBeChecked();
+  await melody.click();
+  await expect(field('Pattern')).toHaveValue('1 4 5 7');
+  await button('Remove · Rhythm').click();
+  await expect(field('Show rhythmic grid')).toBeChecked();
+  await button('Undo').click();
+  await expect(button('Rhythm')).toHaveAttribute('aria-pressed', 'true');
+  await button('Remove · Melody').click();
+  await expect(melody).toBeFocused();
+  await button('Melody').click();
+  await expect(field('Pattern')).toHaveValue('1 2 3 5');
+  await expect(button('Undo')).toHaveCount(0);
+});
+
+test('accent groups follow the numerator and the tempo note remains independent', async ({page}) => {
+  const {button, field} = await author(page);
+  const arrangement = page.locator('summary').filter({ hasText: 'Arrangement' });
+  await expect(field('Bar 1 · Numerator')).toBeHidden();
+  await arrangement.click();
+  await field('Bar 1 · Numerator').selectOption('7');
+  await field('Bar 1 · Denominator').selectOption('8');
+  const tempoNote = page.getByRole('combobox', { name: 'Tempo note', exact: true });
+  await expect(tempoNote).toHaveValue('1/4');
+  await page.locator('summary').filter({ hasText: 'Accent groups' }).click();
+  const hint = 'Accents fall on the first beat of each group.';
+  await expect(page.getByText(hint)).toBeHidden();
+  await button('Accent groups help').hover();
+  await expect(page.getByRole('tooltip')).toHaveText(hint);
+  await field('Accent groups').hover();
+  await field('Accent groups').fill('3+2');
+  await expect(page.getByText('Use positive numbers that add up to 7.')).toBeVisible();
+  await expect(page.getByRole('tooltip')).toBeHidden();
+  await expect(field('Accent groups')).toHaveAttribute('aria-invalid', 'true');
+  await expect(button('Add bar')).toBeDisabled();
+  await field('Bar 1 · Numerator').selectOption('6');
+  await expect(field('Accent groups')).toHaveValue('6');
+  await field('Accent groups').fill('3+3');
+  await tempoNote.selectOption('3/8');
+  await expect(arrangement).toContainText('6/8');
+  await arrangement.click();
+  await button('Metronome').click();
+  await expect(page.getByRole('spinbutton', { name: 'Tempo (BPM) · 3/8' })).toBeVisible();
+});
+
+test('key change help opens on focus and closes with Escape', async ({page}) => {
+  const {button} = await author(page);
+  await page.locator('summary').filter({ hasText: 'Playback and sequence' }).click();
+  const help = button('Key change help');
+  const hint = 'With Loop on, the key changes after each set of repeats.';
+  await expect(page.getByText(hint)).toBeHidden();
+  await help.focus();
+  await expect(page.getByRole('tooltip')).toHaveText(hint);
+  await help.press('Escape');
+  await expect(page.getByRole('tooltip')).toBeHidden();
+  await expect(help).toBeFocused();
+});
+
+test('Melody and saved module controls share the field baseline', async ({page}) => {
+  const {button, field} = await author(page);
+  await button('Melody').click();
+  await button('Tabs').click();
+  await page.locator('summary').filter({ hasText: 'Saved modules' }).last().click();
+  await page.evaluate(() => document.fonts.ready);
+  for (const [left, right] of [
+    [page.getByRole('combobox', { name: 'Melody', exact: true }), field('Pattern')],
+    [page.getByRole('textbox', {name: 'Tabs', exact: true}), button('Save As New')],
+  ] as const) {
+    const [a,b] = await Promise.all([left.boundingBox(), right.boundingBox()]);
+    expect(a).not.toBeNull();
+    expect(b).not.toBeNull();
+    expect(Math.abs(a!.y - b!.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(a!.height - b!.height)).toBeLessThanOrEqual(1);
+  }
+});
+
+test.describe('touch exercise composition', () => {
+  test.use({viewport: {width: 393, height: 852}, hasTouch: true});
+
+  test('setting help works inline without the Popover API', async ({page}) => {
+    await page.addInitScript(() => {
+      for (const method of ['showPopover', 'hidePopover']) Reflect.deleteProperty(HTMLElement.prototype, method);
+    });
+    const {button, field} = await author(page);
+    await page.locator('summary').filter({ hasText: 'Playback and sequence' }).tap();
+    const help = button('Key change help');
+    const tip = page.getByRole('tooltip');
+    await expect(tip).toBeHidden();
+    await help.hover();
+    await expect(tip).toHaveText('With Loop on, the key changes after each set of repeats.');
+    await field('Count-In · Bars').hover();
+    await expect(tip).toBeHidden();
+    await help.focus();
+    await expect(tip).toBeVisible();
+    await help.press('Escape');
+    await expect(tip).toBeHidden();
+    await expect(help).toBeFocused();
+    await help.tap();
+    await expect(tip).toBeInViewport({ratio: 1});
+    const nav = page.locator('nav[data-mobile-nav="true"]');
+    await expect.poll(() => tip.evaluate(el => el.getBoundingClientRect().bottom))
+      .toBeLessThan((await nav.boundingBox())!.y);
+    await field('Count-In · Bars').tap();
+    await expect(tip).toBeHidden();
+  });
+
+  test('tap key change help and dismiss it with an outside tap', async ({page}) => {
+    const {button, field} = await author(page);
+    await page.locator('summary').filter({ hasText: 'Playback and sequence' }).tap();
+    await button('Key change help').tap();
+    await expect(page.getByRole('tooltip')).toBeInViewport({ratio: 1});
+    await field('Count-In · Bars').tap();
+    await expect(page.getByRole('tooltip')).toBeHidden();
+  });
+
+  for (const [locale, labels] of Object.entries({ en, bg, fr, ru })) {
+    test('module choices stay reachable above the fixed navigation in ' + locale, async ({page}) => {
+      await page.addInitScript(code => localStorage.setItem('gt_language', code), locale);
+      const {button} = await author(page, labels['study.new']);
+      const metronome = button(labels['tools.metronome']);
+      await expect(metronome).toBeVisible();
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        window.scrollTo({top: 0, behavior: 'instant'});
+      });
+      const nav = page.locator('nav[data-mobile-nav="true"]');
+      await expect(nav).toBeVisible();
+      const navTop = (await nav.boundingBox())!.y;
+      await expect.poll(() => metronome.evaluate((el, top) => {
+        const r = el.getBoundingClientRect();
+        return r.height >= 44 && r.bottom < top &&
+          el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }, navTop)).toBe(true);
+      await metronome.tap();
+      await expect(metronome).toHaveAttribute('aria-pressed', 'true');
+      await assertLayoutAndControlGeometry(page, 'Exercise modules', {maxSelectHeightPx: 50});
+    });
+  }
 });

@@ -13,8 +13,8 @@ for (const [width, height] of [[1280, 820], [390, 844], [844, 390]] as const) {
     const chart = page.getByRole('group', { name: 'Chord chart' });
     const changes = chart.getByRole('button');
     await expect(changes).toHaveCount(26);
-    await expect(changes.first()).toHaveAccessibleName(/Bmaj7 · 7 6 4 x x 6 · bar 1/);
-    await expect(changes.last()).toHaveAccessibleName(/bar 16/);
+    await expect(changes.first()).toHaveAccessibleName(/Bmaj7 · 7 6 4 x x 6 · Bar 1/);
+    await expect(changes.last()).toHaveAccessibleName(/Bar 16/);
     if (height > 500) {
       await expect(changes.first().locator('[data-start-fret]')).toBeVisible();
       await expect(changes.first().locator('[data-fret-label]')).toHaveText(['7', '6', '4', 'x', 'x', '6']);

@@ -1,18 +1,32 @@
 # Building exercises
 
-Choose **Advanced** in Settings, then **Exercises → New exercise**. Start blank or choose a template. Use folders and tags to organize your library. Check **Template** to make this setup available when starting another exercise.
+Choose **Advanced** in Settings, then **Exercises → New exercise**. Start blank or choose a template. Use folders and tags to organize your library. Choose **Save as template** to reuse this setup.
 
 Choose **Icon** beside the title to pick a Material Symbol. **Automatic** follows the exercise content. New exercises inherit the template’s icon and can change it independently.
 
 Personal exercises and compatible workouts follow the instrument across profiles. Classic keeps its graded trainers. Use the menu next to a title to edit, duplicate, hide or add to a workout. **Show hidden exercises** makes hidden items available to restore.
 
+![New exercise with settings collapsed and all six module buttons visible](screenshots/exercise-editor/desktop-after.png)
+
+## Exercise settings
+
+Open a section to change its defaults. Close it to make room for modules.
+
+**Arrangement** sets the time signature for each bar. **Add bar** copies the last bar. **Accent groups** accepts positive whole numbers that add up to the top number. In 7/8, `3+2+2` accents beats 1, 4 and 6. Use `7` for the downbeat alone. Existing tabs keep their own time signatures.
+
+**Tempo note** sets the note value counted by the BPM. For two beats per bar in 6/8, choose a dotted quarter. For two audible clicks, also set **Metronome → Note value** to a dotted quarter. Choose **Custom** for other durations.
+
 **Instrument and fretboard** starts with the tuning from Settings, including custom pitches. Selecting a template keeps the current tuning when the TAB fits. Change string count, preset or individual pitches locally, or choose **Use Settings tuning**. Imported TAB keeps its original fingering and tuning.
+
+**Playback and sequence** sets the starting transposition and the key change between sets of repeats. For example, set **Key change** to 5 semitones up, **Repetitions** to 2 and **Loop** on to play twice in C, twice in F, twice in B♭ and so on. With **Listen and echo**, a call and response count as one repetition.
 
 ## Modules and metronome
 
-A blank exercise starts with no modules, click or count-in. You can save just a title. Choose **Add module** to add tabs, a chord progression, rhythm, melody, a scale or a metronome. With two or more modules, badges beside the title show what’s attached in the library, editor and player.
+A blank exercise starts with no modules, click or count-in. You can save just a title. Under **Modules**, select any combination of rhythms, chords, melody, scale, tabs and metronome. A check marks each active module. Toggle a module off and back on to restore its edits. Only active modules are saved. Use **×** to start fresh or **Undo** to recover a removal.
 
-- **Add module → Metronome** saves the pattern with the exercise. It can be the only module.
+- Use the **Show** switches in each module to change the preview and player. Hiding a view leaves the music in place.
+- In **Rhythm**, **Shift (steps)** moves the repeating pattern against the click. With eighth-note steps, `+1` starts it an eighth later and `-1` an eighth earlier. Steps wrap around.
+- **Modules → Metronome** saves the pattern with the exercise. It can be the only module.
 - **Practice metronome** adds a temporary click for the current session. Open **Metronome** on an exercise with a saved pattern to adjust it for this run.
 
 Choose a note value, accent pattern and sound. Tap a dot to cycle through normal, accented and silent. The click follows the playhead through tempo changes, pauses and loops. Use **Click** and **Play backing** to mute either part independently.
@@ -42,10 +56,10 @@ Play five notes per quarter in 3/4. The click divides the bar into three groups 
 
 Open **Guide Tones Through Changes** for a working example. To build it from scratch in the browser or desktop app, first save Dm7 → G7 → Cmaj7 in Chords.
 
-1. Start a blank exercise. Name it and set bar 1 to 7/8, grouped `3+2+2`. Add a second bar. Use 80 BPM with a `1/4` beat unit.
+1. Start a blank exercise. Name it and set bar 1 to 7/8, grouped `3+2+2`. Add a second bar. Use 80 BPM and a quarter note for **Tempo note**.
 2. Add **Rhythm** with 14 eighth-note steps. Select a step to change its accent, rest, tie, attack direction or duration. Durations are fractions of a whole note. A triplet eighth is `1/12`, a dotted eighth is `3/16`.
 3. Add **Chord progression** and select the saved sequence. Choose each chord and set its duration to `7/8`, `3/8` and `4/8` respectively. Rhythm and harmony repeat independently.
-4. Select strings 2–4, frets 5–12 and chord tones 3 and 7. Choose **Circle of fourths** under key rotation. Show the chart, rhythmic grid and fretboard.
+4. Select strings 2–4, frets 5–12 and chord tones 3 and 7. Set **Key change** to 5 semitones up and enable **Loop**. Show the chart, rhythmic grid and fretboard.
 5. Play the preview. Save the exercise, then open it from the library to log practice. Change tempo manually between runs.
 
 Enable **Harmonic Heatmap** before playing to estimate single-note pitch from an input. Review the whole progression or each chord after stopping. A held note contributes time to every chord it crosses. Statistics saves the per-chord summary without audio. Regular practice requires no input.

@@ -26,6 +26,7 @@ export interface ChordSequence {
   readonly key: { readonly rootPc: number; readonly mode: 'major' | 'minor' } | null;
   readonly tuning: GuitarTuningConfig;
   readonly chords: readonly SequenceChord[];
+  readonly updatedAt?: string;
 }
 
 /** Select a mode by its sounding root and derive its parent scale. */
@@ -136,12 +137,17 @@ function parseSequence(value: unknown): ChordSequence | null {
     const chord = parseChord(candidate, tuning.stringCount);
     if (chord && !chords.has(chord.id)) chords.set(chord.id, chord);
   }
+  const updatedAt =
+    typeof value.updatedAt === 'string' && !Number.isNaN(Date.parse(value.updatedAt))
+      ? value.updatedAt
+      : undefined;
   return {
     id: value.id,
     name: value.name,
     key: parseKey(value.key),
     tuning: normalizeGuitarTuning(tuning),
     chords: [...chords.values()],
+    ...(updatedAt ? { updatedAt } : {}),
   };
 }
 

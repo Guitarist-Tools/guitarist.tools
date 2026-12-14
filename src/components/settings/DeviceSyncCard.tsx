@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
-import { formatStorageBytes, writeDesktopDocument } from '../../state/desktopStorage';
+import { formatStorageBytes } from '../../state/desktopStorage';
+import { flushPracticeToDisk } from '../../state/practiceFlush';
 import { usePractice } from '../../state/store';
 import { flushTabLibraryToDisk } from '../../state/tabLibraryDb';
 import { generateQrMatrix } from '../../sync/qrCodeSvg';
@@ -111,7 +112,7 @@ export function DeviceSyncCard({
   embedded = false,
 }: DeviceSyncCardProps) {
   const { t } = useI18n();
-  const { data } = usePractice();
+  const { data, webAutosavePaused } = usePractice();
   const caps = getRuntimeCapabilities();
   const isNative = caps.isDesktopApp;
   const isMobileRole = caps.isMobileNativeApp || forceMobileClientPreview;
@@ -122,6 +123,7 @@ export function DeviceSyncCard({
   const [scannerOpen, setScannerOpen] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const visibleError = !webAutosavePaused && error === t('practice.autosavePaused') ? null : error;
   const [remoteSongs, setRemoteSongs] = useState<RemoteSongSummary[]>([]);
   const [remoteRigs, setRemoteRigs] = useState<RemoteRigSummary[]>([]);
   const [pendingDeleteSong, setPendingDeleteSong] = useState<RemoteSongSummary | null>(null);
@@ -253,12 +255,16 @@ export function DeviceSyncCard({
   }, [isNative, refreshStatus, t]);
 
   const handleStartHost = async () => {
+    if (webAutosavePaused) {
+      setError(t('practice.autosavePaused'));
+      return;
+    }
     setBusyAction('host');
     setError(null);
     try {
       // Flush latest practice (stats, routines & exercises, rigs) and tab library to disk before serving.
       await Promise.all([
-        writeDesktopDocument('practice', JSON.stringify(data)).catch(() => {}),
+        flushPracticeToDisk().catch(() => {}),
         flushTabLibraryToDisk().catch(() => {}),
         mirrorAllIndexedDbRigAssetsToDisk().catch(() => 0),
       ]);
@@ -353,12 +359,16 @@ export function DeviceSyncCard({
   };
 
   const handleTwoWaySync = async () => {
+    if (webAutosavePaused) {
+      setError(t('practice.autosavePaused'));
+      return;
+    }
     setBusyAction('sync');
     setError(null);
     try {
       // Flush latest in-memory statistics, routines & exercises, and tab library to disk before merging.
       await Promise.all([
-        writeDesktopDocument('practice', JSON.stringify(data)),
+        flushPracticeToDisk(),
         flushTabLibraryToDisk().catch(() => {}),
       ]);
       const result = await syncProgressTwoWay();
@@ -897,9 +907,9 @@ export function DeviceSyncCard({
         </>
       )}
 
-      {error && (
+      {visibleError && (
         <p className={styles.errorText} role="alert">
-          {error}
+          {visibleError}
         </p>
       )}
 

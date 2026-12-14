@@ -73,17 +73,19 @@ export function TrackJobContextMenu({
         className={styles.popover}
         onContextMenu={(e) => e.preventDefault()}
       >
+        <div className={styles.header}>
+          {meta?.title ?? t('songs.trackFallback')}
+        </div>
         <div
           ref={groupRef}
           role="menu"
           className={styles.group}
           aria-label={meta ? t('songs.actionsForTrack', { title: meta.title }) : t('songs.trackActionsAria')}
         >
-          <div className={styles.header}>{meta?.title ?? t('songs.trackFallback')}</div>
-
           {menuState?.showOpenAction && onOpenTrack && (
             <button
               type="button"
+              role="menuitem"
               className={styles.item}
               onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
               onClick={() => runAction(onOpenTrack)}
@@ -97,6 +99,7 @@ export function TrackJobContextMenu({
 
           <button
             type="button"
+            role="menuitem"
             className={styles.item}
             onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
             onClick={() => runAction(onEditMetadata)}
@@ -112,6 +115,7 @@ export function TrackJobContextMenu({
             (job.status === 'completed' || job.status === 'failed') && (
               <button
                 type="button"
+                role="menuitem"
                 className={styles.item}
                 onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
                 onClick={() => runAction(onReseparateTrack)}
@@ -125,6 +129,7 @@ export function TrackJobContextMenu({
 
           <button
             type="button"
+            role="menuitem"
             className={styles.item}
             onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
             onClick={() => runAction(onRevealFolder)}
@@ -139,6 +144,7 @@ export function TrackJobContextMenu({
 
           <button
             type="button"
+            role="menuitem"
             className={`${styles.item} ${styles.itemDanger}`}
             onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
             onClick={() => runAction(onDeleteTrack)}

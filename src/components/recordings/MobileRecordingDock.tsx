@@ -1,16 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useI18n } from '../../i18n/useI18n';
+import { EMPTY_LIVE_STATUS } from '../../recordings/mobileRecordingApi';
 import {
   formatLiveRecTimer,
   shouldConfirmDiscard,
 } from '../../recordings/mobileRecordingMath';
 import type { RigRecordingLiveStatus } from '../../recordings/mobileRecordingTypes';
+import type { MobileRecorderLiveStatusListener } from '../../recordings/useMobileRecorder';
 import styles from './MobileRecordingDock.module.css';
+
+const NOOP_SUBSCRIBE = () => () => {};
 
 interface MobileRecordingBannerProps {
   readonly isCountIn: boolean;
   readonly countInBeat: number;
-  readonly liveStatus: RigRecordingLiveStatus;
+  readonly liveStatus?: RigRecordingLiveStatus;
+  readonly getLiveStatus?: () => RigRecordingLiveStatus;
+  readonly subscribeLiveStatus?: (listener: MobileRecorderLiveStatusListener) => () => void;
   readonly fadersLocked: boolean;
   readonly onToggleFadersLocked: () => void;
   readonly markerCount: number;
@@ -19,18 +25,27 @@ interface MobileRecordingBannerProps {
 /**
  * Replaces the quick-mix preset strip during live mobile recording with a crimson REC timer,
  * dual GTR/MIX headroom meters, and a 1-tap fader-lock safety pill.
+ * Subscribes directly to `subscribeLiveStatus` so 15 Hz recorder polls never re-render parent mixers.
  */
-export function MobileRecordingBanner({
+export const MobileRecordingBanner = memo(function MobileRecordingBanner({
   isCountIn,
   countInBeat,
   liveStatus,
+  getLiveStatus,
+  subscribeLiveStatus,
   fadersLocked,
   onToggleFadersLocked,
   markerCount,
 }: MobileRecordingBannerProps) {
   const { t } = useI18n();
-  const gtrPct = Math.round(Math.min(1, Math.max(0, liveStatus.wetPeak)) * 100);
-  const dryPct = Math.round(Math.min(1, Math.max(0, liveStatus.dryPeak)) * 100);
+  const subscribe = subscribeLiveStatus ?? NOOP_SUBSCRIBE;
+  const getSnapshot = useCallback(
+    () => (getLiveStatus ? getLiveStatus() : (liveStatus ?? EMPTY_LIVE_STATUS)),
+    [getLiveStatus, liveStatus],
+  );
+  const status = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const gtrPct = Math.round(Math.min(1, Math.max(0, status.wetPeak)) * 100);
+  const dryPct = Math.round(Math.min(1, Math.max(0, status.dryPeak)) * 100);
 
   return (
     <div className={styles.banner} role="status" aria-live="polite">
@@ -39,7 +54,7 @@ export function MobileRecordingBanner({
         <span className={`${styles.recTime} mono-tabular`}>
           {isCountIn
             ? t('recordings.countInBeat', { beat: countInBeat })
-            : t('recordings.recPrefix', { time: formatLiveRecTimer(liveStatus.elapsedSec) })}
+            : t('recordings.recPrefix', { time: formatLiveRecTimer(status.elapsedSec) })}
         </span>
       </div>
 
@@ -48,7 +63,7 @@ export function MobileRecordingBanner({
           <span className={styles.miniLabel}>{t('recordings.guitarMeterTag')}</span>
           <div className={styles.miniTrack}>
             <div
-              className={`${styles.miniFill} ${liveStatus.clipped ? styles.miniClip : ''}`}
+              className={`${styles.miniFill} ${status.clipped ? styles.miniClip : ''}`}
               style={{ width: `${Math.max(4, gtrPct)}%` }}
             />
           </div>
@@ -83,10 +98,11 @@ export function MobileRecordingBanner({
       </button>
     </div>
   );
-}
+});
 
 interface MobileRecordingDockProps {
-  readonly elapsedSec: number;
+  readonly elapsedSec?: number;
+  readonly getElapsedSec?: () => number;
   readonly isStopping: boolean;
   readonly onMarkRiff: () => void;
   readonly onDiscard: () => void;
@@ -99,8 +115,9 @@ interface MobileRecordingDockProps {
  * Portrait: `[Discard] [■ Stop & Save] [↺ Retry]` + `⚑ Mark Riff`.
  * Landscape (`852×393`): vertical console dock matching `MobileStemMixer.module.css`.
  */
-export function MobileRecordingDock({
+export const MobileRecordingDock = memo(function MobileRecordingDock({
   elapsedSec,
+  getElapsedSec,
   isStopping,
   onMarkRiff,
   onDiscard,
@@ -121,7 +138,8 @@ export function MobileRecordingDock({
   }, []);
 
   const handleDiscardClick = () => {
-    if (shouldConfirmDiscard(elapsedSec) && !armDiscardConfirm) {
+    const currentElapsed = getElapsedSec ? getElapsedSec() : (elapsedSec ?? 0);
+    if (shouldConfirmDiscard(currentElapsed) && !armDiscardConfirm) {
       setArmDiscardConfirm(true);
       if (discardTimerRef.current !== null) {
         window.clearTimeout(discardTimerRef.current);
@@ -203,4 +221,4 @@ export function MobileRecordingDock({
       </button>
     </div>
   );
-}
+});

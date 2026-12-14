@@ -35,6 +35,68 @@
     min-inline-size: 0;
     gap: var(--space-3);
   }
+  .fieldGrid {
+    --control-height: var(--control-height-md);
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+    align-items: end;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+  .fieldGrid2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fieldActions {
+    --control-height: var(--control-height-md);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: start;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+  .stepHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+  .shiftRow {
+    --control-height: var(--control-height-md);
+    display: grid;
+    grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr);
+    align-items: end;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+  .shiftRow .help {
+    align-self: center;
+  }
+  .fraction {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+  .fraction select {
+    padding-inline: var(--space-2) 1.5rem;
+    background-position: right 0.35rem center;
+  }
+  .fraction select:dir(rtl) {
+    background-position: left 0.35rem center;
+  }
+  .fractionSlash {
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    text-align: center;
+  }
+  .stack .fieldLabel {
+    display: block;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
   .titleRow { flex: 2 1 18rem; flex-wrap: nowrap; }
   .details, .settings {
     display: grid;
@@ -181,6 +243,8 @@
   .modulePicker {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    align-items: stretch;
     gap: var(--space-2);
   }
   .modulePicker button {
@@ -188,7 +252,8 @@
     text-align: start;
     white-space: normal;
     overflow-wrap: anywhere;
-    gap: var(--space-2);
+    padding-inline: var(--space-2);
+    gap: var(--space-1);
   }
   .modulePicker button[aria-pressed='true'],
   .modulePicker button[aria-pressed='true']:hover:not(:disabled) {
@@ -196,7 +261,27 @@
     border-color: var(--accent-primary);
   }
   .modulePicker button[aria-pressed='true'] span { color: var(--accent-primary); }
+  @container (max-width: 36rem) {
+    .durationField {
+      grid-column: 1 / -1;
+    }
+  }
   @container (max-width: 30rem) {
+    .fieldGrid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-3) var(--space-2);
+    }
+    .durationField,
+    .fieldWideCompact {
+      grid-column: 1 / -1;
+    }
+    .shiftRow {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2);
+    }
+    .shiftRow .help {
+      grid-column: 1 / -1;
+    }
     .modulePicker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .modulePicker button { padding-inline: var(--space-2); }
     .moduleHeader { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1); }
@@ -229,9 +314,25 @@
     min-inline-size: 0;
     flex-wrap: wrap;
   }
-  .stack .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); flex: 1 1 11rem; }
+  .stack .field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    align-items: stretch;
+    flex: 1 1 11rem;
+    min-inline-size: 0;
+  }
+  .stack .fieldGrid .field,
+  .stack .shiftRow .field {
+    flex: none;
+  }
   .stack :is(input, select, textarea) { min-inline-size: 0; max-inline-size: 100%; color: var(--text-primary); }
   .stack input[type="number"], .range input, .tempo input { inline-size: 5.1rem; }
+  .stack :is(.fieldGrid, .shiftRow) :is(input:not([type="checkbox"], [type="radio"]), select) {
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: var(--control-height);
+  }
   .stack input[type="checkbox"] { flex-shrink: 0; }
   .stack .tempo {
     flex-wrap: nowrap;

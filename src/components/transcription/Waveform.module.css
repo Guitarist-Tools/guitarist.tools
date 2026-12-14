@@ -43,7 +43,14 @@
   }
   .flag { inset-block: 0; border-left: 2px solid var(--status-warning); }
 
+  .cursorTrack {
+    inset: 0;
+    will-change: transform;
+  }
+
   .cursor {
+    position: absolute;
+    left: 0;
     inset-block: 0;
     translate: -50% 0;
     width: 2px;

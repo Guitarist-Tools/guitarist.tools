@@ -4,7 +4,10 @@ import { MIN_TRACK_LOOP_SEC } from './trackLoopMath';
 import { isValidNativeWavBuffer, stemAudioUrl } from './tracksApi';
 import { fetchExtractedSongs } from './useAvailableSongs';
 
-export { useTranscriptionAudio } from './useTranscriptionAudio';
+export {
+  useTranscriptionAudio,
+  type TranscriptionPositionListener,
+} from './useTranscriptionAudio';
 
 // Only this reference travels with the project. Never persist an engine URL or a file path.
 export type TranscriptionSource =

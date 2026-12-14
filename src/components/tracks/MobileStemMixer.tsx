@@ -12,6 +12,7 @@ import { isMobileRecordingEnabled } from '../../recordings/mobileRecordingMath';
 import { ensureSongRigArmedForRecording } from '../../recordings/songRigGuard';
 import type { CaptureMode, RecordingTake, StemMixEntry } from '../../recordings/mobileRecordingTypes';
 import { useMobileRecorder } from '../../recordings/useMobileRecorder';
+import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import type { TrackMixPresetPatch } from '../../state/practiceContext';
 import { computeMasterWaveformPeaks } from '../../tracks/audioWaveforms';
@@ -59,6 +60,7 @@ interface MobileStemMixerProps {
 
 const DEFAULT_STEM_STATE = { volume: 1, isMuted: false, isSolo: false } as const;
 const MIX_SAVE_DEBOUNCE_MS = 220;
+const MOBILE_MIXER_RECORDING_GUARD_OWNER = 'stem-mixer-recording';
 
 /**
  * Full-bleed, Moises-inspired mobile stem player & practice mixer.
@@ -74,6 +76,7 @@ export function MobileStemMixer({
 }: MobileStemMixerProps) {
   useMobileImmersive(true);
   const { t } = useI18n();
+  const { setGuard, guardAction } = useNavigationGuard();
 
   const { data: practiceData, saveTrackMixPreset } = usePractice();
   const savedMixPreset = practiceData.trackStudio.trackMixByJobId[job.id];
@@ -88,7 +91,6 @@ export function MobileStemMixer({
   const [recCountInBars, setRecCountInBars] = useState(1);
   const [fadersLocked, setFadersLocked] = useState(true);
   const [reviewTake, setReviewTake] = useState<RecordingTake | null>(null);
-  const [setupInputPeak, setSetupInputPeak] = useState(0);
   const [isRecAudioLocked, setIsRecAudioLocked] = useState(false);
 
   const [autoBalanceEnabled, setAutoBalanceEnabled] = useState(
@@ -509,21 +511,43 @@ export function MobileStemMixer({
     },
   });
 
-  const { isRecording: isRecLive, stopRecording: stopRecNow } = recorder;
+  const {
+    isRecording: isRecLive,
+    stopRecording: stopRecNow,
+    discardRecording: discardMobileRecording,
+    getLiveStatus: getRecLiveStatus,
+  } = recorder;
+  const getRecElapsedSec = useCallback(() => getRecLiveStatus().elapsedSec, [getRecLiveStatus]);
+  const handleToggleFadersLocked = useCallback(() => setFadersLocked((prev) => !prev), []);
   const isRecActive = recorder.isRecording || recorder.isCountIn || recorder.phase === 'starting';
+  const isRecordingGuardActive = isRecActive || recorder.isStopping;
   useScreenShortcuts('song', audio.togglePlay, !isRecActive && !isRecAudioLocked && !audio.isLoading && !audio.loadError);
 
-  // Poll live input peak while the pre-record setup sheet is open so the IN meter responds in real time.
   useEffect(() => {
-    if (activeSheet !== 'record-setup' || !liveRig.isNativeAvailable) return;
-    const engine = getSharedNativeLiveRig();
-    const timer = window.setInterval(() => {
-      setSetupInputPeak(engine.getSnapshot().rig?.inputPeak ?? 0);
-    }, 90);
+    if (!isRecordingGuardActive) {
+      setGuard(null, MOBILE_MIXER_RECORDING_GUARD_OWNER);
+      return;
+    }
+    setGuard(
+      {
+        isDirty: true,
+        title: t('guard.recordingTitle'),
+        message: t('guard.recordingMessage'),
+        keepLabel: t('guard.keepRecording'),
+        discardLabel: t('guard.discardRecording'),
+        onSave: null,
+        onDiscard: () => {
+          setIsRecAudioLocked(false);
+          audioStopRef.current(0);
+          void discardMobileRecording();
+        },
+      },
+      MOBILE_MIXER_RECORDING_GUARD_OWNER,
+    );
     return () => {
-      window.clearInterval(timer);
+      setGuard(null, MOBILE_MIXER_RECORDING_GUARD_OWNER);
     };
-  }, [activeSheet, liveRig.isNativeAvailable]);
+  }, [discardMobileRecording, isRecordingGuardActive, setGuard, t]);
 
   // Auto-stop loop punch-in recording cleanly when playhead reaches loop B end.
   useEffect(() => {
@@ -607,8 +631,10 @@ export function MobileStemMixer({
             className={styles.iconBtn}
             aria-label={t('songs.backToSongs')}
             onClick={() => {
-              audio.stop(0);
-              onBackToLibrary();
+              guardAction(() => {
+                audio.stop(0);
+                onBackToLibrary();
+              });
             }}
           >
             <span className="material-symbols-outlined" aria-hidden="true">arrow_back</span>
@@ -664,9 +690,10 @@ export function MobileStemMixer({
           <MobileRecordingBanner
             isCountIn={recorder.isCountIn}
             countInBeat={recorder.countInBeat}
-            liveStatus={recorder.liveStatus}
+            getLiveStatus={recorder.getLiveStatus}
+            subscribeLiveStatus={recorder.subscribeLiveStatus}
             fadersLocked={fadersLocked}
-            onToggleFadersLocked={() => setFadersLocked((prev) => !prev)}
+            onToggleFadersLocked={handleToggleFadersLocked}
             markerCount={recorder.markers.length}
           />
         ) : (
@@ -756,9 +783,9 @@ export function MobileStemMixer({
                 stem={stem}
                 state={st}
                 isSilencedBySolo={hasAnySolo && !st.isSolo}
-                onVolumeChange={(v) => handleStemVolumeChange(stem.id, v)}
-                onToggleMute={() => handleToggleStemMute(stem.id)}
-                onToggleSolo={() => handleToggleStemSolo(stem.id)}
+                onVolumeChange={handleStemVolumeChange}
+                onToggleMute={handleToggleStemMute}
+                onToggleSolo={handleToggleStemSolo}
               />
             );
           })}
@@ -811,7 +838,7 @@ export function MobileStemMixer({
       >
         {mobileRecordingEnabled && isRecActive ? (
           <MobileRecordingDock
-            elapsedSec={recorder.liveStatus.elapsedSec}
+            getElapsedSec={getRecElapsedSec}
             isStopping={recorder.isStopping}
             onMarkRiff={() => {
               recorder.addRiffMarker();
@@ -979,7 +1006,7 @@ export function MobileStemMixer({
               null
             }
             isRigLive={liveRig.isLive}
-            inputPeak={setupInputPeak}
+            isNativeRigAvailable={liveRig.isNativeAvailable}
             captureMode={captureMode}
             onChangeCaptureMode={setCaptureMode}
             guitarGainDb={guitarGainDb}

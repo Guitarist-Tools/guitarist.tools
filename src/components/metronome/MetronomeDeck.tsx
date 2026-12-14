@@ -142,6 +142,7 @@ export function MetronomeDeck({
 }: MetronomeDeckProps) {
   const engineRef = useRef<MetronomeEngine | null>(null);
   const tapTimesRef = useRef<number[]>([]);
+  const justLoggedTimerRef = useRef<number | null>(null);
   const subdivisionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const soundRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -221,10 +222,25 @@ export function MetronomeDeck({
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (justLoggedTimerRef.current !== null) {
+        window.clearTimeout(justLoggedTimerRef.current);
+        justLoggedTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const handleLogClick = () => {
     onLogBpm?.(bpm, subdivision);
     setJustLogged(true);
-    window.setTimeout(() => setJustLogged(false), 1600);
+    if (justLoggedTimerRef.current !== null) {
+      window.clearTimeout(justLoggedTimerRef.current);
+    }
+    justLoggedTimerRef.current = window.setTimeout(() => {
+      justLoggedTimerRef.current = null;
+      setJustLogged(false);
+    }, 1600);
   };
 
   const { t, locale } = useI18n();
@@ -244,7 +260,11 @@ export function MetronomeDeck({
   const metaReadout = (
     <div className={styles.metaReadout}>
       <span className="mono-tabular">{t('metronome.notesPerSec', { rate: notesPerSec })}</span>
-      {personalBestBpm != null && <span className={styles.pbChip}>PB {personalBestBpm}</span>}
+      {personalBestBpm != null && (
+        <span className={styles.pbChip}>
+          {t('stats.kpi.pb')} {personalBestBpm}
+        </span>
+      )}
       {graduationBpm != null && (
         <span className={styles.goalChip}>
           {t('common.target')} {graduationBpm}
@@ -296,7 +316,7 @@ export function MetronomeDeck({
         value={bpm}
         onChange={(e) => onBpmChange(Math.round(Number(e.target.value)))}
         className={styles.slider}
-        aria-label="Tempo slider in BPM"
+        aria-label={t('metronome.tempoSliderAria')}
       />
 
       <div className={styles.actionsRow}>

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   buildExerciseMasteryOverview,
@@ -93,13 +93,21 @@ function ClassicStatisticsPage() {
   const { data, setActiveTodayWorkout, upsertPracticeActivity, deletePracticeActivity } = usePractice();
   const mode = useWorkspaceMode();
   const isPhone = useIsPhone();
-  const { isTrackExtractionAvailable } = getRuntimeCapabilities();
+  const { isTrackExtractionAvailable, isMobileNativeApp } = getRuntimeCapabilities();
+  const showSongsStudioCta = isTrackExtractionAvailable || isMobileNativeApp;
   const navigate = useNavigate();
+  const pageRef = useRef<HTMLDivElement | null>(null);
   const tabButtonRefs = useRef<Partial<Record<DashboardTabId, HTMLButtonElement | null>>>({});
+  const pendingTabFocusRef = useRef<DashboardTabId | null>(null);
 
   const [timeRange, setTimeRange] = useState<StatsTimeRange>('30d');
   const [activeTab, setActiveTab] = useState<DashboardTabId>('overview');
-  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [drilldownState, setDrilldownState] = useState<{
+    readonly itemId: string;
+    readonly opener: HTMLElement | null;
+  } | null>(null);
+  const selectedItemId = drilldownState?.itemId ?? null;
+  const prevDrilldownRef = useRef(drilldownState);
   const [categoryFilter, setCategoryFilter] = useState<PracticeCategoryKey | 'all'>('all');
   const [dayFilterKey, setDayFilterKey] = useState<string | null>(null);
 
@@ -111,7 +119,7 @@ function ClassicStatisticsPage() {
     setPrevWorkspaceInstrument(workspaceInstrument);
     setInstrumentFilter(workspaceInstrument);
     setCategoryFilter('all');
-    setSelectedItemId(null);
+    setDrilldownState(null);
   }
 
   const hasBassData = useMemo(
@@ -350,23 +358,72 @@ function ClassicStatisticsPage() {
     [exerciseTabLabels, pillarLabels, t],
   );
 
+  const openItemDrilldown = useCallback((itemId: string) => {
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    const opener =
+      typeof HTMLElement !== 'undefined' && active instanceof HTMLElement && active !== document.body
+        ? active
+        : null;
+    setDrilldownState({ itemId, opener });
+  }, []);
+
+  useEffect(() => {
+    const prev = prevDrilldownRef.current;
+    prevDrilldownRef.current = drilldownState;
+    if (prev !== null && drilldownState === null) {
+      const active = typeof document !== 'undefined' ? document.activeElement : null;
+      const focusLost =
+        !active ||
+        active === document.body ||
+        !(active as HTMLElement).isConnected;
+      if (!focusLost) return;
+      if (prev.opener?.isConnected) {
+        prev.opener.focus();
+      } else {
+        tabButtonRefs.current[activeTab]?.focus();
+      }
+    }
+  }, [activeTab, drilldownState]);
+
+  useEffect(() => {
+    const targetTab = pendingTabFocusRef.current;
+    if (!targetTab || targetTab !== activeTab || selectedItemId !== null) return;
+    pendingTabFocusRef.current = null;
+    const panel = pageRef.current?.querySelector<HTMLElement>(
+      `[role="tabpanel"][aria-labelledby="stats-tab-${activeTab}"]`,
+    );
+    if (!panel) {
+      tabButtonRefs.current[activeTab]?.focus();
+      return;
+    }
+    const focusTarget = panel.querySelector<HTMLElement>('h2, h3') ?? panel;
+    if (!focusTarget.hasAttribute('tabindex')) {
+      focusTarget.tabIndex = -1;
+    }
+    focusTarget.focus();
+  }, [activeTab, selectedItemId, categoryFilter, dayFilterKey]);
+
   const handleSelectCategory = (cat: PracticeCategoryKey) => {
-    setSelectedItemId(null);
+    setDrilldownState(null);
     if (cat === 'tabs' || cat === 'songs') {
+      pendingTabFocusRef.current = 'repertoire';
       setActiveTab('repertoire');
       return;
     }
     if (cat === 'workout') {
+      pendingTabFocusRef.current = 'workouts';
       setActiveTab('workouts');
       return;
     }
     setCategoryFilter(cat);
+    pendingTabFocusRef.current = 'exercises';
     setActiveTab('exercises');
   };
 
   const handleInspectDay = (cell: HeatmapDayCell) => {
-    setSelectedItemId(null);
+    setDrilldownState(null);
     setDayFilterKey(cell.dateKey);
+    pendingTabFocusRef.current = 'log';
     setActiveTab('log');
   };
 
@@ -374,14 +431,14 @@ function ClassicStatisticsPage() {
     const match = allTimeItems.find(
       (it) => it.itemId === `workout:${workoutId}` || it.entries.some((e) => e.workoutId === workoutId),
     );
-    if (match) setSelectedItemId(match.itemId);
+    if (match) openItemDrilldown(match.itemId);
   };
 
   const handleDeleteEntryWithUndo = useCallback(
     (entryId: string, clearSelectionIfLast?: boolean) => {
       const removed = data.practiceActivities.find((entry) => entry.id === entryId);
       deletePracticeActivity(entryId);
-      if (clearSelectionIfLast) setSelectedItemId(null);
+      if (clearSelectionIfLast) setDrilldownState(null);
       if (removed) {
         showAppToast({
           tone: 'info',
@@ -436,10 +493,10 @@ function ClassicStatisticsPage() {
         drillIn: t('stats.drillIn'),
         practiceNow: t('stats.practiceNow'),
       },
-      onDrillIn: (itemId: string) => setSelectedItemId(itemId),
+      onDrillIn: openItemDrilldown,
       onNavigate: (route: string) => navigate(route),
     }),
-    [categoryLabels, locale, navigate, sourceLabels, t],
+    [categoryLabels, locale, navigate, openItemDrilldown, sourceLabels, t],
   );
 
   const exerciseColumns = useMemo(() => buildExerciseColumns(tableColumnOpts), [tableColumnOpts]);
@@ -454,7 +511,7 @@ function ClassicStatisticsPage() {
   ];
 
   return (
-    <div className={styles.page}>
+    <div ref={pageRef} className={styles.page}>
       <PageHeader
         title={t('stats.title')}
         subtitle={t('stats.subtitle')}
@@ -468,7 +525,7 @@ function ClassicStatisticsPage() {
                 onChange={(next) => {
                   setInstrumentFilter(next);
                   setCategoryFilter('all');
-                  setSelectedItemId(null);
+                  setDrilldownState(null);
                 }}
                 options={[
                   { value: 'guitar', label: t('settings.workspace.guitar') },
@@ -720,7 +777,7 @@ function ClassicStatisticsPage() {
             },
             speedAccuracyLabels: analyticsLabels.frontier,
           }}
-          onBack={() => setSelectedItemId(null)}
+          onBack={() => setDrilldownState(null)}
           onPracticeNow={selectedSummary.route ? () => navigate(selectedSummary.route!) : undefined}
           onDeleteEntry={(entryId) =>
             handleDeleteEntryWithUndo(entryId, selectedSummary.entries.length <= 1)
@@ -760,7 +817,7 @@ function ClassicStatisticsPage() {
           </div>
 
           {activeTab === 'overview' && (
-            <div role="tabpanel" aria-labelledby="stats-tab-overview" className={styles.tabStack}>
+            <div role="tabpanel" aria-labelledby="stats-tab-overview" tabIndex={-1} className={styles.tabStack}>
               <div className={styles.chartsGrid}>
                 <PracticeVolumeChart
                   buckets={volumeBuckets}
@@ -793,6 +850,7 @@ function ClassicStatisticsPage() {
                 labels={analyticsLabels.radar}
                 onSelectPillar={(cat) => {
                   setCategoryFilter(cat);
+                  pendingTabFocusRef.current = 'exercises';
                   setActiveTab('exercises');
                 }}
               />
@@ -821,7 +879,7 @@ function ClassicStatisticsPage() {
                     <Button variant="secondary" icon="library_music" onClick={() => navigate('/tabs')}>
                       {t('nav.tabs')}
                     </Button>
-                    {isTrackExtractionAvailable ? (
+                    {showSongsStudioCta ? (
                       <Button variant="secondary" icon="graphic_eq" onClick={() => navigate('/track-extraction')}>
                         {t('nav.songs')}
                       </Button>
@@ -848,7 +906,7 @@ function ClassicStatisticsPage() {
                     defaultSortId="time"
                     defaultSortDir="descending"
                     locale={locale}
-                    onRowClick={(r) => setSelectedItemId(r.itemId)}
+                    onRowClick={(r) => openItemDrilldown(r.itemId)}
                   />
                 </Card>
               )}
@@ -875,13 +933,13 @@ function ClassicStatisticsPage() {
               diagnosticsLabels={analyticsLabels.diagnostics}
               renderPatternInsight={renderPatternInsight}
               onClearCategoryFilter={() => setCategoryFilter('all')}
-              onInspectItem={(itemId) => setSelectedItemId(itemId)}
+              onInspectItem={openItemDrilldown}
               onNavigateRoute={(route) => navigate(route)}
             />
           )}
 
           {activeTab === 'repertoire' && (
-            <div role="tabpanel" aria-labelledby="stats-tab-repertoire" className={styles.tabStack}>
+            <div role="tabpanel" aria-labelledby="stats-tab-repertoire" tabIndex={-1} className={styles.tabStack}>
               <Card className={styles.section}>
                 <div>
                   <h2 className={styles.sectionTitle}>
@@ -897,7 +955,7 @@ function ClassicStatisticsPage() {
                       <Button variant="secondary" icon="library_music" onClick={() => navigate('/tabs')}>
                         {t('nav.tabs')}
                       </Button>
-                      {isTrackExtractionAvailable ? (
+                      {showSongsStudioCta ? (
                         <Button variant="secondary" icon="graphic_eq" onClick={() => navigate('/track-extraction')}>
                           {t('nav.songs')}
                         </Button>
@@ -917,7 +975,7 @@ function ClassicStatisticsPage() {
                     defaultSortId="last"
                     defaultSortDir="descending"
                     locale={locale}
-                    onRowClick={(r) => setSelectedItemId(r.itemId)}
+                    onRowClick={(r) => openItemDrilldown(r.itemId)}
                   />
                 )}
               </Card>
@@ -925,7 +983,7 @@ function ClassicStatisticsPage() {
           )}
 
           {activeTab === 'workouts' && (
-            <div role="tabpanel" aria-labelledby="stats-tab-workouts">
+            <div role="tabpanel" aria-labelledby="stats-tab-workouts" tabIndex={-1}>
               <WorkoutsStatsTab
                 routineStats={routineStats}
                 bpmRecords={bpmRecords}
@@ -970,7 +1028,7 @@ function ClassicStatisticsPage() {
           )}
 
           {activeTab === 'log' && (
-            <div role="tabpanel" aria-labelledby="stats-tab-log">
+            <div role="tabpanel" aria-labelledby="stats-tab-log" tabIndex={-1}>
               <PracticeLogTab
                 entries={dayFilterKey ? allFeed : periodEntries}
                 locale={locale}
@@ -993,7 +1051,7 @@ function ClassicStatisticsPage() {
                   formatInWorkout: (name) => t('stats.inWorkout', { name }),
                 }}
                 onClearDayFilter={() => setDayFilterKey(null)}
-                onSelectItem={(itemId) => setSelectedItemId(itemId)}
+                onSelectItem={openItemDrilldown}
                 onDeleteEntry={(entryId) => handleDeleteEntryWithUndo(entryId)}
               />
             </div>

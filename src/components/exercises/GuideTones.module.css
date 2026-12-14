@@ -25,6 +25,44 @@
     min-inline-size: 0;
   }
 
+  .fieldGrid {
+    --control-height: var(--control-height-md);
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    align-items: end;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    min-inline-size: 0;
+  }
+
+  .field select {
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: none;
+    min-block-size: var(--control-height);
+  }
+
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .presets button {
+    max-inline-size: 100%;
+  }
+
   .row select {
     min-inline-size: 0;
     max-inline-size: 13rem;
@@ -40,6 +78,7 @@
     max-inline-size: 100%;
   }
 
+  .presets button[aria-pressed='true'],
   .row button[aria-pressed='true'],
   .changes li[aria-current] {
     border-color: var(--accent-primary);
@@ -111,6 +150,21 @@
   }
 
   @media (max-width: 640px) {
+    .fieldGrid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2);
+    }
+
+    .presets {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .presets button {
+      inline-size: 100%;
+      min-inline-size: 0;
+    }
+
     .changes {
       grid-auto-columns: minmax(6rem, 1fr);
       gap: var(--space-1);

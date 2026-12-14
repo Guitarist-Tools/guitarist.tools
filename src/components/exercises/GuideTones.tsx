@@ -60,9 +60,9 @@ export const GuideTonesFields = memo(function GuideTonesFields({
 
   return (
     <div className={styles.fields}>
-      <div className={styles.row}>
-        <label>
-          {t('chords.sequence')}
+      <div className={styles.fieldGrid}>
+        <label className={styles.field}>
+          <span>{t('chords.sequence')}</span>
           <select
             value={current ?? ''}
             onChange={(event) => {
@@ -85,8 +85,8 @@ export const GuideTonesFields = memo(function GuideTonesFields({
             ))}
           </select>
         </label>
-        <label>
-          {t('chords.transpose.title')}
+        <label className={styles.field}>
+          <span>{t('chords.transpose.title')}</span>
           <select
             value={value.transpose}
             onChange={(e) => onChange({ ...value, transpose: Number(e.target.value) })}
@@ -96,17 +96,21 @@ export const GuideTonesFields = memo(function GuideTonesFields({
             ))}
           </select>
         </label>
-        {presets[0]!.label !== presets[1]!.label && presets.map(({ chords, label }) => (
-          <Button
-            key={label}
-            aria-pressed={chords.every(({ degree }, i) => degree === value.chords[i]?.degree)}
-            onClick={() => onChange({ ...value, chords })}
-            size="sm"
-          >
-            <span className={styles.line}>{label}</span>
-          </Button>
-        ))}
       </div>
+      {presets[0]!.label !== presets[1]!.label && (
+        <div className={styles.presets}>
+          {presets.map(({ chords, label }) => (
+            <Button
+              key={label}
+              aria-pressed={chords.every(({ degree }, i) => degree === value.chords[i]?.degree)}
+              onClick={() => onChange({ ...value, chords })}
+              size="sm"
+            >
+              <span className={styles.line}>{label}</span>
+            </Button>
+          ))}
+        </div>
+      )}
       <ol className={styles.changes} aria-label={t('chords.sequence')} ref={list}>
         {value.chords.map((chord, i) => {
           const { symbol, note } = guideTarget(chord, value.transpose, style);

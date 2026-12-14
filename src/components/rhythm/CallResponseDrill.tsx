@@ -401,8 +401,11 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
 
           setAnnouncement(
             result.passed
-              ? `Great groove! ${result.accuracyPct}% accuracy on ${targetPattern.name}.`
-              : `Round finished at ${result.accuracyPct}% accuracy. Listen again and lock the pocket.`,
+              ? t('callResp.greatGrooveAnnouncement', {
+                  pct: result.accuracyPct,
+                  name: targetPattern.name,
+                })
+              : t('callResp.tryAgainAnnouncement', { pct: result.accuracyPct }),
           );
 
           if (autoLoop && isRunningRef.current) {
@@ -425,7 +428,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
 
       rafRef.current = window.requestAnimationFrame(tick);
     },
-    [activeInstrument, autoLoop, bars, clickEnabled, clickPattern, data.metronomeSound, difficulty, updateActiveSlot, updateBpm, updateCountInBeat],
+    [activeInstrument, autoLoop, bars, clickEnabled, clickPattern, data.metronomeSound, difficulty, t, updateActiveSlot, updateBpm, updateCountInBeat],
   );
 
   useEffect(() => {
@@ -743,7 +746,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
           {pitch.devices.length > 1 && (
             <select
               className={styles.compactSelect}
-              aria-label="Audio input device"
+              aria-label={t('drill.audioInputDeviceAria')}
               value={pitch.selectedDeviceId}
               onChange={(e) => pitch.selectDevice(e.target.value)}
             >
@@ -758,7 +761,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
           {pitch.channelOptions.length > 0 && (
             <select
               className={styles.compactSelect}
-              aria-label="Audio input channel"
+              aria-label={t('bend.audioChannelAria')}
               value={pitch.channelMode}
               onChange={(e) => pitch.setChannelMode(e.target.value)}
             >
@@ -837,7 +840,8 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
                 : difficulty === 'intermediate'
                   ? t('callResp.intermediate')
                   : t('callResp.advanced')}{' '}
-              · {bars === 1 ? t('callResp.oneBar') : t('callResp.twoBars')} · {pattern.slots.length} hits
+              · {bars === 1 ? t('callResp.oneBar') : t('callResp.twoBars')} ·{' '}
+              {t('callResp.hitsCount', { count: pattern.slots.length })}
             </span>
             <h2 className={styles.stageTitle}>{pattern.name}</h2>
           </div>
@@ -923,15 +927,25 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
           {roundResult ? (
             <div className={styles.resultBanner}>
               <Badge tone={roundResult.passed ? 'success' : 'accent'}>
-                {roundResult.passed ? 'Passed' : `Need ${CALL_RESPONSE_PASS_PCT}%`} · {roundResult.accuracyPct}%
+                {roundResult.passed
+                  ? t('callResp.passed')
+                  : t('callResp.needPct', { pct: CALL_RESPONSE_PASS_PCT })}{' '}
+                · {roundResult.accuracyPct}%
               </Badge>
               <span className={`${styles.resultMeta} mono-tabular`}>
-                Perfect {roundResult.perfectCount} · Good {roundResult.goodCount} · Off {roundResult.earlyLateCount} · Miss {roundResult.missCount}
-                {roundResult.extraHits > 0 ? ` · Extra ${roundResult.extraHits}` : ''}
+                {t('callResp.resultBreakdown', {
+                  perfect: roundResult.perfectCount,
+                  good: roundResult.goodCount,
+                  off: roundResult.earlyLateCount,
+                  miss: roundResult.missCount,
+                })}
+                {roundResult.extraHits > 0
+                  ? t('callResp.resultExtra', { extra: roundResult.extraHits })
+                  : ''}
               </span>
               {roundResult.avgOffsetMs !== null && (
                 <span className={`${styles.resultOffset} mono-tabular`}>
-                  Avg {roundResult.avgOffsetMs >= 0 ? '+' : ''}
+                  {t('rhythm.avgLabel')} {roundResult.avgOffsetMs >= 0 ? '+' : ''}
                   {roundResult.avgOffsetMs}ms
                 </span>
               )}

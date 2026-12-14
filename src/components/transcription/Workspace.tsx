@@ -1,13 +1,30 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  barTimes, completion, minimumBars, nextPassage, resizePassage, scoreCursor, validAnchors, type Passage, type Transcription,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  barTimes, completion, minimumBars, nextPassage, resizePassage, validAnchors, type Passage, type Transcription,
 } from '../../domain/transcription';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { useI18n } from '../../i18n/useI18n';
-import { useTranscriptionAudio } from '../../tracks/transcriptionAudio';
+import {
+  useTranscriptionAudio,
+  type TranscriptionPositionListener,
+} from '../../tracks/transcriptionAudio';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
-import { CompactTab } from '../studies/CompactTab';
 import { Button, Card, ModalDialog } from '../ui/Primitives';
+import {
+  AddPassageButton,
+  LiveTranscriptionScore,
+  PinAnchorButton,
+  PlaybackClock,
+} from './LiveTransportReadouts';
 import { Waveform } from './Waveform';
 import { ScoreEditor, Suggestions } from './ScoreEditor';
 import { SavePassage } from './SavePassage';
@@ -16,8 +33,6 @@ import { TrimAudio, type SaveClip } from './TrimAudio';
 import { LocationEditor, LocationList, type EditLocation } from './Locations';
 import { locations, time, type Location } from './locationsModel';
 import styles from './Transcription.module.css';
-
-const Notation = lazy(() => import('./Notation').then(m => ({default: m.Notation})));
 
 interface Props {
   project: Transcription;
@@ -28,11 +43,11 @@ interface Props {
   saveClip: SaveClip;
 }
 
-function NumericField({label, value, min, max, change, decimals = 3, disabled = false}: {
-  label: string; value: number; min: number; max: number; change: (value: number) => void; decimals?: 0 | 3; disabled?: boolean;
+function NumericField({label, value, min, max, change, decimals = 3, disabled = false, className}: {
+  label: string; value: number; min: number; max: number; change: (value: number) => void; decimals?: 0 | 3; disabled?: boolean; className?: string;
 }) {
   const [draft, setDraft] = useState<string>();
-  return <label>{label}
+  return <label className={className}><span>{label}</span>
     <input type="number" step={decimals ? 0.001 : 1} min={min} max={max} disabled={disabled} value={draft ?? value.toFixed(decimals)}
       onChange={e => setDraft(e.target.value)}
       onKeyDown={e => {
@@ -49,8 +64,13 @@ function NumericField({label, value, min, max, change, decimals = 3, disabled = 
   </label>;
 }
 
-function Anchors({passage, times, position, update}: {
-  passage: Passage; times: number[]; position: number; update: (patch: Partial<Passage>) => void;
+function Anchors({passage, times, position, getPosition, subscribePosition, update}: {
+  passage: Passage;
+  times: number[];
+  position: number;
+  getPosition: () => number;
+  subscribePosition: (listener: TranscriptionPositionListener) => () => void;
+  update: (patch: Partial<Passage>) => void;
 }) {
   const {t} = useI18n();
   const {anchors} = passage;
@@ -68,21 +88,33 @@ function Anchors({passage, times, position, update}: {
   const fieldMax = noRoom ? max : max - 0.001;
   return <details className={styles.anchors}>
     <summary>{t('transcription.anchors')} · {Object.keys(anchors).length}</summary>
-    <div className={styles.row}>
-      <label>{t('ramp.bar')}
-        <select value={bar} onChange={e => select(+e.target.value)}>
-          {times.slice(1,-1).map((_,i) => <option key={i} value={i+1}>{i+2}{anchors[i+1] ? ' •' : ''}</option>)}
-        </select>
-      </label>
-      <NumericField key={bar} label={t('transcription.start')} min={fieldMin} max={fieldMax} disabled={noRoom}
-        value={times[bar]!} change={set}/>
-      <Button size="sm" icon="bookmark_add" disabled={position <= min || position >= max}
-        onClick={() => set(position)}>{t('transcription.pin')}</Button>
-      {anchors[bar] !== undefined && <Button size="sm" onClick={() => {
-        const next = {...anchors};
-        delete next[bar];
-        update({anchors:next});
-      }}>{t('common.reset')}</Button>}
+    <div className={styles.anchorControls}>
+      <div className={styles.fieldGrid}>
+        <label className={styles.field}>
+          <span>{t('ramp.bar')}</span>
+          <select value={bar} onChange={e => select(+e.target.value)}>
+            {times.slice(1,-1).map((_,i) => <option key={i} value={i+1}>{i+2}{anchors[i+1] ? ' •' : ''}</option>)}
+          </select>
+        </label>
+        <NumericField className={styles.field} key={bar} label={t('transcription.start')} min={fieldMin} max={fieldMax} disabled={noRoom}
+          value={times[bar]!} change={set}/>
+      </div>
+      <div className={styles.row}>
+        <PinAnchorButton
+          min={min}
+          max={max}
+          position={position}
+          getPosition={getPosition}
+          subscribePosition={subscribePosition}
+          label={t('transcription.pin')}
+          onPin={set}
+        />
+        {anchors[bar] !== undefined && <Button size="sm" onClick={() => {
+          const next = {...anchors};
+          delete next[bar];
+          update({anchors:next});
+        }}>{t('common.reset')}</Button>}
+      </div>
     </div>
   </details>;
 }
@@ -99,14 +131,14 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
   const canDelete = passages.length > 1 && remove?.id === passage.id && remove.editedAt === project.editedAt;
   const [edit, setEdit] = useState<EditLocation>();
   const times = useMemo(() => barTimes(passage), [passage]);
+  const waveformAnchors = useMemo(() => times.slice(1, -1), [times]);
   const minBars = useMemo(() => minimumBars(passage), [passage]);
   const progress = useMemo(() => completion(project), [project]);
-  const {position, playing, play, pause, seek, error} = useTranscriptionAudio({
+  const {position, getPosition, subscribePosition, playing, play, pause, seek, error} = useTranscriptionAudio({
     buffer, duration, savedPosition: project.position, start, end, loop, speed,
   });
   const togglePlayback = playing ? pause : play;
   useScreenShortcuts('transcription', togglePlayback, !!buffer);
-  const cursor = scoreCursor(tab, times, position);
   const rows = useMemo(() => locations(project, t), [project, t]);
 
   usePracticeActivityTracker({
@@ -124,28 +156,38 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
   });
 
   // Checkpoint the playhead on pause, navigation and page hide. Avoid writing
-  // the entire library for each animation frame.
+  // the entire library for each animation frame, and run the periodic checkpoint
+  // timer only while actively playing.
   const checkpoint = useRef(() => {});
   useLayoutEffect(() => {
     checkpoint.current = () => {
-      const seconds = Math.min(duration, position);
+      const seconds = Math.min(duration, getPosition());
       if (Math.abs(seconds - project.position) > 0.0005) write({...project, position:seconds});
     };
-  }, [duration, position, project, write]);
+  }, [duration, getPosition, project, write]);
+
   useEffect(() => {
     const flush = () => checkpoint.current();
     // Update the playhead before the library takes its page-hide snapshot.
     window.addEventListener('pagehide', flush, true);
-    const timer = window.setInterval(flush, 5000);
     return () => {
-      window.clearInterval(timer);
       window.removeEventListener('pagehide', flush, true);
       flush();
     };
   }, []);
+
+  useEffect(() => {
+    if (!playing) return;
+    const timer = window.setInterval(() => checkpoint.current(), 5000);
+    return () => window.clearInterval(timer);
+  }, [playing]);
+
   useEffect(() => { if (!playing) checkpoint.current(); }, [playing, position]);
 
-  const patch = (change: Partial<Transcription>) => write({...project, position: Math.min(position, duration), ...change});
+  const patch = useCallback(
+    (change: Partial<Transcription>) => write({...project, position: Math.min(getPosition(), duration), ...change}),
+    [duration, getPosition, project, write],
+  );
   const update = useCallback((change: Partial<Passage>, transport?: Pick<Transcription, 'loop' | 'position'>) => {
     const next = {...passage, ...change};
     if (!validAnchors(next)) {
@@ -159,36 +201,44 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
     }
     write({...project, ...transport, passages: passages.map((item,i) => i === active ? next : item)});
   }, [project, passage, active, passages, start, end, write]);
-  const range = (a: number, b: number, newSelection = false) => {
+  const range = useCallback((a: number, b: number, newSelection = false) => {
     const from = Math.max(0, a), to = Math.min(duration, b);
     if (to - from < 0.25 - 1e-8 || !Number.isFinite(to-from)) return;
-    const target = position < from || position >= to ? from : position;
+    const currentPos = getPosition();
+    const target = currentPos < from || currentPos >= to ? from : currentPos;
     update({start:from, end:to, complete:passage.complete && from === start && to === end},
       {loop:newSelection || loop, position:target});
-    if (target !== position) seek(target);
-  };
-  const choose = (index: number, items = passages) => {
+    if (target !== currentPos) seek(target);
+  }, [duration, end, getPosition, loop, passage.complete, seek, start, update]);
+  const choose = useCallback((index: number, items = passages) => {
     pause();
     const target = items[index]!.start;
     seek(target);
     patch({active:index, passages:items, position:target, loop:true});
-  };
-  const seekTo = (seconds: number) => {
+  }, [passages, patch, pause, seek]);
+  const seekTo = useCallback((seconds: number) => {
     if (loop && (seconds < start || seconds >= end)) patch({loop:false, position:seconds});
     seek(seconds);
-  };
-  const jumpToLocation = (row: Location) => {
+  }, [end, loop, patch, seek, start]);
+  const jumpToLocation = useCallback((row: Location) => {
     if (row.index !== undefined) choose(row.index);
     else seekTo(row.start);
-  };
+  }, [choose, seekTo]);
   const rename = (row: Location) => {
     pause();
     setEdit({kind:'edit',row});
   };
-  const jump = (bar: number, step = 0) => {
+  const jump = useCallback((bar: number, step = 0) => {
     const fraction = step / tab.bars[bar]!.stepsPerBar;
     seek(times[bar]! + fraction * (times[bar+1]! - times[bar]!));
-  };
+  }, [seek, tab.bars, times]);
+  const handleAddMarker = useCallback(() => {
+    pause();
+    setEdit({kind:'add', start: getPosition()});
+  }, [getPosition, pause]);
+  const handleAddPassageAtPlayhead = useCallback((pos: number) => {
+    choose(passages.length, [...passages, nextPassage(passage, duration, pos)]);
+  }, [choose, duration, passage, passages]);
 
   return <div className={styles.stack}>
     <header className={styles.top}>
@@ -209,36 +259,49 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
           <Button variant="primary" disabled={!buffer} icon={playing ? 'pause' : 'play_arrow'} onClick={togglePlayback}>
             {t(playing ? 'common.pause' : 'common.play')}
           </Button>
-          <span className={styles.clock}>{time(position)} <span>/ {time(duration)}</span></span>
+          <PlaybackClock
+            position={position}
+            duration={duration}
+            getPosition={getPosition}
+            subscribePosition={subscribePosition}
+          />
           <Speed speed={speed} change={speed => patch({speed})}/>
           <label><input type="checkbox" checked={loop} onChange={() => patch({loop:!loop})}/>{t('common.loop')}</label>
         </div>
-        <div className={styles.row} key={passage.id}>
-          <NumericField label={t('transcription.start')} min={0} max={end-0.25} value={start} change={a => range(a,end)}/>
-          <NumericField label={t('transcription.end')} min={start+0.25} max={duration} value={end} change={b => range(start,b)}/>
+        <div className={`${styles.fieldGrid} ${styles.rangeFields}`} key={passage.id}>
+          <NumericField className={styles.field} label={t('transcription.start')} min={0} max={end-0.25} value={start} change={a => range(a,end)}/>
+          <NumericField className={styles.field} label={t('transcription.end')} min={start+0.25} max={duration} value={end} change={b => range(start,b)}/>
         </div>
       </div>
       {error && <p role="alert">{t('transcription.playError')}</p>}
-      {buffer && <Waveform buffer={buffer} duration={duration} position={position} start={start} end={end}
-        onRange={range} onSeek={seekTo} anchors={times.slice(1,-1)} rows={rows} jump={jumpToLocation}
-        addMarker={() => { pause(); setEdit({kind:'add',start:position}); }}/>}
+      {buffer && <Waveform buffer={buffer} duration={duration} position={position}
+        getPosition={getPosition} subscribePosition={subscribePosition}
+        start={start} end={end} onRange={range} onSeek={seekTo} anchors={waveformAnchors}
+        rows={rows} jump={jumpToLocation} addMarker={handleAddMarker}/>}
       <div className={styles.split}>
-        <div className={styles.row}>
-          <label>{t('transcription.passage')}
+        <div className={styles.passageRow}>
+          <label className={`${styles.field} ${styles.passageField}`}>
+            <span>{t('transcription.passage')}</span>
             <select className={styles.passage} value={active} onChange={e => choose(+e.target.value)}>
               {passages.map((p,i) => <option key={p.id} value={i}>
                 {p.complete ? '✓ ' : ''}{p.name || i+1} · {time(p.start)}–{time(p.end)}
               </option>)}
             </select>
           </label>
-          <Button icon="edit" variant="ghost" size="sm" aria-label={t('ui.rename')} title={t('ui.rename')}
-            onClick={() => rename(rows.find(r => r.active)!)}/>
-          <Button icon="add" size="sm" disabled={duration - position < 0.25}
-            onClick={() => choose(passages.length, [...passages, nextPassage(passage, duration, position)])}>
-            {t('transcription.add')}
-          </Button>
-          {passages.length > 1 && <Button size="sm" icon="delete" variant="ghost" aria-label={t('common.delete')} title={t('common.delete')}
-            onClick={() => {pause(); setRemove({id:passage.id, editedAt:project.editedAt});}}/>}
+          <div className={styles.row}>
+            <Button icon="edit" variant="ghost" size="sm" aria-label={t('ui.rename')} title={t('ui.rename')}
+              onClick={() => rename(rows.find(r => r.active)!)}/>
+            <AddPassageButton
+              duration={duration}
+              position={position}
+              getPosition={getPosition}
+              subscribePosition={subscribePosition}
+              label={t('transcription.add')}
+              onAdd={handleAddPassageAtPlayhead}
+            />
+            {passages.length > 1 && <Button size="sm" icon="delete" variant="ghost" aria-label={t('common.delete')} title={t('common.delete')}
+              onClick={() => {pause(); setRemove({id:passage.id, editedAt:project.editedAt});}}/>}
+          </div>
         </div>
         <div className={styles.row}>
           <Button icon={passage.complete ? 'check_circle' : 'radio_button_unchecked'} aria-pressed={passage.complete}
@@ -269,12 +332,31 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
         accept={next => { update({tab:next}); setView('tab'); }}/>
     </div>
     <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
-      {view === 'tab' && <CompactTab tab={tab} bar={cursor.bar} step={cursor.step} isPlaying={playing} onSelect={bar => jump(bar)}/>}
-      {view === 'notation' && <Notation tab={tab} barIndex={cursor.bar} step={cursor.step} onSeek={jump} label={t('transcription.notation')}/>}
+      {(view === 'tab' || view === 'notation') && (
+        <LiveTranscriptionScore
+          view={view}
+          tab={tab}
+          times={times}
+          position={position}
+          getPosition={getPosition}
+          subscribePosition={subscribePosition}
+          playing={playing}
+          jump={jump}
+          notationLabel={t('transcription.notation')}
+        />
+      )}
       {view === 'edit' && <ScoreEditor key={passage.id} tab={tab} anchors={passage.anchors}
         update={(tab, anchors = passage.anchors) => update({tab, anchors})}/>}
     </Suspense>
-    <Anchors key={passage.id} passage={passage} times={times} position={position} update={update}/>
+    <Anchors
+      key={passage.id}
+      passage={passage}
+      times={times}
+      position={position}
+      getPosition={getPosition}
+      subscribePosition={subscribePosition}
+      update={update}
+    />
     {edit && <LocationEditor project={project} edit={edit} close={() => setEdit(undefined)} update={patch}/>}
     {trimming && buffer && <TrimAudio project={project} buffer={buffer} save={saveClip} close={() => setTrimming(false)}/>}
     {saving && <SavePassage title={passage.name || project.title + ' · ' + (active+1)} tab={tab} close={() => setSaving(false)}/>}

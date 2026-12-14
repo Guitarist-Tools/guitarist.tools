@@ -220,7 +220,12 @@ export class PlayAlongAudioGraph {
     this.hasNativeInput = true;
     this.sourceChannels = Math.max(1, Math.min(8, Math.round(channels || 2)));
     if (this.currentMonitorGuitar) {
-      void this.ensureNativeRecordingBranch().catch(() => {});
+      void this.ensureNativeRecordingBranch()
+        .then((branch) => {
+          if (this.disposed || !this.currentMonitorGuitar || this.recordingBranch !== branch) return;
+          this.connectMonitorGain(branch);
+        })
+        .catch(() => {});
     }
   }
 
@@ -314,6 +319,9 @@ export class PlayAlongAudioGraph {
     const branch = this.hasNativeInput
       ? await this.ensureNativeRecordingBranch()
       : this.ensureWebRecordingBranch();
+    if (this.disposed || !this.isRecordingActive || this.recordingBranch !== branch) {
+      throw new Error('Recording was cancelled before stream was ready.');
+    }
     if (branch.nativeBridgeNode) {
       this.nativeBridgePrimed = false;
       this.resolvePrimedWaiters(false);
@@ -380,7 +388,7 @@ export class PlayAlongAudioGraph {
 
     if (onBranchReady) {
       await onBranchReady();
-      if (this.disposed || this.recordingBranch !== branch) {
+      if (this.disposed || !this.isRecordingActive || this.recordingBranch !== branch) {
         throw new Error('Recording graph closed before WAV capture could start.');
       }
     }
@@ -389,7 +397,7 @@ export class PlayAlongAudioGraph {
     if (!node) {
       throw new Error('AudioWorklet WAV capture is unavailable in this runtime.');
     }
-    if (this.disposed || this.recordingBranch !== branch) {
+    if (this.disposed || !this.isRecordingActive || this.recordingBranch !== branch) {
       disposeWorkletNode(node);
       throw new Error('Recording graph closed before WAV capture could start.');
     }
@@ -499,7 +507,9 @@ export class PlayAlongAudioGraph {
       if (this.hasNativeInput) {
         void this.ensureNativeRecordingBranch()
           .then((branch) => {
-            if (this.disposed || !this.currentMonitorGuitar) return;
+            if (this.disposed || !this.currentMonitorGuitar || this.recordingBranch !== branch) {
+              return;
+            }
             this.connectMonitorGain(branch);
           })
           .catch(() => {});
@@ -709,9 +719,17 @@ export class PlayAlongAudioGraph {
       if (!bridge) {
         throw new Error('AudioWorklet bridge is unavailable for native audio recording.');
       }
-      if (this.disposed || !this.hasNativeInput) {
+      if (
+        this.disposed ||
+        !this.hasNativeInput ||
+        (!this.isRecordingActive && !this.currentMonitorGuitar)
+      ) {
         disposeWorkletNode(bridge);
-        throw new Error('Recording graph was disposed before native bridge initialized.');
+        throw new Error(
+          this.disposed || !this.hasNativeInput
+            ? 'Recording graph was disposed before native bridge initialized.'
+            : 'Native bridge initialization was cancelled before completing.',
+        );
       }
       this.teardownRecordingBranch();
       this.nativeBridgePrimed = false;
@@ -742,7 +760,9 @@ export class PlayAlongAudioGraph {
       this.recordingBranch = branch;
       return branch;
     })().finally(() => {
-      this.pendingNativeBranch = null;
+      if (this.pendingNativeBranch === init) {
+        this.pendingNativeBranch = null;
+      }
     });
 
     this.pendingNativeBranch = init;

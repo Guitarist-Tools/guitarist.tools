@@ -218,13 +218,18 @@ pub fn compute_waveform_peaks(samples: &[f32], channels: u16) -> Vec<f32> {
     downsample_peaks(&raw, PEAK_BINS)
 }
 
-/// Trims a WAV file in-place (atomically) to `[start_sec, end_sec]` and returns `(duration_sec, peaks)`.
-pub fn trim_wav_in_place(
-    path: &Path,
+/// Trims a WAV file from `src_path` into a separate `dst_path` (e.g. a `.trim.part` staging file)
+/// and returns `(duration_sec, peaks)`.
+pub fn trim_wav_to_path(
+    src_path: &Path,
+    dst_path: &Path,
     start_sec: f64,
     end_sec: f64,
 ) -> Result<(f64, Vec<f32>), String> {
-    let decoded = decode_audio_file(path)?;
+    if !start_sec.is_finite() || !end_sec.is_finite() {
+        return Err("Trim range must be finite.".to_string());
+    }
+    let decoded = decode_audio_file(src_path)?;
     let ch = usize::from(decoded.channels.max(1));
     let total_frames = decoded.samples.len() / ch;
     if total_frames == 0 {
@@ -238,10 +243,20 @@ pub fn trim_wav_in_place(
     }
 
     let slice = &decoded.samples[start_frame * ch..end_frame * ch];
-    write_pcm24_wav_atomic(path, decoded.sample_rate, decoded.channels, slice)?;
+    write_pcm24_wav_atomic(dst_path, decoded.sample_rate, decoded.channels, slice)?;
     let duration = (end_frame - start_frame) as f64 / sr;
     let peaks = compute_waveform_peaks(slice, decoded.channels);
     Ok((duration, peaks))
+}
+
+/// Trims a WAV file in-place (atomically) to `[start_sec, end_sec]` and returns `(duration_sec, peaks)`.
+#[cfg(test)]
+pub fn trim_wav_in_place(
+    path: &Path,
+    start_sec: f64,
+    end_sec: f64,
+) -> Result<(f64, Vec<f32>), String> {
+    trim_wav_to_path(path, path, start_sec, end_sec)
 }
 
 /// Bounces a stereo mix (`mix.wav`) combining the recorded wet guitar and all active backing stems.
@@ -268,11 +283,19 @@ pub fn bounce_song_mix(params: &SongMixBounceParams) -> Result<Vec<f32>, String>
         mix[f * 2 + 1] = r * guitar_gain;
     }
 
-    let rate = params.playback_rate.clamp(0.5, 1.5);
-    let start_sec = params.song_start_sec.max(0.0);
+    let rate = if params.playback_rate.is_finite() {
+        params.playback_rate.clamp(0.5, 1.5)
+    } else {
+        1.0
+    };
+    let start_sec = if params.song_start_sec.is_finite() {
+        params.song_start_sec.max(0.0)
+    } else {
+        0.0
+    };
 
     for stem in &params.stems {
-        if stem.gain <= 0.0001 || !stem.path.is_file() {
+        if !stem.gain.is_finite() || stem.gain <= 0.0001 || !stem.path.is_file() {
             continue;
         }
         let Ok(decoded) = decode_audio_file(&stem.path) else {
@@ -344,8 +367,10 @@ fn mix_stem_into_stereo(
 }
 
 fn db_to_linear(db: f32) -> f32 {
-    if db <= -60.0 {
+    if db == f32::NEG_INFINITY || db <= -60.0 {
         0.0
+    } else if !db.is_finite() {
+        1.0
     } else {
         10.0_f32.powf(db.clamp(-60.0, 12.0) / 20.0)
     }
@@ -440,6 +465,45 @@ mod tests {
             );
             assert!(s > 0.92, "summed signal should exceed soft knee, got {s}");
         }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bounce_and_db_to_linear_guard_nan_and_infinite_inputs() {
+        assert!((db_to_linear(f32::NAN) - 1.0).abs() < 1e-6);
+        assert!((db_to_linear(f32::INFINITY) - 1.0).abs() < 1e-6);
+        assert_eq!(db_to_linear(f32::NEG_INFINITY), 0.0);
+        assert_eq!(db_to_linear(-80.0), 0.0);
+
+        let dir = temp_dir("bounce-nan");
+        let wet_path = dir.join("wet.wav");
+        let stem_path = dir.join("drums.wav");
+        let mix_path = dir.join("mix.wav");
+        let sr = 48_000u32;
+        let frames = 2_400usize;
+
+        write_pcm24_wav_atomic(&wet_path, sr, 2, &vec![0.4_f32; frames * 2]).expect("write wet");
+        write_pcm24_wav_atomic(&stem_path, sr, 2, &vec![0.3_f32; frames * 2]).expect("write stem");
+
+        let peaks = bounce_song_mix(&SongMixBounceParams {
+            wet_wav_path: wet_path,
+            mix_out_path: mix_path.clone(),
+            stems: vec![BounceStemInput {
+                path: stem_path,
+                gain: 1.0,
+            }],
+            song_start_sec: f64::NAN,
+            playback_rate: f64::NAN,
+            guitar_gain_db: f32::NAN,
+            backing_gain_db: f32::INFINITY,
+        })
+        .expect("bounce with NaN params should fall back safely");
+
+        assert_ne!(peaks.len(), 0);
+        assert!(peaks.iter().all(|p| p.is_finite() && *p > 0.5));
+        let bounced = decode_audio_file(&mix_path).expect("decode mix");
+        assert!(bounced.samples.iter().all(|s| s.is_finite() && *s > 0.5));
 
         let _ = fs::remove_dir_all(&dir);
     }

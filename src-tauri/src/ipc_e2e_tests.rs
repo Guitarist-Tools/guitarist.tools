@@ -68,6 +68,7 @@ fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRu
         .manage(live_rig)
         .manage(Arc::new(TracksEngineManager::new()))
         .manage(Arc::new(JamEngineManager::new()))
+        .manage(Arc::new(crate::sync::DeviceSyncManager::new()))
         .manage(Arc::new(DroppedFilesAllowlist::new()))
         .manage(Arc::new(DesktopUpdaterState::default()))
         .invoke_handler(tauri::generate_handler![

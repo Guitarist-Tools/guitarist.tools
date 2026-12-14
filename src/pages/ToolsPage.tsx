@@ -24,9 +24,16 @@ export default function ToolsPage() {
   const tools = data.exercisePrefs.tools;
 
   const requestedPanel = parseToolParam(searchParams.get('tool'));
+  const [prevRequestedPanel, setPrevRequestedPanel] = useState<ToolsPanelId | null>(requestedPanel);
   const [phonePanel, setPhonePanel] = useState<ToolsPanelId>(
     () => requestedPanel ?? 'tuner',
   );
+  if (requestedPanel !== prevRequestedPanel) {
+    setPrevRequestedPanel(requestedPanel);
+    if (requestedPanel !== null) {
+      setPhonePanel(requestedPanel);
+    }
+  }
   const activePhonePanel: ToolsPanelId = requestedPanel ?? phonePanel;
 
   const visiblePanels = isPhone

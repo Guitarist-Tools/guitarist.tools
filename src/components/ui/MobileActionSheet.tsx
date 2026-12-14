@@ -91,6 +91,7 @@ export function MobileActionSheet({
   const pointerActivatedRef = useRef(false);
   const pressedBackdropRef = useRef(false);
   const dismissTimerRef = useRef<number | null>(null);
+  const focusRafRef = useRef<number | null>(null);
   const snapTransitionCleanupRef = useRef<(() => void) | null>(null);
   const onCloseRef = useRef(onClose);
   const titleId = useId();
@@ -113,6 +114,13 @@ export function MobileActionSheet({
     }
   }, []);
 
+  const cancelPendingFocusRaf = useCallback(() => {
+    if (focusRafRef.current !== null) {
+      window.cancelAnimationFrame(focusRafRef.current);
+      focusRafRef.current = null;
+    }
+  }, []);
+
   const closeFromPointer = useCallback(() => {
     closedByPointerRef.current = true;
     onCloseRef.current();
@@ -122,6 +130,7 @@ export function MobileActionSheet({
     const el = dialogRef.current;
     if (!el) return;
     if (open && !el.open) {
+      cancelPendingFocusRaf();
       clearPanelDragStyles();
       previousFocusRef.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -129,13 +138,15 @@ export function MobileActionSheet({
       pointerActivatedRef.current = false;
       el.showModal();
     } else if (!open && el.open) {
+      cancelPendingFocusRaf();
       clearPanelDragStyles();
       el.close();
       const prev = previousFocusRef.current;
       previousFocusRef.current = null;
       const closedByPointer = closedByPointerRef.current;
       closedByPointerRef.current = false;
-      window.requestAnimationFrame(() => {
+      focusRafRef.current = window.requestAnimationFrame(() => {
+        focusRafRef.current = null;
         // Do not steal or blur focus if a follow-up modal opened after closing this sheet.
         if (document.querySelector('dialog[open]')) return;
         if (closedByPointer) {
@@ -148,7 +159,10 @@ export function MobileActionSheet({
         }
       });
     }
-  }, [open, clearPanelDragStyles]);
+    return () => {
+      cancelPendingFocusRaf();
+    };
+  }, [open, clearPanelDragStyles, cancelPendingFocusRaf]);
 
   useEffect(() => {
     if (!open) return;
@@ -450,6 +464,7 @@ export function MobileActionSheet({
 
   useEffect(() => {
     return () => {
+      cancelPendingFocusRaf();
       clearPanelDragStyles();
       const prev = previousFocusRef.current;
       previousFocusRef.current = null;
@@ -457,7 +472,7 @@ export function MobileActionSheet({
         prev.focus();
       }
     };
-  }, [clearPanelDragStyles]);
+  }, [clearPanelDragStyles, cancelPendingFocusRaf]);
 
   const closeFromButtonClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
     const isPointerClick = event.detail > 0 || pointerActivatedRef.current;

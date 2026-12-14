@@ -305,17 +305,23 @@
   }
 
   .meterFillInput {
+    inline-size: 100%;
     block-size: 100%;
     border-radius: 999px;
     background: var(--accent-primary);
-    transition: width 80ms linear;
+    transform-origin: left center;
+    will-change: transform;
+    transition: transform 80ms linear;
   }
 
   .meterFillOutput {
+    inline-size: 100%;
     block-size: 100%;
     border-radius: 999px;
     background: var(--status-success, #22c55e);
-    transition: width 80ms linear;
+    transform-origin: left center;
+    will-change: transform;
+    transition: transform 80ms linear;
   }
 
   .meterSweetSpot {

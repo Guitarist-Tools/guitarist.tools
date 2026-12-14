@@ -47,49 +47,53 @@ export function DisplacementFields({ value, onChange, current, results }: Displa
   return (
     <div className={styles.fields}>
       <fieldset className={styles.controls} disabled={Boolean(current)}>
-        <label>
-          {t('chords.transpose.mode')}
-          <select
-            value={value.mode}
-            onChange={(e) => onChange({ ...value, mode: e.target.value === 'echo' ? 'echo' : 'loop' })}
-          >
-            <option value="loop">{t('common.loop')}</option>
-            <option value="echo">{t('displacement.echo')}</option>
-          </select>
-        </label>
-        <label>
-          {t('metronome.meter')}
-          <select
-            value={value.meter}
-            onChange={(e) => onChange(resizePhrase(value, e.target.value as PhraseMeter, value.bars))}
-          >
-            {Object.keys(GROUPINGS).map((meter) => <option key={meter}>{meter}</option>)}
-          </select>
-        </label>
-        <label>
-          {t('ramp.bars')}
-          <select
-            value={value.bars}
-            onChange={(e) => onChange(resizePhrase(value, value.meter, e.target.value === '2' ? 2 : 1))}
-          >
-            <option value={1}>{t('callResp.oneBar')}</option>
-            <option value={2}>{t('callResp.twoBars')}</option>
-          </select>
-        </label>
-        {value.meter !== '4/4' && (
-          <label>
-            {t('metronome.accentPattern')}
-            <select value={value.grouping} onChange={(e) => onChange(regroupPhrase(value, e.target.value))}>
-              {GROUPINGS[value.meter].map((group) => <option key={group}>{group}</option>)}
+        <div className={styles.fieldGrid}>
+          <label className={styles.field}>
+            <span>{t('chords.transpose.mode')}</span>
+            <select
+              value={value.mode}
+              onChange={(e) => onChange({ ...value, mode: e.target.value === 'echo' ? 'echo' : 'loop' })}
+            >
+              <option value="loop">{t('common.loop')}</option>
+              <option value="echo">{t('displacement.echo')}</option>
             </select>
           </label>
-        )}
-        <Button size="sm" onClick={() => onChange({ ...DEFAULT_DISPLACEMENT, mode: value.mode })}>
-          {t('displacement.displaced')}
-        </Button>
-        <Button size="sm" onClick={() => onChange({ ...SEVEN_EIGHT_RIFF, mode: value.mode })}>
-          {t('displacement.riff')}
-        </Button>
+          <label className={styles.field}>
+            <span>{t('metronome.meter')}</span>
+            <select
+              value={value.meter}
+              onChange={(e) => onChange(resizePhrase(value, e.target.value as PhraseMeter, value.bars))}
+            >
+              {Object.keys(GROUPINGS).map((meter) => <option key={meter}>{meter}</option>)}
+            </select>
+          </label>
+          <label className={styles.field}>
+            <span>{t('ramp.bars')}</span>
+            <select
+              value={value.bars}
+              onChange={(e) => onChange(resizePhrase(value, value.meter, e.target.value === '2' ? 2 : 1))}
+            >
+              <option value={1}>{t('callResp.oneBar')}</option>
+              <option value={2}>{t('callResp.twoBars')}</option>
+            </select>
+          </label>
+          {value.meter !== '4/4' && (
+            <label className={styles.field}>
+              <span>{t('metronome.accentPattern')}</span>
+              <select value={value.grouping} onChange={(e) => onChange(regroupPhrase(value, e.target.value))}>
+                {GROUPINGS[value.meter].map((group) => <option key={group}>{group}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+        <div className={styles.presets}>
+          <Button size="sm" onClick={() => onChange({ ...DEFAULT_DISPLACEMENT, mode: value.mode })}>
+            {t('displacement.displaced')}
+          </Button>
+          <Button size="sm" onClick={() => onChange({ ...SEVEN_EIGHT_RIFF, mode: value.mode })}>
+            {t('displacement.riff')}
+          </Button>
+        </div>
       </fieldset>
       {Array.from({ length: value.bars }, (_, bar) => (
         <div key={bar} role="group" className={styles.bar} aria-label={t('callResp.barLabel', { n: bar + 1 })}>

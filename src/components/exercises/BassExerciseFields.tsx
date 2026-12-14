@@ -101,30 +101,32 @@ export function BassExerciseControls({
       </div>
       <div className={styles.subControlRow}>
         <div className={styles.inlineControls}>
-          <label className={styles.selectPair}>
-            <span className={styles.inlineLabel}>{t('fretboard.root')}</span>
-            <select
-              className={styles.compactSelect}
-              value={value.rootIndex}
-              onChange={(event) => update({ rootIndex: Number(event.target.value) })}
-            >
-              {NOTES.map((note, idx) => <option key={note} value={idx}>{note}</option>)}
-            </select>
-          </label>
-          {isScaleNeckMode && (
+          <div className={styles.selectGrid}>
             <label className={styles.selectPair}>
-              <span className={styles.inlineLabel}>{t('bass.drill.scaleLabel')}</span>
+              <span className={styles.inlineLabel}>{t('fretboard.root')}</span>
               <select
                 className={styles.compactSelect}
-                value={value.scaleType}
-                onChange={(event) => update({ scaleType: event.target.value as ScaleType })}
+                value={value.rootIndex}
+                onChange={(event) => update({ rootIndex: Number(event.target.value) })}
               >
-                {BASS_SCALE_OPTIONS.map((scale) => (
-                  <option key={scale} value={scale}>{t(`builder.scale.${scale}`)}</option>
-                ))}
+                {NOTES.map((note, idx) => <option key={note} value={idx}>{note}</option>)}
               </select>
             </label>
-          )}
+            {isScaleNeckMode && (
+              <label className={styles.selectPair}>
+                <span className={styles.inlineLabel}>{t('bass.drill.scaleLabel')}</span>
+                <select
+                  className={styles.compactSelect}
+                  value={value.scaleType}
+                  onChange={(event) => update({ scaleType: event.target.value as ScaleType })}
+                >
+                  {BASS_SCALE_OPTIONS.map((scale) => (
+                    <option key={scale} value={scale}>{t(`builder.scale.${scale}`)}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
           {supportsFingering && choices<BassExerciseSettings['dotLabelMode']>(
             t('bass.drill.dotDisplayLabel'),
             [
@@ -134,22 +136,24 @@ export function BassExerciseControls({
             value.dotLabelMode,
             (dotLabelMode) => update({ dotLabelMode }),
           )}
-          <label className={styles.toggleLabel}>
-            <input
-              type="checkbox"
-              checked={value.showGuideTones}
-              onChange={(event) => update({ showGuideTones: event.target.checked })}
-            />
-            <span>{t('bass.drill.highlight')}</span>
-          </label>
-          <label className={styles.toggleLabel}>
-            <input
-              type="checkbox"
-              checked={value.autoAdvance}
-              onChange={(event) => update({ autoAdvance: event.target.checked })}
-            />
-            <span>{t('common.loop')}</span>
-          </label>
+          <div className={styles.toggleRow}>
+            <label className={styles.toggleLabel}>
+              <input
+                type="checkbox"
+                checked={value.showGuideTones}
+                onChange={(event) => update({ showGuideTones: event.target.checked })}
+              />
+              <span>{t('bass.drill.highlight')}</span>
+            </label>
+            <label className={styles.toggleLabel}>
+              <input
+                type="checkbox"
+                checked={value.autoAdvance}
+                onChange={(event) => update({ autoAdvance: event.target.checked })}
+              />
+              <span>{t('common.loop')}</span>
+            </label>
+          </div>
         </div>
         {status}
       </div>

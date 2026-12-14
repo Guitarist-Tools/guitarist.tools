@@ -27,7 +27,14 @@ import {
   createUid,
   getFolderBreadcrumbs,
   tabBarsToAsciiSnippet,
+  type CustomTabDocument,
 } from '../../domain/tabBuilder';
+import {
+  getActiveDocumentTrack,
+  updateActiveTrackBars,
+  updateActiveTrackTuning,
+  updateTrackProps,
+} from '../../domain/tabTracks';
 import { isCapabilityVisibleInMode } from '../../domain/modes/specs';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { usePractice } from '../../state/store';
@@ -62,6 +69,67 @@ function initializeBlockBars(block: WorkoutBlock | null, tuning: GuitarTuningCon
 
 function hasAnyNotes(bars: readonly TabBar[]): boolean {
   return bars.some((b) => b.columns.some((c) => c.notes.length > 0));
+}
+
+function tuningsEqual(a: GuitarTuningConfig, b: GuitarTuningConfig): boolean {
+  return (
+    a.stringCount === b.stringCount &&
+    a.presetId === b.presetId &&
+    a.midiNotes.length === b.midiNotes.length &&
+    a.midiNotes.every((midi, idx) => midi === b.midiNotes[idx])
+  );
+}
+
+/**
+ * Builds the `CustomTabDocument` to save to Tab Library from the block editor,
+ * preserving secondary tracks and document/track metadata when updating an existing tab.
+ */
+function buildSavedBlockTabDocument(params: {
+  existing: CustomTabDocument | undefined;
+  docId: string;
+  title: string;
+  defaultArtist: string;
+  bpm: number;
+  tuning: GuitarTuningConfig;
+  capo: number | undefined;
+  bars: TabBar[];
+  instrument: InstrumentFamily;
+  now: string;
+}): CustomTabDocument {
+  const { existing, docId, title, defaultArtist, bpm, tuning, capo, bars, instrument, now } = params;
+  if (!existing) {
+    return {
+      id: docId,
+      title,
+      artist: defaultArtist,
+      folderId: null,
+      bpm,
+      tuning,
+      capo,
+      bars,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  const activeTrack = getActiveDocumentTrack(existing);
+  const existingTuning = normalizeGuitarTuning(activeTrack.tuning ?? existing.tuning, instrument);
+  let updated = tuningsEqual(existingTuning, tuning)
+    ? updateActiveTrackBars(existing, bars)
+    : updateActiveTrackTuning(existing, tuning, bars);
+
+  if (updated.tracks && updated.tracks.length > 0) {
+    updated = updateTrackProps(updated, getActiveDocumentTrack(updated).id, { capo });
+  } else {
+    updated = { ...updated, capo };
+  }
+
+  return {
+    ...updated,
+    title,
+    bpm,
+    updatedAt: now,
+  };
 }
 
 /**
@@ -140,9 +208,10 @@ export function BlockEditorModal({
     if (!tabId) return;
     const found = library.tabs.find((t) => t.id === tabId);
     if (!found) return;
-    setTabTuning(normalizeGuitarTuning(found.tuning, effectiveInstrument));
-    setTabBars(found.bars);
-    setTabCapo(found.capo);
+    const activeTrack = getActiveDocumentTrack(found);
+    setTabTuning(normalizeGuitarTuning(activeTrack.tuning ?? found.tuning, effectiveInstrument));
+    setTabBars(activeTrack.bars);
+    setTabCapo(activeTrack.capo ?? found.capo);
     setDefaultBpm(found.bpm);
     setTabSourceBpm(undefined);
     if (!title.trim() || title === t('builder.customDrill') || title === 'Custom Technique Drill') {
@@ -153,20 +222,21 @@ export function BlockEditorModal({
   const handleSaveToLibrary = () => {
     const now = new Date().toISOString();
     const docId = linkedTabId || createUid('tabdoc');
-    const existing = library.tabs.find((t) => t.id === docId);
-    upsertTab({
-      id: docId,
-      title: title.trim() || block.title || t('builder.routineExerciseTab'),
-      artist: existing?.artist ?? t('builder.routineBuilder'),
-      folderId: existing?.folderId ?? null,
-      bpm: tabSourceBpm ?? defaultBpm,
-      tuning: tabTuning,
-      capo: tabCapo,
-      bars: tabBars,
-      starred: existing?.starred,
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now,
-    });
+    const existing = allTabs.tabs.find((tab) => tab.id === docId);
+    upsertTab(
+      buildSavedBlockTabDocument({
+        existing,
+        docId,
+        title: title.trim() || block.title || t('builder.routineExerciseTab'),
+        defaultArtist: t('builder.routineBuilder'),
+        bpm: tabSourceBpm ?? defaultBpm,
+        tuning: tabTuning,
+        capo: tabCapo,
+        bars: tabBars,
+        instrument: effectiveInstrument,
+        now,
+      }),
+    );
     setLinkedTabId(docId);
     showAppToast({ tone: 'success', message: t('common.saved') });
   };

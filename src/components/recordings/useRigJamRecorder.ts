@@ -85,8 +85,9 @@ export function useRigJamRecorder({
     },
   });
 
+  const { startRecording } = recorder;
   const startJam = useCallback(() => {
-    void recorder.startRecording(
+    void startRecording(
       {
         source: 'rig_jam',
         captureMode,
@@ -95,7 +96,7 @@ export function useRigJamRecorder({
       },
       0,
     );
-  }, [captureMode, recorder, rigName]);
+  }, [captureMode, rigName, startRecording]);
 
   const toggleCaptureMode = useCallback(() => {
     setCaptureMode((prev) => (prev === 'rig_di' ? 'rig_only' : 'rig_di'));

@@ -121,4 +121,17 @@ describe('saved chord sequences', () => {
     expect(parsed.frets).toEqual(step.frets);
     expect(parsed.sourceFrets).toEqual(step.sourceFrets);
   });
+
+  it('preserves valid ISO updatedAt timestamps through normalization and backup roundtrip and strips invalid values', () => {
+    const stamped: ChordSequence = {
+      ...cadence,
+      updatedAt: '2026-12-10T14:25:00.000Z',
+    };
+    const defaults = createInitialPracticeData();
+    const restored = parseBackup(serializeBackup({ ...defaults, chordSequences: [stamped] }), defaults);
+    expect(restored.ok && restored.data.chordSequences).toEqual([stamped]);
+
+    const [cleaned] = normalizeChordSequences([{ ...cadence, updatedAt: 'not-a-valid-date' }]);
+    expect(cleaned?.updatedAt).toBeUndefined();
+  });
 });

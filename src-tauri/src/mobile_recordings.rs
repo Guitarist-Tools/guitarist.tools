@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::mobile_recordings_dsp::{
-    BounceStemInput, SongMixBounceParams, bounce_song_mix, trim_wav_in_place,
+    BounceStemInput, SongMixBounceParams, bounce_song_mix, trim_wav_to_path,
 };
 use crate::storage::DesktopStorage;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -384,30 +384,68 @@ impl MobileRecordingsManager {
         if !is_safe_segment(&input.id) {
             return Err("Invalid recording identifier.".to_string());
         }
+        if !input.start_sec.is_finite() || !input.end_sec.is_finite() {
+            return Err("Trim range must be finite.".to_string());
+        }
+
+        let _guard = RECORDINGS_INDEX_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut list = load_index_unlocked(storage);
+        if !list.iter().any(|item| item.id == input.id) {
+            return Err("Recording not found.".to_string());
+        }
+
         let take_dir = storage.recordings_dir().join(&input.id);
         let wet_path = take_dir.join("wet.wav");
         if !wet_path.is_file() {
             return Err("Recording audio file not found.".to_string());
         }
 
+        let mut staged: Vec<(crate::temp_file::TempFileGuard, PathBuf)> = Vec::new();
+        let stage_path = |target: &Path| -> PathBuf {
+            let mut os = target.as_os_str().to_os_string();
+            os.push(".trim.part");
+            PathBuf::from(os)
+        };
+
+        let wet_staged = stage_path(&wet_path);
+        let wet_guard = crate::temp_file::TempFileGuard::new(wet_staged.clone());
         let (new_duration, wet_peaks) =
-            trim_wav_in_place(&wet_path, input.start_sec, input.end_sec)?;
+            trim_wav_to_path(&wet_path, &wet_staged, input.start_sec, input.end_sec)?;
+        staged.push((wet_guard, wet_path));
+
         let dry_path = take_dir.join("dry_di.wav");
         if dry_path.is_file() {
-            let _ = trim_wav_in_place(&dry_path, input.start_sec, input.end_sec)?;
+            let dry_staged = stage_path(&dry_path);
+            let dry_guard = crate::temp_file::TempFileGuard::new(dry_staged.clone());
+            let _ = trim_wav_to_path(&dry_path, &dry_staged, input.start_sec, input.end_sec)?;
+            staged.push((dry_guard, dry_path));
         }
+
         let mix_path = take_dir.join("mix.wav");
         let mix_peaks = if mix_path.is_file() {
-            let (_, peaks) = trim_wav_in_place(&mix_path, input.start_sec, input.end_sec)?;
+            let mix_staged = stage_path(&mix_path);
+            let mix_guard = crate::temp_file::TempFileGuard::new(mix_staged.clone());
+            let (_, peaks) =
+                trim_wav_to_path(&mix_path, &mix_staged, input.start_sec, input.end_sec)?;
+            staged.push((mix_guard, mix_path));
             peaks
         } else {
             Vec::new()
         };
 
-        let _guard = RECORDINGS_INDEX_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut list = load_index_unlocked(storage);
+        // All stems trimmed successfully; atomically promote every staged `.trim.part` into place.
+        for (tmp_guard, final_path) in staged {
+            fs::rename(tmp_guard.path(), &final_path).map_err(|e| {
+                format!(
+                    "Failed committing trimmed audio {}: {e}",
+                    final_path.display()
+                )
+            })?;
+            tmp_guard.defuse();
+        }
+
         let Some(take) = list.iter_mut().find(|item| item.id == input.id) else {
             return Err("Recording not found.".to_string());
         };
@@ -1202,6 +1240,80 @@ mod tests {
         assert!(dest.is_file());
         assert_eq!(file_name, "Master_Riff__Take__1_Guitar.wav");
         assert!(prepare_wav_copy(&storage, &mgr, &export_dir, "../escape", "wet").is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn staged_trim_leaves_wet_wav_and_meta_intact_and_cleans_parts_when_mix_wav_is_corrupt() {
+        let (root, storage) = temp_storage("staged-trim-atomic");
+        let mgr = MobileRecordingsManager::new();
+        let take_id = "rec-atomic-1".to_string();
+        let take_dir = storage.recordings_dir().join(&take_id);
+        let samples = vec![0.4_f32; 48_000 * 2]; // 1.0s stereo
+        write_pcm24_wav_atomic(&take_dir.join("wet.wav"), 48_000, 2, &samples).expect("write wet");
+        // Write corrupt non-WAV garbage as mix.wav so trimming mix.wav fails after wet.wav stages.
+        fs::write(take_dir.join("mix.wav"), b"NOT_A_VALID_WAV_FILE").expect("write corrupt mix");
+
+        let take = RecordingTake {
+            id: take_id.clone(),
+            title: "Atomic Trim Test".to_string(),
+            source: RecordingSource::SongTake,
+            capture_mode: CaptureMode::RigMix,
+            created_at_iso: "2026-12-10T00:00:00Z".to_string(),
+            duration_sec: 1.0,
+            sample_rate: 48_000,
+            song_id: Some("song-1".to_string()),
+            song_title: Some("Song".to_string()),
+            song_artist: None,
+            song_start_sec: Some(0.0),
+            playback_rate: Some(1.0),
+            rig_name: Some("5153".to_string()),
+            bpm: Some(120.0),
+            starred: false,
+            has_wet: true,
+            has_dry_di: false,
+            has_mix: true,
+            wet_peaks: vec![0.4; 8],
+            mix_peaks: vec![0.5; 8],
+            markers: Vec::new(),
+            total_bytes: compute_take_bytes(&take_dir),
+            dropped_frames: 0,
+            clipped: false,
+            synced_to_desktop: true,
+            synced_at_iso: Some("2026-12-10T00:01:00Z".to_string()),
+            source_device_name: Some("iPhone".to_string()),
+        };
+        mgr.save_take(&storage, &take).expect("save take");
+
+        let original_wet_bytes = fs::read(take_dir.join("wet.wav")).expect("read wet before");
+        let original_meta_bytes = fs::read(take_dir.join("meta.json")).expect("read meta before");
+
+        let err = mgr
+            .trim(
+                &storage,
+                TrimRecordingInput {
+                    id: take_id,
+                    start_sec: 0.2,
+                    end_sec: 0.7,
+                },
+            )
+            .expect_err("corrupt mix.wav must fail trim");
+        assert_ne!(err, "");
+
+        // Original wet.wav and meta.json must be completely untouched
+        assert_eq!(
+            fs::read(take_dir.join("wet.wav")).expect("read wet after"),
+            original_wet_bytes
+        );
+        assert_eq!(
+            fs::read(take_dir.join("meta.json")).expect("read meta after"),
+            original_meta_bytes
+        );
+        // Zero leftover .trim.part files
+        assert!(!take_dir.join("wet.wav.trim.part").exists());
+        assert!(!take_dir.join("dry_di.wav.trim.part").exists());
+        assert!(!take_dir.join("mix.wav.trim.part").exists());
 
         let _ = fs::remove_dir_all(&root);
     }

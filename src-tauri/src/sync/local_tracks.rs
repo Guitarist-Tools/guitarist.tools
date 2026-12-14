@@ -7,8 +7,8 @@
 use std::fs;
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use serde_json::{Value, json};
@@ -22,6 +22,9 @@ use super::http::{
 
 const SYNCED_INDEX_FILE: &str = "jobs.json";
 const MAX_LOCAL_TRACK_CONNS: usize = 32;
+
+static SYNCED_JOBS_LOCK: Mutex<()> = Mutex::new(());
+static SYNCED_JOBS_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 struct ActiveLocalConnGuard {
     counter: Arc<AtomicUsize>,
@@ -78,8 +81,7 @@ pub fn spawn_local_tracks_server(
     Ok(format!("http://127.0.0.1:{port}"))
 }
 
-/// Reads all locally synced `TrackJobRecord` JSON objects from `<data_dir>/synced-tracks/jobs.json`.
-pub fn load_synced_jobs(storage: &DesktopStorage) -> Vec<Value> {
+fn load_synced_jobs_unlocked(storage: &DesktopStorage) -> Vec<Value> {
     let index_path = storage.synced_tracks_dir().join(SYNCED_INDEX_FILE);
     let Ok(raw) = fs::read_to_string(index_path) else {
         return Vec::new();
@@ -87,19 +89,30 @@ pub fn load_synced_jobs(storage: &DesktopStorage) -> Vec<Value> {
     serde_json::from_str::<Vec<Value>>(&raw).unwrap_or_default()
 }
 
+/// Reads all locally synced `TrackJobRecord` JSON objects from `<data_dir>/synced-tracks/jobs.json`.
+pub fn load_synced_jobs(storage: &DesktopStorage) -> Vec<Value> {
+    let _guard = SYNCED_JOBS_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    load_synced_jobs_unlocked(storage)
+}
+
 /// Inserts or updates a synced `TrackJobRecord` in `<data_dir>/synced-tracks/jobs.json`.
 pub fn upsert_synced_job(storage: &DesktopStorage, job: Value) -> Result<(), String> {
     let dir = storage.synced_tracks_dir();
     fs::create_dir_all(&dir)
         .map_err(|e| format!("Failed creating synced-tracks directory: {e}"))?;
-    let Some(job_id) = job.get("id").and_then(Value::as_str) else {
+    let Some(job_id) = job.get("id").and_then(Value::as_str).map(str::to_string) else {
         return Err("Synced job record is missing id".to_string());
     };
 
-    let mut jobs = load_synced_jobs(storage);
+    let _guard = SYNCED_JOBS_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut jobs = load_synced_jobs_unlocked(storage);
     if let Some(existing) = jobs
         .iter_mut()
-        .find(|j| j.get("id").and_then(Value::as_str) == Some(job_id))
+        .find(|j| j.get("id").and_then(Value::as_str) == Some(job_id.as_str()))
     {
         *existing = job;
     } else {
@@ -113,12 +126,15 @@ pub fn delete_synced_job(storage: &DesktopStorage, job_id: &str) -> Result<(), S
     if !is_safe_segment(job_id) {
         return Err("Invalid song id".to_string());
     }
+    let _guard = SYNCED_JOBS_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let dir = storage.synced_tracks_dir();
     let job_dir = dir.join(job_id);
     if job_dir.is_dir() {
         let _ = fs::remove_dir_all(&job_dir);
     }
-    let jobs: Vec<Value> = load_synced_jobs(storage)
+    let jobs: Vec<Value> = load_synced_jobs_unlocked(storage)
         .into_iter()
         .filter(|j| j.get("id").and_then(Value::as_str) != Some(job_id))
         .collect();
@@ -128,7 +144,9 @@ pub fn delete_synced_job(storage: &DesktopStorage, job_id: &str) -> Result<(), S
 fn write_jobs_index(dir: &Path, jobs: &[Value]) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| format!("Failed creating {}: {e}", dir.display()))?;
     let path = dir.join(SYNCED_INDEX_FILE);
-    let tmp_guard = crate::temp_file::TempFileGuard::new(dir.join("jobs.json.tmp"));
+    let seq = SYNCED_JOBS_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_name = format!("jobs.{}.{seq}.tmp", std::process::id());
+    let tmp_guard = crate::temp_file::TempFileGuard::new(dir.join(tmp_name));
     let serialized =
         serde_json::to_string_pretty(jobs).map_err(|e| format!("Serialize jobs failed: {e}"))?;
     fs::write(tmp_guard.path(), serialized).map_err(|e| format!("Write temp jobs failed: {e}"))?;
@@ -433,8 +451,87 @@ mod tests {
 
         let err = write_jobs_index(&dir, &[]).unwrap_err();
         assert!(err.contains("Commit jobs index failed"), "err={err}");
-        assert!(!dir.join("jobs.json.tmp").exists());
+        let leftover_tmps: Vec<_> = fs::read_dir(&dir)
+            .expect("read_dir")
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(
+            leftover_tmps.is_empty(),
+            "expected no leftover .tmp files, found {leftover_tmps:?}"
+        );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_upserts_and_deletes_preserve_valid_json_without_lost_updates() {
+        use std::collections::HashSet;
+
+        let root =
+            std::env::temp_dir().join(format!("gt-local-tracks-conc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let storage = Arc::new(
+            DesktopStorage::new(root.join("cfg"), root.join("data"), false).expect("storage"),
+        );
+
+        // Seed 8 jobs that will be deleted concurrently by worker threads
+        for idx in 0..8 {
+            upsert_synced_job(
+                &storage,
+                json!({ "id": format!("del-{idx}"), "song_title": format!("Delete {idx}") }),
+            )
+            .expect("seed delete job");
+        }
+
+        let mut handles = Vec::new();
+        // 4 writer threads each inserting 10 unique persistent jobs (40 total)
+        for t in 0..4 {
+            let st = Arc::clone(&storage);
+            handles.push(thread::spawn(move || {
+                for j in 0..10 {
+                    let id = format!("keep-{t}-{j}");
+                    upsert_synced_job(
+                        &st,
+                        json!({ "id": id, "song_title": format!("Keep {t}-{j}") }),
+                    )
+                    .expect("concurrent upsert");
+                }
+            }));
+        }
+        // 2 deleter threads removing the 8 seeded jobs concurrently
+        for d in 0..2 {
+            let st = Arc::clone(&storage);
+            handles.push(thread::spawn(move || {
+                for idx in (d * 4)..((d + 1) * 4) {
+                    delete_synced_job(&st, &format!("del-{idx}")).expect("concurrent delete");
+                }
+            }));
+        }
+
+        for h in handles {
+            h.join().expect("worker joined");
+        }
+
+        // Index on disk must be valid JSON containing all 40 kept jobs and zero deleted jobs
+        let raw = fs::read_to_string(storage.synced_tracks_dir().join(SYNCED_INDEX_FILE))
+            .expect("read jobs.json");
+        let parsed: Vec<Value> = serde_json::from_str(&raw).expect("valid JSON");
+        let ids: HashSet<String> = parsed
+            .iter()
+            .filter_map(|v| v.get("id").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        assert_eq!(parsed.len(), 40);
+        assert_eq!(ids.len(), 40);
+        for t in 0..4 {
+            for j in 0..10 {
+                assert!(ids.contains(&format!("keep-{t}-{j}")));
+            }
+        }
+        for idx in 0..8 {
+            assert!(!ids.contains(&format!("del-{idx}")));
+        }
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

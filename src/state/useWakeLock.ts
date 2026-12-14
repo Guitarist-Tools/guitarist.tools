@@ -8,46 +8,64 @@ interface WakeLockSentinelLike {
 
 /** Keeps the mobile/tablet screen awake during active guitar practice sessions. */
 export function useWakeLock() {
-  const isSupported = typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+  const isSupported =
+    typeof navigator !== 'undefined' &&
+    'wakeLock' in navigator &&
+    Boolean((navigator as { wakeLock?: unknown }).wakeLock);
   const [isActive, setIsActive] = useState(false);
   const wantActiveRef = useRef(false);
   const sentinelRef = useRef<WakeLockSentinelLike | null>(null);
+  const acquireSeqRef = useRef(0);
 
   const acquire = useCallback(async () => {
     if (!isSupported) return;
+    const seq = ++acquireSeqRef.current;
     try {
-      const nav = navigator as unknown as { wakeLock: { request: (t: 'screen') => Promise<WakeLockSentinelLike> } };
+      const nav = navigator as unknown as {
+        wakeLock: { request: (t: 'screen') => Promise<WakeLockSentinelLike> };
+      };
       const sentinel = await nav.wakeLock.request('screen');
-      if (!wantActiveRef.current) {
-        try {
-          await sentinel.release();
-        } catch {
-          // Already released.
+      if (!wantActiveRef.current || seq !== acquireSeqRef.current) {
+        await sentinel.release().catch(() => {});
+        return;
+      }
+      const prevSentinel = sentinelRef.current;
+      if (prevSentinel && prevSentinel !== sentinel) {
+        sentinelRef.current = null;
+        await prevSentinel.release().catch(() => {});
+        if (!wantActiveRef.current || seq !== acquireSeqRef.current) {
+          await sentinel.release().catch(() => {});
+          return;
         }
+      }
+      if (sentinel.released) {
+        setIsActive(false);
         return;
       }
       sentinelRef.current = sentinel;
       setIsActive(true);
       sentinel.addEventListener('release', () => {
-        sentinelRef.current = null;
-        setIsActive(false);
+        if (sentinelRef.current === sentinel) {
+          sentinelRef.current = null;
+          setIsActive(false);
+        }
       });
     } catch {
-      setIsActive(false);
+      if (seq === acquireSeqRef.current) {
+        setIsActive(false);
+      }
     }
   }, [isSupported]);
 
   const release = useCallback(async () => {
     wantActiveRef.current = false;
-    if (sentinelRef.current) {
-      try {
-        await sentinelRef.current.release();
-      } catch {
-        // Already released.
-      }
-      sentinelRef.current = null;
-    }
+    acquireSeqRef.current += 1;
+    const current = sentinelRef.current;
+    sentinelRef.current = null;
     setIsActive(false);
+    if (current) {
+      await current.release().catch(() => {});
+    }
   }, []);
 
   const toggle = useCallback(() => {
@@ -61,7 +79,11 @@ export function useWakeLock() {
 
   useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState === 'visible' && wantActiveRef.current && !sentinelRef.current) {
+      if (
+        document.visibilityState === 'visible' &&
+        wantActiveRef.current &&
+        (!sentinelRef.current || sentinelRef.current.released)
+      ) {
         void acquire();
       }
     };

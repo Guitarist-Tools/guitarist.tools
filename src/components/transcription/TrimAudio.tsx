@@ -130,12 +130,14 @@ export function TrimAudio({project, buffer, save, close}: {
     </>}>
     <div className={styles.stack}>
       <strong>{passage.name || t('transcription.passage') + ' ' + (active+1)} · {time(passage.start)} – {time(passage.end)}</strong>
-      <div className={styles.row}>
-        <label>{t('transcription.before')}
+      <div className={styles.fieldGrid}>
+        <label className={styles.field}>
+          <span>{t('transcription.before')}</span>
           <input type="number" min="0" max={passage.start} step="0.001" disabled={busy} value={before}
             onChange={e => {setPreview(undefined); setBefore(e.target.value);}}/>
         </label>
-        <label>{t('transcription.after')}
+        <label className={styles.field}>
+          <span>{t('transcription.after')}</span>
           <input type="number" min="0" max={duration-passage.end} step="0.001" disabled={busy} value={after}
             onChange={e => {setPreview(undefined); setAfter(e.target.value);}}/>
         </label>

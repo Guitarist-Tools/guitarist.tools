@@ -540,3 +540,399 @@ test.describe('Batch 2 Accessibility & Offline Icon Font Regression Gate', () =>
     errors.assertClean();
   });
 });
+
+test.describe('Batch 2 Accessibility Contrast & Indicators Regression Gate (AUD-009..013)', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    test(`dimmed Songs rows, Landing Songs mock is-dimmed, and PedalboardModal with bypassed pedal pass axe color-contrast in ${theme} mode`, async ({
+      page,
+    }) => {
+      test.setTimeout(60_000);
+      await stubExternalNetwork(page);
+      const errors = await abortGoogleFontsAndTrackErrors(page);
+      await installDesktopHarness(page);
+      await initTheme(page, theme);
+
+      // 1. Landing Songs mock with is-dimmed rows active (simulating Solo isolation)
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
+      const heroSongs = page.locator('[data-hero-mock="songs"]');
+      await expect(heroSongs).toBeVisible();
+      await page.evaluate(() => {
+        const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-hero-mock="songs"] .gms-stem-row'));
+        for (const row of rows.slice(1)) row.classList.add('is-dimmed');
+      });
+      await assertAxeClean(page, `Landing Songs mock is-dimmed (${theme})`, {
+        include: '[data-hero-mock="songs"]',
+        onlyRules: ['color-contrast'],
+      });
+
+      // 2. Desktop Songs Studio with Solo active (triggers .stemRowDimmed on other stems)
+      await gotoAppRoute(page, '#/track-extraction');
+      await page.getByText('Neon Riff (Studio Session)').first().click();
+      const soloLeadBtn = page.getByRole('button', { name: 'Solo Lead Guitar' });
+      await expect(soloLeadBtn).toBeVisible();
+      await soloLeadBtn.click();
+      await expect(soloLeadBtn).toHaveAttribute('aria-pressed', 'true');
+      await assertAxeClean(page, `Desktop Songs Studio Solo dimmed (${theme})`, {
+        onlyRules: ['color-contrast'],
+      });
+
+      // 3. PedalboardModal with bypassed pedal
+      await gotoAppRoute(page, '#/tabs');
+      await page.getByRole('button', { name: /New Tab/i }).first().click();
+      await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+      await page.getByRole('button', { name: /Rig/i }).first().click();
+      const rigDialog = page.locator('dialog[open]').first();
+      await expect(rigDialog.getByRole('heading', { name: /Guitar Rig & Stompbox Pedalboard/i })).toBeVisible();
+      const firstPedalToggle = rigDialog.locator('button[data-block-switch="true"]').first();
+      await expect(firstPedalToggle).toBeVisible();
+      const initialPressed = await firstPedalToggle.getAttribute('aria-pressed');
+      if (initialPressed === 'true') {
+        await firstPedalToggle.click();
+      }
+      await expect(firstPedalToggle).toHaveAttribute('aria-pressed', 'false');
+      await assertAxeClean(page, `PedalboardModal bypassed pedal (${theme})`, {
+        onlyRules: ['color-contrast'],
+      });
+      await page.keyboard.press('Escape');
+
+      errors.assertClean();
+    });
+  }
+
+  test('Landing NAM Rigs .gmr-pedal focus ring in Light mode uses dark-surface --accent-on-dark (AUD-011)', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await initTheme(page, 'light');
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+    await page.click('[data-showcase-tab="rigs"]');
+    const heroRigs = page.locator('[data-hero-mock="rigs"]');
+    await expect(heroRigs).toBeVisible();
+
+    const firstPedal = heroRigs.locator('.gmr-pedal').first();
+    await expect(firstPedal).toBeVisible();
+    await page.keyboard.press('Tab');
+    await firstPedal.focus();
+
+    const colors = await firstPedal.evaluate((el) => {
+      const probe = document.createElement('span');
+      document.body.append(probe);
+      probe.style.color = 'var(--accent-on-dark)';
+      const expected = getComputedStyle(probe).color;
+      probe.remove();
+
+      const cs = getComputedStyle(el);
+      const boardCs = getComputedStyle(el.closest('.gmr-board-case')!);
+      const boardProbe = document.createElement('span');
+      el.closest('.gmr-board-case')!.append(boardProbe);
+      boardProbe.style.color = 'var(--focus-ring)';
+      const boardFocusRing = getComputedStyle(boardProbe).color;
+      boardProbe.remove();
+
+      return {
+        expected,
+        boardFocusRing,
+        outlineColor: cs.outlineColor,
+        outlineStyle: cs.outlineStyle,
+        boardColor: boardCs.color,
+      };
+    });
+
+    expect(colors.boardFocusRing).toBe(colors.expected);
+    if (colors.outlineStyle !== 'none') {
+      expect(colors.outlineColor).toBe(colors.expected);
+    }
+
+    errors.assertClean();
+  });
+
+  test('SessionPage completed step pill exposes completed accessible name and decorative check icon (AUD-012)', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await initTheme(page, 'dark');
+
+    await gotoAppRoute(page, '#/session/daily');
+    const stepNav = page.getByRole('navigation', { name: 'Workout exercises' });
+    await expect(stepNav).toBeVisible();
+    const firstPill = stepNav.getByRole('button').first();
+    await expect(firstPill).toHaveAttribute('aria-current', 'step');
+    await expect(firstPill).not.toHaveAccessibleName(/Completed/i);
+
+    await page.getByRole('button', { name: /Done & Next/i }).click();
+
+    await expect(firstPill).toHaveAccessibleName(/\(Completed\)/);
+    const checkIcon = firstPill.locator('.material-symbols-outlined[aria-hidden="true"]');
+    await expect(checkIcon).toHaveText('check');
+    await expect(checkIcon).toBeVisible();
+    await assertAxeClean(page, 'SessionPage completed step pill');
+
+    errors.assertClean();
+  });
+
+  test('studio, walnut, and manuscript themes pass axe contrast checks across Settings and Songs Studio (AUD-009, AUD-013)', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await stubExternalNetwork(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await installDesktopHarness(page);
+
+    await gotoAppRoute(page, '#/settings');
+    for (const preset of ['studio', 'walnut', 'manuscript'] as const) {
+      await page.evaluate((p: 'studio' | 'walnut' | 'manuscript') => {
+        window.gtAppearance.setPreference(p);
+      }, preset);
+      await gotoAppRoute(page, '#/settings');
+      await expect(page.locator('html')).toHaveAttribute('data-preset', preset);
+      await assertAxeClean(page, `Theme preset ${preset} #/settings`, {
+        onlyRules: ['color-contrast'],
+      });
+
+      await gotoAppRoute(page, '#/track-extraction');
+      await page.getByText('Neon Riff (Studio Session)').first().click();
+      await expect(page.getByRole('button', { name: 'Solo Lead Guitar' })).toBeVisible();
+      await assertAxeClean(page, `Theme preset ${preset} #/track-extraction`, {
+        onlyRules: ['color-contrast'],
+      });
+    }
+
+    errors.assertClean();
+  });
+});
+
+test.describe('Batch 3 Accessibility Keyboard, Focus & ARIA Regression Gate (AUD-014..019)', () => {
+  test('Skip-to-content link preserves HashRouter routes (#/settings, #/tabs) and focuses landing <main> targets (AUD-014)', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await initTheme(page, 'dark');
+
+    // 1. SPA routes under HashRouter
+    for (const [idx, route] of (['#/settings', '#/tabs'] as const).entries()) {
+      await gotoAppRoute(page, route);
+      if (idx > 0) {
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.locator('#main-content').waitFor({ state: 'visible' });
+      }
+      await page.keyboard.press('Tab');
+      const skipLink = page.locator('a.skip-link');
+      await expect(skipLink).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#main-content')).toBeFocused();
+      const hash = await page.evaluate(() => window.location.hash);
+      expect(hash).toBe(route);
+    }
+
+    // 2. Static landing pages focus <main tabindex="-1">
+    const landingChecks = [
+      { route: '/', mainId: 'landing-main' },
+      { route: '/guitar/', mainId: 'guitar-main' },
+      { route: '/bass/', mainId: 'bass-main' },
+    ] as const;
+
+    for (const { route, mainId } of landingChecks) {
+      await page.goto(route, { waitUntil: 'domcontentloaded' });
+      const main = page.locator(`#${mainId}`);
+      await expect(main).toHaveAttribute('tabindex', '-1');
+      await page.keyboard.press('Tab');
+      const skipLink = page.locator('a.skip-link');
+      await expect(skipLink).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(main).toBeFocused();
+    }
+
+    errors.assertClean();
+  });
+
+  test('Statistics drilldown and Session completion manage focus cleanly (AUD-015)', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await initTheme(page, 'dark');
+
+    // 1. Seed a practice activity and verify Statistics drilldown focus enters <h2> and restores on Back
+    await page.addInitScript(() => {
+      const nowIso = new Date().toISOString();
+      window.localStorage.setItem(
+        'guitarist_tools_v2_data',
+        JSON.stringify({
+          version: 2,
+          sessions: [],
+          bpmLogs: [],
+          customWorkouts: [
+            {
+              id: 'e2e-focus-workout',
+              name: 'Focus Check Workout',
+              description: 'Single-step focus test',
+              updatedAt: nowIso,
+              blocks: [
+                {
+                  id: 'b-1',
+                  exerciseId: 'ex-1',
+                  title: 'Warm-up Spider',
+                  subtitle: '',
+                  category: 'rhythm',
+                  mode: 'timer',
+                  durationMin: 2,
+                  defaultBpm: 90,
+                  graduationBpm: 120,
+                  subdivision: 1,
+                  beatsPerBar: 4,
+                  cues: [],
+                },
+              ],
+            },
+          ],
+          practiceActivities: [
+            {
+              id: 'e2e-act-1',
+              source: 'exercise',
+              category: 'rhythm',
+              itemId: 'exercise:gallop-sync',
+              title: 'Gallop Sync',
+              startedAtIso: nowIso,
+              endedAtIso: nowIso,
+              durationSec: 240,
+              instrument: 'guitar',
+              metrics: { bpm: 120, accuracyPct: 93 },
+            },
+          ],
+        }),
+      );
+    });
+
+    await gotoAppRoute(page, '#/statistics');
+    // Heatmap day jump switches to Activity Log tab and focuses the destination heading
+    await page.getByRole('button', { name: /Inspect/i }).first().click();
+    const logHeading = page.getByRole('heading', { level: 2, name: /Activity Log/i });
+    await expect(logHeading).toBeVisible();
+    await expect(logHeading).toBeFocused();
+
+    // Entering drilldown focuses the drilldown <h2>; Back restores focus to the active tab
+    await page.getByRole('button', { name: 'Gallop Sync', exact: true }).click();
+    const drillHeading = page.getByRole('heading', { level: 2, name: /Gallop Sync/i });
+    await expect(drillHeading).toBeVisible();
+    await expect(drillHeading).toBeFocused();
+
+    await page.getByRole('button', { name: /Back to/i }).click();
+    await expect(page.getByRole('tab', { name: /Activity Log/i })).toBeFocused();
+
+    // 2. Complete a 1-step workout in SessionPage and verify completion <h1> receives focus
+    await gotoAppRoute(page, '#/session/e2e-focus-workout');
+    await page.getByRole('button', { name: /Finish/i }).click();
+    const summaryHeading = page.getByRole('heading', { level: 1, name: 'Focus Check Workout' });
+    await expect(summaryHeading).toBeVisible();
+    await expect(summaryHeading).toHaveAttribute('tabindex', '-1');
+    await expect(summaryHeading).toBeFocused();
+
+    errors.assertClean();
+  });
+
+  test('/bass/ Berklee teleprompter preserves focus on active cue button after keyboard Enter (AUD-016)', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await initTheme(page, 'dark');
+
+    await page.goto('/bass/', { waitUntil: 'domcontentloaded' });
+    const cueButtons = page.locator('#bass-teleprompter button.ex-cue-pill');
+    await expect(cueButtons).toHaveCount(5);
+
+    const thirdCue = cueButtons.nth(2);
+    await thirdCue.focus();
+    await expect(thirdCue).toBeFocused();
+    await page.keyboard.press('Enter');
+
+    await expect(thirdCue).toHaveAttribute('aria-pressed', 'true');
+    await expect(thirdCue).toBeFocused();
+
+    errors.assertClean();
+  });
+
+  test('BarContextMenu, RigBlockContextMenu, TabCommandPalette scroll, and ChordSequenceStep disclosure pass ARIA & keyboard gates (AUD-017, AUD-018, AUD-019)', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await stubExternalNetwork(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await initTheme(page, 'dark');
+
+    // 1. BarContextMenu open passes axe aria-required-children + TabCommandPalette keeps active option visible
+    await gotoAppRoute(page, '#/tabs');
+    await page.getByRole('button', { name: /New Tab/i }).first().click();
+    await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+
+    const barCell = page.getByRole('button', { name: /^Bar 1, step 1, string E,/ });
+    const barMenu = page.getByRole('menu', { name: 'Actions for Bar 1' });
+    await barCell.click({ button: 'right' });
+    await expect(barMenu).toBeVisible();
+    await assertAxeClean(page, 'BarContextMenu open aria-required-children', {
+      onlyRules: ['aria-required-children', 'aria-required-parent'],
+    });
+    await page.keyboard.press('Escape');
+    await expect(barMenu).toBeHidden();
+
+    // TabCommandPalette ArrowDown scrolls active option into view inside listbox
+    await barCell.click();
+    await page.keyboard.press('ControlOrMeta+e');
+    const combo = page.getByRole('combobox', { name: 'Search tab commands' });
+    await expect(combo).toBeVisible();
+    for (let i = 0; i < 18; i += 1) {
+      await page.keyboard.press('ArrowDown');
+    }
+    const activeVisibility = await page.evaluate(() => {
+      const list = document.querySelector<HTMLElement>('[role="listbox"]');
+      const active = list?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]');
+      if (!list || !active) return null;
+      const listRect = list.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      return {
+        scrollTop: list.scrollTop,
+        topOk: activeRect.top >= listRect.top - 1,
+        bottomOk: activeRect.bottom <= listRect.bottom + 1,
+      };
+    });
+    expect(activeVisibility).not.toBeNull();
+    expect(activeVisibility!.scrollTop).toBeGreaterThan(0);
+    expect(activeVisibility!.topOk).toBe(true);
+    expect(activeVisibility!.bottomOk).toBe(true);
+    await page.keyboard.press('Escape');
+
+    // 2. RigBlockContextMenu open passes axe aria-required-children
+    await gotoAppRoute(page, '#/rig-builder');
+    const rigBlock = page.locator('[data-block-switch="true"]').first();
+    await expect(rigBlock).toBeVisible();
+    await rigBlock.click({ button: 'right' });
+    const rigMenu = page.locator('[popover]:popover-open [role="menu"]').first();
+    await expect(rigMenu).toBeVisible();
+    await assertAxeClean(page, 'RigBlockContextMenu open aria-required-children', {
+      onlyRules: ['aria-required-children', 'aria-required-parent'],
+    });
+    await page.keyboard.press('Escape');
+    await expect(rigMenu).toBeHidden();
+
+    // 3. ChordSequenceStep popover sets aria-expanded="true" + role="dialog" when opened and resets on Escape
+    await gotoAppRoute(page, '#/chords');
+    await page.getByLabel('Open sequence').selectOption('minor-ii-v');
+    const pickerName = /Other voicings for chord 2/;
+    const pickerTrigger = page.getByRole('button', { name: pickerName });
+    await expect(pickerTrigger).toHaveAttribute('aria-haspopup', 'dialog');
+    await expect(pickerTrigger).toHaveAttribute('aria-expanded', 'false');
+    await pickerTrigger.click();
+    await expect(pickerTrigger).toHaveAttribute('aria-expanded', 'true');
+    const pickerDialog = page.getByRole('dialog', { name: pickerName });
+    await expect(pickerDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(pickerDialog).toBeHidden();
+    await expect(pickerTrigger).toHaveAttribute('aria-expanded', 'false');
+
+    errors.assertClean();
+  });
+});

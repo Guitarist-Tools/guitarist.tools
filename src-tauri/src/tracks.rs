@@ -3,7 +3,8 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -83,6 +84,7 @@ struct RunningProcess {
 #[derive(Default)]
 struct ManagerState {
     process: Option<RunningProcess>,
+    starting_child: Option<Child>,
     is_setting_up: bool,
     last_error: Option<String>,
 }
@@ -91,6 +93,7 @@ struct ManagerState {
 pub struct TracksEngineManager {
     state: Mutex<ManagerState>,
     startup_lock: Mutex<()>,
+    stop_epoch: Arc<AtomicU64>,
 }
 
 impl TracksEngineManager {
@@ -98,6 +101,7 @@ impl TracksEngineManager {
         Self {
             state: Mutex::new(ManagerState::default()),
             startup_lock: Mutex::new(()),
+            stop_epoch: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -202,6 +206,7 @@ impl TracksEngineManager {
             .startup_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let start_epoch = self.stop_epoch.load(Ordering::Acquire);
         let engine_dir = resolve_engine_dir(app).ok_or_else(|| {
             "Bundled Track Extraction engine directory was not found.".to_string()
         })?;
@@ -224,10 +229,14 @@ impl TracksEngineManager {
         if let Some(port) = existing_port
             && probe_health_http(port) == HealthProbeResult::Healthy
         {
+            if self.stop_epoch.load(Ordering::Acquire) != start_epoch {
+                return Err("Local Python engine startup was canceled.".to_string());
+            }
             return Ok(self.status(app, storage));
         }
 
-        self.stop();
+        // Stop any stale process without bumping `stop_epoch`, preserving any concurrent `stop()`.
+        self.stop_process_without_bumping_epoch();
 
         let python_path = find_ready_python(storage, Some(&engine_dir))
             .or_else(|| find_stt_ready_python(storage, Some(&engine_dir)))
@@ -241,6 +250,10 @@ impl TracksEngineManager {
         let ffmpeg_ready = has_ffmpeg_in_path(&path_env);
         let uv_ready = uv_bootstrap::find_existing_uv(storage, &path_env).is_some();
 
+        if self.stop_epoch.load(Ordering::Acquire) != start_epoch {
+            return Err("Local Python engine startup was canceled.".to_string());
+        }
+
         let port = pick_ephemeral_port()?;
         let log_path = storage_dir.join("engine.log");
         let mut child = spawn_uvicorn(
@@ -253,23 +266,59 @@ impl TracksEngineManager {
             port,
         )?;
 
-        if let Err(err) = wait_for_port_ready(&mut child, port, &log_path) {
-            let _ = child.kill();
-            let _ = child.wait();
-            if let Ok(mut guard) = self.state.lock() {
-                guard.last_error = Some(err.clone());
+        {
+            let mut guard = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if self.stop_epoch.load(Ordering::Acquire) != start_epoch {
+                drop(guard);
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("Local Python engine startup was canceled.".to_string());
             }
-            return Err(err);
+            guard.starting_child = Some(child);
         }
+
+        let wait_result =
+            wait_for_port_ready(&self.state, port, &log_path, &self.stop_epoch, start_epoch);
 
         {
             let mut guard = self
                 .state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let started_child = guard.starting_child.take();
+            let canceled = self.stop_epoch.load(Ordering::Acquire) != start_epoch;
+
+            if let Err(err) = wait_result {
+                if !canceled {
+                    guard.last_error = Some(err.clone());
+                }
+                drop(guard);
+                if let Some(mut proc_child) = started_child {
+                    let _ = proc_child.kill();
+                    let _ = proc_child.wait();
+                }
+                return Err(err);
+            }
+
+            if canceled {
+                drop(guard);
+                if let Some(mut proc_child) = started_child {
+                    let _ = proc_child.kill();
+                    let _ = proc_child.wait();
+                }
+                return Err("Local Python engine startup was canceled.".to_string());
+            }
+
+            let Some(running_child) = started_child else {
+                return Err("Local Python engine startup was canceled.".to_string());
+            };
+
             guard.last_error = None;
             guard.process = Some(RunningProcess {
-                child,
+                child: running_child,
                 port,
                 python_path,
                 storage_dir,
@@ -322,15 +371,27 @@ impl TracksEngineManager {
         self.ensure_started(app, storage)
     }
 
-    pub fn stop(&self) {
-        let mut guard = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(mut proc) = guard.process.take() {
+    fn stop_process_without_bumping_epoch(&self) {
+        let (proc_to_kill, starting_to_kill) = {
+            let mut guard = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            (guard.process.take(), guard.starting_child.take())
+        };
+        if let Some(mut proc) = proc_to_kill {
             let _ = proc.child.kill();
             let _ = proc.child.wait();
         }
+        if let Some(mut child) = starting_to_kill {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    pub fn stop(&self) {
+        self.stop_epoch.fetch_add(1, Ordering::AcqRel);
+        self.stop_process_without_bumping_epoch();
     }
 }
 
@@ -919,10 +980,34 @@ fn format_http_health_error(status_code: u16, log_path: &Path) -> String {
     format!("Local Python engine returned HTTP {status_code} on /api/health{detail}")
 }
 
-fn wait_for_port_ready(child: &mut Child, port: u16, log_path: &Path) -> Result<(), String> {
+fn wait_for_port_ready(
+    state: &Mutex<ManagerState>,
+    port: u16,
+    log_path: &Path,
+    stop_epoch: &AtomicU64,
+    start_epoch: u64,
+) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(STARTUP_TIMEOUT_SECS);
     while Instant::now() < deadline {
-        if let Ok(Some(exit)) = child.try_wait() {
+        if stop_epoch.load(Ordering::Acquire) != start_epoch {
+            return Err("Local Python engine startup was canceled.".to_string());
+        }
+        let exited = {
+            let mut guard = state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(child) = guard.starting_child.as_mut() else {
+                return Err("Local Python engine startup was canceled.".to_string());
+            };
+            match child.try_wait() {
+                Ok(Some(exit)) => {
+                    let _ = guard.starting_child.take();
+                    Some(exit)
+                }
+                _ => None,
+            }
+        };
+        if let Some(exit) = exited {
             let detail =
                 extract_engine_log_error(log_path).map_or_default(|line| format!(" — {line}"));
             return Err(format!(
@@ -930,7 +1015,12 @@ fn wait_for_port_ready(child: &mut Child, port: u16, log_path: &Path) -> Result<
             ));
         }
         match probe_health_http(port) {
-            HealthProbeResult::Healthy => return Ok(()),
+            HealthProbeResult::Healthy => {
+                if stop_epoch.load(Ordering::Acquire) != start_epoch {
+                    return Err("Local Python engine startup was canceled.".to_string());
+                }
+                return Ok(());
+            }
             HealthProbeResult::ServerError(status_code) => {
                 std::thread::sleep(Duration::from_millis(ENGINE_LOG_FLUSH_DELAY_MS));
                 return Err(format_http_health_error(status_code, log_path));
@@ -1408,5 +1498,109 @@ INFO:     127.0.0.1:51234 - \"GET /api/health HTTP/1.1\" 500 Internal Server Err
         let extracted =
             extract_engine_log_error_from_text(traceback).expect("extracts Python exception line");
         assert!(extracted.starts_with("TypeError: get_logger() takes 1 positional argument"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wait_for_port_ready_aborts_immediately_on_cancel_and_stop_reaps_starting_child() {
+        let mgr = Arc::new(TracksEngineManager::new());
+        let closed_port = pick_ephemeral_port().expect("ephemeral port");
+        let log_path =
+            std::env::temp_dir().join(format!("gt-tracks-cancel-{}.log", std::process::id()));
+
+        let child = Command::new("sleep")
+            .arg("30")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn sleep child");
+        let pid = child.id().to_string();
+
+        {
+            let mut guard = mgr
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.starting_child = Some(child);
+        }
+
+        let mgr_bg = Arc::clone(&mgr);
+        let log_bg = log_path.clone();
+        let started_at = Instant::now();
+        let start_epoch = mgr.stop_epoch.load(Ordering::Acquire);
+        let waiter = std::thread::spawn(move || {
+            let _startup_guard = mgr_bg
+                .startup_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            wait_for_port_ready(
+                &mgr_bg.state,
+                closed_port,
+                &log_bg,
+                &mgr_bg.stop_epoch,
+                start_epoch,
+            )
+        });
+
+        // Give waiter a moment to enter the poll loop while holding startup_lock
+        std::thread::sleep(Duration::from_millis(80));
+
+        // stop() must not block on startup_lock and must kill & reap the in-flight starting child
+        mgr.stop();
+
+        let err = waiter
+            .join()
+            .expect("waiter joined")
+            .expect_err("canceled startup must return Err");
+        assert!(err.contains("canceled"), "unexpected err: {err}");
+        assert!(
+            started_at.elapsed() < Duration::from_secs(3),
+            "cancellation took too long: {:?}",
+            started_at.elapsed()
+        );
+
+        // Verify the child process is completely reaped (not alive and not zombie)
+        let output = Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid])
+            .output()
+            .expect("run ps");
+        let stat = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        assert!(
+            stat.is_empty(),
+            "starting child PID {pid} should be killed and reaped, ps stat={stat:?}"
+        );
+        assert!(mgr.state.lock().expect("state").starting_child.is_none());
+        let _ = std::fs::remove_file(&log_path);
+    }
+
+    #[test]
+    fn stop_after_start_epoch_capture_is_never_erased_by_internal_cleanup() {
+        let mgr = TracksEngineManager::new();
+        let start_epoch = mgr.stop_epoch.load(Ordering::Acquire);
+
+        // Simulate concurrent stop() arriving right after ensure_started captured start_epoch
+        // (e.g. while switching data directories or exiting the app before uvicorn spawns).
+        mgr.stop();
+        // Internal stale-process cleanup inside ensure_started must not reset stop_epoch.
+        mgr.stop_process_without_bumping_epoch();
+
+        assert_ne!(
+            mgr.stop_epoch.load(Ordering::Acquire),
+            start_epoch,
+            "concurrent stop() must keep stop_epoch strictly advanced past start_epoch"
+        );
+
+        let closed_port = pick_ephemeral_port().expect("ephemeral port");
+        let log_path =
+            std::env::temp_dir().join(format!("gt-tracks-epoch-{}.log", std::process::id()));
+        let err = wait_for_port_ready(
+            &mgr.state,
+            closed_port,
+            &log_path,
+            &mgr.stop_epoch,
+            start_epoch,
+        )
+        .expect_err("stale start_epoch must abort immediately");
+        assert!(err.contains("canceled"), "unexpected err: {err}");
     }
 }

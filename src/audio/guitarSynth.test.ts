@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createEmptyBar } from '../domain/tabBars';
+import { createDefaultPedalboard } from '../domain/pedalboard';
 import { isAudioContextInterrupted } from './audioContext';
 import {
+  getBackingColumnsForStep,
   getMetronomeClicksForStep,
+  TabPlaybackEngine,
   tiedDurationSec,
   resolvePlaybackOrderIndex,
   resolvePlayStartPos,
@@ -220,5 +223,86 @@ describe('resolvePlaybackOrderIndex', () => {
     expect(resolvePlaybackOrderIndex(repeatedOrder, 4, 3)).toBe(5);
     // Wrapping back to an earlier bar finds its first occurrence cleanly
     expect(resolvePlaybackOrderIndex(repeatedOrder, 5, 1)).toBe(1);
+  });
+});
+
+describe('getBackingColumnsForStep & multi-grid TabPlaybackEngine scheduling (AUD-035)', () => {
+  function makePopulatedBar(stepsPerBar: number, baseMidi: number) {
+    const bar = createEmptyBar(0, 4, stepsPerBar);
+    bar.columns.forEach((col, step) => {
+      col.notes = [{ stringIndex: 5, fret: step, midiNote: baseMidi + step, durationSteps: 1 }];
+    });
+    return bar;
+  }
+
+  function scheduleAllActiveSteps(activeStepsPerBar: number, backingStepsPerBar: number, barSec: number) {
+    const activeBar = createEmptyBar(0, 4, activeStepsPerBar);
+    const backingBar = makePopulatedBar(backingStepsPerBar, 40);
+    const engine = new TabPlaybackEngine();
+    engine.configure({
+      bars: [activeBar],
+      backingTracks: [{ bars: [backingBar], volume: 1, instrument: 'bass' }],
+      baseBpm: 120,
+      speedRatio: 1,
+      pedalboard: createDefaultPedalboard(),
+      volume: 0.8,
+      loopEnabled: false,
+      loopRange: null,
+    });
+
+    const scheduled: Array<{ midi: number; time: number }> = [];
+    const internal = engine as unknown as {
+      ctx: { currentTime: number };
+      studyGateOpen: boolean;
+      ensureSecondaryBus: () => void;
+      pluckMidi: (midi: number, time: number) => void;
+    };
+    internal.ctx = { currentTime: 0 };
+    internal.studyGateOpen = true;
+    internal.ensureSecondaryBus = vi.fn();
+    internal.pluckMidi = vi.fn((midi: number, time: number) => {
+      scheduled.push({ midi, time });
+    });
+
+    const stepSec = barSec / activeStepsPerBar;
+    for (let s = 0; s < activeStepsPerBar; s += 1) {
+      engine.playStudyColumn(activeBar, activeBar.columns[s]!, s * stepSec, stepSec);
+    }
+    return scheduled;
+  }
+
+  it('schedules every backing note at its exact timestamp when active stepsPerBar=8 and backing stepsPerBar=16', () => {
+    const backingBar = makePopulatedBar(16, 40);
+    const fromHelper: Array<{ stepInBar: number; barFrac: number }> = [];
+    for (let s = 0; s < 8; s += 1) {
+      for (const entry of getBackingColumnsForStep(s, 8, backingBar)) {
+        fromHelper.push({
+          stepInBar: entry.column.stepInBar,
+          barFrac: (s + entry.fracInStep) / 8,
+        });
+      }
+    }
+    expect(fromHelper.map((e) => e.stepInBar)).toEqual(Array.from({ length: 16 }, (_, i) => i));
+    fromHelper.forEach((entry, idx) => {
+      expect(entry.barFrac).toBeCloseTo(idx / 16, 8);
+    });
+
+    const barSec = 2.0;
+    const scheduled = scheduleAllActiveSteps(8, 16, barSec);
+    expect(scheduled).toHaveLength(16);
+    scheduled.forEach((ev, idx) => {
+      expect(ev.midi).toBe(40 + idx);
+      expect(ev.time).toBeCloseTo((idx / 16) * barSec, 8);
+    });
+  });
+
+  it('schedules every backing note at its exact timestamp when active stepsPerBar=12 (triplets) and backing stepsPerBar=16', () => {
+    const barSec = 2.4;
+    const scheduled = scheduleAllActiveSteps(12, 16, barSec);
+    expect(scheduled).toHaveLength(16);
+    scheduled.forEach((ev, idx) => {
+      expect(ev.midi).toBe(40 + idx);
+      expect(ev.time).toBeCloseTo((idx / 16) * barSec, 8);
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { playStudy, type Cursor } from '../../audio/studyPlayer';
 import { resolveStudy, selectedTones, ticks, type StudyRange, type StudyTimeline } from '../../domain/studyTimeline';
 import { makeMetronome, type MetronomeMaterial, type Pulse, type Study } from '../../domain/studies';
@@ -9,7 +9,6 @@ import { useHarmonicAnalysis } from '../../hooks/useHarmonicAnalysis';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { releasePointerFocus } from '../../utils/keyboardShortcuts';
-import { commitNumericDraft, sanitizeNumericDraft } from '../builder/numericDraftUtils';
 import { Fretboard } from '../fretboard/Fretboard';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { Button, Card } from '../ui/Primitives';
@@ -19,9 +18,12 @@ import { StudyMetronome } from './StudyMetronome';
 import { isBlankStudy } from '../../domain/studyModules';
 import { MetronomeTempoControls } from '../metronome/MetronomeTempoControls';
 import deck from '../metronome/MetronomeDeck.module.css';
+import { BarNumber } from './BarNumber';
 import { StudyTempo } from './StudyTempo';
 import { CompactTab } from './CompactTab';
 import styles from './Study.module.css';
+
+const EMPTY_MIDI_NOTES: readonly number[] = [];
 
 function isInteractiveFieldTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -31,77 +33,6 @@ function isInteractiveFieldTarget(target: EventTarget | null): boolean {
   if (tag !== 'INPUT') return false;
   const type = (target as HTMLInputElement).type;
   return !['checkbox', 'radio', 'button', 'submit', 'reset'].includes(type);
-}
-
-interface BarNumberProps {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  inputRef?: RefObject<HTMLInputElement | null>;
-  onChange: (n: number) => void;
-}
-
-function BarNumber({ label, value, min, max, inputRef, onChange }: BarNumberProps) {
-  // Store intermediate typing in a string draft and commit only on blur, Enter,
-  // or ArrowUp/ArrowDown so multi-digit numbers (e.g. 1 → 15 → 155) never snap mid-typing.
-  const [draft, setDraft] = useState<string | null>(null);
-  const draftRef = useRef<string | null>(null);
-
-  const updateDraft = (next: string | null) => {
-    draftRef.current = next;
-    setDraft(next);
-  };
-
-  const commit = (raw: string) => {
-    const next = commitNumericDraft(raw, value, min, max, false);
-    updateDraft(null);
-    if (next !== value) onChange(next);
-  };
-
-  return (
-    <input
-      ref={inputRef}
-      aria-label={label}
-      type="text"
-      role="spinbutton"
-      inputMode="numeric"
-      enterKeyHint="done"
-      autoComplete="off"
-      spellCheck={false}
-      aria-valuemin={min}
-      aria-valuemax={max}
-      aria-valuenow={value}
-      value={draft ?? String(value)}
-      onChange={e => updateDraft(sanitizeNumericDraft(e.currentTarget.value, false))}
-      onKeyDown={e => {
-        if (e.key === 'Escape') {
-          if (draftRef.current !== null) {
-            e.preventDefault();
-            e.stopPropagation();
-            updateDraft(null);
-          }
-          return;
-        }
-        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-          e.preventDefault();
-          if (draftRef.current !== null) commit(draftRef.current);
-          return;
-        }
-        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-          e.preventDefault();
-          const base = commitNumericDraft(draftRef.current ?? String(value), value, min, max, false);
-          const step = e.shiftKey ? 5 : 1;
-          const next = Math.max(min, Math.min(max, base + (e.key === 'ArrowUp' ? step : -step)));
-          updateDraft(null);
-          if (next !== value) onChange(next);
-        }
-      }}
-      onBlur={() => {
-        if (draftRef.current !== null) commit(draftRef.current);
-      }}
-    />
-  );
 }
 
 interface Props {
@@ -186,8 +117,11 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutS
     source.metronome && practiceOverride?.revision !== source.revision
       ? undefined
       : practiceOverride?.pattern;
-  const setPracticePattern = (next?: MetronomeMaterial) =>
-    setPracticeOverride(next ? { revision: source.revision, pattern: next } : undefined);
+  const setPracticePattern = useCallback(
+    (next?: MetronomeMaterial) =>
+      setPracticeOverride(next ? { revision: source.revision, pattern: next } : undefined),
+    [source.revision],
+  );
   const [clickOverride, setClickOverride] = useState<boolean>();
   const [backingOverride, setBackingOverride] = useState<boolean>();
   const transport = useRef<ReturnType<typeof playStudy>>(undefined);
@@ -208,20 +142,20 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutS
     metronomeButtonRef.current?.focus({ preventScroll: true });
   }, [metronome, metronomeExpanded]);
   const blank = isBlankStudy(source);
-  const toggleMetronome = (event: React.MouseEvent<HTMLButtonElement>) => {
+  const toggleMetronome = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     releasePointerFocus(event);
     if (!metronome) {
       if (blank) restoreMetronomeFocus.current = event.detail === 0;
       setPracticePattern(makeMetronome(study.instrument, t('tools.metronome'), data.metronomeSound));
       setClickOverride(true);
     }
-    setMetronomeExpanded(!metronomeExpanded);
-  };
+    setMetronomeExpanded(prev => !prev);
+  }, [blank, data.metronomeSound, metronome, setPracticePattern, study.instrument, t]);
   const tempo = override ?? bpm ?? study.bpm;
   const effectiveTempo = Math.max(20, Math.min(400, tempo)) * speed / 100;
   const capture = !preview && !!study.harmony && analysis;
   const { summary, read, reset, chord, stop, error: inputError, isListening } = useHarmonicAnalysis(capture && running);
-  const finish = () => {
+  const finish = useCallback(() => {
     transport.current?.stop();
     transport.current = undefined;
     setPaused(false);
@@ -229,7 +163,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutS
     setPlaying(undefined);
     onPlayingChange?.();
     setCursor(undefined);
-  };
+  }, [capture, onPlayingChange, stop]);
   useEffect(() => () => {
     transport.current?.stop();
     stop(performance.now());
@@ -254,7 +188,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutS
     onSessionReset: () => { cycles.current = 0; reset(!!transport.current); },
   });
 
-  const start = () => {
+  const start = useCallback(() => {
     setError(false);
     try {
       if (paused) {
@@ -291,14 +225,17 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutS
       finish();
       setError(true);
     }
-  };
-  const pause = () => {
+  }, [backing, bounded, capture, chord, click, data, effectiveTempo, finish, looping, metronome, onPlayingChange, paused, source]);
+  const pause = useCallback(() => {
     transport.current?.pause();
     if (capture) stop(performance.now());
     setPaused(true);
-  };
-  const togglePlayback = running ? pause : start;
-  useScreenShortcuts(shortcutScope ?? 'study', togglePlayback, !blank || !!metronome);
+  }, [capture, stop]);
+  const handlePlayPause = useCallback(() => {
+    if (running) pause();
+    else start();
+  }, [pause, running, start]);
+  useScreenShortcuts(shortcutScope ?? 'study', handlePlayPause, !blank || !!metronome);
   const initial = useMemo(() => resolveStudy(study, 0, bounded), [study, bounded]);
   const timeline = cursor?.timeline ?? initial;
   const { scale, chords, tab: displayedTab } = timeline;
@@ -307,15 +244,46 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutS
   const grip = longChart && !study.scale ? chords[selected]?.frets : null;
   const tuning = grip ? study.harmony!.sequence.tuning : study.tuning;
   const held = grip?.filter((fret): fret is number => fret !== null && fret > 0);
-  const fretWindow: readonly [number, number] = held?.length ? [Math.min(...held), Math.max(...held)] : study.frets;
+  const heldMin = held?.length ? Math.min(...held) : undefined;
+  const heldMax = held?.length ? Math.max(...held) : undefined;
+  const fretWindow: readonly [number, number] = useMemo(
+    () => (heldMin !== undefined && heldMax !== undefined ? [heldMin, heldMax] : study.frets),
+    [heldMin, heldMax, study.frets],
+  );
   const focusFret = grip ? Math.round((fretWindow[0] + fretWindow[1]) / 2) : study.frets[0];
   const chordNow = chords[selected]?.chord;
-  const noteName = (pitch: number) => {
-    const pc = pitch % 12;
-    return (study.scale && scale.collection.noteNameByPc.get(pc))
-      ?? formatChordNote(pc, study.scale?.settings.accidentalStyle, chordNow);
-  };
-  const tones = chordNow && (!study.scale || study.tones.length) ? selectedTones(study, chordNow) : scale.collection.pitchClasses;
+  const scaleCollection = scale.collection;
+  const hasScale = Boolean(study.scale);
+  const accidentalStyle = study.scale?.settings.accidentalStyle;
+  const noteName = useCallback(
+    (pitch: number) => {
+      const pc = pitch % 12;
+      return (hasScale ? scaleCollection.noteNameByPc.get(pc) : undefined)
+        ?? formatChordNote(pc, accidentalStyle, chordNow);
+    },
+    [accidentalStyle, chordNow, hasScale, scaleCollection],
+  );
+  const tones = useMemo(
+    () => (chordNow && (!study.scale || study.tones.length) ? selectedTones(study, chordNow) : scaleCollection.pitchClasses),
+    [chordNow, scaleCollection.pitchClasses, study],
+  );
+  const activeMidiNotes = cursor?.notes && cursor.notes.length > 0 ? cursor.notes : EMPTY_MIDI_NOTES;
+  const rootPc = chordNow?.rootPc ?? scaleCollection.rootPc;
+  const getFretboardNote = useCallback(
+    (string: number, fret: number, midi: number) => {
+      const pc = midi % 12;
+      if (grip ? grip[string] !== fret : !scale.allowed(string, fret) || !tones.includes(pc)) return null;
+      const label = noteName(pc);
+      return {
+        label,
+        title: label,
+        variant: pc === rootPc ? ('root' as const) : ('scale' as const),
+        isPentatonic: false,
+        isChordTone: activeMidiNotes.includes(midi),
+      };
+    },
+    [activeMidiNotes, grip, noteName, rootPc, scale, tones],
+  );
   const currentBar = timeline.bars[(cursor?.bar ?? from) - from];
   const meter = currentBar?.meter ?? study.meters[0]!;
   const beat = cursor?.beat ?? -1;
@@ -324,41 +292,59 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutS
     ? beatGrid(study, timeline, bar, meter.beats, meter.unit) : undefined,
   [study, timeline, bar, meter.beats, meter.unit]);
   const perBeat = slots ? slots.length / meter.beats : 0;
-  const markers = new Set<number>();
-  let position = 0;
-  for (const group of meter.groups) { markers.add(position); position += group; }
-  const changeRange = (next?: StudyRange) => {
-    if (playing) finish();
-    setRange(next);
-  };
+  const markers = useMemo(() => {
+    const set = new Set<number>();
+    let position = 0;
+    for (const group of meter.groups) { set.add(position); position += group; }
+    return set;
+  }, [meter.groups]);
+  const changeRange = useCallback(
+    (next?: StudyRange) => {
+      if (playing) finish();
+      setRange(next);
+    },
+    [finish, playing],
+  );
+  const handleRemoveMetronome = useCallback(() => {
+    restoreMetronomeFocus.current = true;
+    if (blank && playing) finish();
+    setPracticePattern(undefined);
+    setClickOverride(undefined);
+    setBackingOverride(undefined);
+    setMetronomeExpanded(false);
+  }, [blank, finish, playing, setPracticePattern]);
+  const handleResetMetronome = useCallback(() => {
+    restoreMetronomeFocus.current = true;
+    setPracticePattern(undefined);
+  }, [setPracticePattern]);
 
-  const metronomeButton = !onMetronomeChange && <Button ref={metronomeButtonRef} variant="ghost" size="sm" icon="tune"
-    aria-expanded={metronomeExpanded} aria-controls={metronome ? metronomePanelId : undefined}
-    onClick={toggleMetronome}>
-    {t(source.metronome ? 'tools.metronome' : 'study.practiceMetronome')}
-  </Button>;
-  if (blank && !metronome) return <Card className={styles.row}>
-    <p className={styles.note}>{t('study.empty')}</p>
-    {onEdit && <Button variant="secondary" size="sm" icon="add" onClick={onEdit}>{t('study.addModule')}</Button>}
-    {metronomeButton}
-  </Card>;
-
-  const tempoInput = <StudyTempo beat={study.beat} value={tempo} disabled={!!playing} onChange={setOverride} />;
-  return <div className={styles.stack} onKeyDown={event => {
-    if (
-      bounded &&
-      event.key === 'Escape' &&
-      !event.defaultPrevented &&
-      !isInteractiveFieldTarget(event.target)
-    ) {
-      event.preventDefault();
-      event.stopPropagation();
-      changeRange();
-    }
-  }}>
-    <Card className={longChart ? `${styles.stack} ${styles.progressionControls}` : styles.stack}>
-      <div className={styles.row}>
-        <Button variant="primary" icon={running ? 'pause' : 'play_arrow'} onClick={togglePlayback}>
+  const metronomeButton = useMemo(
+    () =>
+      !onMetronomeChange && (
+        <Button
+          ref={metronomeButtonRef}
+          variant="ghost"
+          size="sm"
+          icon="tune"
+          aria-expanded={metronomeExpanded}
+          aria-controls={metronome ? metronomePanelId : undefined}
+          onClick={toggleMetronome}
+        >
+          {t(source.metronome ? 'tools.metronome' : 'study.practiceMetronome')}
+        </Button>
+      ),
+    [metronome, metronomeExpanded, metronomePanelId, onMetronomeChange, source.metronome, t, toggleMetronome],
+  );
+  const tempoInput = useMemo(
+    () => <StudyTempo beat={study.beat} value={tempo} disabled={!!playing} onChange={setOverride} />,
+    [playing, study.beat, tempo],
+  );
+  const hasBackingSource = Boolean(tab || study.harmony || study.rhythm || study.melody);
+  const barCount = tab?.bars.length ?? 1;
+  const controlsToolbar = useMemo(
+    () => (
+      <div className={styles.row} data-study-toolbar="true">
+        <Button variant="primary" icon={running ? 'pause' : 'play_arrow'} onClick={handlePlayPause}>
           {t(running ? 'common.pause' : 'common.play')}
         </Button>
         {playing && <Button icon="stop" onClick={finish}>{t('common.stop')}</Button>}
@@ -375,7 +361,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutS
               inputRef={fromInputRef} onChange={value => changeRange({ from: value-1, to })} />
           </label>
           <span aria-hidden="true">–</span>
-          <BarNumber label={`${t('study.bars')} · ${t('markers.to')}`} value={to+1} min={from+1} max={tab.bars.length}
+          <BarNumber label={`${t('study.bars')} · ${t('markers.to')}`} value={to+1} min={from+1} max={barCount}
             onChange={value => changeRange({ from, to: value-1 })} />
           {bounded && <Button size="sm" variant="ghost" icon="close" onClick={() => {
             changeRange();
@@ -386,33 +372,91 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutS
         {metronome && !onMetronomeChange && <>
           <label><input type="checkbox" checked={click}
             onChange={event => setClickOverride(event.target.checked)} />{t('metronome.click')}</label>
-          {(tab || study.harmony || study.rhythm || study.melody) && <label><input type="checkbox" checked={backing}
+          {hasBackingSource && <label><input type="checkbox" checked={backing}
             onChange={event => setBackingOverride(event.target.checked)} />{t('study.backing')}</label>}
           {practicePattern && !source.metronome && <Button variant="ghost" size="sm" icon="close"
             aria-label={t('settings.models.remove') + ' · ' + t('study.practiceMetronome')}
-            onClick={() => {
-              restoreMetronomeFocus.current = true;
-              if (blank && playing) finish();
-              setPracticePattern(undefined);
-              setClickOverride(undefined);
-              setBackingOverride(undefined);
-              setMetronomeExpanded(false);
-            }} />}
+            onClick={handleRemoveMetronome} />}
           {practicePattern && source.metronome && <Button variant="ghost" size="sm" icon="restart_alt"
             aria-label={t('common.reset') + ' · ' + t('tools.metronome')}
-            onClick={() => {
-              restoreMetronomeFocus.current = true;
-              setPracticePattern(undefined);
-            }}>{t('common.reset')}</Button>}
+            onClick={handleResetMetronome}>{t('common.reset')}</Button>}
         </>}
         {study.harmony && !preview && <label><input type="checkbox" disabled={!!playing} checked={analysis}
           onChange={e => setAnalysis(e.target.checked)} />{t('study.heatmap')}</label>}
       </div>
+    ),
+    [
+      analysis,
+      backing,
+      barCount,
+      bounded,
+      canSelectRange,
+      changeRange,
+      click,
+      finish,
+      from,
+      handlePlayPause,
+      handleRemoveMetronome,
+      handleResetMetronome,
+      hasBackingSource,
+      looping,
+      metronome,
+      metronomeButton,
+      metronomeExpanded,
+      onMetronomeChange,
+      playing,
+      practicePattern,
+      preview,
+      running,
+      source.metronome,
+      speed,
+      study.harmony,
+      t,
+      tempoInput,
+      to,
+    ],
+  );
+  const studioTempoDeck = useMemo(
+    () =>
+      metronomeExpanded ? (
+        <div className={deck.studioDeck}>
+          <MetronomeTempoControls
+            isStudio
+            tempoNote="quarter"
+            bpm={tempo}
+            bpmLabel={String(tempo)}
+            readout={tempoInput}
+            disabled={!!playing}
+            bounds={{ min: 20, max: 400 }}
+            onBpmChange={setOverride}
+          />
+        </div>
+      ) : null,
+    [metronomeExpanded, playing, tempo, tempoInput],
+  );
+
+  if (blank && !metronome) return <Card className={styles.row}>
+    <p className={styles.note}>{t('study.empty')}</p>
+    {onEdit && <Button variant="secondary" size="sm" icon="add" onClick={onEdit}>{t('study.addModule')}</Button>}
+    {metronomeButton}
+  </Card>;
+
+  return <div className={styles.stack} onKeyDown={event => {
+    if (
+      bounded &&
+      event.key === 'Escape' &&
+      !event.defaultPrevented &&
+      !isInteractiveFieldTarget(event.target)
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      changeRange();
+    }
+  }}>
+    <Card className={longChart ? `${styles.stack} ${styles.progressionControls}` : styles.stack}>
+      {controlsToolbar}
       {metronome && <div id={metronomePanelId} className={deck.disclosureStack}>
-        {metronomeExpanded && <div className={deck.studioDeck}>
-          <MetronomeTempoControls isStudio tempoNote="quarter" bpm={tempo} bpmLabel={String(tempo)}
-            readout={tempoInput} disabled={!!playing} bounds={{ min: 20, max: 400 }} onBpmChange={setOverride} />
-        </div>}
+        {studioTempoDeck}
         <StudyMetronome study={study} value={metronome} meter={meter} activeTick={cursor?.metronomeTick}
           elapsedTicks={currentBar?.elapsedTicks} elapsedGroups={currentBar?.elapsedGroups}
           expanded={metronomeExpanded} onChange={onMetronomeChange ?? setPracticePattern} />
@@ -463,20 +507,20 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, shortcutS
     </Card>
     {study.views.includes('fretboard') && <Card className={styles.stack}>
       <div className={styles.row}>
-        {study.scale && !chordNow && <strong>{scale.collection.displayTitle}</strong>}
+        {study.scale && !chordNow && <strong>{scaleCollection.displayTitle}</strong>}
         <strong>{tones.map(noteName).join(' · ')}</strong>
         <span className={styles.note}>{formatTuningSummary(tuning)}</span>
       </div>
-      <Fretboard tuning={tuning} numFrets={24} gaugeOffset={study.instrument === 'bass' ? 2 : 0}
+      <Fretboard
+        tuning={tuning}
+        numFrets={24}
+        gaugeOffset={study.instrument === 'bass' ? 2 : 0}
         ariaLabel={t(study.instrument === 'bass' ? 'fretboard.bassAria' : 'fretboard.guitarAria')}
-        leftHanded={data.leftHandedMode} activeFretWindow={fretWindow} focusFret={focusFret}
-        getNote={(string, fret, midi) => {
-          const pc = midi % 12;
-          if (grip ? grip[string] !== fret : !scale.allowed(string,fret) || !tones.includes(pc)) return null;
-          const label = noteName(pc);
-          return { label, title: label, variant: pc === (chordNow?.rootPc ?? scale.collection.rootPc) ? 'root' : 'scale',
-            isPentatonic: false, isChordTone: !!cursor?.notes.includes(midi) };
-        }} />
+        leftHanded={data.leftHandedMode}
+        activeFretWindow={fretWindow}
+        focusFret={focusFret}
+        getNote={getFretboardNote}
+      />
     </Card>}
     {study.views.includes('tab') && displayedTab && <CompactTab tab={displayedTab} bar={cursor?.bar ?? from} step={cursor?.step ?? -1}
       range={bounded} isPlaying={!!playing} onRange={canSelectRange ? changeRange : undefined} />}

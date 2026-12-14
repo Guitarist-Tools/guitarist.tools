@@ -12,6 +12,7 @@ import { useAppUpdateScheduler } from '../../state/useAppUpdates';
 import { trackWebPageView } from '../../utils/analytics';
 import { blocksAppShortcut, hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { AppToastHost } from '../ui/AppToastHost';
 import { showAppToast } from '../ui/AppToast';
@@ -340,6 +341,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     }),
   ];
 
+  const handleSkipToContent = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    const main = document.getElementById('main-content');
+    if (!main) return;
+    main.focus({ preventScroll: true });
+    main.scrollIntoView?.({ block: 'start', behavior: getPreferredScrollBehavior() });
+  };
+
   return (
     <MobileImmersiveContext.Provider value={immersiveContextValue}>
       <div
@@ -347,7 +356,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         data-sidebar-collapsed={sidebarCollapsed}
         data-mobile-immersive={mobileImmersive || undefined}
       >
-      <a href="#main-content" className="skip-link">
+      <a href="#main-content" className="skip-link" onClick={handleSkipToContent}>
         {t('nav.skipToContent')}
       </a>
 

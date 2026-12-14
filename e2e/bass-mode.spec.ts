@@ -203,4 +203,22 @@ test.describe('Bass Workspace Mode & 2x2 Orthogonal Matrix', () => {
 
     errors.assertClean();
   });
+
+  test('Rig Builder in Bass mode displays BASS IN signal-flow hint instead of GUITAR IN', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/settings');
+    await page.getByRole('radio', { name: 'Bass', exact: true }).click();
+    await gotoAppRoute(page, '#/rig-builder');
+
+    await expect(page.getByText('BASS IN → DYNAMICS / DRIVE → AMP INPUT')).toBeVisible();
+    await expect(page.getByText('GUITAR IN → DYNAMICS / DRIVE → AMP INPUT')).toHaveCount(0);
+    await assertLayoutAndControlGeometry(page, 'Rig Builder Bass Mode');
+
+    errors.assertClean();
+  });
 });

@@ -318,15 +318,12 @@
     border-radius: var(--radius-xs);
     color: var(--text-muted);
     cursor: pointer;
-    opacity: 0.6;
-    transition: opacity var(--duration-fast) var(--ease-standard),
-      color var(--duration-fast) var(--ease-standard),
+    transition: color var(--duration-fast) var(--ease-standard),
       background-color var(--duration-fast) var(--ease-standard);
   }
 
   .jobDeleteBtn:hover,
   .jobDeleteBtn:focus-visible {
-    opacity: 1;
     color: var(--status-danger);
     background: var(--status-danger-soft);
   }
@@ -979,7 +976,7 @@
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
     contain: layout style;
-    transition: opacity var(--duration-fast) var(--ease-standard);
+    transition: background-color var(--duration-fast) var(--ease-standard);
   }
 
   .stemRow:not(:last-child) {
@@ -987,7 +984,15 @@
   }
 
   .stemRowDimmed {
-    opacity: 0.45;
+    background: var(--surface-sunken);
+  }
+
+  .stemRowDimmed .stemName {
+    color: var(--text-muted);
+  }
+
+  .stemRowDimmed .stemBar {
+    background-color: var(--border-strong);
   }
 
   @media (pointer: coarse) {
@@ -1028,6 +1033,7 @@
     inline-size: 0.25rem;
     block-size: 2rem;
     border-radius: var(--radius-full);
+    background-color: var(--stem-accent, var(--accent-primary));
     flex-shrink: 0;
   }
 

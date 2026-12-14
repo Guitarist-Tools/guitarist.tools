@@ -4,6 +4,7 @@ import { formatChordSymbol, formatFretTab, type ChordShape } from '../../domain/
 import type { AccidentalStyle } from '../../domain/exercisePrefs';
 import { resolveHarmonicCollection } from '../../domain/scaleCatalog';
 import type { GuitarTuningConfig } from '../../domain/tuning';
+import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import { useI18n } from '../../i18n/useI18n';
 import { ChordShapeThumbnail } from './ChordShapeThumbnail';
 import { chordDiagram } from './chordDiagram';
@@ -28,7 +29,13 @@ export function ChordSequenceStep({
   const menuId = useId();
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const isDisclosureOpen = usePopoverDisclosure({
+    popoverRef: menu,
+    triggerRef: trigger,
+    kind: 'dialog',
+  });
+  const [pendingOpen, setPendingOpen] = useState<boolean | null>(null);
+  const open = pendingOpen ?? isDisclosureOpen;
   const alternatives = open ? getAlternatives(chord) : [];
   const symbol = formatChordSymbol(chord.spec, accidentalStyle);
   const menuLabel = t('chords.transpose.alternatives', { index: index + 1, symbol });
@@ -65,6 +72,9 @@ export function ChordSequenceStep({
         type="button"
         className={styles.alternativesButton}
         aria-label={menuLabel}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={menuId}
         title={menuLabel}
         popoverTarget={menuId}
       >
@@ -74,10 +84,11 @@ export function ChordSequenceStep({
         ref={menu}
         id={menuId}
         popover="auto"
-        role="group"
-        aria-label={menuLabel}
+        role={open ? 'dialog' : undefined}
+        aria-label={open ? menuLabel : undefined}
         className={styles.popover}
-        onBeforeToggle={(event) => setOpen(event.newState === 'open')}
+        onBeforeToggle={(event) => setPendingOpen(event.newState === 'open')}
+        onToggle={() => setPendingOpen(null)}
       >
         {open && (
           <>

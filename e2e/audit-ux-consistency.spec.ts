@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { installDesktopHarness } from './desktop-harness';
 import {
   attachErrorWatchers,
   gotoAppRoute,
@@ -376,5 +377,89 @@ test.describe('Batch 3 UX & State Consistency Audits', () => {
 
       errors.assertClean();
     });
+
+    test('Mobile Tauri empty Statistics shows Songs CTA and phone Tools panel stays synced after Tuner shortcut', async ({
+      page,
+    }) => {
+      await stubExternalNetwork(page);
+      await installDesktopHarness(page);
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'userAgent', { value: 'iPhone', configurable: true });
+      });
+      const errors = attachErrorWatchers(page);
+
+      await gotoAppRoute(page, '#/statistics');
+      const main = page.getByRole('main');
+      await expect(main.getByRole('button', { name: 'Songs', exact: true })).toBeVisible();
+
+      // Tools phone panel sync: /tools -> CAGED Fretboard -> /tools?tool=tuner -> /tools stays on Tuner
+      await gotoAppRoute(page, '#/tools');
+      await page.getByRole('radio', { name: 'CAGED Fretboard', exact: true }).tap();
+      await expect(page.getByRole('radio', { name: 'CAGED Fretboard', exact: true })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+
+      await gotoAppRoute(page, '#/tools?tool=tuner');
+      await expect(page.getByRole('radio', { name: 'Tuner', exact: true })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+
+      await gotoAppRoute(page, '#/tools');
+      await expect(page.getByRole('radio', { name: 'Tuner', exact: true })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+
+      errors.assertClean();
+    });
+  });
+
+  test('Batch 4: PedalboardModal Open Full Rig Builder guards dirty tab and CommandPalette same-route is a no-op', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/tabs');
+    await page.getByRole('button', { name: /New Tab/i }).first().click();
+    const titleInput = page.getByRole('textbox', { name: 'Tab title' });
+    await expect(titleInput).toBeVisible();
+    await titleInput.fill('Pedalboard Guard Check');
+    await expect(page.getByText('Unsaved', { exact: true })).toBeVisible();
+
+    // PedalboardModal "Open Full Rig Builder" triggers dirty-guard confirmation modal.
+    await page.getByRole('button', { name: /^Rig$/i }).first().click();
+    const rigModal = page.getByRole('dialog', { name: /Guitar Rig & Stompbox Pedalboard/i });
+    await expect(rigModal).toBeVisible();
+    await rigModal.getByRole('link', { name: /Open Full Rig Builder/i }).click();
+
+    const guardDialog = page.getByRole('dialog', { name: 'Unsaved tab changes' });
+    await expect(guardDialog).toBeVisible();
+    await guardDialog.getByRole('button', { name: 'Keep Editing', exact: true }).click();
+    await expect(guardDialog).toBeHidden();
+    await expect(page).toHaveURL(/#\/tabs\?tab=/);
+    await expect(titleInput).toHaveValue('Pedalboard Guard Check');
+
+    // Now navigate to /rig-builder, dirty the rig name, and pick Rig Builder in CommandPalette -> no-op
+    await page.getByRole('button', { name: /^Rig$/i }).first().click();
+    await rigModal.getByRole('link', { name: /Open Full Rig Builder/i }).click();
+    await guardDialog.getByRole('button', { name: 'Discard Changes', exact: true }).click();
+    await expect(page).toHaveURL(/#\/rig-builder$/);
+
+    const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
+    const palette = page.getByRole('dialog', { name: 'Quick Command Palette' });
+    const rigNameInput = page.locator('main input[type="text"]').first();
+    await rigNameInput.fill('Dirty Same Route Rig');
+    await page.keyboard.press(`${modifier}+KeyK`);
+    await expect(palette).toBeVisible();
+    await palette.getByRole('combobox').fill('Rig Builder');
+    await palette.getByRole('option', { name: /Rig Builder/i }).first().click();
+    await expect(palette).toBeHidden();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(rigNameInput).toHaveValue('Dirty Same Route Rig');
+
+    errors.assertClean();
   });
 });

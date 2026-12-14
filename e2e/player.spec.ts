@@ -126,10 +126,13 @@ test.describe('P0: Tab Player & Songs Stem Mixer Player — Functional & Visual 
     await volSlider.fill('125');
     await expect(volSlider).toHaveAttribute('aria-valuetext', '125 percent');
 
-    const playBtn = page.getByRole('button', { name: 'Play all stems' });
+    const playBtn = page.getByRole('button', { name: 'Play', exact: true });
     await expect(playBtn).toBeEnabled();
+    await expect(playBtn).toHaveAttribute('title', 'Play all stems');
     await page.getByRole('main').press('Space');
-    await expect(page.getByRole('button', { name: 'Pause all stems' })).toBeVisible();
+    const pauseBtn = page.getByRole('button', { name: 'Pause', exact: true });
+    await expect(pauseBtn).toBeVisible();
+    await expect(pauseBtn).toHaveAttribute('title', 'Pause all stems');
     await page.keyboard.press('Space');
     await expect(playBtn).toBeVisible();
 

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePractice } from '../state/store';
 import {
+  clearPendingLocale,
   DEFAULT_LOCALE,
   normalizeLocale,
+  readPendingLocale,
   readStoredLocale,
   writeStoredLocale,
   type LocaleCode,
@@ -25,9 +27,9 @@ import { I18nContext, type I18nContextValue } from './useI18n';
  */
 export function I18nProvider({ children }: { children: ReactNode }) {
   const { data, setLanguage } = usePractice();
-  const resolvedLocale: LocaleCode = data.language
-    ? normalizeLocale(data.language)
-    : readStoredLocale();
+  const [pendingLocale, setPendingLocale] = useState<LocaleCode | null>(() => readPendingLocale());
+  const resolvedLocale: LocaleCode =
+    pendingLocale ?? (data.language ? normalizeLocale(data.language) : readStoredLocale());
 
   const [loadedState, setLoadedState] = useState<{
     readonly locale: LocaleCode;
@@ -46,12 +48,23 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     writeStoredLocale(resolvedLocale);
   }, [resolvedLocale]);
 
+  // Consume explicit landing-page language switches once on mount so returning users
+  // don't have their choice overwritten by a stale PracticeData.language.
+  useEffect(() => {
+    if (!pendingLocale) return;
+    clearPendingLocale();
+    if (data.language !== pendingLocale) {
+      setLanguage(pendingLocale);
+    }
+    window.queueMicrotask(() => setPendingLocale(null));
+  }, [data.language, pendingLocale, setLanguage]);
+
   // If the user picked a language on the landing page before opening the app, sync it into PracticeData once
   useEffect(() => {
-    if (!data.language && resolvedLocale !== DEFAULT_LOCALE) {
+    if (!pendingLocale && !data.language && resolvedLocale !== DEFAULT_LOCALE) {
       setLanguage(resolvedLocale);
     }
-  }, [data.language, resolvedLocale, setLanguage]);
+  }, [data.language, pendingLocale, resolvedLocale, setLanguage]);
 
   // Lazily load non-English locale chunk strictly on demand
   useEffect(() => {
@@ -86,6 +99,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const setLocale = useCallback(
     (next: LocaleCode) => {
       const safe = normalizeLocale(next);
+      clearPendingLocale();
+      setPendingLocale(null);
       writeStoredLocale(safe);
       setLanguage(safe);
     },

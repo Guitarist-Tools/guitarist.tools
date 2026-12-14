@@ -13,7 +13,7 @@
     border: 1px solid var(--border-subtle);
     background: color-mix(in oklab, var(--surface-panel) 90%, var(--surface-sunken));
     transition: border-color var(--duration-fast) var(--ease-standard),
-      opacity var(--duration-fast) var(--ease-standard);
+      background-color var(--duration-fast) var(--ease-standard);
   }
 
   .channelSolo {
@@ -22,7 +22,12 @@
   }
 
   .channelDimmed {
-    opacity: 0.55;
+    background: var(--surface-sunken);
+    border-color: var(--border-subtle);
+  }
+
+  .channelDimmed .stemLabel {
+    color: var(--text-muted);
   }
 
   .pctReadout {
@@ -145,7 +150,7 @@
   }
 
   .faderTrackWrap:has(.verticalRange:focus-visible) .faderThumb {
-    outline: 2px solid var(--stem-accent);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
 
@@ -214,9 +219,9 @@
   }
 
   .soloBtnActive {
-    border-color: var(--stem-accent, var(--palette-amber-300));
-    background: var(--stem-accent, var(--palette-amber-300));
-    color: #09090b;
+    border-color: var(--stem-accent, var(--stem-accent-drums));
+    background: var(--stem-accent, var(--stem-accent-drums));
+    color: var(--stem-solo-fg);
   }
 
   .masterChannel {

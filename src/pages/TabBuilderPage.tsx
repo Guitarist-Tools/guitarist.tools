@@ -56,7 +56,6 @@ import { MobileActionSheet, type MobileSheetAction } from '../components/ui/Mobi
 import { showAppToast } from '../components/ui/AppToast';
 import { useIsPhone } from '../hooks/useIsPhone';
 import { TabTuningControl } from '../components/tabs/TabTuningControl';
-import { UploadTabModal } from '../components/tabs/UploadTabModal';
 import { FolderTreeSidebar, type DriveViewTarget } from '../components/tabBuilder/FolderTreeSidebar';
 import {
   canAcceptDrop,
@@ -71,14 +70,22 @@ import {
   type DriveContextTarget,
 } from '../components/tabBuilder/DriveContextMenu';
 import { DriveModals, type DriveNameModalState } from '../components/tabBuilder/DriveModals';
-import { TabBuilderEditor } from '../components/tabBuilder/TabBuilderEditor';
 import { TabExportMenu } from '../components/tabBuilder/TabExportMenu';
 import { TrackStrip } from '../components/tabBuilder/TrackStrip';
 import { handleTabContextMenu } from '../components/tabBuilder/tabContextMenu';
 import { PageHeader } from '../components/ui/PageHeader';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import styles from './TabBuilderPage.module.css';
 
 const StudyPlayer = lazy(() => import('../components/studies/StudyPlayer').then(m => ({ default: m.StudyPlayer })));
+const TabBuilderEditor = lazyWithRetry(
+  () => import('../components/tabBuilder/TabBuilderEditor').then((m) => ({ default: m.TabBuilderEditor })),
+  'tab-builder-editor',
+);
+const UploadTabModal = lazyWithRetry(
+  () => import('../components/tabs/UploadTabModal').then((m) => ({ default: m.UploadTabModal })),
+  'upload-tab-modal',
+);
 
 function TabReader({ doc, onEdit, onBack }: {
   doc: CustomTabDocument;
@@ -778,33 +785,41 @@ export default function TabBuilderPage() {
           />
         )}
 
-        <TabBuilderEditor
-          key={JSON.stringify([workingTab.id, discardSeq, docTracks.map(track => [track.id, track.tuning])])}
-          tabMeta={{
-            tabId: workingTab.id,
-            title: workingTab.title,
-            artist: workingTab.artist,
-            trackId: activeTrack.id,
-            trackName: activeTrack.name,
-          }}
-          bars={activeTrack.bars}
-          backingTracks={backingTracks}
-          allTracks={docTracks}
-          activeTrackInstrument={activeTrackInstrument}
-          activeTrackMuted={activeTrackMuted}
-          capo={activeTrack.capo ?? workingTab.capo ?? 0}
-          autoLetRing={Boolean(activeTrack.autoLetRing ?? workingTab.autoLetRing)}
-          bpm={workingTab.bpm}
-          tuning={activeTabTuning}
-          onChangeBars={(bars, score) => updateDraftTab((cur) => updateActiveTrackBars(cur, bars, score))}
-          onChangeBpm={(bpm) => updateDraftTab((cur) => ({ ...cur, bpm }))}
-          onChangeCapo={(capo) =>
-            updateDraftTab((cur) => updateTrackProps(cur, activeTrack.id, { capo }))
+        <Suspense
+          fallback={
+            <div role="status" aria-busy="true" style={{ padding: 'var(--space-6)' }}>
+              {t('common.loading')}
+            </div>
           }
-          onChangeAutoLetRing={(autoLetRing) =>
-            updateDraftTab((cur) => updateTrackProps(cur, activeTrack.id, { autoLetRing }))
-          }
-        />
+        >
+          <TabBuilderEditor
+            key={JSON.stringify([workingTab.id, discardSeq, docTracks.map(track => [track.id, track.tuning])])}
+            tabMeta={{
+              tabId: workingTab.id,
+              title: workingTab.title,
+              artist: workingTab.artist,
+              trackId: activeTrack.id,
+              trackName: activeTrack.name,
+            }}
+            bars={activeTrack.bars}
+            backingTracks={backingTracks}
+            allTracks={docTracks}
+            activeTrackInstrument={activeTrackInstrument}
+            activeTrackMuted={activeTrackMuted}
+            capo={activeTrack.capo ?? workingTab.capo ?? 0}
+            autoLetRing={Boolean(activeTrack.autoLetRing ?? workingTab.autoLetRing)}
+            bpm={workingTab.bpm}
+            tuning={activeTabTuning}
+            onChangeBars={(bars, score) => updateDraftTab((cur) => updateActiveTrackBars(cur, bars, score))}
+            onChangeBpm={(bpm) => updateDraftTab((cur) => ({ ...cur, bpm }))}
+            onChangeCapo={(capo) =>
+              updateDraftTab((cur) => updateTrackProps(cur, activeTrack.id, { capo }))
+            }
+            onChangeAutoLetRing={(autoLetRing) =>
+              updateDraftTab((cur) => updateTrackProps(cur, activeTrack.id, { autoLetRing }))
+            }
+          />
+        </Suspense>
       </div>
     );
   }
@@ -1213,14 +1228,18 @@ export default function TabBuilderPage() {
         onConfirmDelete={handleConfirmDelete}
       />
 
-      <UploadTabModal
-        key={`${uploadModalOpen}-${currentFolderId ?? songsFolderId ?? 'root'}`}
-        open={uploadModalOpen}
-        defaultFolderId={currentFolderId ?? songsFolderId}
-        folders={library.folders}
-        onClose={() => setUploadModalOpen(false)}
-        onImported={handleImportedTab}
-      />
+      {uploadModalOpen && (
+        <Suspense fallback={null}>
+          <UploadTabModal
+            key={`${uploadModalOpen}-${currentFolderId ?? songsFolderId ?? 'root'}`}
+            open={uploadModalOpen}
+            defaultFolderId={currentFolderId ?? songsFolderId}
+            folders={library.folders}
+            onClose={() => setUploadModalOpen(false)}
+            onImported={handleImportedTab}
+          />
+        </Suspense>
+      )}
 
       <MobileActionSheet
         open={driveSheetOpen}

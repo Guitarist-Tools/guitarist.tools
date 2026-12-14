@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { showAppToast } from '../components/ui/AppToast';
 import { Button, ModalDialog } from '../components/ui/Primitives';
 import { useI18n } from '../i18n/useI18n';
 import { resolvePopStateDecision } from './navigationGuardUtils';
@@ -26,8 +27,20 @@ export interface UnsavedNavigationGuard {
 
 interface NavigationGuardContextValue {
   readonly hasDirtyGuard: boolean;
-  readonly setGuard: (guard: UnsavedNavigationGuard | null) => void;
+  readonly setGuard: (guard: UnsavedNavigationGuard | null, ownerKey?: string) => void;
   readonly guardAction: (proceed: () => void) => void;
+}
+
+const DEFAULT_GUARD_OWNER = 'default';
+
+function resolveTopGuard(
+  guards: ReadonlyMap<string, UnsavedNavigationGuard>,
+): UnsavedNavigationGuard | null {
+  let top: UnsavedNavigationGuard | null = null;
+  for (const entry of guards.values()) {
+    top = entry;
+  }
+  return top;
 }
 
 const NavigationGuardContext = createContext<NavigationGuardContextValue>({
@@ -76,6 +89,7 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const [guard, setGuardState] = useState<UnsavedNavigationGuard | null>(null);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const guardsMapRef = useRef<Map<string, UnsavedNavigationGuard>>(new Map());
   const guardRef = useRef<UnsavedNavigationGuard | null>(null);
   const pendingActionRef = useRef<(() => void) | null>(null);
   const bypassCloseRef = useRef(false);
@@ -102,10 +116,21 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
     };
   }, [location]);
 
-  const setGuard = useCallback((next: UnsavedNavigationGuard | null) => {
-    guardRef.current = next;
-    setGuardState(next);
-  }, []);
+  const setGuard = useCallback(
+    (next: UnsavedNavigationGuard | null, ownerKey = DEFAULT_GUARD_OWNER) => {
+      const nextMap = new Map(guardsMapRef.current);
+      if (next) {
+        nextMap.set(ownerKey, next);
+      } else {
+        nextMap.delete(ownerKey);
+      }
+      guardsMapRef.current = nextMap;
+      const active = resolveTopGuard(nextMap);
+      guardRef.current = active;
+      setGuardState(active);
+    },
+    [],
+  );
 
   const guardAction = useCallback((proceed: () => void) => {
     const active = guardRef.current;
@@ -225,11 +250,19 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
     const action = pendingActionRef.current;
     updatePendingAction(null);
     if (guardRef.current?.onSave) {
-      const saved = await guardRef.current.onSave();
-      if (saved === false) return;
+      try {
+        const saved = await guardRef.current.onSave();
+        if (saved === false) return;
+      } catch (err) {
+        showAppToast({
+          tone: 'danger',
+          message: err instanceof Error && err.message.trim() ? err.message : t('guard.saveFailed'),
+        });
+        return;
+      }
     }
     action?.();
-  }, [updatePendingAction]);
+  }, [t, updatePendingAction]);
 
   const handleDiscardAndProceed = useCallback(() => {
     const action = pendingActionRef.current;

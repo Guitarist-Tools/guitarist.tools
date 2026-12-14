@@ -1,12 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { indexOrganization } from '../../domain/exerciseOrganization';
 import { hiddenExerciseIds } from '../../domain/exerciseLibrary';
 import { getStudies } from '../../domain/studies';
 import { THEME_PREFERENCES } from '../../domain/types';
 import { resolveActiveTodayWorkout } from '../../domain/todayWorkout';
-import { SCALE_EXPLORER_NAV_TO } from '../../domain/toolsNav';
+import { SCALE_EXPLORER_NAV_TO, isSameNavTarget } from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
@@ -65,6 +65,7 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
 function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
   const { t } = useI18n();
+  const location = useLocation();
   const navigate = useNavigate();
   const { data, setPracticeProfile, setWorkspaceInstrument } = usePractice();
   const mode = useWorkspaceMode();
@@ -91,6 +92,7 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
   const commands = useMemo<PaletteCommand[]>(() => {
     const go = (to: string) => {
       onClose();
+      if (isSameNavTarget(to, location.pathname, location.search)) return;
       guardAction(() => navigate(to));
     };
 
@@ -242,6 +244,8 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
   }, [
     data,
     guardAction,
+    location.pathname,
+    location.search,
     mode,
     navigate,
     onClose,

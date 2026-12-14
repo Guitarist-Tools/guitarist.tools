@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   arePedalboardsEqual,
@@ -9,8 +9,6 @@ import {
   type SavedRigPreset,
 } from '../domain/pedalboard';
 import { TabPlaybackEngine, type RigAuditionControls } from '../audio/guitarSynth';
-import { getSharedNativeLiveRig } from '../audio/nativeLiveRig';
-import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import {
   deleteDesktopUserPreset,
@@ -25,22 +23,35 @@ import { useNavigationGuard } from '../state/navigationGuard';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { RigBoardView } from '../components/rig/RigBoardView';
+import type { DesktopRecorderHeaderState } from '../components/rig/RigDesktopRecorderHost';
 import { RigPresetCatalogModal } from '../components/rig/RigPresetCatalogModal';
 import { LiveInputPanel } from '../components/rig/LiveInputPanel';
 import { MobileRigJamDock } from '../components/recordings/MobileRigJamDock';
 import { useRigJamRecorder } from '../components/recordings/useRigJamRecorder';
-import { Tone3000Modal } from '../components/tabs/Tone3000Modal';
-import { RecorderElapsedText, VideoRecorderPanel } from '../components/tracks/VideoRecorderPanel';
+import { RecorderElapsedText } from '../components/tracks/RecorderElapsedText';
 import { Badge, Button, Card, ModalDialog } from '../components/ui/Primitives';
 import { MobileActionSheet, type MobileSheetAction } from '../components/ui/MobileActionSheet';
 import { showAppToast } from '../components/ui/AppToast';
 import { useIsPhone } from '../hooks/useIsPhone';
 import { isMobileRecordingEnabled } from '../recordings/mobileRecordingMath';
 import { getDeviceSyncStatus } from '../sync/syncApi';
-import { usePlayAlongRecorder } from '../tracks/usePlayAlongRecorder';
 import { PageHeader } from '../components/ui/PageHeader';
 import { downloadBlobFile } from '../utils/blobDownload';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import styles from '../components/rig/RigBuilder.module.css';
+
+const Tone3000Modal = lazyWithRetry(
+  () => import('../components/tabs/Tone3000Modal').then((m) => ({ default: m.Tone3000Modal })),
+  'tone3000-modal',
+);
+
+const RigDesktopRecorderHost = lazyWithRetry(
+  () =>
+    import('../components/rig/RigDesktopRecorderHost').then((m) => ({
+      default: m.RigDesktopRecorderHost,
+    })),
+  'rig-desktop-recorder',
+);
 
 export default function RigBuilderPage() {
   const { t } = useI18n();
@@ -117,49 +128,37 @@ export default function RigBuilderPage() {
   const [phoneRenameOpen, setPhoneRenameOpen] = useState(false);
   const [recordSetupOpen, setRecordSetupOpen] = useState(false);
   const [isDesktopRecorderOpen, setIsDesktopRecorderOpen] = useState(false);
+  const [desktopRecorderState, setDesktopRecorderState] =
+    useState<DesktopRecorderHeaderState | null>(null);
+  const [isDesktopRecorderActive, setIsDesktopRecorderActive] = useState(false);
   const [isPresetBusy, setIsPresetBusy] = useState(false);
   const presetBusyRef = useRef(false);
 
   const activeRigDisplayName = activeSavedRig?.name ?? rigNameDraft;
-  const ensureDesktopLiveRigRunning = useCallback(async (): Promise<boolean> => {
-    if (!isTauriRuntime()) return false;
-    const engine = getSharedNativeLiveRig();
-    const before = engine.getSnapshot();
-    if (before.status === 'live') return true;
-    try {
-      await engine.start(data.pedalboard);
-    } catch {
-      return false;
-    }
-    return engine.getSnapshot().status === 'live';
-  }, [data.pedalboard]);
-
-  const desktopRecorder = usePlayAlongRecorder({
-    isEnabled: !mobileRecordingEnabled && isDesktopRecorderOpen,
-    songTitle: activeRigDisplayName || t('rig.guitarRigSession'),
-    hasBackingTrack: false,
-    activeRigName: activeRigDisplayName,
-    ensureLiveRigRunning: ensureDesktopLiveRigRunning,
-  });
-  const isDesktopRecorderRecording = desktopRecorder.status === 'recording';
+  const { discardRecording: discardMobileJamRecording } = rigJam.recorder;
+  const isDesktopRecorderRecording = desktopRecorderState?.status === 'recording';
+  const isDesktopRecorderSaving = desktopRecorderState?.status === 'saving';
   const isDesktopRecorderBusy =
-    desktopRecorder.status === 'recording' || desktopRecorder.status === 'saving';
+    isDesktopRecorderActive || isDesktopRecorderRecording || isDesktopRecorderSaving;
 
   const handleToggleDesktopRecorder = useCallback(() => {
     if (isDesktopRecorderBusy) return;
     if (isDesktopRecorderOpen) {
-      desktopRecorder.resetPreview();
+      desktopRecorderState?.resetPreview();
       setIsDesktopRecorderOpen(false);
+      setDesktopRecorderState(null);
+      setIsDesktopRecorderActive(false);
     } else {
       setIsDesktopRecorderOpen(true);
     }
-  }, [desktopRecorder, isDesktopRecorderBusy, isDesktopRecorderOpen]);
+  }, [desktopRecorderState, isDesktopRecorderBusy, isDesktopRecorderOpen]);
 
   const handleCloseDesktopRecorder = useCallback(() => {
     if (isDesktopRecorderBusy) return;
-    desktopRecorder.resetPreview();
     setIsDesktopRecorderOpen(false);
-  }, [desktopRecorder, isDesktopRecorderBusy]);
+    setDesktopRecorderState(null);
+    setIsDesktopRecorderActive(false);
+  }, [isDesktopRecorderBusy]);
 
   if (trackedRigId !== activeSavedRigId) {
     setTrackedRigId(activeSavedRigId);
@@ -290,11 +289,14 @@ export default function RigBuilderPage() {
       const existingNames = new Set(data.savedRigs.map((r) => r.name.trim().toLowerCase()));
       let uniqueName = baseName;
       if (existingNames.has(uniqueName.toLowerCase())) {
-        const copyBase = baseName.replace(/\s+(Custom|Copy)(\s+\d+)?$/i, '');
-        uniqueName = `${copyBase} Custom`;
+        const customWord = t('rig.customCopyWord');
+        const escapedCustom = customWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const suffixRe = new RegExp(`\\s+(Custom|Copy|${escapedCustom})(\\s+\\d+)?$`, 'i');
+        const copyBase = baseName.replace(suffixRe, '');
+        uniqueName = `${copyBase} ${customWord}`;
         let suffix = 2;
         while (existingNames.has(uniqueName.toLowerCase())) {
-          uniqueName = `${copyBase} Custom ${suffix}`;
+          uniqueName = `${copyBase} ${customWord} ${suffix}`;
           suffix += 1;
         }
       }
@@ -334,7 +336,12 @@ export default function RigBuilderPage() {
 
   const isNameDirty = rigNameDraft !== (activeSavedRig?.name ?? defaultCustomRigName);
   const isBoardDirty = !arePedalboardsEqual(data.pedalboard, baselineBoard);
-  const isRecordingActive = isDesktopRecorderRecording || rigJam.recorder.isRecording;
+  const isMobileRecorderActive =
+    rigJam.recorder.isRecording ||
+    rigJam.recorder.isCountIn ||
+    rigJam.recorder.phase === 'starting' ||
+    rigJam.recorder.isStopping;
+  const isRecordingActive = isDesktopRecorderBusy || isMobileRecorderActive;
   const isRigDirty = isNameDirty || isBoardDirty || isRecordingActive;
 
   const saveUnsavedRig = useCallback(
@@ -348,20 +355,23 @@ export default function RigBuilderPage() {
       selectRigPreset(activeSavedRig.id);
       setBaselineBoard(clonePedalboardConfig(activeSavedRig.board));
     }
-    if (isDesktopRecorderRecording) {
-      desktopRecorder.resetPreview();
+    if (isDesktopRecorderBusy) {
+      desktopRecorderState?.resetPreview();
       setIsDesktopRecorderOpen(false);
+      setDesktopRecorderState(null);
+      setIsDesktopRecorderActive(false);
     }
-    if (rigJam.recorder.isRecording) {
-      void rigJam.recorder.discardRecording();
+    if (isMobileRecorderActive) {
+      void discardMobileJamRecording();
     }
   }, [
     activeSavedRig,
     defaultCustomRigName,
-    desktopRecorder,
+    desktopRecorderState,
+    discardMobileJamRecording,
     isBoardDirty,
-    isDesktopRecorderRecording,
-    rigJam.recorder,
+    isDesktopRecorderBusy,
+    isMobileRecorderActive,
     selectRigPreset,
   ]);
 
@@ -370,15 +380,36 @@ export default function RigBuilderPage() {
       setGuard(null);
       return;
     }
-    setGuard({
-      isDirty: true,
-      title: t('rig.unsavedTitle'),
-      message: t('rig.unsavedMessage'),
-      onSave: isNameDirty || isBoardDirty ? saveUnsavedRig : null,
-      onDiscard: discardUnsavedRig,
-    });
+    if (isRecordingActive) {
+      setGuard({
+        isDirty: true,
+        title: t('guard.recordingTitle'),
+        message: t('guard.recordingMessage'),
+        keepLabel: t('guard.keepRecording'),
+        discardLabel: t('guard.discardRecording'),
+        onSave: null,
+        onDiscard: discardUnsavedRig,
+      });
+    } else {
+      setGuard({
+        isDirty: true,
+        title: t('rig.unsavedTitle'),
+        message: t('rig.unsavedMessage'),
+        onSave: isNameDirty || isBoardDirty ? saveUnsavedRig : null,
+        onDiscard: discardUnsavedRig,
+      });
+    }
     return () => setGuard(null);
-  }, [discardUnsavedRig, isBoardDirty, isNameDirty, isRigDirty, saveUnsavedRig, setGuard, t]);
+  }, [
+    discardUnsavedRig,
+    isBoardDirty,
+    isNameDirty,
+    isRecordingActive,
+    isRigDirty,
+    saveUnsavedRig,
+    setGuard,
+    t,
+  ]);
 
   const handleSelectRig = (rigId: string) => {
     if (!rigId || rigId === activeSavedRigId) return;
@@ -405,8 +436,8 @@ export default function RigBuilderPage() {
     });
   };
 
-  const handleImportJson = async (file: File | null) => {
-    if (!file || presetBusyRef.current) return;
+  const runImportJson = async (file: File) => {
+    if (presetBusyRef.current) return;
     presetBusyRef.current = true;
     setIsPresetBusy(true);
     try {
@@ -430,6 +461,17 @@ export default function RigBuilderPage() {
       presetBusyRef.current = false;
       setIsPresetBusy(false);
     }
+  };
+
+  const handleImportJson = (file: File | null) => {
+    if (!file || presetBusyRef.current) return;
+    if (!isRigDirty) {
+      void runImportJson(file);
+      return;
+    }
+    guardAction(() => {
+      void runImportJson(file);
+    });
   };
 
   const handleConfirmDelete = async () => {
@@ -645,7 +687,7 @@ export default function RigBuilderPage() {
                 icon={
                   isDesktopRecorderRecording
                     ? 'radio_button_checked'
-                    : desktopRecorder.recordingMode === 'audio'
+                    : desktopRecorderState?.recordingMode === 'audio'
                       ? 'mic'
                       : 'videocam'
                 }
@@ -657,12 +699,12 @@ export default function RigBuilderPage() {
                 )}
                 onClick={handleToggleDesktopRecorder}
               >
-                {desktopRecorder.status === 'saving' ? (
+                {isDesktopRecorderSaving ? (
                   t('recordings.saving')
-                ) : isDesktopRecorderRecording ? (
+                ) : isDesktopRecorderRecording && desktopRecorderState ? (
                   <RecorderElapsedText
-                    getElapsedSec={desktopRecorder.getElapsedSec}
-                    subscribeElapsed={desktopRecorder.subscribeElapsed}
+                    getElapsedSec={desktopRecorderState.getElapsedSec}
+                    subscribeElapsed={desktopRecorderState.subscribeElapsed}
                     prefix={t('recorder.recPrefix')}
                   />
                 ) : (
@@ -675,14 +717,21 @@ export default function RigBuilderPage() {
       />
 
       {!mobileRecordingEnabled && isDesktopRecorderOpen && (
-        <section aria-label={t('rig.recorderSectionAria')}>
-          <VideoRecorderPanel
-            recorder={desktopRecorder}
-            hasBackingTrack={false}
-            layout="wide"
+        <Suspense
+          fallback={
+            <div role="status" aria-busy="true" style={{ padding: 'var(--space-4)' }}>
+              {t('common.loading')}
+            </div>
+          }
+        >
+          <RigDesktopRecorderHost
+            activeRigDisplayName={activeRigDisplayName}
+            board={data.pedalboard}
             onClose={handleCloseDesktopRecorder}
+            onRecorderStateChange={setDesktopRecorderState}
+            onRecordingActiveChange={setIsDesktopRecorderActive}
           />
-        </section>
+        </Suspense>
       )}
 
       <LiveInputPanel board={data.pedalboard} />
@@ -962,7 +1011,7 @@ export default function RigBuilderPage() {
           tabIndex={-1}
           aria-label={t('rig.importJson')}
           onChange={(e) => {
-            void handleImportJson(e.target.files?.[0] ?? null);
+            handleImportJson(e.target.files?.[0] ?? null);
             e.target.value = '';
           }}
         />
@@ -1043,16 +1092,18 @@ export default function RigBuilderPage() {
         onClose={() => setPresetCatalogOpen(false)}
       />
 
-      {isTone3000Available && (
-        <Tone3000Modal
-          open={t3kModalOpen}
-          initialFormat="nam"
-          board={data.pedalboard}
-          engineStatus={namStatus}
-          auditionControls={auditionControls}
-          onChangeBoard={setPedalboard}
-          onClose={() => setT3kModalOpen(false)}
-        />
+      {isTone3000Available && t3kModalOpen && (
+        <Suspense fallback={null}>
+          <Tone3000Modal
+            open={t3kModalOpen}
+            initialFormat="nam"
+            board={data.pedalboard}
+            engineStatus={namStatus}
+            auditionControls={auditionControls}
+            onChangeBoard={setPedalboard}
+            onClose={() => setT3kModalOpen(false)}
+          />
+        </Suspense>
       )}
 
       <MobileActionSheet

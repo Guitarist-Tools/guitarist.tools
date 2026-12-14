@@ -83,6 +83,11 @@ export function RigBlockContextMenu({
         className={hw.rigContextMenuPopover}
         onContextMenu={(e) => e.preventDefault()}
       >
+        {target && (
+          <div className={`${hw.rigContextHeader} mono-tabular`}>
+            {target.label}
+          </div>
+        )}
         <div
           ref={groupRef}
           role="menu"
@@ -91,10 +96,9 @@ export function RigBlockContextMenu({
         >
           {target && (
             <>
-              <div className={`${hw.rigContextHeader} mono-tabular`}>{target.label}</div>
-
               <button
                 type="button"
+                role="menuitem"
                 className={hw.rigContextItem}
                 onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
                 onClick={() => runAction(() => onConfigure(target))}
@@ -107,6 +111,7 @@ export function RigBlockContextMenu({
 
               <button
                 type="button"
+                role="menuitem"
                 className={hw.rigContextItem}
                 onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
                 onClick={() => runAction(() => onToggleBypass(target))}
@@ -123,6 +128,7 @@ export function RigBlockContextMenu({
 
                   <button
                     type="button"
+                    role="menuitem"
                     className={hw.rigContextItem}
                     onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
                     onClick={() => runAction(() => onToggleSlot(target.pedalId))}
@@ -137,6 +143,7 @@ export function RigBlockContextMenu({
 
                   <button
                     type="button"
+                    role="menuitem"
                     className={hw.rigContextItem}
                     disabled={!target.canMoveLeft}
                     onPointerMove={(e) =>
@@ -152,6 +159,7 @@ export function RigBlockContextMenu({
 
                   <button
                     type="button"
+                    role="menuitem"
                     className={hw.rigContextItem}
                     disabled={!target.canMoveRight}
                     onPointerMove={(e) =>
@@ -169,6 +177,7 @@ export function RigBlockContextMenu({
 
                   <button
                     type="button"
+                    role="menuitem"
                     className={`${hw.rigContextItem} ${hw.rigContextDanger}`}
                     onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
                     onClick={() =>

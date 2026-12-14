@@ -55,7 +55,15 @@ export default function ShortcutHelpDialog({ scopes, onClose }: {
   for (const scope of scopes) {
     switch (scope) {
       case 'editor':
-        groups.push(...TAB_SHORTCUT_GROUPS);
+        groups.push(
+          ...TAB_SHORTCUT_GROUPS.map((group) => ({
+            title: t(group.titleKey),
+            items: group.items.map((item) => ({
+              keys: item.keys,
+              label: t(item.labelKey),
+            })),
+          })),
+        );
         break;
       case 'metronome':
       case 'drill':

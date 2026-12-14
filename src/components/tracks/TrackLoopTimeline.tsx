@@ -1,4 +1,5 @@
 import { memo, startTransition, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import { formatTrackTime } from '../../tracks/audioWaveforms';
 import type { EffectiveBeat } from '../../tracks/beatMapMath';
 import {
@@ -145,6 +146,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
   onMarkerMove,
   onMarkerNudge,
 }: TrackLoopTimelineProps) {
+  const { t } = useI18n();
   const scrubberId = useId();
   const { resolvedScheme, preference, accent } = useTheme();
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -264,11 +266,16 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
       const wholeSec = Math.floor(Math.max(0, timeSec));
       if (forceCanvas || wholeSec !== lastTimecodeSecRef.current) {
         lastTimecodeSecRef.current = wholeSec;
+        const formattedTime = formatTrackTime(timeSec);
         if (timecodeRef.current) {
-          timecodeRef.current.textContent = formatTrackTime(timeSec);
+          timecodeRef.current.textContent = formattedTime;
         }
         if (scrubberInputRef.current) {
           scrubberInputRef.current.value = String(wholeSec);
+          scrubberInputRef.current.setAttribute(
+            'aria-valuetext',
+            t('timeline.timeOfTotal', { current: formattedTime, total: formatTrackTime(duration) }),
+          );
         }
       }
 
@@ -335,7 +342,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
         }
       }
     },
-    [duration, viewWindow, viewportWidth, zoom, chapters],
+    [duration, viewWindow, viewportWidth, zoom, chapters, t],
   );
 
   // Rebuild the cached layers when track data, viewport or appearance changes.
@@ -619,18 +626,22 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
           </span>
           <span className={`${styles.viewWindowBadge} mono-tabular`}>
             {zoom > 1.01 && duration > 0
-              ? `Viewing ${formatTrackTime(visibleStartSec)} – ${formatTrackTime(visibleEndSec)} (${zoom.toFixed(zoom % 1 === 0 ? 0 : 1)}×)`
-              : 'Full song (1×)'}
+              ? t('timeline.viewingRange', {
+                  start: formatTrackTime(visibleStartSec),
+                  end: formatTrackTime(visibleEndSec),
+                  zoom: zoom.toFixed(zoom % 1 === 0 ? 0 : 1),
+                })
+              : t('timeline.fullSong')}
           </span>
         </div>
 
-        <div className={styles.zoomControls} role="group" aria-label="Timeline zoom controls">
+        <div className={styles.zoomControls} role="group" aria-label={t('timeline.zoomControlsAria')}>
           <button
             type="button"
             className={styles.zoomIconBtn}
             disabled={disabled || zoom <= 1}
-            aria-label="Zoom out timeline"
-            title="Zoom out"
+            aria-label={t('timeline.zoomOutAria')}
+            title={t('timeline.zoomOutTitle')}
             onClick={() => onStepZoom('out')}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
@@ -650,7 +661,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
                   aria-pressed={isActive}
                   onClick={() => onZoomChange(preset)}
                 >
-                  {preset === 1 ? 'Fit' : `${preset}×`}
+                  {preset === 1 ? t('timeline.fit') : `${preset}×`}
                 </button>
               );
             })}
@@ -660,8 +671,8 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
             type="button"
             className={styles.zoomIconBtn}
             disabled={disabled || zoom >= 16}
-            aria-label="Zoom in timeline"
-            title="Zoom in (or Ctrl/Cmd + Scroll)"
+            aria-label={t('timeline.zoomInAria')}
+            title={t('timeline.zoomInTitle')}
             onClick={() => onStepZoom('in')}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
@@ -673,13 +684,17 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
             type="button"
             className={styles.loopBtn}
             disabled={disabled || !loopRange}
-            title={loopRange ? 'Zoom timeline to fit the selected loop section' : 'Select a loop section first to zoom into it'}
+            title={
+              loopRange
+                ? t('timeline.zoomSectionTitle')
+                : t('timeline.zoomSectionDisabledTitle')
+            }
             onClick={onZoomToLoop}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
               fit_screen
             </span>
-            <span>Zoom Section</span>
+            <span>{t('timeline.zoomSection')}</span>
           </button>
 
           <button
@@ -687,10 +702,10 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
             className={`${styles.loopBtn} ${followPlayhead && zoom > 1.01 ? styles.loopBtnActive : ''}`}
             disabled={disabled || zoom <= 1.01}
             aria-pressed={followPlayhead}
-            title="Auto-scroll timeline to follow playhead while zoomed in"
+            title={t('timeline.followTitle')}
             onClick={onToggleFollowPlayhead}
           >
-            Follow
+            {t('timeline.follow')}
           </button>
         </div>
       </div>
@@ -700,7 +715,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
           <div
             ref={chapterStripRef}
             role="toolbar"
-            aria-label="Song sections"
+            aria-label={t('timeline.songSectionsAria')}
             className={styles.chapterStrip}
             {...(hasNativeFocusGroup ? { focusgroup: 'toolbar wrap' } : {})}
           >
@@ -710,10 +725,18 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
               const isSelected = selectedChapterIdSet.has(chapter.id);
               const barRangeText =
                 chapter.endBarNumber > chapter.startBarNumber
-                  ? `Bars ${chapter.startBarNumber}–${chapter.endBarNumber}`
-                  : `Bar ${chapter.startBarNumber}`;
+                  ? t('tabs.barScopeRange', {
+                      start: chapter.startBarNumber,
+                      end: chapter.endBarNumber,
+                    })
+                  : t('tabs.barScopeSingle', { bar: chapter.startBarNumber });
               const timeRangeText = `${formatTrackTime(chapter.startTime)}–${formatTrackTime(chapter.endTime)}`;
-              const tooltip = `${chapter.label} · ${barRangeText} (${timeRangeText}) — Click to select, ${MULTI_SELECT_KEY_HINT} for multiple`;
+              const tooltip = t('timeline.chapterTooltip', {
+                label: chapter.label,
+                bars: barRangeText,
+                time: timeRangeText,
+                multiKey: MULTI_SELECT_KEY_HINT,
+              });
               return (
                 <button
                   key={chapter.id}
@@ -749,7 +772,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
 
         <div
           className={`${styles.minimapWrap} ${hasVisibleChapters ? styles.minimapWithChapters : ''} ${zoom <= 1.01 ? styles.minimapFull : ''}`}
-          title={zoom > 1.01 ? 'Click or drag to pan across the full song' : 'Full-song overview (zoom in to pan a section)'}
+          title={zoom > 1.01 ? t('timeline.minimapPanTitle') : t('timeline.minimapFullTitle')}
         >
           <canvas
             ref={minimapCanvasRef}
@@ -778,7 +801,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
       </div>
 
       <label htmlFor={scrubberId} className="sr-only">
-        Song playback position
+        {t('timeline.playbackPositionLabel')}
       </label>
       <input
         ref={scrubberInputRef}
@@ -790,7 +813,10 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
         step={0.5}
         defaultValue={currentTime}
         disabled={disabled}
-        aria-valuetext={`${formatTrackTime(currentTime)} of ${formatTrackTime(duration)}`}
+        aria-valuetext={t('timeline.timeOfTotal', {
+          current: formatTrackTime(currentTime),
+          total: formatTrackTime(duration),
+        })}
         onChange={(event) => onSeek(Number(event.target.value))}
       />
 
@@ -831,7 +857,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
                 <div
                   className={`${styles.loopRegion} ${styles.loopRegionInteractive} ${isMovingLoop ? styles.loopRegionDragging : ''}`}
                   style={{ insetInlineStart: `${loopStartPct}%`, inlineSize: `${loopWidthPct}%` }}
-                  title="Drag to move loop · Click to seek"
+                  title={t('timeline.dragMoveLoopTitle')}
                   onPointerDown={(event) => {
                     event.stopPropagation();
                     if (event.button !== 0 || disabled) return;
@@ -843,7 +869,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
                   type="button"
                   className={styles.handle}
                   style={{ insetInlineStart: `${loopStartPct}%` }}
-                  aria-label={`Adjust song loop start (${formatTrackTime(visibleLoop.startTime)})`}
+                  aria-label={t('timeline.adjustLoopStartAria', { time: formatTrackTime(visibleLoop.startTime) })}
                   onPointerDown={(event) => {
                     event.stopPropagation();
                     if (event.button !== 0) return;
@@ -860,7 +886,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
                   type="button"
                   className={styles.handle}
                   style={{ insetInlineStart: `${loopEndPct}%` }}
-                  aria-label={`Adjust song loop end (${formatTrackTime(visibleLoop.endTime)})`}
+                  aria-label={t('timeline.adjustLoopEndAria', { time: formatTrackTime(visibleLoop.endTime) })}
                   onPointerDown={(event) => {
                     event.stopPropagation();
                     if (event.button !== 0) return;
@@ -897,8 +923,12 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
                       type="button"
                       className={`${styles.markerPin} ${flipLeft ? styles.markerPinFlipLeft : ''}`}
                       disabled={disabled}
-                      aria-label={`${fullLabel} at ${formattedTime}`}
-                      title={`${fullLabel} (${formattedTime}) — Click to jump${markersLocked ? ' · Locked' : ' · Drag or Arrow keys to move'}`}
+                      aria-label={t('timeline.markerAtTimeAria', { label: fullLabel, time: formattedTime })}
+                      title={
+                        markersLocked
+                          ? t('timeline.markerLockedTitle', { label: fullLabel, time: formattedTime })
+                          : t('timeline.markerMoveTitle', { label: fullLabel, time: formattedTime })
+                      }
                       onClick={(event) => {
                         event.stopPropagation();
                         // Handle synthetic keyboard/screen-reader clicks (pointer clicks already handled on pointerup)
@@ -985,7 +1015,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
 
         {countInState && (
           <div className={styles.countInOverlay} role="status" aria-live="polite">
-            <span className={styles.countInLabel}>COUNT-IN</span>
+            <span className={styles.countInLabel}>{t('timeline.countInLabel')}</span>
             <span className={`${styles.countInBeat} mono-tabular`}>{countInState.currentBeat}</span>
             <div className={styles.countInDots} aria-hidden="true">
               {Array.from({ length: countInState.beatsPerBar }, (_, idx) => {
@@ -1025,6 +1055,7 @@ export const SongLoopBar = memo(function SongLoopBar({
   onZoomToLoop,
   onClearLoopRange,
 }: SongLoopBarProps) {
+  const { t } = useI18n();
   const barLabel =
     loopRange && selectedSegmentCount <= 1 ? formatLoopBarRange(loopRange, effectiveBeats) : null;
   const hasBeats = effectiveBeats.length > 0;
@@ -1037,12 +1068,18 @@ export const SongLoopBar = memo(function SongLoopBar({
             {selectedChaptersSummary ? (
               <Badge tone="accent">
                 {selectedSegmentCount > 1
-                  ? `${selectedSegmentCount} Sections: ${selectedChaptersSummary}`
-                  : `Section: ${selectedChaptersSummary}`}
+                  ? t('timeline.sectionsMultiBadge', {
+                      count: selectedSegmentCount,
+                      summary: selectedChaptersSummary,
+                    })
+                  : t('songs.sectionBadge', { label: selectedChaptersSummary })}
               </Badge>
             ) : (
               <Badge tone="accent">
-                Loop {formatTrackTime(loopRange.startTime)} – {formatTrackTime(loopRange.endTime)}
+                {t('timeline.loopRangeBadge', {
+                  start: formatTrackTime(loopRange.startTime),
+                  end: formatTrackTime(loopRange.endTime),
+                })}
               </Badge>
             )}
             {selectedChaptersSummary && selectedSegmentCount <= 1 && (
@@ -1053,21 +1090,21 @@ export const SongLoopBar = memo(function SongLoopBar({
             {barLabel && <Badge className="mono-tabular" tone="neutral">{barLabel}</Badge>}
             <Badge className="mono-tabular" tone={isPlaying ? 'success' : 'neutral'}>
               <span style={{ display: 'inline-block', minInlineSize: '3.6rem', textAlign: 'center' }}>
-                Pass {loopPass}
+                {t('timeline.passBadge', { pass: loopPass })}
               </span>
             </Badge>
           </>
         ) : (
-          <span>Drag across the song waveform (or Alt+Drag anytime), click a section label above, or use Set A / Set B to loop.</span>
+          <span>{t('timeline.loopDragHint')}</span>
         )}
       </div>
 
       <div className={styles.loopActions}>
         <Button variant="secondary" size="sm" onClick={onSetLoopStart}>
-          Set A
+          {t('timeline.setA')}
         </Button>
         <Button variant="secondary" size="sm" onClick={onSetLoopEnd}>
-          Set B
+          {t('timeline.setB')}
         </Button>
         {hasBeats && (
           <button
@@ -1076,16 +1113,16 @@ export const SongLoopBar = memo(function SongLoopBar({
             aria-pressed={snapToBars}
             onClick={onToggleSnapToBars}
           >
-            Snap Bars
+            {t('timeline.snapBars')}
           </button>
         )}
         {loopRange && (
           <>
             <Button variant="secondary" size="sm" icon="fit_screen" onClick={onZoomToLoop}>
-              Zoom to Loop
+              {t('timeline.zoomToLoop')}
             </Button>
             <Button variant="secondary" size="sm" icon="close" onClick={onClearLoopRange}>
-              Clear
+              {t('common.clear')}
             </Button>
           </>
         )}

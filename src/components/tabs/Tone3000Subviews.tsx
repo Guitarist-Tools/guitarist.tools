@@ -81,7 +81,7 @@ export function Tone3000ApiSettingsPanel({
             type="text"
             inputMode="url"
             className={styles.textInput}
-            placeholder="http://localhost:3001 or auto"
+            placeholder={t('tone3k.redirectPlaceholder')}
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
@@ -333,7 +333,8 @@ export function Tone3000ToneDetail({
             </div>
             <div className={styles.detailByline}>
               <span>
-                by <strong>{tone.user.display_name || tone.user.username}</strong> (@
+                {t('tone3k.byAuthor')}
+                <strong>{tone.user.display_name || tone.user.username}</strong> (@
                 {tone.user.username})
               </span>
               <span aria-hidden="true">·</span>
@@ -360,13 +361,13 @@ export function Tone3000ToneDetail({
             aria-pressed={tone.is_favorite}
             onClick={() => onToggleFavorite(tone)}
           >
-            {tone.is_favorite ? 'Favorited' : 'Favorite'}
+            {tone.is_favorite ? t('tone3k.favorited') : t('tone3k.favorite')}
           </Button>
         </div>
 
         <div className={styles.detailBadgesRow}>
           <Badge tone={isIr ? 'info' : 'neutral'}>{formatGearBadge(tone.gear)}</Badge>
-          {fullRig && <Badge tone="accent">Full Rig (includes cab)</Badge>}
+          {fullRig && <Badge tone="accent">{t('tone3k.fullRigBadge')}</Badge>}
           {tone.a2_models_count > 0 && <Badge tone="info">NAM A2</Badge>}
           {tone.license && <Badge tone="neutral">{tone.license}</Badge>}
         </div>
@@ -387,20 +388,20 @@ export function Tone3000ToneDetail({
                 aria-expanded={descExpanded}
                 onClick={() => setExpandedToneId(descExpanded ? null : tone.id)}
               >
-                {descExpanded ? 'Show less' : 'Show more'}
+                {descExpanded ? t('tone3k.showLess') : t('tone3k.showMore')}
               </button>
             )}
           </div>
         )}
 
         {(tone.makes.length > 0 || tone.tags.length > 0) && (
-          <div className={styles.tagRow} role="group" aria-label="Makes and tags">
+          <div className={styles.tagRow} role="group" aria-label={t('tone3k.makesAndTagsAria')}>
             {tone.makes.slice(0, 4).map((make) => (
               <button
                 key={`make-${make}`}
                 type="button"
                 className={styles.metaChipBtn}
-                title={`Search TONE3000 for ${make}`}
+                title={t('tone3k.searchForTitle', { term: make })}
                 onClick={() => onSearchChip(make)}
               >
                 {make}
@@ -411,7 +412,7 @@ export function Tone3000ToneDetail({
                 key={`tag-${tag}`}
                 type="button"
                 className={styles.tagChipBtn}
-                title={`Search TONE3000 for #${tag}`}
+                title={t('tone3k.searchForTitle', { term: `#${tag}` })}
                 onClick={() => onSearchChip(tag)}
               >
                 #{tag}
@@ -423,7 +424,7 @@ export function Tone3000ToneDetail({
 
       <div className={styles.modelsSectionHead}>
         <span className={styles.modelsHeading}>
-          {isIr ? 'Cabinet Impulse Responses' : 'Capture Models'}
+          {isIr ? t('tone3k.cabIrHeading') : t('tone3k.captureModelsHeading')}
         </span>
         {!loadingModels && !modelsError && (
           <span className={`${styles.modelsCount} mono-tabular`}>{models.length}</span>
@@ -439,7 +440,7 @@ export function Tone3000ToneDetail({
             <span>{modelsError}</span>
           </span>
           <Button variant="secondary" size="sm" icon="refresh" onClick={() => onRetryModels(tone)}>
-            Retry
+            {t('common.retry')}
           </Button>
         </div>
       )}
@@ -454,7 +455,7 @@ export function Tone3000ToneDetail({
           <p className={styles.emptyTitle}>{t('ui.noModels')}</p>
         </div>
       ) : (
-        <ul className={styles.scrollList} aria-label="Available models">
+        <ul className={styles.scrollList} aria-label={t('tone3k.availableModelsAria')}>
           {models.map((model) => {
             const isBusy = busyModelId === model.id;
             const anyBusy = busyModelId !== null;
@@ -481,9 +482,9 @@ export function Tone3000ToneDetail({
                 <div className={styles.modelInfo}>
                   <div className={styles.modelNameRow}>
                     <span className={styles.modelName}>{model.name}</span>
-                    {isAud && <Badge tone="accent">Auditioning</Badge>}
-                    {!isAud && isActiveOnRig && <Badge tone="success">Active on Rig</Badge>}
-                    {!isAud && !isActiveOnRig && isSaved && <Badge tone="neutral">Saved</Badge>}
+                    {isAud && <Badge tone="accent">{t('tone3k.auditioningBadge')}</Badge>}
+                    {!isAud && isActiveOnRig && <Badge tone="success">{t('tone3k.activeOnRigBadge')}</Badge>}
+                    {!isAud && !isActiveOnRig && isSaved && <Badge tone="neutral">{t('common.saved')}</Badge>}
                   </div>
                   <div className={styles.modelMetaRow}>
                     {model.size && (
@@ -509,7 +510,7 @@ export function Tone3000ToneDetail({
                       else onAuditionModel(tone, model);
                     }}
                   >
-                    {isBusy ? 'Loading…' : isAud ? 'Revert' : 'Audition'}
+                    {isBusy ? t('common.loading') : isAud ? t('tone3k.revert') : t('tone3k.auditionBtn')}
                   </Button>
                   <Button
                     variant={isActiveOnRig ? 'secondary' : 'primary'}
@@ -519,7 +520,7 @@ export function Tone3000ToneDetail({
                     disabled={anyBusy}
                     onClick={() => onSaveModel(tone, model)}
                   >
-                    {isActiveOnRig ? 'Loaded' : isSaved ? 'Load' : 'Save & Load'}
+                    {isActiveOnRig ? t('rig.catalogLoaded') : isSaved ? t('tone3k.loadBtn') : t('tone3k.saveAndLoadBtn')}
                   </Button>
                 </div>
               </li>

@@ -24,14 +24,15 @@ vi.mock('../sync/syncApi', () => ({
 
 vi.mock('./tracksApi', () => ({
   getTracksEngineStatus: vi.fn(),
+  listAllTrackJobs: vi.fn(),
   listTrackJobs: vi.fn(),
   startTracksEngine: vi.fn(),
 }));
 
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { getDeviceSyncStatus } from '../sync/syncApi';
-import { getTracksEngineStatus, listTrackJobs } from './tracksApi';
-import { clearSongsLibraryCache } from './songsLibraryCache';
+import { getTracksEngineStatus, listAllTrackJobs, listTrackJobs } from './tracksApi';
+import { clearSongsLibraryCache, readSongsLibraryCache } from './songsLibraryCache';
 import { fetchExtractedSongs } from './useAvailableSongs';
 import { matchSongWidgetJob } from './songWidgetMatch';
 import { isUnsupportedSyncEndpointError } from './useSyncedTabAlignment';
@@ -167,5 +168,43 @@ describe('fetchExtractedSongs & matchSongWidgetJob on mobile', () => {
     expect(isUnsupportedSyncEndpointError(new Error('Route not found'))).toBe(true);
     expect(isUnsupportedSyncEndpointError(new Error('Request failed with status 404'))).toBe(true);
     expect(isUnsupportedSyncEndpointError(new Error('Network timeout'))).toBe(false);
+  });
+
+  it('loads all >25 desktop songs via listAllTrackJobs and caches full library', async () => {
+    vi.mocked(getRuntimeCapabilities).mockReturnValue({
+      isDesktopApp: true,
+      isMobileNativeApp: false,
+      audioBackend: 'native',
+      isTabUploadAvailable: true,
+      isTrackExtractionAvailable: true,
+      isTone3000Available: true,
+      inputShortLabel: 'Interface',
+    });
+    vi.mocked(getTracksEngineStatus).mockResolvedValue({
+      running: true,
+      apiUrl: 'http://127.0.0.1:8765/api',
+      pythonReady: true,
+      ffmpegReady: true,
+      pythonPath: '/usr/bin/python3',
+      engineDir: '/tmp/engine',
+      storageDir: '/tmp/tracks',
+      modelsCacheDir: '/tmp/models',
+      isSettingUp: false,
+      error: null,
+    });
+    const manyJobs = Array.from({ length: 32 }, (_, idx) =>
+      makeJob({
+        id: `desktop-song-${idx}`,
+        song_title: `Desktop Song ${idx}`,
+        status: idx === 0 ? 'queued' : 'completed',
+      }),
+    );
+    vi.mocked(listAllTrackJobs).mockResolvedValue(manyJobs);
+
+    const result = await fetchExtractedSongs(true);
+
+    expect(listAllTrackJobs).toHaveBeenCalledWith('http://127.0.0.1:8765/api');
+    expect(result.jobs).toHaveLength(31);
+    expect(readSongsLibraryCache().jobs).toHaveLength(32);
   });
 });

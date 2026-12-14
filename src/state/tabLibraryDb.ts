@@ -34,6 +34,7 @@ let latestRevision = 0;
 let persistTimer: number | null = null;
 let persistInFlight: Promise<void> | null = null;
 let lastPersistedRevision = 0;
+let persistGeneration = 0;
 let persistedProjects: TabLibraryState['transcriptions'];
 
 function isValidLibraryState(val: unknown): val is TabLibraryState {
@@ -125,11 +126,17 @@ async function flushPersistQueue(): Promise<void> {
     return;
   }
 
+  const generationAtStart = persistGeneration;
   persistInFlight = (async () => {
-    while (memoryCache && lastPersistedRevision < latestRevision) {
+    while (
+      memoryCache &&
+      lastPersistedRevision < latestRevision &&
+      persistGeneration === generationAtStart
+    ) {
       const targetRev = latestRevision;
       const targetState = memoryCache;
       await persistSnapshotToStorage(targetState);
+      if (persistGeneration !== generationAtStart) break;
       if (targetRev > lastPersistedRevision) persistedProjects = targetState.transcriptions;
       lastPersistedRevision = Math.max(lastPersistedRevision, targetRev);
     }
@@ -215,6 +222,7 @@ export function __resetTabLibraryCacheForTests(): void {
   memoryCache = null;
   latestRevision = 0;
   lastPersistedRevision = 0;
+  persistGeneration = 0;
   persistedProjects = undefined;
   persistInFlight = null;
 }
@@ -236,6 +244,67 @@ function keepPendingTranscriptions(disk: TabLibraryState, pending: TabLibrarySta
     }
   }
   return changed ? {...disk, transcriptions: [...rows.values()]} : disk;
+}
+
+/**
+ * Cancels any scheduled debounced tab-library write timer, invalidates any queued follow-up
+ * persist iterations, and awaits an already in-flight disk write so switching data directories
+ * can never race with a pending write from the previous folder.
+ */
+export async function cancelPendingTabLibraryPersist(): Promise<void> {
+  persistGeneration += 1;
+  if (persistTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  if (persistInFlight) {
+    await persistInFlight;
+  }
+}
+
+/**
+ * Cleanly replaces the in-memory & web-cached tab library with the newly active Desktop
+ * data directory's `tab-library.json` (or an empty default library if absent) without merging
+ * stale in-memory state from the previous folder or writing back to disk.
+ */
+export async function resetAndReloadTabLibraryFromDisk(): Promise<TabLibraryState> {
+  await cancelPendingTabLibraryPersist();
+  let next: TabLibraryState = createDefaultTabLibrary();
+  if (isTauriRuntime()) {
+    try {
+      const rawDisk = await readDesktopDocument('tab-library');
+      if (rawDisk) {
+        const parsed: unknown = JSON.parse(rawDisk);
+        if (isValidLibraryState(parsed)) {
+          next = ensureSongsFolder(parsed).library;
+        }
+      }
+    } catch {
+      // Keep clean default in memory without overwriting corrupt target disk file.
+    }
+  }
+  memoryCache = next;
+  persistedProjects = next.transcriptions;
+  latestRevision += 1;
+  const revision = latestRevision;
+  lastPersistedRevision = latestRevision;
+  writeLocalFallback(JSON.stringify(next));
+  const db = await openLibraryDb();
+  if (db) {
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).put(next, RECORD_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+    db.close();
+  }
+  if (revision === latestRevision) broadcastSync(next, revision);
+  return next;
 }
 
 /** Forces a fresh reload of `tab-library.json` from native disk after two-way device sync. */

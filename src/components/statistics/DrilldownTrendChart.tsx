@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { PracticeActivityEntry } from '../../domain/practiceActivity';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './DrilldownTrendChart.module.css';
 
 export interface DrilldownTrendLabels {
@@ -127,6 +128,7 @@ const PLOT_W = CHART_W - PAD_LEFT - PAD_RIGHT;
 const PLOT_H = CHART_H - PAD_TOP - PAD_BOTTOM;
 
 export function DrilldownTrendChart({ entries, locale, labels }: DrilldownTrendChartProps) {
+  const { t } = useI18n();
   const availableMetrics = useMemo(
     () =>
       METRIC_DEFS.filter((def) => {
@@ -206,7 +208,7 @@ export function DrilldownTrendChart({ entries, locale, labels }: DrilldownTrendC
   return (
     <div className={styles.wrap}>
       <div className={styles.header}>
-        <div className={styles.pills} role="group" aria-label="Trend metric">
+        <div className={styles.pills} role="group" aria-label={t('stats.trendMetricAria')}>
           {availableMetrics.map((m) => (
             <button
               key={m.id}

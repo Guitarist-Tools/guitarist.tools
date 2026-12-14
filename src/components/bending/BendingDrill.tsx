@@ -38,6 +38,7 @@ import { usePractice } from '../../state/store';
 import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { BendCurveCard } from './BendCurveCard';
+import { CURVE_SHAPE_LABEL_KEYS } from './bendCurveLabels';
 import { BendFretboardSvg } from './BendFretboardSvg';
 import { BendMeterCard } from './BendMeterCard';
 import styles from './BendingDrill.module.css';
@@ -624,7 +625,11 @@ export function BendingDrill({
           };
         });
         setAnnouncement(
-          `Curve nailed: ${getBendCurveShapeSpec(curveShape).label} on ${prompt.targetNoteName}, ${snap.accuracyPct}% in corridor.`,
+          t('bend.curveNailedAnnouncement', {
+            shape: t(CURVE_SHAPE_LABEL_KEYS[curveShape]),
+            note: prompt.targetNoteName,
+            pct: snap.accuracyPct,
+          }),
         );
         if (autoAdvance) {
           clearAutoNext();
@@ -643,7 +648,7 @@ export function BendingDrill({
           errors: snap.avgSignedErrorCents !== null ? [...prev.errors.slice(-29), err] : prev.errors,
         }));
         setAnnouncement(
-          `Curve sweep finished at ${snap.accuracyPct}% in corridor. Try again to lock the contour.`,
+          t('bend.curveRetryAnnouncement', { pct: snap.accuracyPct }),
         );
       }
     },
@@ -655,6 +660,7 @@ export function BendingDrill({
       prompt.interval.label,
       prompt.bendStringLabel,
       prompt.targetNoteName,
+      t,
     ],
   );
 
@@ -732,7 +738,11 @@ export function BendingDrill({
           };
         });
         setAnnouncement(
-          `Locked in tune: ${prompt.interval.label} to ${prompt.targetNoteName}, ${err >= 0 ? '+' : ''}${err.toFixed(1)} cents.`,
+          t('bend.lockedAnnouncement', {
+            interval: prompt.interval.label,
+            note: prompt.targetNoteName,
+            error: `${err >= 0 ? '+' : ''}${err.toFixed(1)}`,
+          }),
         );
         if (autoAdvance) {
           clearAutoNext();
@@ -819,34 +829,40 @@ export function BendingDrill({
     stats.errors.length === 0
       ? '—'
       : Math.abs(avgSignedError) <= 3.5
-        ? 'Dead Center'
+        ? t('bend.deadCenter')
         : avgSignedError < 0
-          ? `Tends Flat (${avgSignedError.toFixed(1)}¢)`
-          : `Tends Sharp (+${avgSignedError.toFixed(1)}¢)`;
+          ? t('bend.tendsFlat', { error: avgSignedError.toFixed(1) })
+          : t('bend.tendsSharp', { error: avgSignedError.toFixed(1) });
 
   const { inputShortLabel } = getRuntimeCapabilities();
   const isConnected = listenEnabled && pitch.isListening;
   const hasConnectionError = listenEnabled && Boolean(pitch.error) && !pitch.isListening;
 
   const statusText = !listenEnabled
-    ? `Start Listening to connect ${inputShortLabel}`
+    ? t('bend.startToConnect', { input: inputShortLabel })
     : pitch.isConnecting
-      ? `Connecting ${inputShortLabel}…`
+      ? t('bend.connecting', { input: inputShortLabel })
       : hasConnectionError
-        ? pitch.error ?? 'Could not connect guitar input'
+        ? pitch.error ?? t('bend.connectErrorFallback')
         : evalSnap.zone === 'locked'
           ? t('bend.lockedPitch', {
               error: `${(evalSnap.lockedErrorCents ?? 0) >= 0 ? '+' : ''}${(evalSnap.lockedErrorCents ?? 0).toFixed(1)}`,
             })
           : evalSnap.zone === 'in-tune'
-            ? `Hold steady… (${Math.round(evalSnap.holdProgress * 100)}%)`
+            ? t('bend.holdSteadyPct', { pct: Math.round(evalSnap.holdProgress * 100) })
             : evalSnap.zone === 'sharp'
-              ? `Sharp +${Math.round(evalSnap.centsError ?? 0)}¢ — ease back`
+              ? t('bend.sharpEaseBack', { cents: Math.round(evalSnap.centsError ?? 0) })
               : evalSnap.zone === 'below'
-                ? `Flat ${Math.round(evalSnap.centsError ?? 0)}¢ — push up`
+                ? t('bend.flatPushUp', { cents: Math.round(evalSnap.centsError ?? 0) })
                 : mode === 'unison'
-                  ? `Play ${prompt.anchorStringLabel}-${prompt.anchorFret} + bend ${prompt.bendStringLabel}-${prompt.bendFret}`
-                  : `Pluck ${prompt.bendStringLabel}-${prompt.bendFret} and bend ${prompt.interval.label}`;
+                  ? t('bend.playUnisonPrompt', {
+                      anchor: `${prompt.anchorStringLabel}-${prompt.anchorFret}`,
+                      bend: `${prompt.bendStringLabel}-${prompt.bendFret}`,
+                    })
+                  : t('bend.pluckBendPrompt', {
+                      bend: `${prompt.bendStringLabel}-${prompt.bendFret}`,
+                      interval: prompt.interval.label,
+                    });
 
   const toggleListen = () => {
     primeLivePitchAudioContext();
@@ -953,7 +969,7 @@ export function BendingDrill({
           icon="tune"
         >
           <div className={styles.filterRow}>
-            <div className={styles.chipCluster} role="group" aria-label="Bend distance">
+            <div className={styles.chipCluster} role="group" aria-label={t('bend.distanceAria')}>
             {BEND_INTERVALS.map((spec) => {
               const unavailable = mode === 'unison' && !spec.supportedInUnison;
               return (
@@ -961,7 +977,7 @@ export function BendingDrill({
                   key={spec.id}
                   type="button"
                   disabled={unavailable}
-                  title={unavailable ? 'Not available in Unison Bend mode' : undefined}
+                  title={unavailable ? t('bend.unisonUnavailableTitle') : undefined}
                   className={`${styles.chipBtn} ${intervalId === spec.id ? styles.chipBtnActive : ''}`}
                   aria-pressed={intervalId === spec.id}
                   onClick={() => handleIntervalChange(spec.id)}
@@ -1123,7 +1139,7 @@ export function BendingDrill({
 
             {orderMode === 'sequential' && sequenceTotal > 0 && (
               <Badge tone="accent">
-                Step {sequenceIndex + 1} / {sequenceTotal}
+                {t('bass.drill.stepCounter', { current: sequenceIndex + 1, total: sequenceTotal })}
               </Badge>
             )}
           </div>
@@ -1160,7 +1176,7 @@ export function BendingDrill({
               {pitch.devices.length > 1 && (
                 <select
                   className={styles.compactSelect}
-                  aria-label="Audio input device"
+                  aria-label={t('drill.audioInputDeviceAria')}
                   value={pitch.selectedDeviceId}
                   onChange={(e) => pitch.selectDevice(e.target.value)}
                 >
@@ -1174,7 +1190,7 @@ export function BendingDrill({
               {pitch.channelOptions.length > 0 && (
                 <select
                   className={styles.compactSelect}
-                  aria-label="Audio input channel"
+                  aria-label={t('bend.audioChannelAria')}
                   value={pitch.channelMode}
                   onChange={(e) => pitch.setChannelMode(e.target.value)}
                 >
@@ -1224,13 +1240,13 @@ export function BendingDrill({
               <h2 className={styles.promptTitle}>
                 {prompt.mode === 'unison' ? (
                   <>
-                    Hold <span className="mono-tabular">{prompt.anchorStringLabel}-{prompt.anchorFret}</span> + Bend{' '}
+                    {t('bend.holdLabel')} <span className="mono-tabular">{prompt.anchorStringLabel}-{prompt.anchorFret}</span> + {t('bend.bendVerb')}{' '}
                     <span className="mono-tabular">{prompt.bendStringLabel}-{prompt.bendFret}</span> →{' '}
                     <span className={styles.targetAccent}>{prompt.targetNoteName}</span>
                   </>
                 ) : (
                   <>
-                    Bend <span className="mono-tabular">{prompt.bendStringLabel}-{prompt.bendFret}</span> ({prompt.baseNoteName}) →{' '}
+                    {t('bend.bendVerb')} <span className="mono-tabular">{prompt.bendStringLabel}-{prompt.bendFret}</span> ({prompt.baseNoteName}) →{' '}
                     <span className={styles.targetAccent}>{prompt.targetNoteName}</span>
                   </>
                 )}
@@ -1262,10 +1278,21 @@ export function BendingDrill({
 
           <p className={styles.promptTip}>
             {prompt.mode === 'unison'
-              ? `Strike ${prompt.anchorStringLabel}-${prompt.anchorFret} and ${prompt.bendStringLabel}-${prompt.bendFret} together. Push the ${prompt.bendStringLabel} string up ${prompt.interval.label.toLowerCase()} until the acoustic beat wobble completely disappears.`
+              ? t('bend.unisonTip', {
+                  anchor: `${prompt.anchorStringLabel}-${prompt.anchorFret}`,
+                  bend: `${prompt.bendStringLabel}-${prompt.bendFret}`,
+                  string: prompt.bendStringLabel,
+                  interval: prompt.interval.label.toLowerCase(),
+                })
               : prompt.mode === 'curve'
-                ? `${getBendCurveShapeSpec(curveShape).description} Keep your live trace inside the shaded ±${toleranceCents}¢ corridor.`
-                : `${prompt.interval.description}. Reinforce with 2–3 fingers behind fret ${prompt.bendFret} and rotate from the wrist.`}
+                ? t('bend.curveTip', {
+                    desc: getBendCurveShapeSpec(curveShape).description,
+                    tol: toleranceCents,
+                  })
+                : t('bend.regularTip', {
+                    desc: prompt.interval.description,
+                    fret: prompt.bendFret,
+                  })}
           </p>
         </Card>
 

@@ -267,7 +267,7 @@ export function ChromaticTuner() {
                 key={`${str.stringIndex}-${str.label}`}
                 type="button"
                 className={`${styles.stringPill} ${closestIndex === idx ? styles.stringActive : ''}`}
-                title={`Play ${str.note} reference pitch (${Math.round(freqHz)} Hz)`}
+                title={t('tuner.playReferenceTitle', { note: str.note, hz: Math.round(freqHz) })}
                 onClick={() => {
                   const ctx = getSharedAudioContext();
                   if (ctx.state === 'suspended') void ctx.resume();
@@ -290,11 +290,11 @@ export function ChromaticTuner() {
               className={styles.deviceSelect}
               value={pitch.selectedDeviceId}
               onChange={(e) => pitch.selectDevice(e.target.value)}
-              aria-label="Audio input device"
+              aria-label={t('drill.audioInputDeviceAria')}
             >
               {pitch.devices.map((d, i) => (
                 <option key={d.id || i} value={d.id}>
-                  {d.label || `Audio Input ${i + 1}`}
+                  {d.label || t('tuner.audioInputFallback', { n: i + 1 })}
                 </option>
               ))}
             </select>
@@ -304,7 +304,7 @@ export function ChromaticTuner() {
               className={styles.deviceSelect}
               value={pitch.channelMode}
               onChange={(e) => pitch.setChannelMode(e.target.value)}
-              aria-label="Audio input channel"
+              aria-label={t('bend.audioChannelAria')}
             >
               {pitch.channelOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>

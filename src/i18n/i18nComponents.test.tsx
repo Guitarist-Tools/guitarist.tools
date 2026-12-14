@@ -367,3 +367,482 @@ describe('MobileTabToolbarPanels WCAG 2.5.3 localized accessible names', () => {
     expect(playbackHtml).not.toContain('aria-label="Measure time signature"');
   });
 });
+
+function decodeHtml(html: string): string {
+  return html.replaceAll('&amp;', '&').replaceAll('&#x27;', "'").replaceAll('&quot;', '"');
+}
+
+describe('Batch 5 11-locale component parity (AUD-031, AUD-032, AUD-033)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('localizes ShortcutHelpDialog editor shortcuts in German and Japanese', async () => {
+    const { I18nContext } = await import('./useI18n');
+    const { default: ShortcutHelpDialog } = await import('../components/layout/ShortcutHelpDialog');
+
+    for (const locale of ['de', 'ja'] as const) {
+      const dict = await loadLocaleDictionary(locale);
+      const html = decodeHtml(
+        renderToStaticMarkup(
+          createElement(
+            I18nContext.Provider,
+            { value: makeI18nValue(locale, dict) },
+            createElement(ShortcutHelpDialog, {
+              scopes: ['editor'],
+              onClose: () => {},
+            }),
+          ),
+        ),
+      );
+
+      expect(html).toContain(dict['tabShortcuts.group.nav']);
+      expect(html).toContain(dict['tabShortcuts.group.entry']);
+      expect(html).toContain(dict['tabShortcuts.group.articulations']);
+      expect(html).toContain(dict['tabShortcuts.tools.save']);
+      expect(html).not.toContain('Navigation & Selection');
+      expect(html).not.toContain('Note Entry & Rhythm');
+    }
+  });
+
+  it('localizes TabPlayer transport, Tempo & Speed, and Guitar Rig controls in German', async () => {
+    const dict = await loadLocaleDictionary('de');
+    const { MemoryRouter } = await import('react-router-dom');
+    const { I18nContext } = await import('./useI18n');
+    const { PracticeContext } = await import('../state/practiceContext');
+    const { createInitialPracticeData } = await import('../state/storage');
+    const { TabPlayer } = await import('../components/tabs/TabPlayer');
+
+    const noop = () => {};
+    const data = createInitialPracticeData();
+    const mockPractice = {
+      data,
+      setPedalboard: noop,
+      setCountInEnabled: noop,
+      updateTrackStudioPrefs: noop,
+      updateExercisePrefs: noop,
+      selectSavedRig: noop,
+      selectRigPreset: noop,
+      saveRigPreset: noop,
+    };
+
+    const sampleTrack = {
+      id: 't1',
+      name: 'Lead',
+      role: 'lead' as const,
+      bpm: 120,
+      rawAscii: '',
+      bars: [
+        {
+          index: 0,
+          stepsPerBar: 8,
+          beats: 4,
+          beatType: 4 as const,
+          columns: [
+            {
+              id: 'c0',
+              barIndex: 0,
+              stepInBar: 0,
+              notes: [{ stringIndex: 0, fret: 5, midiNote: 69, durationSteps: 2 }],
+            },
+          ],
+        },
+      ],
+    };
+
+    const html = decodeHtml(
+      renderToStaticMarkup(
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(
+            PracticeContext.Provider,
+            { value: mockPractice as never },
+            createElement(
+              I18nContext.Provider,
+              { value: makeI18nValue('de', dict) },
+              createElement(TabPlayer, {
+                track: sampleTrack,
+                onUpdateTrack: noop,
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(html).toContain(dict['tabPlayer.tempoAndSpeed']);
+    expect(html).toContain(dict['tabPlayer.rigAndVolume']);
+    expect(html).toContain(dict['tabPlayer.editTabBtn']);
+    expect(html).toContain(dict['ui.exportPdf']);
+    expect(html).not.toContain('>Tempo & Speed<');
+    expect(html).not.toContain('>Guitar Rig & Volume<');
+  });
+
+  it('localizes PedalboardModal and RigBoardView (Bass vs Guitar signal flow) in German', async () => {
+    const dict = await loadLocaleDictionary('de');
+    const { MemoryRouter } = await import('react-router-dom');
+    const { I18nContext } = await import('./useI18n');
+    const { PracticeContext } = await import('../state/practiceContext');
+    const { createInitialPracticeData } = await import('../state/storage');
+    const { createDefaultPedalboardForInstrument } = await import('../domain/pedalboard');
+    const { PedalboardModal } = await import('../components/tabs/PedalboardModal');
+    const { RigBoardView } = await import('../components/rig/RigBoardView');
+
+    const noop = () => {};
+    const baseData = createInitialPracticeData();
+    const guitarBoard = createDefaultPedalboardForInstrument('guitar');
+    const bassBoard = createDefaultPedalboardForInstrument('bass');
+
+    const mockPractice = {
+      data: baseData,
+      selectRigPreset: noop,
+      saveRigPreset: noop,
+    };
+
+    const modalHtml = decodeHtml(
+      renderToStaticMarkup(
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(
+            PracticeContext.Provider,
+            { value: mockPractice as never },
+            createElement(
+              I18nContext.Provider,
+              { value: makeI18nValue('de', dict) },
+              createElement(PedalboardModal, {
+                open: true,
+                board: guitarBoard,
+                namStatus: { state: 'ready' },
+                onChange: noop,
+                onAuditionClean: noop,
+                onAuditionRiff: noop,
+                onClose: noop,
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(modalHtml).toContain(dict['pedalboard.modalTitle']);
+    expect(modalHtml).toContain(dict['pedalboard.openFullBuilder']);
+    expect(modalHtml).toContain(dict['pedalboard.savePreset']);
+    expect(modalHtml).toContain(dict['rig.bottomRailFlowGuitar']);
+    expect(modalHtml).not.toContain('GUITAR IN');
+    expect(modalHtml).not.toContain('Open Full Rig Builder');
+
+    const bassHtml = renderToStaticMarkup(
+      createElement(
+        PracticeContext.Provider,
+        {
+          value: {
+            ...mockPractice,
+            data: {
+              ...baseData,
+              workspaceMode: { instrument: 'bass', experience: 'classic' },
+            },
+          } as never,
+        },
+        createElement(
+          I18nContext.Provider,
+          { value: makeI18nValue('de', dict) },
+          createElement(RigBoardView, {
+            board: bassBoard,
+            namStatus: { state: 'ready' },
+            onChangeBoard: noop,
+          }),
+        ),
+      ),
+    );
+
+    expect(bassHtml).toContain(dict['rig.bottomRailFlowBass']);
+    expect(bassHtml).not.toContain(dict['rig.bottomRailFlowGuitar']);
+  });
+
+  it('localizes NamAmpPanel and omits desktop-only TONE3000 copy on mobile (!isTone3000Available)', async () => {
+    const dict = await loadLocaleDictionary('de');
+    const { createDefaultPedalboard } = await import('../domain/pedalboard');
+    const board = createDefaultPedalboard();
+    const noop = () => {};
+
+    // Simulate mobile browser where TONE3000 desktop import button is hidden
+    vi.stubGlobal('navigator', {
+      platform: 'iPhone',
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15',
+    });
+    vi.resetModules();
+
+    const { I18nContext } = await import('./useI18n');
+    const { NamAmpPanel } = await import('../components/tabs/NamAmpPanel');
+
+    const mobileHtml = decodeHtml(
+      renderToStaticMarkup(
+        createElement(
+          I18nContext.Provider,
+          { value: makeI18nValue('de', dict) },
+          createElement(NamAmpPanel, {
+            board,
+            engineStatus: { state: 'ready' },
+            onChangeBoard: noop,
+          }),
+        ),
+      ),
+    );
+
+    expect(mobileHtml).toContain(dict['nam.hintEngine']);
+    expect(mobileHtml).toContain(dict['ui.syncRigs']);
+    expect(mobileHtml).toContain(dict['nam.loadCustomBtn']);
+    expect(mobileHtml).toContain(dict['nam.cabSectionTitle']);
+    expect(mobileHtml).not.toContain('TONE3000');
+    expect(mobileHtml).not.toContain('Use ');
+  });
+
+  it('localizes ScaleHeatmapStats, LegatoTabSheet, and MobileWaveformBar in German and Japanese', async () => {
+    const { I18nContext } = await import('./useI18n');
+    const { ScaleHeatmapStats } = await import('../components/fretboard/ScaleHeatmapStats');
+    const { LegatoTabSheet } = await import('../components/legato/LegatoTabSheet');
+    const { MobileWaveformBar } = await import('../components/tracks/MobileWaveformBar');
+
+    const snapshot = {
+      totalPlayed: 12,
+      inScaleCount: 10,
+      outsideScaleCount: 2,
+      inScaleAccuracyPct: 83,
+      scaleDegreesHit: 5,
+      scaleDegreesTotal: 7,
+      countsByMidi: { 60: 6, 61: 2 },
+      countsByPitchClass: { 0: 6, 1: 2 },
+      maxMidiCount: 6,
+      maxPitchClassCount: 6,
+      pitchClassStats: [
+        {
+          pitchClass: 0,
+          noteName: 'C',
+          interval: 'R',
+          count: 6,
+          percent: 50,
+          inScale: true,
+          isRoot: true,
+          heatLevel: 3 as const,
+        },
+        {
+          pitchClass: 1,
+          noteName: 'C#',
+          interval: 'b2',
+          count: 2,
+          percent: 17,
+          inScale: false,
+          isRoot: false,
+          heatLevel: 1 as const,
+        },
+      ],
+    };
+
+    const legatoSteps = [
+      {
+        index: 0,
+        stringIndex: 0,
+        stringLabel: 'e',
+        fret: 5,
+        midiNote: 69,
+        noteName: 'A4',
+        articulation: 'pick' as const,
+        finger: 1 as const,
+      },
+      {
+        index: 1,
+        stringIndex: 0,
+        stringLabel: 'e',
+        fret: 7,
+        midiNote: 71,
+        noteName: 'B4',
+        articulation: 'h' as const,
+        finger: 3 as const,
+      },
+    ];
+
+    for (const locale of ['de', 'ja'] as const) {
+      const dict = await loadLocaleDictionary(locale);
+
+      const heatmapHtml = renderToStaticMarkup(
+        createElement(
+          I18nContext.Provider,
+          { value: makeI18nValue(locale, dict) },
+          createElement(ScaleHeatmapStats, { snapshot, onReset: () => {} }),
+        ),
+      );
+      expect(heatmapHtml).toContain(dict['heatmap.notesPlayed']);
+      expect(heatmapHtml).toContain(dict['heatmap.scaleCoverage']);
+      expect(heatmapHtml).toContain(dict['heatmap.resetHeatmap']);
+      expect(heatmapHtml).toContain(dict['heatmap.outTag']);
+      expect(heatmapHtml).not.toContain('Reset Heatmap');
+
+      const legatoHtml = renderToStaticMarkup(
+        createElement(
+          I18nContext.Provider,
+          { value: makeI18nValue(locale, dict) },
+          createElement(LegatoTabSheet, {
+            steps: legatoSteps,
+            cursor: 0,
+            repickedIndices: new Set<number>(),
+          }),
+        ),
+      );
+      expect(legatoHtml).toContain(dict['legato.legendPickOnce']);
+      expect(legatoHtml).toContain(dict['legato.legendFinger']);
+      expect(legatoHtml).toContain(`aria-label="${dict['legato.legendAria']}"`);
+      expect(legatoHtml).not.toContain('Pick once');
+
+      const waveHtml = renderToStaticMarkup(
+        createElement(
+          I18nContext.Provider,
+          { value: makeI18nValue(locale, dict) },
+          createElement(MobileWaveformBar, {
+            peaks: new Float32Array([0.2, 0.8, 0.5]),
+            currentTime: 15,
+            duration: 120,
+            getCurrentTime: () => 15,
+            subscribeTime: () => () => {},
+            loopEnabled: true,
+            loopRange: { startTime: 10, endTime: 40 },
+            onSeek: () => {},
+            onChangeLoopRange: () => {},
+          }),
+        ),
+      );
+      expect(waveHtml).toContain(`aria-label="${dict['songs.songTimelineAria']}"`);
+      expect(waveHtml).toContain(`aria-label="${dict['songs.loopStartAAria']}"`);
+      expect(waveHtml).toContain(`aria-label="${dict['songs.loopEndBAria']}"`);
+      expect(waveHtml).not.toContain('aria-label="Song timeline"');
+    }
+  });
+
+  it('preserves WCAG 2.5.3 Label-in-Name on StemMixer visible-text transport & Tabs buttons across de, fr, ja, and ru', async () => {
+    const job = {
+      id: 'job-wcag-1',
+      original_filename: 'riff.mp3',
+      song_title: 'Neon Riff',
+      artist: 'Studio Trio',
+      mode: 'fast_6stem' as const,
+      output_format: 'mp3' as const,
+      split_guitar: false,
+      status: 'completed' as const,
+      progress: 100,
+      stage_message: 'Ready',
+      duration_seconds: 180,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+      error_message: null,
+      stems: [],
+    };
+
+    const assertVisibleButtonHasNoOverridingAriaLabel = (
+      html: string,
+      visibleLabel: string,
+      expectedTitle: string,
+    ) => {
+      const btnRegex = /<button\b([^>]*)>([\s\S]*?)<\/button>/g;
+      const stripIconsAndTags = (inner: string) =>
+        inner
+          .replace(/<span[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/span>/g, '')
+          .replace(/<[^>]+>/g, '')
+          .trim();
+
+      const matches: Array<{ attrs: string; text: string }> = [];
+      let m: RegExpExecArray | null;
+      while ((m = btnRegex.exec(html)) !== null) {
+        const text = stripIconsAndTags(m[2] ?? '');
+        if (text === visibleLabel) {
+          matches.push({ attrs: m[1] ?? '', text });
+        }
+      }
+      expect(matches.length, `expected button with visible text "${visibleLabel}"`).toBeGreaterThan(0);
+      const target = matches.find((entry) => entry.attrs.includes(`title="${expectedTitle}"`));
+      expect(target, `expected "${visibleLabel}" button to carry title="${expectedTitle}"`).toBeDefined();
+      expect(target!.attrs).not.toContain('aria-label=');
+    };
+
+    try {
+      for (const isPhone of [false, true]) {
+        vi.resetModules();
+        vi.doMock('../hooks/useIsPhone', () => ({
+          useIsPhone: () => isPhone,
+          useIsPhoneLandscape: () => false,
+        }));
+
+        const { MemoryRouter } = await import('react-router-dom');
+        const { I18nContext } = await import('./useI18n');
+        const { PracticeContext } = await import('../state/practiceContext');
+        const { createInitialPracticeData } = await import('../state/storage');
+        const { StemMixer } = await import('../components/tracks/StemMixer');
+        const noop = () => undefined;
+        const practiceValue = {
+          data: createInitialPracticeData(),
+          setWorkspaceInstrument: noop,
+          setPracticeProfile: noop,
+          setGeminiApiKey: noop,
+          selectRigPreset: noop,
+          saveRigPreset: noop,
+          deleteRigPreset: noop,
+          updateTrackStudioPrefs: noop,
+          setCountInEnabled: noop,
+        };
+
+        for (const locale of ['de', 'fr', 'ja', 'ru'] as const) {
+          const dict = await loadLocaleDictionary(locale);
+          const html = decodeHtml(
+            renderToStaticMarkup(
+              createElement(
+                MemoryRouter,
+                null,
+                createElement(
+                  PracticeContext.Provider,
+                  { value: practiceValue as never },
+                  createElement(
+                    I18nContext.Provider,
+                    { value: makeI18nValue(locale, dict) },
+                    createElement(StemMixer, {
+                      apiBaseUrl: 'http://127.0.0.1:8765',
+                      job,
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          // Visible-text Play button uses title (not overriding aria-label) on both desktop and mobile
+          assertVisibleButtonHasNoOverridingAriaLabel(
+            html,
+            dict['common.play'],
+            dict['songs.playAllStemsAria'],
+          );
+
+          if (!isPhone) {
+            // Desktop visible-text Stop button preserves Label-in-Name
+            assertVisibleButtonHasNoOverridingAriaLabel(
+              html,
+              dict['common.stop'],
+              dict['songs.stopPlaybackAria'],
+            );
+          } else {
+            // Mobile visible-text Tabs button preserves Label-in-Name
+            assertVisibleButtonHasNoOverridingAriaLabel(
+              html,
+              dict['nav.tabs'],
+              dict['songs.tabsToggleAria'],
+            );
+            // Mobile icon-only Stop and Loop buttons retain their localized aria-labels
+            expect(html).toContain(`aria-label="${dict['songs.stopPlaybackAria']}"`);
+            expect(html).toContain(`aria-label="${dict['songs.toggleLoop']}"`);
+          }
+        }
+      }
+    } finally {
+      vi.doUnmock('../hooks/useIsPhone');
+    }
+  });
+});

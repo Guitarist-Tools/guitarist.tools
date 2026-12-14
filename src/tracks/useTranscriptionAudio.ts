@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getSharedAudioContext, unlockAudioContextSynchronously } from '../audio/audioContext';
 import { computePitchRestorerLatencySec, createPitchPreservingNode } from './pitchPreservingWorkletSource';
 import { mapElapsedToSongPosition } from './trackLoopMath';
+
+export type TranscriptionPositionListener = (positionSeconds: number) => void;
 
 interface PlaybackOptions {
   buffer: AudioBuffer | null;
@@ -18,7 +20,7 @@ function disposePitch(node: AudioWorkletNode | null) {
   node?.disconnect();
 }
 
-/** Loop on the audio thread. The paint clock only reads the audible position for TAB and waveform. */
+/** Loop on the audio thread. Live ticks publish via `subscribePosition` without re-rendering React trees. */
 export function useTranscriptionAudio({ buffer, duration = buffer?.duration, savedPosition, start, end, loop, speed }: PlaybackOptions) {
   const [position, setPosition] = useState(savedPosition);
   const [checkpoint, setCheckpoint] = useState(savedPosition);
@@ -26,19 +28,49 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, sav
   const [error, setError] = useState(false);
   const [seekId, setSeekId] = useState(0);
 
+  const positionRef = useRef(savedPosition);
+  const listenersRef = useRef<Set<TranscriptionPositionListener>>(new Set());
+
+  const notifyListeners = useCallback((next: number) => {
+    listenersRef.current.forEach((listener) => listener(next));
+  }, []);
+
   // Adopt a synced playhead before the next paused checkpoint can overwrite it.
   // A local playback checkpoint must never restart the running audio clock.
   if (checkpoint !== savedPosition) {
     setCheckpoint(savedPosition);
     if (!playing) setPosition(savedPosition);
   }
-  const readPosition = useEffectEvent(() => position);
+
+  useLayoutEffect(() => {
+    if (playing) return;
+    positionRef.current = position;
+    notifyListeners(position);
+  }, [playing, position, notifyListeners]);
+
+  const getPosition = useCallback(() => positionRef.current, []);
+
+  const subscribePosition = useCallback((listener: TranscriptionPositionListener) => {
+    listenersRef.current.add(listener);
+    return () => {
+      listenersRef.current.delete(listener);
+    };
+  }, []);
+
   const seek = useCallback((time: number) => {
     if (!Number.isFinite(time)) return;
-    setPosition(Math.max(0, Math.min(time, duration ?? time)));
+    const clamped = Math.max(0, Math.min(time, duration ?? time));
+    positionRef.current = clamped;
+    notifyListeners(clamped);
+    setPosition(clamped);
     setSeekId(id => id + 1);
-  }, [duration]);
-  const pause = useCallback(() => setPlaying(false), []);
+  }, [duration, notifyListeners]);
+
+  const pause = useCallback(() => {
+    setPosition(positionRef.current);
+    setPlaying(false);
+  }, []);
+
   const play = useCallback(() => {
     if (!buffer) return;
     unlockAudioContextSynchronously(getSharedAudioContext());
@@ -72,9 +104,13 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, sav
       const last = Math.min(audio.duration, duration ?? audio.duration);
       const limit = Math.min(end, last);
       const range = loop && limit > start ? { startTime: start, endTime: limit } : null;
-      let offset = readPosition();
+      let offset = positionRef.current;
       if (range && (offset < start || offset >= limit)) offset = start;
       if (offset >= last) offset = 0;
+      if (offset !== positionRef.current) {
+        positionRef.current = offset;
+        notifyListeners(offset);
+      }
       source = ctx.createBufferSource();
       source.buffer = audio;
       source.playbackRate.value = rate;
@@ -88,11 +124,18 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, sav
       source.start(origin, offset);
       const latency = computePitchRestorerLatencySec(rate, ctx.sampleRate, 'transcription');
       const tick = () => {
+        if (cancelled) return;
         const elapsed = Math.max(0, ctx.currentTime - origin - latency) * rate;
         const { songTime } = mapElapsedToSongPosition(offset, elapsed, range);
-        setPosition(Math.min(last, songTime));
-        if (songTime >= last) pause();
-        else frame = requestAnimationFrame(tick);
+        const next = Math.min(last, songTime);
+        positionRef.current = next;
+        notifyListeners(next);
+        if (songTime >= last) {
+          setPosition(last);
+          setPlaying(false);
+        } else {
+          frame = requestAnimationFrame(tick);
+        }
       };
       frame = requestAnimationFrame(tick);
     };
@@ -114,7 +157,16 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, sav
       source?.disconnect();
       disposePitch(pitch);
     };
-  }, [buffer, duration, playing, loop, start, end, speed, seekId, pause]);
+  }, [buffer, duration, playing, loop, start, end, speed, seekId, pause, notifyListeners]);
 
-  return { position, playing: playing && !!buffer, play, pause, seek, error };
+  return {
+    position,
+    getPosition,
+    subscribePosition,
+    playing: playing && !!buffer,
+    play,
+    pause,
+    seek,
+    error,
+  };
 }

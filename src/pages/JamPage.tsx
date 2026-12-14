@@ -17,7 +17,7 @@ import {
 } from '../audio/nativeRhythmBridge';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { JamControlsPanel } from '../components/jam/JamControlsPanel';
-import { JamMeterStrip } from '../components/jam/JamMeterStrip';
+import { JamMeterStrip, type JamMetricsListener } from '../components/jam/JamMeterStrip';
 import { JamModeWebGate } from '../components/jam/JamModeWebGate';
 import { JamSetupCard } from '../components/jam/JamSetupCard';
 import { showAppToast } from '../components/ui/AppToast';
@@ -114,17 +114,33 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
   const [settings, setSettings] = useState<JamSessionSettings>(() => loadJamSettings());
   const [audioPrefs, setAudioPrefs] = useState<NativeAudioPreferences>(() => loadNativeAudioPrefs());
   const [devices, setDevices] = useState<NativeAudioDeviceList | null>(null);
-  const [metrics, setMetrics] = useState<JamMetricsEvent | null>(null);
+  const [warmupMessage, setWarmupMessage] = useState<string | null>(null);
   const [busyStep, setBusyStep] = useState<'runtime' | 'model' | 'all' | null>(null);
   const [starting, setStarting] = useState(false);
   const [setupLog, setSetupLog] = useState<string | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<ModelDownloadProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const metricsRef = useRef<JamMetricsEvent | null>(null);
+  const metricsListenersRef = useRef<Set<JamMetricsListener>>(new Set());
   const runningRef = useRef(false);
   const startingRef = useRef(false);
   const mountedRef = useRef(true);
   const settingsRef = useRef(settings);
   const saveTimerRef = useRef<number | null>(null);
+
+  const publishMetrics = useCallback((ev: JamMetricsEvent | null) => {
+    metricsRef.current = ev;
+    metricsListenersRef.current.forEach((listener) => listener(ev));
+  }, []);
+
+  const getMetrics = useCallback(() => metricsRef.current, []);
+
+  const subscribeMetrics = useCallback((listener: JamMetricsListener) => {
+    metricsListenersRef.current.add(listener);
+    return () => {
+      metricsListenersRef.current.delete(listener);
+    };
+  }, []);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -177,7 +193,11 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
 
     void subscribeJamMetrics((ev) => {
       if (disposed) return;
-      setMetrics(ev);
+      publishMetrics(ev);
+      if (startingRef.current) {
+        const nextMsg = ev.message ?? null;
+        setWarmupMessage((prev) => (prev === nextMsg ? prev : nextMsg));
+      }
       if (ev.stage === 'error') {
         if (ev.message) setError(ev.message);
         runningRef.current = false;
@@ -217,7 +237,7 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
         void stopJamSession(false);
       }
     };
-  }, [refreshStatus]);
+  }, [publishMetrics, refreshStatus]);
 
   const handleInstallRuntime = async () => {
     setBusyStep('runtime');
@@ -283,13 +303,15 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
     if (status?.running) {
       await stopJamSession(false);
       runningRef.current = false;
-      setMetrics(null);
+      publishMetrics(null);
+      setWarmupMessage(null);
       await refreshStatus();
       return;
     }
 
     setStarting(true);
     startingRef.current = true;
+    setWarmupMessage(null);
     setError(null);
     try {
       const next = await startJamSession({
@@ -323,6 +345,7 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
       startingRef.current = false;
       if (mountedRef.current) {
         setStarting(false);
+        setWarmupMessage(null);
       }
     }
   };
@@ -332,15 +355,16 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
     showAppToast({ tone: 'info', message: t('jam.resetPhraseToast') });
   };
 
-  const handleUnloadModel = async () => {
+  const handleUnloadModel = useCallback(async () => {
     await stopJamSession(true);
     runningRef.current = false;
-    setMetrics(null);
+    publishMetrics(null);
+    setWarmupMessage(null);
     await refreshStatus();
     showAppToast({ tone: 'info', message: t('jam.unloadedToast') });
-  };
+  }, [publishMetrics, refreshStatus, t]);
 
-  const handleUpdateSettings = (patch: Partial<JamSessionSettings>) => {
+  const handleUpdateSettings = useCallback((patch: Partial<JamSessionSettings>) => {
     const next = { ...settingsRef.current, ...patch };
     settingsRef.current = next;
     setSettings(next);
@@ -354,15 +378,23 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
     if (runningRef.current) {
       void updateJamParams(patch);
     }
-  };
+  }, []);
 
-  const handleUpdateAudioPrefs = (patch: Partial<NativeAudioPreferences>) => {
+  const handleUpdateAudioPrefs = useCallback((patch: Partial<NativeAudioPreferences>) => {
     setAudioPrefs((prev) => {
       const next = { ...prev, ...patch };
       saveNativeAudioPrefs(next);
       return next;
     });
-  };
+  }, []);
+
+  const handleRefreshDevicesClick = useCallback(() => {
+    void refreshDevices();
+  }, [refreshDevices]);
+
+  const handleUnloadModelClick = useCallback(() => {
+    void handleUnloadModel();
+  }, [handleUnloadModel]);
 
   const isReady = Boolean(status?.supported && status.pythonReady && isSelectedModelInstalled);
   const isRunning = Boolean(status?.running);
@@ -462,12 +494,12 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
         />
       ) : (
         <>
-          {starting && metrics?.message && (
+          {starting && warmupMessage && (
             <div className={styles.statusBanner} role="status" aria-live="polite">
               <span className="material-symbols-outlined" aria-hidden="true">
                 auto_awesome
               </span>
-              <span>{metrics.message}</span>
+              <span>{warmupMessage}</span>
             </div>
           )}
 
@@ -517,9 +549,15 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
             onSelectModel={setExperimentalAiJamModel}
             onUpdateSettings={handleUpdateSettings}
             onUpdateAudioPrefs={handleUpdateAudioPrefs}
-            onRefreshDevices={() => void refreshDevices()}
-            onUnloadModel={() => void handleUnloadModel()}
-            meterStrip={<JamMeterStrip running={isRunning} metrics={metrics} />}
+            onRefreshDevices={handleRefreshDevicesClick}
+            onUnloadModel={handleUnloadModelClick}
+            meterStrip={
+              <JamMeterStrip
+                running={isRunning}
+                getMetrics={getMetrics}
+                subscribeMetrics={subscribeMetrics}
+              />
+            }
           />
 
           <p className={styles.headphoneFooter} role="note">

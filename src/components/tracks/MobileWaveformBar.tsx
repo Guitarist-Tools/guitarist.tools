@@ -7,6 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import { formatTrackTime } from '../../tracks/audioWaveforms';
 import { formatLoopFineTime } from '../../tracks/mobileLoopHelpers';
 import {
@@ -71,6 +72,7 @@ export function MobileWaveformBar({
   onSeek,
   onChangeLoopRange,
 }: MobileWaveformBarProps) {
+  const { t } = useI18n();
   const trackRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const playheadRef = useRef<HTMLSpanElement | null>(null);
@@ -333,12 +335,15 @@ export function MobileWaveformBar({
           className={styles.scrubSurface}
           role="slider"
           tabIndex={disabled ? -1 : 0}
-          aria-label="Song timeline"
+          aria-label={t('songs.songTimelineAria')}
           aria-disabled={disabled || undefined}
           aria-valuemin={0}
           aria-valuemax={Math.round(duration)}
           aria-valuenow={Math.round(currentTime)}
-          aria-valuetext={`${formatTrackTime(currentTime)} of ${formatTrackTime(duration)}`}
+          aria-valuetext={t('timeline.timeOfTotal', {
+            current: formatTrackTime(currentTime),
+            total: formatTrackTime(duration),
+          })}
           onPointerDown={handleTrackPointerDown}
           onPointerMove={handleTrackPointerMove}
           onPointerUp={endDrag}
@@ -351,7 +356,7 @@ export function MobileWaveformBar({
             <div
               role="slider"
               tabIndex={disabled ? -1 : 0}
-              aria-label="Loop start A"
+              aria-label={t('songs.loopStartAAria')}
               aria-disabled={disabled || undefined}
               aria-valuemin={0}
               aria-valuemax={Math.round(loopRange.endTime)}
@@ -372,7 +377,7 @@ export function MobileWaveformBar({
             <div
               role="slider"
               tabIndex={disabled ? -1 : 0}
-              aria-label="Loop end B"
+              aria-label={t('songs.loopEndBAria')}
               aria-disabled={disabled || undefined}
               aria-valuemin={Math.round(loopRange.startTime)}
               aria-valuemax={Math.round(duration)}

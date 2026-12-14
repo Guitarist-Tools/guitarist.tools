@@ -738,12 +738,71 @@ fn verify_bearer(header: Option<&str>, state: &Mutex<LanServerState>) -> bool {
     })
 }
 
+const TRACKS_JOBS_PAGE_SIZE: usize = 100;
+const TRACKS_JOBS_MAX_PAGES: usize = 50;
+
 fn fetch_jobs_from_tracks_api(api_url: &str) -> Result<Vec<Value>, String> {
-    let (code, val) = http_json_request(api_url, "GET", "/jobs", None, None)?;
-    if code != 200 {
-        return Err(format!("Tracks API /jobs returned HTTP {code}"));
+    let mut all_jobs = Vec::new();
+    let mut seen_ids = std::collections::HashSet::new();
+    for page_idx in 0..TRACKS_JOBS_MAX_PAGES {
+        let offset = page_idx * TRACKS_JOBS_PAGE_SIZE;
+        let path =
+            format!("/jobs?limit={TRACKS_JOBS_PAGE_SIZE}&offset={offset}&job_status=completed");
+        let (code, val) = http_json_request(api_url, "GET", &path, None, None)?;
+        if code != 200 {
+            return Err(format!("Tracks API /jobs returned HTTP {code}"));
+        }
+        let page = val.as_array().cloned().unwrap_or_default();
+        let page_len = page.len();
+        let prev_count = all_jobs.len();
+        for job in page {
+            if let Some(id) = job.get("id").and_then(Value::as_str).map(str::to_string) {
+                if seen_ids.insert(id) {
+                    all_jobs.push(job);
+                }
+            } else {
+                all_jobs.push(job);
+            }
+        }
+        if page_len < TRACKS_JOBS_PAGE_SIZE || all_jobs.len() == prev_count {
+            break;
+        }
     }
-    Ok(val.as_array().cloned().unwrap_or_default())
+    Ok(all_jobs)
+}
+
+fn fetch_single_job_from_tracks_api(api_url: &str, job_id: &str) -> Option<Value> {
+    let path = format!("/jobs/{job_id}");
+    match http_json_request(api_url, "GET", &path, None, None) {
+        Ok((200, job)) if job.is_object() => Some(job),
+        Ok((404, _)) => None,
+        Ok((code, _)) => {
+            eprintln!("[sync] Tracks API {path} returned HTTP {code}");
+            None
+        }
+        Err(err) => {
+            eprintln!("[sync] Failed fetching song manifest {path}: {err}");
+            None
+        }
+    }
+}
+
+fn ensure_tracks_api_url(
+    app: &AppHandle,
+    storage: &DesktopStorage,
+    tracks_mgr: &TracksEngineManager,
+) -> Option<String> {
+    let status = tracks_mgr.status(app, storage);
+    if status.running {
+        return status.api_url;
+    }
+    match tracks_mgr.ensure_started(app, storage) {
+        Ok(started) => started.api_url,
+        Err(err) => {
+            eprintln!("[sync] Failed starting tracks engine for song sync: {err}");
+            None
+        }
+    }
 }
 
 fn fetch_tracks_api_jobs(
@@ -751,18 +810,7 @@ fn fetch_tracks_api_jobs(
     storage: &DesktopStorage,
     tracks_mgr: &TracksEngineManager,
 ) -> Option<(String, Vec<Value>)> {
-    let status = tracks_mgr.status(app, storage);
-    let api_url = if status.running {
-        status.api_url?
-    } else {
-        match tracks_mgr.ensure_started(app, storage) {
-            Ok(started) => started.api_url?,
-            Err(err) => {
-                eprintln!("[sync] Failed starting tracks engine for song sync: {err}");
-                return None;
-            }
-        }
-    };
+    let api_url = ensure_tracks_api_url(app, storage, tracks_mgr)?;
     match fetch_jobs_from_tracks_api(&api_url) {
         Ok(jobs) => Some((api_url, jobs)),
         Err(err) => {
@@ -898,10 +946,8 @@ fn handle_song_subroute(
     let job_dir = storage.tracks_dir().join(job_id);
     match rest {
         ["manifest"] => {
-            if let Some((api_url, jobs)) = fetch_tracks_api_jobs(app, storage, tracks_mgr)
-                && let Some(job) = jobs
-                    .into_iter()
-                    .find(|j| j.get("id").and_then(Value::as_str) == Some(job_id))
+            if let Some(api_url) = ensure_tracks_api_url(app, storage, tracks_mgr)
+                && let Some(job) = fetch_single_job_from_tracks_api(&api_url, job_id)
             {
                 let beat_map = load_job_beat_map(&api_url, job_id, &job_dir);
                 write_json_response(
@@ -1013,8 +1059,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        LanServerState, fetch_jobs_from_tracks_api, load_job_beat_map, resolve_stem_file,
-        summarize_desktop_jobs,
+        LanServerState, fetch_jobs_from_tracks_api, fetch_single_job_from_tracks_api,
+        load_job_beat_map, resolve_stem_file, summarize_desktop_jobs,
     };
     use crate::storage::DesktopStorage;
     use crate::sync::http::{read_http_request, write_json_response};
@@ -1444,5 +1490,102 @@ mod tests {
         assert_eq!(indexed[0].id, "rec-u1");
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn fetch_jobs_from_tracks_api_paginates_past_25_and_100_songs_and_fetches_manifest_directly() {
+        use std::io::{BufRead, BufReader};
+
+        let total_songs = 125usize;
+        let all_jobs: Vec<serde_json::Value> = (0..total_songs)
+            .map(|idx| {
+                json!({
+                    "id": format!("song-{idx:03}"),
+                    "status": "completed",
+                    "song_title": format!("Track #{idx}"),
+                    "artist": "Test Band",
+                    "original_filename": format!("track_{idx}.mp3"),
+                    "duration_seconds": 180.0,
+                    "mode": "fast_6stem",
+                    "stems": [{ "id": "guitar", "filename": "guitar.mp3", "size_bytes": 100 }]
+                })
+            })
+            .collect();
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind paginated mock");
+        let port = listener.local_addr().expect("addr").port();
+        let jobs_for_server = all_jobs;
+
+        // Expect 2 paginated list requests (offset=0, offset=100) + 1 direct GET /api/jobs/song-124
+        let server = thread::spawn(move || {
+            for _ in 0..3 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let target = {
+                    let mut reader = BufReader::new(&mut stream);
+                    let mut first_line = String::new();
+                    reader
+                        .read_line(&mut first_line)
+                        .expect("read request line");
+                    let mut line = String::new();
+                    loop {
+                        line.clear();
+                        let n = reader.read_line(&mut line).expect("read header");
+                        if n == 0 || line == "\r\n" || line == "\n" {
+                            break;
+                        }
+                    }
+                    first_line
+                        .split_whitespace()
+                        .nth(1)
+                        .unwrap_or("")
+                        .to_string()
+                };
+
+                if let Some(query) = target.strip_prefix("/api/jobs?") {
+                    let mut limit = 25usize;
+                    let mut offset = 0usize;
+                    let mut status_filter = None;
+                    for pair in query.split('&') {
+                        if let Some((k, v)) = pair.split_once('=') {
+                            match k {
+                                "limit" => limit = v.parse().unwrap_or(25),
+                                "offset" => offset = v.parse().unwrap_or(0),
+                                "job_status" => status_filter = Some(v),
+                                _ => {}
+                            }
+                        }
+                    }
+                    assert_eq!(status_filter, Some("completed"));
+                    let slice: Vec<serde_json::Value> = jobs_for_server
+                        .iter()
+                        .skip(offset)
+                        .take(limit)
+                        .cloned()
+                        .collect();
+                    write_json_response(&mut stream, 200, "OK", &slice);
+                } else if target == "/api/jobs/song-124" {
+                    write_json_response(&mut stream, 200, "OK", &jobs_for_server[124]);
+                } else {
+                    write_json_response(
+                        &mut stream,
+                        404,
+                        "Not Found",
+                        &json!({ "detail": format!("Unexpected target {target}") }),
+                    );
+                }
+            }
+        });
+
+        let api_url = format!("http://127.0.0.1:{port}/api");
+        let fetched = fetch_jobs_from_tracks_api(&api_url).expect("paginated fetch");
+        assert_eq!(fetched.len(), total_songs);
+        assert_eq!(fetched[0]["id"], "song-000");
+        assert_eq!(fetched[124]["id"], "song-124");
+
+        let direct = fetch_single_job_from_tracks_api(&api_url, "song-124")
+            .expect("direct manifest fetch for 125th song");
+        assert_eq!(direct["song_title"], "Track #124");
+
+        server.join().expect("server thread");
     }
 }

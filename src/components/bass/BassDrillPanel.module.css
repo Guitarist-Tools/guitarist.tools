@@ -128,6 +128,11 @@
     gap: var(--space-3);
   }
 
+  .selectGrid,
+  .toggleRow {
+    display: contents;
+  }
+
   .selectPair {
     display: inline-flex;
     align-items: center;
@@ -445,6 +450,108 @@
 
   .statGood {
     color: var(--status-success);
+  }
+
+  @media (max-width: 640px) {
+    .subControlRow {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--space-2);
+    }
+
+    .inlineControls {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--space-2);
+      inline-size: 100%;
+    }
+
+    .selectGrid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: end;
+      gap: var(--space-2);
+      inline-size: 100%;
+    }
+
+    .selectPair {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-1);
+      min-inline-size: 0;
+    }
+
+    .selectPair:only-child {
+      grid-column: 1 / -1;
+    }
+
+    .selectPair .compactSelect {
+      inline-size: 100%;
+      min-inline-size: 0;
+      min-block-size: var(--target-size);
+    }
+
+    .toggleRow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-3);
+    }
+
+    .toggleLabel {
+      min-block-size: var(--target-size);
+    }
+  }
+
+  @container (max-width: 30rem) {
+    .subControlRow {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--space-2);
+    }
+
+    .inlineControls {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--space-2);
+      inline-size: 100%;
+    }
+
+    .selectGrid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: end;
+      gap: var(--space-2);
+      inline-size: 100%;
+    }
+
+    .selectPair {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-1);
+      min-inline-size: 0;
+    }
+
+    .selectPair:only-child {
+      grid-column: 1 / -1;
+    }
+
+    .selectPair .compactSelect {
+      inline-size: 100%;
+      min-inline-size: 0;
+      min-block-size: var(--target-size);
+    }
+
+    .toggleRow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-3);
+    }
+
+    .toggleLabel {
+      min-block-size: var(--target-size);
+    }
   }
 
   @media (pointer: coarse) {

@@ -384,7 +384,11 @@ impl SharedParams {
         self.min_debounce_ms
             .store(compute_debounce_ms(cfg.bpm), Ordering::Relaxed);
         self.threshold_milli.store(
-            (cfg.threshold.clamp(0.005, 0.30) * 1000.0).round() as u32,
+            if cfg.threshold.is_finite() {
+                (cfg.threshold.clamp(0.005, 0.30) * 1000.0).round() as u32
+            } else {
+                45
+            },
             Ordering::Relaxed,
         );
         self.set_channel_mode_str(&cfg.channel_mode);
@@ -397,10 +401,13 @@ impl SharedParams {
         if let Some(ref sub) = cfg.click_subdivision {
             self.set_click_subdivision_str(sub);
         }
-        self.fine_trim_micros.store(
-            (cfg.fine_trim_ms * 1000.0).round() as i32,
-            Ordering::Relaxed,
-        );
+        let clamped_trim_ms = if cfg.fine_trim_ms.is_finite() {
+            cfg.fine_trim_ms.clamp(-100.0, 100.0)
+        } else {
+            0.0
+        };
+        self.fine_trim_micros
+            .store((clamped_trim_ms * 1000.0).round() as i32, Ordering::Relaxed);
         self.set_pitch_window_ms(cfg.pitch_window_ms.unwrap_or(80));
         self.set_min_pitch_hz(cfg.min_pitch_hz.unwrap_or(30.0));
         self.set_onset_profile_str(cfg.onset_profile.as_deref().unwrap_or("guitar"));
@@ -659,7 +666,9 @@ impl CoreAudioEngine {
                 .min_debounce_ms
                 .store(compute_debounce_ms(clamped), Ordering::Relaxed);
         }
-        if let Some(threshold) = patch.threshold {
+        if let Some(threshold) = patch.threshold
+            && threshold.is_finite()
+        {
             self.params.threshold_milli.store(
                 (threshold.clamp(0.005, 0.30) * 1000.0).round() as u32,
                 Ordering::Relaxed,
@@ -682,7 +691,9 @@ impl CoreAudioEngine {
         if let Some(ref sub) = patch.click_subdivision {
             self.params.set_click_subdivision_str(sub);
         }
-        if let Some(trim_ms) = patch.fine_trim_ms {
+        if let Some(trim_ms) = patch.fine_trim_ms
+            && trim_ms.is_finite()
+        {
             self.params.fine_trim_micros.store(
                 (trim_ms.clamp(-100.0, 100.0) * 1000.0).round() as i32,
                 Ordering::Relaxed,
@@ -2243,5 +2254,48 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, DIAG_CHUNK_POOL_SIZE);
+    }
+
+    #[test]
+    fn apply_start_config_guards_nan_threshold_and_clamps_fine_trim_ms() {
+        let params = SharedParams::new();
+        let nan_cfg = EngineStartConfig {
+            input_device: None,
+            output_device: None,
+            buffer_frames: 64,
+            channel_mode: "auto".to_string(),
+            bpm: 120,
+            threshold: f32::NAN,
+            sound_type: "wood".to_string(),
+            fine_trim_ms: f64::NAN,
+            click_subdivision: None,
+            click_pulses: None,
+            pitch_window_ms: None,
+            min_pitch_hz: None,
+            onset_profile: None,
+            monitor_enabled: None,
+            monitor_gain: None,
+        };
+        params.apply_start_config(&nan_cfg);
+        assert_eq!(params.threshold_milli.load(Ordering::Relaxed), 45);
+        assert_eq!(params.fine_trim_micros.load(Ordering::Relaxed), 0);
+
+        let extreme_cfg = EngineStartConfig {
+            threshold: f32::INFINITY,
+            fine_trim_ms: 9999.0,
+            ..nan_cfg.clone()
+        };
+        params.apply_start_config(&extreme_cfg);
+        assert_eq!(params.threshold_milli.load(Ordering::Relaxed), 45);
+        assert_eq!(params.fine_trim_micros.load(Ordering::Relaxed), 100_000);
+
+        let neg_extreme_cfg = EngineStartConfig {
+            threshold: 0.12,
+            fine_trim_ms: -500.0,
+            ..nan_cfg
+        };
+        params.apply_start_config(&neg_extreme_cfg);
+        assert_eq!(params.threshold_milli.load(Ordering::Relaxed), 120);
+        assert_eq!(params.fine_trim_micros.load(Ordering::Relaxed), -100_000);
     }
 }

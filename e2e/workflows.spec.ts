@@ -165,4 +165,68 @@ test.describe('Core End-to-End User Workflows', () => {
 
     errors.assertClean();
   });
+
+  test('Routine Builder Block Editor preserves secondary tracks when saving a multi-track tab to Tab Library (AUD-034)', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    // 1. Create a 2-track tab in Tab Builder
+    await gotoAppRoute(page, '#/tabs');
+    await page.getByRole('button', { name: /New Tab/i }).first().click();
+    const titleInput = page.getByRole('textbox', { name: 'Tab title' });
+    await expect(titleInput).toBeVisible();
+    await titleInput.fill('Multi-Track E2E Riff');
+    await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: /^Bar 1, step 1, string E,/ }).click();
+    await page.keyboard.press('5');
+
+    // Add second track and enter a note on it
+    await page.getByRole('button', { name: /Add Track/i }).click();
+    await page.getByRole('button', { name: /^Bar 1, step 1, string A,/ }).click();
+    await page.keyboard.press('7');
+
+    // Persist tab edits to library
+    const saveTabBtn = page.getByRole('button', { name: /^Save$/i }).first();
+    if ((await saveTabBtn.isVisible()) && (await saveTabBtn.isEnabled())) {
+      await saveTabBtn.click();
+    }
+    await page.waitForTimeout(350);
+
+    // 2. Open Routine Builder, configure a block as Timer, load the multi-track tab, edit & Save to Library
+    await gotoAppRoute(page, '#/workouts');
+    const configureBtn = page.getByRole('button', { name: /^Configure\b/ }).first();
+    await expect(configureBtn).toBeVisible();
+    await configureBtn.click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    const typeSelect = dialog.getByLabel(/Exercise type/i);
+    await typeSelect.selectOption('timer');
+
+    const loadSelect = dialog.getByRole('combobox', { name: /Load saved tab/i });
+    await expect(loadSelect).toBeVisible();
+    const targetOption = await loadSelect.locator('option', { hasText: 'Multi-Track E2E Riff' }).getAttribute('value');
+    expect(targetOption).toBeTruthy();
+    await loadSelect.selectOption(targetOption!);
+
+    // Edit active track inside modal and click Save to Library
+    await dialog.getByRole('button', { name: /^Bar 1, step 2, string D,/ }).click();
+    await page.keyboard.press('9');
+    await dialog.getByRole('button', { name: /Save to Library/i }).click();
+    await dialog.getByRole('button', { name: /^Save$/i }).click();
+    await expect(dialog).toBeHidden();
+    await page.waitForTimeout(350);
+
+    // 3. Re-open the tab in Tab Library and verify BOTH tracks survived intact
+    await gotoAppRoute(page, '#/tabs');
+    await page.getByRole('button', { name: 'Open & Edit' }).first().click();
+    await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+    await expect(page.getByRole('button', { name: /Guitar 1/i }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /Guitar 2/i }).first()).toBeVisible();
+
+    errors.assertClean();
+  });
 });

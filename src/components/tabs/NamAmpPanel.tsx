@@ -180,7 +180,7 @@ export function NamAmpPanel({
         accept=".nam,application/json"
         className="sr-only"
         tabIndex={-1}
-        aria-label="Load custom NAM amp model file"
+        aria-label={t('nam.loadModelInputAria')}
         onChange={(e) => {
           void handleUploadNam(e.target.files?.[0] ?? null);
           e.target.value = '';
@@ -192,7 +192,7 @@ export function NamAmpPanel({
         accept=".wav,audio/wav"
         className="sr-only"
         tabIndex={-1}
-        aria-label="Load custom speaker cabinet IR WAV file"
+        aria-label={t('nam.loadIrInputAria')}
         onChange={(e) => {
           void handleUploadIr(e.target.files?.[0] ?? null);
           e.target.value = '';
@@ -203,7 +203,7 @@ export function NamAmpPanel({
         <>
           <div className={styles.namHeaderRow}>
             <div className={styles.toolbarGroup}>
-              <span className={styles.sectionLabel}>Neural Amp Modeler (NAM)</span>
+              <span className={styles.sectionLabel}>{t('nam.sectionTitle')}</span>
               <Badge
                 className={styles.namStatusBadge}
                 title={engineStatus.message}
@@ -216,29 +216,31 @@ export function NamAmpPanel({
                 }
               >
                 {engineStatus.state === 'ready'
-                  ? 'NAM Active'
+                  ? t('nam.statusActive')
                   : engineStatus.state === 'loading'
-                    ? 'Loading…'
+                    ? t('common.loading')
                     : engineStatus.state === 'error'
-                      ? 'NAM Error'
-                      : 'NAM Ready'}
+                      ? t('rig.namError')
+                      : t('rig.namReady')}
               </Badge>
               {activeMeta && <Badge tone="neutral">{activeMeta.architecture}</Badge>}
             </div>
 
             <div className={styles.toolbarGroup}>
               <Button variant="primary" size="sm" icon="upload_file" onClick={() => namInputRef.current?.click()}>
-                Load Custom .nam
+                {t('nam.loadCustomBtn')}
               </Button>
             </div>
           </div>
 
           <p className={styles.namHint}>
-            48 kHz dry DI feeding <code>NeuralAmpModelerCore</code> WASM &amp; cabinet IRs.
+            {t('nam.hintEngine')}
             {isTone3000Available ? (
               <>
                 {' '}
-                Use <strong>TONE3000…</strong> above to install captures, or import local files from{' '}
+                {t('nam.hintDesktopPrefix')}
+                <strong>TONE3000…</strong>
+                {t('nam.hintDesktopMid')}
                 <a href="https://www.tone3000.com/" target="_blank" rel="noreferrer" className={styles.namLink}>
                   TONE3000
                 </a>{' '}
@@ -256,7 +258,7 @@ export function NamAmpPanel({
           <div className={styles.namControlsWell}>
             <div className={styles.namKnobBank}>
               <RotaryKnob
-                label="Input"
+                label={t('nam.knobInput')}
                 value={nam.inputDb}
                 min={-20}
                 max={20}
@@ -267,17 +269,17 @@ export function NamAmpPanel({
                 onChange={(inputDb) => updateNam({ inputDb })}
               />
               <RotaryKnob
-                label="Noise Gate"
+                label={t('nam.knobNoiseGate')}
                 value={nam.gateThresholdDb}
                 min={-80}
                 max={-20}
                 step={2}
                 defaultValue={-60}
-                displayValue={nam.gateThresholdDb <= -79 ? 'Off' : `${nam.gateThresholdDb} dB`}
+                displayValue={nam.gateThresholdDb <= -79 ? t('common.off') : `${nam.gateThresholdDb} dB`}
                 onChange={(gateThresholdDb) => updateNam({ gateThresholdDb })}
               />
               <RotaryKnob
-                label="Output"
+                label={t('nam.knobOutput')}
                 value={nam.outputDb}
                 min={-20}
                 max={20}
@@ -290,9 +292,9 @@ export function NamAmpPanel({
               {nam.eqEnabled &&
                 (
                   [
-                    ['bass', 'Bass'],
-                    ['mid', 'Mid'],
-                    ['treble', 'Treble'],
+                    ['bass', t('nam.knobBass')],
+                    ['mid', t('nam.knobMid')],
+                    ['treble', t('nam.knobTreble')],
                   ] as const
                 ).map(([key, label]) => (
                   <RotaryKnob
@@ -319,7 +321,7 @@ export function NamAmpPanel({
                 <span className={styles.switchTrack} aria-hidden="true">
                   <span className={styles.switchThumb} />
                 </span>
-                <span>Normalize Loudness</span>
+                <span>{t('nam.normalizeLoudness')}</span>
               </button>
 
               <button
@@ -332,7 +334,7 @@ export function NamAmpPanel({
                 <span className={styles.switchTrack} aria-hidden="true">
                   <span className={styles.switchThumb} />
                 </span>
-                <span>Post-NAM EQ</span>
+                <span>{t('nam.postNamEq')}</span>
               </button>
             </div>
           </div>
@@ -340,7 +342,7 @@ export function NamAmpPanel({
           <div
             className={styles.namProfileList}
             role="radiogroup"
-            aria-label="Neural Amp Modeler amp captures"
+            aria-label={t('nam.capturesAria')}
             onKeyDown={radioNav.onKeyDown}
           >
             {profiles.map((profile, idx) => {
@@ -378,7 +380,7 @@ export function NamAmpPanel({
                       </span>
                     </span>
                     <span className={styles.namProfileMeta}>
-                      {profile.toneType ? `${profile.toneType}` : 'custom'}
+                      {profile.toneType ? `${profile.toneType}` : t('nam.customType')}
                       {profile.character ? ` · ${profile.character}` : ''}
                     </span>
                   </button>
@@ -387,8 +389,8 @@ export function NamAmpPanel({
                       type="button"
                       className={styles.iconBtn}
                       onClick={() => setPendingDelete({ kind: 'nam', profile })}
-                      aria-label={`Delete ${profile.name}`}
-                      title="Remove saved .nam capture"
+                      aria-label={t('nam.deleteProfileAria', { name: profile.name })}
+                      title={t('nam.removeSavedNamTitle')}
                     >
                       ×
                     </button>
@@ -404,7 +406,7 @@ export function NamAmpPanel({
         <div className={showAmp ? styles.cabSection : styles.cabSectionStandalone}>
           <div className={styles.namHeaderRow}>
             <div className={styles.toolbarGroup}>
-              <span className={styles.sectionLabel}>Speaker Cabinet IR (.wav)</span>
+              <span className={styles.sectionLabel}>{t('nam.cabSectionTitle')}</span>
               <button
                 type="button"
                 role="switch"
@@ -415,12 +417,12 @@ export function NamAmpPanel({
                 <span className={styles.switchTrack} aria-hidden="true">
                   <span className={styles.switchThumb} />
                 </span>
-                <span>{nam.cabEnabled ? 'Cab IR On' : 'Bypassed (Full-Rig .nam)'}</span>
+                <span>{nam.cabEnabled ? t('nam.cabIrOn') : t('nam.cabBypassedFullRig')}</span>
               </button>
             </div>
             <div className={styles.toolbarGroup}>
               <Button variant="secondary" size="sm" icon="speaker" onClick={() => irInputRef.current?.click()}>
-                Load Custom .wav IR
+                {t('nam.loadCustomIrBtn')}
               </Button>
             </div>
           </div>
@@ -429,7 +431,7 @@ export function NamAmpPanel({
             <div
               className={styles.irCardGrid}
               role="radiogroup"
-              aria-label="Speaker cabinet impulse responses"
+              aria-label={t('nam.irsAria')}
               onKeyDown={radioNav.onKeyDown}
             >
               {irs.map((ir, idx) => {
@@ -467,8 +469,8 @@ export function NamAmpPanel({
                         type="button"
                         className={styles.iconBtn}
                         onClick={() => setPendingDelete({ kind: 'ir', ir })}
-                        aria-label={`Delete IR ${ir.name}`}
-                        title="Remove saved IR"
+                        aria-label={t('nam.deleteIrAria', { name: ir.name })}
+                        title={t('nam.removeSavedIrTitle')}
                       >
                         ×
                       </button>
@@ -485,7 +487,7 @@ export function NamAmpPanel({
                 size="sm"
                 onClick={() => updateNam({ cabEnabled: true })}
               >
-                Enable Cab IR
+                {t('nam.enableCabIr')}
               </Button>
             </div>
           )}

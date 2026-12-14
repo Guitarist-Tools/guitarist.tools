@@ -34,13 +34,50 @@
   .clock span, .row label, .field, .muted, .anchors summary { color: var(--text-secondary); }
   .field, .muted, .anchors summary { font-size: var(--text-sm); }
   .field { gap: var(--space-1); }
+  .fieldGrid {
+    --control-height: var(--control-height-md);
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    align-items: end;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+  .rangeFields {
+    grid-template-columns: repeat(2, minmax(7.25rem, 1fr));
+  }
+  .anchorControls {
+    display: grid;
+    gap: var(--space-2);
+    padding-block-start: var(--space-1);
+  }
+  .passageRow {
+    --control-height: var(--control-height-md);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+  .passageField {
+    flex: 1 1 15rem;
+    min-inline-size: 0;
+  }
   .row :is(input, select), .field :is(input, select) {
     max-inline-size: 100%;
     min-inline-size: 0;
     color: var(--text-primary);
   }
+  .fieldGrid .field :is(input, select) {
+    inline-size: 100%;
+    min-block-size: var(--control-height);
+  }
   .row input[type=number] { inline-size: 6.8rem; }
-  .passage { inline-size: min(21rem, 65vw); text-overflow: ellipsis; }
+  .passage {
+    inline-size: 100%;
+    max-inline-size: 21rem;
+    min-block-size: var(--control-height);
+    text-overflow: ellipsis;
+  }
   .speed {
     display: flex;
     flex-wrap: wrap;
@@ -109,6 +146,13 @@
     .row { column-gap: var(--space-2); }
     .row label:has(input[type=number]) { flex: 1 1 6rem; }
     .row input[type=number] { inline-size: 100%; }
+    .fieldGrid,
+    .rangeFields {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2);
+    }
+    .passageField { flex: 1 1 100%; }
+    .passage { max-inline-size: none; }
     .split { align-items: stretch; flex-direction: column; }
   }
 }

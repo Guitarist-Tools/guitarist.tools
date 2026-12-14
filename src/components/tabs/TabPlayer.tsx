@@ -463,10 +463,10 @@ export function TabPlayer({
         </span>
         <span>
           {pitch.isConnecting
-            ? `Connecting ${inputShortLabel}…`
+            ? t('bend.connecting', { input: inputShortLabel })
             : matchEnabled
-              ? `Matching ${inputShortLabel}`
-              : 'Match Guitar'}
+              ? t('tabPlayer.matchingInput', { input: inputShortLabel })
+              : t('tabs.matchGuitar')}
         </span>
       </button>
 
@@ -480,7 +480,7 @@ export function TabPlayer({
           <span className="material-symbols-outlined" aria-hidden="true">
             repeat
           </span>
-          <span>{loopEnabled ? 'Loop On' : 'Loop'}</span>
+          <span>{loopEnabled ? t('songs.loopOn') : t('common.loop')}</span>
         </button>
       )}
 
@@ -492,7 +492,7 @@ export function TabPlayer({
 
       <RigPresetPicker
         onOpenEditor={() => setPedalboardOpen(true)}
-        editorButtonLabel="Edit Rig"
+        editorButtonLabel={t('tabPlayer.editRig')}
         buttonClassName={styles.toolBtn}
       />
     </>
@@ -505,13 +505,13 @@ export function TabPlayer({
         tone={pitch.noteName ? 'info' : 'neutral'}
         className={`${styles.matchNoteBadge} mono-tabular`}
       >
-        {pitch.noteName ? `Note: ${pitch.noteName}` : 'Listening…'}
+        {pitch.noteName ? t('tabStrip.noteLabel', { note: pitch.noteName }) : t('common.listening')}
       </Badge>
       <Badge
         tone={accuracyPct >= 80 ? 'success' : 'accent'}
         className={`${styles.matchAccuracyBadge} mono-tabular`}
       >
-        {loopEnabled ? `Pass ${loopPass} · ` : ''}
+        {loopEnabled ? t('tabStrip.passLabel', { pass: loopPass }) : ''}
         {accuracyPct}% ({hitCount}/{matchEntries.length})
       </Badge>
     </>
@@ -519,13 +519,13 @@ export function TabPlayer({
 
   const metaControls = (
     <>
-      <div className={styles.speedCapsule} role="group" aria-label="Tab zoom controls">
+      <div className={styles.speedCapsule} role="group" aria-label={t('syncedTab.zoomControlsAria')}>
         <button
           type="button"
           className={styles.speedPill}
           disabled={safeTabZoom <= MIN_SYNCED_TAB_ZOOM + 0.001}
-          aria-label="Zoom out tabs"
-          title="Zoom out tabs (shared with Song player)"
+          aria-label={t('syncedTab.zoomOutAria')}
+          title={t('tabPlayer.zoomOutSharedTitle')}
           onClick={() =>
             updateTrackStudioPrefs({ syncedTabZoom: clampSyncedTabZoom(safeTabZoom - SYNCED_TAB_ZOOM_STEP) })
           }
@@ -535,7 +535,7 @@ export function TabPlayer({
         <button
           type="button"
           className={`${styles.speedPill} ${styles.zoomReadoutPill} mono-tabular`}
-          title="Reset tab zoom to 100%"
+          title={t('syncedTab.zoomResetTitle')}
           onClick={() => updateTrackStudioPrefs({ syncedTabZoom: DEFAULT_SYNCED_TAB_ZOOM })}
         >
           {Math.round(safeTabZoom * 100)}%
@@ -544,8 +544,8 @@ export function TabPlayer({
           type="button"
           className={styles.speedPill}
           disabled={safeTabZoom >= MAX_SYNCED_TAB_ZOOM - 0.001}
-          aria-label="Zoom in tabs"
-          title="Zoom in tabs (shared with Song player)"
+          aria-label={t('syncedTab.zoomInAria')}
+          title={t('tabPlayer.zoomInSharedTitle')}
           onClick={() =>
             updateTrackStudioPrefs({ syncedTabZoom: clampSyncedTabZoom(safeTabZoom + SYNCED_TAB_ZOOM_STEP) })
           }
@@ -569,12 +569,12 @@ export function TabPlayer({
             }),
           )
         }
-        title="Export this tab as an engraved PDF"
+        title={t('tabPlayer.exportPdfTitle')}
       >
         <span className="material-symbols-outlined" aria-hidden="true">
           picture_as_pdf
         </span>
-        <span>Export PDF</span>
+        <span>{t('ui.exportPdf')}</span>
       </button>
       <button
         type="button"
@@ -587,7 +587,7 @@ export function TabPlayer({
         <span className="material-symbols-outlined" aria-hidden="true">
           edit_note
         </span>
-        <span>Edit Tab</span>
+        <span>{t('tabPlayer.editTabBtn')}</span>
       </button>
     </>
   );
@@ -596,7 +596,7 @@ export function TabPlayer({
     <div className={styles.settingsGrid}>
       <div className={styles.controlBlock}>
         <div className={styles.blockHead}>
-          <span>Tempo &amp; Speed</span>
+          <span>{t('tabPlayer.tempoAndSpeed')}</span>
           <span className="mono-tabular">
             {Math.round(speedRatio * 100)}% · <strong>{effectiveBpm} BPM</strong>
           </span>
@@ -610,9 +610,9 @@ export function TabPlayer({
             step={0.05}
             value={speedRatio}
             onChange={(e) => changeSpeed(Number(e.target.value))}
-            aria-label="Playback speed percentage"
+            aria-label={t('tabPlayer.speedPctAria')}
           />
-          <div className={styles.speedCapsule} role="group" aria-label="Speed presets">
+          <div className={styles.speedCapsule} role="group" aria-label={t('transcription.speedPresets')}>
             {SPEED_PRESETS.map((ratio) => (
               <button
                 key={ratio}
@@ -626,7 +626,8 @@ export function TabPlayer({
           </div>
           {practiceSpeed ? (
             <span className={styles.inlineBpm}>
-              Source: {track.bpm} BPM{capo ? ` · Capo ${capo}` : ''}
+              {t('tabPlayer.sourceBpm', { bpm: track.bpm })}
+              {capo ? t('tabPlayer.capoSuffix', { capo }) : ''}
             </span>
           ) : (
             <label className={styles.inlineBpm}>
@@ -634,7 +635,7 @@ export function TabPlayer({
               <BpmInput
                 value={track.bpm}
                 onChange={(nextBpm) => onUpdateTrack({ ...track, bpm: nextBpm })}
-                ariaLabel="Track tempo BPM"
+                ariaLabel={t('tabPlayer.trackTempoAria')}
               />
             </label>
           )}
@@ -643,7 +644,7 @@ export function TabPlayer({
 
       <div className={styles.controlBlock}>
         <div className={styles.blockHead}>
-          <span>Guitar Rig &amp; Volume</span>
+          <span>{t('tabPlayer.rigAndVolume')}</span>
           <span className="mono-tabular">{Math.round(volume * 100)}%</span>
         </div>
         <div className={styles.rigRow}>
@@ -662,7 +663,7 @@ export function TabPlayer({
               setVolume(next);
               updateExercisePrefs('tabPlayer', { playbackVolume: next });
             }}
-            aria-label="Guitar playback volume"
+            aria-label={t('tabPlayer.guitarVolumeAria')}
           />
         </div>
         <p
@@ -724,12 +725,12 @@ export function TabPlayer({
                     className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
                     onClick={togglePlay}
                     disabled={track.bars.length === 0}
-                    title={isPlaying ? 'Pause playback (Space)' : 'Play tab (Space)'}
+                    title={isPlaying ? t('tabStrip.pauseTitle') : t('tabStrip.playTitle')}
                   >
                     <span className="material-symbols-outlined" aria-hidden="true">
                       {isPlaying ? 'pause' : 'play_arrow'}
                     </span>
-                    <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                    <span>{isPlaying ? t('common.pause') : t('common.play')}</span>
                   </button>
 
                   <button
@@ -737,12 +738,12 @@ export function TabPlayer({
                     className={styles.toolBtn}
                     onClick={handleStop}
                     disabled={!canStop}
-                    title="Stop playback and return to start"
+                    title={t('tabStrip.stopTitle')}
                   >
                     <span className="material-symbols-outlined" aria-hidden="true">
                       stop
                     </span>
-                    <span>Stop</span>
+                    <span>{t('common.stop')}</span>
                   </button>
 
                   {secondaryActionButtons}

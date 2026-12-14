@@ -319,27 +319,27 @@
   }
 
   .colorDot.color_accent {
-    background: var(--accent-primary);
+    background-color: var(--accent-primary);
     border-color: transparent;
   }
 
   .colorDot.color_success {
-    background: var(--status-success);
+    background-color: var(--status-success);
     border-color: transparent;
   }
 
   .colorDot.color_info {
-    background: var(--status-info);
+    background-color: var(--status-info);
     border-color: transparent;
   }
 
   .colorDot.color_warning {
-    background: var(--status-warning);
+    background-color: var(--status-warning);
     border-color: transparent;
   }
 
   .colorDot.color_danger {
-    background: var(--status-danger);
+    background-color: var(--status-danger);
     border-color: transparent;
   }
 
@@ -417,6 +417,39 @@
   @media (pointer: coarse) {
     .kbd {
       display: none;
+    }
+
+    .chipIconBtn {
+      min-inline-size: var(--target-size);
+    }
+
+    .colorSwatches {
+      gap: 0.1rem;
+    }
+
+    .colorDot {
+      position: relative;
+      box-sizing: border-box;
+      inline-size: var(--target-size);
+      block-size: var(--target-size);
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
+      padding: calc((var(--target-size) - 1.25rem) / 2);
+      border: 0;
+      background-clip: content-box;
+    }
+
+    .colorDotActive {
+      box-shadow: none;
+    }
+
+    .colorDotActive::after {
+      content: '';
+      position: absolute;
+      inset: calc((var(--target-size) - 1.25rem) / 2 - 3px);
+      border-radius: 999px;
+      border: 2px solid var(--text-primary);
+      pointer-events: none;
     }
   }
 }

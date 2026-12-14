@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react';
 import { useIsPhone } from '../../hooks/useIsPhone';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import type { TabMetronomeConfig } from '../../audio/guitarSynth';
 import {
@@ -109,26 +110,30 @@ const MIN_TAB_SPEED_PCT = 25;
 const MAX_TAB_SPEED_PCT = 150;
 const DEFAULT_TAB_SPEED_RATIO = 1.0;
 
-const BEND_PITCH_OPTIONS: readonly { semitones: number; label: string; title: string }[] = [
-  { semitones: 1, label: '½', title: 'Half-step bend (½)' },
-  { semitones: 2, label: '1', title: 'Full-step bend (1)' },
-  { semitones: 3, label: '1½', title: '1½-step bend' },
+const BEND_PITCH_OPTIONS: readonly { semitones: number; label: string; titleKey: TranslationKey }[] = [
+  { semitones: 1, label: '½', titleKey: 'tabStrip.bendHalfTitle' },
+  { semitones: 2, label: '1', titleKey: 'tabStrip.bendFullTitle' },
+  { semitones: 3, label: '1½', titleKey: 'tabStrip.bendOneHalfTitle' },
 ];
 
-const BEND_STYLE_OPTIONS: readonly { style: BendStyle; label: string; title: string }[] = [
-  { style: 'bend', label: '↗', title: 'Bend up' },
-  { style: 'bend-release', label: '↗↘', title: 'Bend & release' },
-  { style: 'pre-bend', label: '↑', title: 'Pre-bend (hold)' },
-  { style: 'pre-bend-release', label: '↑↘', title: 'Pre-bend & release' },
+const BEND_STYLE_OPTIONS: readonly { style: BendStyle; label: string; titleKey: TranslationKey }[] = [
+  { style: 'bend', label: '↗', titleKey: 'tabStrip.bendUpTitle' },
+  { style: 'bend-release', label: '↗↘', titleKey: 'tabStrip.bendReleaseTitle' },
+  { style: 'pre-bend', label: '↑', titleKey: 'tabStrip.preBendTitle' },
+  { style: 'pre-bend-release', label: '↑↘', titleKey: 'tabStrip.preBendReleaseTitle' },
 ];
 
-const TECHNIQUES: readonly { id: TabTechniqueId; label: string; title: string }[] = [
-  { id: 'h', label: 'H', title: 'Smart Hammer-On / Pull-Off (H)' },
-  { id: 'p', label: 'P', title: 'Pull-off (P)' },
-  { id: 'b', label: 'Bend', title: 'Bend (B)' },
-  { id: 's', label: 'Slide', title: 'Slide (S)' },
-  { id: 'v', label: 'Vib', title: 'Vibrato (V)' },
-  { id: 'pm', label: 'P.M.', title: 'Palm Mute (M)' },
+type TechniqueOption =
+  | { id: TabTechniqueId; label: string; titleKey: TranslationKey }
+  | { id: TabTechniqueId; labelKey: TranslationKey; titleKey: TranslationKey };
+
+const TECHNIQUES: readonly TechniqueOption[] = [
+  { id: 'h', label: 'H', titleKey: 'tabStrip.techHTitle' },
+  { id: 'p', label: 'P', titleKey: 'tabStrip.techPTitle' },
+  { id: 'b', labelKey: 'tabs.bend', titleKey: 'tabStrip.techBTitle' },
+  { id: 's', labelKey: 'tabs.slide', titleKey: 'tabStrip.techSTitle' },
+  { id: 'v', labelKey: 'tabs.vib', titleKey: 'tabStrip.techVTitle' },
+  { id: 'pm', label: 'P.M.', titleKey: 'tabStrip.techPmTitle' },
 ];
 
 /**
@@ -295,19 +300,19 @@ function DesktopTabBuilderToolbar({
         <div
           ref={toolbarRef}
           role="toolbar"
-          aria-label="Tab builder controls"
+          aria-label={t('tabStrip.builderControlsAria')}
           aria-controls={canvasId}
           className={styles.toolbarBands}
           {...({ focusgroup: 'toolbar wrap' } as Record<string, string>)}
         >
           {/* Band 1 — Transport, Timing & Tone */}
           <div className={styles.toolbarBand}>
-            <div role="group" aria-label="Playback transport" className={styles.toolbarCluster}>
+            <div role="group" aria-label={t('tabStrip.transportClusterAria')} className={styles.toolbarCluster}>
               <button
                 type="button"
                 className={`${styles.tbBtn} ${styles.tbBtnPrimary}`}
                 onClick={onTogglePlay}
-                title={isPlaying ? 'Pause playback (Space)' : 'Play tab (Space)'}
+                title={isPlaying ? t('tabStrip.pauseTitle') : t('tabStrip.playTitle')}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">
                   {isPlaying ? 'pause' : 'play_arrow'}
@@ -360,16 +365,16 @@ function DesktopTabBuilderToolbar({
                 }
               >
                 <span>BPM</span>
-                <BpmInput value={bpm} onChange={onChangeBpm} ariaLabel="Tempo BPM" />
+                <BpmInput value={bpm} onChange={onChangeBpm} ariaLabel={t('tabStrip.tempoBpmAria')} />
               </label>
 
-              <div className={styles.speedControl} title="Playback practice speed (non-destructive)">
+              <div className={styles.speedControl} title={t('tabStrip.speedControlTitle')}>
                 <button
                   type="button"
                   className={styles.speedIconBtn}
                   onClick={() => onChangeSpeedRatio(DEFAULT_TAB_SPEED_RATIO)}
-                  aria-label="Reset tab playback speed to 100 percent"
-                  title="Reset speed to 100%"
+                  aria-label={t('tabStrip.resetSpeedAria')}
+                  title={t('tabStrip.resetSpeedTitle')}
                 >
                   <span className="material-symbols-outlined" aria-hidden="true">
                     speed
@@ -385,7 +390,7 @@ function DesktopTabBuilderToolbar({
                   max={MAX_TAB_SPEED_PCT}
                   step={1}
                   value={speedPct}
-                  aria-valuetext={`${speedPct} percent speed`}
+                  aria-valuetext={t('songs.speedValueText', { pct: speedPct })}
                   className={styles.speedSlider}
                   style={
                     {
@@ -399,7 +404,7 @@ function DesktopTabBuilderToolbar({
                 <button
                   type="button"
                   className={`${styles.speedPctBtn} ${isSpeedModified ? styles.speedPctBtnModified : ''}`}
-                  title="Click to reset speed to 100%"
+                  title={t('songs.clickResetSpeedTitle')}
                   onClick={() => onChangeSpeedRatio(DEFAULT_TAB_SPEED_RATIO)}
                 >
                   {speedPct}%
@@ -457,12 +462,12 @@ function DesktopTabBuilderToolbar({
             </div>
 
             <div role="group" aria-label={t('tabStrip.audioClusterAria')} className={`${styles.toolbarCluster} ${styles.toolbarClusterEnd}`}>
-              <div className={styles.volumeControl} title={`Playback volume (${Math.round(volume * 100)}%)`}>
+              <div className={styles.volumeControl} title={t('tabStrip.volumeTitle', { pct: Math.round(volume * 100) })}>
                 <button
                   type="button"
                   className={styles.volumeMuteBtn}
                   onClick={handleToggleMute}
-                  aria-label={volume <= 0.01 ? 'Unmute tab playback' : 'Mute tab playback'}
+                  aria-label={volume <= 0.01 ? t('tabStrip.unmuteAria') : t('tabStrip.mutePlaybackAria')}
                 >
                   <span className="material-symbols-outlined" aria-hidden="true">
                     {volume <= 0.01 ? 'volume_off' : volume < 0.5 ? 'volume_down' : 'volume_up'}
@@ -474,13 +479,13 @@ function DesktopTabBuilderToolbar({
                   max={1}
                   step={0.02}
                   value={volume}
-                  aria-valuetext={`${Math.round(volume * 100)} percent volume`}
+                  aria-valuetext={t('tabStrip.volumeValueText', { pct: Math.round(volume * 100) })}
                   onChange={(e) => {
                     const next = Number(e.target.value);
                     if (next > 0.01) lastNonZeroVolumeRef.current = next;
                     onChangeVolume(next);
                   }}
-                  aria-label="Tab playback volume"
+                  aria-label={t('tabStrip.volumeAria')}
                   className={styles.volumeSlider}
                   style={
                     {
@@ -538,7 +543,7 @@ function DesktopTabBuilderToolbar({
                         : activeDuration === opt.id
                     }
                     onClick={() => onSelectDuration(opt.id)}
-                    title={selection ? `Set all selected notes to ${opt.label}` : opt.label}
+                    title={selection ? t('tabStrip.setSelectionDurationTitle', { label: opt.label }) : opt.label}
                   >
                     {opt.shortLabel}
                   </button>
@@ -571,7 +576,7 @@ function DesktopTabBuilderToolbar({
                     selection ? Boolean(selectionSummary?.allTied) : Boolean(activeNote?.tied)
                   }
                   onClick={onToggleTie}
-                  title={selection ? 'Toggle tie across selection (L)' : 'Tie note sustain (L)'}
+                  title={selection ? t('tabStrip.toggleTieSelTitle') : t('tabStrip.tieSustainTitle')}
                 >
                   ⌒ {t('tabs.tie')}
                 </button>
@@ -592,6 +597,8 @@ function DesktopTabBuilderToolbar({
                     : tech.id === 'pm'
                       ? activeColumnPm || activeNote?.technique === 'pm'
                       : activeNote?.technique === tech.id;
+                  const techTitle = t(tech.titleKey);
+                  const techLabel = 'labelKey' in tech ? t(tech.labelKey) : tech.label;
                   return (
                     <span key={tech.id} className={styles.toolGroup}>
                       <button
@@ -599,12 +606,12 @@ function DesktopTabBuilderToolbar({
                         className={`${styles.tbBtn} ${styles.tbMono}`}
                         aria-pressed={pressed}
                         onClick={() => onToggleTechnique(tech.id)}
-                        title={selection ? `Apply ${tech.title} to selection` : tech.title}
+                        title={selection ? t('tabStrip.applyTechSelTitle', { title: techTitle }) : techTitle}
                       >
-                        {tech.label}
+                        {techLabel}
                       </button>
                       {tech.id === 'b' && !selection && activeNote?.technique === 'b' && (
-                        <div className={styles.bendPitchGroup} role="group" aria-label="Bend pitch">
+                        <div className={styles.bendPitchGroup} role="group" aria-label={t('tabStrip.bendPitchAria')}>
                           {BEND_PITCH_OPTIONS.map((opt) => (
                             <button
                               key={opt.semitones}
@@ -612,7 +619,7 @@ function DesktopTabBuilderToolbar({
                               className={`${styles.bendPitchBtn} ${styles.tbMono}`}
                               aria-pressed={(activeNote.bendSemitones ?? 2) === opt.semitones}
                               onClick={() => onSetBendSemitones(opt.semitones)}
-                              title={opt.title}
+                              title={t(opt.titleKey)}
                             >
                               {opt.label}
                             </button>
@@ -625,7 +632,7 @@ function DesktopTabBuilderToolbar({
                               className={`${styles.bendPitchBtn} ${styles.tbMono}`}
                               aria-pressed={(activeNote.bendStyle ?? 'bend') === opt.style}
                               onClick={() => onSetBendStyle(opt.style)}
-                              title={opt.title}
+                              title={t(opt.titleKey)}
                             >
                               {opt.label}
                             </button>
@@ -648,9 +655,9 @@ function DesktopTabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={Boolean(activeNote?.dead)}
-                  aria-label="X Dead note"
+                  aria-label={t('tabStrip.deadNoteAria')}
                   onClick={onToggleDeadNote}
-                  title="Dead / muted note (X)"
+                  title={t('tabStrip.deadNoteTitle')}
                 >
                   X
                 </button>
@@ -678,9 +685,9 @@ function DesktopTabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={Boolean(activeNote?.accent)}
-                  aria-label="> Accent"
+                  aria-label={t('tabStrip.accentAria')}
                   onClick={onToggleAccent}
-                  title="Accented note (;)"
+                  title={t('tabStrip.accentTitle')}
                 >
                   &gt;
                 </button>
@@ -736,9 +743,9 @@ function DesktopTabBuilderToolbar({
                 <button
                   type="button"
                   className={styles.tbBtn}
-                  aria-label={selection ? 'Clear selected notes' : 'Clear note at cursor'}
+                  aria-label={selection ? t('tabStrip.clearSelAria') : t('tabStrip.clearNoteAria')}
                   onClick={onClearSelectionOrNote}
-                  title={selection ? 'Clear selected range (Backspace / Delete)' : 'Clear note (Backspace / Delete)'}
+                  title={selection ? t('tabStrip.clearSelTitle') : t('tabStrip.clearNoteTitle')}
                 >
                   <span className="material-symbols-outlined" aria-hidden="true">
                     backspace
@@ -771,9 +778,9 @@ function DesktopTabBuilderToolbar({
                 <button
                   type="button"
                   className={styles.tbBtn}
-                  aria-label="Guitar Pro keyboard shortcuts"
+                  aria-label={t('tabStrip.shortcutsAria')}
                   onClick={onOpenShortcuts}
-                  title="Keyboard shortcuts (?)"
+                  title={t('tabStrip.shortcutsTitle')}
                 >
                   <span className="material-symbols-outlined" aria-hidden="true">
                     keyboard

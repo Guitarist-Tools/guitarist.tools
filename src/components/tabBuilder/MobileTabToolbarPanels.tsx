@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type CSSProperties } from 'react';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import { PRIMARY_DURATION_OPTIONS, type TabTechniqueId } from '../../domain/tabBuilder';
 import type { BendStyle } from '../../domain/tabModel';
@@ -21,12 +22,12 @@ const FRET_BANKS: readonly { start: FretBankStart; label: string; frets: readonl
   { start: 20, label: '20–24', frets: [20, 21, 22, 23, 24] },
 ];
 
-const TECHNIQUES: readonly { id: TabTechniqueId; label: string }[] = [
+const TECHNIQUES: readonly { id: TabTechniqueId; label?: string; labelKey?: TranslationKey }[] = [
   { id: 'h', label: 'H' },
   { id: 'p', label: 'P' },
-  { id: 'b', label: 'Bend' },
-  { id: 's', label: 'Slide' },
-  { id: 'v', label: 'Vib' },
+  { id: 'b', labelKey: 'tabs.bend' },
+  { id: 's', labelKey: 'tabs.slide' },
+  { id: 'v', labelKey: 'tabs.vib' },
   { id: 'pm', label: 'P.M.' },
 ];
 
@@ -93,7 +94,7 @@ export function MobileTabPlaybackPanel(
             max={150}
             step={1}
             value={props.speedPct}
-            aria-label="Tab playback speed"
+            aria-label={t('tabStrip.playbackSpeedAria')}
             className={`${styles.speedSlider} ${styles.mobileFullSlider}`}
             style={
               {
@@ -112,7 +113,7 @@ export function MobileTabPlaybackPanel(
               type="button"
               className={`${styles.tbBtn} ${styles.mobileIconBtn}`}
               onClick={handleToggleMute}
-              aria-label={props.volume <= 0.01 ? 'Unmute tab playback' : 'Mute tab playback'}
+              aria-label={props.volume <= 0.01 ? t('tabStrip.unmuteAria') : t('tabStrip.mutePlaybackAria')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
                 {props.volume <= 0.01 ? 'volume_off' : props.volume < 0.5 ? 'volume_down' : 'volume_up'}
@@ -131,8 +132,8 @@ export function MobileTabPlaybackPanel(
             max={100}
             step={2}
             value={volumePct}
-            aria-label="Tab playback volume"
-            aria-valuetext={`${volumePct} percent volume`}
+            aria-label={t('tabStrip.volumeAria')}
+            aria-valuetext={t('tabStrip.volumeValueText', { pct: volumePct })}
             className={`${styles.speedSlider} ${styles.mobileFullSlider}`}
             style={
               {
@@ -152,7 +153,7 @@ export function MobileTabPlaybackPanel(
         <div className={styles.mobileFieldGrid}>
           <label className={styles.mobileFieldCard}>
             <span className={styles.mobileFieldLabel}>BPM</span>
-            <BpmInput value={props.bpm} onChange={props.onChangeBpm} ariaLabel="Tempo BPM" />
+            <BpmInput value={props.bpm} onChange={props.onChangeBpm} ariaLabel={t('tabStrip.tempoBpmAria')} />
           </label>
 
           <label
@@ -414,7 +415,7 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
                     aria-pressed={pressed}
                     onClick={() => props.onToggleTechnique(tech.id)}
                   >
-                    {tech.label}
+                    {tech.labelKey ? t(tech.labelKey) : tech.label}
                   </button>
                 );
               })}
@@ -428,7 +429,7 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
                 type="button"
                 className={`${styles.tbBtn} ${styles.tbMono}`}
                 aria-pressed={Boolean(props.activeNote?.dead)}
-                aria-label="X Dead note"
+                aria-label={t('tabStrip.deadNoteAria')}
                 onClick={props.onToggleDeadNote}
               >
                 X
@@ -455,7 +456,7 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
                 type="button"
                 className={`${styles.tbBtn} ${styles.tbMono}`}
                 aria-pressed={Boolean(props.activeNote?.accent)}
-                aria-label="> Accent"
+                aria-label={t('tabStrip.accentAria')}
                 onClick={props.onToggleAccent}
               >
                 &gt;

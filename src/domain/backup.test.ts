@@ -320,4 +320,105 @@ describe('backup (portable v2/v3 serialization)', () => {
       initial.pedalboard.nam.activeProfileId,
     );
   });
+
+  it('normalizes malformed sessions, bpmLogs, and tabLibrary entries safely including >5000 sessions (AUD-038)', () => {
+    const defaults = createInitialPracticeData();
+    const validTab = createDefaultTabLibrary().tabs[0]!;
+    const manySessions: unknown[] = [
+      null,
+      undefined,
+      42,
+      { id: '' },
+      { id: 's1' },
+      {
+        id: 's-valid',
+        workoutId: 'wk-1',
+        workoutName: 'Daily',
+        dateIso: '2026-12-13T12:00:00.000Z',
+        durationSec: 600,
+        completedBlockIds: ['b1', 123, null],
+      },
+    ];
+    for (let i = 0; i < 5010; i += 1) {
+      manySessions.push({
+        id: `bulk-${i}`,
+        workoutId: 'wk-bulk',
+        workoutName: 'Bulk',
+        dateIso: `2026-01-01T00:00:${String(i % 60).padStart(2, '0')}.000Z`,
+        durationSec: i % 2 === 0 ? 120 : Number.NaN,
+        completedBlockIds: i % 2 === 0 ? ['blk'] : 'corrupt',
+      });
+    }
+
+    const rawBackup = JSON.stringify({
+      app: 'guitarist.tools',
+      schemaVersion: 3,
+      exportedAt: '2026-12-14T00:00:00.000Z',
+      data: {
+        version: 2,
+        sessions: manySessions,
+        bpmLogs: [
+          null,
+          {},
+          { id: 'bad-bpm', exerciseId: 'ex-1', bpm: -10 },
+          { id: 'bad-ex', exerciseId: '', bpm: 120 },
+          {
+            id: 'good-bpm',
+            exerciseId: 'gallop',
+            bpm: 144,
+            subdivision: 99,
+            dateIso: 12345,
+          },
+        ],
+      },
+      tabLibrary: {
+        version: 1,
+        folders: [
+          null,
+          { id: 123, name: 'Bad' },
+          { id: 'f1', name: '' },
+          { id: 'f-ok', name: 'Riffs', parentId: 42 },
+          { id: 'f-ok', name: 'Duplicate' },
+        ],
+        tabs: [
+          null,
+          {},
+          { id: 't-no-bars', title: 'Missing Bars', bars: 'not-an-array' },
+          { id: 't-no-title', bars: [] },
+          validTab,
+          validTab,
+        ],
+      },
+    });
+
+    const parsed = parseBackup(rawBackup, defaults);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    // Trimmed safely to MAX_LOG_HISTORY (5000) without throwing on null/corrupt entries
+    expect(parsed.data.sessions).toHaveLength(5000);
+    expect(parsed.data.sessions.every((s) => typeof s.id === 'string' && Array.isArray(s.completedBlockIds))).toBe(true);
+    const sValid = parsed.data.sessions.find((s) => s.id === 's-valid');
+    expect(sValid).toBeDefined();
+    expect(sValid!.completedBlockIds).toEqual(['b1']);
+
+    // Malformed BPM logs filtered; valid one coerced safely
+    expect(parsed.data.bpmLogs).toEqual([
+      {
+        id: 'good-bpm',
+        exerciseId: 'gallop',
+        bpm: 144,
+        subdivision: 1,
+        dateIso: '',
+      },
+    ]);
+
+    // Malformed folders & tabs filtered and deduplicated
+    expect(parsed.tabLibrary).toBeDefined();
+    expect(parsed.tabLibrary!.folders).toEqual([
+      { id: 'f-ok', name: 'Riffs', parentId: null, createdAt: '', updatedAt: '' },
+    ]);
+    expect(parsed.tabLibrary!.tabs).toHaveLength(1);
+    expect(parsed.tabLibrary!.tabs[0]!.id).toBe(validTab.id);
+  });
 });

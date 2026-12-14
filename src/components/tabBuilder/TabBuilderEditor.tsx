@@ -130,6 +130,7 @@ import { useLivePitch } from '../../state/useLivePitch';
 import { usePractice } from '../../state/store';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { dismissAppToast, showAppToast } from '../ui/AppToast';
+import { Button, ModalDialog } from '../ui/Primitives';
 import { rebarScore, selectionMeter } from '../../domain/tabMeter';
 import { useI18n } from '../../i18n/useI18n';
 import { PedalboardModal } from '../tabs/PedalboardModal';
@@ -278,6 +279,13 @@ function TrackEditor({
   );
   const [editingLabelBarIndex, setEditingLabelBarIndex] = useState<number | null>(null);
   const [editingTempoBarIndex, setEditingTempoBarIndex] = useState<number | null>(null);
+  const [annotationModalCursor, setAnnotationModalCursor] = useState<TabCursor | null>(null);
+  const [annotationDraft, setAnnotationDraft] = useState('');
+  const annotationInputRef = useRef<HTMLInputElement | null>(null);
+  const annotationFocusRafRef = useRef<number | null>(null);
+  const annotationFormId = useId();
+  const annotationInputId = useId();
+  const annotationHintId = useId();
   const shiftAnchorRef = useRef<TabStepPos | null>(null);
   const autoAdvanceTimerRef = useRef<number | null>(null);
 
@@ -518,8 +526,22 @@ function TrackEditor({
       if (autoAdvanceTimerRef.current !== null) {
         window.clearTimeout(autoAdvanceTimerRef.current);
       }
+      if (annotationFocusRafRef.current !== null) {
+        window.cancelAnimationFrame(annotationFocusRafRef.current);
+      }
     };
   }, []);
+
+  useEffect(() => {
+    if (!annotationModalCursor) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const input = annotationInputRef.current;
+      if (!input) return;
+      input.focus();
+      input.select();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [annotationModalCursor]);
 
   useEffect(() => {
     const engine = new TabPlaybackEngine();
@@ -825,10 +847,10 @@ function TrackEditor({
       const target = bars[barIndex];
       if (!target) return;
       setCopiedBar(cloneMeasure(target, false));
-      setStatusMessage(`Copied bar ${barIndex + 1} to clipboard`);
-      showAppToast({ tone: 'info', message: `Copied bar ${barIndex + 1}` });
+      setStatusMessage(t('tabs.toastCopiedBar', { bar: barIndex + 1 }));
+      showAppToast({ tone: 'info', message: t('tabs.toastCopiedBar', { bar: barIndex + 1 }) });
     },
-    [bars],
+    [bars, t],
   );
 
   const handlePasteBarAfter = useCallback(
@@ -1285,9 +1307,9 @@ function TrackEditor({
     if (!copied) return;
     setNoteClipboard(copied);
     const cleared = safeSelection ? clearRange(bars, safeSelection) : clearNoteAtCursor(bars, safeCursor);
-    commitBars(cleared, `Cut ${copied.steps.length} step(s)`);
-    showAppToast({ tone: 'info', message: `Cut ${copied.steps.length} note step(s)` });
-  }, [bars, commitBars, safeCursor, safeSelection]);
+    commitBars(cleared, t('tabs.toastCutSteps', { count: copied.steps.length }));
+    showAppToast({ tone: 'info', message: t('tabs.toastCutSteps', { count: copied.steps.length }) });
+  }, [bars, commitBars, safeCursor, safeSelection, t]);
 
   const handleSelectAllBars = useCallback(() => {
     if (bars.length === 0) return;
@@ -1399,19 +1421,46 @@ function TrackEditor({
     }
     const detected = detectChordNameFromNotes(col.notes);
     if (!detected) {
-      showAppToast({ tone: 'info', message: 'Place 2+ notes in a beat to auto-detect a chord (or type one in Tools ▾)' });
+      showAppToast({ tone: 'info', message: t('tabs.toastChordNeedTwo') });
       return;
     }
-    commitBars(setColumnMeta(bars, safeCursor, { chordName: detected }), `Detected chord ${detected}`);
-    showAppToast({ tone: 'success', message: `Chord detected: ${detected}` });
-  }, [bars, commitBars, safeCursor]);
+    commitBars(setColumnMeta(bars, safeCursor, { chordName: detected }), t('tabs.toastChordDetected', { chord: detected }));
+    showAppToast({ tone: 'success', message: t('tabs.toastChordDetected', { chord: detected }) });
+  }, [bars, commitBars, safeCursor, t]);
+
+  const restoreCanvasFocus = useCallback(() => {
+    if (annotationFocusRafRef.current !== null) {
+      window.cancelAnimationFrame(annotationFocusRafRef.current);
+    }
+    annotationFocusRafRef.current = window.requestAnimationFrame(() => {
+      annotationFocusRafRef.current = null;
+      document.getElementById(canvasId)?.focus({ preventScroll: true });
+    });
+  }, [canvasId]);
 
   const handlePromptBeatAnnotation = useCallback(() => {
     const current = bars[safeCursor.barIndex]?.columns[safeCursor.stepInBar]?.annotation ?? '';
-    const next = window.prompt('Beat annotation text (leave empty to clear):', current);
-    if (next === null) return;
-    commitBars(setColumnMeta(bars, safeCursor, { annotation: next || undefined }), 'Updated beat annotation');
-  }, [bars, commitBars, safeCursor]);
+    setAnnotationDraft(current);
+    setAnnotationModalCursor(safeCursor);
+  }, [bars, safeCursor]);
+
+  const handleCloseBeatAnnotationModal = useCallback(() => {
+    setAnnotationModalCursor(null);
+    restoreCanvasFocus();
+  }, [restoreCanvasFocus]);
+
+  const handleSaveBeatAnnotation = useCallback(() => {
+    const targetCursor = annotationModalCursor;
+    setAnnotationModalCursor(null);
+    if (targetCursor) {
+      const trimmed = annotationDraft.trim();
+      commitBars(
+        setColumnMeta(bars, targetCursor, { annotation: trimmed || undefined }),
+        trimmed ? t('tabs.beatAnnotationSaved') : t('tabs.beatAnnotationCleared'),
+      );
+    }
+    restoreCanvasFocus();
+  }, [annotationDraft, annotationModalCursor, bars, commitBars, restoreCanvasFocus, t]);
 
   const handlePatchActiveBarMeta = useCallback(
     (patch: {
@@ -1500,25 +1549,25 @@ function TrackEditor({
   }, [bars, changeMeter, safeSelection]);
 
   const handleCompleteReduceBars = useCallback(() => {
-    commitBars(completeAndReduceBars(bars), 'Completed & reduced bars');
-    showAppToast({ tone: 'success', message: 'Normalized bar capacities & trimmed overflows' });
-  }, [bars, commitBars]);
+    commitBars(completeAndReduceBars(bars), t('tabs.toastCompleteReduce'));
+    showAppToast({ tone: 'success', message: t('tabs.toastCompleteReduce') });
+  }, [bars, commitBars, t]);
 
   const handleTrimOverlaps = useCallback(
     (barIndex?: number) => {
       commitBars(
         fixBarOverlapsAndOverflows(bars, barIndex),
-        barIndex !== undefined ? `Trimmed overlaps in bar ${barIndex + 1}` : 'Trimmed overlaps across score',
+        t('tabs.toastTrimOverlaps'),
       );
-      showAppToast({ tone: 'success', message: 'Trimmed overlapping & overflowing note durations' });
+      showAppToast({ tone: 'success', message: t('tabs.toastTrimOverlaps') });
     },
-    [bars, commitBars],
+    [bars, commitBars, t],
   );
 
   const handleAutoFixArticulations = useCallback(() => {
-    commitBars(autoFixArticulations(bars), 'Auto-fixed H/P directions & dangling ties');
-    showAppToast({ tone: 'success', message: 'Fixed inverted H/P articulations and dangling ties' });
-  }, [bars, commitBars]);
+    commitBars(autoFixArticulations(bars), t('tabs.toastAutoFixArt'));
+    showAppToast({ tone: 'success', message: t('tabs.toastAutoFixArt') });
+  }, [bars, commitBars, t]);
 
   const handleJumpToIssue = useCallback((issue: TabScoreIssue) => {
     clearSelection();
@@ -1537,9 +1586,9 @@ function TrackEditor({
   );
 
   const handleFixAllSafe = useCallback(() => {
-    commitBars(fixAllSafeIssues(bars), 'Fixed all safe score validation issues');
-    showAppToast({ tone: 'success', message: 'Repaired all safe rhythmic & articulation issues' });
-  }, [bars, commitBars]);
+    commitBars(fixAllSafeIssues(bars), t('tabs.toastFixAllSafe'));
+    showAppToast({ tone: 'success', message: t('tabs.toastFixAllSafe') });
+  }, [bars, commitBars, t]);
 
   const handleScaleDurations = useCallback(
     (factor: 2 | 0.5) => {
@@ -1561,9 +1610,9 @@ function TrackEditor({
 
   const handlePasteEffectsOnly = useCallback(() => {
     if (!noteClipboard) return;
-    commitBars(pasteEffectsOnlyAtCursor(bars, safeCursor, noteClipboard), 'Pasted effects only');
-    showAppToast({ tone: 'info', message: 'Applied copied effects onto existing notes' });
-  }, [bars, commitBars, noteClipboard, safeCursor]);
+    commitBars(pasteEffectsOnlyAtCursor(bars, safeCursor, noteClipboard), t('tabs.toastPasteFx'));
+    showAppToast({ tone: 'info', message: t('tabs.toastPasteFx') });
+  }, [bars, commitBars, noteClipboard, safeCursor, t]);
 
   const handleSmartTranspose = useCallback(
     (mode: 'chromatic' | 'diatonic', amount: number) => {
@@ -1582,69 +1631,69 @@ function TrackEditor({
 
   const paletteCommands = useMemo<TabPaletteCommand[]>(
     () => [
-      { id: 'check-f4', category: 'Validation', label: 'Check Score & Bar Durations Inspector', keywords: 'validate errors warnings f4', shortcut: 'F4', run: () => setValidationOpenSignal((n) => n + 1) },
-      { id: 'fix-all', category: 'Validation', label: 'Fix All Safe Validation Issues', keywords: 'repair trim overlaps auto fix', run: handleFixAllSafe },
-      { id: 'bar-arranger', category: 'Bar Tools', label: 'Bar Arranger (Reflow Across Barlines)', keywords: 'reflow rebeam pack bars', run: handleBarArranger },
-      { id: 'complete-reduce', category: 'Bar Tools', label: 'Complete / Reduce Bars with Rests', keywords: 'normalize capacity', run: handleCompleteReduceBars },
-      { id: 'auto-fix-art', category: 'Validation', label: 'Auto-Fix Inverted H/P & Dangling Ties', keywords: 'hammer pull tie', run: handleAutoFixArticulations },
-      { id: 'smart-hp', category: 'Technique', label: 'Smart Hammer-On / Pull-Off', keywords: 'legato', shortcut: 'H', run: () => handleToggleTechnique('h') },
-      { id: 'tap', category: 'Technique', label: 'Toggle Tapping (T)', keywords: 'right hand tap', shortcut: 'T', run: () => handleToggleFlag('tapped') },
-      { id: 'grace', category: 'Technique', label: 'Toggle Grace Note', keywords: 'ornament', shortcut: 'G', run: () => handleToggleFlag('grace') },
-      { id: 'staccato', category: 'Dynamics', label: 'Toggle Staccato (Short Note)', shortcut: '⇧S', run: () => handleToggleFlag('staccato') },
-      { id: 'marcato', category: 'Dynamics', label: 'Toggle Heavy Accent / Marcato (^)', shortcut: '⇧;', run: () => handleToggleFlag('heavyAccent') },
-      { id: 'wide-vib', category: 'Technique', label: 'Toggle Wide Vibrato', shortcut: '⇧V', run: () => handleSetVibratoKind('wide') },
-      { id: 'trill', category: 'Technique', label: 'Toggle Trill (+2 frets)', run: handleToggleTrill },
-      { id: 'whammy-dive', category: 'Whammy', label: 'Whammy Bar Dive ↘', shortcut: '⇧B', run: () => handleSetWhammy('dive') },
-      { id: 'whammy-dip', category: 'Whammy', label: 'Whammy Bar Dip ∨', run: () => handleSetWhammy('dip') },
-      { id: 'whammy-predive', category: 'Whammy', label: 'Whammy Pre-Dive ↗', run: () => handleSetWhammy('pre-dive') },
-      { id: 'whammy-flutter', category: 'Whammy', label: 'Whammy Flutter', run: () => handleSetWhammy('flutter') },
-      { id: 'slide-legato', category: 'Slide', label: 'Legato Slide (Connected)', run: () => handleSetSlideKind('legato') },
-      { id: 'slide-in-below', category: 'Slide', label: 'Slide In from Below ↗', run: () => handleSetSlideKind('in-below') },
-      { id: 'slide-in-above', category: 'Slide', label: 'Slide In from Above ↘', run: () => handleSetSlideKind('in-above') },
-      { id: 'slide-out-down', category: 'Slide', label: 'Slide Out Downwards ↘', run: () => handleSetSlideKind('out-down') },
-      { id: 'slide-out-up', category: 'Slide', label: 'Slide Out Upwards ↗', run: () => handleSetSlideKind('out-up') },
-      { id: 'harm-nat', category: 'Harmonics', label: 'Natural Harmonic <12>', shortcut: 'Y / N', run: () => handleToggleHarmonic('natural') },
-      { id: 'harm-pinch', category: 'Harmonics', label: 'Pinch Harmonic (P.H.)', shortcut: 'K', run: () => handleToggleHarmonic('pinch') },
-      { id: 'harm-art', category: 'Harmonics', label: 'Artificial Harmonic (A.H.)', run: () => handleToggleHarmonic('artificial') },
-      { id: 'harm-tap', category: 'Harmonics', label: 'Tapped Harmonic (T.H.)', run: () => handleToggleHarmonic('tapped') },
-      { id: 'harm-semi', category: 'Harmonics', label: 'Semi Harmonic (S.H.)', run: () => handleToggleHarmonic('semi') },
-      { id: 'pick-down', category: 'Right-Hand', label: 'Pick Downstroke (⊓)', run: () => handleSetPickStroke('down') },
-      { id: 'pick-up', category: 'Right-Hand', label: 'Pick Upstroke (V)', run: () => handleSetPickStroke('up') },
-      { id: 'brush-down', category: 'Strum', label: 'Brush Down ↓', run: () => handleSetBrush('brush-down') },
-      { id: 'brush-up', category: 'Strum', label: 'Brush Up ↑', run: () => handleSetBrush('brush-up') },
-      { id: 'arp-down', category: 'Strum', label: 'Arpeggio Roll Down ↓', run: () => handleSetBrush('arpeggio-down') },
-      { id: 'arp-up', category: 'Strum', label: 'Arpeggio Roll Up ↑', run: () => handleSetBrush('arpeggio-up') },
-      { id: 'rasg', category: 'Strum', label: 'Rasgueado Strum', run: () => handleSetBrush('rasgueado') },
-      { id: 'trem-16', category: 'Right-Hand', label: 'Tremolo Picking (1/16)', run: () => handleSetTremoloPick('1/16') },
-      { id: 'trem-32', category: 'Right-Hand', label: 'Tremolo Picking (1/32)', run: () => handleSetTremoloPick('1/32') },
-      { id: 'fade-in', category: 'Envelope', label: 'Fade In (Volume Swell)', run: () => handleSetFade('in') },
-      { id: 'fade-out', category: 'Envelope', label: 'Fade Out', run: () => handleSetFade('out') },
-      { id: 'fade-swell', category: 'Envelope', label: 'Volume Swell <>', run: () => handleSetFade('swell') },
-      { id: 'dur-32', category: 'Rhythm', label: 'Set 32nd Note (1/32)', run: () => handleSelectDuration('1/32') },
-      { id: 'dbl-dot', category: 'Rhythm', label: 'Toggle Double-Dotted Note (1.75×)', shortcut: '⇧.', run: handleToggleDoubleDotted },
-      { id: 'tup-5', category: 'Rhythm', label: 'Quintuplet (5)', run: () => handleSetTuplet(5) },
-      { id: 'tup-6', category: 'Rhythm', label: 'Sextuplet (6)', run: () => handleSetTuplet(6) },
-      { id: 'tup-7', category: 'Rhythm', label: 'Septuplet (7)', run: () => handleSetTuplet(7) },
-      { id: 'detect-chord', category: 'Chord & Text', label: 'Auto-Detect / Clear Chord Symbol', shortcut: 'A', run: handleAutoDetectChord },
-      { id: 'beat-ann', category: 'Chord & Text', label: 'Edit Beat Annotation Text', shortcut: '⇧T', run: handlePromptBeatAnnotation },
-      { id: 'bar-label', category: 'Bar Structure', label: 'Edit Bar Section Label', shortcut: '⇧M', run: () => handleEditBarLabel(safeCursor.barIndex) },
-      { id: 'bar-tempo', category: 'Bar Structure', label: 'Edit Bar Tempo (BPM)', run: () => handleEditBarTempo(safeCursor.barIndex) },
-      { id: 'seek-cursor', category: 'Playback', label: 'Move Playhead to Cursor', shortcut: 'Enter', run: () => { handleSeekPlayCursor({ bar: safeCursor.barIndex, step: safeCursor.stepInBar }); setStatusMessage(`Playhead moved to bar ${safeCursor.barIndex + 1}, step ${safeCursor.stepInBar + 1}`); } },
-      { id: 'pickup', category: 'Bar Structure', label: 'Toggle Pickup Bar (Anacrusis)', run: () => handlePatchActiveBarMeta({ anacrusis: !safeBar?.anacrusis }) },
-      { id: 'free-time', category: 'Bar Structure', label: 'Toggle Free Time Measure', run: () => handlePatchActiveBarMeta({ freeTime: !safeBar?.freeTime }) },
-      { id: 'dbl-bar', category: 'Bar Structure', label: 'Toggle Double Barline (||)', run: () => handlePatchActiveBarMeta({ doubleBarline: !safeBar?.doubleBarline }) },
-      { id: 'fermata', category: 'Bar Structure', label: 'Toggle Fermata Hold (𝄐)', run: () => handlePatchActiveBarMeta({ fermata: !safeBar?.fermata }) },
-      { id: 'swing-8', category: 'Bar Structure', label: 'Swing / Triplet Feel (8th)', run: () => handlePatchActiveBarMeta({ tripletFeel: safeBar?.tripletFeel === '8th' ? 'none' : '8th' }) },
-      { id: 'auto-lr', category: 'Track', label: 'Toggle Auto Let Ring on Track', run: handleAutoLetRingToggle },
-      { id: 'scale-2x', category: 'Transform', label: 'Double Selection Durations (2×)', run: () => handleScaleDurations(2) },
-      { id: 'scale-half', category: 'Transform', label: 'Halve Selection Durations (½×)', run: () => handleScaleDurations(0.5) },
-      { id: 'ripple-ins', category: 'Transform', label: 'Ripple Insert Empty Beat', shortcut: 'Insert', run: handleRippleInsertBeat },
-      { id: 'ripple-del', category: 'Transform', label: 'Ripple Delete Beat', run: handleRippleDeleteBeat },
-      { id: 'paste-fx', category: 'Transform', label: 'Paste Effects Only (Keep Pitches)', run: handlePasteEffectsOnly },
-      { id: 'trans-up-oct', category: 'Transpose', label: 'Transpose +1 Octave (+12 semitones)', run: () => handleSmartTranspose('chromatic', 12) },
-      { id: 'trans-dn-oct', category: 'Transpose', label: 'Transpose −1 Octave (−12 semitones)', run: () => handleSmartTranspose('chromatic', -12) },
-      { id: 'trans-dia-up', category: 'Transpose', label: 'Transpose Diatonic +1 Scale Degree', run: () => handleSmartTranspose('diatonic', 1) },
-      { id: 'trans-dia-dn', category: 'Transpose', label: 'Transpose Diatonic −1 Scale Degree', run: () => handleSmartTranspose('diatonic', -1) },
+      { id: 'check-f4', category: t('tabCmd.cat.validation'), label: t('tabShortcuts.tools.check'), keywords: 'check score bar durations inspector validate errors warnings f4', shortcut: 'F4', run: () => setValidationOpenSignal((n) => n + 1) },
+      { id: 'fix-all', category: t('tabCmd.cat.validation'), label: t('tabCmd.fixAll'), keywords: 'fix all safe validation issues repair trim overlaps auto fix', run: handleFixAllSafe },
+      { id: 'bar-arranger', category: t('tabCmd.cat.barTools'), label: t('tabCmd.barArranger'), keywords: 'bar arranger reflow across barlines rebeam pack bars', run: handleBarArranger },
+      { id: 'complete-reduce', category: t('tabCmd.cat.barTools'), label: t('tabCmd.completeReduce'), keywords: 'complete reduce bars with rests normalize capacity', run: handleCompleteReduceBars },
+      { id: 'auto-fix-art', category: t('tabCmd.cat.validation'), label: t('tabCmd.autoFixArt'), keywords: 'auto fix inverted hammer pull dangling ties', run: handleAutoFixArticulations },
+      { id: 'smart-hp', category: t('tabs.technique'), label: t('tabCmd.smartHp'), keywords: 'smart hammer-on pull-off legato', shortcut: 'H', run: () => handleToggleTechnique('h') },
+      { id: 'tap', category: t('tabs.technique'), label: t('tabCmd.tap'), keywords: 'toggle tapping right hand tap', shortcut: 'T', run: () => handleToggleFlag('tapped') },
+      { id: 'grace', category: t('tabs.technique'), label: t('tabCmd.grace'), keywords: 'toggle grace note ornament', shortcut: 'G', run: () => handleToggleFlag('grace') },
+      { id: 'staccato', category: t('tabs.dynamics'), label: t('tabCmd.staccato'), keywords: 'toggle staccato short note', shortcut: '⇧S', run: () => handleToggleFlag('staccato') },
+      { id: 'marcato', category: t('tabs.dynamics'), label: t('tabCmd.marcato'), keywords: 'toggle heavy accent marcato', shortcut: '⇧;', run: () => handleToggleFlag('heavyAccent') },
+      { id: 'wide-vib', category: t('tabs.technique'), label: t('tabCmd.wideVib'), keywords: 'toggle wide vibrato', shortcut: '⇧V', run: () => handleSetVibratoKind('wide') },
+      { id: 'trill', category: t('tabs.technique'), label: t('tabCmd.trill'), keywords: 'toggle trill frets', run: handleToggleTrill },
+      { id: 'whammy-dive', category: t('tabCmd.cat.whammy'), label: t('tabCmd.whammyDive'), keywords: 'whammy bar dive', shortcut: '⇧B', run: () => handleSetWhammy('dive') },
+      { id: 'whammy-dip', category: t('tabCmd.cat.whammy'), label: t('tabCmd.whammyDip'), keywords: 'whammy bar dip', run: () => handleSetWhammy('dip') },
+      { id: 'whammy-predive', category: t('tabCmd.cat.whammy'), label: t('tabCmd.whammyPreDive'), keywords: 'whammy pre-dive', run: () => handleSetWhammy('pre-dive') },
+      { id: 'whammy-flutter', category: t('tabCmd.cat.whammy'), label: t('tabCmd.whammyFlutter'), keywords: 'whammy flutter', run: () => handleSetWhammy('flutter') },
+      { id: 'slide-legato', category: t('tabs.slide'), label: t('tabCmd.slideLegato'), keywords: 'legato slide connected', run: () => handleSetSlideKind('legato') },
+      { id: 'slide-in-below', category: t('tabs.slide'), label: t('tabCmd.slideInBelow'), keywords: 'slide in from below', run: () => handleSetSlideKind('in-below') },
+      { id: 'slide-in-above', category: t('tabs.slide'), label: t('tabCmd.slideInAbove'), keywords: 'slide in from above', run: () => handleSetSlideKind('in-above') },
+      { id: 'slide-out-down', category: t('tabs.slide'), label: t('tabCmd.slideOutDown'), keywords: 'slide out downwards', run: () => handleSetSlideKind('out-down') },
+      { id: 'slide-out-up', category: t('tabs.slide'), label: t('tabCmd.slideOutUp'), keywords: 'slide out upwards', run: () => handleSetSlideKind('out-up') },
+      { id: 'harm-nat', category: t('tabCmd.cat.harmonics'), label: t('tabCmd.harmNat'), keywords: 'natural harmonic', shortcut: 'Y / N', run: () => handleToggleHarmonic('natural') },
+      { id: 'harm-pinch', category: t('tabCmd.cat.harmonics'), label: t('tabCmd.harmPinch'), keywords: 'pinch harmonic ph', shortcut: 'K', run: () => handleToggleHarmonic('pinch') },
+      { id: 'harm-art', category: t('tabCmd.cat.harmonics'), label: t('tabCmd.harmArt'), keywords: 'artificial harmonic ah', run: () => handleToggleHarmonic('artificial') },
+      { id: 'harm-tap', category: t('tabCmd.cat.harmonics'), label: t('tabCmd.harmTap'), keywords: 'tapped harmonic th', run: () => handleToggleHarmonic('tapped') },
+      { id: 'harm-semi', category: t('tabCmd.cat.harmonics'), label: t('tabCmd.harmSemi'), keywords: 'semi harmonic sh', run: () => handleToggleHarmonic('semi') },
+      { id: 'pick-down', category: t('tabCmd.cat.rightHand'), label: t('tabCmd.pickDown'), keywords: 'pick downstroke', run: () => handleSetPickStroke('down') },
+      { id: 'pick-up', category: t('tabCmd.cat.rightHand'), label: t('tabCmd.pickUp'), keywords: 'pick upstroke', run: () => handleSetPickStroke('up') },
+      { id: 'brush-down', category: t('tabCmd.cat.strum'), label: t('tabCmd.brushDown'), keywords: 'brush down strum', run: () => handleSetBrush('brush-down') },
+      { id: 'brush-up', category: t('tabCmd.cat.strum'), label: t('tabCmd.brushUp'), keywords: 'brush up strum', run: () => handleSetBrush('brush-up') },
+      { id: 'arp-down', category: t('tabCmd.cat.strum'), label: t('tabCmd.arpDown'), keywords: 'arpeggio roll down', run: () => handleSetBrush('arpeggio-down') },
+      { id: 'arp-up', category: t('tabCmd.cat.strum'), label: t('tabCmd.arpUp'), keywords: 'arpeggio roll up', run: () => handleSetBrush('arpeggio-up') },
+      { id: 'rasg', category: t('tabCmd.cat.strum'), label: t('tabCmd.rasg'), keywords: 'rasgueado strum', run: () => handleSetBrush('rasgueado') },
+      { id: 'trem-16', category: t('tabCmd.cat.rightHand'), label: t('tabCmd.trem16'), keywords: 'tremolo picking 1/16', run: () => handleSetTremoloPick('1/16') },
+      { id: 'trem-32', category: t('tabCmd.cat.rightHand'), label: t('tabCmd.trem32'), keywords: 'tremolo picking 1/32', run: () => handleSetTremoloPick('1/32') },
+      { id: 'fade-in', category: t('tabCmd.cat.envelope'), label: t('tabCmd.fadeIn'), keywords: 'fade in volume swell', run: () => handleSetFade('in') },
+      { id: 'fade-out', category: t('tabCmd.cat.envelope'), label: t('tabCmd.fadeOut'), keywords: 'fade out', run: () => handleSetFade('out') },
+      { id: 'fade-swell', category: t('tabCmd.cat.envelope'), label: t('tabCmd.fadeSwell'), keywords: 'volume swell', run: () => handleSetFade('swell') },
+      { id: 'dur-32', category: t('tabs.rhythm'), label: t('tabCmd.dur32'), keywords: '32nd note 1/32', run: () => handleSelectDuration('1/32') },
+      { id: 'dbl-dot', category: t('tabs.rhythm'), label: t('tabCmd.dblDot'), keywords: 'double-dotted note', shortcut: '⇧.', run: handleToggleDoubleDotted },
+      { id: 'tup-5', category: t('tabs.rhythm'), label: t('tabCmd.tup5'), keywords: 'quintuplet tuplet 5', run: () => handleSetTuplet(5) },
+      { id: 'tup-6', category: t('tabs.rhythm'), label: t('tabCmd.tup6'), keywords: 'sextuplet tuplet 6', run: () => handleSetTuplet(6) },
+      { id: 'tup-7', category: t('tabs.rhythm'), label: t('tabCmd.tup7'), keywords: 'septuplet tuplet 7', run: () => handleSetTuplet(7) },
+      { id: 'detect-chord', category: t('tabCmd.cat.chordText'), label: t('tabCmd.detectChord'), keywords: 'auto-detect clear chord symbol', shortcut: 'A', run: handleAutoDetectChord },
+      { id: 'beat-ann', category: t('tabCmd.cat.chordText'), label: t('tabCmd.beatAnn'), keywords: 'edit beat annotation text', shortcut: '⇧T', run: handlePromptBeatAnnotation },
+      { id: 'bar-label', category: t('tabCmd.cat.barStructure'), label: t('tabCmd.barLabel'), keywords: 'edit bar section label', shortcut: '⇧M', run: () => handleEditBarLabel(safeCursor.barIndex) },
+      { id: 'bar-tempo', category: t('tabCmd.cat.barStructure'), label: t('tabCmd.barTempo'), keywords: 'edit bar tempo bpm', run: () => handleEditBarTempo(safeCursor.barIndex) },
+      { id: 'seek-cursor', category: t('tabStrip.playbackTab'), label: t('tabCmd.seekCursor'), keywords: 'move playhead cursor', shortcut: 'Enter', run: () => { handleSeekPlayCursor({ bar: safeCursor.barIndex, step: safeCursor.stepInBar }); setStatusMessage(t('tabs.statusPlayheadMoved', { bar: safeCursor.barIndex + 1, step: safeCursor.stepInBar + 1 })); } },
+      { id: 'pickup', category: t('tabCmd.cat.barStructure'), label: t('tabCmd.pickup'), keywords: 'pickup bar anacrusis', run: () => handlePatchActiveBarMeta({ anacrusis: !safeBar?.anacrusis }) },
+      { id: 'free-time', category: t('tabCmd.cat.barStructure'), label: t('tabCmd.freeTime'), keywords: 'free time measure', run: () => handlePatchActiveBarMeta({ freeTime: !safeBar?.freeTime }) },
+      { id: 'dbl-bar', category: t('tabCmd.cat.barStructure'), label: t('tabCmd.dblBar'), keywords: 'double barline', run: () => handlePatchActiveBarMeta({ doubleBarline: !safeBar?.doubleBarline }) },
+      { id: 'fermata', category: t('tabCmd.cat.barStructure'), label: t('tabCmd.fermata'), keywords: 'fermata hold', run: () => handlePatchActiveBarMeta({ fermata: !safeBar?.fermata }) },
+      { id: 'swing-8', category: t('tabCmd.cat.barStructure'), label: t('tabCmd.swing8'), keywords: 'swing triplet feel 8th', run: () => handlePatchActiveBarMeta({ tripletFeel: safeBar?.tripletFeel === '8th' ? 'none' : '8th' }) },
+      { id: 'auto-lr', category: t('songs.trackFallback'), label: t('tabCmd.autoLr'), keywords: 'auto let ring track', run: handleAutoLetRingToggle },
+      { id: 'scale-2x', category: t('tabCmd.cat.transform'), label: t('tabCmd.scale2x'), keywords: 'double selection durations 2x', run: () => handleScaleDurations(2) },
+      { id: 'scale-half', category: t('tabCmd.cat.transform'), label: t('tabCmd.scaleHalf'), keywords: 'halve selection durations', run: () => handleScaleDurations(0.5) },
+      { id: 'ripple-ins', category: t('tabCmd.cat.transform'), label: t('tabCmd.rippleIns'), keywords: 'ripple insert empty beat', shortcut: 'Insert', run: handleRippleInsertBeat },
+      { id: 'ripple-del', category: t('tabCmd.cat.transform'), label: t('tabCmd.rippleDel'), keywords: 'ripple delete beat', run: handleRippleDeleteBeat },
+      { id: 'paste-fx', category: t('tabCmd.cat.transform'), label: t('tabCmd.pasteFx'), keywords: 'paste effects only keep pitches', run: handlePasteEffectsOnly },
+      { id: 'trans-up-oct', category: t('chords.transpose.title'), label: t('tabCmd.transUpOct'), keywords: 'transpose octave +12 semitones', run: () => handleSmartTranspose('chromatic', 12) },
+      { id: 'trans-dn-oct', category: t('chords.transpose.title'), label: t('tabCmd.transDnOct'), keywords: 'transpose octave -12 semitones', run: () => handleSmartTranspose('chromatic', -12) },
+      { id: 'trans-dia-up', category: t('chords.transpose.title'), label: t('tabCmd.transDiaUp'), keywords: 'transpose diatonic scale degree up', run: () => handleSmartTranspose('diatonic', 1) },
+      { id: 'trans-dia-dn', category: t('chords.transpose.title'), label: t('tabCmd.transDiaDn'), keywords: 'transpose diatonic scale degree down', run: () => handleSmartTranspose('diatonic', -1) },
     ],
     [
       handleAutoDetectChord,
@@ -1684,6 +1733,7 @@ function TrackEditor({
       safeCursor.stepInBar,
       safeBar?.freeTime,
       safeBar?.tripletFeel,
+      t,
     ],
   );
 
@@ -1747,8 +1797,8 @@ function TrackEditor({
         if (copied) {
           e.preventDefault();
           setNoteClipboard(copied);
-          setStatusMessage(`Copied ${copied.steps.length} step(s)`);
-          showAppToast({ tone: 'info', message: `Copied ${copied.steps.length} note step(s)` });
+          setStatusMessage(t('tabs.toastCopiedSteps', { count: copied.steps.length }));
+          showAppToast({ tone: 'info', message: t('tabs.toastCopiedSteps', { count: copied.steps.length }) });
         }
         return;
       }
@@ -2080,6 +2130,7 @@ function TrackEditor({
       safeBar,
       safeCursor,
       safeSelection,
+      t,
       tuning,
     ],
   );
@@ -2433,7 +2484,7 @@ function TrackEditor({
           <kbd>{isMacKeyboard ? '⌘E' : 'Ctrl+E'}</kbd> {t('tabStrip.shortcutPaletteSuffix')} · <kbd>F4</kbd> {t('tabStrip.shortcutScoreCheck')}
         </span>
         <span>
-          <kbd>H</kbd> Smart H/P · <kbd>T</kbd> Tap · <kbd>G</kbd> Grace · <kbd>L</kbd> Tie · <kbd>;</kbd> Accent · <kbd>A</kbd> Chord
+          <kbd>H</kbd> {t('tabStrip.shortcutSmartHp')} · <kbd>T</kbd> {t('tabStrip.shortcutTap')} · <kbd>G</kbd> {t('tabStrip.shortcutGrace')} · <kbd>L</kbd> {t('tabs.tie')} · <kbd>;</kbd> {t('tabStrip.shortcutAccent')} · <kbd>A</kbd> {t('tabStrip.shortcutChord')}
         </span>
         <span>
           <kbd>{isMacKeyboard ? '⌥↑↓' : 'Alt+↑↓'}</kbd> {t('tabStrip.shortcutShiftString')} · <kbd>{isMacKeyboard ? '⇧⌥↑↓' : 'Shift+Alt+↑↓'}</kbd> {t('tabStrip.shortcutSmartTranspose')}
@@ -2446,6 +2497,49 @@ function TrackEditor({
       <p role="status" className="sr-only">
         {statusMessage}
       </p>
+
+      <ModalDialog
+        open={annotationModalCursor !== null}
+        title={t('tabs.beatAnnotationTitle')}
+        onClose={handleCloseBeatAnnotationModal}
+        footer={
+          <>
+            <Button variant="secondary" onClick={handleCloseBeatAnnotationModal}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" form={annotationFormId} variant="primary" icon="check">
+              {t('common.save')}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id={annotationFormId}
+          className={styles.annotationForm}
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSaveBeatAnnotation();
+          }}
+        >
+          <label className={styles.annotationField} htmlFor={annotationInputId}>
+            <span className={styles.annotationLabel}>{t('tabs.beatAnnotationLabel')}</span>
+            <input
+              id={annotationInputId}
+              ref={annotationInputRef}
+              type="text"
+              autoFocus
+              className={styles.annotationInput}
+              value={annotationDraft}
+              placeholder={t('tabs.beatAnnotationPlaceholder')}
+              aria-describedby={annotationHintId}
+              onChange={(e) => setAnnotationDraft(e.target.value)}
+            />
+          </label>
+          <p id={annotationHintId} className={styles.annotationHint}>
+            {t('tabs.beatAnnotationHint')}
+          </p>
+        </form>
+      </ModalDialog>
 
       {commandPaletteOpen && (
         <TabCommandPalette

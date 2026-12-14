@@ -109,6 +109,7 @@ export interface PracticeContextValue {
   replaceAllData: (next: PracticeData) => void;
   resetStatisticsOnly: () => void;
   resetAllData: () => void;
+  reloadFromDesktopStorage: () => Promise<void>;
 }
 
 export type PracticeActionsValue = Omit<PracticeContextValue, 'data' | 'desktopReady' | 'webAutosavePaused'>;

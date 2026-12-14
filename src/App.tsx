@@ -58,7 +58,7 @@ export function App() {
           )}
           <ShortcutHelpProvider>
             <AppShell>
-              <RouteErrorBoundary resetKey={location.pathname} includeMainLandmark={false}>
+              <RouteErrorBoundary resetKey={`${location.pathname}${location.search}`} includeMainLandmark={false}>
                 <Suspense fallback={<I18nSuspenseFallback />}>
                   <Routes>
                     <Route path="/" element={<TodayPage />} />

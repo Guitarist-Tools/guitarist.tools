@@ -66,7 +66,10 @@ import { MASTERY_STAGES } from '../data/stages';
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { readDesktopDocument, writeDesktopDocument } from './desktopStorage';
-import { registerPracticeDiskFlusher } from './practiceFlush';
+import {
+  registerPracticeAutosaveCanceller,
+  registerPracticeDiskFlusher,
+} from './practiceFlush';
 import { SYNC_RELOAD_EVENT, subscribeSyncDataUpdated } from '../sync/syncEvents';
 import {
   applyExerciseRevision,
@@ -105,6 +108,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const [desktopReady, setDesktopReady] = useState(false);
   const persistedStudies = useRef<StudyLibrary>([]);
   const replaceWebStudies = useRef(false);
+  const forceWriteStudiesRef = useRef(false);
   const diskReadable = useRef(false);
 
   // Guard trackStudio & exercisePrefs across live HMR or partial snapshots
@@ -236,6 +240,9 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         }
         diskReadable.current = true;
       } catch (err) {
+        diskReadable.current = false;
+        webAutosavePausedRef.current = true;
+        setWebAutosavePaused(true);
         setData(loadPracticeData());
         console.warn('[PracticeProvider] Failed to load practice.json:', err);
       } finally {
@@ -342,6 +349,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
           const stored = normalizeStudies(parsed.studies);
           const normalized = normalizePracticeData(parsed, undefined, latest.studies);
           diskReadable.current = true;
+          webAutosavePausedRef.current = false;
+          setWebAutosavePaused(false);
           const merged = refreshStudyWorkouts(migrateStudies(
             mergePracticeExercises(normalized, latest.exerciseLibrary, latest.exerciseVisibility, latest.exerciseOrganization),
           ));
@@ -377,8 +386,52 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     };
   }, [cancelScheduledAutosave, onDisk]);
 
+  const reloadFromDesktopStorage = useCallback(async () => {
+    if (!isTauriRuntime()) return;
+    cancelScheduledAutosave();
+    flushImmediatelyRef.current = false;
+    await onDisk(async () => {
+      try {
+        const raw = await readDesktopDocument('practice');
+        if (raw) {
+          const parsed = JSON.parse(raw) as Partial<PracticeData>;
+          const normalized = normalizePracticeData(parsed);
+          persistedStudies.current =
+            normalized.studies?.length === (parsed.studies?.length ?? 0)
+              ? (normalized.studies ?? [])
+              : [];
+          diskReadable.current = true;
+          forceWriteStudiesRef.current = false;
+          webAutosavePausedRef.current = false;
+          setWebAutosavePaused(false);
+          savePracticeData(normalized);
+          suppressNextDiskWriteRef.current = true;
+          flushSync(() => setData(normalized));
+        } else {
+          const fresh: PracticeData = {
+            ...createInitialPracticeData(),
+            language: latestDataRef.current.language,
+          };
+          persistedStudies.current = [];
+          diskReadable.current = true;
+          forceWriteStudiesRef.current = false;
+          webAutosavePausedRef.current = false;
+          setWebAutosavePaused(false);
+          savePracticeData(fresh);
+          suppressNextDiskWriteRef.current = true;
+          flushSync(() => setData(fresh));
+        }
+      } catch (err) {
+        diskReadable.current = false;
+        webAutosavePausedRef.current = true;
+        setWebAutosavePaused(true);
+        console.warn('[PracticeProvider] Failed to reload practice.json from data dir:', err);
+      }
+    });
+  }, [cancelScheduledAutosave, onDisk]);
+
   const saveSnapshot = useCallback((): Promise<void> => {
-    if (!desktopReady || webAutosavePaused) return Promise.resolve();
+    if (!desktopReadyRef.current || webAutosavePausedRef.current) return Promise.resolve();
     const snapshot = latestDataRef.current;
     const serialized = savePracticeData(snapshot);
     if (!isTauriRuntime()) {
@@ -399,23 +452,37 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     }
     if (diskReadable.current) {
       return onDisk(async () => {
+        if (webAutosavePausedRef.current || !diskReadable.current) return;
         const latest = latestDataRef.current;
         // The desktop storage layer splits the combined payload into two portable files.
-        const json = latest.studies !== persistedStudies.current
-          ? JSON.stringify(latest)
-          : latest === snapshot ? serialized : serializePracticeMetadata(latest);
+        const includeStudies =
+          forceWriteStudiesRef.current || latest.studies !== persistedStudies.current;
+        const json = includeStudies
+          ? JSON.stringify({ ...latest, studies: latest.studies ?? [] })
+          : latest === snapshot
+            ? serialized
+            : serializePracticeMetadata(latest);
         await writeDesktopDocument('practice', json);
+        forceWriteStudiesRef.current = false;
         persistedStudies.current = latest.studies ?? [];
       }).catch((err) => console.warn('[PracticeProvider] Failed to write practice.json:', err));
     }
     return Promise.resolve();
-  }, [desktopReady, onDisk, webAutosavePaused]);
+  }, [onDisk]);
 
   useEffect(() => {
-    return registerPracticeDiskFlusher(async () => {
+    const unregisterFlusher = registerPracticeDiskFlusher(async () => {
       cancelScheduledAutosave();
       await saveSnapshot();
     });
+    const unregisterCanceller = registerPracticeAutosaveCanceller(() => {
+      cancelScheduledAutosave();
+      flushImmediatelyRef.current = false;
+    });
+    return () => {
+      unregisterFlusher();
+      unregisterCanceller();
+    };
   }, [cancelScheduledAutosave, saveSnapshot]);
 
   useEffect(() => {
@@ -623,6 +690,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const saveSongPracticeMap = useCallback(
     (jobId: string, updater: (prev: SongPracticeMap) => SongPracticeMap) => {
       if (!jobId) return;
+      flushImmediatelyRef.current = true;
       setData((prev) => {
         const current = prev.trackStudio.songPracticeByJobId[jobId] ?? EMPTY_SONG_PRACTICE_MAP;
         const nextRaw = updater(current);
@@ -1008,11 +1076,13 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const removeExerciseDefinition = useCallback((id: string) => writeExercise(id, null), [writeExercise]);
 
   const saveChordSequence = useCallback((sequence: ChordSequence) => {
+    flushImmediatelyRef.current = true;
+    const stamped: ChordSequence = { ...sequence, updatedAt: new Date().toISOString() };
     setData((prev) => {
-      const exists = prev.chordSequences.some((entry) => entry.id === sequence.id);
+      const exists = prev.chordSequences.some((entry) => entry.id === stamped.id);
       const chordSequences = exists
-        ? prev.chordSequences.map((entry) => entry.id === sequence.id ? sequence : entry)
-        : [sequence, ...prev.chordSequences];
+        ? prev.chordSequences.map((entry) => entry.id === stamped.id ? stamped : entry)
+        : [stamped, ...prev.chordSequences];
       return { ...prev, chordSequences };
     });
   }, []);
@@ -1136,11 +1206,14 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const replaceAllData = useCallback((next: PracticeData) => {
     const restored = normalizePracticeData(next);
     resetGenerationRef.current += 1;
+    diskReadable.current = true;
+    forceWriteStudiesRef.current = true;
+    suppressNextDiskWriteRef.current = false;
     flushImmediatelyRef.current = true;
     replaceWebStudies.current = true;
-    setData(restored);
     webAutosavePausedRef.current = false;
     setWebAutosavePaused(false);
+    setData(restored);
   }, []);
 
   const resetStatisticsOnly = useCallback(() => {
@@ -1154,6 +1227,9 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resetAllData = useCallback(() => {
+    diskReadable.current = true;
+    forceWriteStudiesRef.current = true;
+    suppressNextDiskWriteRef.current = false;
     webAutosavePausedRef.current = false;
     setWebAutosavePaused(false);
     resetGenerationRef.current += 1;
@@ -1220,6 +1296,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       replaceAllData,
       resetStatisticsOnly,
       resetAllData,
+      reloadFromDesktopStorage,
     }),
     [
       persistPracticeChange,
@@ -1275,6 +1352,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       replaceAllData,
       resetStatisticsOnly,
       resetAllData,
+      reloadFromDesktopStorage,
     ],
   );
 

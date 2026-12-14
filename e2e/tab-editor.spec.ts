@@ -353,6 +353,46 @@ test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
     errors.assertClean();
   });
 
+  test('Shift+T opens accessible beat annotation modal (never window.prompt), saves, and clears', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = attachErrorWatchers(page);
+    let nativeDialogCount = 0;
+    page.on('dialog', async (dialog) => {
+      nativeDialogCount += 1;
+      await dialog.dismiss();
+    });
+
+    await createAndOpenNewTab(page, 'Beat Annotation Modal Check');
+    await page.getByRole('button', { name: 'Bar 1, step 1, string E, empty', exact: true }).click();
+    await page.keyboard.press('Shift+T');
+
+    expect(nativeDialogCount).toBe(0);
+    const modal = page.getByRole('dialog', { name: 'Beat annotation' });
+    await expect(modal).toBeVisible();
+
+    const input = modal.getByRole('textbox', { name: 'Annotation text' });
+    await expect(input).toBeFocused();
+    await input.fill('Let ring cleanly');
+    await input.press('Enter');
+
+    await expect(modal).toBeHidden();
+    await expect(page.getByText('Let ring cleanly')).toBeVisible();
+
+    // Re-open via Shift+T (verifying focus returned to the editor canvas), clear, and save
+    await page.keyboard.press('Shift+T');
+    await expect(modal).toBeVisible();
+    await expect(input).toHaveValue('Let ring cleanly');
+    await input.fill('');
+    await modal.getByRole('button', { name: 'Save', exact: true }).click();
+
+    await expect(modal).toBeHidden();
+    await expect(page.getByText('Let ring cleanly')).toHaveCount(0);
+    expect(nativeDialogCount).toBe(0);
+    errors.assertClean();
+  });
+
   for (const theme of THEMES) {
     test(`Visual & SVG geometry regression baseline in ${theme} mode (Canvas + Effects + Tools popovers)`, async ({
       page,

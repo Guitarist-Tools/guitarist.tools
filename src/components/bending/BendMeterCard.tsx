@@ -98,12 +98,12 @@ export function BendMeterCard({
         <div className={styles.traceBox}>
           <svg
             role="img"
-            aria-label="Real-time bend pitch trajectory curve against the target intonation zone"
+            aria-label={t('bend.meterSvgAria')}
             className={styles.traceSvg}
             viewBox="0 0 280 150"
             preserveAspectRatio="none"
           >
-            <title>Real-time bend pitch trajectory curve</title>
+            <title>{t('bend.meterSvgTitle')}</title>
             <rect
               x={0}
               y={150 - (targetBandHighPct / 100) * 150}

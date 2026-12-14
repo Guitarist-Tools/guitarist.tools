@@ -14,6 +14,8 @@
     box-shadow: none;
     color: var(--text-primary);
     overflow: hidden;
+    overscroll-behavior: contain;
+    touch-action: none;
   }
 
   .sheet[open] {
@@ -29,11 +31,14 @@
   }
 
   .panel {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
     min-block-size: 0;
-    max-block-size: min(92dvh, 46rem);
+    max-block-size: calc(min(92dvh, 46rem) + 28px);
+    margin-block-end: -28px;
+    padding-block-end: 28px;
     background: var(--surface-panel);
     border-block-start: 1px solid var(--border-strong);
     border-start-start-radius: var(--radius-lg);
@@ -42,18 +47,27 @@
     padding-inline: max(var(--space-3), var(--safe-left))
       max(var(--space-3), var(--safe-right));
     overflow: hidden;
+    will-change: transform;
   }
 
   .handleBar {
     display: flex;
+    align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    padding-block: var(--space-2) var(--space-1);
+    min-block-size: 28px;
+    padding-block: 0.55rem 0.3rem;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .handleBar:active {
+    cursor: grabbing;
   }
 
   .handlePill {
-    inline-size: 2.25rem;
-    block-size: 0.24rem;
+    inline-size: 2.5rem;
+    block-size: 0.28rem;
     border-radius: 999px;
     background: var(--border-strong);
   }
@@ -66,6 +80,7 @@
     flex-shrink: 0;
     padding: var(--space-1) var(--space-1) var(--space-2);
     border-block-end: 1px solid var(--border-subtle);
+    touch-action: none;
   }
 
   .scrollBody {
@@ -74,6 +89,7 @@
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
+    touch-action: pan-y;
     padding-block-end: max(var(--space-6), calc(var(--safe-bottom) + var(--space-4)));
   }
 
@@ -104,6 +120,7 @@
     color: var(--text-secondary);
     --icon-size: 1.25rem;
     cursor: pointer;
+    touch-action: manipulation;
   }
 
   @media (hover: hover) {
@@ -215,7 +232,7 @@
     }
 
     .panel {
-      max-block-size: 92dvh;
+      max-block-size: calc(92dvh + 28px);
     }
 
     .scrollBody {

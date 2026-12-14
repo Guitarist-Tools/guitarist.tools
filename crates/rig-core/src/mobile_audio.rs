@@ -1,10 +1,9 @@
 //! Mobile low-latency audio session configuration and USB interface routing for iOS & Android.
 //!
-//! On iOS, `cpal` uses `RemoteIO` over the shared `AVAudioSession`. Without explicit session
-//! configuration, iOS defaults to voice processing (AGC + high-pass filter) and ~21 ms buffers,
-//! which degrades guitar/bass pitch detection and adds perceptible latency. This module puts
-//! `AVAudioSession` into `PlayAndRecord` + `Measurement` mode with 64–128 frame I/O buffer
-//! duration, enumerates connected USB-C / Lightning amp modelers & audio interfaces via
+//! On iOS, `cpal` / `RemoteIO` runs over the shared `AVAudioSession`. This module configures
+//! `AVAudioSession` into `PlayAndRecord` + `Default` mode (avoiding `Measurement` mode's
+//! documented ~12–18 dB speaker/output attenuation) with `DefaultToSpeaker` and 16–64 frame I/O
+//! buffer duration, enumerates connected USB-C / Lightning amp modelers & audio interfaces via
 //! `availableInputs()`, and exposes real hardware latency telemetry.
 
 use crate::device_catalog::{AudioDeviceCatalog, CatalogAudioDevice};
@@ -247,8 +246,7 @@ fn pick_ios_recommended_output(devices: &[CatalogAudioDevice]) -> Option<String>
 mod ios_session {
     use objc2_avf_audio::{
         AVAudioSession, AVAudioSessionCategoryOptions, AVAudioSessionCategoryPlayAndRecord,
-        AVAudioSessionCategoryRecord, AVAudioSessionModeDefault, AVAudioSessionModeMeasurement,
-        AVAudioSessionPortDescription,
+        AVAudioSessionCategoryRecord, AVAudioSessionModeDefault, AVAudioSessionPortDescription,
     };
 
     use super::{
@@ -289,8 +287,7 @@ mod ios_session {
     }
 
     /// Ensures the iOS audio session is in a record-capable category (`PlayAndRecord`) and active
-    /// without downgrading an already-running `PlayAndRecord` + `Measurement` session or firing
-    /// spurious `AVAudioSessionRouteChangeNotification` events when already active.
+    /// without firing spurious `AVAudioSessionRouteChangeNotification` events when already active.
     unsafe fn ensure_record_capable_session(session: &AVAudioSession) -> Result<(), String> {
         // SAFETY: Reading `AVAudioSession.category` and setting category/active are thread-safe
         // AVFAudio APIs.
@@ -346,7 +343,7 @@ mod ios_session {
             ensure_record_capable_session(&session)?;
             select_preferred_input(&session, None);
             // Prime the hardware clock at 48 kHz and a low buffer duration from launch so
-            // activating Measurement mode later never inherits a 1024-frame (21.3 ms) default lock.
+            // low-latency RemoteIO never inherits a 1024-frame (21.3 ms) default lock.
             let _ = session.setPreferredSampleRate_error(48_000.0);
             let _ = session
                 .setPreferredIOBufferDuration_error(preferred_io_buffer_duration_secs(64, 48_000));
@@ -361,8 +358,12 @@ mod ios_session {
             let session = AVAudioSession::sharedInstance();
             let category = AVAudioSessionCategoryPlayAndRecord
                 .ok_or_else(|| "AVAudioSessionCategoryPlayAndRecord unavailable".to_string())?;
-            let mode = AVAudioSessionModeMeasurement
-                .ok_or_else(|| "AVAudioSessionModeMeasurement unavailable".to_string())?;
+            // Use `Default` mode (not `Measurement`): Apple documents that `Measurement` mode
+            // disables system output dynamics/loudness processing and drops playback level by
+            // ~12–18 dB (especially on iPhone speakers), whereas `Default` preserves full output
+            // loudness while honoring 16–64 frame `preferredIOBufferDuration` on RemoteIO/USB.
+            let mode = AVAudioSessionModeDefault
+                .ok_or_else(|| "AVAudioSessionModeDefault unavailable".to_string())?;
             let desired_opts = play_and_record_options();
             let already_configured = session.category().to_string() == category.to_string()
                 && session.mode().to_string() == mode.to_string()
@@ -377,11 +378,10 @@ mod ios_session {
                     .setCategory_mode_options_error(category, mode, desired_opts)
                     .is_err()
                 {
-                    let fallback_mode = AVAudioSessionModeDefault.unwrap_or(mode);
                     let fallback_opts = AVAudioSessionCategoryOptions::DefaultToSpeaker
                         | AVAudioSessionCategoryOptions::MixWithOthers;
                     session
-                        .setCategory_mode_options_error(category, fallback_mode, fallback_opts)
+                        .setCategory_mode_options_error(category, mode, fallback_opts)
                         .map_err(|e| {
                             format!("Failed to set iOS AVAudioSession category/mode: {e}")
                         })?;
@@ -625,9 +625,9 @@ pub fn configure_playback_session() -> Result<(), String> {
 
 /// Configures the mobile OS audio session for low-latency instrument I/O before opening streams.
 ///
-/// On iOS this activates `AVAudioSessionCategoryPlayAndRecord` in `Measurement` mode with low
-/// I/O buffer duration and prioritizes connected USB-C / Lightning audio interfaces. On other
-/// platforms it is a safe no-op.
+/// On iOS this activates `AVAudioSessionCategoryPlayAndRecord` in `Default` mode with
+/// `DefaultToSpeaker` and low I/O buffer duration, preserving full output volume while
+/// prioritizing connected USB-C / Lightning audio interfaces. On other platforms it is a no-op.
 pub fn configure_low_latency_session(
     cfg: MobileAudioSessionConfig<'_>,
 ) -> Result<MobileSessionTelemetry, String> {

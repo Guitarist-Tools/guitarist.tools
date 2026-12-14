@@ -130,7 +130,22 @@ pub fn db_to_gain(db: f32) -> f32 {
 
 /// Largest block processed in one pass; longer callbacks are split.
 pub const MAX_BLOCK: usize = 4096;
+/// Clean post-cab output makeup gain (dB) applied before the -3 dBFS safety limiter on iOS.
+///
+/// Raises -18 dBFS NAM captures to comfortable loudness on both iPhone speakers and iRig
+/// headphones without altering amp gain or causing digital clipping.
+pub const IOS_PRE_LIMITER_MAKEUP_DB: f32 = 6.0;
 const FADE_IN_SEC: f32 = 0.014;
+
+#[cfg(target_os = "ios")]
+fn default_pre_limiter_gain() -> f32 {
+    db_to_gain(IOS_PRE_LIMITER_MAKEUP_DB)
+}
+
+#[cfg(not(target_os = "ios"))]
+const fn default_pre_limiter_gain() -> f32 {
+    1.0
+}
 const OUTPUT_GATE_SEC: f32 = 0.03;
 /// Like the browser's rebuild: dip the output, swap the pedals, ramp back up.
 const SWAP_DOWN_SEC: f32 = 0.004;
@@ -162,6 +177,7 @@ pub struct RigChain {
     cab: CabFilters,
     nam_off_lp: Biquad,
     limiter: Compressor,
+    pre_limiter_gain: f32,
     master: f32,
     gate_gain: f32,
     gate_target: f32,
@@ -213,6 +229,7 @@ impl RigChain {
             },
             nam_off_lp: Biquad::new(BiquadKind::Lowpass, sr, 7200.0, 1.0, 0.0),
             limiter: Compressor::new(sample_rate, CompressorSettings::LIMITER),
+            pre_limiter_gain: default_pre_limiter_gain(),
             master: 0.0,
             gate_gain: 0.0,
             gate_target: 0.0,
@@ -455,7 +472,9 @@ impl RigChain {
             .process_post_block(left, right, start_q, q_step, met_cfg, &mut self.plugins);
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             self.advance_swap();
-            let (ll, lr) = self.limiter.process_stereo(*l, *r);
+            let (ll, lr) = self
+                .limiter
+                .process_stereo(*l * self.pre_limiter_gain, *r * self.pre_limiter_gain);
             self.gate_gain += (self.gate_target - self.gate_gain) * self.gate_coef;
             let g = self.master * self.gate_gain * self.swap_gain;
             let click = self.metronome.next_sample();
@@ -482,6 +501,11 @@ impl RigChain {
             self.process_stereo(chunk, &mut right[..chunk.len()]);
         }
         self.test_right = right;
+    }
+
+    #[cfg(test)]
+    pub const fn set_pre_limiter_gain_for_test(&mut self, gain: f32) {
+        self.pre_limiter_gain = gain;
     }
 
     #[inline]
@@ -1080,5 +1104,47 @@ mod tests {
         chain.process_stereo(&mut nan_l, &mut nan_r);
         assert!(nan_l.iter().all(|s| s.is_finite()));
         assert!(nan_r.iter().all(|s| s.is_finite()));
+    }
+
+    #[test]
+    fn pre_limiter_makeup_boosts_quiet_signal_and_limiter_caps_peaks() {
+        let sr = 48_000.0_f32;
+        let run = |amp: f32, pre_gain: f32, volume: f32| -> (f32, f32) {
+            let mut chain = RigChain::new(sr);
+            chain.set_params(RigParams {
+                nam_enabled: false,
+                input_gate_db: INPUT_GATE_MIN_DB,
+                volume,
+                ..RigParams::default()
+            });
+            chain.set_pre_limiter_gain_for_test(pre_gain);
+            chain.set_output_open(true);
+            let mut buf: Vec<f32> = (0..4096)
+                .map(|i| amp * (2.0 * std::f32::consts::PI * 220.0 * i as f32 / sr).sin())
+                .collect();
+            chain.process_block(&mut buf);
+            let tail = &buf[2048..];
+            let rms = (tail.iter().map(|s| s * s).sum::<f32>() / tail.len() as f32).sqrt();
+            let peak = tail.iter().map(|s| s.abs()).fold(0.0_f32, f32::max);
+            (rms, peak)
+        };
+
+        let ios_gain = db_to_gain(IOS_PRE_LIMITER_MAKEUP_DB);
+        // Quiet -18 dBFS-ish guitar signal gets ~+6 dB boost (+ volume 0.85 -> 1.0)
+        let (base_rms, _) = run(0.12, 1.0, 0.85);
+        let (ios_rms, ios_peak) = run(0.12, ios_gain, 1.0);
+        let ratio = ios_rms / base_rms.max(1e-6);
+        assert!(
+            ratio > 2.1 && ratio < 2.5,
+            "expected ~2.35x (+7.4 dB) loudness boost on quiet signal, got {ratio:.3}x"
+        );
+        assert!(ios_peak < 0.95);
+
+        // Hot transient into +6 dB makeup is safely limited below 1.0 without digital clipping
+        let (_, hot_peak) = run(0.85, ios_gain, 1.0);
+        assert!(
+            hot_peak > 0.7 && hot_peak <= 0.99,
+            "expected safety limiter to cap hot signal cleanly below 1.0, got {hot_peak:.4}"
+        );
     }
 }

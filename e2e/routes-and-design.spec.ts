@@ -223,3 +223,18 @@ test('AI Jam keeps a visible header after enabling it on the web', async ({ page
   await expect(page.getByRole('heading', { name: en['jam.webGateTitle'] })).toBeVisible();
   await assertPageHeader(page, en['jam.subtitle']);
 });
+
+test('Session Runner sanitizes non-integer ?step= query parameter without crashing (AUD-037)', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await initTheme(page, 'dark');
+  const errors = attachErrorWatchers(page);
+
+  await gotoAppRoute(page, '#/session/daily?step=0.5');
+  await expect(page.getByTestId('session-header')).toBeVisible();
+  await expect(page.locator('main h1').first()).toBeVisible();
+
+  await gotoAppRoute(page, '#/session/daily?step=NaN');
+  await expect(page.getByTestId('session-header')).toBeVisible();
+
+  errors.assertClean();
+});

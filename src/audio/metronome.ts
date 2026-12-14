@@ -90,10 +90,19 @@ export class MetronomeEngine {
   public onStop: (() => void) | null = null;
 
   constructor(options: MetronomeOptions = {}) {
-    this.tempo = options.tempo ?? 120;
-    this.beatsPerBar = options.beatsPerBar ?? 4;
+    this.tempo =
+      typeof options.tempo === 'number' && Number.isFinite(options.tempo)
+        ? Math.max(METRONOME_BPM_RANGE.min, Math.min(METRONOME_BPM_RANGE.max, options.tempo))
+        : 120;
+    this.beatsPerBar =
+      typeof options.beatsPerBar === 'number' && Number.isFinite(options.beatsPerBar)
+        ? Math.max(1, Math.min(8, Math.round(options.beatsPerBar)))
+        : 4;
     this.subdivision = options.subdivision ?? 1;
-    this.volume = options.volume ?? 0.85;
+    this.volume =
+      typeof options.volume === 'number' && Number.isFinite(options.volume)
+        ? Math.max(0, Math.min(1, options.volume))
+        : 0.85;
     this.soundType = options.soundType ?? 'woodblock';
   }
 
@@ -150,12 +159,14 @@ export class MetronomeEngine {
   }
 
   public setTempo(bpm: number): void {
+    if (!Number.isFinite(bpm)) return;
     const tempo = Math.round(bpm);
     this.tempo = Math.max(METRONOME_BPM_RANGE.min, Math.min(METRONOME_BPM_RANGE.max, tempo));
   }
 
   public setBeatsPerBar(beats: number): void {
-    this.beatsPerBar = Math.max(1, Math.min(8, beats));
+    if (!Number.isFinite(beats)) return;
+    this.beatsPerBar = Math.max(1, Math.min(8, Math.round(beats)));
   }
 
   public setSubdivision(sub: Subdivision): void {
@@ -187,6 +198,7 @@ export class MetronomeEngine {
   }
 
   public setVolume(vol: number): void {
+    if (!Number.isFinite(vol)) return;
     this.volume = Math.max(0, Math.min(1, vol));
   }
 

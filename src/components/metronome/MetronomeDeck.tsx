@@ -142,6 +142,7 @@ export function MetronomeDeck({
   useScreenShortcuts('metronome', enableSpaceShortcut);
   const engineRef = useRef<MetronomeEngine | null>(null);
   const tapTimesRef = useRef<number[]>([]);
+  const justLoggedTimerRef = useRef<number | null>(null);
   const subdivisionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const soundRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -232,10 +233,25 @@ export function MetronomeDeck({
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (justLoggedTimerRef.current !== null) {
+        window.clearTimeout(justLoggedTimerRef.current);
+        justLoggedTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const handleLogClick = () => {
     onLogBpm?.(bpm, subdivision);
     setJustLogged(true);
-    window.setTimeout(() => setJustLogged(false), 1600);
+    if (justLoggedTimerRef.current !== null) {
+      window.clearTimeout(justLoggedTimerRef.current);
+    }
+    justLoggedTimerRef.current = window.setTimeout(() => {
+      justLoggedTimerRef.current = null;
+      setJustLogged(false);
+    }, 1600);
   };
 
   const { t, locale } = useI18n();

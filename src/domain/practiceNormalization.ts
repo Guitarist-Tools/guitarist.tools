@@ -14,7 +14,7 @@ import { normalizeFretCountOverride, normalizeInstrumentFamily, normalizeWorkspa
 import { normalizeParkedWorkspaces, normalizePedalboardConfig } from './modes/workspace';
 import type { SavedRigPreset } from './pedalboard';
 import type { InstrumentFamily } from './modes/types';
-import type { PracticeData, Workout, WorkoutBlock } from './types';
+import type { BpmLogEntry, PracticeData, SessionRecord, Workout, WorkoutBlock } from './types';
 
 export const MAX_LOG_HISTORY = 5000;
 
@@ -53,6 +53,59 @@ function deduplicateById<T extends { id: string }>(items: readonly T[]): T[] {
     seen.add(item.id);
     return true;
   });
+}
+
+/** Validates and coerces persisted session records before sorting, slicing, or analytics aggregation. */
+export function normalizeStoredSessions(raw: readonly unknown[]): SessionRecord[] {
+  const out: SessionRecord[] = [];
+  for (const entry of raw) {
+    if (!isPlainObject(entry)) continue;
+    if (typeof entry.id !== 'string' || entry.id.trim().length === 0) continue;
+    const durationSec =
+      typeof entry.durationSec === 'number' &&
+      Number.isFinite(entry.durationSec) &&
+      entry.durationSec >= 0
+        ? entry.durationSec
+        : 0;
+    const completedBlockIds = Array.isArray(entry.completedBlockIds)
+      ? entry.completedBlockIds.filter((id): id is string => typeof id === 'string')
+      : [];
+    out.push({
+      id: entry.id,
+      workoutId: typeof entry.workoutId === 'string' ? entry.workoutId : '',
+      workoutName: typeof entry.workoutName === 'string' ? entry.workoutName : '',
+      dateIso: typeof entry.dateIso === 'string' ? entry.dateIso : '',
+      durationSec,
+      completedBlockIds,
+      ...(entry.instrument !== undefined
+        ? { instrument: normalizeInstrumentFamily(entry.instrument, 'guitar') }
+        : {}),
+    });
+  }
+  return deduplicateById(out);
+}
+
+/** Validates and coerces persisted BPM log entries before sorting, slicing, or chart rendering. */
+export function normalizeStoredBpmLogs(raw: readonly unknown[]): BpmLogEntry[] {
+  const out: BpmLogEntry[] = [];
+  for (const entry of raw) {
+    if (!isPlainObject(entry)) continue;
+    if (typeof entry.id !== 'string' || entry.id.trim().length === 0) continue;
+    if (typeof entry.exerciseId !== 'string' || entry.exerciseId.trim().length === 0) continue;
+    if (typeof entry.bpm !== 'number' || !Number.isFinite(entry.bpm) || entry.bpm <= 0) continue;
+    out.push({
+      id: entry.id,
+      exerciseId: entry.exerciseId,
+      bpm: entry.bpm,
+      subdivision: normalizeSubdivision(entry.subdivision, 1),
+      dateIso: typeof entry.dateIso === 'string' ? entry.dateIso : '',
+      ...(typeof entry.note === 'string' ? { note: entry.note } : {}),
+      ...(entry.instrument !== undefined
+        ? { instrument: normalizeInstrumentFamily(entry.instrument, 'guitar') }
+        : {}),
+    });
+  }
+  return deduplicateById(out);
 }
 
 function normalizeStoredBlock(block: WorkoutBlock): WorkoutBlock {
@@ -249,10 +302,10 @@ export function normalizePracticeDataWithDefaults(
         ? parsed.lastBpmByExercise
         : defaults.lastBpmByExercise,
     bpmLogs: Array.isArray(parsed.bpmLogs)
-      ? trimNewestBpmLogs(parsed.bpmLogs)
+      ? trimNewestBpmLogs(normalizeStoredBpmLogs(parsed.bpmLogs))
       : defaults.bpmLogs,
     sessions: Array.isArray(parsed.sessions)
-      ? trimNewestSessions(parsed.sessions)
+      ? trimNewestSessions(normalizeStoredSessions(parsed.sessions))
       : defaults.sessions,
     practiceActivities: Array.isArray(parsed.practiceActivities)
       ? normalizePracticeActivities(parsed.practiceActivities)

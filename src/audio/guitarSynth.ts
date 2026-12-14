@@ -138,6 +138,40 @@ export function getMetronomeClicksForStep(
   return out;
 }
 
+export interface ScheduledBackingColumn {
+  column: TabColumn;
+  fracInStep: number;
+}
+
+/**
+ * Computes all backing-track columns falling inside the active track's step interval
+ * `[stepInBar / activeStepsPerBar, (stepInBar + 1) / activeStepsPerBar)` so differing
+ * `stepsPerBar` grids (e.g. 8 vs 16, or 12 vs 16) schedule every backing note at its exact offset.
+ */
+export function getBackingColumnsForStep(
+  stepInBar: number,
+  activeStepsPerBar: number,
+  backingBar: Pick<TabBar, 'stepsPerBar' | 'columns'>,
+): ScheduledBackingColumn[] {
+  const safeActiveSteps = Math.max(1, activeStepsPerBar);
+  const safeBackingSteps = Math.max(1, backingBar.stepsPerBar);
+  const fracStart = stepInBar / safeActiveSteps;
+  const fracEnd = (stepInBar + 1) / safeActiveSteps;
+  const eps = 1e-9;
+  const out: ScheduledBackingColumn[] = [];
+
+  for (const btCol of backingBar.columns) {
+    const btFrac = btCol.stepInBar / safeBackingSteps;
+    if (btFrac >= fracStart - eps && btFrac < fracEnd - eps) {
+      out.push({
+        column: btCol,
+        fracInStep: Math.max(0, (btFrac - fracStart) * safeActiveSteps),
+      });
+    }
+  }
+  return out;
+}
+
 export function compareTabPos(a: TabPos, b: TabPos): number {
   if (a.bar !== b.bar) return a.bar - b.bar;
   return a.step - b.step;
@@ -1306,42 +1340,44 @@ export class TabPlaybackEngine {
         const bt = this.backingTracks[tIdx]!;
         const btBar = bt.bars[bar.index];
         if (!btBar || bt.volume <= 0.01) continue;
-        const btStepExact = (col.stepInBar * btBar.stepsPerBar) / Math.max(1, bar.stepsPerBar);
-        const btStep = Math.round(btStepExact);
-        if (Math.abs(btStepExact - btStep) > 0.01) continue;
-        const btCol = btBar.columns[btStep];
-        if (!btCol) continue;
-        const btAttacks = attackAtStart ? btCol.notes : btCol.notes.filter(n => !n.tied);
+        const scheduledCols = getBackingColumnsForStep(col.stepInBar, bar.stepsPerBar, btBar);
+        if (scheduledCols.length === 0) continue;
         const btCapo = Math.max(0, Math.min(12, Math.round(bt.capo ?? 0)));
         const btInstrument: InstrumentFamily = bt.instrument ?? 'guitar';
         const btStepSec =
           (stepSec * Math.max(1, bar.stepsPerBar)) / Math.max(1, btBar.stepsPerBar);
-        btAttacks.forEach((note, idx) => {
-          const effectiveTech = note.technique ?? (btCol.isPalmMuted ? 'pm' : undefined);
-          const durSec = this.computeNoteSustainSec(btBar, btStep, note, btStepSec, bt);
-          this.pluckMidi(
-            note.midiNote + btCapo,
-            time + idx * 0.004,
-            durSec,
-            effectiveTech,
-            100 + tIdx * 10 + note.stringIndex,
-            0.78 * bt.volume,
-            {
-              bendSemitones: note.bendSemitones,
-              bendStyle: note.bendStyle,
-              dead: note.dead,
-              harmonic: note.harmonic,
-              tapped: note.tapped,
-              slideKind: note.slideKind,
-              vibratoKind: note.vibratoKind,
-              whammy: note.whammy,
-              fade: note.fade,
-            },
-            btInstrument === 'bass',
-            btInstrument,
-            true,
-          );
-        });
+        for (const { column: btCol, fracInStep } of scheduledCols) {
+          if (btCol.notes.length === 0) continue;
+          const isStepStart = attackAtStart && fracInStep < 1e-6;
+          const btAttacks = isStepStart ? btCol.notes : btCol.notes.filter((n) => !n.tied);
+          const eventTime = time + fracInStep * stepSec;
+          btAttacks.forEach((note, idx) => {
+            const effectiveTech = note.technique ?? (btCol.isPalmMuted ? 'pm' : undefined);
+            const durSec = this.computeNoteSustainSec(btBar, btCol.stepInBar, note, btStepSec, bt);
+            this.pluckMidi(
+              note.midiNote + btCapo,
+              eventTime + idx * 0.004,
+              durSec,
+              effectiveTech,
+              100 + tIdx * 10 + note.stringIndex,
+              0.78 * bt.volume,
+              {
+                bendSemitones: note.bendSemitones,
+                bendStyle: note.bendStyle,
+                dead: note.dead,
+                harmonic: note.harmonic,
+                tapped: note.tapped,
+                slideKind: note.slideKind,
+                vibratoKind: note.vibratoKind,
+                whammy: note.whammy,
+                fade: note.fade,
+              },
+              btInstrument === 'bass',
+              btInstrument,
+              true,
+            );
+          });
+        }
       }
     }
 

@@ -28,6 +28,17 @@ import { parseAsciiTabToBars, type TabTrack } from '../domain/tabModel';
 import { resolveBlockTabTuning } from '../domain/tuning';
 import styles from './SessionPage.module.css';
 
+function parseSessionStepParam(raw: string | null): number {
+  const parsed = Number(raw ?? 0);
+  return Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : 0;
+}
+
+function clampSessionStepIndex(stepIndex: number, blockCount: number): number {
+  if (blockCount <= 0) return 0;
+  const normalized = Number.isFinite(stepIndex) ? Math.floor(stepIndex) : 0;
+  return Math.max(0, Math.min(blockCount - 1, normalized));
+}
+
 function formatClock(totalSeconds: number): string {
   const abs = Math.abs(totalSeconds);
   const mins = Math.floor(abs / 60);
@@ -386,7 +397,7 @@ function SessionRunner({
     }
   }, [finishedSummary]);
 
-  const safeStepIndex = Math.max(0, Math.min(workout.blocks.length - 1, stepIndex));
+  const safeStepIndex = clampSessionStepIndex(stepIndex, workout.blocks.length);
   const activeBlock = workout.blocks[safeStepIndex]!;
   const workoutInstrument: InstrumentFamily =
     workout.instrument ?? data.workspaceMode?.instrument ?? 'guitar';
@@ -653,7 +664,7 @@ export default function SessionPage() {
       .find((w) => w.id === workoutId) ?? null;
   }, [workoutId, songId, part, data, t]);
 
-  const initialStep = Math.max(0, Number(searchParams.get('step') ?? 0) || 0);
+  const initialStep = parseSessionStepParam(searchParams.get('step'));
 
   if (keepWorkoutSnapshot && !desktopReady) return null;
 

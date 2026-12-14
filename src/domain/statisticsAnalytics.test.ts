@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseBackup, serializeBackup } from './backup';
 import { DEFAULT_EXERCISE_PREFS } from './exercisePrefs';
-import { getExerciseStats } from './progress';
+import { getExerciseStats, getPracticeStreak, getWeeklyMinutes } from './progress';
 import { getRhythmBpmId, getRhythmPattern } from './rhythm';
 import {
   normalizePracticeActivities,
@@ -30,7 +30,7 @@ import {
   hasCapturablePractice,
   identifyExercise,
 } from '../hooks/usePracticeActivityTracker';
-import { createInitialPracticeData } from '../state/storage';
+import { createInitialPracticeData, normalizePracticeData } from '../state/storage';
 
 function makeActivity(overrides: Partial<PracticeActivityEntry> = {}): PracticeActivityEntry {
   return {
@@ -369,5 +369,44 @@ describe('statisticsAnalytics engine', () => {
     expect(getUnifiedWeeklyMinutes({ sessions: [], practiceActivities: [guitarAct, bassAct] }, now, 'bass')).toBe(5);
     expect(getUnifiedWeeklyMinutes({ sessions: [], practiceActivities: [guitarAct, bassAct] }, now, 'guitar')).toBe(10);
     expect(getUnifiedWeeklyMinutes({ sessions: [], practiceActivities: [guitarAct, bassAct] }, now, 'all')).toBe(15);
+  });
+
+  it('runs analytics safely after normalizing malformed sessions and bpmLogs (AUD-038)', () => {
+    const normalized = normalizePracticeData(
+      JSON.parse(
+        JSON.stringify({
+          version: 2,
+          sessions: [
+            null,
+            { id: 's1' },
+            {
+              id: 's2',
+              workoutId: 'wk-daily',
+              workoutName: 'Daily',
+              dateIso: '2026-12-03T12:00:00.000Z',
+              durationSec: 420,
+              completedBlockIds: ['b1'],
+            },
+          ],
+          bpmLogs: [
+            null,
+            {},
+            { id: 'b-bad', exerciseId: 'gallop', bpm: 0 },
+            { id: 'b-ok', exerciseId: 'gallop', bpm: 132, subdivision: 4, dateIso: '2026-12-03T12:00:00.000Z' },
+          ],
+        }),
+      ),
+    );
+
+    const now = new Date('2026-12-04T12:00:00.000Z');
+    const feed = buildUnifiedActivityFeed(normalized);
+    expect(feed.length).toBe(2);
+    const period = filterActivitiesByPeriod(feed, '30d', 'all', now);
+    expect(() => computeOverviewKpis(feed, period.current, period.previous, now)).not.toThrow();
+    expect(computeOverviewKpis(feed, period.current, period.previous, now).totalDurationSec).toBeGreaterThanOrEqual(420);
+    expect(buildUnifiedBpmRecords(normalized.bpmLogs, feed).some((r) => r.bestBpm === 132)).toBe(true);
+    expect(getPracticeStreak(normalized.sessions, now)).toBe(1);
+    expect(getWeeklyMinutes(normalized.sessions, now)).toBe(7);
+    expect(getExerciseStats('gallop', normalized.bpmLogs).bestBpm).toBe(132);
   });
 });

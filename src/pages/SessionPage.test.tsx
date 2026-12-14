@@ -1,12 +1,14 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import type { WorkoutBlock } from '../domain/types';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { en } from '../i18n/locales/en';
+import { NavigationGuardProvider } from '../state/navigationGuard';
 import { PracticeContext, type PracticeContextValue } from '../state/practiceContext';
 import { createInitialPracticeData } from '../state/storage';
-import { SessionStepStrip } from './SessionPage';
+import SessionPage, { SessionStepStrip } from './SessionPage';
 
 function makeBlock(id: string, title: string): WorkoutBlock {
   return {
@@ -71,5 +73,76 @@ describe('SessionStepStrip completed non-color indicators (AUD-012)', () => {
     expect(buttons[2]).not.toContain('aria-current="step"');
     expect(buttons[2]).not.toContain('>check</span>');
     expect(buttons[2]).not.toContain(en['transcription.completed']);
+  });
+});
+
+describe('SessionPage ?step= query parameter sanitization (AUD-037)', () => {
+  it('renders SessionPage cleanly for ?step=0.5, 1.5, -3, NaN, Infinity, out-of-range, and non-numeric values', () => {
+    const data = createInitialPracticeData();
+    const customWorkout = {
+      id: 'wk-step-test',
+      name: 'Step Test Routine',
+      description: '',
+      updatedAt: '2026-12-14T00:00:00.000Z',
+      blocks: [
+        makeBlock('step-a', 'First Drill'),
+        makeBlock('step-b', 'Second Drill'),
+        makeBlock('step-c', 'Third Drill'),
+      ],
+    };
+    const practiceCtx = {
+      data: { ...data, customWorkouts: [customWorkout] },
+      desktopReady: true,
+      setPracticeProfile: () => {},
+      recordSession: () => {},
+      logBpm: () => {},
+      rememberExerciseBpm: () => {},
+      rememberExerciseSubdivision: () => {},
+      setMetronomeSound: () => {},
+      updateSongProgress: () => {},
+      upsertPracticeActivity: () => {},
+    } as unknown as PracticeContextValue;
+
+    const cases: Array<{ query: string; expectedTitle: string }> = [
+      { query: '?step=0.5', expectedTitle: 'First Drill' },
+      { query: '?step=1.5', expectedTitle: 'Second Drill' },
+      { query: '?step=-3', expectedTitle: 'First Drill' },
+      { query: '?step=NaN', expectedTitle: 'First Drill' },
+      { query: '?step=Infinity', expectedTitle: 'First Drill' },
+      { query: '?step=-Infinity', expectedTitle: 'First Drill' },
+      { query: '?step=abc', expectedTitle: 'First Drill' },
+      { query: '?step=99', expectedTitle: 'Third Drill' },
+      { query: '', expectedTitle: 'First Drill' },
+    ];
+
+    for (const { query, expectedTitle } of cases) {
+      const html = renderToStaticMarkup(
+        createElement(
+          PracticeContext.Provider,
+          { value: practiceCtx },
+          createElement(
+            I18nProvider,
+            null,
+            createElement(
+              MemoryRouter,
+              { initialEntries: [`/session/wk-step-test${query}`] },
+              createElement(
+                NavigationGuardProvider,
+                null,
+                createElement(
+                  Routes,
+                  null,
+                  createElement(Route, {
+                    path: '/session/:workoutId',
+                    element: createElement(SessionPage),
+                  }),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(html).toContain(`>${expectedTitle}</h1>`);
+    }
   });
 });

@@ -178,4 +178,31 @@ describe('MetronomeEngine', () => {
     const restarted = mockCtx.createOscillator.mock.results.at(-1)!.value;
     expect(restarted.frequency.setValueAtTime.mock.calls[0]![0]).toBe(1480);
   });
+
+  it('ignores non-finite tempo, beatsPerBar, and volume values without corrupting state (AUD-039)', () => {
+    const engine = new MetronomeEngine({ tempo: 128, beatsPerBar: 5, volume: 0.7 });
+    engine.setTempo(Number.NaN);
+    engine.setTempo(Number.POSITIVE_INFINITY);
+    engine.setTempo(Number.NEGATIVE_INFINITY);
+    expect(engine.tempo).toBe(128);
+
+    engine.setBeatsPerBar(Number.NaN);
+    engine.setBeatsPerBar(Number.POSITIVE_INFINITY);
+    expect(engine.beatsPerBar).toBe(5);
+
+    engine.setVolume(Number.NaN);
+    engine.setVolume(Number.POSITIVE_INFINITY);
+    engine.setVolume(Number.NEGATIVE_INFINITY);
+    expect(engine.volume).toBe(0.7);
+
+    // Constructor also falls back cleanly when given non-finite options
+    const badCtor = new MetronomeEngine({
+      tempo: Number.NaN,
+      beatsPerBar: Number.POSITIVE_INFINITY,
+      volume: Number.NaN,
+    });
+    expect(badCtor.tempo).toBe(120);
+    expect(badCtor.beatsPerBar).toBe(4);
+    expect(badCtor.volume).toBe(0.85);
+  });
 });

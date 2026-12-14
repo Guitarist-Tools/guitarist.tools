@@ -50,12 +50,53 @@ function buildStaffTuningXml(tuning: GuitarTuningConfig): string {
   return lines.join('\n');
 }
 
+function hasFollowingTiedNote(
+  bars: readonly TabBar[],
+  barIdx: number,
+  stepInBar: number,
+  note: TabNote,
+): boolean {
+  if (note.dead) return false;
+  const currentBar = bars[barIdx];
+  if (!currentBar) return false;
+  const currentSteps = Math.max(1, currentBar.stepsPerBar || currentBar.columns.length || 16);
+  const limit = Math.min(currentBar.columns.length, currentSteps);
+
+  for (let s = stepInBar + 1; s < limit; s += 1) {
+    const col = currentBar.columns[s]!;
+    if (col.notes.length === 0) {
+      if (col.restDurationSteps) return false;
+      continue;
+    }
+    const sameString = col.notes.find((n) => n.stringIndex === note.stringIndex);
+    if (sameString) {
+      return Boolean(sameString.tied && !sameString.dead && sameString.fret === note.fret);
+    }
+  }
+
+  const nextFirstCol = bars[barIdx + 1]?.columns[0];
+  if (!nextFirstCol) return false;
+  return nextFirstCol.notes.some(
+    (n) => Boolean(n.tied && !n.dead && n.stringIndex === note.stringIndex && n.fret === note.fret),
+  );
+}
+
+function findNextEventStep(bar: TabBar, fromStep: number, limit: number, steps: number): number {
+  for (let k = fromStep + 1; k < limit; k += 1) {
+    const candidate = bar.columns[k]!;
+    if (candidate.notes.length > 0 || candidate.restDurationSteps) {
+      return k;
+    }
+  }
+  return steps;
+}
+
 function buildNoteXml(
   note: TabNote,
   durationDivs: number,
   sixteenths: number,
   isChordTone: boolean,
-  colExtras?: { pickStroke?: 'down' | 'up'; brush?: string; lyric?: string },
+  colExtras?: { pickStroke?: 'down' | 'up'; brush?: string; lyric?: string; tieStart?: boolean },
 ): string {
   const p = midiToXmlPitch(note.midiNote);
   const type = sixteenthsToXmlType(sixteenths);
@@ -99,6 +140,7 @@ function buildNoteXml(
 
   const notations: string[] = [];
   if (note.tied) notations.push('<tied type="stop"/>');
+  if (colExtras?.tieStart) notations.push('<tied type="start"/>');
   if (note.technique === 's') notations.push('<slide type="start"/>');
   if (ornaments.length > 0) notations.push(`<ornaments>${ornaments.join('')}</ornaments>`);
   if (articulations.length > 0) notations.push(`<articulations>${articulations.join('')}</articulations>`);
@@ -116,6 +158,7 @@ function buildNoteXml(
   );
   if (!note.grace) lines.push(`        <duration>${durationDivs}</duration>`);
   if (note.tied) lines.push('        <tie type="stop"/>');
+  if (colExtras?.tieStart) lines.push('        <tie type="start"/>');
   lines.push(`        <type>${type}</type>`);
   if (note.doubleDotted) {
     lines.push('        <dot/>');
@@ -140,13 +183,14 @@ function buildNoteXml(
 }
 
 function buildMeasureXml(
-  bar: TabBar,
+  bars: readonly TabBar[],
   barIdx: number,
-  prevBar: TabBar | undefined,
   tuning: GuitarTuningConfig,
   baseBpm: number,
   capo = 0,
 ): string {
+  const bar = bars[barIdx]!;
+  const prevBar = bars[barIdx - 1];
   const beats = bar.beats ?? 4;
   const beatType = bar.beatType ?? 4;
   const steps = Math.max(1, bar.stepsPerBar || bar.columns.length || 16);
@@ -233,7 +277,8 @@ function buildMeasureXml(
   };
 
   let cursor = 0;
-  for (let s = 0; s < bar.columns.length; s += 1) {
+  const colLimit = Math.min(bar.columns.length, steps);
+  for (let s = 0; s < colLimit; s += 1) {
     const col = bar.columns[s]!;
     if (col.notes.length === 0 && !col.restDurationSteps) continue;
 
@@ -242,9 +287,9 @@ function buildMeasureXml(
       cursor = s;
     }
 
+    const nextEventStep = findNextEventStep(bar, s, colLimit, steps);
     if (col.notes.length === 0) {
-      const nextEvent = bar.columns.slice(s + 1).find((event) => event.notes.length > 0 || event.restDurationSteps);
-      const end = Math.min(s + (col.restDurationSteps ?? 0), nextEvent?.stepInBar ?? steps);
+      const end = Math.min(s + (col.restDurationSteps ?? 0), nextEventStep);
       if (end > cursor) {
         appendRest(end - cursor);
         cursor = end;
@@ -269,17 +314,24 @@ function buildMeasureXml(
         col.notes.reduce((acc, n) => Math.min(acc, n.durationSteps ?? 1), Infinity),
       ),
     );
-    const sixteenths = minDur * sixteenthsPerStep;
-    col.notes.forEach((note, idx) => {
+    const emittedDur = Math.max(1, Math.min(minDur, nextEventStep - s));
+    const sixteenths = emittedDur * sixteenthsPerStep;
+    let emittedTimedLead = false;
+    col.notes.forEach((note) => {
+      const isChordTone = !note.grace && emittedTimedLead;
+      if (!note.grace) emittedTimedLead = true;
       out.push(
-        buildNoteXml(note, minDur, sixteenths, idx > 0, {
+        buildNoteXml(note, emittedDur, sixteenths, isChordTone, {
           pickStroke: col.pickStroke,
           brush: col.brush,
           lyric: col.lyric,
+          tieStart: hasFollowingTiedNote(bars, barIdx, s, note),
         }),
       );
     });
-    cursor = s + minDur;
+    if (emittedTimedLead) {
+      cursor = s + emittedDur;
+    }
   }
 
   if (cursor < steps) {
@@ -320,7 +372,7 @@ export function exportTabDocumentToMusicXml(doc: CustomTabDocument): string {
     .map((t, idx) => {
       const tuning = normalizeGuitarTuning(t.tuning ?? doc.tuning);
       const measures = t.bars
-        .map((b, bIdx) => buildMeasureXml(b, bIdx, t.bars[bIdx - 1], tuning, doc.bpm, t.capo ?? doc.capo ?? 0))
+        .map((_, bIdx) => buildMeasureXml(t.bars, bIdx, tuning, doc.bpm, t.capo ?? doc.capo ?? 0))
         .join('\n');
       return `  <part id="P${idx + 1}">\n${measures}\n  </part>`;
     })

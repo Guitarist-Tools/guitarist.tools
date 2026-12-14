@@ -2710,6 +2710,7 @@
     background: var(--fretboard-wood);
     padding: 0.6rem 0.55rem 0.45rem;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
   }
 
   .gmsc-board:focus-visible,
@@ -2763,8 +2764,10 @@
   .gmsc-inlay {
     position: relative;
     z-index: 1;
+    flex: 0 0 auto;
     inline-size: 0.38rem;
     block-size: 0.38rem;
+    aspect-ratio: 1;
     border-radius: 50%;
     background: var(--fretboard-inlay);
   }
@@ -2772,8 +2775,12 @@
   .gmsc-note {
     position: relative;
     z-index: 2;
+    flex: 0 0 auto;
     inline-size: 1.32rem;
     block-size: 1.32rem;
+    aspect-ratio: 1;
+    box-sizing: border-box;
+    padding: 0;
     border-radius: 50%;
     display: inline-flex;
     align-items: center;
@@ -2781,6 +2788,7 @@
     font-family: var(--font-mono);
     font-size: 0.62rem;
     font-weight: var(--weight-semibold);
+    line-height: 1;
   }
 
   .gmsc-note-root {
@@ -2826,8 +2834,10 @@
   }
 
   .gmsc-dot {
+    flex: 0 0 auto;
     inline-size: 0.5rem;
     block-size: 0.5rem;
+    aspect-ratio: 1;
     border-radius: 50%;
   }
 
@@ -3122,11 +3132,17 @@
     }
 
     .gmsc-neck:not(.gmsc-neck-compact) {
-      min-inline-size: 32rem;
+      min-inline-size: 42rem;
+    }
+
+    .gmsc-neck:not(.gmsc-neck-compact) .gmsc-note {
+      inline-size: 1.22rem;
+      block-size: 1.22rem;
+      font-size: 0.58rem;
     }
 
     .gmsc-neck-compact {
-      min-inline-size: 19rem;
+      min-inline-size: 21rem;
     }
 
     .gmsc-neck-compact .gmsc-note {

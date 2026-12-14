@@ -19,10 +19,13 @@ description: >-
 
 Execute this multi-agent pipeline to exhaustively audit the **web**, **desktop (Tauri)**, and **mobile (Tauri iOS/Android & responsive touch)** surfaces of `guitarist.tools`, fix **every flaw discovered regardless of severity**, back every fix with regression and E2E tests, capture **before and after screenshots** for every visual bug, validate every fix through code and live interactive UI reviews, publish an exhaustive report inside a Pull Request description, merge on green CI, and cut a patch release.
 
-## Step 1: Confirm Clean Baseline, Branch, and Static Inventory
+## Step 1: Confirm Clean Baseline on `main`, Branch, and Static Inventory
 
-1. Verify `git status --short` is clean and `main` is up to date (`git fetch origin main`). If unrelated dirty files exist, stop and confirm with the user before editing.
-2. Create an audit PR branch from `origin/main` (e.g., `git checkout -b audit/periodic-YYYY-MM-DD origin/main`).
+1. **Always audit `main`:** Never run the audit on a feature, benchmark, or stale branch. If `HEAD` is not on `main` or `git status --short` has unrelated dirty files, stop and confirm with the user before discarding/stashing or switching branches. Once confirmed clean, check out and fast-forward `main` to `origin/main`:
+   ```bash
+   git checkout main && git fetch origin main && git pull --ff-only origin main
+   ```
+2. Create an audit PR branch directly from the synced `main` (e.g., `git checkout -b audit/periodic-YYYY-MM-DD main`).
 3. Run the deterministic inventory script to collect ground-truth routes, pages, locales, mobile/desktop targets, and existing E2E specs:
    ```bash
    node .agents/skills/periodic-app-audit-fix-release/scripts/audit-inventory-check.mjs
@@ -53,7 +56,7 @@ Execute this multi-agent pipeline to exhaustively audit the **web**, **desktop (
    - **Functional, Audio, Logic & State Bug Auditor** (`research`, `Model: "pro"`)
    - **Performance & Rendering Auditor** (`research`, `Model: "pro"`)
    - **Memory & Lifecycle Auditor** (`research`, `Model: "pro"`)
-4. In parallel, launch live `browser` subagents (`Model: "flash"`) against `http://127.0.0.1:5181/` (`index.html`) and `http://127.0.0.1:5181/app.html#/<route>` to interactively probe Desktop (`1280x820`, Dark & Light) and Mobile (`393x852` portrait & `852x393` landscape, explicitly enabling touch / `@media (pointer: coarse)` device emulation via `emulate` in addition to viewport resizing, and scrolling through every below-the-fold section and interactive form control — sliders, selects, switches, sheets — rather than inspecting only above-the-fold headers/footers).
+4. In parallel, launch live `browser` subagents (`Model: "flash"`) against `http://127.0.0.1:5181/` (`index.html`) and `http://127.0.0.1:5181/app.html#/<route>` to interactively probe Desktop (`1280x820`, Dark & Light) and Mobile (`393x852` portrait & `852x393` landscape, explicitly enabling touch / `@media (pointer: coarse)` device emulation via `emulate` in addition to viewport resizing, and scrolling through every below-the-fold section and interactive form control — sliders, selects, switches, sheets, editor forms — explicitly inspecting input/label/button grid alignment, column edge consistency, and trailing dead space rather than inspecting only above-the-fold headers/footers).
 5. Consolidate all findings into `<artifactDir>/scratch/audit-findings.md`, deduplicating overlaps and assigning stable IDs (`AUD-001`, `AUD-002`, ...) plus non-overlapping file ownership batches.
 6. Include **every confirmed flaw regardless of severity** (`Blocker`, `High`, `Medium`, `Low`).
 7. **Capture Before Screenshots:** Before editing code for any visual, layout, theme, responsive, or mobile UI defect, capture a clean PNG screenshot reproducing the defect (via Playwright script or live browser) into `<artifactDir>/screenshots/AUD-XXX-before.png`.
@@ -121,4 +124,4 @@ Execute this multi-agent pipeline to exhaustively audit the **web**, **desktop (
 - **Native mobile SDK (Xcode/Android SDK) unavailable on host:** Verify all mobile web/touch/portrait/landscape/iOS-UA Tauri-harness flows in Playwright and live browser, verify Rust compilation (`node scripts/run-cargo.mjs check --manifest-path src-tauri/Cargo.toml`), and note any native Xcode/Gradle binary step deferred to CI/device builds.
 - **`publish-audit-screenshots.mjs` push failure:** Check `gh auth status` and remote push permissions; do not commit temporary audit PNGs into `main`.
 - **GitHub Actions CI unavailable or delayed:** Wait reactively using `schedule` timers (never shell `sleep`); never pass `--allow-pending-ci` unless the user explicitly instructs bypassing CI.
-- **Unrelated dirty files in working tree:** Pause and ask the user before switching branches, rebasing, merging, or running `npm run release`.
+- **Non-`main` branch or unrelated dirty files in working tree:** Never audit a non-`main` branch; pause and ask the user before discarding/stashing dirty files, switching to `main`, rebasing, merging, or running `npm run release`.

@@ -24,6 +24,12 @@ export interface VisionStripChunk {
   readonly label: string;
   readonly pageNumber: number;
   readonly omrContext?: string;
+  readonly detectedStringCount?: GuitarStringCount;
+}
+
+function releaseCanvas(canvas: HTMLCanvasElement): void {
+  canvas.width = 0;
+  canvas.height = 0;
 }
 
 /** Returns true when a tab screenshot uses a dark background (e.g. Songsterr/UG dark theme). */
@@ -42,12 +48,15 @@ export function isDarkModeRgba(rgba: Uint8ClampedArray | Uint8Array, width: numb
 }
 
 /** Inverts a dark-mode canvas onto a light background so staff detection & OMR operate uniformly. */
-export function invertCanvasToLightMode(source: HTMLCanvasElement): HTMLCanvasElement {
+function invertCanvasToLightMode(source: HTMLCanvasElement): HTMLCanvasElement {
   const out = document.createElement('canvas');
   out.width = source.width;
   out.height = source.height;
   const ctx = out.getContext('2d');
-  if (!ctx) return source;
+  if (!ctx) {
+    releaseCanvas(out);
+    return source;
+  }
   ctx.drawImage(source, 0, 0);
   const img = ctx.getImageData(0, 0, out.width, out.height);
   const d = img.data;
@@ -189,57 +198,69 @@ export function buildAnnotatedChunksFromCanvas(
   if (!rawCtx) return [];
 
   const rawData = rawCtx.getImageData(0, 0, rawCanvas.width, rawCanvas.height);
-  const workCanvas = isDarkModeRgba(rawData.data, rawCanvas.width, rawCanvas.height)
-    ? invertCanvasToLightMode(rawCanvas)
-    : rawCanvas;
-  const workCtx = workCanvas.getContext('2d');
-  if (!workCtx) return [];
+  const isDark = isDarkModeRgba(rawData.data, rawCanvas.width, rawCanvas.height);
+  const workCanvas = isDark ? invertCanvasToLightMode(rawCanvas) : rawCanvas;
 
-  const imgData = workCtx.getImageData(0, 0, workCanvas.width, workCanvas.height);
-  const systems = detectTabSystemsInRgba(
-    imgData.data, workCanvas.width, workCanvas.height, tuning?.stringCount,
-  );
-  const count = tuning?.stringCount ?? systems[0]?.lineYs.length;
-  const mismatch = systems.some((s) => s.lineYs.length !== count);
+  try {
+    const imgData =
+      workCanvas === rawCanvas
+        ? rawData
+        : workCanvas.getContext('2d')?.getImageData(0, 0, workCanvas.width, workCanvas.height);
+    if (!imgData) return [];
 
-  if (systems.length === 0 || mismatch) {
-    const dataUrl = workCanvas.toDataURL('image/png');
-    const commaIdx = dataUrl.indexOf(',');
-    if (commaIdx < 0) return [];
-    // Keep the whole page intact if the detected systems disagree with the selected tuning.
-    const omr = mismatch ? undefined : extractBarsFromGrayscaleSystem(
-      rgbaToGrayscaleCrop(imgData.data, workCanvas.width, 0, workCanvas.height - 1).gray,
-      workCanvas.width,
-      workCanvas.height,
-      1,
-      tuning?.stringCount,
+    const systems = detectTabSystemsInRgba(
+      imgData.data, workCanvas.width, workCanvas.height, tuning?.stringCount,
     );
-    return [
-      {
-        base64Png: dataUrl.slice(commaIdx + 1),
-        label: labelPrefix,
-        pageNumber,
-        omrContext: omr && (!tuning || tuning.stringCount === omr.stringCount)
-          ? formatLocalOmrDraft(omr.bars, omr.lowConfidenceCount) : undefined,
-      },
-    ];
-  }
+    const count = (tuning?.stringCount ?? systems[0]?.lineYs.length) as GuitarStringCount | undefined;
+    const mismatch = systems.some((s) => s.lineYs.length !== count);
 
-  const chunks: VisionStripChunk[] = [];
-  for (let s = 0; s < systems.length; s += systemsPerChunk) {
-    const slice = systems.slice(s, s + systemsPerChunk);
-    const annotated = renderAnnotatedSystemsCanvas(workCanvas, slice, tuning);
-    const dataUrl = annotated.toDataURL('image/png');
-    const commaIdx = dataUrl.indexOf(',');
-    if (commaIdx < 0) continue;
-    chunks.push({
-      base64Png: dataUrl.slice(commaIdx + 1),
-      label: `${labelPrefix} sys ${s + 1}–${s + slice.length}`,
-      pageNumber,
-      omrContext: extractOmrContextForSlice(imgData.data, workCanvas.width, slice),
-    });
+    if (systems.length === 0 || mismatch) {
+      const dataUrl = workCanvas.toDataURL('image/png');
+      const commaIdx = dataUrl.indexOf(',');
+      if (commaIdx < 0) return [];
+      // Keep the whole page intact if the detected systems disagree with the selected tuning.
+      const omr = mismatch ? undefined : extractBarsFromGrayscaleSystem(
+        rgbaToGrayscaleCrop(imgData.data, workCanvas.width, 0, workCanvas.height - 1).gray,
+        workCanvas.width,
+        workCanvas.height,
+        1,
+        tuning?.stringCount,
+      );
+      return [
+        {
+          base64Png: dataUrl.slice(commaIdx + 1),
+          label: labelPrefix,
+          pageNumber,
+          omrContext: omr && (!tuning || tuning.stringCount === omr.stringCount)
+            ? formatLocalOmrDraft(omr.bars, omr.lowConfidenceCount) : undefined,
+          ...(!mismatch && omr?.stringCount ? { detectedStringCount: omr.stringCount } : {}),
+        },
+      ];
+    }
+
+    const chunks: VisionStripChunk[] = [];
+    for (let s = 0; s < systems.length; s += systemsPerChunk) {
+      const slice = systems.slice(s, s + systemsPerChunk);
+      const annotated = renderAnnotatedSystemsCanvas(workCanvas, slice, tuning);
+      try {
+        const dataUrl = annotated.toDataURL('image/png');
+        const commaIdx = dataUrl.indexOf(',');
+        if (commaIdx < 0) continue;
+        chunks.push({
+          base64Png: dataUrl.slice(commaIdx + 1),
+          label: `${labelPrefix} sys ${s + 1}–${s + slice.length}`,
+          pageNumber,
+          omrContext: extractOmrContextForSlice(imgData.data, workCanvas.width, slice),
+          ...(count ? { detectedStringCount: count } : {}),
+        });
+      } finally {
+        if (annotated !== workCanvas) releaseCanvas(annotated);
+      }
+    }
+    return chunks;
+  } finally {
+    if (workCanvas !== rawCanvas) releaseCanvas(workCanvas);
   }
-  return chunks;
 }
 
 /** Decode once per pass at the same resolution for tuning inspection and transcription. */
@@ -258,7 +279,10 @@ export async function renderTabImageToCanvas(file: File): Promise<HTMLCanvasElem
     canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
     const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
+    if (!ctx) {
+      releaseCanvas(canvas);
+      return null;
+    }
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
@@ -278,7 +302,6 @@ export async function renderAnnotatedImageChunks(
   try {
     return buildAnnotatedChunksFromCanvas(canvas, 1, systemsPerChunk, 'img', tuning);
   } finally {
-    canvas.width = 0;
-    canvas.height = 0;
+    releaseCanvas(canvas);
   }
 }

@@ -1,0 +1,195 @@
+import { expect, test, type Page } from '@playwright/test';
+import { generateTabPdf } from '../src/domain/pdf/tabPdfGenerator';
+import { displacedRiff } from '../src/domain/studyPatterns';
+import { getTuningConfigByPresetId } from '../src/domain/tuning';
+import { installDesktopHarness } from './desktop-harness';
+import { gotoAppRoute, stubExternalNetwork } from './helpers';
+
+interface AiHarness {
+  __TAURI_INTERNALS__: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+  __GT_TEST_TAURI__: { getDocs: () => Record<string, string> };
+  streams: { id: string; provider: string; kind: string; png: boolean; lowF: boolean }[];
+  cancelled: string[];
+  finishLate: () => void;
+}
+
+async function desktopImport(page: Page, consent: 'OpenAI' | 'Gemini', hold = false) {
+  await installDesktopHarness(page);
+  await stubExternalNetwork(page);
+  await page.route(/api\.openai\.com|generativelanguage\.googleapis\.com/, route => route.abort());
+  await gotoAppRoute(page, '#/settings#gemini');
+  await page.evaluate(hold => {
+    const harness = window as unknown as AiHarness;
+    const api = harness.__TAURI_INTERNALS__;
+    const invoke = api.invoke;
+    const configured = new Set<string>();
+    harness.streams = [];
+    harness.cancelled = [];
+    api.invoke = async (cmd, args) => {
+      const provider = String(args?.provider);
+      const id = String(args?.requestId);
+      if (cmd === 'tab_ai_set_key') {
+        if (args?.key) configured.add(provider);
+        else configured.delete(provider);
+        return;
+      }
+      if (cmd === 'tab_ai_has_key') return configured.has(provider);
+      if (cmd === 'tab_ai_cancel') {
+        harness.cancelled.push(id);
+        return;
+      }
+      if (cmd !== 'tab_ai_stream') return invoke(cmd, args);
+      if (!configured.has(provider)) throw new Error('missing_key');
+      const channel = args?.onChunk as { onmessage: (text: string) => void };
+      const body = JSON.stringify(args?.payload);
+      const header = body.includes('Copy only explicitly printed');
+      const openai = provider === 'openai';
+      harness.streams.push({
+        id, provider, kind: header ? 'header' : 'bars',
+        png: body.includes('iVBORw0KGgo'), lowF: body.includes('Line 8 = F1'),
+      });
+      const text = JSON.stringify(header
+        ? { header: 'Tuning: F Standard', labels: [] }
+        : { bpm: 113, bars: [{ steps: 8, notes: [{ s: 8, f: 3, t: 2, d: 4 }] }] });
+      const events = openai
+        ? [{ type: 'response.output_text.delta', delta: text }, { type: 'response.completed' }]
+        : [{ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] }];
+      const sse = events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('');
+      // Finish the SSE frame after the command returns, as Tauri can do.
+      channel.onmessage(sse.slice(0, 33));
+      const finish = () => channel.onmessage(sse.slice(33));
+      if (hold && !header) {
+        await new Promise<void>(resolve => { harness.finishLate = () => { finish(); resolve(); }; });
+      } else {
+        requestAnimationFrame(finish);
+      }
+      return { status: 200, chunks: 2 };
+    };
+  }, hold);
+
+  for (const name of ['Gemini', 'OpenAI']) {
+    const form = page.getByRole('form', { name: name + ' API key' });
+    await form.locator('input[type=password]').fill('mock-' + name);
+    await form.getByRole('button', { name: 'Use for this session' }).click();
+    await expect(form.getByRole('checkbox')).toBeVisible();
+    if (name === consent) await form.getByRole('checkbox').check();
+  }
+  await page.getByRole('complementary', { name: 'Studio navigation' })
+    .getByRole('link', { name: 'Tabs', exact: true }).click();
+  await page.getByRole('button', { name: 'Import Tab', exact: true }).first().click();
+  const modal = page.getByRole('dialog', { name: 'Import Tab' });
+  await expect(modal.getByLabel('AI provider')).toHaveValue('openai');
+  return modal;
+}
+
+async function scannedTab(page: Page) {
+  const data = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 410;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'black';
+    ctx.font = '16px sans-serif';
+    ctx.fillText('Tuning: F Standard', 30, 40);
+    for (let i = 0; i < 8; i++) ctx.fillRect(30, 100 + 18 * i, 660, 1);
+    ctx.fillText('3', 196, 232);
+    return canvas.toDataURL('image/jpeg').split(',')[1]!;
+  });
+  return { name: 'scan.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(data, 'base64') };
+}
+
+async function scannedPdf(page: Page) {
+  const jpeg = await scannedTab(page);
+  const print = await page.context().newPage();
+  try {
+    await print.setContent('<style>body{margin:0} img{display:block}</style>' +
+      '<img src="data:image/jpeg;base64,' + jpeg.buffer.toString('base64') + '">');
+    const buffer = await print.pdf({ width: '720px', height: '420px' });
+    return { name: 'scan.pdf', mimeType: 'application/pdf', buffer };
+  } finally {
+    await print.close();
+  }
+}
+
+function vectorTab() {
+  const tuning = getTuningConfigByPresetId('8-f-standard')!;
+  const { bytes } = generateTabPdf({
+    title: 'Vector', bpm: 88, guitarTuning: tuning,
+    tracks: [{ name: 'Guitar', guitarTuning: tuning, bpm: 88, bars: displacedRiff(tuning).slice(0, 2) }],
+  });
+  return { name: 'vector.pdf', mimeType: 'application/pdf', buffer: Buffer.from(bytes) };
+}
+
+const streams = (page: Page) => page.evaluate(() => (window as unknown as AiHarness).streams);
+const savedTabs = (page: Page) => page.evaluate(() => {
+  const docs = (window as unknown as AiHarness).__GT_TEST_TAURI__.getDocs();
+  const { tabs } = JSON.parse(docs['tab-library'] ?? '{"tabs":[]}');
+  return tabs.filter((tab: { sourceFileName?: string }) =>
+    ['scan.jpg', 'scan.pdf', 'vector.pdf'].includes(tab.sourceFileName ?? ''));
+});
+
+for (const name of ['OpenAI', 'Gemini'] as const) {
+  test(name + ' reads a scan only with its own consent and preserves the low string and rhythm', async ({ page }) => {
+    const modal = await desktopImport(page, name);
+    const provider = name.toLowerCase();
+    const picker = modal.getByLabel('AI provider');
+    await picker.selectOption(name === 'Gemini' ? 'openai' : 'gemini');
+    await modal.locator('input[type=file]').setInputFiles(await scannedPdf(page));
+    await expect(modal.getByRole('status')).toContainText('8 tab lines detected');
+    expect(await streams(page)).toEqual([]);
+    await picker.selectOption(provider);
+    const status = modal.getByRole('status');
+    await expect(status).toContainText('Page 1 · Tuning header · Read by ' + name);
+    await modal.getByLabel('Tab tuning').selectOption('8-drop-e');
+    await expect(status).toContainText('Suggested tuning · 8-String F Standard');
+    await expect(status).toContainText('Read by ' + name);
+    await modal.getByRole('button', { name: 'Use suggestion' }).click();
+    await expect(modal.getByLabel('Tab tuning')).toHaveValue('8-f-standard');
+    expect(await streams(page)).toMatchObject([{ provider, kind: 'header', png: true }]);
+    await modal.getByRole('button', { name: 'Import and edit' }).click();
+    await expect(modal).toHaveCount(0);
+    expect(await streams(page)).toMatchObject([
+      { provider, kind: 'header' }, { provider, kind: 'bars', lowF: true, png: true },
+    ]);
+    await expect.poll(() => savedTabs(page)).toMatchObject([{
+      tuning: { presetId: '8-f-standard' }, bpm: 113,
+      bars: [{ stepsPerBar: 8, columns: expect.arrayContaining([
+        expect.objectContaining({ stepInBar: 2, notes: [expect.objectContaining({
+          stringIndex: 7, fret: 3, midiNote: 32, durationSteps: 4,
+        })] }),
+      ]) }],
+    }]);
+  });
+}
+
+for (const force of [false, true]) {
+  test('vector PDF ' + (force ? 'uses OpenAI when explicitly requested' : 'stays offline by default'), async ({ page }) => {
+    const modal = await desktopImport(page, 'OpenAI');
+    await modal.locator('input[type=file]').setInputFiles(vectorTab());
+    await expect(modal.getByLabel('Tab tuning')).toHaveValue('8-f-standard');
+    const override = modal.getByRole('checkbox', { name: 'Use AI even when offline PDF import is available' });
+    await expect(override).not.toBeChecked();
+    if (force) await override.check();
+    await modal.getByRole('button', { name: 'Import and edit' }).click();
+    await expect(modal).toHaveCount(0);
+    expect(await streams(page)).toMatchObject(force ? [{ provider: 'openai', kind: 'bars', png: true }] : []);
+    await expect.poll(async () => (await savedTabs(page))[0]?.bars.length).toBe(force ? 1 : 2);
+  });
+}
+
+test('cancelling an import discards a late successful stream', async ({ page }) => {
+  const modal = await desktopImport(page, 'Gemini', true);
+  await modal.locator('input[type=file]').setInputFiles(await scannedTab(page));
+  await modal.getByRole('button', { name: 'Import and edit' }).click();
+  await expect.poll(() => streams(page)).toMatchObject([{ provider: 'openai', kind: 'bars' }]);
+  const [request] = await streams(page);
+  await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as AiHarness).cancelled)).toEqual([request!.id]);
+  await page.evaluate(() => (window as unknown as AiHarness).finishLate());
+  await expect(modal).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/tabs$/);
+  await expect(page.getByRole('textbox', { name: 'Tab title' })).toHaveCount(0);
+  expect(await savedTabs(page)).toEqual([]);
+});

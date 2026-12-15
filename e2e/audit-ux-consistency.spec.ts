@@ -123,7 +123,7 @@ test.describe('Batch 3 UX & State Consistency Audits', () => {
     errors.assertClean();
   });
 
-  test('StudyEditor UploadTabModal Gemini link routes through dirty guard when study is modified', async ({
+  test('StudyEditor UploadTabModal AI settings link routes through dirty guard when study is modified', async ({
     page,
   }) => {
     await stubExternalNetwork(page);
@@ -136,7 +136,7 @@ test.describe('Batch 3 UX & State Consistency Audits', () => {
 
     const uploadDialog = page.locator('dialog[open]').filter({ hasText: 'Import Tab' }).first();
     await expect(uploadDialog).toBeVisible();
-    await uploadDialog.getByRole('link', { name: /Gemini API key/i }).click();
+    await uploadDialog.getByRole('link', { name: /AI tab import/i }).click();
 
     const guardDialog = page.locator('dialog[open]').filter({ hasText: 'Unsaved exercise changes' });
     await expect(guardDialog).toBeVisible();

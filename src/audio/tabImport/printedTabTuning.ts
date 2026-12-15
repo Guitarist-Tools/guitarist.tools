@@ -16,6 +16,11 @@ const NOTE_PC: Record<string, number> = {
   F: 5, 'F#': 6, GB: 6, G: 7, 'G#': 8, AB: 8, A: 9, 'A#': 10, BB: 10, B: 11,
 };
 
+const HEADER_SCAN_LIMIT = 180;
+const SINGLE_PITCH_TOKEN = /^[A-G][#b]?\d?$/i;
+const PITCH_SEPARATOR = /[\s,/-]+/;
+const COMPACT_TUNING_PATTERN = /^([A-G]{4,8})$/;
+
 function normalizeSymbols(text: string): string {
   return text.replace(/♯/g, '#').replace(/♭/g, 'b').replace(/[–—−]/g, '-').trim();
 }
@@ -57,49 +62,127 @@ export function tuningFromStringLabels(
   return normalizeGuitarTuning({ stringCount: count, midiNotes, ...(octaves.length ? {} : { instrument }) });
 }
 
-// A tuning header may have a preset name followed by the pitches in parentheses.
-// Require complete tokens so a ninth note or trailing sharp cannot be silently dropped.
-const PITCH_LIST = /(?:^|\(|:\s*)([A-G][#b]?\d?(?:[\s,/-]+[A-G][#b]?\d?){3,8})(?![\w#])/i;
+function parseStandalonePitchList(text: string): string[] | undefined {
+  const trimmed = text.trim();
+  if (!trimmed || !PITCH_SEPARATOR.test(trimmed)) return undefined;
+  const tokens = trimmed.split(PITCH_SEPARATOR);
+  if (tokens.length < 4 || tokens.length > 8) return undefined;
+  return tokens.every((token) => SINGLE_PITCH_TOKEN.test(token)) ? tokens : undefined;
+}
 
-function parseHeader(header: string, preferredInstrument: InstrumentFamily): GuitarTuningConfig | undefined {
+function extractPitchListFromBody(body: string, explicitKeyword: boolean): string[] | undefined {
+  if (!explicitKeyword) return parseStandalonePitchList(body);
+
+  for (const match of body.matchAll(/\(([^()]+)\)/g)) {
+    const inside = parseStandalonePitchList(match[1]!);
+    if (inside) return inside;
+  }
+  return parseStandalonePitchList(body.split('(')[0]!);
+}
+
+function parseCompactTuning(
+  body: string,
+  count: number,
+  highFirst: boolean,
+  instrument: InstrumentFamily,
+): GuitarTuningConfig | undefined {
+  const match = COMPACT_TUNING_PATTERN.exec(body.split('(')[0]!.trim());
+  if (!match) return undefined;
+  const compact = match[1]!;
+  if (count && compact.length !== count) return undefined;
+  const chars = compact.split('');
+  return tuningFromStringLabels(highFirst ? chars : [...chars].reverse(), instrument);
+}
+
+function presetBaseName(presetName: string): string {
+  return normalizeSymbols(presetName).split(' (')[0]!.toLowerCase();
+}
+
+function matchesPresetName(presetName: string, name: string, fullName: string): boolean {
+  const normalizedFull = normalizeSymbols(presetName).toLowerCase();
+  if (normalizedFull === fullName) return true;
+  const base = presetBaseName(presetName);
+  if (base === name) return true;
+  const parts = base.split(' ');
+  return parts.length === 2 && parts.includes('standard') && [...parts].reverse().join(' ') === name;
+}
+
+function matchNamedPreset(
+  body: string,
+  count: number,
+  instrument: InstrumentFamily,
+): GuitarTuningConfig | undefined {
+  const fullName = body.trim().toLowerCase();
+  const name = fullName.split('(')[0]!.trim();
+  if (!name) return undefined;
+
+  const matches = ALL_TUNING_PRESETS.filter(
+    (preset) => (!count || preset.stringCount === count) && matchesPresetName(preset.name, name, fullName),
+  );
+  if (!matches.length) return undefined;
+
+  const preferred = matches.filter((preset) => (preset.instrument ?? 'guitar') === instrument);
+  let pool = preferred.length ? preferred : matches;
+  if (pool.length > 1 && !count) {
+    if (fullName !== name) {
+      const fullMatches = pool.filter((preset) => normalizeSymbols(preset.name).toLowerCase() === fullName);
+      if (fullMatches.length) pool = fullMatches;
+    }
+    if (pool.length > 1) {
+      const defaultCount: GuitarStringCount = instrument === 'bass' ? 4 : 6;
+      const defaultMatches = pool.filter((preset) => preset.stringCount === defaultCount);
+      if (defaultMatches.length) pool = defaultMatches;
+    }
+    if (pool.length > 1) {
+      const exactMatches = pool.filter((preset) => presetBaseName(preset.name) === name);
+      if (exactMatches.length) pool = exactMatches;
+    }
+  }
+  return pool.length === 1 ? getTuningConfigByPresetId(pool[0]!.id) ?? undefined : undefined;
+}
+
+function parseHeader(
+  header: string,
+  preferredInstrument: InstrumentFamily,
+  explicitKeyword: boolean,
+): GuitarTuningConfig | undefined {
   const count = Number(/\b([4-8])[- ]*strings?\b/i.exec(header)?.[1]);
-  const instrument = /\bbass\b/i.test(header) ? 'bass' : preferredInstrument;
+  const instrument: InstrumentFamily = /\bbass\b/i.test(header)
+    ? 'bass'
+    : /\bguitar\b/i.test(header)
+      ? 'guitar'
+      : preferredInstrument;
   const highFirst = /\bhigh[ -]+to[ -]+low\b/i.test(header);
   const body = header
-    .replace(/^(?:[4-8][- ]*strings?\s*)?(?:bass|guitar)?\s*[:=]?\s*/i, '')
-    .replace(/^\(?(high[ -]+to[ -]+low|low[ -]+to[ -]+high)\)?\s*[:=]?\s*/i, '');
-  const list = PITCH_LIST.exec(body)?.[1];
-  if (list) {
-    const labels = list.split(/[\s,/-]+/);
-    if (count && labels.length !== count) return;
+    .replace(/^(?:(?:[4-8][- ]*strings?|\b(?:bass|guitar)\b)\s*[:=]?\s*){1,2}/i, '')
+    .replace(/^\(?(?:high[ -]+to[ -]+low|low[ -]+to[ -]+high)\)?\s*[:=]?\s*/i, '')
+    .trim();
+  if (!body) return undefined;
+
+  const labels = extractPitchListFromBody(body, explicitKeyword);
+  if (labels) {
+    if (count && labels.length !== count) return undefined;
     // Printed headers run low to high, while vertical staff labels run high to low.
-    const descending = /\d/.test(list) && Number(labels[0]!.at(-1)) > Number(labels.at(-1)!.at(-1));
-    return tuningFromStringLabels(highFirst || descending ? labels : labels.reverse(), instrument);
+    const hasOctaves = labels.some((label) => /\d$/.test(label));
+    const descending = hasOctaves && Number(labels[0]!.at(-1)) > Number(labels.at(-1)!.at(-1));
+    return tuningFromStringLabels(highFirst || descending ? labels : [...labels].reverse(), instrument);
   }
 
-  const compact = /^([A-G]{4,8})(?!\w)/.exec(body)?.[1];
-  if (compact && (!count || compact.length === count)) {
-    return tuningFromStringLabels(compact.split('').reverse(), instrument);
-  }
-
-  const name = body.split(/[|·(]/)[0]!.trim().toLowerCase();
-  const matches = ALL_TUNING_PRESETS.filter(p => {
-    if (count && p.stringCount !== count) return false;
-    const base = p.name.split(' (')[0]!.toLowerCase();
-    const parts = base.split(' ');
-    return name === base || (parts.length === 2 && parts.includes('standard') && parts.reverse().join(' ') === name);
-  });
-  const preferred = matches.filter(p => (p.instrument ?? 'guitar') === instrument);
-  const pool = preferred.length ? preferred : matches;
-  return pool.length === 1 ? getTuningConfigByPresetId(pool[0]!.id) ?? undefined : undefined;
+  if (!explicitKeyword) return undefined;
+  return parseCompactTuning(body, count, highFirst, instrument) ?? matchNamedPreset(body, count, instrument);
 }
 
 /** Read explicit tuning declarations or a standalone printed pitch list. */
 export function printedTabTunings(text: string, preferredInstrument: InstrumentFamily): GuitarTuningConfig[] {
-  const sections = normalizeSymbols(text).split(/\btuning\b\s*[:=]?\s*/i);
-  const headers = sections.length > 1 ? sections.slice(1) : sections;
-  return headers.flatMap(header => {
-    const tuning = parseHeader(header.slice(0, 180), preferredInstrument);
+  const normalized = normalizeSymbols(text);
+  const sections = normalized.split(/\btuning\b\s*[:=]?\s*/i);
+  const hasExplicitKeyword = sections.length > 1;
+  const headers = hasExplicitKeyword
+    ? sections.slice(1).map((section) => section.split(/[·|\r\n]/)[0]!.slice(0, HEADER_SCAN_LIMIT).trim())
+    : normalized.split(/[·|\r\n]+/).map((segment) => segment.slice(0, HEADER_SCAN_LIMIT).trim());
+  return headers.flatMap((header) => {
+    if (!header) return [];
+    const tuning = parseHeader(header, preferredInstrument, hasExplicitKeyword);
     return tuning ? [tuning] : [];
   });
 }
@@ -109,5 +192,5 @@ export function parseTuningLineFromText(
   preferredInstrument: InstrumentFamily = 'guitar',
 ): GuitarTuningConfig | undefined {
   const tunings = printedTabTunings(text, preferredInstrument);
-  return tunings.every(t => sameTuning(tunings[0]!, t)) ? tunings[0] : undefined;
+  return tunings.length > 0 && tunings.every((t) => sameTuning(tunings[0]!, t)) ? tunings[0] : undefined;
 }

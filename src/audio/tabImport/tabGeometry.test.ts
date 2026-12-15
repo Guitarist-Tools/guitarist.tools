@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { PdfPageCanvas, serializePdfDocument } from '../../domain/pdf/pdfWriter';
 import { generateTabPdf } from '../../domain/pdf/tabPdfGenerator';
 import { structuredBarsToTabBars } from '../../domain/tabModel';
 import { getTuningConfigByPresetId } from '../../domain/tuning';
@@ -61,6 +62,56 @@ describe('vector TAB geometry', () => {
       tuning: getTuningConfigByPresetId('6-standard')!, vectorOnly: true,
     })).toBeNull();
   });
+
+  it('ignores paired 5-line notation staves in dual-staff 6-string guitar and 5-string bass vector PDFs', async () => {
+    // Dual-staff 6-string guitar: 5-line treble notation with 2 fingering digits above 6-line TAB
+    const guitarPage = new PdfPageCanvas();
+    guitarPage.drawText('Tuning: Standard E', 20, 40, { font: 'F1', size: 11 });
+    for (let i = 0; i < 5; i++) guitarPage.drawLine(50, 80 + i * 6, 550, 80 + i * 6, { width: 0.5 });
+    guitarPage.drawText('1', 140, 82, { font: 'F2', size: 6 });
+    guitarPage.drawText('3', 260, 88, { font: 'F2', size: 6 });
+    for (let i = 0; i < 6; i++) guitarPage.drawLine(50, 150 + i * 7, 550, 150 + i * 7, { width: 0.6 });
+    guitarPage.drawLine(50, 150, 50, 185, { width: 0.8 });
+    guitarPage.drawLine(550, 150, 550, 185, { width: 0.8 });
+    guitarPage.drawText('0', 100, 187, { font: 'F2', size: 7 });
+    guitarPage.drawText('2', 160, 180, { font: 'F2', size: 7 });
+    guitarPage.drawText('3', 220, 173, { font: 'F2', size: 7 });
+    guitarPage.drawText('5', 280, 166, { font: 'F2', size: 7 });
+    guitarPage.drawText('7', 340, 159, { font: 'F2', size: 7 });
+    guitarPage.drawText('8', 400, 152, { font: 'F2', size: 7 });
+
+    const guitarBytes = new Uint8Array(
+      serializePdfDocument([guitarPage], { title: 'Dual Guitar', creator: 'Test', producer: 'Test' }),
+    );
+    const guitarResult = await parsePdfTabLocally(guitarBytes, undefined, undefined, { vectorOnly: true });
+    expect(guitarResult?.tuning).toEqual(getTuningConfigByPresetId('6-standard'));
+    expect(guitarResult?.bars).toHaveLength(1);
+    expect(guitarResult?.bars[0]!.columns.flatMap((c) => c.notes)).toHaveLength(6);
+
+    // Dual-staff 5-string bass: 5-line bass notation with stacked 4/4 time sig above 5-line bass TAB
+    const bassPage = new PdfPageCanvas();
+    bassPage.drawText('Tuning: 5-String Bass Standard B', 20, 40, { font: 'F1', size: 11 });
+    for (let i = 0; i < 5; i++) bassPage.drawLine(50, 80 + i * 6, 550, 80 + i * 6, { width: 0.5 });
+    bassPage.drawText('4', 70, 86, { font: 'F2', size: 7 });
+    bassPage.drawText('4', 70, 98, { font: 'F2', size: 7 });
+    for (let i = 0; i < 5; i++) bassPage.drawLine(50, 150 + i * 8, 550, 150 + i * 8, { width: 0.6 });
+    bassPage.drawLine(50, 150, 50, 182, { width: 0.8 });
+    bassPage.drawLine(550, 150, 550, 182, { width: 0.8 });
+    bassPage.drawText('0', 120, 184, { font: 'F2', size: 7 });
+    bassPage.drawText('3', 220, 176, { font: 'F2', size: 7 });
+    bassPage.drawText('5', 320, 168, { font: 'F2', size: 7 });
+
+    const bassBytes = new Uint8Array(
+      serializePdfDocument([bassPage], { title: 'Dual Bass', creator: 'Test', producer: 'Test' }),
+    );
+    const bassResult = await parsePdfTabLocally(bassBytes, undefined, undefined, {
+      tuning: getTuningConfigByPresetId('5-bass-standard')!,
+      vectorOnly: true,
+    });
+    expect(bassResult?.tuning).toEqual(getTuningConfigByPresetId('5-bass-standard'));
+    expect(bassResult?.bars).toHaveLength(1);
+    expect(bassResult?.bars[0]!.columns.flatMap((c) => c.notes)).toHaveLength(3);
+  });
 });
 
 // Draw two open frets and a double beam at the bottom of a scalable staff.
@@ -105,17 +156,90 @@ describe('raster TAB geometry', () => {
     expect(detectAllStaffSystemsInGray(gray, width, height)).toEqual([]);
   });
 
-  it('uses tuning-specific labels and omits misleading OMR when the string count conflicts', () => {
+  it('uses tuning-specific labels, avoids duplicate light-mode readbacks, and omits misleading OMR on conflicts', () => {
     const guides = getStringGuideStyles(getTuningConfigByPresetId('8-drop-e')!);
     expect(guides.map(s => s.label)).toEqual(['1:e', '2:B', '3:G', '4:D', '5:A', '6:E', '7:B', '8:E']);
     const { width, height, rgba } = rasterStaff(8);
+    const getImageData = vi.fn(() => ({ data: rgba }));
     const canvas = {
       width, height,
-      getContext: () => ({ getImageData: () => ({ data: rgba }) }),
+      getContext: () => ({ getImageData }),
       toDataURL: () => 'data:image/png;base64,original',
     } as unknown as HTMLCanvasElement;
     const chunks = buildAnnotatedChunksFromCanvas(canvas, 1, 2, 'p.1', getTuningConfigByPresetId('6-standard')!);
+    expect(getImageData).toHaveBeenCalledOnce();
     expect(chunks[0]?.base64Png).toBe('original');
     expect(chunks[0]?.omrContext).toBeUndefined();
+  });
+
+  it('releases inverted dark-mode and annotated intermediate canvases after building chunks', () => {
+    const { width, height, rgba } = rasterStaff(6);
+    const darkRgba = new Uint8ClampedArray(rgba.length);
+    for (let i = 0; i < rgba.length; i += 4) {
+      darkRgba[i] = 255 - rgba[i]!;
+      darkRgba[i + 1] = 255 - rgba[i + 1]!;
+      darkRgba[i + 2] = 255 - rgba[i + 2]!;
+      darkRgba[i + 3] = 255;
+    }
+    const created: Array<{ width: number; height: number }> = [];
+    vi.stubGlobal('document', {
+      createElement: () => {
+        let pixels: Uint8ClampedArray = darkRgba.slice();
+        const el = {
+          width: 0,
+          height: 0,
+          getContext: () => ({
+            drawImage: vi.fn(),
+            fillRect: vi.fn(),
+            fillText: vi.fn(),
+            beginPath: vi.fn(),
+            moveTo: vi.fn(),
+            lineTo: vi.fn(),
+            stroke: vi.fn(),
+            getImageData: () => ({ data: pixels }),
+            putImageData: (img: { data: Uint8ClampedArray }) => { pixels = img.data; },
+          }),
+          toDataURL: () => 'data:image/png;base64,Y2h1bms=',
+        };
+        created.push(el);
+        return el;
+      },
+    });
+    try {
+      const rawCanvas = {
+        width, height,
+        getContext: () => ({ getImageData: () => ({ data: darkRgba }) }),
+      } as unknown as HTMLCanvasElement;
+      const chunks = buildAnnotatedChunksFromCanvas(rawCanvas, 1, 2, 'p.1', getTuningConfigByPresetId('6-standard')!);
+      expect(chunks).toHaveLength(1);
+      expect(created.length).toBeGreaterThanOrEqual(2);
+      for (const tempCanvas of created) {
+        expect(tempCanvas.width).toBe(0);
+        expect(tempCanvas.height).toBe(0);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('drops tighter 5-line notation staves when paired with wider 5-line bass TAB staves', () => {
+    const width = 460;
+    const height = 450;
+    const gray = new Uint8Array(width * height).fill(255);
+    // 5-line notation staff (gap = 12)
+    for (let i = 0; i < 5; i++) gray.fill(130, (40 + i * 12) * width + 20, (40 + i * 12) * width + width - 20);
+    // 5-line bass TAB staff (gap = 24)
+    const tabYs = Array.from({ length: 5 }, (_, i) => 170 + i * 24);
+    for (const y of tabYs) gray.fill(130, y * width + 20, y * width + width - 20);
+    const rgba = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (let i = 0; i < gray.length; i++) rgba.fill(gray[i]!, i * 4, i * 4 + 3);
+
+    const graySystems = detectAllStaffSystemsInGray(gray, width, height, 5);
+    expect(graySystems).toHaveLength(1);
+    expect(graySystems[0]?.staffYs).toEqual(tabYs);
+
+    const rgbaSystems = detectTabSystemsInRgba(rgba, width, height, 5);
+    expect(rgbaSystems).toHaveLength(1);
+    expect(rgbaSystems[0]?.lineYs).toEqual(tabYs);
   });
 });

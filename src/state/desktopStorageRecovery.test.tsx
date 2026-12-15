@@ -350,6 +350,37 @@ describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', ()
     vi.unstubAllGlobals();
   });
 
+  it('scrubs keys on desktop hydration, backup replacement, external edits and sync reload', async () => {
+    const legacy = { ...createInitialPracticeData(), geminiApiKey: 'legacy', openaiApiKey: ['secret'] };
+    desktopStorageMocks.readDesktopDocument.mockResolvedValueOnce(JSON.stringify(legacy));
+    renderComponent(PracticeProvider, { children: null });
+    await flushMicrotasks();
+    const ctx = currentPractice();
+    expect(ctx.data).not.toHaveProperty('geminiApiKey');
+    expect(ctx.data).not.toHaveProperty('openaiApiKey');
+    ctx.replaceAllData({ ...legacy, activeStageId: 'stage-2' });
+    expect(currentPractice().data.activeStageId).toBe('stage-2');
+    await flushPracticeToDisk();
+    const committed = await ctx.persistPracticeChange(state => ({
+      ...state, studies: [], geminiApiKey: true, activeStageId: 'stage-3',
+    }));
+    expect(committed).not.toHaveProperty('geminiApiKey');
+    expect(desktopStorageMocks.writeDesktopDocument).toHaveBeenCalled();
+    for (const [, json] of desktopStorageMocks.writeDesktopDocument.mock.calls) {
+      expect(JSON.parse(json)).not.toHaveProperty('geminiApiKey');
+      expect(JSON.parse(json)).not.toHaveProperty('openaiApiKey');
+    }
+
+    desktopStorageMocks.readDesktopDocument.mockResolvedValueOnce(JSON.stringify({ ...legacy, activeStageId: 'stage-4' }));
+    window.dispatchEvent(new Event(SYNC_RELOAD_EVENT));
+    await flushMicrotasks(12);
+    const reloaded = currentPractice().data;
+    expect(reloaded.activeStageId).toBe('stage-4');
+    expect(reloaded).not.toHaveProperty('geminiApiKey');
+    expect(reloaded).not.toHaveProperty('openaiApiKey');
+    expect(window.localStorage.getItem('guitarist_tools_v2_data')).not.toMatch(/geminiApiKey|openaiApiKey/);
+  });
+
   it('pauses autosave on corrupt practice.json on Tauri and unlocks disk writes on replaceAllData and resetAllData', async () => {
     desktopStorageMocks.readDesktopDocument.mockRejectedValueOnce(new Error('Invalid practice.json'));
 

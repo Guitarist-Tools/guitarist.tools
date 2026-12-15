@@ -1,18 +1,21 @@
+import { setTabKey } from './tabImport/tabAiTransport';
 import { getTuningConfigByPresetId } from '../domain/tuning';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as visionContextBuilder from './tabImport/visionContextBuilder';
 import {
   buildGeminiTabRequest,
   DEFAULT_FALLBACK_BPM,
   GEMINI_FALLBACK_MODELS,
   GEMINI_TAB_MODEL,
   importTabImage,
-  importTabPdf,
   isRetryableGeminiStatus,
-  parseGeminiTabResponse,
+  parseTabResponse,
   resolveImportedBpm,
   stitchParsedTabPages,
 } from './pdfTabImporter';
 import { importTabFromFile, isSupportedTabFileName } from './tabImport';
+
+afterEach(() => setTabKey('gemini', ''));
 
 describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery & 503 failover)', () => {
   it('uses Gemini 4 Hydrogen with 65536 maxOutputTokens, structured bar schema, and fallback models', () => {
@@ -25,7 +28,7 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
       'gemini-4-argon',
     ]);
 
-    const payload = buildGeminiTabRequest('JVBERi0xLjQ=');
+    const payload = buildGeminiTabRequest('iVBORw0KGgo=');
     expect(payload.generationConfig.responseMimeType).toBe('application/json');
     expect('responseSchema' in payload.generationConfig).toBe(true);
     expect('temperature' in payload.generationConfig).toBe(false);
@@ -55,7 +58,7 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
       ],
     });
 
-    const parsed = parseGeminiTabResponse(raw);
+    const parsed = parseTabResponse(raw);
     expect(parsed.title).toBe('Seek And Destroy');
     expect(parsed.artist).toBe('Metallica');
     expect(parsed.bpm).toBe(140);
@@ -88,7 +91,7 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
       ],
     });
 
-    const parsed = parseGeminiTabResponse(raw);
+    const parsed = parseTabResponse(raw);
     const cols = parsed.bars[0]!.columns;
     expect(cols[0]!.isPalmMuted).toBe(true);
     expect(cols[1]!.isPalmMuted).toBe(false);
@@ -103,7 +106,7 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
   it('recovers complete bars even when a huge 250-bar structured JSON response is truncated mid-output', () => {
     const truncated =
       '{"title":"Seek And Destroy","artist":"Metallica","bpm":140,"bars":[{"steps":8,"notes":[{"s":5,"f":0,"t":0},{"s":4,"f":7,"t":2}]},{"steps":8,"notes":[{"s":5,"f":0,"t":0},{"s":4,"f":5,"t":4}]},{"steps":8,"notes":[{"s":6,"f":';
-    const parsed = parseGeminiTabResponse(truncated);
+    const parsed = parseTabResponse(truncated);
     expect(parsed.title).toBe('Seek And Destroy');
     expect(parsed.bpm).toBe(140);
     expect(parsed.bars.length).toBe(2);
@@ -112,7 +115,7 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
   it('recovers escaped newlines when an ASCII JSON response is truncated mid-string', () => {
     const truncatedAsciiJson =
       '{"title":"Seek And Destroy","bpm":140,"ascii":"e|----------------|\\nB|----------------|\\nG|----------------|\\nD|----5---7-------|\\nA|----3---5-------|\\nE|0-0-------------|\\n\\ne|----';
-    const parsed = parseGeminiTabResponse(truncatedAsciiJson);
+    const parsed = parseTabResponse(truncatedAsciiJson);
     expect(parsed.title).toBe('Seek And Destroy');
     expect(parsed.bpm).toBe(140);
     expect(parsed.bars.length).toBe(1);
@@ -163,11 +166,14 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
 
     vi.stubGlobal('fetch', fetchMock);
     try {
-      const dummyFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'seek.pdf', {
-        type: 'application/pdf',
+      const dummyFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'seek.png', {
+        type: 'image/png',
       });
       const statuses: string[] = [];
-      const result = await importTabPdf(dummyFile, 'AIzaTestKey', (p) => statuses.push(p.message));
+      await setTabKey('gemini', 'test-key');
+      const result = await importTabImage(dummyFile, { provider: 'gemini', onProgress: p => statuses.push(p.message) });
+      expect(String(fetchMock.mock.calls[0]?.[0])).not.toContain('test-key');
+      expect(fetchMock.mock.calls[0]?.[1].headers['x-goog-api-key']).toBe('test-key');
 
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(String(fetchMock.mock.calls[0]?.[0])).toContain('gemini-4-hydrogen');
@@ -199,7 +205,7 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
     expect(dataPart.inlineData.mimeType).toBe('image/png');
     expect((pageReq.contents[0]!.parts[0] as { text: string }).text).toContain('STRIP 2 of 5');
 
-    const page1 = parseGeminiTabResponse(
+    const page1 = parseTabResponse(
       JSON.stringify({
         title: 'Run To The Hills',
         artist: 'Iron Maiden',
@@ -218,7 +224,7 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
       }),
     );
 
-    const page2 = parseGeminiTabResponse(
+    const page2 = parseTabResponse(
       JSON.stringify({
         bars: [
           {
@@ -260,7 +266,7 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
     expect(stitched.bars[3]!.columns[0]!.id).toBe('b3-s0');
   });
 
-  it('routes non-vector/raster PDFs directly to Gemini Vision when an API key is configured', async () => {
+  it('routes images directly to Gemini Vision with a session key', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -298,10 +304,11 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
 
     vi.stubGlobal('fetch', fetchMock);
     try {
-      const rasterFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'supersonic.pdf', {
-        type: 'application/pdf',
+      const rasterFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'supersonic.png', {
+        type: 'image/png',
       });
-      const result = await importTabPdf(rasterFile, 'AIzaVisionKey');
+      await setTabKey('gemini', 'test-key');
+      const result = await importTabImage(rasterFile, { provider: 'gemini' });
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(result.method).toBe('gemini-ai');
       expect(result.title).toBe('Supersonic');
@@ -355,7 +362,7 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
       ],
     });
 
-    const parsed = parseGeminiTabResponse(raw);
+    const parsed = parseTabResponse(raw);
     const bar = parsed.bars[0]!;
     expect(bar.beats).toBe(6);
     expect(bar.beatType).toBe(8);
@@ -394,7 +401,7 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
     const imgFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'solo-shot.png', {
       type: 'image/png',
     });
-    await expect(importTabImage(imgFile, '')).rejects.toThrow(/Gemini API key/i);
+    await expect(importTabImage(imgFile)).rejects.toThrow(/API key/i);
 
     const fetchMock = vi.fn().mockResolvedValueOnce(
       new Response(
@@ -420,7 +427,8 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
 
     vi.stubGlobal('fetch', fetchMock);
     try {
-      const res = await importTabFromFile(imgFile, 'AIzaImgKey');
+      await setTabKey('gemini', 'test-key');
+      const res = await importTabFromFile(imgFile, { provider: 'gemini' });
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(res.title).toBe('solo-shot');
       expect(res.bpm).toBe(128);
@@ -436,8 +444,8 @@ describe('physical strings and rhythm in visual imports', () => {
   const bar = { steps: 16, notes: [6, 7, 8].map(s => ({ s, f: 0, t: 3, d: 2 })), rests: [{ t: 0, d: 3 }] };
 
   it('keeps simultaneous low strings, including across recovery and stitching', () => {
-    const first = parseGeminiTabResponse(JSON.stringify({ bars: [bar] }), undefined, tuning);
-    const second = parseGeminiTabResponse('{"bars":[' + JSON.stringify(bar) + ',{"notes":', undefined, tuning);
+    const first = parseTabResponse(JSON.stringify({ bars: [bar] }), undefined, tuning);
+    const second = parseTabResponse('{"bars":[' + JSON.stringify(bar) + ',{"notes":', undefined, tuning);
     const result = stitchParsedTabPages([first, second]);
     expect(result.tuning).toEqual(tuning);
     expect(result.ascii.split('\n')).toHaveLength(8);
@@ -450,7 +458,64 @@ describe('physical strings and rhythm in visual imports', () => {
   });
 
   it('rejects a string outside the selected range before conversion', () => {
-    expect(() => parseGeminiTabResponse(JSON.stringify({ bars: [bar] }))).toThrow('Invalid string 7');
+    expect(() => parseTabResponse(JSON.stringify({ bars: [bar] }))).toThrow('Invalid string 7');
+  });
+
+  it('rejects malformed bar/note entries with domain errors instead of raw TypeError', () => {
+    expect(() => parseTabResponse(JSON.stringify({ bars: [null] }))).toThrow(
+      'Invalid bar structure in the transcription.',
+    );
+    expect(() =>
+      parseTabResponse(JSON.stringify({ bars: [{ steps: 8, notes: 'not-an-array' }] })),
+    ).toThrow('Invalid or overlapping note in the transcription.');
+    expect(() =>
+      parseTabResponse(JSON.stringify({ bars: [{ steps: 8, notes: [null] }] })),
+    ).toThrow('Invalid or overlapping note in the transcription.');
+  });
+
+  it('uses the detected string count from annotated image chunks when importTabImage is called without tuning', async () => {
+    await setTabKey('gemini', 'AIzaImgKey');
+    vi.spyOn(visionContextBuilder, 'renderAnnotatedImageChunks').mockResolvedValueOnce([
+      { base64Png: 'cG5n', label: 'img sys 1–1', pageNumber: 1, detectedStringCount: 8 },
+    ]);
+    const ssePayload = `data: ${JSON.stringify({
+      candidates: [
+        {
+          finishReason: 'STOP',
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  bars: [{ steps: 8, notes: [{ s: 8, f: 0, t: 0, d: 2 }] }],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    })}\n\n`;
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(ssePayload, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const imgFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'eight-string.png', {
+        type: 'image/png',
+      });
+      const result = await importTabImage(imgFile, { provider: 'gemini' });
+      expect(result.tuning?.stringCount).toBe(8);
+      expect(result.bars[0]!.columns[0]!.notes[0]!.stringIndex).toBe(7);
+      const sentBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+        contents: Array<{ parts: Array<{ text?: string }> }>;
+      };
+      expect(sentBody.contents[0]!.parts[0]!.text).toContain('Line 8 = ');
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each(['4-bass-standard', '5-bass-standard', '6-bass-standard', '7-bb-standard', '8-f-standard'])(

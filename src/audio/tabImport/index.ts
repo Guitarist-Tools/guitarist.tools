@@ -2,14 +2,14 @@
  * Unified Tab Importer entry point:
  *   Tier 0 — Native Guitar Pro (.gp / .gpx) & MusicXML (.musicxml / .xml) (100% lossless, <30 ms)
  *   Tier 1 — Native Vector PDF (Guitar Pro / MuseScore / LilyPond / guitarist.tools, >99% F1, <200 ms)
- *   Tier 2 — Gemini Vision + Local OMR-as-Context (Ultimate Guitar, raster/scanned PDFs & tab images/screenshots)
+ *   Tier 2 — Vision + Local OMR-as-Context (Ultimate Guitar, raster/scanned PDFs & tab images/screenshots)
  */
 import type { InstrumentFamily } from '../../domain/modes/types';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import {
   importTabImage,
   importTabPdf,
-  type PdfImportProgress,
+  type VisualImportOptions,
   type PdfTabParseResult,
 } from '../pdfTabImporter';
 import { parseGuitarProFile } from './guitarProParser';
@@ -44,11 +44,10 @@ export function isTabImageFile(file: Pick<File, 'name' | 'type'>): boolean {
 /** Imports a guitar or bass tab from `.gp`/`.gpx`, `.musicxml`/`.xml`, `.pdf`, or tab images (`.png`/`.jpg`/`.webp`). */
 export async function importTabFromFile(
   file: File,
-  geminiApiKey?: string,
-  onProgress?: (progress: PdfImportProgress) => void,
-  preferredInstrument?: InstrumentFamily,
-  tuning?: GuitarTuningConfig,
+  options: VisualImportOptions & { preferredInstrument?: InstrumentFamily } = {},
 ): Promise<UnifiedTabImportResult> {
+  const { preferredInstrument, onProgress } = options;
+  options.signal?.throwIfAborted();
   const lower = file.name.toLowerCase();
 
   if (lower.endsWith('.gp') || lower.endsWith('.gpx')) {
@@ -106,8 +105,8 @@ export async function importTabFromFile(
   }
 
   if (isTabImageFile(file)) {
-    return importTabImage(file, geminiApiKey, onProgress, tuning);
+    return importTabImage(file, options);
   }
 
-  return importTabPdf(file, geminiApiKey, onProgress, tuning);
+  return importTabPdf(file, options);
 }

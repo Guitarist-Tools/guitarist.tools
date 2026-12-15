@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { InstrumentFamily } from '../../domain/modes/types';
 import {
@@ -24,7 +24,7 @@ import {
 } from '../../domain/tuning';
 import {
   GEMINI_TAB_MODEL,
-  GeminiKeyRequiredError,
+  TabKeyRequiredError,
   resolveImportedBpm,
   type PdfImportProgress,
 } from '../../audio/pdfTabImporter';
@@ -34,7 +34,11 @@ import {
   SUPPORTED_TAB_FILE_ACCEPT,
   type ImportedTabTrack,
 } from '../../audio/tabImport';
-import { detectTabTuning, type TabTuningDetection } from '../../audio/tabImport/tabTuningDetection';
+import {
+  canReadHeader, configuredProviders, OPENAI_TAB_MODEL, PROVIDER_NAME, type TabProvider,
+} from '../../audio/tabImport/tabAiTransport';
+import { readTabHeader } from '../../audio/tabImport/tabAiTuning';
+import { detectTabTuning, isTabPdf, type TabTuningDetection } from '../../audio/tabImport/tabTuningDetection';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useTauriFileDrop } from '../../hooks/useTauriFileDrop';
@@ -109,7 +113,35 @@ export function UploadTabModal({
   const [roleOverride, setTrackRole] = useState<TabTrackRole | null>(null);
   const [bpmInput, setBpmInput] = useState('');
   const [manualTuning, setTabTuning] = useState<GuitarTuningConfig>();
-  const [preview, setPreview] = useState<{ file: File; result: TabTuningDetection }>();
+  const [preview, setPreview] = useState<{
+    file: File;
+    result: TabTuningDetection;
+    attempted?: TabProvider;
+    readBy?: TabProvider;
+  }>();
+  const [available, setProviders] = useState<TabProvider[]>();
+  const providers = available ?? [];
+  const [choice, setChoice] = useState<TabProvider | 'offline'>();
+  const [forceAi, setForceAi] = useState(false);
+  const provider = choice === 'offline'
+    ? undefined
+    : (choice && providers.includes(choice) ? choice : providers[0]);
+  const importController = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void configuredProviders().then(keys => {
+      if (active) setProviders(keys);
+    }).catch(() => { if (active) setProviders([]); });
+    return () => {
+      active = false;
+      importController.current?.abort();
+    };
+  }, [open]);
+  const close = () => {
+    importController.current?.abort();
+    onClose();
+  };
 
   const [sourceMode, setSourceMode] = useState<'pdf' | 'ascii'>('pdf');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -124,31 +156,52 @@ export function UploadTabModal({
     if (visualFile) tuningRow.current?.scrollIntoView({ block: 'nearest' });
   }, [visualFile]);
 
-  const detection = preview && preview.file === visualFile ? preview.result : undefined;
-  const inspecting = Boolean(visualFile && !detection);
-  const workspaceTuning = normalizeGuitarTuning(data.guitarTuning, mode.instrument.id);
+  // Keep an existing suggestion when the user adjusts a string. A manual choice
+  // on a new file must not start a paid header read.
+  const currentPreview = preview?.file === visualFile ? preview : undefined;
+  const readWith = provider && canReadHeader(provider) && (!manualTuning || currentPreview?.attempted === provider)
+    ? provider : undefined;
+  const detection = currentPreview?.attempted === readWith ? currentPreview?.result : undefined;
+  const pdf = visualFile && isTabPdf(visualFile);
+  const offlineImage = choice === 'offline' && visualFile && !pdf;
   const detected = detection?.conflict ? undefined : detection?.tuning;
-  const tabTuning = manualTuning ?? detected ?? (detection?.stringCount && detection.stringCount !== workspaceTuning.stringCount
-    ? getDefaultTuningForStringCount(detection.stringCount, detection.stringCount === 6 ? mode.instrument.id : undefined)
-    : workspaceTuning);
+  const count = detection?.stringCount;
+  const tabTuning = useMemo(() => {
+    if (manualTuning) return manualTuning;
+    if (detected) return detected;
+    const workspace = normalizeGuitarTuning(data.guitarTuning, mode.instrument.id);
+    return count && count !== workspace.stringCount
+      ? getDefaultTuningForStringCount(count, count === 6 ? mode.instrument.id : undefined)
+      : workspace;
+  }, [manualTuning, detected, count, data.guitarTuning, mode.instrument.id]);
+  const inspecting = Boolean(visualFile && (!available || !detection));
   const bass = inferTuningInstrument(tabTuning) === 'bass';
   const trackRole = roleOverride ?? (bass ? 'bass' : 'rhythm');
   const trackName = nameOverride ?? (bass ? 'Bass' : 'Rhythm Guitar');
   const conflict = detection?.conflict || (detected
     ? !sameTuning(detected, tabTuning)
-    : Boolean(detection?.stringCount && detection.stringCount !== tabTuning.stringCount));
+    : Boolean(count && count !== tabTuning.stringCount));
 
   useEffect(() => {
-    if (!visualFile) return;
+    if (!visualFile || !available) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void detectTabTuning(visualFile, mode.instrument.id, signal)
-      .catch(() => ({}))
-      .then(result => {
-        if (!signal.aborted) setPreview({ file: visualFile, result });
-      });
+    const file = visualFile;
+    async function inspect() {
+      const local = await detectTabTuning(file, mode.instrument.id, signal);
+      if (signal.aborted) return;
+      if (readWith && !local.conflict && !local.tuning && !local.vector) {
+        const result = await readTabHeader(readWith, file, local, mode.instrument.id, signal).catch(() => local);
+        if (!signal.aborted) setPreview({ file, result, attempted: readWith, readBy: result.tuning || result.candidate ? readWith : undefined });
+      } else {
+        setPreview({ file, result: local, attempted: readWith });
+      }
+    }
+    void inspect().catch(() => {
+      if (!signal.aborted) setPreview({ file, result: {}, attempted: readWith });
+    });
     return () => controller.abort();
-  }, [visualFile, mode.instrument.id]);
+  }, [visualFile, mode.instrument.id, readWith, available]);
 
   const selectTuning = (next: GuitarTuningConfig, useDetected = false) => {
     if (inferTuningInstrument(next) !== inferTuningInstrument(tabTuning)) {
@@ -187,6 +240,8 @@ export function UploadTabModal({
       setError(t('ui.tabFiles'));
       return;
     }
+    setForceAi(false);
+    setProgress(null);
     setSelectedFile(file);
     if (!songTitle || songTitle === selectedFile?.name.replace(/\.[^.]+$/, '')) setSongTitle(file.name.replace(/\.(pdf|png|jpe?g|webp|gp|gpx|musicxml|xml)$/i, ''));
   };
@@ -224,7 +279,9 @@ export function UploadTabModal({
       return;
     }
 
-    const geminiApiKey = data.geminiApiKey?.trim() || undefined;
+    const controller = new AbortController();
+    importController.current = controller;
+    const { signal } = controller;
 
     let ascii: string;
     let parsedBars: ReturnType<typeof parseAsciiTabToBars> | null = null;
@@ -248,13 +305,12 @@ export function UploadTabModal({
         }
         sourceFileName = selectedFile.name;
         const preferredInstrument: InstrumentFamily = inferTuningInstrument(tabTuning);
-        const result = await importTabFromFile(
-          selectedFile,
-          geminiApiKey,
-          setProgress,
-          preferredInstrument,
-          tabTuning,
-        );
+        const result = await importTabFromFile(selectedFile, {
+          provider, preferredInstrument, tuning: tabTuning, signal, staffPage: detection?.staffPage,
+          forceAi: Boolean(provider && forceAi),
+          onProgress: next => { if (!signal.aborted) setProgress(next); },
+        });
+        if (signal.aborted) return;
         ascii = result.ascii;
         parsedBars = result.bars;
         detectedBpm = result.bpm;
@@ -360,14 +416,18 @@ export function UploadTabModal({
       onImported(freshDoc);
       onClose();
     } catch (err) {
-      if (err instanceof GeminiKeyRequiredError) {
+      if (signal.aborted) return;
+      if (err instanceof TabKeyRequiredError) {
         setProgress(null);
-        setError(t('ui.geminiRequired'));
+        setError(t(providers.length ? 'tabs.offlineFailed' : 'ui.geminiRequired'));
       } else {
         setError(err instanceof Error ? err.message : String(err));
       }
     } finally {
-      setIsParsing(false);
+      if (importController.current === controller) {
+        importController.current = null;
+        setIsParsing(false);
+      }
     }
   };
 
@@ -378,13 +438,13 @@ export function UploadTabModal({
     <ModalDialog
       open={open}
       title={t('tabs.uploadTab')}
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={close}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" icon="upload_file" disabled={isParsing || inspecting} onClick={() => void handleImport()}>
+          <Button variant="primary" icon="upload_file" disabled={isParsing || inspecting || Boolean(offlineImage)} onClick={() => void handleImport()}>
             {isParsing
               ? progress?.phase === 'streaming'
                 ? t('ui.receiving')
@@ -394,238 +454,267 @@ export function UploadTabModal({
         </>
       }
     >
-      <div ref={tuningRow} className={styles.row}>
-        <SegmentedControl<'pdf' | 'ascii'>
-          ariaLabel={t('ui.tabSource')}
-          value={sourceMode}
-          onChange={setSourceMode}
-          options={[
-            { value: 'pdf', label: t('ui.chooseFile') },
-            { value: 'ascii', label: t('ui.pasteAscii') },
-          ]}
-        />
-        <TabTuningControl value={tabTuning} onChange={selectTuning} showLabel />
-      </div>
-      {visualFile && (
-        <TabImportPreview
-          detection={detection}
-          conflict={conflict}
-          onUseSuggestion={() => detected && selectTuning(detected, true)}
-        />
-      )}
-
-      <div className={styles.field}>
-        <label htmlFor={folderSelectId}>{t('ui.folderPath')}</label>
-        <select
-          id={folderSelectId}
-          name="targetFolder"
-          className={styles.brandedSelect}
-          value={targetFolderId}
-          onChange={(e) => setTargetFolderId(e.target.value)}
-        >
-          <option value="">{t('tabs.myTabs')}</option>
-          {folders.map((folder) => (
-            <option key={folder.id} value={folder.id}>
-              {formatFolderOptionPath(t('tabs.myTabs'), folders, folder.id)}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className={styles.gridTwo}>
-        <label className={styles.field}>
-          <span>
-            {t('ui.tabName')} <span className={styles.optionalTag}>({t('ui.optional')})</span>
-          </span>
-          <input
-            type="text"
-            name="songTitle"
-            value={songTitle}
-            onChange={(e) => setSongTitle(e.target.value)}
-            placeholder={sourceMode === 'pdf' ? t('ui.fromFile') : t('tabs.titleInput')}
+      <div inert={isParsing} className={styles.fields}>
+        <div ref={tuningRow} className={styles.row}>
+          <SegmentedControl<'pdf' | 'ascii'>
+            ariaLabel={t('ui.tabSource')}
+            value={sourceMode}
+            onChange={setSourceMode}
+            options={[
+              { value: 'pdf', label: t('ui.chooseFile') },
+              { value: 'ascii', label: t('ui.pasteAscii') },
+            ]}
           />
-        </label>
-        <label className={styles.field}>
-          <span>
-            {t('ui.artist')} <span className={styles.optionalTag}>({t('ui.optional')})</span>
-          </span>
-          <input
-            type="text"
-            name="songArtist"
-            value={songArtist}
-            onChange={(e) => setSongArtist(e.target.value)}
-            placeholder={sourceMode === 'pdf' ? t('ui.fromFile') : t('ui.artist')}
-          />
-        </label>
-      </div>
-
-      <fieldset className={styles.partFieldset}>
-        <legend className={styles.partLegend}>{t('ui.trackPart')}</legend>
-        <div className={styles.partGrid}>
-          {TRACK_ROLE_OPTIONS.map((opt) => {
-            const radioId = `${idPrefix}-role-${opt.value}`;
-            return (
-              <div key={opt.value} className={styles.partOption}>
-                <input
-                  id={radioId}
-                  type="radio"
-                  name={`${idPrefix}-trackRole`}
-                  value={opt.value}
-                  checked={trackRole === opt.value}
-                  onChange={() => handleRoleChange(opt.value)}
-                  className={styles.partRadio}
-                />
-                <label htmlFor={radioId} className={styles.partChip}>
-                  <span className={`material-symbols-outlined ${styles.partChipIcon}`} aria-hidden="true">
-                    {opt.icon}
-                  </span>
-                  <span>{t(opt.label)}</span>
-                </label>
-              </div>
-            );
-          })}
+          <TabTuningControl value={tabTuning} onChange={selectTuning} showLabel />
         </div>
-      </fieldset>
-
-      <div className={styles.gridTwo}>
-        <label className={styles.field}>
-          <span>{t('ui.trackName')}</span>
-          <input
-            type="text"
-            name="trackName"
-            value={trackName}
-            onChange={(e) => setTrackName(e.target.value)}
+        {visualFile && (
+          <TabImportPreview
+            detection={detection}
+            readBy={currentPreview?.readBy}
+            conflict={conflict}
+            onUseSuggestion={() => detected && selectTuning(detected, true)}
           />
-        </label>
+        )}
 
-        <label className={styles.field}>
-          <span>
-            BPM <span className={styles.optionalTag}>({t('ui.optional')})</span>
-          </span>
-          <input
-            type="text"
-            name="baseBpm"
-            inputMode="numeric"
-            pattern="\d{2,3}"
-            value={bpmInput}
-            onChange={(e) => {
-              setBpmInput(e.target.value);
-              if (error) setError(null);
-            }}
-            placeholder={sourceMode === 'pdf' ? t('ui.fromFile') : 'e.g. 140'}
-            aria-describedby={bpmHelpId}
-            aria-invalid={error?.includes('BPM') ? 'true' : undefined}
-          />
-          <span id={bpmHelpId} className={styles.fieldHint}>
-            {t(sourceMode === 'pdf' ? 'ui.fileTempo' : 'ui.asciiTempo')}
-          </span>
-        </label>
-      </div>
-
-      {sourceMode === 'pdf' ? (
-        <>
-          <input
-            ref={fileInputRef}
-            type="file"
-            name="tabPdf"
-            accept={SUPPORTED_TAB_FILE_ACCEPT}
-            hidden
-            aria-label={t('tabs.uploadTab')}
-            onChange={(e) => {
-              acceptTabFile(e.target.files?.[0] ?? null);
-              e.target.value = '';
-            }}
-          />
-          <button
-            type="button"
-            className={`${styles.fileDrop} ${isDraggingFile ? styles.fileDropActive : ''}`}
-            onClick={() => fileInputRef.current?.click()}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDraggingFile(true);
-            }}
-            onDragLeave={(e) => {
-              if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-              setIsDraggingFile(false);
-            }}
-            onDrop={handleDropPdf}
+        <div className={styles.field}>
+          <label htmlFor={folderSelectId}>{t('ui.folderPath')}</label>
+          <select
+            id={folderSelectId}
+            name="targetFolder"
+            className={styles.brandedSelect}
+            value={targetFolderId}
+            onChange={(e) => setTargetFolderId(e.target.value)}
           >
-            <span
-              className={`material-symbols-outlined ${styles.fileDropIcon}`}
-              aria-hidden="true"
-            >
-              upload_file
-            </span>
-            {selectedFile ? (
-              <>
-                <span className={styles.fileDropName}>{selectedFile.name}</span>
-                <span className={styles.fileDropMeta}>
-                  {(selectedFile.size / 1024).toFixed(0)} KB · {t('ui.replaceFile')}
-                </span>
-              </>
-            ) : (
-              <>
-                <span>{t('ui.tabFiles')}</span>
-                <span className={styles.fileDropMeta}>{ACCEPTED_TAB_EXTENSIONS.join(' · ')}</span>
-              </>
-            )}
-          </button>
+            <option value="">{t('tabs.myTabs')}</option>
+            {folders.map((folder) => (
+              <option key={folder.id} value={folder.id}>
+                {formatFolderOptionPath(t('tabs.myTabs'), folders, folder.id)}
+              </option>
+            ))}
+          </select>
+        </div>
 
-          <div className={styles.field}>
-            <span className={styles.fieldHint}>
-              {t('ui.offlineImport')}{' '}
-              {data.geminiApiKey?.trim()
-                ? t('ui.geminiImport', { model: GEMINI_TAB_MODEL })
-                : t('ui.geminiRequired')}
+        <div className={styles.gridTwo}>
+          <label className={styles.field}>
+            <span>
+              {t('ui.tabName')} <span className={styles.optionalTag}>({t('ui.optional')})</span>
             </span>
-            <Link
-              to="/settings#gemini"
-              onClick={(event) => {
-                if (
-                  event.metaKey ||
-                  event.ctrlKey ||
-                  event.shiftKey ||
-                  event.altKey ||
-                  event.button !== 0
-                ) {
-                  return;
-                }
-                event.preventDefault();
-                guardAction(() => {
-                  onClose();
-                  navigate('/settings#gemini');
-                });
-              }}
-              className={styles.settingsLink}
-            >
-              {t('nav.settings')} · {t('settings.gemini.title')}
-            </Link>
+            <input
+              type="text"
+              name="songTitle"
+              value={songTitle}
+              onChange={(e) => setSongTitle(e.target.value)}
+              placeholder={sourceMode === 'pdf' ? t('ui.fromFile') : t('tabs.titleInput')}
+            />
+          </label>
+          <label className={styles.field}>
+            <span>
+              {t('ui.artist')} <span className={styles.optionalTag}>({t('ui.optional')})</span>
+            </span>
+            <input
+              type="text"
+              name="songArtist"
+              value={songArtist}
+              onChange={(e) => setSongArtist(e.target.value)}
+              placeholder={sourceMode === 'pdf' ? t('ui.fromFile') : t('ui.artist')}
+            />
+          </label>
+        </div>
+
+        <fieldset className={styles.partFieldset}>
+          <legend className={styles.partLegend}>{t('ui.trackPart')}</legend>
+          <div className={styles.partGrid}>
+            {TRACK_ROLE_OPTIONS.map((opt) => {
+              const radioId = `${idPrefix}-role-${opt.value}`;
+              return (
+                <div key={opt.value} className={styles.partOption}>
+                  <input
+                    id={radioId}
+                    type="radio"
+                    name={`${idPrefix}-trackRole`}
+                    value={opt.value}
+                    checked={trackRole === opt.value}
+                    onChange={() => handleRoleChange(opt.value)}
+                    className={styles.partRadio}
+                  />
+                  <label htmlFor={radioId} className={styles.partChip}>
+                    <span className={`material-symbols-outlined ${styles.partChipIcon}`} aria-hidden="true">
+                      {opt.icon}
+                    </span>
+                    <span>{t(opt.label)}</span>
+                  </label>
+                </div>
+              );
+            })}
           </div>
-        </>
-      ) : (
-        <label className={styles.field}>
-          <span>
-            {t('ui.personalTab')} ·{' '}
-            {t(inferTuningInstrument(tabTuning) === 'bass' ? 'settings.workspace.bass' : 'settings.workspace.guitar')} ·{' '}
-            {t('settings.tuning.strings', { count: tabTuning.stringCount })}
-          </span>
-          <textarea
-            rows={8}
-            name="asciiTab"
-            className="mono-tabular"
-            value={asciiInput}
-            onChange={(e) => setAsciiInput(e.target.value)}
-            placeholder={
-              inferTuningInstrument(tabTuning) === 'bass'
-                ? `G|----------------|\nD|--------5---7---|\nA|----3---3---5---|\nE|0-0-------------|`
-                : `e|----------------|\nB|----------------|\nG|----------------|\nD|--------5---7---|\nA|----3---3---5---|\nE|0-0-------------|`
-            }
-          />
-        </label>
-      )}
+        </fieldset>
 
+        <div className={styles.gridTwo}>
+          <label className={styles.field}>
+            <span>{t('ui.trackName')}</span>
+            <input
+              type="text"
+              name="trackName"
+              value={trackName}
+              onChange={(e) => setTrackName(e.target.value)}
+            />
+          </label>
+
+          <label className={styles.field}>
+            <span>
+              BPM <span className={styles.optionalTag}>({t('ui.optional')})</span>
+            </span>
+            <input
+              type="text"
+              name="baseBpm"
+              inputMode="numeric"
+              pattern="\d{2,3}"
+              value={bpmInput}
+              onChange={(e) => {
+                setBpmInput(e.target.value);
+                if (error) setError(null);
+              }}
+              placeholder={sourceMode === 'pdf' ? t('ui.fromFile') : 'e.g. 140'}
+              aria-describedby={bpmHelpId}
+              aria-invalid={error?.includes('BPM') ? 'true' : undefined}
+            />
+            <span id={bpmHelpId} className={styles.fieldHint}>
+              {t(sourceMode === 'pdf' ? 'ui.fileTempo' : 'ui.asciiTempo')}
+            </span>
+          </label>
+        </div>
+
+        {sourceMode === 'pdf' ? (
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              name="tabPdf"
+              accept={SUPPORTED_TAB_FILE_ACCEPT}
+              hidden
+              aria-label={t('tabs.uploadTab')}
+              onChange={(e) => {
+                acceptTabFile(e.target.files?.[0] ?? null);
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              className={`${styles.fileDrop} ${isDraggingFile ? styles.fileDropActive : ''}`}
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingFile(true);
+              }}
+              onDragLeave={(e) => {
+                if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                setIsDraggingFile(false);
+              }}
+              onDrop={handleDropPdf}
+            >
+              <span
+                className={`material-symbols-outlined ${styles.fileDropIcon}`}
+                aria-hidden="true"
+              >
+                upload_file
+              </span>
+              {selectedFile ? (
+                <>
+                  <span className={styles.fileDropName}>{selectedFile.name}</span>{' '}
+                  <span className={styles.fileDropMeta}>
+                    {(selectedFile.size / 1024).toFixed(0)} KB · {t('ui.replaceFile')}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span>{t('ui.tabFiles')}</span>{' '}
+                  <span className={styles.fileDropMeta}>{ACCEPTED_TAB_EXTENSIONS.join(' · ')}</span>
+                </>
+              )}
+            </button>
+
+            <div className={styles.field}>
+              {providers.length > 0 && (!selectedFile || visualFile) && (
+                <>
+                  <label className={styles.field}>
+                    {t('tabs.aiProvider')}
+                    <select className={styles.brandedSelect} value={provider ?? 'offline'}
+                      onChange={event => {
+                        setChoice(event.target.value as TabProvider | 'offline');
+                        setForceAi(false);
+                        setError(null);
+                      }}>
+                      {providers.map(id => <option key={id} value={id}>{PROVIDER_NAME[id]}</option>)}
+                      <option value="offline">{t('tabs.localOnly')}</option>
+                    </select>
+                  </label>
+                  {provider && pdf && (
+                    <label className={styles.aiOverride}>
+                      <input type="checkbox" checked={forceAi} onChange={event => setForceAi(event.target.checked)} />
+                      {t('tabs.forceAi')}
+                    </label>
+                  )}
+                </>
+              )}
+              <span className={styles.fieldHint}>
+                {!forceAi && t('ui.offlineImport')}{' '}
+                {provider
+                  ? t('ui.geminiImport', { model: provider === 'openai' ? OPENAI_TAB_MODEL : GEMINI_TAB_MODEL })
+                  : (!providers.length || offlineImage) && t('ui.geminiRequired')}
+              </span>
+              <Link
+                to="/settings#gemini"
+                onClick={(event) => {
+                  if (
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey ||
+                    event.button !== 0
+                  ) {
+                    return;
+                  }
+                  event.preventDefault();
+                  guardAction(() => {
+                    close();
+                    navigate('/settings#gemini');
+                  });
+                }}
+                className={styles.settingsLink}
+              >
+                {t('nav.settings')} · {t('settings.gemini.title')}
+              </Link>
+            </div>
+          </>
+        ) : (
+          <label className={styles.field}>
+            <span>
+              {t('ui.personalTab')} ·{' '}
+              {t(inferTuningInstrument(tabTuning) === 'bass' ? 'settings.workspace.bass' : 'settings.workspace.guitar')} ·{' '}
+              {t('settings.tuning.strings', { count: tabTuning.stringCount })}
+            </span>
+            <textarea
+              rows={8}
+              name="asciiTab"
+              className="mono-tabular"
+              value={asciiInput}
+              onChange={(e) => setAsciiInput(e.target.value)}
+              placeholder={
+                inferTuningInstrument(tabTuning) === 'bass'
+                  ? `G|----------------|\nD|--------5---7---|\nA|----3---3---5---|\nE|0-0-------------|`
+                  : `e|----------------|\nB|----------------|\nG|----------------|\nD|--------5---7---|\nA|----3---3---5---|\nE|0-0-------------|`
+              }
+            />
+          </label>
+        )}
+      </div>
       {progress && (isParsing || error) && (
-        <div className={styles.statusPanel} role="status" aria-live="polite">
+        <div
+          className={styles.statusPanel}
+          role="status"
+          aria-live="polite"
+          aria-label={t('ui.progress')}
+        >
           <div className={styles.statusTop}>
             <div className={styles.statusLeft}>
               <span

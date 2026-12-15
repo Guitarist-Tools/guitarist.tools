@@ -1,4 +1,27 @@
 @layer components {
+  .fields {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .aiOverride {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: var(--target-size);
+  }
+
+  .field .aiOverride input {
+    flex: none;
+    min-block-size: 0;
+    inline-size: 1rem;
+    block-size: 1rem;
+    padding: 0;
+    accent-color: var(--accent-primary);
+  }
+
   .row {
     display: flex;
     flex-wrap: wrap;
@@ -48,6 +71,10 @@
     color: var(--text-secondary);
     font-size: var(--text-xs);
     line-height: 1.4;
+  }
+
+  .evidence p {
+    margin: 0;
   }
 
   .evidence strong {

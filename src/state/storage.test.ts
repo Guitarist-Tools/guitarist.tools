@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createInitialPracticeData,
   readPracticeSnapshot,
+  savePracticeData,
   removeCustomWorkout,
 } from './storage';
 
@@ -36,6 +37,38 @@ describe('readPracticeSnapshot', () => {
     const snapshot = readPracticeSnapshot();
     expect(snapshot.unreadable).toBe(false);
     expect(snapshot.data.version).toBe(2);
+  });
+
+  it('removes legacy keys on first read without losing embedded studies or unknown fields', () => {
+    const preserved = { version: 2, language: 'de', studies: [{ id: 'old-study' }], futurePreference: true };
+    const credentials = { geminiApiKey: { value: 'legacy' }, openaiApiKey: 'secret', openAiApiKey: 12, openAIApiKey: null };
+    let raw = JSON.stringify({ ...preserved, ...credentials });
+    const setItem = vi.fn((_key: string, value: string) => { raw = value; });
+    vi.stubGlobal('window', { localStorage: { getItem: () => raw, setItem } });
+    const snapshot = readPracticeSnapshot();
+    expect(snapshot.unreadable).toBe(false);
+    expect(snapshot.data.language).toBe('de');
+    expect(JSON.parse(raw)).toEqual(preserved);
+    readPracticeSnapshot();
+    expect(setItem).toHaveBeenCalledOnce();
+
+    const saved = savePracticeData({ ...snapshot.data, ...credentials });
+    expect(saved).toBe(raw);
+    for (const key of Object.keys(credentials)) {
+      expect(snapshot.data).not.toHaveProperty(key);
+      expect(JSON.parse(saved)).not.toHaveProperty(key);
+    }
+  });
+
+  it('keeps readable settings and discards credentials if migration cannot write storage', () => {
+    vi.stubGlobal('window', { localStorage: {
+      getItem: () => JSON.stringify({ version: 2, language: 'de', geminiApiKey: 'legacy' }),
+      setItem: () => { throw new DOMException('Blocked', 'SecurityError'); },
+    } });
+    const snapshot = readPracticeSnapshot();
+    expect(snapshot.unreadable).toBe(false);
+    expect(snapshot.data.language).toBe('de');
+    expect(snapshot.data).not.toHaveProperty('geminiApiKey');
   });
 
   it('marks corrupt JSON and unsupported versions as unreadable', () => {

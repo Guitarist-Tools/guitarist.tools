@@ -262,7 +262,6 @@ export interface PracticeData {
   activeRigId?: string;
   /** Whether the active rig preset plays live globally across all pages and app restarts (false = Bypass). */
   globalRigEnabled?: boolean;
-  geminiApiKey?: string;
   /** User-selected interface language persisted across sessions; defaults to `'en'`. */
   language?: LocaleCode;
   /** Whether to automatically check GitHub Releases for newer versions on launch & every 2 hours; defaults to `true`. */

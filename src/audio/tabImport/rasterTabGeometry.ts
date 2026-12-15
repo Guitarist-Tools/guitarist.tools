@@ -113,6 +113,18 @@ export function groupRasterStaffLines(
     }
     i = end;
   }
+
+  // On dual-staff pages (e.g. 5-line bass notation above 5-line bass TAB), standard notation staves
+  // have noticeably tighter line spacing than TAB staves; keep the wider TAB staves.
+  if (groups.length >= 2) {
+    const maxObservedGap = Math.max(...groups.map((g) => g.gap));
+    const minTabGap = maxObservedGap * 0.80;
+    const hasNarrowFiveLine = groups.some((g) => g.staffYs.length === 5 && g.gap < minTabGap);
+    if (hasNarrowFiveLine) {
+      const filtered = groups.filter((g) => g.staffYs.length !== 5 || g.gap >= minTabGap);
+      if (filtered.length > 0) return filtered;
+    }
+  }
   return groups;
 }
 

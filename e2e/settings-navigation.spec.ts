@@ -117,14 +117,55 @@ test('desktop app includes Audio, Sync and MCP in the section order', async ({ p
   await expect(page.getByRole('heading', { name: 'Audio interface', exact: true })).toBeInViewport();
 });
 
-test('the Gemini link stays on AI when desktop model details load', async ({ page }) => {
+test('the legacy Gemini link stays on AI tab import when desktop model details load', async ({ page }) => {
   await installDesktopHarness(page);
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/settings#gemini');
   await expect(page.getByText('HT-Demucs 6-Stem', { exact: true })).toBeVisible();
   await expect(page.locator('main nav [aria-current]')).toHaveAccessibleName('AI');
-  await expect(page.getByRole('heading', { name: 'Gemini API key' })).toBeFocused();
-  await expect(page.locator('input[name=geminiApiKey]')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('heading', { name: 'AI tab import' })).toBeFocused();
+  for (const name of ['OpenAI API key', 'Gemini API key']) {
+    await expect(page.getByRole('form', { name }).locator('input[type=password]')).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test('desktop scan consent is opt-in per provider and clears with the key', async ({ page }) => {
+  await installDesktopHarness(page);
+  await openSettings(page);
+  const openai = page.getByRole('form', { name: 'OpenAI API key' });
+  const gemini = page.getByRole('form', { name: 'Gemini API key' });
+  for (const form of [openai, gemini]) {
+    const field = form.locator('input[type=password]');
+    await expect(form.getByRole('checkbox')).toHaveCount(0);
+    await field.fill('mock-session-only');
+    await form.getByRole('button', { name: 'Use for this session' }).click();
+    await expect(field).toHaveValue('');
+    await expect(form.getByRole('checkbox')).not.toBeChecked();
+  }
+  await openai.getByRole('checkbox', { name: /OpenAI/ }).check();
+  await expect(gemini.getByRole('checkbox', { name: /Gemini/ })).not.toBeChecked();
+  await openai.getByRole('button', { name: 'Clear OpenAI API key' }).click();
+  await expect(openai.getByRole('checkbox')).toHaveCount(0);
+  await expect(gemini.getByRole('checkbox')).toBeVisible();
+  await openai.locator('input[type=password]').fill('mock-replacement');
+  await openai.getByRole('button', { name: 'Use for this session' }).click();
+  await expect(openai.getByRole('checkbox')).not.toBeChecked();
+});
+
+test('web offers Gemini for the current page session only', async ({ page }) => {
+  await openSettings(page);
+  await expect(page.getByRole('form', { name: 'OpenAI API key' })).toHaveCount(0);
+  const form = page.getByRole('form', { name: 'Gemini API key' });
+  const field = form.locator('input[type=password]');
+  await field.fill('web-key-for-test');
+  await field.press('Enter');
+  await expect(form.getByRole('checkbox')).toBeVisible();
+  await expect(field).toHaveValue('');
+  const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
+  expect(stored).not.toContain('web-key-for-test');
+  await page.reload();
+  await expect(form).toContainText('Not set');
+  await expect(form.getByRole('checkbox')).toHaveCount(0);
 });
 
 test('backup errors and destructive actions explain what happens to saved chord sequences', async ({ page }) => {
@@ -166,7 +207,7 @@ test.describe('Compact Settings picker', () => {
       await expect(picker).toHaveAccessibleName(new RegExp(section));
       const control = section === 'Data'
         ? page.getByRole('button', { name: 'Export JSON' })
-        : page.getByRole('heading', { name: 'Gemini API key' });
+        : page.getByRole('heading', { name: 'AI tab import' });
       await expect(control).toBeInViewport();
       await toggle.tap();
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -183,13 +224,13 @@ test.describe('Compact Settings picker', () => {
       name: 'scan.png', mimeType: 'image/png', buffer: Buffer.from('scan'),
     });
     await modal.getByRole('button', { name: 'Import and edit' }).tap();
-    await expect(modal.getByRole('alert')).toContainText('require a Gemini API key');
-    const link = modal.getByRole('link', { name: /Gemini API key/ });
+    await expect(modal.getByRole('alert')).toContainText('Set an API key in Settings for scans and images.');
+    const link = modal.getByRole('link', { name: /AI tab import/ });
     expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await link.tap();
     await expect(page.locator('#settings-ai button')).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByRole('heading', { name: 'Gemini API key' })).toBeFocused();
-    await expect(page.locator('input[name=geminiApiKey]')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('heading', { name: 'AI tab import' })).toBeFocused();
+    await expect(page.getByRole('form', { name: 'Gemini API key' }).locator('input[type=password]')).toBeInViewport({ ratio: 1 });
     await expect(page.locator('main nav button[aria-expanded]')).toHaveAccessibleName(/AI/);
   });
 

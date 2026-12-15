@@ -23,7 +23,7 @@ import { AudioInterfaceSettingsCard } from '../components/settings/AudioInterfac
 import { DesktopStorageCard } from '../components/settings/DesktopStorageCard';
 import { DeviceSyncCard } from '../components/settings/DeviceSyncCard';
 import { ExperimentalFeaturesCard } from '../components/settings/ExperimentalFeaturesCard';
-import { GeminiApiSettingsCard } from '../components/settings/GeminiApiSettingsCard';
+import { TabAiSettingsCard } from '../components/settings/TabAiSettingsCard';
 import { GuitarTuningCard } from '../components/settings/GuitarTuningCard';
 import { LeftHandedSettingsCard } from '../components/settings/LeftHandedSettingsCard';
 import { ModelManagerCard } from '../components/settings/ModelManagerCard';
@@ -168,7 +168,7 @@ export default function SettingsPage() {
           <>
             {!isMobileNativeApp && <ExperimentalFeaturesCard />}
             {isDesktopApp && !isMobileNativeApp && <ModelManagerCard />}
-            <GeminiApiSettingsCard />
+            <TabAiSettingsCard />
           </>
         }
         mcp={isDesktopApp && !isMobileNativeApp && <McpSettingsCard />}
@@ -180,9 +180,6 @@ export default function SettingsPage() {
                 <div>
                   <h3 className={styles.sectionTitle}>{t('settings.backup.title')}</h3>
                   <p className={styles.sectionSub}>{t('settings.backup.sub')}</p>
-                  {data.geminiApiKey && (
-                    <p className={styles.sectionSub}>{t('settings.backup.includesKey')}</p>
-                  )}
                 </div>
 
                 <div className={styles.btnGroup}>

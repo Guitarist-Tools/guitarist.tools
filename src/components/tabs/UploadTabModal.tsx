@@ -316,7 +316,7 @@ export function UploadTabModal({
     if (nextTuning !== tabTuning) setTabTuning(nextTuning);
   };
 
-  const handleImport = async () => {
+  const handleImport = async (retryWithAi = false) => {
     setError(null);
     const precheckBpm = resolveImportedBpm(bpmInput);
     if ('error' in precheckBpm) {
@@ -348,11 +348,13 @@ export function UploadTabModal({
           setError(t('ui.tabFiles'));
           return;
         }
+        if (retryWithAi && provider) setForceAi(true);
         sourceFileName = selectedFile.name;
         const preferredInstrument: InstrumentFamily = inferTuningInstrument(tabTuning);
+        const useAi = Boolean(provider && (forceAi || retryWithAi));
         const result = await importTabFromFile(selectedFile, {
           provider, preferredInstrument, tuning: tabTuning, signal, staffPage: detection?.staffPage,
-          vectorPreview: vector, forceAi: Boolean(provider && forceAi),
+          vectorPreview: useAi ? undefined : vector, forceAi: useAi,
           onProgress: next => { if (!signal.aborted) setProgress(next); },
         });
         if (signal.aborted) return;
@@ -528,6 +530,12 @@ export function UploadTabModal({
             vector={vector}
             provider={provider}
             hasProviders={providers.length > 0}
+            forceAi={forceAi}
+            canRetryWithAi={!isParsing && !inspecting && Boolean(provider)}
+            onRetryWithAi={() => {
+              if (!provider || isParsing || inspecting) return;
+              void handleImport(true);
+            }}
           />
         )}
 

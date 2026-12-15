@@ -17,6 +17,9 @@ interface Props {
   vector?: VectorPdfPreview;
   provider?: TabProvider;
   hasProviders?: boolean;
+  forceAi?: boolean;
+  canRetryWithAi?: boolean;
+  onRetryWithAi?: () => void;
 }
 
 function describeTuning(tuning: GuitarTuningConfig) {
@@ -37,7 +40,17 @@ function ranges(numbers: readonly number[]) {
 }
 
 export function TabImportPreview({
-  detection, readBy, conflict, onUseSuggestion, checkingScore, vector, provider, hasProviders,
+  detection,
+  readBy,
+  conflict,
+  onUseSuggestion,
+  checkingScore,
+  vector,
+  provider,
+  hasProviders,
+  forceAi = false,
+  canRetryWithAi = false,
+  onRetryWithAi,
 }: Props) {
   const { t } = useI18n();
   const source = [
@@ -51,6 +64,18 @@ export function TabImportPreview({
   const count = detection?.stringCount;
   const tuning = detection?.tuning;
   const hasStringCountConflict = Boolean(count && vector && count !== vector.tuning.stringCount);
+  const hasFlaggedScore = Boolean(
+    result &&
+      review &&
+      (review.irregularGridBars.length > 0 || review.uncertainLayoutPages.length > 0),
+  );
+  const showUseSuggestion = Boolean(tuning && conflict);
+  const showRetryWithAi = Boolean(
+    !forceAi &&
+      provider &&
+      onRetryWithAi &&
+      (hasFlaggedScore || Boolean(result && conflict)),
+  );
 
   return (
     <div className={styles.preview}>
@@ -100,8 +125,24 @@ export function TabImportPreview({
           </p>
         )}
       </div>
-      {tuning && conflict && (
-        <Button size="sm" onClick={onUseSuggestion}>{t('tabs.useSuggestion')}</Button>
+      {(showUseSuggestion || showRetryWithAi) && (
+        <div className={styles.previewActions}>
+          {showUseSuggestion && (
+            <Button size="sm" onClick={onUseSuggestion}>{t('tabs.useSuggestion')}</Button>
+          )}
+          {showRetryWithAi && provider && (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="auto_awesome"
+              disabled={!canRetryWithAi}
+              title={t('tabs.retryWithAiTitle', { provider: PROVIDER_NAME[provider] })}
+              onClick={onRetryWithAi}
+            >
+              {t('tabs.retryWithAi')}
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );

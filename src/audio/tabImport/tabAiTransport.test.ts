@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getRuntimeCapabilities } from '../runtimeCapabilities';
-import { postTabAi, setTabKey } from './tabAiTransport';
+import {
+  forgetTabKey,
+  getTabKeyStatus,
+  postTabAi,
+  setTabKey,
+  TabKeyError,
+} from './tabAiTransport';
 
 vi.mock('../runtimeCapabilities', () => ({
   getRuntimeCapabilities: vi.fn(() => ({
@@ -38,12 +44,66 @@ afterEach(async () => {
 
 describe('tabAiTransport', () => {
   it('validates web Gemini API key characters and length immediately in setTabKey', async () => {
-    await expect(setTabKey('gemini', 'valid-key_123')).resolves.toBeUndefined();
-    await expect(setTabKey('gemini', '')).resolves.toBeUndefined();
+    await expect(setTabKey('gemini', 'valid-key_123')).resolves.toEqual({
+      configured: true,
+      remembered: false,
+      storeAvailable: false,
+      storedForSessionOnly: false,
+    });
+    await expect(setTabKey('gemini', '')).resolves.toEqual({
+      configured: false,
+      remembered: false,
+      storeAvailable: false,
+      storedForSessionOnly: false,
+    });
     await expect(setTabKey('gemini', 'bad key with spaces')).rejects.toThrow(/Invalid API key/);
     await expect(setTabKey('gemini', 'bad\nkey')).rejects.toThrow(/Invalid API key/);
     await expect(setTabKey('gemini', 'k'.repeat(1025))).rejects.toThrow(/Invalid API key/);
     await expect(setTabKey('gemini', 'key-é')).rejects.toThrow(/Invalid API key/);
+  });
+
+  it('forwards desktop remember option and forgetTabKey to Tauri IPC commands', async () => {
+    runtimeMock.mockReturnValue({
+      isDesktopApp: true,
+      isMobileNativeApp: false,
+    } as ReturnType<typeof getRuntimeCapabilities>);
+
+    const rememberedStatus = {
+      configured: true,
+      remembered: true,
+      storeAvailable: true,
+      storedForSessionOnly: false,
+    };
+    invokeMock.mockResolvedValueOnce(rememberedStatus);
+    await expect(setTabKey('openai', 'sk-test', { remember: true })).resolves.toEqual(rememberedStatus);
+    expect(invokeMock).toHaveBeenCalledWith('tab_ai_set_key', {
+      provider: 'openai',
+      key: 'sk-test',
+      remember: true,
+    });
+
+    invokeMock.mockResolvedValueOnce(rememberedStatus);
+    await expect(getTabKeyStatus('openai')).resolves.toEqual(rememberedStatus);
+
+    const clearedStatus = {
+      configured: false,
+      remembered: false,
+      storeAvailable: true,
+      storedForSessionOnly: false,
+    };
+    invokeMock.mockResolvedValueOnce(clearedStatus);
+    await expect(forgetTabKey('openai')).resolves.toEqual(clearedStatus);
+    expect(invokeMock).toHaveBeenCalledWith('tab_ai_forget_key', { provider: 'openai' });
+
+    invokeMock.mockRejectedValueOnce('keystore_delete_failed');
+    await expect(forgetTabKey('openai')).rejects.toSatisfy(
+      (err: unknown) => err instanceof TabKeyError && err.code === 'keystore_delete_failed',
+    );
+
+    invokeMock.mockRejectedValueOnce('keystore_save_failed');
+    await expect(setTabKey('openai', 'sk-test', { remember: true })).rejects.toSatisfy(
+      (err: unknown) => err instanceof TabKeyError && err.code === 'keystore_save_failed',
+    );
   });
 
   it('enforces the 32 MiB decoded response cap for web Gemini streams', async () => {

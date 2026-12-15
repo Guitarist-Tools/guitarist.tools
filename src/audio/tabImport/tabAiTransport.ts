@@ -37,21 +37,154 @@ export function canReadHeader(provider: TabProvider) {
   return headerConsent.has(provider);
 }
 
-export async function setTabKey(provider: TabProvider, value: string) {
+export interface TabKeyStatus {
+  readonly configured: boolean;
+  readonly remembered: boolean;
+  readonly storeAvailable: boolean;
+  readonly storedForSessionOnly: boolean;
+}
+
+export interface SetTabKeyOptions {
+  readonly remember?: boolean;
+}
+
+export type TabKeyErrorCode =
+  | 'invalid_key'
+  | 'keystore_delete_failed'
+  | 'keystore_save_failed'
+  | 'desktop_required'
+  | 'unknown';
+
+const TAB_KEY_ERROR_CODES: ReadonlySet<string> = new Set<TabKeyErrorCode>([
+  'invalid_key',
+  'keystore_delete_failed',
+  'keystore_save_failed',
+]);
+
+/** Typed error thrown when storing or forgetting a tab import API key fails. */
+export class TabKeyError extends Error {
+  readonly code: TabKeyErrorCode;
+
+  constructor(code: TabKeyErrorCode, message: string) {
+    super(message);
+    this.name = 'TabKeyError';
+    this.code = code;
+  }
+}
+
+function toTabKeyError(error: unknown): TabKeyError {
+  if (error instanceof TabKeyError) return error;
+  const raw = typeof error === 'string'
+    ? error
+    : error instanceof Error
+      ? error.message
+      : '';
+  if (TAB_KEY_ERROR_CODES.has(raw)) {
+    return new TabKeyError(raw as TabKeyErrorCode, raw);
+  }
+  return new TabKeyError('unknown', raw || 'Key update failed.');
+}
+
+function normalizeKeyStatus(raw: unknown, fallbackConfigured: boolean): TabKeyStatus {
+  if (raw && typeof raw === 'object') {
+    const candidate = raw as Partial<TabKeyStatus>;
+    if (typeof candidate.configured === 'boolean') {
+      return {
+        configured: candidate.configured,
+        remembered: Boolean(candidate.remembered),
+        storeAvailable: Boolean(candidate.storeAvailable),
+        storedForSessionOnly: Boolean(candidate.storedForSessionOnly),
+      };
+    }
+  }
+  return {
+    configured: fallbackConfigured,
+    remembered: false,
+    storeAvailable: false,
+    storedForSessionOnly: false,
+  };
+}
+
+export async function getTabKeyStatus(provider: TabProvider): Promise<TabKeyStatus> {
+  if (!isTabAiDesktop()) {
+    return {
+      configured: provider === 'gemini' && Boolean(webGeminiKey),
+      remembered: false,
+      storeAvailable: false,
+      storedForSessionOnly: false,
+    };
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  try {
+    const raw = await invoke<TabKeyStatus | null>('tab_ai_key_status', { provider });
+    if (raw && typeof raw === 'object' && typeof raw.configured === 'boolean') {
+      return normalizeKeyStatus(raw, raw.configured);
+    }
+  } catch {
+    // Fall back to tab_ai_has_key if running against an older mock harness.
+  }
+  const hasKey = await invoke<boolean>('tab_ai_has_key', { provider }).catch(() => false);
+  return {
+    configured: Boolean(hasKey),
+    remembered: false,
+    storeAvailable: false,
+    storedForSessionOnly: false,
+  };
+}
+
+export async function setTabKey(
+  provider: TabProvider,
+  value: string,
+  options?: SetTabKeyOptions,
+): Promise<TabKeyStatus> {
   const key = value.trim();
+  const remember = Boolean(options?.remember && isTabAiDesktop() && key);
+  let status: TabKeyStatus;
   if (isTabAiDesktop()) {
     const { invoke } = await import('@tauri-apps/api/core');
-    await invoke('tab_ai_set_key', { provider, key });
+    try {
+      const raw = await invoke<TabKeyStatus | null>('tab_ai_set_key', { provider, key, remember });
+      status = normalizeKeyStatus(raw, Boolean(key));
+    } catch (error) {
+      throw toTabKeyError(error);
+    }
   } else if (provider === 'gemini') {
     if (key && (key.length > MAX_KEY_LENGTH || !VALID_KEY_PATTERN.test(key))) {
-      throw new Error('Invalid API key format.');
+      throw new TabKeyError('invalid_key', 'Invalid API key format.');
     }
     webGeminiKey = key;
+    status = {
+      configured: Boolean(key),
+      remembered: false,
+      storeAvailable: false,
+      storedForSessionOnly: false,
+    };
   } else {
-    throw new Error('OpenAI imports require the desktop app.');
+    throw new TabKeyError('desktop_required', 'OpenAI imports require the desktop app.');
   }
   if (key) preferred = provider;
   else headerConsent.delete(provider);
+  return status;
+}
+
+export async function forgetTabKey(provider: TabProvider): Promise<TabKeyStatus> {
+  headerConsent.delete(provider);
+  if (!isTabAiDesktop()) {
+    if (provider === 'gemini') webGeminiKey = '';
+    return {
+      configured: false,
+      remembered: false,
+      storeAvailable: false,
+      storedForSessionOnly: false,
+    };
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  try {
+    const raw = await invoke<TabKeyStatus | null>('tab_ai_forget_key', { provider });
+    return normalizeKeyStatus(raw, false);
+  } catch (error) {
+    throw toTabKeyError(error);
+  }
 }
 
 export async function configuredProviders(): Promise<TabProvider[]> {

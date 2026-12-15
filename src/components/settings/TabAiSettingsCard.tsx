@@ -1,140 +1,252 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useId, useRef } from 'react';
 import {
-  canReadHeader,
-  configuredProviders,
   isTabAiDesktop,
   PROVIDER_NAME,
-  setHeaderConsent,
-  setTabKey,
+  type TabKeyStatus,
   type TabProvider,
 } from '../../audio/tabImport/tabAiTransport';
 import { useI18n } from '../../i18n/useI18n';
 import { Badge, Button, Card } from '../ui/Primitives';
-import { showAppToast } from '../ui/AppToast';
 import styles from '../../pages/SettingsPage.module.css';
+import { useTabKeyForm, useTabKeyStatuses } from './useTabKeyForm';
 
-interface ProviderKeyFormProps {
-  provider: TabProvider;
-  configured: boolean | undefined;
-  helpId: string;
-  onConfigured: (active: boolean) => void;
+interface ProviderKeyActionsProps {
+  readonly label: string;
+  readonly visible: boolean;
+  readonly disabled: boolean;
+  readonly hasDraft: boolean;
+  readonly configured: boolean;
+  readonly remembered: boolean;
+  readonly effectiveRemember: boolean;
+  readonly onToggleVisible: () => void;
+  readonly onRemove: () => void;
 }
 
-function ProviderKeyForm({ provider, configured, helpId, onConfigured }: ProviderKeyFormProps) {
+function ProviderKeyActions({
+  label,
+  visible,
+  disabled,
+  hasDraft,
+  configured,
+  remembered,
+  effectiveRemember,
+  onToggleVisible,
+  onRemove,
+}: ProviderKeyActionsProps) {
   const { t } = useI18n();
-  const labelId = useId();
-  const inputId = useId();
-  const input = useRef<HTMLInputElement>(null);
-  const [hasDraft, setHasDraft] = useState(false);
-  const [visible, setVisible] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [scan, setScan] = useState(() => canReadHeader(provider));
-  const name = PROVIDER_NAME[provider];
-  const label = `${name} ${t('settings.gemini.apiKey')}`;
-  const disabled = busy || configured === undefined;
+  return (
+    <>
+      <Button
+        size="sm"
+        icon={visible ? 'visibility_off' : 'visibility'}
+        aria-pressed={visible}
+        onClick={onToggleVisible}
+        disabled={disabled}
+      >
+        {visible ? t('common.hide') : t('common.show')}
+        <span className="sr-only"> {label}</span>
+      </Button>
+      <Button type="submit" variant="primary" size="sm" disabled={disabled || !hasDraft}>
+        {effectiveRemember ? t('settings.gemini.saveOnDevice') : t('settings.gemini.saveKey')}
+        <span className="sr-only"> {label}</span>
+      </Button>
+      {(configured || remembered) && (
+        <Button
+          variant="ghost"
+          size="sm"
+          icon="delete"
+          disabled={disabled}
+          onClick={onRemove}
+        >
+          {remembered ? t('settings.gemini.forgetKey') : t('common.clear')}
+          <span className="sr-only"> {label}</span>
+        </Button>
+      )}
+    </>
+  );
+}
 
-  async function updateKey(value: string) {
-    setBusy(true);
-    setVisible(false);
-    try {
-      await setTabKey(provider, value);
-      if (input.current) input.current.value = '';
-      setHasDraft(false);
-      setHeaderConsent(provider, false);
-      setScan(false);
-      onConfigured(Boolean(value));
-      showAppToast({
-        tone: 'success',
-        message: value ? t('settings.gemini.savedToast') : t('settings.gemini.clearedToast'),
-      });
-    } catch {
-      showAppToast({ tone: 'danger', message: t('settings.gemini.keyError') });
-    } finally {
-      setBusy(false);
-    }
-  }
+interface ProviderKeyCheckboxesProps {
+  readonly isDesktop: boolean;
+  readonly statusLoaded: boolean;
+  readonly label: string;
+  readonly providerName: string;
+  readonly configured: boolean;
+  readonly storeAvailable: boolean;
+  readonly disabled: boolean;
+  readonly rememberLocked: boolean;
+  readonly effectiveRemember: boolean;
+  readonly unavailableHintId?: string;
+  readonly scan: boolean;
+  readonly onRememberChange: (checked: boolean) => void;
+  readonly onScanChange: (checked: boolean) => void;
+}
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const value = input.current?.value.trim();
-    if (!disabled && value) void updateKey(value);
-  }
+function ProviderKeyCheckboxes({
+  isDesktop,
+  statusLoaded,
+  label,
+  providerName,
+  configured,
+  storeAvailable,
+  disabled,
+  rememberLocked,
+  effectiveRemember,
+  unavailableHintId,
+  scan,
+  onRememberChange,
+  onScanChange,
+}: ProviderKeyCheckboxesProps) {
+  const { t } = useI18n();
+  const requiresKeyHintId = useId();
+  const showRequiresKeyHint = isDesktop && statusLoaded && storeAvailable && rememberLocked;
+  const rememberDescribedBy = !storeAvailable
+    ? unavailableHintId
+    : showRequiresKeyHint
+      ? requiresKeyHintId
+      : undefined;
 
   return (
-    <form className={styles.apiKeyForm} aria-labelledby={labelId} autoComplete="off" onSubmit={submit}>
-      <div className={styles.inlineTitleRow}>
-        <label id={labelId} htmlFor={inputId} className={styles.subOptionLabel}>{label}</label>
-        {configured !== undefined && (
-          <Badge tone={configured ? 'success' : 'neutral'}>
-            {configured ? t('common.configured') : t('common.notSet')}
-          </Badge>
-        )}
-      </div>
-      <div className={styles.apiKeyRow}>
-        <input
-          ref={input}
-          id={inputId}
-          type={visible ? 'text' : 'password'}
-          data-unsaved={hasDraft || undefined}
-          onChange={(event) => setHasDraft(Boolean(event.target.value.trim()))}
-          aria-describedby={helpId}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          enterKeyHint="done"
-          disabled={disabled}
-          className={`${styles.apiKeyInput} mono-tabular`}
-        />
-        <Button
-          size="sm"
-          icon={visible ? 'visibility_off' : 'visibility'}
-          aria-pressed={visible}
-          onClick={() => setVisible(!visible)}
-          disabled={disabled}
-        >
-          {visible ? t('common.hide') : t('common.show')}<span className="sr-only"> {label}</span>
-        </Button>
-        <Button type="submit" variant="primary" size="sm" disabled={disabled || !hasDraft}>
-          {t('settings.gemini.saveKey')}<span className="sr-only"> {label}</span>
-        </Button>
-        {configured && (
-          <Button variant="ghost" size="sm" icon="delete" disabled={disabled} onClick={() => void updateKey('')}>
-            {t('common.clear')}<span className="sr-only"> {label}</span>
-          </Button>
-        )}
-      </div>
+    <>
+      {isDesktop && statusLoaded && (
+        <>
+          <label className={styles.checkboxInline}>
+            <input
+              type="checkbox"
+              checked={effectiveRemember}
+              disabled={disabled || !storeAvailable || rememberLocked}
+              aria-describedby={rememberDescribedBy}
+              onChange={(event) => onRememberChange(event.target.checked)}
+            />
+            {t('settings.gemini.rememberOnDevice')}
+            <span className="sr-only"> ({label})</span>
+          </label>
+          {showRequiresKeyHint && (
+            <p id={requiresKeyHintId} className={styles.apiKeyHint}>
+              {t('settings.gemini.rememberRequiresKey')}
+            </p>
+          )}
+        </>
+      )}
       {configured && (
         <label className={styles.checkboxInline}>
           <input
             type="checkbox"
             checked={scan}
             disabled={disabled}
-            onChange={(event) => {
-              setHeaderConsent(provider, event.target.checked);
-              setScan(event.target.checked);
-            }}
+            onChange={(event) => onScanChange(event.target.checked)}
           />
-          {t('settings.gemini.headerScan', { provider: name })}
+          {t('settings.gemini.headerScan', { provider: providerName })}
         </label>
       )}
+    </>
+  );
+}
+
+interface ProviderKeyFormProps {
+  readonly provider: TabProvider;
+  readonly isDesktop: boolean;
+  readonly status: TabKeyStatus | undefined;
+  readonly helpId: string;
+  readonly unavailableHintId?: string;
+  readonly onStatusChange: (next: TabKeyStatus) => void;
+}
+
+function ProviderKeyForm({
+  provider,
+  isDesktop,
+  status,
+  helpId,
+  unavailableHintId,
+  onStatusChange,
+}: ProviderKeyFormProps) {
+  const { t } = useI18n();
+  const labelId = useId();
+  const inputId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const providerName = PROVIDER_NAME[provider];
+  const label = `${providerName} ${t('settings.gemini.apiKey')}`;
+  const form = useTabKeyForm({ provider, isDesktop, status, inputRef, onStatusChange, t });
+
+  const statusBadgeText = form.remembered
+    ? t('settings.gemini.rememberedBadge')
+    : form.configured
+      ? t('settings.gemini.sessionOnlyBadge')
+      : t('common.notSet');
+  const statusBadgeTone = form.configured ? 'success' : form.remembered ? 'info' : 'neutral';
+
+  return (
+    <form
+      className={styles.apiKeyForm}
+      aria-labelledby={labelId}
+      autoComplete="off"
+      onSubmit={form.onSubmit}
+    >
+      <div className={styles.inlineTitleRow}>
+        <label id={labelId} htmlFor={inputId} className={styles.subOptionLabel}>
+          {label}
+        </label>
+        {status !== undefined && <Badge tone={statusBadgeTone}>{statusBadgeText}</Badge>}
+      </div>
+      <div className={styles.apiKeyRow}>
+        <input
+          ref={inputRef}
+          id={inputId}
+          type={form.visible ? 'text' : 'password'}
+          data-unsaved={form.hasDraft || undefined}
+          onChange={(event) => form.onDraftChange(event.target.value)}
+          aria-describedby={helpId}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          enterKeyHint="done"
+          disabled={form.disabled}
+          className={`${styles.apiKeyInput} mono-tabular`}
+        />
+        <ProviderKeyActions
+          label={label}
+          visible={form.visible}
+          disabled={form.disabled}
+          hasDraft={form.hasDraft}
+          configured={form.configured}
+          remembered={form.remembered}
+          effectiveRemember={form.effectiveRemember}
+          onToggleVisible={() => form.setVisible(!form.visible)}
+          onRemove={() => void form.removeKey()}
+        />
+      </div>
+      <ProviderKeyCheckboxes
+        isDesktop={isDesktop}
+        statusLoaded={status !== undefined}
+        label={label}
+        providerName={providerName}
+        configured={form.configured}
+        storeAvailable={form.storeAvailable}
+        disabled={form.disabled}
+        rememberLocked={form.rememberLocked}
+        effectiveRemember={form.effectiveRemember}
+        unavailableHintId={unavailableHintId}
+        scan={form.scan}
+        onRememberChange={form.setRememberChoice}
+        onScanChange={form.onScanChange}
+      />
     </form>
   );
 }
 
+/** Settings card for managing desktop/web AI tab import provider API keys. */
 export function TabAiSettingsCard() {
   const { t } = useI18n();
+  const isDesktop = isTabAiDesktop();
   const helpId = useId();
-  const providers: TabProvider[] = isTabAiDesktop() ? ['openai', 'gemini'] : ['gemini'];
-  const [configured, setConfigured] = useState<TabProvider[] | null>(null);
+  const unavailableHintId = useId();
+  const providers: TabProvider[] = isDesktop ? ['openai', 'gemini'] : ['gemini'];
+  const { statuses, setProviderStatus } = useTabKeyStatuses(isDesktop);
 
-  useEffect(() => {
-    let active = true;
-    void configuredProviders().catch(() => []).then((keys) => {
-      if (active) setConfigured(keys);
-    });
-    return () => { active = false; };
-  }, []);
+  const anyStoreUnavailable =
+    isDesktop &&
+    Object.values(statuses).some((entry) => entry !== undefined && !entry.storeAvailable);
 
   return (
     <Card className={styles.section}>
@@ -142,18 +254,24 @@ export function TabAiSettingsCard() {
         <h3 id="gemini" tabIndex={-1} className={styles.sectionTitle}>
           {t('settings.gemini.title')}
         </h3>
-        <p id={helpId} className={styles.sectionSub}>{t('settings.gemini.sub')}</p>
+        <p id={helpId} className={styles.sectionSub}>
+          {t(isDesktop ? 'settings.gemini.subDesktop' : 'settings.gemini.sub')}
+        </p>
+        {anyStoreUnavailable && (
+          <p id={unavailableHintId} role="status" className={styles.apiKeyHint}>
+            {t('settings.gemini.keychainUnavailable')}
+          </p>
+        )}
       </div>
       {providers.map((provider) => (
         <ProviderKeyForm
           key={provider}
           provider={provider}
-          configured={configured?.includes(provider)}
+          isDesktop={isDesktop}
+          status={statuses[provider]}
           helpId={helpId}
-          onConfigured={(active) => setConfigured((previous) => {
-            const others = (previous ?? []).filter((item) => item !== provider);
-            return active ? [...others, provider] : others;
-          })}
+          unavailableHintId={anyStoreUnavailable ? unavailableHintId : undefined}
+          onStatusChange={(next) => setProviderStatus(provider, next)}
         />
       ))}
     </Card>

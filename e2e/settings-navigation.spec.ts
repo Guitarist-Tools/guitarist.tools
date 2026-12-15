@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { de } from '../src/i18n/locales/de';
 import { installDesktopHarness } from './desktop-harness';
@@ -134,38 +135,114 @@ test('desktop scan consent is opt-in per provider and clears with the key', asyn
   await openSettings(page);
   const openai = page.getByRole('form', { name: 'OpenAI API key' });
   const gemini = page.getByRole('form', { name: 'Gemini API key' });
+  const scanBox = (form: ReturnType<typeof page.getByRole>) =>
+    form.getByRole('checkbox', { name: /Read tuning automatically/i });
   for (const form of [openai, gemini]) {
     const field = form.locator('input[type=password]');
-    await expect(form.getByRole('checkbox')).toHaveCount(0);
+    await expect(scanBox(form)).toHaveCount(0);
+    await expect(form.getByRole('checkbox', { name: /Remember on this device/i })).not.toBeChecked();
     await field.fill('mock-session-only');
     await form.getByRole('button', { name: 'Use for this session' }).click();
     await expect(field).toHaveValue('');
-    await expect(form.getByRole('checkbox')).not.toBeChecked();
+    await expect(scanBox(form)).not.toBeChecked();
   }
-  await openai.getByRole('checkbox', { name: /OpenAI/ }).check();
-  await expect(gemini.getByRole('checkbox', { name: /Gemini/ })).not.toBeChecked();
+  await scanBox(openai).check();
+  await expect(scanBox(gemini)).not.toBeChecked();
   await openai.getByRole('button', { name: 'Clear OpenAI API key' }).click();
-  await expect(openai.getByRole('checkbox')).toHaveCount(0);
-  await expect(gemini.getByRole('checkbox')).toBeVisible();
+  await expect(scanBox(openai)).toHaveCount(0);
+  await expect(scanBox(gemini)).toBeVisible();
   await openai.locator('input[type=password]').fill('mock-replacement');
   await openai.getByRole('button', { name: 'Use for this session' }).click();
-  await expect(openai.getByRole('checkbox')).not.toBeChecked();
+  await expect(scanBox(openai)).not.toBeChecked();
+});
+
+test('desktop Remember on this device stores keys in OS credential store, stays out of backups, and forgets cleanly (#130)', async ({ page }) => {
+  await installDesktopHarness(page);
+  await openSettings(page);
+  const openai = page.getByRole('form', { name: 'OpenAI API key' });
+  const rememberBox = page.getByRole('checkbox', {
+    name: 'Remember on this device (OS credential store) (OpenAI API key)',
+    exact: true,
+  });
+  const geminiRememberBox = page.getByRole('checkbox', {
+    name: 'Remember on this device (OS credential store) (Gemini API key)',
+    exact: true,
+  });
+  await expect(rememberBox).toBeVisible();
+  await expect(geminiRememberBox).toBeVisible();
+  await expect(rememberBox).not.toBeChecked();
+
+  await rememberBox.check();
+  await openai.locator('input[type=password]').fill('sk-device-secret-130');
+  await openai.getByRole('button', { name: 'Save on this device' }).click();
+
+  await expect(openai).toContainText('Remembered on this device');
+  await expect(openai.getByRole('button', { name: 'Forget OpenAI API key' })).toBeVisible();
+  // Once configured with an empty draft, the checkbox stays checked & locked until a replacement key is entered.
+  await expect(rememberBox).toBeChecked();
+  await expect(rememberBox).toBeDisabled();
+
+  const rememberedAxe = await new AxeBuilder({ page })
+    .include('#settings-ai-cards')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(rememberedAxe.violations).toEqual([]);
+
+  // Key must never leak into browser storage or desktop practice documents
+  const persisted = await page.evaluate(() => {
+    const docs = (window as unknown as { __GT_TEST_TAURI__: { getDocs: () => Record<string, string> } })
+      .__GT_TEST_TAURI__.getDocs();
+    return JSON.stringify([localStorage, sessionStorage, docs]);
+  });
+  expect(persisted).not.toContain('sk-device-secret-130');
+
+  // Reloading simulates app restart: remembered key hydrates from OS credential store
+  await page.reload();
+  await expect(openai).toContainText('Remembered on this device');
+  await expect(rememberBox).toBeChecked();
+  await openai.getByRole('button', { name: 'Forget OpenAI API key' }).click();
+  await expect(openai).toContainText('Not set');
+
+  await page.reload();
+  await expect(openai).toContainText('Not set');
+});
+
+test('desktop explains session-only fallback when OS credential store is unavailable (#130)', async ({ page }) => {
+  await installDesktopHarness(page, { tabAiKeyStoreAvailable: false });
+  await openSettings(page);
+  const gemini = page.getByRole('form', { name: 'Gemini API key' });
+  const rememberBox = gemini.getByRole('checkbox', { name: /Remember on this device/i });
+  await expect(rememberBox).toBeDisabled();
+  const describedBy = await rememberBox.getAttribute('aria-describedby');
+  expect(describedBy).toBeTruthy();
+  const hint = page.locator(`#${describedBy}`);
+  await expect(hint).toHaveAttribute('role', 'status');
+  await expect(hint).toContainText(
+    'OS credential store is unavailable. Keys will last only for this session.',
+  );
+
+  const unavailableAxe = await new AxeBuilder({ page })
+    .include('#settings-ai-cards')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(unavailableAxe.violations).toEqual([]);
 });
 
 test('web offers Gemini for the current page session only', async ({ page }) => {
   await openSettings(page);
   await expect(page.getByRole('form', { name: 'OpenAI API key' })).toHaveCount(0);
   const form = page.getByRole('form', { name: 'Gemini API key' });
+  await expect(form.getByRole('checkbox', { name: /Remember on this device/i })).toHaveCount(0);
   const field = form.locator('input[type=password]');
   await field.fill('web-key-for-test');
   await field.press('Enter');
-  await expect(form.getByRole('checkbox')).toBeVisible();
+  await expect(form.getByRole('checkbox', { name: /Read tuning automatically/i })).toBeVisible();
   await expect(field).toHaveValue('');
   const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
   expect(stored).not.toContain('web-key-for-test');
   await page.reload();
   await expect(form).toContainText('Not set');
-  await expect(form.getByRole('checkbox')).toHaveCount(0);
+  await expect(form.getByRole('checkbox', { name: /Read tuning automatically/i })).toHaveCount(0);
 });
 
 test('backup errors and destructive actions explain what happens to saved chord sequences', async ({ page }) => {

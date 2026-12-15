@@ -1,7 +1,14 @@
+use std::time::Duration;
+
+use reqwest::Response;
+use reqwest::header::AUTHORIZATION;
 use serde_json::json;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
-use super::session::{MAX_PRE_CANCELLED, SecretKey, Session, zeroize_bytes, zeroize_string};
+use super::http::{MAX_RESPONSE_BYTES, build_provider_request, stream_response, utf8_prefix};
+use super::session::{
+    MAX_PRE_CANCELLED, SecretKey, Session, ZeroizingString, zeroize_bytes, zeroize_string,
+};
 use super::validation::{valid_gemini, valid_openai};
 use super::*;
 
@@ -48,13 +55,11 @@ fn early_cancel_before_begin_is_honored_once_and_bounded() {
     let mut session = Session::default();
     session.set_key(Provider::OpenAi, "session-key").unwrap();
 
-    // Invalid IDs are ignored and never recorded.
     session.cancel("not-a-uuid");
     assert_eq!(session.pre_cancelled_len(), 0);
 
-    // Pre-cancelling a valid UUID before `begin` rejects that exact request once.
     session.cancel(ID);
-    session.cancel(ID); // duplicate cancel must not consume extra FIFO capacity
+    session.cancel(ID);
     assert_eq!(session.pre_cancelled_len(), 1);
     assert_eq!(
         session.begin(Provider::OpenAi, ID).unwrap_err(),
@@ -63,7 +68,6 @@ fn early_cancel_before_begin_is_honored_once_and_bounded() {
     assert_eq!(session.pre_cancelled_len(), 0);
     assert!(!session.is_active(ID));
 
-    // Bounding FIFO evicts the oldest entry when exceeding MAX_PRE_CANCELLED.
     let oldest = nth_uuid(0);
     for idx in 0..=MAX_PRE_CANCELLED {
         session.cancel(&nth_uuid(idx));
@@ -85,7 +89,6 @@ async fn active_request_guard_releases_slot_on_future_drop_and_unwind() {
     let state = TabAi::default();
     state.session().set_key(Provider::OpenAi, "secret").unwrap();
 
-    // 1. Future dropped mid-flight releases the slot immediately.
     {
         let future = async {
             let (_cred, _token, _guard) = state
@@ -99,7 +102,6 @@ async fn active_request_guard_releases_slot_on_future_drop_and_unwind() {
     }
     assert_eq!(state.session().active_count(), 0);
 
-    // 2. Panic unwind while holding the guard also releases the slot.
     let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let (_cred, _token, _guard) = state
             .begin_request(Provider::OpenAi, OTHER_ID.to_owned())
@@ -112,11 +114,18 @@ async fn active_request_guard_releases_slot_on_future_drop_and_unwind() {
 }
 
 #[test]
-fn secret_key_redacts_debug_and_zeroize_scrubs_buffers() {
+fn secret_wrappers_redact_debug_and_zeroize_scrubs_buffers() {
     let secret = SecretKey::new("sk-top-secret").unwrap();
     let rendered = format!("{secret:?}");
     assert!(!rendered.contains("sk-top-secret"));
     assert!(rendered.contains("REDACTED"));
+
+    let guarded = ZeroizingString::new("sk-ephemeral-guard".to_owned());
+    let guarded_debug = format!("{guarded:?}");
+    assert!(!guarded_debug.contains("sk-ephemeral-guard"));
+    assert!(guarded_debug.contains("REDACTED"));
+    assert_eq!(guarded.as_str(), "sk-ephemeral-guard");
+    drop(guarded);
 
     let mut raw = b"super-secret-bytes".to_vec();
     zeroize_bytes(&mut raw);
@@ -152,27 +161,22 @@ fn openai_validator_enforces_endpoint_and_strict_message_and_part_allowlists() {
         serde_json::to_vec(&payload).unwrap()
     );
 
-    // Extra key on message object is rejected.
     let mut extra_msg_key = payload.clone();
     extra_msg_key["input"][0]["extra"] = json!("nope");
     assert!(!valid_openai(&extra_msg_key, model));
 
-    // Extra key on input_text part is rejected.
     let mut extra_text_key = payload.clone();
     extra_text_key["input"][0]["content"][0]["file_id"] = json!("file_123");
     assert!(!valid_openai(&extra_text_key, model));
 
-    // Extra key on input_image part is rejected.
     let mut extra_img_key = payload.clone();
     extra_img_key["input"][0]["content"][1]["file_id"] = json!("file_123");
     assert!(!valid_openai(&extra_img_key, model));
 
-    // Invalid detail value is rejected.
     let mut bad_detail = payload.clone();
     bad_detail["input"][0]["content"][1]["detail"] = json!("extreme");
     assert!(!valid_openai(&bad_detail, model));
 
-    // Storage, tools, and external URLs are rejected.
     payload["store"] = json!(true);
     assert!(!valid_openai(&payload, model));
     payload["store"] = json!(false);
@@ -209,7 +213,6 @@ fn gemini_validator_enforces_header_models_and_strict_part_allowlists() {
     assert_eq!(request.headers()["x-goog-api-key"], "session-only");
     assert!(!request.headers().contains_key(AUTHORIZATION));
 
-    // Sneaking fileData or functionCall alongside text is rejected.
     let mut file_data = payload.clone();
     file_data["contents"][0]["parts"][0]["fileData"] =
         json!({"fileUri": "https://example.org/x.png"});
@@ -219,7 +222,6 @@ fn gemini_validator_enforces_header_models_and_strict_part_allowlists() {
     fn_call["contents"][0]["parts"][0]["functionCall"] = json!({"name": "exec"});
     assert!(!valid_gemini(&fn_call));
 
-    // Extra key on inlineData or message object is rejected.
     let mut extra_inline = payload.clone();
     extra_inline["contents"][0]["parts"][1]["inlineData"]["extra"] = json!(true);
     assert!(!valid_gemini(&extra_inline));

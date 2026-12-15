@@ -128,6 +128,8 @@ test.describe('touch editing', () => {
     const dialog = page.getByRole('dialog', { name: 'Edit tab' });
     await dialog.getByRole('button', { name: 'Maximize editor' }).tap();
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    // Wait for the phone layout before using the editor's scroll height.
+    await expect(dialog.locator('[data-system-index]')).toHaveCount(8);
     await dialog.getByRole('region', { name: 'Edit tab' }).evaluate(el => { el.scrollTop = el.scrollHeight; });
     await expect(page.locator('nav[data-mobile-nav="true"]')).toBeVisible();
     const last = dialog.locator('[data-bar-staff]').last().locator('button[aria-label*="fret"]').last();

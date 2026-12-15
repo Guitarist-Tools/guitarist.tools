@@ -243,6 +243,7 @@ export function Switch({
 export function ModalDialog({
   open,
   title,
+  headerActions,
   onClose,
   children,
   footer,
@@ -253,6 +254,7 @@ export function ModalDialog({
 }: {
   open: boolean;
   title: string;
+  headerActions?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
@@ -363,6 +365,7 @@ export function ModalDialog({
             <h2 id={titleId} className={styles.modalTitle}>
               {title}
             </h2>
+            {headerActions}
             <button
               type="button"
               className={styles.closeBtn}

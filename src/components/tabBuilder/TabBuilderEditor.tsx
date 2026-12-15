@@ -188,6 +188,7 @@ export interface TabBuilderEditorProps {
   onChangeBpm: (nextBpm: number) => void;
   onChangeCapo?: (capo: number) => void;
   onChangeAutoLetRing?: (enabled: boolean) => void;
+  onCreateExercise?: (selection: TabSelectionRange | null) => void;
 }
 
 const MAX_HISTORY = 60;
@@ -236,6 +237,7 @@ function TrackEditor({
   onChangeBpm,
   onChangeCapo,
   onChangeAutoLetRing,
+  onCreateExercise,
 }: TabBuilderEditorProps & { history: ReturnType<typeof useScoreHistory> }) {
   const { t } = useI18n();
   const [localCapo, setLocalCapo] = useState(0);
@@ -2400,6 +2402,16 @@ function TrackEditor({
             onTranspose={handleSmartTranspose}
           />
         }
+        exerciseSlot={onCreateExercise && (
+          <button type="button" className={styles.tbBtn} aria-haspopup="dialog"
+            onClick={event => {
+              event.currentTarget.focus({ preventScroll: true });
+              onCreateExercise(safeSelection);
+            }}>
+            <span className="material-symbols-outlined" aria-hidden="true">add</span>
+            {t('tabs.createExercise')}
+          </button>
+        )}
         validationSlot={
           <TabValidationPopover
             report={scoreValidation}

@@ -1,11 +1,53 @@
 import { describe, expect, it } from 'vitest';
-import { duplicateStudy, newStudy, reviseStudy, validateMaterial } from './studies';
+import { duplicateStudy, newStudy, reviseStudy, validateMaterial, validateStudy } from './studies';
 import { resolveStudy } from './studyTimeline';
-import { blankTab, tabFromDocument, visibleTabLibrary } from './studyTab';
+import { blankTab, exerciseFromTab, tabFromDocument, visibleTabLibrary } from './studyTab';
+import { getActiveDocumentTrack } from './tabTracks';
 import { createBlankTabDocument, createDefaultTabLibrary, createEmptyBar, updateMeasureMeta } from './tabBuilder';
 import { DEFAULT_BASS_TUNING_CONFIG } from './tuning';
 
 describe('study tab sources', () => {
+  it('creates independent exercises for the selected part with its opening meter and source range', () => {
+    const doc = createBlankTabDocument('Duet');
+    const bars = [createEmptyBar(0, 4, 8, { bpm: 97 }), createEmptyBar(1, 7, 14), createEmptyBar(2)];
+    const bass = { id: 'bass', name: 'Bass', role: 'bass' as const, tuning: DEFAULT_BASS_TUNING_CONFIG, bars, capo: 1 };
+    const range = { startBar: 1, endBar: 2 };
+    const exercise = exerciseFromTab(doc, bass, range, false);
+    expect(validateStudy(exercise)).toBe(true);
+    expect(exercise).toMatchObject({
+      instrument: 'bass', strings: [1, 2, 3, 4], bpm: 97, views: ['tab'], click: false,
+      meters: [{ beats: 7, unit: 4, groups: [7] }],
+      tab: { capo: 1, source: { id: doc.id, trackId: bass.id, from: 2, to: 3, updatedAt: doc.updatedAt } },
+    });
+    expect(exercise.tab!.bars.map(bar => bar.barNumber)).toEqual([2, 3]);
+    const draft = exerciseFromTab(doc, bass, range, true);
+    expect(draft.id).not.toBe(exercise.id);
+    expect(draft.tab!.source).toBeUndefined();
+    expect(draft.tab!.bars).toEqual(exercise.tab!.bars);
+  });
+
+  it('keeps only selected columns at their written beats, clipping notes and rests on a copy', () => {
+    const doc = createBlankTabDocument('Pickup');
+    const track = getActiveDocumentTrack(doc);
+    const bar = track.bars[0]!;
+    const note = { stringIndex: 0, fret: 5, midiNote: 69, durationSteps: 4 };
+    bar.columns[0]!.notes = [note];
+    bar.columns[1]!.annotation = 'Omit';
+    bar.columns[4]!.notes = [note];
+    bar.columns[8]!.restDurationSteps = 4;
+    const saved = structuredClone(bar);
+    const slice = (startStep: number, endStep: number) =>
+      exerciseFromTab(doc, track, { startBar: 0, endBar: 0, startStep, endStep }, false).tab!;
+    const part = slice(4, 5);
+    expect(part.source).toBeUndefined();
+    expect(part.bars[0]!.columns[1]!.annotation).toBeUndefined();
+    expect(part.bars[0]!.columns.flatMap(c => c.notes)).toEqual([{ ...note, durationSteps: 2 }]);
+    expect(part.bars[0]!.columns[8]!.restDurationSteps).toBeUndefined();
+    expect(slice(3, 8).bars[0]!.columns[8]!.restDurationSteps).toBe(1);
+    expect(slice(0, 15).source).toMatchObject({ from: 1, to: 1 });
+    expect(bar).toEqual(saved);
+  });
+
   it('preserves rhythm, technique, tempo changes and inherited markings across long excerpts', () => {
     const doc = createBlankTabDocument('Line');
     const bars = Array.from({ length: 18 }, (_, i) => createEmptyBar(i));

@@ -170,6 +170,21 @@ export function TagPicker({ selected, change }: { selected: string[]; change: (i
   </div>;
 }
 
+export function ExerciseFolderPicker({ folders, value, onChange, autoFocus, disabled }: {
+  folders: NamedItem[]; value: string; onChange: (id: string) => void; autoFocus?: boolean; disabled?: boolean;
+}) {
+  const { t } = useI18n();
+  const [creating, setCreating] = useState(false);
+  return <div className={styles.row}>
+    <select disabled={disabled} autoFocus={autoFocus} aria-label={t('ui.folderPath')} value={value} onChange={e => onChange(e.target.value)}>
+      <option value="">{t('organize.unfiled')}</option>
+      {folders.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+    </select>
+    <Button disabled={disabled} size="sm" icon="create_new_folder" onClick={() => setCreating(true)}>{t('ui.createFolder')}</Button>
+    {creating && <EditName kind="folder" close={() => setCreating(false)} created={onChange} />}
+  </div>;
+}
+
 export function AssignExercise({ id, title, kind, close }: { id: string; title: string; kind: Kind; close: () => void }) {
   const { t } = useI18n();
   const { data, organize } = usePractice();
@@ -180,7 +195,6 @@ export function AssignExercise({ id, title, kind, close }: { id: string; title: 
   const previous = index.canonicalTags(originalIds);
   const selected = index.canonicalTags(selectedIds);
   const targetFolder = index.canonical.get(folder)?.id ?? null;
-  const [creating, setCreating] = useState(false);
   const move = kind === 'folder';
   return <ModalDialog open title={move ? t('ui.moveItem', { name: title }) : t('organize.tags') + ' · ' + title}
     onClose={close} footer={<>
@@ -190,14 +204,8 @@ export function AssignExercise({ id, title, kind, close }: { id: string; title: 
         close();
       }}>{t(move ? 'ui.move' : 'common.save')}</Button>
     </>}>
-    {move ? <div className={styles.row}>
-      <select autoFocus aria-label={t('ui.folderPath')} value={targetFolder ?? ''} onChange={e => setFolder(e.target.value)}>
-        <option value="">{t('organize.unfiled')}</option>
-        {index.folders.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select>
-      <Button size="sm" icon="create_new_folder" onClick={() => setCreating(true)}>{t('ui.createFolder')}</Button>
-      {creating && <EditName kind="folder" close={() => setCreating(false)} created={setFolder} />}
-    </div> : <TagPicker selected={selected} change={setSelected} />}
+    {move ? <ExerciseFolderPicker folders={index.folders} value={targetFolder ?? ''} onChange={setFolder} autoFocus />
+      : <TagPicker selected={selected} change={setSelected} />}
   </ModalDialog>;
 }
 

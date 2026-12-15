@@ -1,6 +1,7 @@
 import type { PracticeProfileId } from './modes/types';
 import { materialHeader, type Study, type TabMaterial } from './studies';
-import { createEmptyBar, type CustomTabDocument, type TabLibraryState } from './tabBuilder';
+import { createEmptyBar, type CustomTabDocument, type TabEditorTrack, type TabLibraryState } from './tabBuilder';
+import { newBlankStudy } from './studyModules';
 import { getEffectiveBpmAtBar, TAB_BEAT_TYPES, type TabBar } from './tabModel';
 import { getActiveDocumentTrack, resolveTrackInstrument } from './tabTracks';
 import { normalizeGuitarTuning } from './tuning';
@@ -70,5 +71,55 @@ export function tabFromDocument(
     bpm: getEffectiveBpmAtBar(track.bars, doc.bpm, from - 1),
     bars: copyExcerpt(track.bars, from, track.bars.slice(from - 1, to)),
     source: { id: doc.id, trackId: track.id, from, to, updatedAt: doc.updatedAt },
+  };
+}
+
+export interface TabExcerpt {
+  startBar: number;
+  endBar: number;
+  startStep?: number;
+  endStep?: number;
+}
+
+/** Capture the active part without changing the source tab or its selection. */
+export function exerciseFromTab(
+  doc: CustomTabDocument,
+  track: TabEditorTrack,
+  range: TabExcerpt,
+  unsaved: boolean,
+): Study {
+  const tab = tabFromDocument(doc, track, range.startBar + 1, range.endBar + 1);
+  tab.title = tab.title.slice(0, 100);
+  const first = tab.bars[0]!;
+  const last = tab.bars.at(-1)!;
+  const start = range.startStep ?? 0;
+  const end = range.endStep ?? last.stepsPerBar - 1;
+  const partial = start > 0 || end < last.stepsPerBar - 1;
+  // Source refresh is defined only for whole, saved bars.
+  if (unsaved || partial) delete tab.source;
+  if (partial) {
+    // Keep the beat positions, including pickups. Remove markings outside the selection.
+    for (const bar of new Set([first, last])) {
+      const blank = createEmptyBar(bar.index, bar.beats, bar.stepsPerBar);
+      const limit = bar === last ? end + 1 : bar.stepsPerBar;
+      bar.columns = bar.columns.map((column, step) => {
+        if ((bar === first && step < start) || step >= limit) return blank.columns[step]!;
+        if (limit < bar.stepsPerBar) {
+          const left = limit - step;
+          if (column.restDurationSteps) column.restDurationSteps = Math.min(left, column.restDurationSteps);
+          for (const note of column.notes) {
+            if (note.durationSteps && note.durationSteps > left) note.durationSteps = left;
+          }
+        }
+        return column;
+      });
+    }
+  }
+  const beats = first.beats ?? 4;
+  return {
+    ...newBlankStudy(tab.instrument), title: tab.title, tab, views: ['tab'],
+    tuning: tab.tuning, strings: tab.tuning.midiNotes.map((_, i) => i + 1),
+    meters: [{ beats, unit: first.beatType ?? 4, groups: [beats] }],
+    bpm: Math.max(20, Math.min(400, tab.bpm)),
   };
 }

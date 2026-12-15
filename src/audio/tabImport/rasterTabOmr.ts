@@ -3,6 +3,7 @@
  * Operates on grayscale system bitmaps extracted losslessly from PDF XObjects (or rasterized pages).
  */
 import type { StructuredBarInput, StructuredBarNoteInput } from '../../domain/tabModel';
+import type { GuitarStringCount } from '../../domain/tuning';
 import {
   detectAllStaffSystemsInGray,
   detectPmSpansInBar,
@@ -24,6 +25,7 @@ export { detectStaffAndBarlines };
 
 export interface SystemOmrResult {
   readonly bars: StructuredBarInput[];
+  readonly stringCount?: GuitarStringCount;
   readonly glyphCount: number;
   readonly confidenceSum: number;
   readonly lowConfidenceCount: number;
@@ -151,12 +153,12 @@ function detectClefAndTallParens(
   gap: number,
 ): { x0: number; barClean: Float32Array; barW: number; barH: number; yTop: number; tallParens: TallParen[] } {
   const yTop = Math.max(0, Math.round(staffYs[0]! - gap * 0.45));
-  const yBot = Math.min(h, Math.round(staffYs[5]! + gap * 0.45));
+  const yBot = Math.min(h, Math.round(staffYs.at(-1)! + gap * 0.45));
   const barH = Math.max(1, yBot - yTop);
 
   // 1D vertical projection of non-staff ink in the left clef zone (`rawX0 .. rawX0 + 4.4g`)
   const scanW = Math.max(1, Math.min(x1 - rawX0, Math.round(gap * 4.4)));
-  const midYs = [0, 1, 2, 3, 4].map((k) => Math.round(0.5 * (staffYs[k]! + staffYs[k + 1]!)));
+  const midYs = staffYs.slice(1).map((y, k) => Math.round(0.5 * (staffYs[k]! + y)));
   const colHas = new Uint8Array(scanW);
   const colMinY = new Int32Array(scanW).fill(h);
   const colMaxY = new Int32Array(scanW).fill(-1);
@@ -241,7 +243,7 @@ function detectClefAndTallParens(
   return { x0, barClean, barW, barH, yTop, tallParens };
 }
 
-/** Detects double-beam 16th-note bars below string 6. */
+/** Detects double-beam 16th-note bars below the bottom string. */
 function detectHas16thBeam(
   gray: Uint8Array,
   w: number,
@@ -251,8 +253,8 @@ function detectHas16thBeam(
   x1: number,
   gap: number,
 ): boolean {
-  const beamY0 = Math.min(h - 1, Math.round(staffYs[5]! + gap * 1.4));
-  const beamY1 = Math.min(h, Math.round(staffYs[5]! + gap * 2.45));
+  const beamY0 = Math.min(h - 1, Math.round(staffYs.at(-1)! + gap * 1.4));
+  const beamY1 = Math.min(h, Math.round(staffYs.at(-1)! + gap * 2.45));
   let hBandCount = 0;
   let inBand = false;
   let bandLen = 0;
@@ -385,9 +387,11 @@ export function extractBarsFromGrayscaleSystem(
   w: number,
   h: number,
   startingBarNumber = 1,
+  expectedCount?: GuitarStringCount,
 ): SystemOmrResult {
-  const staves = detectAllStaffSystemsInGray(gray, w, h);
-  if (staves.length === 0) {
+  const staves = detectAllStaffSystemsInGray(gray, w, h, expectedCount);
+  const stringCount = staves[0]?.staffYs.length as GuitarStringCount | undefined;
+  if (!stringCount || staves.some((s) => s.staffYs.length !== stringCount)) {
     return { bars: [], glyphCount: 0, confidenceSum: 0, lowConfidenceCount: 0 };
   }
 
@@ -400,7 +404,7 @@ export function extractBarsFromGrayscaleSystem(
 
   for (let stIdx = 0; stIdx < staves.length; stIdx++) {
     const { staffYs, intervals } = staves[stIdx]!;
-    const gap = (staffYs[5]! - staffYs[0]!) / 5;
+    const gap = (staffYs.at(-1)! - staffYs[0]!) / (stringCount - 1);
     if (stIdx === 0 && startingBarNumber === 1) {
       tempoBpm = extractSystemTempoBpm(gray, w, h, staffYs, gap);
     }
@@ -423,7 +427,7 @@ export function extractBarsFromGrayscaleSystem(
       const pmMask = detectPmSpansInBar(gray, w, h, staffYs, x0, x1, gap);
 
       const barNotes: Array<{ s: number; cx: number; fret: number; tied: boolean; slide?: boolean }> = [];
-      for (let sIdx = 0; sIdx < 6; sIdx++) {
+      for (let sIdx = 0; sIdx < stringCount; sIdx++) {
         const sy = staffYs[sIdx]!;
         const res = extractStringGlyphs(barClean, barW, barH, x0, sy, yTop, gap);
         totalGlyphs += res.glyphs.length;
@@ -534,6 +538,7 @@ export function extractBarsFromGrayscaleSystem(
 
   return {
     bars: allBars,
+    stringCount,
     glyphCount: totalGlyphs,
     confidenceSum: totalConfSum,
     lowConfidenceCount: totalLowConf,

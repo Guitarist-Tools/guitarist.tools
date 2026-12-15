@@ -215,12 +215,11 @@ function stringLetterToIndex(
   const label = (rawLabel ?? '').trim();
   if (!label) return Math.min(maxIdx, Math.max(0, linePosInGroup));
   if (/^[1-8]$/.test(label)) return Math.min(maxIdx, Number(label) - 1);
-  // Hardcoded e/B/G/D/A/E letter lookup only applies to 6-string Standard E / Drop D guitar;
-  // for 4/5/7/8-string, bass, and alternate 6-string tunings (DADGAD, Open G, Drop C), positional order is authoritative.
+  // Alternate tunings can repeat labels, e.g. D on strings 4 and 6 in Drop D.
   if (
     stringCount !== 6 ||
     inferTuningInstrument(tuning) === 'bass' ||
-    (tuning.presetId !== '6-standard' && tuning.presetId !== '6-drop-d')
+    tuning.presetId !== '6-standard'
   ) {
     return Math.min(maxIdx, Math.max(0, linePosInGroup));
   }

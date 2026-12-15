@@ -11,7 +11,7 @@ import {
   type StructuredBarInput,
   type TabBar,
 } from '../../domain/tabModel';
-import type { GuitarTuningConfig } from '../../domain/tuning';
+import { getDefaultTuningForStringCount, type GuitarTuningConfig } from '../../domain/tuning';
 import {
   extractEmbeddedPdfSystems,
   extractPdfHeaderMeta,
@@ -36,7 +36,7 @@ export interface LocalPdfProgressCallback {
   (stage: string, detail: string, barsDetected?: number): void;
 }
 
-async function createPdfLoadingTask(bytes: Uint8Array) {
+export async function createPdfLoadingTask(bytes: Uint8Array) {
   const isTestNode = import.meta.env.MODE === 'test' && typeof window === 'undefined';
   const pdfjs = isTestNode
     ? await import('pdfjs-dist/legacy/build/pdf.mjs')
@@ -53,9 +53,11 @@ async function extractTier2OmrTab(
   paintImageXObject: number,
   fallbackTitle: string | undefined,
   onProgress?: LocalPdfProgressCallback,
+  selectedTuning?: GuitarTuningConfig,
 ): Promise<LocalPdfOmrResult | null> {
   onProgress?.('extracting', `Extracting lossless tab systems across ${doc.numPages} pages…`);
   const meta = await extractPdfHeaderMeta(doc);
+  let tuning = selectedTuning ?? meta.tuning;
   let systems = await extractEmbeddedPdfSystems(doc, paintImageXObject, (p, total) => {
     onProgress?.('extracting', `Reading page ${p} of ${total}…`);
   });
@@ -63,7 +65,7 @@ async function extractTier2OmrTab(
     onProgress?.('extracting', 'No embedded system XObjects — rasterizing scanned pages…');
     systems = await rasterizePdfPagesToSystems(doc, (p, total) => {
       onProgress?.('extracting', `Rasterizing page ${p} of ${total}…`);
-    });
+    }, tuning?.stringCount);
   }
   if (systems.length === 0) return null;
 
@@ -83,7 +85,11 @@ async function extractTier2OmrTab(
         allStructured.length,
       );
     }
-    const omr = extractBarsFromGrayscaleSystem(sys.gray, sys.width, sys.height, nextBarNo);
+    const omr = extractBarsFromGrayscaleSystem(sys.gray, sys.width, sys.height, nextBarNo, tuning?.stringCount);
+    if (omr.stringCount) {
+      tuning ??= getDefaultTuningForStringCount(omr.stringCount);
+      if (tuning.stringCount !== omr.stringCount) return null;
+    }
     if (i === 0 && omr.tempoBpm) detectedTempoBpm = omr.tempoBpm;
     for (const b of omr.bars) {
       allStructured.push(b);
@@ -96,7 +102,7 @@ async function extractTier2OmrTab(
 
   if (allStructured.length === 0) return null;
 
-  const bars = structuredBarsToTabBars(allStructured);
+  const bars = structuredBarsToTabBars(allStructured, tuning);
   const meanConfidence = totalGlyphs > 0 ? totalConfSum / totalGlyphs : 0.0;
   onProgress?.(
     'done',
@@ -108,8 +114,8 @@ async function extractTier2OmrTab(
     title: meta.title || fallbackTitle,
     artist: meta.artist,
     bpm: meta.bpm ?? detectedTempoBpm,
-    tuning: meta.tuning,
-    ascii: barsToAsciiTab(bars),
+    tuning,
+    ascii: barsToAsciiTab(bars, tuning),
     bars,
     method: 'local-omr-cnn',
     meanConfidence,
@@ -125,7 +131,7 @@ export async function parsePdfTabLocally(
   pdfBytes: Uint8Array,
   fallbackTitle?: string,
   onProgress?: LocalPdfProgressCallback,
-  options: { readonly vectorOnly?: boolean } = {},
+  options: { readonly vectorOnly?: boolean; readonly tuning?: GuitarTuningConfig } = {},
 ): Promise<LocalPdfOmrResult | null> {
   onProgress?.('inspecting', 'Inspecting PDF structure locally…');
   const { loadingTask, OPS } = await createPdfLoadingTask(pdfBytes);
@@ -134,24 +140,18 @@ export async function parsePdfTabLocally(
     const doc = await loadingTask.promise;
 
     // Tier 1: Native Vector PDF (Guitar Pro / MuseScore / Songsterr / guitarist.tools exports)
-    const vectorResult = await extractVectorPdfTabs(doc, {
-      constructPath: OPS.constructPath,
-      moveTo: OPS.moveTo,
-      lineTo: OPS.lineTo,
-      rectangle: OPS.rectangle,
-      transform: OPS.transform,
-      save: OPS.save,
-      restore: OPS.restore,
-    });
+    const vectorResult = await extractVectorPdfTabs(doc, OPS, options.tuning?.stringCount);
 
     if (vectorResult && vectorResult.bars.length > 0) {
-      const bars = structuredBarsToTabBars(vectorResult.bars);
+      const tuning = options.tuning ?? vectorResult.tuning;
+      const bars = structuredBarsToTabBars(vectorResult.bars, tuning);
       onProgress?.('done', `Parsed ${bars.length} bars via native Vector PDF (<200 ms)`, bars.length);
       return {
         title: vectorResult.title || fallbackTitle,
         artist: vectorResult.artist,
         bpm: vectorResult.bpm,
-        ascii: barsToAsciiTab(bars),
+        tuning,
+        ascii: barsToAsciiTab(bars, tuning),
         bars,
         method: 'local-vector-pdf',
         meanConfidence: 0.99,
@@ -164,7 +164,7 @@ export async function parsePdfTabLocally(
     }
 
     // Tier 2: Direct Lossless XObject Extraction (Ultimate Guitar Official PDFs) -> Raster fallback
-    return await extractTier2OmrTab(doc, OPS.paintImageXObject, fallbackTitle, onProgress);
+    return await extractTier2OmrTab(doc, OPS.paintImageXObject, fallbackTitle, onProgress, options.tuning);
   } finally {
     await loadingTask.destroy().catch(() => {});
   }

@@ -4,12 +4,8 @@
  * with zero canvas blur, falling back to page rasterization for full-page scanned PDFs.
  */
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
-import {
-  GUITAR_TUNING_PRESETS,
-  matchTuningPresetId,
-  type GuitarStringCount,
-  type GuitarTuningConfig,
-} from '../../domain/tuning';
+import type { GuitarStringCount, GuitarTuningConfig } from '../../domain/tuning';
+import { parseTuningLineFromText } from './printedTabTuning';
 import { detectTabSystemsInRgba } from '../tabImageAnnotator';
 
 export interface ExtractedSystemImage {
@@ -26,51 +22,7 @@ export interface PdfHeaderMeta {
   readonly tuning?: GuitarTuningConfig;
 }
 
-const NOTE_PC: Record<string, number> = {
-  C: 0, 'C#': 1, DB: 1, D: 2, 'D#': 3, EB: 3, E: 4,
-  F: 5, 'F#': 6, GB: 6, G: 7, 'G#': 8, AB: 8, A: 9, 'A#': 10, BB: 10, B: 11,
-};
-
-/** Parses `Tuning: C G C F A D` (low-to-high string notes) into a `GuitarTuningConfig`. */
-export function parseTuningLineFromText(text: string): GuitarTuningConfig | undefined {
-  const m = /tuning[:\s]+([A-G][#b]?(?:\s+[A-G][#b]?){5,7})\b/i.exec(text);
-  if (!m) return undefined;
-  const tokens = m[1]!.trim().split(/\s+/);
-  if (tokens.length < 6 || tokens.length > 8) return undefined;
-  const count = tokens.length as GuitarStringCount;
-  const pcsLowToHigh = tokens.map((tok) => NOTE_PC[tok.toUpperCase()] ?? -1);
-  if (pcsLowToHigh.some((pc) => pc < 0)) return undefined;
-  const pcsHighToLow = [...pcsLowToHigh].reverse();
-
-  // First match directly against built-in presets by pitch class (handles Drop C, Eb Standard, etc.)
-  const presetMatch = GUITAR_TUNING_PRESETS.find(
-    (p) =>
-      p.stringCount === count &&
-      p.midiNotes.every((midi, idx) => ((midi % 12) + 12) % 12 === pcsHighToLow[idx]),
-  );
-  if (presetMatch) {
-    return {
-      stringCount: presetMatch.stringCount,
-      presetId: presetMatch.id,
-      midiNotes: [...presetMatch.midiNotes],
-    };
-  }
-
-  // Otherwise anchor each string to the closest MIDI pitch near Standard E tuning
-  const stdRef = count === 8 ? [64, 59, 55, 50, 45, 40, 35, 30] : count === 7 ? [64, 59, 55, 50, 45, 40, 35] : [64, 59, 55, 50, 45, 40];
-  const midiNotes = pcsHighToLow.map((pc, idx) => {
-    const ref = stdRef[idx]!;
-    let diff = pc - (ref % 12);
-    if (diff > 5) diff -= 12;
-    if (diff < -6) diff += 12;
-    return ref + diff;
-  });
-  return {
-    stringCount: count,
-    presetId: matchTuningPresetId(count, midiNotes),
-    midiNotes,
-  };
-}
+export { parseTuningLineFromText };
 
 const MIN_SYSTEM_WIDTH = 400;
 const MIN_SYSTEM_HEIGHT = 80;
@@ -221,6 +173,7 @@ export async function extractEmbeddedPdfSystems(
 export async function rasterizePdfPagesToSystems(
   pdf: PDFDocumentProxy,
   onPage?: (pageNum: number, totalPages: number) => void,
+  expectedCount?: GuitarStringCount,
 ): Promise<ExtractedSystemImage[]> {
   if (typeof document === 'undefined') return [];
   const systems: ExtractedSystemImage[] = [];
@@ -241,12 +194,12 @@ export async function rasterizePdfPagesToSystems(
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: ctx, viewport, canvas }).promise;
         const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-        const detected = detectTabSystemsInRgba(rgba, canvas.width, canvas.height);
+        const detected = detectTabSystemsInRgba(rgba, canvas.width, canvas.height, expectedCount);
 
         for (const sys of detected) {
           const gap = sys.lineSpacing;
-          const y0 = Math.max(0, Math.round(sys.lineYs[0] - gap * 1.4));
-          const y1 = Math.min(canvas.height, Math.round(sys.lineYs[5] + gap * 4.5));
+          const y0 = Math.max(0, Math.round(sys.lineYs[0]! - gap * 1.4));
+          const y1 = Math.min(canvas.height, Math.round(sys.lineYs.at(-1)! + gap * 4.5));
           const cropH = Math.max(1, y1 - y0);
           const gray = new Uint8Array(canvas.width * cropH);
           for (let y = 0; y < cropH; y++) {

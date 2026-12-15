@@ -1,0 +1,137 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PdfPageCanvas, serializePdfDocument } from '../../domain/pdf/pdfWriter';
+import { barsToAsciiTab, parseAsciiTabToBars, structuredBarsToTabBars } from '../../domain/tabModel';
+import { ALL_TUNING_PRESETS, formatTuningSummary, getTuningConfigByPresetId } from '../../domain/tuning';
+import { parseTuningLineFromText } from './pdfXObjectExtractor';
+import { detectTabTuning, renderTabTuningCrop } from './tabTuningDetection';
+import * as vision from './visionContextBuilder';
+
+describe('printed tuning evidence', () => {
+  it('reads the app’s own PDF header for every guitar and bass preset', () => {
+    for (const preset of ALL_TUNING_PRESETS) {
+      const original = getTuningConfigByPresetId(preset.id)!;
+      const header = 'Tuning: ' + formatTuningSummary(original) + ' · Time: 4/4';
+      expect(parseTuningLineFromText(header), header).toEqual(original);
+    }
+  });
+
+  it.each([
+    ['F B♭ E♭ A♭ D♭ G♭ B♭ E♭', '8-f-standard'],
+    ['Tuning: B♭-E♭-A♭-D♭-G♭-B♭-E♭', '7-bb-standard'],
+    ['Tuning: C♯ G♯ C♯ F♯ A♯ D♯', '6-drop-db'],
+    ['Tuning: F Standard', '8-f-standard'],
+    ['Tuning: 7-string Drop A', '7-drop-a'],
+    ['Tuning: DADGAD', '6-dadgad'],
+    ['Tuning: high to low: E B G D A E B F#', '8-standard'],
+    ['Tuning: G2 D2 A1 E1 B0', '5-bass-standard'],
+    ['Tuning: B0 E1 A1 D2 G2 C3', '6-bass-standard'],
+  ])('normalizes %s in physical string order', (header, preset) => {
+    expect(parseTuningLineFromText(header)).toEqual(getTuningConfigByPresetId(preset));
+  });
+
+  it('preserves unusual explicit octaves rather than forcing a similar preset', () => {
+    expect(parseTuningLineFromText('Tuning: E1 A2 D3 G3 B3 E4')).toEqual({
+      presetId: 'custom', stringCount: 6, midiNotes: [64, 59, 55, 50, 45, 28],
+    });
+  });
+
+  it.each([
+    'Meshuggah – 8-string study', 'Tuning: B E A', 'Tuning: C F Bb Eb Ab Db Gb Bb Eb',
+    'Tuning: B0 E A D G', 'Tuning: A0 D1 G1 C7', 'Tuning: E A D G B E | Tuning: D A D G B E',
+  ])('does not assume a tuning from %s', text => {
+    expect(parseTuningLineFromText(text)).toBeUndefined();
+  });
+
+  it('keeps both D strings in Drop D through ASCII conversion', () => {
+    const tuning = getTuningConfigByPresetId('6-drop-d')!;
+    const bars = structuredBarsToTabBars([{ steps: 8, notes: [{ s: 4, t: 0, f: 0 }, { s: 6, t: 0, f: 0 }] }], tuning);
+    const notes = parseAsciiTabToBars(barsToAsciiTab(bars, tuning), tuning)[0]!.columns[0]!.notes;
+    expect(notes.map(n => [n.stringIndex, n.midiNote])).toEqual([[3, 50], [5, 38]]);
+  });
+});
+
+function asPdf(...pages: PdfPageCanvas[]) {
+  const bytes = serializePdfDocument(pages, { title: 'Study', creator: 'Test', producer: 'Test' });
+  return new File([new Uint8Array(bytes)], 'study.pdf', { type: 'application/pdf' });
+}
+
+function staff(count: number, header?: string) {
+  const page = new PdfPageCanvas();
+  if (header) page.drawText(header, 20, 50, { font: 'F1', size: 12 });
+  for (let i = 0; i < count; i++) page.drawLine(50, 100 + i * 10, 550, 100 + i * 10, { width: 0.6 });
+  page.drawText('0', 120, 102 + (count - 1) * 10, { font: 'F2', size: 8 });
+  page.drawText('6', 220, 102 + (count - 2) * 10, { font: 'F2', size: 8 });
+  return page;
+}
+
+describe('local file preflight', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('looks past a cover page and reports a count without inventing pitches or making an API call', async () => {
+    const network = vi.spyOn(globalThis, 'fetch');
+    expect(await detectTabTuning(asPdf(new PdfPageCanvas(), staff(8)), 'guitar'))
+      .toEqual({ stringCount: 8, source: 'staff' });
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it('combines matching header and staff, and flags mismatches with the observed line count', async () => {
+    const header = 'Tuning: 8-String Standard F# (F# B E A D G B E)';
+    expect(await detectTabTuning(asPdf(staff(8, header)), 'guitar')).toEqual({
+      stringCount: 8, source: 'header', tuning: getTuningConfigByPresetId('8-standard'),
+    });
+    expect(await detectTabTuning(asPdf(staff(7, header)), 'guitar')).toEqual({ conflict: true, stringCount: 7 });
+  });
+
+  it('requires fret evidence before treating five bare lines as bass TAB', async () => {
+    const notation = new PdfPageCanvas();
+    for (let i = 0; i < 5; i++) notation.drawLine(50, 100 + i * 10, 550, 100 + i * 10, { width: 0.6 });
+    expect(await detectTabTuning(asPdf(notation), 'bass')).toEqual({});
+    expect(await detectTabTuning(asPdf(staff(5)), 'guitar')).toEqual({ stringCount: 5, source: 'staff' });
+  });
+
+  it('reads top-to-bottom labels from ASCII rows', async () => {
+    const page = new PdfPageCanvas();
+    ['G', 'D', 'A', 'E', 'B'].forEach((pitch, i) => {
+      page.drawText(pitch + '|---0---|', 20, 100 + i * 12, { font: 'F4', size: 9 });
+    });
+    expect(await detectTabTuning(asPdf(page), 'bass')).toEqual({
+      stringCount: 5, source: 'labels', tuning: getTuningConfigByPresetId('5-bass-standard'),
+    });
+  });
+
+  it('honors cancellation before opening the file', async () => {
+    const file = asPdf(staff(7));
+    const bytes = vi.spyOn(file, 'arrayBuffer');
+    await expect(detectTabTuning(file, 'guitar', AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' });
+    expect(bytes).not.toHaveBeenCalled();
+  });
+
+  it('counts a dark screenshot locally, encoding only the original first staff region on demand', async () => {
+    const file = new File([], 'study.png');
+    const pixels = new Uint8ClampedArray(400 * 360 * 4);
+    for (const top of [40, 210]) {
+      for (let i = 0; i < 7; i++) {
+        const row = (top + i * 14) * 400;
+        pixels.fill(255, (row + 20) * 4, (row + 380) * 4);
+      }
+    }
+    const getImageData = () => ({ data: pixels.slice() });
+    const raw = () => ({ width: 400, height: 360, getContext: () => ({ getImageData }) }) as unknown as HTMLCanvasElement;
+    vi.spyOn(vision, 'renderTabImageToCanvas').mockResolvedValueOnce(raw()).mockResolvedValueOnce(raw());
+    const drawImage = vi.fn();
+    const crop = { width: 0, height: 0, getContext: () => ({ drawImage }), toDataURL: vi.fn(() => {
+      expect(crop.height).toBeGreaterThan(124);
+      expect(crop.height).toBeLessThan(210);
+      return 'data:image/png;base64,cG5n';
+    }) };
+    vi.stubGlobal('document', { createElement: () => crop });
+    expect(await detectTabTuning(file, 'guitar')).toEqual({ stringCount: 7, source: 'staff' });
+    expect(crop.toDataURL).not.toHaveBeenCalled();
+    expect(await renderTabTuningCrop(file)).toBe('cG5n');
+    expect(drawImage).toHaveBeenCalledOnce();
+    expect(crop.height).toBe(0);
+  });
+});

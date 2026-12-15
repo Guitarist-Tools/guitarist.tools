@@ -47,6 +47,7 @@ export async function importTabFromFile(
   geminiApiKey?: string,
   onProgress?: (progress: PdfImportProgress) => void,
   preferredInstrument?: InstrumentFamily,
+  tuning?: GuitarTuningConfig,
 ): Promise<UnifiedTabImportResult> {
   const lower = file.name.toLowerCase();
 
@@ -105,8 +106,8 @@ export async function importTabFromFile(
   }
 
   if (isTabImageFile(file)) {
-    return importTabImage(file, geminiApiKey, onProgress);
+    return importTabImage(file, geminiApiKey, onProgress, tuning);
   }
 
-  return importTabPdf(file, geminiApiKey, onProgress);
+  return importTabPdf(file, geminiApiKey, onProgress, tuning);
 }

@@ -7,6 +7,7 @@
  *    tempo, meter, section headers, and cross-system ties stay coherent across strips
  */
 import type { StructuredBarInput, TabBar } from '../../domain/tabModel';
+import type { GuitarStringCount, GuitarTuningConfig } from '../../domain/tuning';
 import {
   detectTabSystemsInRgba,
   renderAnnotatedSystemsCanvas,
@@ -41,7 +42,7 @@ export function isDarkModeRgba(rgba: Uint8ClampedArray | Uint8Array, width: numb
 }
 
 /** Inverts a dark-mode canvas onto a light background so staff detection & OMR operate uniformly. */
-function invertCanvasToLightMode(source: HTMLCanvasElement): HTMLCanvasElement {
+export function invertCanvasToLightMode(source: HTMLCanvasElement): HTMLCanvasElement {
   const out = document.createElement('canvas');
   out.width = source.width;
   out.height = source.height;
@@ -123,7 +124,9 @@ function extractOmrContextForSlice(
   let nextBarNo = 1;
   for (const sys of systems) {
     const { gray, height } = rgbaToGrayscaleCrop(rgba, width, sys.cropTopY, sys.cropBottomY);
-    const omr = extractBarsFromGrayscaleSystem(gray, width, height, nextBarNo);
+    const count = sys.lineYs.length as GuitarStringCount;
+    const omr = extractBarsFromGrayscaleSystem(gray, width, height, nextBarNo, count);
+    if (omr.stringCount !== count) return undefined;
     allBars.push(...omr.bars);
     nextBarNo += omr.bars.length;
     lowConf += omr.lowConfidenceCount;
@@ -180,6 +183,7 @@ export function buildAnnotatedChunksFromCanvas(
   pageNumber: number,
   systemsPerChunk: number,
   labelPrefix: string,
+  tuning?: GuitarTuningConfig,
 ): VisionStripChunk[] {
   const rawCtx = rawCanvas.getContext('2d');
   if (!rawCtx) return [];
@@ -192,24 +196,31 @@ export function buildAnnotatedChunksFromCanvas(
   if (!workCtx) return [];
 
   const imgData = workCtx.getImageData(0, 0, workCanvas.width, workCanvas.height);
-  const systems = detectTabSystemsInRgba(imgData.data, workCanvas.width, workCanvas.height);
+  const systems = detectTabSystemsInRgba(
+    imgData.data, workCanvas.width, workCanvas.height, tuning?.stringCount,
+  );
+  const count = tuning?.stringCount ?? systems[0]?.lineYs.length;
+  const mismatch = systems.some((s) => s.lineYs.length !== count);
 
-  if (systems.length === 0) {
+  if (systems.length === 0 || mismatch) {
     const dataUrl = workCanvas.toDataURL('image/png');
     const commaIdx = dataUrl.indexOf(',');
     if (commaIdx < 0) return [];
-    const omr = extractBarsFromGrayscaleSystem(
+    // Keep the whole page intact if the detected systems disagree with the selected tuning.
+    const omr = mismatch ? undefined : extractBarsFromGrayscaleSystem(
       rgbaToGrayscaleCrop(imgData.data, workCanvas.width, 0, workCanvas.height - 1).gray,
       workCanvas.width,
       workCanvas.height,
       1,
+      tuning?.stringCount,
     );
     return [
       {
         base64Png: dataUrl.slice(commaIdx + 1),
         label: labelPrefix,
         pageNumber,
-        omrContext: formatLocalOmrDraft(omr.bars, omr.lowConfidenceCount),
+        omrContext: omr && (!tuning || tuning.stringCount === omr.stringCount)
+          ? formatLocalOmrDraft(omr.bars, omr.lowConfidenceCount) : undefined,
       },
     ];
   }
@@ -217,7 +228,7 @@ export function buildAnnotatedChunksFromCanvas(
   const chunks: VisionStripChunk[] = [];
   for (let s = 0; s < systems.length; s += systemsPerChunk) {
     const slice = systems.slice(s, s + systemsPerChunk);
-    const annotated = renderAnnotatedSystemsCanvas(workCanvas, slice);
+    const annotated = renderAnnotatedSystemsCanvas(workCanvas, slice, tuning);
     const dataUrl = annotated.toDataURL('image/png');
     const commaIdx = dataUrl.indexOf(',');
     if (commaIdx < 0) continue;
@@ -231,11 +242,8 @@ export function buildAnnotatedChunksFromCanvas(
   return chunks;
 }
 
-/** Loads a standalone PNG/JPG/WebP tab image onto a crisp light-mode canvas and chunks its TAB systems. */
-export async function renderAnnotatedImageChunks(
-  file: File,
-  systemsPerChunk = 2,
-): Promise<VisionStripChunk[] | null> {
+/** Decode once per pass at the same resolution for tuning inspection and transcription. */
+export async function renderTabImageToCanvas(file: File): Promise<HTMLCanvasElement | null> {
   if (typeof document === 'undefined' || typeof Image === 'undefined') return null;
   const url = URL.createObjectURL(file);
   try {
@@ -254,8 +262,23 @@ export async function renderAnnotatedImageChunks(
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return buildAnnotatedChunksFromCanvas(canvas, 1, systemsPerChunk, 'img');
+    return canvas;
   } finally {
     URL.revokeObjectURL(url);
+  }
+}
+
+export async function renderAnnotatedImageChunks(
+  file: File,
+  systemsPerChunk = 2,
+  tuning?: GuitarTuningConfig,
+): Promise<VisionStripChunk[] | null> {
+  const canvas = await renderTabImageToCanvas(file);
+  if (!canvas) return null;
+  try {
+    return buildAnnotatedChunksFromCanvas(canvas, 1, systemsPerChunk, 'img', tuning);
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
   }
 }

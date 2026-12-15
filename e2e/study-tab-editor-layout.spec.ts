@@ -76,6 +76,25 @@ test('eight dense bars wrap into four full rows in a desktop exercise', async ({
   errors.assertClean();
 });
 
+test('pressing Escape on nested MeterSectionDialog keeps Edit tab open and restores focus to time signature', async ({ page }) => {
+  const { dialog, canvas, errors } = await editTab(page, 'articulation');
+  await canvas.focus();
+  await canvas.press('Control+a');
+  const meter = dialog.getByRole('combobox', { name: 'Measure time signature' });
+  await meter.focus();
+  await meter.selectOption('7/4');
+
+  const choice = page.getByRole('dialog', { name: 'Change to 7/4 · Bars 1–2' });
+  await expect(choice).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(choice).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(meter).toHaveValue('4/4');
+  await expect(meter).toBeFocused();
+  errors.assertClean();
+});
+
 test.describe('phone exercise meter', () => {
   test.use({ viewport: { width: 393, height: 852 }, hasTouch: true });
 

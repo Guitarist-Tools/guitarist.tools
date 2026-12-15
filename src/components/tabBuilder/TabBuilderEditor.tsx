@@ -1317,7 +1317,12 @@ function TrackEditor({
     const lastIdx = bars.length - 1;
     const lastStep = Math.max(0, (bars[lastIdx]?.stepsPerBar ?? 16) - 1);
     setSelection({ startBar: 0, startStep: 0, endBar: lastIdx, endStep: lastStep });
-    setStatusMessage(t('study.rangeSelected', { from: bars[0]!.barNumber ?? 1, to: bars[lastIdx]!.barNumber ?? bars.length }));
+    const firstNum = bars[0]!.barNumber ?? 1;
+    setStatusMessage(
+      bars.length === 1
+        ? t('tabs.barScopeSingle', { bar: firstNum })
+        : t('study.rangeSelected', { from: firstNum, to: bars[lastIdx]!.barNumber ?? bars.length }),
+    );
   }, [bars, t]);
 
   // ─── Guitar Pro 8 Advanced Articulation, Bar & Repair Handlers ───

@@ -6,6 +6,12 @@
     overflow-anchor: none;
   }
 
+  .sectionChoiceGroup {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
   .editor .sectionChoice {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
@@ -20,9 +26,40 @@
     cursor: pointer;
   }
 
-  .sectionChoice:has(:checked) {
+  @media (prefers-reduced-motion: no-preference) {
+    .editor .sectionChoice {
+      transition: border-color var(--duration-fast) var(--ease-standard),
+        background-color var(--duration-fast) var(--ease-standard);
+    }
+  }
+
+  @media (hover: hover) {
+    .editor .sectionChoice:hover {
+      border-color: var(--accent-primary);
+      background: var(--surface-elevated);
+    }
+  }
+
+  .editor .sectionChoice:has(:checked) {
     border-color: var(--accent-primary);
     background: var(--accent-soft);
+  }
+
+  .editor .sectionChoice:has(:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (forced-colors: active) {
+    .editor .sectionChoice:has(:checked) {
+      border-color: Highlight;
+      outline: 1px solid Highlight;
+    }
+
+    .editor .sectionChoice:has(:focus-visible) {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
   }
 
   .sectionChoice strong {

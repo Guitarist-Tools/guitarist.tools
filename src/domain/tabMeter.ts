@@ -97,19 +97,31 @@ function isSegmentBoundary(prev?: TabBar, next?: TabBar): boolean {
   );
 }
 
+function normalizeSection(section?: string): string | undefined {
+  return section?.trim() || undefined;
+}
+
 // Only a label on its own can move. Structural marks on any part bind all parts.
 function boundaryAfter(tracks: Tracks, index: number) {
   let labeled = false;
   for (const track of tracks) {
     const next = track[index + 1];
     if (isSegmentBoundary(track[index], next)) return 'fixed';
-    if (next?.section) labeled = true;
+    if (normalizeSection(next?.section)) labeled = true;
   }
   return labeled ? 'section' : undefined;
 }
 
 /** Ask only when a label would fall inside a bar in the new meter. */
 export function wouldMoveSections(tracks: Tracks, { startBar, endBar }: BarRange, meter: Meter): boolean {
+  if (
+    !Number.isInteger(meter.beats) ||
+    meter.beats < 1 ||
+    !Number.isInteger(meter.beatType) ||
+    meter.beatType < 1
+  ) {
+    return false;
+  }
   let elapsed = 0;
   for (let index = startBar; index < endBar; index++) {
     const bar = tracks.find(track => track[index])?.[index];
@@ -282,7 +294,7 @@ function timedEvents(
     let shift = 0;
     let shiftedEnd = 0;
     for (const column of bar.columns) {
-      const section = index > start && column.stepInBar === 0 ? bar.section : undefined;
+      const section = index > start && column.stepInBar === 0 ? normalizeSection(bar.section) : undefined;
       if (!section && !hasColumnContent(column)) continue;
       const { notes, restDurationSteps: rest } = column;
       const original = offset + column.stepInBar * scale;
@@ -396,8 +408,9 @@ function writeEvents(bars: TabBar[], events: Event[], grid: number): RebarFailur
       if (at % grid === 0) {
         bar.section = section;
       } else {
-        dest.annotation = dest.annotation && dest.annotation !== section
-          ? `${section} · ${dest.annotation}`
+        const existing = dest.annotation?.trim();
+        dest.annotation = existing && existing !== section
+          ? `${section} · ${existing}`
           : section;
         if (dest.annotation.length > MAX_TAB_ANNOTATION_LENGTH) {
           return { ok: false, reason: 'tabs.meterAnnotationTooLong' };

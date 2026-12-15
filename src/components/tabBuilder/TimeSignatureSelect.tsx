@@ -40,31 +40,43 @@ export function MeterSectionDialog({ meter, scope, onCancel, onApply }: {
 }) {
   const { t } = useI18n();
   const name = useId();
+  const formId = useId();
   const [mode, setMode] = useState<SectionMode>('preserve');
+  const title = `${t('tabs.changeMeter', meter)} · ${scope}`;
   return (
     <ModalDialog
       open
-      title={`${t('tabs.changeMeter', meter)} · ${scope}`}
+      title={title}
       onClose={onCancel}
       footer={<>
         <Button onClick={onCancel}>{t('common.cancel')}</Button>
-        <Button variant="primary" onClick={() => onApply(mode)}>{t('tabs.applyMeter')}</Button>
+        <Button type="submit" form={formId} variant="primary">{t('tabs.applyMeter')}</Button>
       </>}
     >
-      {(['preserve', 'continuous'] as const).map(option => (
-        <label key={option} className={styles.sectionChoice}>
-          <input
-            type="radio" name={name} value={option} checked={mode === option}
-            aria-labelledby={`${name}-${option}`}
-            aria-describedby={`${name}-${option}-hint`}
-            onChange={() => setMode(option)}
-          />
-          <span>
-            <strong id={`${name}-${option}`}>{t(`tabs.meter.${option}`)}</strong>
-            <span id={`${name}-${option}-hint`}>{t(`tabs.meter.${option}Hint`)}</span>
-          </span>
-        </label>
-      ))}
+      <form
+        id={formId}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onApply(mode);
+        }}
+      >
+        <div role="radiogroup" aria-label={title} className={styles.sectionChoiceGroup}>
+          {(['preserve', 'continuous'] as const).map(option => (
+            <label key={option} className={styles.sectionChoice}>
+              <input
+                type="radio" name={name} value={option} checked={mode === option}
+                aria-labelledby={`${name}-${option}`}
+                aria-describedby={`${name}-${option}-hint`}
+                onChange={() => setMode(option)}
+              />
+              <span>
+                <strong id={`${name}-${option}`}>{t(`tabs.meter.${option}`)}</strong>
+                <span id={`${name}-${option}-hint`}>{t(`tabs.meter.${option}Hint`)}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </form>
     </ModalDialog>
   );
 }

@@ -172,6 +172,31 @@ describe('rebarScore', () => {
     expect(bars[1]!.columns[0]!.annotation).toHaveLength(120);
   });
 
+  it('ignores whitespace-only sections, deduplicates trimmed annotations, and guards invalid meters in wouldMoveSections', () => {
+    const blankLabeled = [quarters(0), quarters(1)];
+    blankLabeled[1]!.section = '   ';
+    blankLabeled[1]!.columns[0]!.annotation = 'let ring';
+    expect(wouldMoveSections([blankLabeled], two, waltz)).toBe(false);
+    const [reflowed] = change([blankLabeled], two, { ...waltz, sectionMode: 'continuous' });
+    expect(reflowed![1]!.columns[1]!.annotation).toBe('let ring');
+    expect(reflowed![1]!.section).toBeUndefined();
+
+    const paddedDuplicate = [quarters(0), quarters(1)];
+    paddedDuplicate[1]!.section = '  Solo  ';
+    paddedDuplicate[1]!.columns[0]!.annotation = 'Solo ';
+    expect(wouldMoveSections([paddedDuplicate], two, waltz)).toBe(true);
+    const [deduped] = change([paddedDuplicate], two, { ...waltz, sectionMode: 'continuous' });
+    expect(deduped![1]!.columns[1]!.annotation).toBe('Solo');
+
+    const withSection = [quarters(0), quarters(1)];
+    withSection[1]!.section = 'Chorus';
+    expect(wouldMoveSections([withSection], two, { beats: 0, beatType: 4 })).toBe(false);
+    expect(wouldMoveSections([withSection], two, { beats: -3, beatType: 4 })).toBe(false);
+    expect(wouldMoveSections([withSection], two, { beats: 3.5, beatType: 4 })).toBe(false);
+    expect(wouldMoveSections([withSection], two, { beats: 3, beatType: 0 as never })).toBe(false);
+    expect(wouldMoveSections([withSection], two, { beats: 3, beatType: 2.5 as never })).toBe(false);
+  });
+
   it('uses exact subdivisions across unequal part lengths and mixed source meters', () => {
     const lead = createEmptyBar(0, 4, 12);
     lead.columns[1]!.notes = [note(1)];

@@ -329,11 +329,15 @@ export function ModalDialog({
       className={`${styles.modal} ${size === 'xl' ? styles.modalWide : ''}${dialogClassName ? ` ${dialogClassName}` : ''}`}
       aria-labelledby={titleId}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.stopPropagation();
         if (!dismissible) {
           e.preventDefault();
         }
       }}
-      onClose={() => {
+      onClose={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.stopPropagation();
         if (dialogRef.current) dialogRef.current.returnValue = '';
         if (!dismissible && open && dialogRef.current && !dialogRef.current.open) {
           dialogRef.current.showModal();
@@ -350,6 +354,7 @@ export function ModalDialog({
               !active ||
               active === document.body ||
               active === dialogEl ||
+              active instanceof HTMLDialogElement ||
               Boolean(dialogEl?.contains(active));
             if (prev.isConnected && shouldRestore) prev.focus();
           });

@@ -1,5 +1,6 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { gotoAppRoute, stubExternalNetwork } from './helpers';
+import { gotoAppRoute, initTheme, stubExternalNetwork } from './helpers';
 
 async function newTab(page: Page) {
   await stubExternalNetwork(page);
@@ -60,8 +61,16 @@ test('a section can stay on beat one or move with its notes in a continuous mete
   await page.getByRole('application').press('Control+a');
 
   const choice = page.getByRole('dialog', { name: 'Change to 7/4 · Bars 1–4' });
+  await meter.focus();
   await meter.selectOption('7/4');
+  await expect(choice.getByRole('radiogroup', { name: 'Change to 7/4 · Bars 1–4' })).toBeVisible();
   await expect(choice.getByRole('radio', { name: 'Keep sections' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(choice).toBeHidden();
+  await expect(meter).toHaveValue('4/4');
+  await expect(meter).toBeFocused();
+
+  await meter.selectOption('7/4');
   await choice.getByRole('button', { name: 'Cancel' }).click();
   await expect(meter).toHaveValue('4/4');
   await expect(cell(2, 1)).toHaveAccessibleName(/fret 7/);
@@ -73,8 +82,10 @@ test('a section can stay on beat one or move with its notes in a continuous mete
   await page.getByRole('application').press('Control+z');
 
   await meter.selectOption('7/4');
-  await choice.getByRole('radio', { name: 'Continuous' }).check();
-  await choice.getByRole('button', { name: 'Apply' }).click();
+  const continuous = choice.getByRole('radio', { name: 'Continuous' });
+  await continuous.check();
+  await continuous.press('Enter');
+  await expect(choice).toBeHidden();
   await expect(cell(1, 15)).toHaveAccessibleName(/fret 5/);
   await expect(cell(1, 17)).toHaveAccessibleName(/fret 7/);
   await expect(page.locator('svg text').filter({ hasText: 'Bridge' })).toBeVisible();
@@ -86,6 +97,29 @@ test('a section can stay on beat one or move with its notes in a continuous mete
   await expect(cell(1, 17)).toHaveAccessibleName(/fret 7/);
   await expect(page.locator('svg text').filter({ hasText: 'Bridge' })).toBeVisible();
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`MeterSectionDialog passes WCAG 2.1 AA in ${theme} theme`, async ({ page }) => {
+    await initTheme(page, theme);
+    const { meter, cell } = await newTab(page);
+    await cell(2, 1).click();
+    await page.keyboard.press('Shift+m');
+    const label = page.getByRole('textbox', { name: 'Bar 2 label' });
+    await label.fill('Bridge');
+    await label.press('Enter');
+    await page.getByRole('application').press('Control+a');
+
+    await meter.selectOption('7/4');
+    const choice = page.getByRole('dialog', { name: 'Change to 7/4 · Bars 1–4' });
+    await expect(choice).toBeVisible();
+
+    const audit = await new AxeBuilder({ page })
+      .include('dialog[open]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(audit.violations).toEqual([]);
+  });
+}
 
 test('Time targets the current bar or all bars touched by a selection', async ({ page }) => {
   const { meter, cell } = await newTab(page);

@@ -157,7 +157,10 @@ export default function TabBuilderPage() {
   const [draftState, setDraftState] = useState<TabDraftStateSnapshot | null>(null);
   const [viewedTrack, setViewedTrack] = useState<{ tabId: string; trackId: string } | null>(null);
   const [discardSeq, setDiscardSeq] = useState(0);
-  const [excerpt, setExcerpt] = useState<{ study: Study; part: string }>();
+  const [excerpt, setExcerpt] = useState<{ tabId: string; study: Study; part: string }>();
+  if (excerpt && excerpt.tabId !== editingTabId) {
+    setExcerpt(undefined);
+  }
 
   const { workingTab, isDirty } = useMemo(
     () => resolveWorkingTabDraft(activeTab, draftState, viewedTrack),
@@ -305,6 +308,7 @@ export default function TabBuilderPage() {
   };
   const closeEditor = () => {
     setViewedTrack(null);
+    setExcerpt(undefined);
     setSearchParams({}, { replace: false });
   };
 
@@ -462,9 +466,11 @@ export default function TabBuilderPage() {
     if (!workingTab || !activeTab || !track.bars.length) return;
     const doc = { ...workingTab, title: workingTab.title.trim() || t('tabs.newTab'), updatedAt: activeTab.updatedAt };
     const selection = range ?? { startBar: 0, endBar: track.bars.length - 1 };
-    setExcerpt({ study: exerciseFromTab(doc, track, selection, isDirty), part: track.name });
+    setExcerpt({ tabId: workingTab.id, study: exerciseFromTab(doc, track, selection, isDirty), part: track.name });
   };
-  const exerciseDialog = excerpt && <CreateTabExerciseDialog {...excerpt} close={() => setExcerpt(undefined)} />;
+  const exerciseDialog = excerpt && workingTab && excerpt.tabId === workingTab.id && (
+    <CreateTabExerciseDialog study={excerpt.study} part={excerpt.part} close={() => setExcerpt(undefined)} />
+  );
   if (workingTab && searchParams.get('view') === 'read') {
     return <>
       <TabReader key={workingTab.id} doc={workingTab} onBack={() => guardAction(closeEditor)}

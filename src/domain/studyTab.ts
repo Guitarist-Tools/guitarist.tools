@@ -43,14 +43,21 @@ export function copyExcerpt(
   const preceding = source.slice(0, startBar - 1).reverse();
   const tripletFeel = preceding.find((bar) => bar.tripletFeel !== undefined)?.tripletFeel;
   const keySignature = preceding.find((bar) => bar.keySignature !== undefined)?.keySignature;
-  return structuredClone(bars).map((bar, index) => ({
-    ...bar,
-    index,
-    barNumber: bar.barNumber ?? startBar + index,
-    ...(index === 0 && tripletFeel && !bar.tripletFeel ? { tripletFeel } : {}),
-    ...(index === 0 && keySignature && !bar.keySignature ? { keySignature } : {}),
-    columns: bar.columns.map((column) => ({ ...column, barIndex: index })),
-  }));
+  return structuredClone(bars).map((bar, index) => {
+    const normalizedBpm =
+      typeof bar.bpm === 'number' && Number.isFinite(bar.bpm) && bar.bpm > 0
+        ? Math.max(1, Math.min(999, Math.round(bar.bpm)))
+        : undefined;
+    return {
+      ...bar,
+      index,
+      barNumber: bar.barNumber ?? startBar + index,
+      ...(bar.bpm !== undefined ? { bpm: normalizedBpm } : {}),
+      ...(index === 0 && tripletFeel && !bar.tripletFeel ? { tripletFeel } : {}),
+      ...(index === 0 && keySignature && !bar.keySignature ? { keySignature } : {}),
+      columns: bar.columns.map((column) => ({ ...column, barIndex: index })),
+    };
+  });
 }
 
 /** Freeze the chosen track and one-based inclusive range, independent of later source edits. */
@@ -68,7 +75,7 @@ export function tabFromDocument(
     ...materialHeader(instrument, doc.title), kind: 'tab',
     tuning: normalizeGuitarTuning(track.tuning ?? doc.tuning, instrument),
     capo: track.capo ?? 0,
-    bpm: getEffectiveBpmAtBar(track.bars, doc.bpm, from - 1),
+    bpm: Math.max(1, Math.min(999, Math.round(getEffectiveBpmAtBar(track.bars, doc.bpm, from - 1)))),
     bars: copyExcerpt(track.bars, from, track.bars.slice(from - 1, to)),
     source: { id: doc.id, trackId: track.id, from, to, updatedAt: doc.updatedAt },
   };
@@ -81,6 +88,36 @@ export interface TabExcerpt {
   endStep?: number;
 }
 
+function clampInt(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.min(max, Math.trunc(value)));
+}
+
+function normalizeExcerpt(
+  bars: readonly TabBar[],
+  range: TabExcerpt,
+): { startBar: number; endBar: number; startStep: number; endStep: number } {
+  if (bars.length === 0) throw new RangeError('Invalid bar range');
+  const maxBar = bars.length - 1;
+  const invertedBars = range.startBar > range.endBar;
+  const rawStartBar = invertedBars ? range.endBar : range.startBar;
+  const rawEndBar = invertedBars ? range.startBar : range.endBar;
+  const rawStartStep = invertedBars ? range.endStep : range.startStep;
+  const rawEndStep = invertedBars ? range.startStep : range.endStep;
+
+  const startBar = clampInt(rawStartBar, 0, maxBar);
+  const endBar = clampInt(rawEndBar, 0, maxBar);
+  const startMaxStep = Math.max(0, (bars[startBar]?.stepsPerBar ?? 16) - 1);
+  const endMaxStep = Math.max(0, (bars[endBar]?.stepsPerBar ?? 16) - 1);
+  let startStep = rawStartStep === undefined ? 0 : clampInt(rawStartStep, 0, startMaxStep);
+  let endStep = rawEndStep === undefined ? endMaxStep : clampInt(rawEndStep, 0, endMaxStep);
+
+  if (startBar === endBar && startStep > endStep) {
+    [startStep, endStep] = [endStep, startStep];
+  }
+  return { startBar, endBar, startStep, endStep };
+}
+
 /** Capture the active part without changing the source tab or its selection. */
 export function exerciseFromTab(
   doc: CustomTabDocument,
@@ -88,12 +125,11 @@ export function exerciseFromTab(
   range: TabExcerpt,
   unsaved: boolean,
 ): Study {
-  const tab = tabFromDocument(doc, track, range.startBar + 1, range.endBar + 1);
+  const { startBar, endBar, startStep: start, endStep: end } = normalizeExcerpt(track.bars, range);
+  const tab = tabFromDocument(doc, track, startBar + 1, endBar + 1);
   tab.title = tab.title.slice(0, 100);
   const first = tab.bars[0]!;
   const last = tab.bars.at(-1)!;
-  const start = range.startStep ?? 0;
-  const end = range.endStep ?? last.stepsPerBar - 1;
   const partial = start > 0 || end < last.stepsPerBar - 1;
   // Source refresh is defined only for whole, saved bars.
   if (unsaved || partial) delete tab.source;
@@ -120,6 +156,6 @@ export function exerciseFromTab(
     ...newBlankStudy(tab.instrument), title: tab.title, tab, views: ['tab'],
     tuning: tab.tuning, strings: tab.tuning.midiNotes.map((_, i) => i + 1),
     meters: [{ beats, unit: first.beatType ?? 4, groups: [beats] }],
-    bpm: Math.max(20, Math.min(400, tab.bpm)),
+    bpm: Math.max(20, Math.min(400, Math.round(tab.bpm))),
   };
 }

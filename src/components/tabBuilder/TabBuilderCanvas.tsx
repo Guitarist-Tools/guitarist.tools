@@ -127,7 +127,10 @@ function packStudyBars(bars: readonly TabBar[], width: number): PackedTabSystem[
   const safeWidth = Number.isFinite(width) && width > 0 ? width : DEFAULT_SHEET_WIDTH_PX;
   const available = Math.max(120, Math.floor(safeWidth - COMPACT_CLEF_WIDTH_PX));
   // On wide displays spend the extra room on more music. Keep dense grids legible.
-  const widest = bars.reduce((steps, bar) => Math.max(steps, bar.stepsPerBar), 16);
+  const widest = bars.reduce(
+    (steps, bar) => Math.max(steps, Number.isFinite(bar.stepsPerBar) ? bar.stepsPerBar : 16),
+    16,
+  );
   const capacity = available < 600 ? 1 : Math.max(2, Math.floor(available / (widest * 24)));
   const barsPerRow = Math.min(bars.length, capacity, 4);
   const measureWidth = Math.floor(available / barsPerRow);

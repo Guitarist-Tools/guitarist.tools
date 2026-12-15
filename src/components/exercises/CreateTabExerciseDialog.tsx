@@ -21,6 +21,7 @@ export function CreateTabExerciseDialog({ study, part, close }: {
   const { t } = useI18n();
   const { data, saveStudies } = usePractice();
   const form = useId();
+  const folderSelectId = useId();
   const tab = study.tab!;
   const first = tab.bars[0]!;
   const start = first.barNumber ?? 1;
@@ -30,10 +31,12 @@ export function CreateTabExerciseDialog({ study, part, close }: {
     : t('tabs.barScopeRange', { start, end });
   const instrument = t(study.instrument === 'bass' ? 'settings.workspace.bass' : 'settings.workspace.guitar');
   const [title, setTitle] = useState(() => {
-    const section = tab.bars.some((bar, i) => i > 0 && bar.section) ? undefined : first.section;
+    const section = tab.bars.some((bar, i) => i > 0 && bar.section?.trim())
+      ? undefined
+      : first.section?.trim();
     const name = [study.title, section].filter(Boolean).join(' · ');
     const suffix = ' · ' + scope;
-    return name.slice(0, 100 - suffix.length).trimEnd() + suffix;
+    return name.slice(0, Math.max(0, 100 - suffix.length)).trimEnd() + suffix;
   });
   const [folder, setFolder] = useState(lastFolder);
   const [saving, setSaving] = useState(false);
@@ -44,6 +47,7 @@ export function CreateTabExerciseDialog({ study, part, close }: {
   const valid = useMemo(() => validateStudy(study), [study]);
   const save = async () => {
     if (!valid || saving || !title.trim()) return;
+    setFailed(false);
     setSaving(true);
     const row = reviseStudy({ ...study, title: title.trim() }, data.studies);
     const ok = await saveStudies([row], target ? { action: 'assign', id: study.id, folderId: target.id } : undefined);
@@ -68,12 +72,12 @@ export function CreateTabExerciseDialog({ study, part, close }: {
       <span className={styles.hint}>{part || instrument} · {scope}</span>
       <form id={form} className={styles.stack} onSubmit={event => { event.preventDefault(); void save(); }}>
         <label className={styles.field}>{t('builder.exerciseTitle')}
-          <input type="text" autoFocus required maxLength={100} value={title} disabled={saving}
+          <input type="text" autoFocus={typeof window !== 'undefined' && !window.matchMedia?.('(pointer: coarse)').matches} required maxLength={100} value={title} disabled={saving}
             onChange={event => setTitle(event.target.value)} />
         </label>
       </form>
-      <span className={styles.hint}>{t('ui.folderPath')}</span>
-      <ExerciseFolderPicker folders={index.folders} value={target?.id ?? ''} onChange={setFolder} disabled={saving} />
+      <label htmlFor={folderSelectId} className={styles.hint}>{t('ui.folderPath')}</label>
+      <ExerciseFolderPicker selectId={folderSelectId} folders={index.folders} value={target?.id ?? ''} onChange={setFolder} disabled={saving} />
       {!tab.source && <span className={styles.hint}>{t('tabs.exerciseCopy')}</span>}
       {!valid && <p role="alert">{t('study.invalid')}</p>}
       {failed && <p role="alert">{t('study.saveFailed')}</p>}

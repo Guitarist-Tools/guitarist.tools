@@ -39,6 +39,7 @@
   @media (max-width: 900px) and (orientation: portrait) {
     .editorDialog[open],
     .maximized[open] {
+      inset-block-start: var(--safe-top);
       inset-block-end: calc(var(--nav-mobile-height) + var(--safe-bottom));
       max-block-size: calc(100dvb - var(--safe-top) - var(--nav-mobile-height) - var(--safe-bottom));
     }

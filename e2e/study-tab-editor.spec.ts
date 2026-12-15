@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { bg } from '../src/i18n/locales/bg';
 import { attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
@@ -35,6 +36,11 @@ test('choose repeated section labels by bar range, refine the excerpt and previe
   const from = page.getByRole('spinbutton', { name: 'From', exact: true });
   const to = page.getByRole('spinbutton', { name: 'To', exact: true });
   await expect(section.locator('option')).toHaveText(['All bars', 'Verse · Bars 2–3', 'Verse · Bar 4']);
+  const sectionAxe = await new AxeBuilder({ page })
+    .include('#main-content')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(sectionAxe.violations).toEqual([]);
   await section.selectOption({ label: 'Verse · Bars 2–3' });
   await expect(from).toHaveValue('2');
   await expect(to).toHaveValue('3');
@@ -79,12 +85,24 @@ test('maximize and restore without losing the draft or keyboard focus', async ({
   await expect(dialog).toHaveCSS('height', '1000px');
   await expect.poll(firstRow).toBeGreaterThan(2);
   await expect.poll(() => canvas.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  const maximizedAxe = await new AxeBuilder({ page })
+    .include('dialog[open]')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(maximizedAxe.violations).toEqual([]);
   await restore.press('Enter');
   await expect(maximize).toBeFocused();
   await expect.poll(() => dialog.boundingBox()).toEqual(normal);
   await expect.poll(firstRow).toBe(2);
   await expect(cell).toContainText('7');
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await maximize.press('Enter');
+  await expect(dialog).toHaveCSS('width', '1600px');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await expect(maximize).toBeVisible();
+  await expect.poll(() => dialog.boundingBox()).toEqual(normal);
+  await expect(cell).toContainText('7');
+  await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   errors.assertClean();
 });
@@ -126,6 +144,7 @@ test.describe('touch editing', () => {
     });
     await page.getByRole('button', { name: 'Edit tab', exact: true }).tap();
     const dialog = page.getByRole('dialog', { name: 'Edit tab' });
+    await expect.poll(() => dialog.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(59);
     await dialog.getByRole('button', { name: 'Maximize editor' }).tap();
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     // Wait for the phone layout before using the editor's scroll height.

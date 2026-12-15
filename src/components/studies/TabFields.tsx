@@ -92,9 +92,11 @@ export function TabFields({ study, onChange }: Props) {
         {track && <>
           {sections.length > 0 && <label className={`${styles.field} ${styles.fieldWideCompact}`}>
             <span>{t('markers.section')}</span>
-            <select value={selectedSection?.startBarIdx ?? (wholePart ? 'all' : 'custom')}
+            <select value={selectedSection ? String(selectedSection.startBarIdx) : (wholePart ? 'all' : 'custom')}
               onChange={e => {
-                const section = sections.find(s => s.startBarIdx === Number(e.target.value));
+                const section = e.target.value === 'all'
+                  ? undefined
+                  : sections.find(s => String(s.startBarIdx) === e.target.value);
                 setSelection({
                   ...range!,
                   from: section ? section.startBarIdx + 1 : 1,
@@ -156,7 +158,14 @@ export function TabFields({ study, onChange }: Props) {
     <Suspense fallback={t('common.loading')}>
       {upload && <UploadTabModal open defaultFolderId={null} folders={folders}
         onClose={() => setUpload(false)} onImported={item => { upsertTab(item); choose(item); }} />}
-      {draft && <ModalDialog open size="xl" title={t('ui.editTab')} onClose={() => setDraft(undefined)}
+      {draft && <ModalDialog open size="xl" title={t('ui.editTab')}
+        onClose={() => { setMaximized(false); setDraft(undefined); }}
+        onCancel={(event) => {
+          if (maximized) {
+            event.preventDefault();
+            setMaximized(false);
+          }
+        }}
         dialogClassName={maximized ? styles.maximized : styles.editorDialog}
         headerActions={<Button size="sm" variant="ghost" icon={maximized ? 'fit_screen' : 'open_in_full'}
           className={styles.sizeToggle} aria-label={sizeLabel} title={sizeLabel}
@@ -164,9 +173,10 @@ export function TabFields({ study, onChange }: Props) {
           <span className={styles.sizeText}>{sizeLabel}</span>
         </Button>}
         footer={<>
-          <Button onClick={() => setDraft(undefined)}>{t('common.cancel')}</Button>
+          <Button onClick={() => { setMaximized(false); setDraft(undefined); }}>{t('common.cancel')}</Button>
           <Button variant="primary" disabled={!validateMaterial(draft)} onClick={() => {
             onChange(draft);
+            setMaximized(false);
             setDraft(undefined);
           }}>{t('study.apply')}</Button>
         </>}>

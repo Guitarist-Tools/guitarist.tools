@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
@@ -32,6 +33,11 @@ test('make several exercises from reading view, remembering only the last saved 
   const save = dialog.getByRole('button', { name: 'Save', exact: true });
   await create.click();
   await expect(dialog.getByLabel('Exercise title')).toHaveValue('Etude · Bars 2–3');
+  const dialogAxe = await new AxeBuilder({ page })
+    .include('dialog[open]')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(dialogAxe.violations).toEqual([]);
   await dialog.getByLabel('Exercise title').fill('Middle section');
   await button(page, 'Create folder').click();
   const folder = page.getByRole('dialog', { name: 'Create folder' });

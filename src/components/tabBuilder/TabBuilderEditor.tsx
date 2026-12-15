@@ -447,7 +447,8 @@ function TrackEditor({
     const startBar = Math.max(0, Math.min(maxBar, selection.startBar));
     const endBar = Math.max(startBar, Math.min(maxBar, selection.endBar));
     const startStep = Math.max(0, Math.min((bars[startBar]?.stepsPerBar ?? 16) - 1, selection.startStep));
-    const endStep = Math.max(0, Math.min((bars[endBar]?.stepsPerBar ?? 16) - 1, selection.endStep));
+    const clampedEndStep = Math.max(0, Math.min((bars[endBar]?.stepsPerBar ?? 16) - 1, selection.endStep));
+    const endStep = startBar === endBar ? Math.max(startStep, clampedEndStep) : clampedEndStep;
     return { startBar, startStep, endBar, endStep };
   }, [bars, selection]);
 
@@ -1859,6 +1860,7 @@ function TrackEditor({
 
       if (key === 'Escape' && (safeSelection || loopEnabledRef.current)) {
         e.preventDefault();
+        e.stopPropagation();
         clearSelection();
         return;
       }

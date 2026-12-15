@@ -170,13 +170,14 @@ export function TagPicker({ selected, change }: { selected: string[]; change: (i
   </div>;
 }
 
-export function ExerciseFolderPicker({ folders, value, onChange, autoFocus, disabled }: {
-  folders: NamedItem[]; value: string; onChange: (id: string) => void; autoFocus?: boolean; disabled?: boolean;
+export function ExerciseFolderPicker({ folders, value, onChange, autoFocus, disabled, selectId }: {
+  folders: NamedItem[]; value: string; onChange: (id: string) => void;
+  autoFocus?: boolean; disabled?: boolean; selectId?: string;
 }) {
   const { t } = useI18n();
   const [creating, setCreating] = useState(false);
   return <div className={styles.row}>
-    <select disabled={disabled} autoFocus={autoFocus} aria-label={t('ui.folderPath')} value={value} onChange={e => onChange(e.target.value)}>
+    <select id={selectId} disabled={disabled} autoFocus={autoFocus} aria-label={selectId ? undefined : t('ui.folderPath')} value={value} onChange={e => onChange(e.target.value)}>
       <option value="">{t('organize.unfiled')}</option>
       {folders.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
     </select>

@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { de } from '../src/i18n/locales/de';
 import { installDesktopHarness } from './desktop-harness';
@@ -145,8 +146,8 @@ test('desktop scan consent is opt-in per provider and clears with the key', asyn
     await expect(field).toHaveValue('');
     await expect(scanBox(form)).not.toBeChecked();
   }
-  await openai.getByRole('checkbox', { name: /OpenAI/ }).check();
-  await expect(gemini.getByRole('checkbox', { name: /Gemini/ })).not.toBeChecked();
+  await scanBox(openai).check();
+  await expect(scanBox(gemini)).not.toBeChecked();
   await openai.getByRole('button', { name: 'Clear OpenAI API key' }).click();
   await expect(scanBox(openai)).toHaveCount(0);
   await expect(scanBox(gemini)).toBeVisible();
@@ -159,8 +160,16 @@ test('desktop Remember on this device stores keys in OS credential store, stays 
   await installDesktopHarness(page);
   await openSettings(page);
   const openai = page.getByRole('form', { name: 'OpenAI API key' });
-  const rememberBox = openai.getByRole('checkbox', { name: /Remember on this device/i });
+  const rememberBox = page.getByRole('checkbox', {
+    name: 'Remember on this device (OS credential store) (OpenAI API key)',
+    exact: true,
+  });
+  const geminiRememberBox = page.getByRole('checkbox', {
+    name: 'Remember on this device (OS credential store) (Gemini API key)',
+    exact: true,
+  });
   await expect(rememberBox).toBeVisible();
+  await expect(geminiRememberBox).toBeVisible();
   await expect(rememberBox).not.toBeChecked();
 
   await rememberBox.check();
@@ -169,6 +178,15 @@ test('desktop Remember on this device stores keys in OS credential store, stays 
 
   await expect(openai).toContainText('Remembered on this device');
   await expect(openai.getByRole('button', { name: 'Forget OpenAI API key' })).toBeVisible();
+  // Once configured with an empty draft, the checkbox stays checked & locked until a replacement key is entered.
+  await expect(rememberBox).toBeChecked();
+  await expect(rememberBox).toBeDisabled();
+
+  const rememberedAxe = await new AxeBuilder({ page })
+    .include('#settings-ai-cards')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(rememberedAxe.violations).toEqual([]);
 
   // Key must never leak into browser storage or desktop practice documents
   const persisted = await page.evaluate(() => {
@@ -181,7 +199,7 @@ test('desktop Remember on this device stores keys in OS credential store, stays 
   // Reloading simulates app restart: remembered key hydrates from OS credential store
   await page.reload();
   await expect(openai).toContainText('Remembered on this device');
-  await expect(openai.getByRole('checkbox', { name: /Remember on this device/i })).toBeChecked();
+  await expect(rememberBox).toBeChecked();
   await openai.getByRole('button', { name: 'Forget OpenAI API key' }).click();
   await expect(openai).toContainText('Not set');
 
@@ -202,6 +220,12 @@ test('desktop explains session-only fallback when OS credential store is unavail
   await expect(hint).toContainText(
     'OS credential store is unavailable. Keys will last only for this session.',
   );
+
+  const unavailableAxe = await new AxeBuilder({ page })
+    .include('#settings-ai-cards')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(unavailableAxe.violations).toEqual([]);
 });
 
 test('web offers Gemini for the current page session only', async ({ page }) => {

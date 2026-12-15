@@ -301,8 +301,10 @@
 
   .apiKeyHint {
     margin: 0;
+    margin-block-start: var(--space-2);
     font-size: var(--text-xs);
     color: var(--text-secondary);
+    overflow-wrap: anywhere;
   }
 
   .apiKeyField {

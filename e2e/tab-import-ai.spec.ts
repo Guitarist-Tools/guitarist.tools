@@ -257,3 +257,68 @@ test('flagged vector PDF offers opt-in Retry with AI without uploading automatic
   expect(await streams(page)).toMatchObject([{ provider: 'openai', kind: 'bars', png: true }]);
   await expect.poll(async () => (await savedTabs(page))[0]?.sourceFileName).toBe('flagged.pdf');
 });
+
+test('remembered desktop key hydrates on cold start directly from Tabs without visiting Settings (#130)', async ({
+  page,
+}) => {
+  await installDesktopHarness(page);
+  await stubExternalNetwork(page);
+  await page.route(/api\.openai\.com|generativelanguage\.googleapis\.com/, route => route.abort());
+
+  // Save a remembered OpenAI key in the OS credential store mock.
+  await gotoAppRoute(page, '#/settings#gemini');
+  const openaiForm = page.getByRole('form', { name: 'OpenAI API key' });
+  await openaiForm.getByRole('checkbox', { name: /Remember on this device/i }).check();
+  await openaiForm.locator('input[type=password]').fill('sk-cold-start-130');
+  await openaiForm.getByRole('button', { name: 'Save on this device' }).click();
+  await expect(openaiForm).toContainText('Remembered on this device');
+
+  // Install a stream handler for the next cold-start page load that relies on OS-store hydration.
+  await page.addInitScript(() => {
+    const harness = window as unknown as AiHarness;
+    const api = harness.__TAURI_INTERNALS__;
+    const baseInvoke = api.invoke;
+    harness.streams = [];
+    harness.cancelled = [];
+    api.invoke = async (cmd, args) => {
+      if (cmd !== 'tab_ai_stream') return baseInvoke(cmd, args);
+      const provider = String(args?.provider ?? '');
+      const hasKey = await baseInvoke('tab_ai_has_key', { provider });
+      if (!hasKey) throw new Error('missing_key');
+      const channel = args?.onChunk as { onmessage: (text: string) => void };
+      const body = JSON.stringify(args?.payload);
+      harness.streams.push({
+        id: String(args?.requestId ?? ''),
+        provider,
+        kind: 'bars',
+        png: body.includes('iVBORw0KGgo'),
+        lowF: body.includes('Line 8 = F1'),
+      });
+      const text = JSON.stringify({
+        bpm: 120,
+        bars: [{ steps: 8, notes: [{ s: 8, f: 3, t: 2, d: 4 }] }],
+      });
+      const sse = [
+        { type: 'response.output_text.delta', delta: text },
+        { type: 'response.completed' },
+      ]
+        .map(event => 'data: ' + JSON.stringify(event) + '\n\n')
+        .join('');
+      requestAnimationFrame(() => channel.onmessage(sse));
+      return { status: 200, chunks: 1 };
+    };
+  });
+
+  // Cold-start reload straight onto #/tabs (never visiting Settings after reload).
+  await page.goto('about:blank');
+  await gotoAppRoute(page, '#/tabs');
+  await page.getByRole('button', { name: 'Import Tab', exact: true }).first().click();
+  const modal = page.getByRole('dialog', { name: 'Import Tab' });
+  await expect(modal.getByLabel('AI provider')).toHaveValue('openai');
+
+  await modal.locator('input[type=file]').setInputFiles(await scannedTab(page));
+  await modal.getByRole('button', { name: 'Import and edit' }).click();
+  await expect(modal).toHaveCount(0);
+  expect(await streams(page)).toMatchObject([{ provider: 'openai', kind: 'bars', png: true }]);
+  await expect.poll(async () => (await savedTabs(page))[0]?.sourceFileName).toBe('scan.jpg');
+});

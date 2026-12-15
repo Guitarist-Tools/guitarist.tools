@@ -526,11 +526,11 @@ export async function installDesktopHarness(
       key?: string,
     ): Promise<{ available: boolean; present: boolean }> => {
       const fn = (window as unknown as {
-  __gtMockTabAiOsStore?: (
-    a: 'get' | 'set' | 'delete',
-    p: string,
-    k?: string,
-  ) => Promise<{ available: boolean; present: boolean }>;
+        __gtMockTabAiOsStore?: (
+          a: 'get' | 'set' | 'delete',
+          p: string,
+          k?: string,
+        ) => Promise<{ available: boolean; present: boolean }>;
       }).__gtMockTabAiOsStore;
       if (!fn) return { available: initialTabAiStoreAvailable, present: false };
       return fn(action, provider, key);
@@ -1103,78 +1103,78 @@ export async function installDesktopHarness(
             error: null,
           };
 
-  case 'tab_ai_has_key': {
-    const provider = String(args?.provider ?? '');
-    if (tabAiSessionKeys.has(provider)) return true;
-    const stored = await osKeyStoreCall('get', provider);
-    return stored.present;
-  }
+        case 'tab_ai_has_key': {
+          const provider = String(args?.provider ?? '');
+          if (tabAiSessionKeys.has(provider)) return true;
+          const stored = await osKeyStoreCall('get', provider);
+          return stored.present;
+        }
 
-  case 'tab_ai_key_status': {
-    const provider = String(args?.provider ?? '');
-    const stored = await osKeyStoreCall('get', provider);
-    const remembered = stored.present;
-    const configured = tabAiSessionKeys.has(provider) || remembered;
-    return {
-      configured,
-      remembered,
-      storeAvailable: stored.available,
-      storedForSessionOnly: false,
-    };
-  }
+        case 'tab_ai_key_status': {
+          const provider = String(args?.provider ?? '');
+          const stored = await osKeyStoreCall('get', provider);
+          const remembered = stored.present;
+          const configured = tabAiSessionKeys.has(provider) || remembered;
+          return {
+            configured,
+            remembered,
+            storeAvailable: stored.available,
+            storedForSessionOnly: false,
+          };
+        }
 
-  case 'tab_ai_set_key': {
-    const provider = String(args?.provider ?? '');
-    const key = String(args?.key ?? '').trim();
-    const remember = Boolean(args?.remember);
-    if (!key) {
-      tabAiSessionKeys.delete(provider);
-      const cleared = await osKeyStoreCall('delete', provider);
-      return {
-        configured: false,
-        remembered: false,
-        storeAvailable: cleared.available,
-        storedForSessionOnly: false,
-      };
-    }
-    tabAiSessionKeys.set(provider, key);
-    if (remember) {
-      const saved = await osKeyStoreCall('set', provider, key);
-      if (!saved.available) {
-        return {
-    configured: true,
-    remembered: false,
-    storeAvailable: false,
-    storedForSessionOnly: true,
-        };
-      }
-      return {
-        configured: true,
-        remembered: true,
-        storeAvailable: true,
-        storedForSessionOnly: false,
-      };
-    }
-    const cleared = await osKeyStoreCall('delete', provider);
-    return {
-      configured: true,
-      remembered: false,
-      storeAvailable: cleared.available,
-      storedForSessionOnly: false,
-    };
-  }
+        case 'tab_ai_set_key': {
+          const provider = String(args?.provider ?? '');
+          const key = String(args?.key ?? '').trim();
+          const remember = Boolean(args?.remember);
+          if (!key) {
+            tabAiSessionKeys.delete(provider);
+            const cleared = await osKeyStoreCall('delete', provider);
+            return {
+              configured: false,
+              remembered: false,
+              storeAvailable: cleared.available,
+              storedForSessionOnly: false,
+            };
+          }
+          tabAiSessionKeys.set(provider, key);
+          if (remember) {
+            const saved = await osKeyStoreCall('set', provider, key);
+            if (!saved.available) {
+              return {
+                configured: true,
+                remembered: false,
+                storeAvailable: false,
+                storedForSessionOnly: true,
+              };
+            }
+            return {
+              configured: true,
+              remembered: true,
+              storeAvailable: true,
+              storedForSessionOnly: false,
+            };
+          }
+          const cleared = await osKeyStoreCall('delete', provider);
+          return {
+            configured: true,
+            remembered: false,
+            storeAvailable: cleared.available,
+            storedForSessionOnly: false,
+          };
+        }
 
-  case 'tab_ai_forget_key': {
-    const provider = String(args?.provider ?? '');
-    tabAiSessionKeys.delete(provider);
-    const cleared = await osKeyStoreCall('delete', provider);
-    return {
-      configured: false,
-      remembered: false,
-      storeAvailable: cleared.available,
-      storedForSessionOnly: false,
-    };
-  }
+        case 'tab_ai_forget_key': {
+          const provider = String(args?.provider ?? '');
+          tabAiSessionKeys.delete(provider);
+          const cleared = await osKeyStoreCall('delete', provider);
+          return {
+            configured: false,
+            remembered: false,
+            storeAvailable: cleared.available,
+            storedForSessionOnly: false,
+          };
+        }
 
         case 'mobile_rec_list':
           return [];

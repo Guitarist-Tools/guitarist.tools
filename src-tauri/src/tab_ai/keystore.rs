@@ -4,19 +4,21 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use super::session::Provider;
+use super::session::{Provider, ZeroizingString, zeroize_bytes};
 
 const KEYRING_SERVICE: &str = "tools.guitarist.studio.tab-ai";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum KeyStoreError {
+    /// Permanent unavailability: no OS credential store backend is configured or supported.
     Unavailable,
+    /// Transient or runtime failure: locked keychain, cancelled prompt, corrupt blob, or I/O error.
     Failed,
 }
 
 pub(super) trait KeyStore: Send + Sync {
     fn is_available(&self) -> bool;
-    fn load(&self, provider: Provider) -> Result<Option<String>, KeyStoreError>;
+    fn load(&self, provider: Provider) -> Result<Option<ZeroizingString>, KeyStoreError>;
     fn save(&self, provider: Provider, key: &str) -> Result<(), KeyStoreError>;
     fn delete(&self, provider: Provider) -> Result<(), KeyStoreError>;
 }
@@ -25,16 +27,19 @@ struct OsKeyStore;
 
 impl OsKeyStore {
     fn entry(provider: Provider) -> Result<keyring::Entry, KeyStoreError> {
-        keyring::Entry::new(KEYRING_SERVICE, provider.account_name())
-            .map_err(|error| map_keyring_error(&error))
+        keyring::Entry::new(KEYRING_SERVICE, provider.account_name()).map_err(map_keyring_error)
     }
 }
 
-const fn map_keyring_error(error: &keyring::Error) -> KeyStoreError {
+pub(super) fn map_keyring_error(error: keyring::Error) -> KeyStoreError {
     match error {
-        keyring::Error::NoDefaultStore
-        | keyring::Error::NoStorageAccess(_)
-        | keyring::Error::PlatformFailure(_) => KeyStoreError::Unavailable,
+        keyring::Error::NoDefaultStore | keyring::Error::NotSupportedByStore(_) => {
+            KeyStoreError::Unavailable
+        }
+        keyring::Error::BadEncoding(mut bytes) | keyring::Error::BadDataFormat(mut bytes, _) => {
+            zeroize_bytes(&mut bytes);
+            KeyStoreError::Failed
+        }
         _ => KeyStoreError::Failed,
     }
 }
@@ -44,27 +49,25 @@ impl KeyStore for OsKeyStore {
         keyring::Entry::store_status().is_ok()
     }
 
-    fn load(&self, provider: Provider) -> Result<Option<String>, KeyStoreError> {
+    fn load(&self, provider: Provider) -> Result<Option<ZeroizingString>, KeyStoreError> {
         let entry = Self::entry(provider)?;
         match entry.get_password() {
-            Ok(secret) => Ok(Some(secret)),
+            Ok(secret) => Ok(Some(ZeroizingString::new(secret))),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(error) => Err(map_keyring_error(&error)),
+            Err(error) => Err(map_keyring_error(error)),
         }
     }
 
     fn save(&self, provider: Provider, key: &str) -> Result<(), KeyStoreError> {
         let entry = Self::entry(provider)?;
-        entry
-            .set_password(key)
-            .map_err(|error| map_keyring_error(&error))
+        entry.set_password(key).map_err(map_keyring_error)
     }
 
     fn delete(&self, provider: Provider) -> Result<(), KeyStoreError> {
         let entry = Self::entry(provider)?;
         match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(error) => Err(map_keyring_error(&error)),
+            Err(error) => Err(map_keyring_error(error)),
         }
     }
 }

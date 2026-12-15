@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getRuntimeCapabilities } from '../runtimeCapabilities';
-import { forgetTabKey, getTabKeyStatus, postTabAi, setTabKey } from './tabAiTransport';
+import {
+  forgetTabKey,
+  getTabKeyStatus,
+  postTabAi,
+  setTabKey,
+  TabKeyError,
+} from './tabAiTransport';
 
 vi.mock('../runtimeCapabilities', () => ({
   getRuntimeCapabilities: vi.fn(() => ({
@@ -88,6 +94,16 @@ describe('tabAiTransport', () => {
     invokeMock.mockResolvedValueOnce(clearedStatus);
     await expect(forgetTabKey('openai')).resolves.toEqual(clearedStatus);
     expect(invokeMock).toHaveBeenCalledWith('tab_ai_forget_key', { provider: 'openai' });
+
+    invokeMock.mockRejectedValueOnce('keystore_delete_failed');
+    await expect(forgetTabKey('openai')).rejects.toSatisfy(
+      (err: unknown) => err instanceof TabKeyError && err.code === 'keystore_delete_failed',
+    );
+
+    invokeMock.mockRejectedValueOnce('keystore_save_failed');
+    await expect(setTabKey('openai', 'sk-test', { remember: true })).rejects.toSatisfy(
+      (err: unknown) => err instanceof TabKeyError && err.code === 'keystore_save_failed',
+    );
   });
 
   it('enforces the 32 MiB decoded response cap for web Gemini streams', async () => {

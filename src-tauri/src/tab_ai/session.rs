@@ -74,6 +74,31 @@ pub(super) fn zeroize_string(text: &mut String) {
     zeroize_bytes(&mut bytes);
 }
 
+/// Owned `String` guard that scrubs its heap buffer with volatile zeros on drop and redacts debug output.
+pub(super) struct ZeroizingString(String);
+
+impl ZeroizingString {
+    pub(super) const fn new(inner: String) -> Self {
+        Self(inner)
+    }
+
+    pub(super) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for ZeroizingString {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ZeroizingString([REDACTED])")
+    }
+}
+
+impl Drop for ZeroizingString {
+    fn drop(&mut self) {
+        zeroize_string(&mut self.0);
+    }
+}
+
 /// In-memory API key wrapper that scrubs its backing buffer on drop and redacts debug output.
 pub(super) struct SecretKey(Vec<u8>);
 

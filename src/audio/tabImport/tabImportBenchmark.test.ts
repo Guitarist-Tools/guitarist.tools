@@ -161,8 +161,16 @@ describe('tab import benchmark', () => {
         tuning, vectorOnly: true,
       });
       expect(local?.method).toBe('local-vector-pdf');
+      expect(local).not.toHaveProperty('meanConfidence');
+      expect(local).not.toHaveProperty('glyphConfidence');
+      expect(local?.vectorDiagnostics?.timing).toBe('spacing');
+      const metrics = score(bars, local!.bars);
+      expect(metrics.exact, tuning.presetId).toBe([bars.length, bars.length].join('/'));
       rows.push({
-        fixture: tuning.presetId, reportedConfidence: local!.meanConfidence, ...score(bars, local!.bars),
+        fixture: tuning.presetId, timing: local!.vectorDiagnostics!.timing,
+        reviewBars: local!.vectorDiagnostics!.irregularGridBars.join(','),
+        reviewPages: local!.vectorDiagnostics!.uncertainLayoutPages.join(','),
+        ...metrics,
       });
     }
     expect(postTabAi).not.toHaveBeenCalled();

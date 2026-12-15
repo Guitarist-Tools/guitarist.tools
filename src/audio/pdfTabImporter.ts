@@ -9,9 +9,10 @@ import {
   type TabBar,
 } from '../domain/tabModel';
 import {
-  DEFAULT_GUITAR_TUNING_CONFIG, formatMidiNoteName, inferTuningInstrument, type GuitarTuningConfig,
+  DEFAULT_GUITAR_TUNING_CONFIG, formatMidiNoteName, inferTuningInstrument, sameTuning, type GuitarTuningConfig,
 } from '../domain/tuning';
 import { getStringGuideStyles } from './tabImageAnnotator';
+import type { VectorPdfDiagnostics } from './tabImport/vectorPdfTabExtractor';
 import { parsePdfTabLocally } from './tabImport/localPdfTabEngine';
 import { parseTuningLineFromText } from './tabImport/pdfXObjectExtractor';
 import {
@@ -70,8 +71,7 @@ export interface PdfTabParseResult {
     | 'openai'
     | 'gemini-ai';
   model?: string;
-  meanConfidence?: number;
-  lowConfidenceCount?: number;
+  vectorDiagnostics?: VectorPdfDiagnostics;
 }
 
 function transcriptionPrompt(tuning: GuitarTuningConfig) {
@@ -805,7 +805,14 @@ export async function transcribeVisionStripChunks(
   return { stitched: stitchParsedTabPages(results), totalChars, usage };
 }
 
+export interface VectorPdfPreview {
+  readonly file: File;
+  readonly tuning: GuitarTuningConfig;
+  readonly result: PdfTabParseResult | null;
+}
+
 export interface VisualImportOptions {
+  vectorPreview?: VectorPdfPreview;
   provider?: TabProvider;
   forceAi?: boolean;
   staffPage?: number;
@@ -928,18 +935,21 @@ async function parseLocallyFromPdfText(
   };
 }
 
-export async function importTabPdf(file: File, options: VisualImportOptions = {}): Promise<PdfTabParseResult> {
-  const { onProgress, tuning, signal } = options;
+/** Local only. Reuse both successful and unsuccessful reads when the user clicks Import. */
+export async function previewVectorPdf(
+  file: File, tuning: GuitarTuningConfig, signal: AbortSignal,
+): Promise<VectorPdfPreview> {
+  const result = await readVectorPdf(file, { tuning, signal }, []);
+  return { file, tuning, result };
+}
+
+async function readVectorPdf(file: File, { onProgress, tuning, signal }: VisualImportOptions, logs: string[]) {
   signal?.throwIfAborted();
-  if (options.forceAi) return transcribeFile(file, options, true);
-  const logs: string[] = [];
   const fallbackTitle = file.name.replace(/\.pdf$/i, '');
 
-  // Keep recognized vector scores offline unless AI was explicitly requested.
   try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const vectorLocal = await parsePdfTabLocally(
-      bytes,
+    return await parsePdfTabLocally(
+      file,
       fallbackTitle,
       (_stage, detail, barsDetected) => {
         logs.push(detail);
@@ -950,28 +960,26 @@ export async function importTabPdf(file: File, options: VisualImportOptions = {}
           logs: [...logs],
         });
       },
-      { vectorOnly: true, tuning },
+      { vectorOnly: true, tuning, signal },
     );
-
-    signal?.throwIfAborted();
-    if (vectorLocal && vectorLocal.bars.length > 0) {
-      return {
-        title: vectorLocal.title,
-        artist: vectorLocal.artist,
-        bpm: vectorLocal.bpm,
-        tuning: vectorLocal.tuning,
-        ascii: vectorLocal.ascii,
-        bars: vectorLocal.bars,
-        method: vectorLocal.method,
-        meanConfidence: vectorLocal.meanConfidence,
-        lowConfidenceCount: vectorLocal.lowConfidenceCount,
-      };
-    }
   } catch (err) {
+    signal?.throwIfAborted();
     logs.push(`Vector PDF check note: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
   }
+}
 
+export async function importTabPdf(file: File, options: VisualImportOptions = {}): Promise<PdfTabParseResult> {
+  const { onProgress, tuning, signal } = options;
   signal?.throwIfAborted();
+  if (options.forceAi) return transcribeFile(file, options, true);
+  const logs: string[] = [];
+  const preview = options.vectorPreview;
+  const local = preview?.file === file && tuning && sameTuning(preview.tuning, tuning)
+    ? preview.result
+    : await readVectorPdf(file, options, logs);
+  signal?.throwIfAborted();
+  if (local?.bars.length) return local;
   if (options.provider) return transcribeFile(file, options, true);
   return parseLocallyFromPdfText(file, onProgress, logs, tuning, signal);
 }

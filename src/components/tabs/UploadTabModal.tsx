@@ -25,7 +25,9 @@ import {
 import {
   GEMINI_TAB_MODEL,
   TabKeyRequiredError,
+  previewVectorPdf,
   resolveImportedBpm,
+  type VectorPdfPreview,
   type PdfImportProgress,
 } from '../../audio/pdfTabImporter';
 import {
@@ -172,7 +174,24 @@ export function UploadTabModal({
       ? getDefaultTuningForStringCount(count, count === 6 ? mode.instrument.id : undefined)
       : workspace;
   }, [manualTuning, detected, count, data.guitarTuning, mode.instrument.id]);
-  const inspecting = Boolean(visualFile && (!available || !detection));
+  const vectorFile = detection?.vector && !forceAi ? visualFile : null;
+  const [score, setScore] = useState<VectorPdfPreview>();
+  const vector = score?.file === vectorFile && sameTuning(score.tuning, tabTuning) ? score : undefined;
+  const checkingScore = Boolean(vectorFile && !vector);
+  const inspecting = Boolean(visualFile && (!available || !detection || checkingScore));
+
+  useEffect(() => {
+    if (!vectorFile || vector) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void previewVectorPdf(vectorFile, tabTuning, signal).then(result => {
+      if (!signal.aborted) setScore(result);
+    }).catch(() => {
+      if (!signal.aborted) setScore({ file: vectorFile, tuning: tabTuning, result: null });
+    });
+    return () => controller.abort();
+  }, [vectorFile, tabTuning, vector]);
+
   const bass = inferTuningInstrument(tabTuning) === 'bass';
   const trackRole = roleOverride ?? (bass ? 'bass' : 'rhythm');
   const trackName = nameOverride ?? (bass ? 'Bass' : 'Rhythm Guitar');
@@ -226,6 +245,7 @@ export function UploadTabModal({
 
   const acceptTabFile = (file: File | null) => {
     setError(null);
+    setScore(undefined);
     if (!file) {
       setSelectedFile(null);
       return;
@@ -305,7 +325,7 @@ export function UploadTabModal({
         const preferredInstrument: InstrumentFamily = inferTuningInstrument(tabTuning);
         const result = await importTabFromFile(selectedFile, {
           provider, preferredInstrument, tuning: tabTuning, signal, staffPage: detection?.staffPage,
-          forceAi: Boolean(provider && forceAi),
+          vectorPreview: vector, forceAi: Boolean(provider && forceAi),
           onProgress: next => { if (!signal.aborted) setProgress(next); },
         });
         if (signal.aborted) return;
@@ -471,6 +491,9 @@ export function UploadTabModal({
             readBy={currentPreview?.readBy}
             conflict={conflict}
             onUseSuggestion={() => detected && selectTuning(detected, true)}
+            checkingScore={checkingScore}
+            vector={vector}
+            provider={provider}
           />
         )}
 

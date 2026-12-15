@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { PdfPageCanvas, serializePdfDocument } from '../../domain/pdf/pdfWriter';
 import { generateTabPdf } from '../../domain/pdf/tabPdfGenerator';
 import { structuredBarsToTabBars } from '../../domain/tabModel';
 import { getTuningConfigByPresetId } from '../../domain/tuning';
+import { importTabPdf, previewVectorPdf } from '../pdfTabImporter';
+import * as geometry from './rasterTabGeometry';
 import { detectTabSystemsInRgba, getStringGuideStyles } from '../tabImageAnnotator';
 import { parsePdfTabLocally } from './localPdfTabEngine';
 import { detectAllStaffSystemsInGray } from './rasterTabGeometry';
@@ -34,6 +37,9 @@ describe('vector TAB geometry', () => {
       expect(result?.tuning).toEqual(tuning);
       expect(result?.ascii.split('\n')).toHaveLength(n);
       expect(result?.bars).toHaveLength(1);
+      expect(result?.vectorDiagnostics?.timing).toBe('spacing');
+      expect(result!.bars[0]!.columns.flatMap(c => c.notes.map(n => [c.stepInBar, n.durationSteps])))
+        .toEqual([[0, 2], [0, 2], [2, 2], [4, 4]]);
       const notes = result!.bars[0]!.columns.flatMap(c => c.notes);
       expect(notes.map(note => [note.stringIndex + 1, note.fret, note.midiNote])).toEqual([
         [n, 0, tuning.midiNotes[n - 1]], [n - 1, 2, tuning.midiNotes[n - 2]! + 2],
@@ -60,6 +66,75 @@ describe('vector TAB geometry', () => {
     expect(await parsePdfTabLocally(bytes, undefined, undefined, {
       tuning: getTuningConfigByPresetId('6-standard')!, vectorOnly: true,
     })).toBeNull();
+  });
+
+  it('reuses a local preview only for the same file and tuning, even when AI is available', async () => {
+    const { bytes, tuning } = vectorPdf('8-f-standard');
+    const file = new File([new Uint8Array(bytes)], 'score.pdf', { type: 'application/pdf' });
+    const read = vi.spyOn(file, 'arrayBuffer');
+    const vectorPreview = await previewVectorPdf(file, tuning, new AbortController().signal);
+    const result = await importTabPdf(file, { tuning, vectorPreview, provider: 'openai' });
+    expect(result).toBe(vectorPreview.result);
+    expect(result.method).toBe('local-vector-pdf');
+    expect(result).not.toHaveProperty('meanConfidence');
+    expect(result).not.toHaveProperty('lowConfidenceCount');
+    expect(read).toHaveBeenCalledTimes(1);
+
+    const manual = getTuningConfigByPresetId('8-drop-e')!;
+    const adjusted = await importTabPdf(file, { tuning: manual, vectorPreview });
+    expect(adjusted.tuning).toEqual(manual);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    const second = new File([new Uint8Array(bytes)], file.name);
+    expect(await importTabPdf(second, { tuning, vectorPreview })).not.toBe(result);
+    await expect(importTabPdf(file, { tuning, vectorPreview, signal: AbortSignal.abort() }))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    await expect(previewVectorPdf(file, tuning, AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' });
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('distinguishes clef masks from a real silent measure at the start of a continuation', async () => {
+    const tuning = getTuningConfigByPresetId('8-drop-e')!;
+    const meters = [
+      [5, 4, 10], [6, 8, 12], [7, 8, 14], [4, 4, 8], [4, 4, 8],
+      [4, 4, 8], [4, 4, 8], [4, 4, 8], [4, 4, 8],
+    ] as const;
+    const bars = structuredBarsToTabBars(meters.map(([beats, beatType, steps], i) => ({
+      beats, beatType, steps,
+      notes: i === 7 ? [] : [0, 2, 4, 6].map((t, f) => ({
+        s: f === 3 ? 2 : 8, f, t, d: f === 3 ? steps - t : 2,
+      })),
+    })), tuning);
+    const { bytes } = generateTabPdf({
+      title: 'Changing meter', guitarTuning: tuning, tracks: [{ bpm: 96, guitarTuning: tuning, bars }],
+    });
+    const result = await parsePdfTabLocally(bytes, undefined, undefined, { vectorOnly: true });
+    const events = (score: typeof bars) => score.map(bar => [
+      bar.beats ?? 4, bar.beatType ?? 4,
+      ...bar.columns.flatMap(c => c.notes.map(n => [
+        n.fret, c.stepInBar / bar.stepsPerBar, n.durationSteps! / bar.stepsPerBar, n.technique,
+      ])),
+    ]);
+    expect(events(result!.bars)).toEqual(events(bars));
+    expect(result?.vectorDiagnostics).toEqual({
+      timing: 'spacing', irregularGridBars: [8], uncertainLayoutPages: [],
+    });
+  });
+
+  it('reports pages without staves or barlines and measures with unevenly spaced glyphs', async () => {
+    const page = new PdfPageCanvas();
+    for (let s = 0; s < 6; s++) page.drawLine(40, 80 + s * 8, 380, 80 + s * 8, { width: 1 });
+    for (const x of [61, 92, 137, 160, 208, 290, 349]) {
+      page.drawText('3', x, 122, { font: 'F2', size: 7 });
+    }
+    const bytes = serializePdfDocument([new PdfPageCanvas(), page], {
+      title: 'No boundaries', creator: 'Artist', producer: 'Test',
+    });
+    const result = await parsePdfTabLocally(bytes, undefined, undefined, { vectorOnly: true });
+    expect(result?.bars).toHaveLength(1);
+    expect(result?.vectorDiagnostics).toEqual({
+      timing: 'spacing', irregularGridBars: [1], uncertainLayoutPages: [1, 2],
+    });
   });
 });
 
@@ -97,6 +172,21 @@ describe('raster TAB geometry', () => {
     const result = extractBarsFromGrayscaleSystem(gray, width, height, 1, hint);
     expect(result.bars[0]?.steps).toBe(16);
     expect(formatLocalOmrDraft(result.bars)).toBe(`Bar 1: ${count - 1}:0+${count}:0`);
+  });
+
+  it('counts only classified glyphs in the scan confidence sample', () => {
+    const { width, height, gray } = rasterStaff(6);
+    const measured = extractBarsFromGrayscaleSystem(gray, width, height);
+    expect(measured.glyphCount).toBe(2);
+    expect(measured.confidenceSum).toBeGreaterThan(0);
+    const parens = vi.spyOn(geometry, 'isSingleStringParen').mockReturnValue(true);
+    try {
+      const unmeasured = extractBarsFromGrayscaleSystem(gray, width, height);
+      expect(parens).toHaveBeenCalled();
+      expect(unmeasured).toMatchObject({ glyphCount: 0, confidenceSum: 0, lowConfidenceCount: 0 });
+    } finally {
+      parens.mockRestore();
+    }
   });
 
   it.each([5, 9])('does not extract a smaller staff from an unsupported or ambiguous %i-line group', count => {

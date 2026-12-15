@@ -26,6 +26,7 @@ export { detectStaffAndBarlines };
 export interface SystemOmrResult {
   readonly bars: StructuredBarInput[];
   readonly stringCount?: GuitarStringCount;
+  /** Accepted classifier predictions only. Geometry also finds unscored parentheses. */
   readonly glyphCount: number;
   readonly confidenceSum: number;
   readonly lowConfidenceCount: number;
@@ -42,8 +43,6 @@ interface ClassifiedGlyph {
   x0: number;
   x1: number;
   ch: TabGlyphClass;
-  conf: number;
-  sy: number;
 }
 
 function extractSubMask(mask: Uint8Array, w: number, b: BBox): Uint8Array {
@@ -282,7 +281,7 @@ function extractStringGlyphs(
   sy: number,
   yTop: number,
   gap: number,
-): { glyphs: ClassifiedGlyph[]; confSum: number; lowConf: number } {
+): { glyphs: ClassifiedGlyph[]; classified: number; confSum: number; lowConf: number } {
   const halfBand = Math.round(gap * 0.47);
   const ycLocal = Math.round(sy) - yTop;
   const ry0 = Math.max(0, ycLocal - halfBand);
@@ -351,6 +350,7 @@ function extractStringGlyphs(
   }
 
   const glyphs: ClassifiedGlyph[] = [];
+  let classified = 0;
   let confSum = 0;
   let lowConf = 0;
   for (const b of finalBoxes) {
@@ -368,17 +368,17 @@ function extractStringGlyphs(
       }
     }
     if (isSingleStringParen(mask, gw, gh, gap)) {
-      confSum += 0.99;
-      glyphs.push({ x0: x0 + b.x0, x1: x0 + b.x1, ch: '(', conf: 0.99, sy });
+      glyphs.push({ x0: x0 + b.x0, x1: x0 + b.x1, ch: '(' });
       continue;
     }
     const pred = classifyGlyphTensor(cropPatchToGlyphTensor(patch, gw, gh));
     if (pred.label === 'noise' || pred.confidence < 0.45) continue;
+    classified++;
     confSum += pred.confidence;
     if (pred.confidence < 0.75) lowConf++;
-    glyphs.push({ x0: x0 + b.x0, x1: x0 + b.x1, ch: pred.label, conf: pred.confidence, sy });
+    glyphs.push({ x0: x0 + b.x0, x1: x0 + b.x1, ch: pred.label });
   }
-  return { glyphs, confSum, lowConf };
+  return { glyphs, classified, confSum, lowConf };
 }
 
 /** Runs Tier 2 deterministic geometry + Tiny CNN OMR on one or more stacked staves in a grayscale bitmap. */
@@ -430,7 +430,7 @@ export function extractBarsFromGrayscaleSystem(
       for (let sIdx = 0; sIdx < stringCount; sIdx++) {
         const sy = staffYs[sIdx]!;
         const res = extractStringGlyphs(barClean, barW, barH, x0, sy, yTop, gap);
-        totalGlyphs += res.glyphs.length;
+        totalGlyphs += res.classified;
         totalConfSum += res.confSum;
         totalLowConf += res.lowConf;
 

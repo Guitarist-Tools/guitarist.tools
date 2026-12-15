@@ -1,7 +1,7 @@
 /**
  * Tier 1: Native Vector PDF Tab Extractor for digital-born tablature PDFs
  * (Guitar Pro, MuseScore, Songsterr, TuxGuitar, and guitarist.tools PDF exports).
- * Reads exact positioned fret text, vector staff/barline paths, and articulations directly via `pdfjs-dist` (<50 ms).
+ * Reads exact positioned fret text, vector staff/barline paths, and articulations via `pdfjs-dist`.
  */
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type { StructuredBarInput, StructuredBarNoteInput } from '../../domain/tabModel';
@@ -28,6 +28,16 @@ export interface VectorPdfTabResult {
   readonly bpm?: number;
   readonly tuning: GuitarTuningConfig;
   readonly bars: StructuredBarInput[];
+  readonly diagnostics: VectorPdfDiagnostics;
+}
+
+export interface VectorPdfDiagnostics {
+  /** Even a regular grid is an inference from glyph positions, not a verified performance. */
+  readonly timing: 'spacing';
+  /** One-based measure numbers without a clear positional grid. */
+  readonly irregularGridBars: number[];
+  /** One-based pages missing staves or reliable measure boundaries. */
+  readonly uncertainLayoutPages: number[];
 }
 
 interface VectorOps {
@@ -38,6 +48,10 @@ interface VectorOps {
   transform: number;
   save: number;
   restore: number;
+  setFillRGBColor?: number;
+  setDash?: number;
+  fill?: number;
+  eoFill?: number;
 }
 
 interface DetectedVectorSystem {
@@ -45,6 +59,7 @@ interface DetectedVectorSystem {
   readonly xMin: number;
   readonly xMax: number;
   readonly barXs: number[];
+  readonly missingBoundary: boolean;
   readonly gap: number;
 }
 
@@ -54,13 +69,30 @@ function extractVectorLinesFromOps(
   ops: VectorOps,
 ): VectorLine[] {
   const lines: VectorLine[] = [];
-  const stack: Array<[number, number, number, number, number, number]> = [];
   let ctm: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
+  let whiteFill = false;
+  let dash: number[] = [];
+  const stack: Array<{ ctm: typeof ctm; whiteFill: boolean; dash: number[] }> = [];
 
   const tx = (x: number, y: number): [number, number] => [
     ctm[0] * x + ctm[2] * y + ctm[4],
     ctm[1] * x + ctm[3] * y + ctm[5],
   ];
+
+  // A PDF may encode a P.M. extension as one dashed stroke. Expose its
+  // printed dashes to the same span detector used for individually drawn marks.
+  const segment = (x0: number, y0: number, x1: number, y1: number) => {
+    const [on = 0, off = 0] = dash;
+    const length = x1 - x0;
+    const dashed = y0 === y1 && length > 0 && on > 0 && off > 0 && length / (on + off) < 256;
+    const count = dashed ? Math.ceil(length / (on + off)) : 1;
+    for (let i = 0; i < count; i++) {
+      const start = dashed ? x0 + i * (on + off) : x0;
+      const [ax, ay] = tx(start, y0);
+      const [bx, by] = tx(dashed ? Math.min(x1, start + on) : x1, y1);
+      lines.push({ x0: ax, y0: ay, x1: bx, y1: by });
+    }
+  };
 
   const pushPathOps = (pathOps: number[], coords: number[]) => {
     let ci = 0;
@@ -73,9 +105,7 @@ function extractVectorLinesFromOps(
       } else if (op === ops.lineTo) {
         const nx = coords[ci++] ?? cx;
         const ny = coords[ci++] ?? cy;
-        const [ax, ay] = tx(cx, cy);
-        const [bx, by] = tx(nx, ny);
-        lines.push({ x0: ax, y0: ay, x1: bx, y1: by });
+        segment(cx, cy, nx, ny);
         cx = nx;
         cy = ny;
       } else if (op === ops.rectangle) {
@@ -112,9 +142,7 @@ function extractVectorLinesFromOps(
       } else if (cmd === 1) {
         const nx = buf[i++] ?? cx;
         const ny = buf[i++] ?? cy;
-        const [ax, ay] = tx(cx, cy);
-        const [bx, by] = tx(nx, ny);
-        lines.push({ x0: ax, y0: ay, x1: bx, y1: by });
+        segment(cx, cy, nx, ny);
         cx = nx;
         cy = ny;
       } else if (cmd === 2) {
@@ -138,9 +166,16 @@ function extractVectorLinesFromOps(
     const fn = fnArray[i]!;
     const args = argsArray[i] ?? [];
     if (fn === ops.save) {
-      stack.push([...ctm]);
+      stack.push({ ctm, whiteFill, dash });
     } else if (fn === ops.restore) {
-      ctm = stack.pop() ?? [1, 0, 0, 1, 0, 0];
+      const previous = stack.pop();
+      ctm = previous?.ctm ?? [1, 0, 0, 1, 0, 0];
+      whiteFill = previous?.whiteFill ?? false;
+      dash = previous?.dash ?? [];
+    } else if (fn === ops.setDash) {
+      dash = Array.isArray(args[0]) && args[0].length === 2 && !args[1] ? args[0].map(Number) : [];
+    } else if (fn === ops.setFillRGBColor) {
+      whiteFill = String(args[0]).toLowerCase() === '#ffffff';
     } else if (fn === ops.transform && args.length >= 6) {
       const [a, b, c, d, e, f] = args.map(Number) as [number, number, number, number, number, number];
       ctm = [
@@ -154,6 +189,8 @@ function extractVectorLinesFromOps(
     } else if (fn === ops.constructPath && args.length >= 2) {
       const first = args[0];
       const second = args[1];
+      // White masks behind a TAB clef, meter or fret are not printed barlines.
+      if (whiteFill && typeof first === 'number' && (first === ops.fill || first === ops.eoFill)) continue;
       if (Array.isArray(first) && Array.isArray(second)) {
         pushPathOps(first as number[], second as number[]);
       } else if (typeof first === 'number' && Array.isArray(second)) {
@@ -212,7 +249,7 @@ function detectBarlinesForSystem(
   xMin: number,
   xMax: number,
   meanGap: number,
-): number[] {
+) {
   const staffH = yTop - yBot;
   const barXsRaw = lines
     .filter((l) => {
@@ -230,9 +267,12 @@ function detectBarlinesForSystem(
   for (const bx of barXsRaw) {
     if (barXs.length === 0 || bx - barXs[barXs.length - 1]! > meanGap * 1.4) barXs.push(bx);
   }
-  if (barXs.length === 0 || barXs[0]! - xMin > meanGap * 2.5) barXs.unshift(xMin);
-  if (xMax - barXs[barXs.length - 1]! > meanGap * 2.5) barXs.push(xMax);
-  return barXs;
+  const missingStart = !barXs.length || barXs[0]! - xMin > meanGap * 2.5;
+  const missingEnd = !barXs.length || xMax - barXs.at(-1)! > meanGap * 2.5;
+  if (missingStart) barXs.unshift(xMin);
+  if (missingEnd) barXs.push(xMax);
+  else if (xMax - barXs.at(-1)! < meanGap * 0.6) barXs[barXs.length - 1] = xMax;
+  return { barXs, missingBoundary: missingStart || missingEnd };
 }
 
 /**
@@ -318,8 +358,8 @@ function detectVectorSystems(
         .map((tok) => tok.x);
       if (xs.length < 2 || Math.max(...xs) - Math.min(...xs) < gap) continue;
     }
-    const barXs = detectBarlinesForSystem(lines, yTop, yBot, xMin, xMax, gap);
-    candidates.push({ staffYs: group.map((g) => g.y), xMin, xMax, barXs, gap, frets: hits.length });
+    const boundaries = detectBarlinesForSystem(lines, yTop, yBot, xMin, xMax, gap);
+    candidates.push({ staffYs: group.map((g) => g.y), xMin, xMax, ...boundaries, gap, frets: hits.length });
   }
 
   // On dual-staff pages (5-line treble ~4.5pt vs 6-line TAB ~6.75pt), anchor on the fret-richest system's gap
@@ -359,6 +399,82 @@ function computeModalFretHeight(
   return bestCount >= 6 ? bestH : null;
 }
 
+interface Meter {
+  beats: number;
+  beatType: 4 | 8;
+}
+
+/** Exclude the clef and any stacked time signature from the rhythmic span. */
+function measureHeader(
+  tokens: readonly PositionedToken[], sys: DetectedVectorSystem, x: number, previous: Meter,
+) {
+  const { gap, staffYs } = sys;
+  const head = tokens.filter(t => t.x >= x && t.x < x + 5 * gap &&
+    t.y >= staffYs.at(-1)! && t.y < staffYs[0]!);
+  const clef = head.filter(t => /^(?:TAB|T|A|B)$/i.test(t.str));
+  let left = x;
+  if (clef.map(t => t.str).join('').toUpperCase() === 'TAB') {
+    left = Math.max(...clef.map(t => t.x + t.w)) + gap;
+  }
+  const digits = head.filter(t => t.h > gap * 1.2 && /^\d{1,2}$/.test(t.str));
+  for (const upper of digits) {
+    const beats = Number(upper.str);
+    if (beats < 2 || beats > 12) continue;
+    const lower = digits.find(t => /^[48]$/.test(t.str) && upper.y - t.y > gap &&
+      Math.abs(t.x + t.w / 2 - upper.x - upper.w / 2) < gap * 0.4);
+    if (lower) {
+      left = Math.max(upper.x + upper.w, lower.x + lower.w) + gap;
+      return { left, meter: { beats, beatType: Number(lower.str) as 4 | 8 } };
+    }
+  }
+  return { left, meter: previous };
+}
+
+/** Find the sloping shaft and at least one small flag of an in-staff rest.
+ * A gap in the notes alone is not evidence of a rest. */
+function flaggedRests(lines: readonly VectorLine[], top: number, bottom: number, gap: number) {
+  const centers: number[] = [];
+  for (const l of lines) {
+    const dx = Math.abs(l.x1 - l.x0);
+    const dy = Math.abs(l.y1 - l.y0);
+    if (Math.min(l.y0, l.y1) <= bottom || Math.max(l.y0, l.y1) >= top ||
+        dx < gap * 0.15 || dy < gap * 1.3 || dy > gap * 3.5 || dy < 3 * dx ||
+        (l.x1 - l.x0) * (l.y1 - l.y0) <= 0) continue;
+    const tipX = Math.max(l.x0, l.x1);
+    const tipY = Math.max(l.y0, l.y1);
+    const hasFlag = lines.some(mark => {
+      const width = Math.abs(mark.x0 - mark.x1);
+      return Math.abs(mark.y0 - tipY) < gap * 0.35 && Math.abs(mark.y0 - mark.y1) < gap * 0.15 &&
+        width > gap * 0.1 && width < gap * 0.6 &&
+        Math.max(mark.x0, mark.x1) < tipX && Math.min(mark.x0, mark.x1) > tipX - gap;
+    });
+    if (hasFlag) centers.push((l.x0 + l.x1) / 2);
+  }
+  return centers;
+}
+
+/** Fit evenly spaced event centers, allowing for the inner margin at both
+ * barlines. Prefer the coarsest subdivision that explains every printed event.
+ * Non-proportional engraving still gets a playable draft, flagged for review. */
+function fitGrid(xs: readonly number[], left: number, right: number, gap: number, meter: Meter) {
+  const span = Math.max(1, right - left);
+  const eighths = meter.beats * 8 / meter.beatType;
+  const grids = [eighths, eighths * 2, eighths * 4, eighths * 8]
+    .filter(n => n >= Math.max(4, xs.length) && n <= 64);
+  for (const steps of grids) {
+    for (let pad = 0; pad <= Math.min(1.5 * gap, span / 5); pad += gap / 8) {
+      const targets = xs.map(x => (x - left - pad) * steps / (span - 2 * pad) - 0.5);
+      const assigned = assignMonotonicSteps(targets, steps);
+      if (targets.every((t, i) => Math.abs(t - assigned[i]!) <= 0.15)) {
+        return { steps, assigned, irregular: xs.length < 3 };
+      }
+    }
+  }
+  const steps = grids[0] ?? 64;
+  const targets = xs.map(x => (x - left) * (steps - 1) / span);
+  return { steps, assigned: assignMonotonicSteps(targets, steps), irregular: true };
+}
+
 function buildBarFromVectorWindow(
   tokens: readonly PositionedToken[],
   lines: readonly VectorLine[],
@@ -367,16 +483,23 @@ function buildBarFromVectorWindow(
   bx1: number,
   barNumber: number,
   modalFretH: number | null,
-): { bar: StructuredBarInput; noteCount: number } {
+  previousMeter: Meter,
+) {
   const { gap } = sys;
   const yTop = sys.staffYs[0]!;
   const yBot = sys.staffYs.at(-1)!;
-  const art = detectBarArticulations(tokens, lines, yTop, yBot, bx0, bx1, gap);
+  const { left, meter } = measureHeader(tokens, sys, bx0, previousMeter);
+  const localLines = lines.filter(l => l.x0 >= bx0 && l.x0 <= bx1 && l.x1 >= bx0 && l.x1 <= bx1 &&
+    l.y0 >= yBot - gap * 4 && l.y0 <= yTop + gap * 4);
+  // A score's symbol key can sit just above the first system. Its examples
+  // (e.g. a row of ~ characters) do not mark the notes beneath the key.
+  const annotations = tokens.filter(t => !/^(?:legend|tuning)\s*:/i.test(t.str));
+  const art = detectBarArticulations(annotations, localLines, yTop, yBot, bx0, bx1, gap);
   const rawNotes: RawVectorNote[] = [];
 
   for (const tok of tokens) {
     const cx = tok.x + tok.w * 0.5;
-    if (cx < bx0 - 2 || cx > bx1 + 2) continue;
+    if (cx < left || cx >= bx1) continue;
     if (tok.y < yBot - gap * 0.45 || tok.y > yTop + gap * 0.45) continue;
     if (tok.h > gap * 1.55) continue;
     // On short bass staves a time signature can be nearly the size of a fret digit.
@@ -400,8 +523,18 @@ function buildBarFromVectorWindow(
     }
   }
 
-  attachBarArticulations(rawNotes, art, gap);
   rawNotes.sort((a, b) => a.x - b.x);
+  // H/P labels often sit over the middle of a slur. Its origin is the
+  // preceding fret, even if the label is a fraction closer to the next one.
+  const hpMarks = art.hpMarks.map(mark => {
+    const origin = rawNotes.filter(n => n.x < mark.x).at(-1);
+    const next = rawNotes.find(n => n.x > mark.x && n.s === origin?.s);
+    if (origin && next && Math.abs(mark.x - (origin.x + next.x) / 2) < gap * 0.2) {
+      return { ...mark, x: origin.x };
+    }
+    return mark;
+  });
+  attachBarArticulations(rawNotes, { ...art, hpMarks }, gap);
 
   const cols: RawVectorNote[][] = [];
   for (const nt of rawNotes) {
@@ -413,20 +546,25 @@ function buildBarFromVectorWindow(
     }
   }
 
-  const steps = cols.length > 32 ? Math.min(64, cols.length) : cols.length > 16 ? 32 : cols.length > 8 ? 16 : 8;
-  const span = Math.max(1, bx1 - bx0);
-  const rawTargets = cols.map((col) => {
-    const cx = col.reduce((a, v) => a + v.x, 0) / col.length;
-    return Math.max(0, Math.min(0.999, (cx - bx0) / span)) * (steps - 1);
-  });
-  const assignedSteps = assignMonotonicSteps(rawTargets, steps);
+  const events = cols.map(notes => ({
+    x: notes.reduce((sum, n) => sum + n.x, 0) / notes.length, notes,
+  }));
+  for (const x of flaggedRests(localLines, yTop, yBot, gap)) {
+    if (x >= left && events.every(e => Math.abs(e.x - x) > gap * 0.5)) events.push({ x, notes: [] });
+  }
+  events.sort((a, b) => a.x - b.x);
+  const { steps, assigned, irregular } = fitGrid(events.map(e => e.x), left, bx1, gap, meter);
+  const accents = tokens.filter(t => t.str === '>' && t.y > yTop && t.y < yTop + 2 * gap);
 
   const notesOut: StructuredBarNoteInput[] = [];
-  for (let ci = 0; ci < cols.length; ci++) {
-    const col = cols[ci]!;
-    const step = assignedSteps[ci]!;
-    const nextStep = ci + 1 < assignedSteps.length ? assignedSteps[ci + 1]! : steps;
+  const rests: Array<{ t: number; d: number }> = [];
+  for (let ci = 0; ci < events.length; ci++) {
+    const { x, notes: col } = events[ci]!;
+    const step = assigned[ci]!;
+    const nextStep = assigned[ci + 1] ?? steps;
     const d = Math.max(1, Math.min(steps - step, nextStep - step));
+    if (!col.length) rests.push({ t: step, d });
+    const accent = accents.some(t => Math.abs(t.x + t.w / 2 - x) < gap * 0.45);
 
     const seen = new Set<number>();
     for (const nt of col) {
@@ -437,6 +575,7 @@ function buildBarFromVectorWindow(
         f: nt.f,
         t: step,
         d,
+        ...(accent ? { accent: true } : {}),
         ...(nt.technique && !nt.tied ? { k: nt.technique } : {}),
         ...(nt.tied ? { tie: true } : {}),
       });
@@ -445,10 +584,14 @@ function buildBarFromVectorWindow(
 
   return {
     noteCount: rawNotes.length,
+    irregular,
+    meter,
     bar: {
       barNumber,
       steps,
+      ...meter,
       notes: notesOut,
+      ...(rests.length ? { rests } : {}),
       ...(art.section ? { section: art.section } : {}),
       ...(art.barBpm ? { bpm: art.barBpm } : {}),
     },
@@ -493,21 +636,33 @@ export async function extractVectorPdfTabs(
   const allBars: StructuredBarInput[] = [];
   let barNo = 1;
   let totalFretTokens = 0;
+  let meter: Meter = { beats: 4, beatType: 4 };
+  const irregularGridBars: number[] = [];
+  const uncertainPages = new Set<number>();
 
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdf.getPage(p);
     const { tokens, lines, systems } = await readVectorPage(page, ops, count).finally(() => page.cleanup());
-    if (systems.length === 0) continue;
+    if (systems.length === 0) {
+      uncertainPages.add(p);
+      continue;
+    }
 
     const modalFretH = computeModalFretHeight(systems, tokens);
     for (const sys of systems) {
       count ??= sys.staffYs.length as GuitarStringCount;
       if (sys.staffYs.length !== count) return null;
+      if (sys.missingBoundary) uncertainPages.add(p);
       for (let b = 0; b < sys.barXs.length - 1; b++) {
         const bx0 = sys.barXs[b]!;
         const bx1 = sys.barXs[b + 1]!;
-        if (bx1 - bx0 < sys.gap * 1.8) continue;
-        const built = buildBarFromVectorWindow(tokens, lines, sys, bx0, bx1, barNo++, modalFretH);
+        if (bx1 - bx0 < sys.gap * 1.8) {
+          uncertainPages.add(p);
+          continue;
+        }
+        const built = buildBarFromVectorWindow(tokens, lines, sys, bx0, bx1, barNo++, modalFretH, meter);
+        meter = built.meter;
+        if (built.irregular) irregularGridBars.push(built.bar.barNumber);
         allBars.push(built.bar);
         totalFretTokens += built.noteCount;
       }
@@ -516,5 +671,8 @@ export async function extractVectorPdfTabs(
 
   if (!count || allBars.length === 0 || totalFretTokens < 2) return null;
   const tuning = meta.tuning?.stringCount === count ? meta.tuning : getDefaultTuningForStringCount(count);
-  return { title: meta.title, artist: meta.artist, bpm: meta.bpm, tuning, bars: allBars };
+  return {
+    title: meta.title, artist: meta.artist, bpm: meta.bpm, tuning, bars: allBars,
+    diagnostics: { timing: 'spacing', irregularGridBars, uncertainLayoutPages: [...uncertainPages] },
+  };
 }

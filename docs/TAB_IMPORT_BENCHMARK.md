@@ -1,6 +1,8 @@
 # Tab import benchmark
 
-Run `npm test -- src/audio/tabImport/tabImportBenchmark.test.ts` for the offline checks. Set `TAB_IMPORT_REPORT=1` to print the local vector results. The offline checks also render the scores, replay reference streams through both provider adapters and test the scorer. They measure no model accuracy.
+Run `npm test -- src/audio/tabImport/tabImportBenchmark.test.ts` for the offline checks. Set `TAB_IMPORT_REPORT=1` to print the local vector results. The local tests require exact round trips on both generated scores. The offline checks also render the scores, replay reference streams through both provider adapters and test the scorer. They measure no model accuracy.
+
+Vector timing is inferred from spacing. The report lists one-based bar numbers with ambiguous timing and pages with missing staves or unclear boundaries. Empty lists do not guarantee accuracy. A scan’s glyph confidence measures only accepted character predictions.
 
 For a **paid comparison**, set `OPENAI_API_KEY`, `GEMINI_API_KEY` and `TAB_IMPORT_LIVE_BENCHMARK=1` in the current shell, then run the same command. Keep credentials out of files. Live requests are disabled in CI.
 

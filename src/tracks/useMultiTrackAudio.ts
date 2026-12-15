@@ -68,6 +68,8 @@ export interface MultiTrackAudioController {
   readonly setVolume: (stemId: string, volume: number) => void;
   readonly toggleMute: (stemId: string) => void;
   readonly toggleSolo: (stemId: string) => void;
+  readonly resetStem: (stemId: string) => void;
+  readonly resetMix: () => void;
   readonly setGuitarMode: (mode: GuitarMixMode) => void;
   readonly getMasterRms: () => number;
   readonly ensureAudioOutputBus: () => TrackAudioOutputBus;
@@ -1501,6 +1503,29 @@ export function useMultiTrackAudio(
     });
   }, []);
 
+  const resetStem = useCallback((stemId: string) => {
+    setMixState((prev) => ({
+      ...prev,
+      [stemId]: { volume: 1, isMuted: false, isSolo: false },
+    }));
+  }, []);
+
+  const resetMix = useCallback(() => {
+    setMixState((prev) => {
+      const next: Record<string, TrackMixState> = {};
+      for (const stem of stemsRef.current) {
+        next[stem.id] = { volume: 1, isMuted: false, isSolo: false };
+      }
+      for (const key of Object.keys(prev)) {
+        if (!next[key]) {
+          next[key] = { volume: 1, isMuted: false, isSolo: false };
+        }
+      }
+      return next;
+    });
+    setMasterVolume(1.0);
+  }, [setMasterVolume]);
+
   const getMasterRms = useCallback((): number => {
     const analyser = masterAnalyserRef.current;
     const buf = masterAnalyserBufRef.current;
@@ -1539,6 +1564,8 @@ export function useMultiTrackAudio(
     setVolume,
     toggleMute,
     toggleSolo,
+    resetStem,
+    resetMix,
     setGuitarMode,
     getMasterRms,
     ensureAudioOutputBus,

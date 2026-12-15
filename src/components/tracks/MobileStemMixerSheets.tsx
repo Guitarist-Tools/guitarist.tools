@@ -6,6 +6,7 @@ import {
 } from '../../domain/trackStudioPrefs';
 import type { SmartMetronomeSettings } from '../../tracks/types';
 import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
+import { PercentLevelInput } from './PercentLevelInput';
 import styles from './MobileStemMixer.module.css';
 
 const SPEED_PRESETS = [0.6, 0.75, 0.85, 1.0, 1.1] as const;
@@ -51,19 +52,23 @@ export function MobileSpeedSheet({ open, playbackRate, onChangeRate, onClose }: 
             type="range"
             min={MIN_SONG_PLAYBACK_RATE}
             max={MAX_SONG_PLAYBACK_RATE}
-            step={0.05}
+            step={0.01}
             value={playbackRate}
             aria-label={t('songs.playbackSpeedAria')}
             className={styles.sheetSlider}
             onChange={(e) => onChangeRate(Number(e.target.value))}
           />
-          <button
-            type="button"
-            className={styles.sheetResetBtn}
-            onClick={() => onChangeRate(DEFAULT_SONG_PLAYBACK_RATE)}
-          >
-            {t('common.reset')}
-          </button>
+          <PercentLevelInput
+            value={pct}
+            min={Math.round(MIN_SONG_PLAYBACK_RATE * 100)}
+            max={Math.round(MAX_SONG_PLAYBACK_RATE * 100)}
+            defaultValue={Math.round(DEFAULT_SONG_PLAYBACK_RATE * 100)}
+            ariaLabel={t('songs.speedPctAria')}
+            onCommit={(nextPct) => onChangeRate(nextPct / 100)}
+            onReset={() => onChangeRate(DEFAULT_SONG_PLAYBACK_RATE)}
+            resetAriaLabel={t('songs.resetSpeedAria')}
+            resetTitle={t('songs.resetSpeedTitle')}
+          />
         </div>
       </div>
     </MobileActionSheet>
@@ -127,15 +132,22 @@ export function MobileClickSheet({
             type="range"
             min={0.1}
             max={1}
-            step={0.05}
+            step={0.01}
             value={metronome.volume}
             aria-label={t('songs.clickVolume')}
             className={styles.sheetSlider}
             onChange={(e) => onChangeVolume(Number(e.target.value))}
           />
-          <span className={`${styles.sheetValue} mono-tabular`}>
-            {Math.round(metronome.volume * 100)}%
-          </span>
+          <PercentLevelInput
+            value={Math.round(metronome.volume * 100)}
+            min={10}
+            max={100}
+            defaultValue={70}
+            ariaLabel={t('songs.metronomeVolPctAria')}
+            onCommit={(nextPct) => onChangeVolume(nextPct / 100)}
+            onReset={() => onChangeVolume(0.7)}
+            resetAriaLabel={t('songs.resetMetronomeVolAria')}
+          />
         </div>
 
         <div className={styles.sheetToggleRow}>

@@ -1,5 +1,12 @@
 import type { Page } from '@playwright/test';
 
+interface MockTabAiOsStoreState {
+  store: Map<string, string>;
+  available: boolean;
+}
+
+const tabAiOsStoreStates = new WeakMap<Page, MockTabAiOsStoreState>();
+
 export const MOCK_TRACKS_API_URL = 'http://127.0.0.1:49999/api';
 export const MOCK_SONG_JOB_ID = 'job-e2e-neon-riff';
 
@@ -48,6 +55,7 @@ export interface DesktopHarnessOptions {
   readonly extraJobCount?: number;
   readonly initialDocsByDir?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly corruptDocKeys?: readonly string[];
+  readonly tabAiKeyStoreAvailable?: boolean;
 }
 
 interface MockSongStem {
@@ -411,6 +419,33 @@ export async function installDesktopHarness(
     });
   });
 
+  const tabAiStoreAvailable = options.tabAiKeyStoreAvailable !== false;
+  const alreadyExposed = tabAiOsStoreStates.has(page);
+  tabAiOsStoreStates.set(page, {
+    store: new Map<string, string>(),
+    available: tabAiStoreAvailable,
+  });
+  if (!alreadyExposed) {
+    await page.exposeFunction(
+      '__gtMockTabAiOsStore',
+      (action: 'get' | 'set' | 'delete', provider: string, key?: string) => {
+        const state = tabAiOsStoreStates.get(page);
+        if (!state || !state.available) {
+          return { available: false, present: false };
+        }
+        if (action === 'set' && key) {
+          state.store.set(provider, key);
+          return { available: true, present: true };
+        }
+        if (action === 'delete') {
+          state.store.delete(provider);
+          return { available: true, present: false };
+        }
+        return { available: true, present: state.store.has(provider) };
+      },
+    );
+  }
+
   await page.addInitScript(
     ({
       tracksApiUrl,
@@ -418,12 +453,14 @@ export async function installDesktopHarness(
       initialAudioDevices,
       initialDocsByDir,
       corruptDocKeys,
+      initialTabAiStoreAvailable,
     }: {
       tracksApiUrl: string;
       initialUpdater: DesktopUpdaterMockConfig;
       initialAudioDevices: DesktopAudioDevicesMockConfig | null;
       initialDocsByDir: Readonly<Record<string, Readonly<Record<string, string>>>> | null;
       corruptDocKeys: readonly string[];
+      initialTabAiStoreAvailable: boolean;
     }) => {
     const DOC_STORAGE_KEY = '__gt_e2e_tauri_docs_v1';
     const DIR_STORAGE_KEY = '__gt_e2e_tauri_data_dir_v1';
@@ -480,6 +517,23 @@ export async function installDesktopHarness(
       } catch {
         // ignore
       }
+    };
+
+    const tabAiSessionKeys = new Map<string, string>();
+    const osKeyStoreCall = async (
+      action: 'get' | 'set' | 'delete',
+      provider: string,
+      key?: string,
+    ): Promise<{ available: boolean; present: boolean }> => {
+      const fn = (window as unknown as {
+  __gtMockTabAiOsStore?: (
+    a: 'get' | 'set' | 'delete',
+    p: string,
+    k?: string,
+  ) => Promise<{ available: boolean; present: boolean }>;
+      }).__gtMockTabAiOsStore;
+      if (!fn) return { available: initialTabAiStoreAvailable, present: false };
+      return fn(action, provider, key);
     };
 
     let nextCallbackId = 1;
@@ -1049,6 +1103,79 @@ export async function installDesktopHarness(
             error: null,
           };
 
+  case 'tab_ai_has_key': {
+    const provider = String(args?.provider ?? '');
+    if (tabAiSessionKeys.has(provider)) return true;
+    const stored = await osKeyStoreCall('get', provider);
+    return stored.present;
+  }
+
+  case 'tab_ai_key_status': {
+    const provider = String(args?.provider ?? '');
+    const stored = await osKeyStoreCall('get', provider);
+    const remembered = stored.present;
+    const configured = tabAiSessionKeys.has(provider) || remembered;
+    return {
+      configured,
+      remembered,
+      storeAvailable: stored.available,
+      storedForSessionOnly: false,
+    };
+  }
+
+  case 'tab_ai_set_key': {
+    const provider = String(args?.provider ?? '');
+    const key = String(args?.key ?? '').trim();
+    const remember = Boolean(args?.remember);
+    if (!key) {
+      tabAiSessionKeys.delete(provider);
+      const cleared = await osKeyStoreCall('delete', provider);
+      return {
+        configured: false,
+        remembered: false,
+        storeAvailable: cleared.available,
+        storedForSessionOnly: false,
+      };
+    }
+    tabAiSessionKeys.set(provider, key);
+    if (remember) {
+      const saved = await osKeyStoreCall('set', provider, key);
+      if (!saved.available) {
+        return {
+    configured: true,
+    remembered: false,
+    storeAvailable: false,
+    storedForSessionOnly: true,
+        };
+      }
+      return {
+        configured: true,
+        remembered: true,
+        storeAvailable: true,
+        storedForSessionOnly: false,
+      };
+    }
+    const cleared = await osKeyStoreCall('delete', provider);
+    return {
+      configured: true,
+      remembered: false,
+      storeAvailable: cleared.available,
+      storedForSessionOnly: false,
+    };
+  }
+
+  case 'tab_ai_forget_key': {
+    const provider = String(args?.provider ?? '');
+    tabAiSessionKeys.delete(provider);
+    const cleared = await osKeyStoreCall('delete', provider);
+    return {
+      configured: false,
+      remembered: false,
+      storeAvailable: cleared.available,
+      storedForSessionOnly: false,
+    };
+  }
+
         case 'mobile_rec_list':
           return [];
 
@@ -1101,6 +1228,7 @@ export async function installDesktopHarness(
     initialAudioDevices: options.audioDevices ?? null,
     initialDocsByDir: options.initialDocsByDir ?? null,
     corruptDocKeys: options.corruptDocKeys ?? [],
+    initialTabAiStoreAvailable: tabAiStoreAvailable,
   },
   );
 }

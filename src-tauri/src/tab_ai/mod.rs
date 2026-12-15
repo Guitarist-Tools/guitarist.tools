@@ -1,12 +1,13 @@
 //! Desktop tab transcription. The renderer supplies strip prompts and consumes
 //! raw SSE text. Only this module chooses the destination and attaches a key.
 
+mod keystore;
 mod session;
 #[cfg(test)]
 mod tests;
 mod validation;
 
-use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderName, HeaderValue};
@@ -17,8 +18,10 @@ use tauri::ipc::Channel;
 use tauri::{State, WebviewWindow};
 use tokio_util::sync::CancellationToken;
 
+pub use keystore::KeyStatus;
+use keystore::{KeyStore, KeyStoreError, os_key_store};
 pub use session::Provider;
-use session::{Session, zeroize_string};
+use session::{SecretKey, Session, zeroize_string};
 use validation::{valid_gemini, valid_openai};
 
 const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
@@ -91,13 +94,20 @@ impl Drop for ActiveRequestGuard<'_> {
     }
 }
 
-/// Managed Tauri state holding session-only AI provider credentials and active stream slots.
+/// Managed Tauri state holding AI provider credentials, optional OS keyring hydration state,
+/// and active stream slots.
 #[derive(Default)]
-pub struct TabAi(Mutex<Session>);
+pub struct TabAi {
+    session: Arc<Mutex<Session>>,
+    /// Serializes OS keystore I/O (`load`/`save`/`delete`) so concurrent `set_key`/`forget_key`
+    /// calls cannot reorder or leave a forgotten secret persisted on disk, while keeping the
+    /// synchronous `Session` mutex free for `begin_request` and `tab_ai_cancel`.
+    keystore_lock: tokio::sync::Mutex<()>,
+}
 
 impl TabAi {
     fn session(&self) -> MutexGuard<'_, Session> {
-        self.0
+        self.session
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -111,6 +121,207 @@ impl TabAi {
         let guard = ActiveRequestGuard::new(self, request_id);
         Ok((credential, token, guard))
     }
+
+    async fn ensure_hydrated(&self, store: &Arc<dyn KeyStore>, provider: Provider) {
+        if self.session().is_hydrated(provider) {
+            return;
+        }
+        let _io_guard = self.keystore_lock.lock().await;
+        if self.session().is_hydrated(provider) {
+            return;
+        }
+
+        let store_clone = Arc::clone(store);
+        let load_result = tauri::async_runtime::spawn_blocking(move || store_clone.load(provider))
+            .await
+            .unwrap_or(Err(KeyStoreError::Failed));
+
+        let mut session = self.session();
+        session.mark_hydrated(provider);
+        match load_result {
+            Ok(Some(mut raw)) => {
+                session.set_store_available_if_unknown(true);
+                let parsed = SecretKey::new(raw.trim());
+                zeroize_string(&mut raw);
+                if let Ok(secret) = parsed {
+                    session.insert_key_if_absent(provider, secret);
+                    session.set_remembered(provider, true);
+                }
+            }
+            Ok(None) => {
+                session.set_store_available_if_unknown(true);
+            }
+            Err(KeyStoreError::Unavailable) => {
+                session.set_store_available(false);
+            }
+            Err(KeyStoreError::Failed) => {}
+        }
+    }
+
+    async fn resolve_store_available(&self, store: &Arc<dyn KeyStore>) -> bool {
+        let cached = self.session().store_available();
+        if let Some(available) = cached {
+            return available;
+        }
+        let store_clone = Arc::clone(store);
+        let probed = tauri::async_runtime::spawn_blocking(move || store_clone.is_available())
+            .await
+            .unwrap_or(false);
+        self.session().get_or_insert_store_available(probed)
+    }
+
+    async fn status(&self, store: &Arc<dyn KeyStore>, provider: Provider) -> KeyStatus {
+        self.ensure_hydrated(store, provider).await;
+        let _ = self.resolve_store_available(store).await;
+        self.session().snapshot(provider, false)
+    }
+
+    async fn has_key(&self, store: &Arc<dyn KeyStore>, provider: Provider) -> bool {
+        self.ensure_hydrated(store, provider).await;
+        self.session().has_key(provider)
+    }
+
+    async fn set_key(
+        &self,
+        store: &Arc<dyn KeyStore>,
+        provider: Provider,
+        key: &str,
+        remember: bool,
+    ) -> Result<KeyStatus, &'static str> {
+        let trimmed = key.trim();
+        let _io_guard = self.keystore_lock.lock().await;
+        if trimmed.is_empty() {
+            return self.forget_key_locked(store, provider).await;
+        }
+
+        let secret = SecretKey::new(trimmed)?;
+
+        let was_remembered = {
+            let mut session = self.session();
+            let was_remembered = session.is_remembered(provider);
+            session.mark_hydrated(provider);
+            session.insert_key(provider, secret);
+            session.cancel_provider(provider);
+            was_remembered
+        };
+
+        if remember {
+            let mut owned_key = trimmed.to_owned();
+            let store_clone = Arc::clone(store);
+            let save_result = tauri::async_runtime::spawn_blocking(move || {
+                let result = store_clone.save(provider, &owned_key);
+                zeroize_string(&mut owned_key);
+                result
+            })
+            .await
+            .unwrap_or(Err(KeyStoreError::Failed));
+
+            let fallback = {
+                let mut session = self.session();
+                match save_result {
+                    Ok(()) => {
+                        session.set_remembered(provider, true);
+                        session.set_store_available(true);
+                        false
+                    }
+                    Err(error) => {
+                        session.set_remembered(provider, false);
+                        if error == KeyStoreError::Unavailable {
+                            session.set_store_available(false);
+                        }
+                        true
+                    }
+                }
+            };
+            let _ = self.resolve_store_available(store).await;
+            return Ok(self.session().snapshot(provider, fallback));
+        }
+
+        if was_remembered {
+            let store_clone = Arc::clone(store);
+            let delete_result =
+                tauri::async_runtime::spawn_blocking(move || store_clone.delete(provider))
+                    .await
+                    .unwrap_or(Err(KeyStoreError::Failed));
+
+            let mut session = self.session();
+            match delete_result {
+                Ok(()) => {
+                    session.set_remembered(provider, false);
+                    session.set_store_available(true);
+                }
+                Err(error) => {
+                    if error == KeyStoreError::Unavailable {
+                        session.set_store_available(false);
+                    }
+                    return Err("keystore_delete_failed");
+                }
+            }
+        }
+
+        let _ = self.resolve_store_available(store).await;
+        Ok(self.session().snapshot(provider, false))
+    }
+
+    async fn forget_key(
+        &self,
+        store: &Arc<dyn KeyStore>,
+        provider: Provider,
+    ) -> Result<KeyStatus, &'static str> {
+        let _io_guard = self.keystore_lock.lock().await;
+        self.forget_key_locked(store, provider).await
+    }
+
+    async fn forget_key_locked(
+        &self,
+        store: &Arc<dyn KeyStore>,
+        provider: Provider,
+    ) -> Result<KeyStatus, &'static str> {
+        let (was_remembered, should_delete) = {
+            let mut session = self.session();
+            let was_remembered = session.is_remembered(provider);
+            let was_hydrated = session.is_hydrated(provider);
+            let store_known_unavailable = session.store_available() == Some(false);
+            session.remove_key(provider);
+            session.cancel_provider(provider);
+            (
+                was_remembered,
+                was_remembered || (!was_hydrated && !store_known_unavailable),
+            )
+        };
+
+        if should_delete {
+            let store_clone = Arc::clone(store);
+            let delete_result =
+                tauri::async_runtime::spawn_blocking(move || store_clone.delete(provider))
+                    .await
+                    .unwrap_or(Err(KeyStoreError::Failed));
+
+            let mut session = self.session();
+            match delete_result {
+                Ok(()) => {
+                    session.mark_hydrated(provider);
+                    session.set_remembered(provider, false);
+                    session.set_store_available(true);
+                }
+                Err(KeyStoreError::Unavailable) => {
+                    session.set_store_available(false);
+                    if was_remembered {
+                        return Err("keystore_delete_failed");
+                    }
+                    session.mark_hydrated(provider);
+                }
+                Err(KeyStoreError::Failed) => {
+                    return Err("keystore_delete_failed");
+                }
+            }
+        } else {
+            self.session().mark_hydrated(provider);
+        }
+
+        let _ = self.resolve_store_available(store).await;
+        Ok(self.session().snapshot(provider, false))
+    }
 }
 
 fn check_window(window: &WebviewWindow) -> Result<(), &'static str> {
@@ -121,28 +332,58 @@ fn check_window(window: &WebviewWindow) -> Result<(), &'static str> {
     }
 }
 
-/// Stores or clears a session-only API key in Rust memory and scrubs the IPC string buffer.
+/// Stores or clears a desktop API key in Rust memory (with optional OS keystore persistence)
+/// and scrubs the IPC string buffer.
 #[tauri::command]
-pub fn tab_ai_set_key(
+pub async fn tab_ai_set_key(
     window: WebviewWindow,
     state: State<'_, TabAi>,
     provider: Provider,
     mut key: String,
-) -> Result<(), &'static str> {
-    let result = check_window(&window).and_then(|()| state.session().set_key(provider, &key));
+    remember: Option<bool>,
+) -> Result<KeyStatus, &'static str> {
+    if let Err(error) = check_window(&window) {
+        zeroize_string(&mut key);
+        return Err(error);
+    }
+    let result = state
+        .set_key(&os_key_store(), provider, &key, remember.unwrap_or(false))
+        .await;
     zeroize_string(&mut key);
     result
 }
 
-/// Reports whether a session API key is currently held for `provider`.
+/// Reports whether an API key is currently held (or remembered in the OS keystore) for `provider`.
 #[tauri::command]
-pub fn tab_ai_has_key(
+pub async fn tab_ai_has_key(
     window: WebviewWindow,
     state: State<'_, TabAi>,
     provider: Provider,
 ) -> Result<bool, &'static str> {
     check_window(&window)?;
-    Ok(state.session().has_key(provider))
+    Ok(state.has_key(&os_key_store(), provider).await)
+}
+
+/// Returns non-secret key presence and OS keystore availability status for `provider`.
+#[tauri::command]
+pub async fn tab_ai_key_status(
+    window: WebviewWindow,
+    state: State<'_, TabAi>,
+    provider: Provider,
+) -> Result<KeyStatus, &'static str> {
+    check_window(&window)?;
+    Ok(state.status(&os_key_store(), provider).await)
+}
+
+/// Clears a provider API key from memory and deletes any OS keystore entry for `provider`.
+#[tauri::command]
+pub async fn tab_ai_forget_key(
+    window: WebviewWindow,
+    state: State<'_, TabAi>,
+    provider: Provider,
+) -> Result<KeyStatus, &'static str> {
+    check_window(&window)?;
+    state.forget_key(&os_key_store(), provider).await
 }
 
 /// Cancels an active or not-yet-started stream identified by `request_id`.
@@ -176,6 +417,7 @@ pub async fn tab_ai_stream(
     on_chunk: Channel<String>,
 ) -> Result<StreamResult, &'static str> {
     check_window(&window)?;
+    state.ensure_hydrated(&os_key_store(), provider).await;
     let (credential, token, _active_guard) = state.begin_request(provider, request_id)?;
     tokio::select! {
         biased;

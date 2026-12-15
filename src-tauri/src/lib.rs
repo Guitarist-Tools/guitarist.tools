@@ -1191,7 +1191,11 @@ pub fn run() {
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             tab_ai::tab_ai_has_key,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            tab_ai::tab_ai_key_status,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             tab_ai::tab_ai_set_key,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            tab_ai::tab_ai_forget_key,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             tab_ai::tab_ai_stream,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]

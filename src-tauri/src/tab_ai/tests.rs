@@ -288,3 +288,395 @@ async fn stream_counts_successful_chunks_and_suppresses_error_bodies() {
     );
     assert!(rx.try_recv().is_err());
 }
+
+#[derive(Default)]
+struct FakeKeyStore {
+    available: Mutex<bool>,
+    fail_delete: Mutex<bool>,
+    entries: Mutex<std::collections::HashMap<Provider, String>>,
+    saves: Mutex<usize>,
+    deletes: Mutex<usize>,
+}
+
+impl FakeKeyStore {
+    fn available() -> Arc<Self> {
+        Arc::new(Self {
+            available: Mutex::new(true),
+            ..Self::default()
+        })
+    }
+
+    fn unavailable() -> Arc<Self> {
+        Arc::new(Self {
+            available: Mutex::new(false),
+            ..Self::default()
+        })
+    }
+
+    fn save_count(&self) -> usize {
+        *self.saves.lock().unwrap()
+    }
+
+    fn delete_count(&self) -> usize {
+        *self.deletes.lock().unwrap()
+    }
+
+    fn stored(&self, provider: Provider) -> Option<String> {
+        self.entries.lock().unwrap().get(&provider).cloned()
+    }
+
+    fn set_fail_delete(&self, fail: bool) {
+        *self.fail_delete.lock().unwrap() = fail;
+    }
+}
+
+impl KeyStore for FakeKeyStore {
+    fn is_available(&self) -> bool {
+        *self.available.lock().unwrap()
+    }
+
+    fn load(&self, provider: Provider) -> Result<Option<String>, KeyStoreError> {
+        if !self.is_available() {
+            return Err(KeyStoreError::Unavailable);
+        }
+        Ok(self.entries.lock().unwrap().get(&provider).cloned())
+    }
+
+    fn save(&self, provider: Provider, key: &str) -> Result<(), KeyStoreError> {
+        if !self.is_available() {
+            return Err(KeyStoreError::Unavailable);
+        }
+        *self.saves.lock().unwrap() += 1;
+        self.entries
+            .lock()
+            .unwrap()
+            .insert(provider, key.to_owned());
+        Ok(())
+    }
+
+    fn delete(&self, provider: Provider) -> Result<(), KeyStoreError> {
+        if !self.is_available() {
+            return Err(KeyStoreError::Unavailable);
+        }
+        *self.deletes.lock().unwrap() += 1;
+        if *self.fail_delete.lock().unwrap() {
+            return Err(KeyStoreError::Failed);
+        }
+        self.entries.lock().unwrap().remove(&provider);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn session_only_default_does_not_persist_to_os_store() {
+    let store = FakeKeyStore::available();
+    let store_dyn: Arc<dyn KeyStore> = store.clone();
+    let app = TabAi::default();
+
+    let status = app
+        .set_key(&store_dyn, Provider::OpenAi, "session-secret", false)
+        .await
+        .unwrap();
+    assert_eq!(
+        status,
+        KeyStatus {
+            configured: true,
+            remembered: false,
+            store_available: true,
+            stored_for_session_only: false,
+        }
+    );
+    assert_eq!(store.save_count(), 0);
+    assert_eq!(store.stored(Provider::OpenAi), None);
+
+    // A fresh app launch starts with no key when remember was not opted in.
+    let relaunched = TabAi::default();
+    assert!(!relaunched.has_key(&store_dyn, Provider::OpenAi).await);
+}
+
+#[tokio::test]
+async fn remembered_key_hydrates_on_restart_and_forget_removes_it() {
+    let store = FakeKeyStore::available();
+    let store_dyn: Arc<dyn KeyStore> = store.clone();
+    let app = TabAi::default();
+
+    let saved = app
+        .set_key(&store_dyn, Provider::OpenAi, "persisted-key", true)
+        .await
+        .unwrap();
+    assert_eq!(
+        saved,
+        KeyStatus {
+            configured: true,
+            remembered: true,
+            store_available: true,
+            stored_for_session_only: false,
+        }
+    );
+    assert_eq!(
+        store.stored(Provider::OpenAi).as_deref(),
+        Some("persisted-key")
+    );
+
+    // Fresh TabAi instance simulates relaunching the desktop app.
+    let relaunched = TabAi::default();
+    let hydrated = relaunched.status(&store_dyn, Provider::OpenAi).await;
+    assert_eq!(
+        hydrated,
+        KeyStatus {
+            configured: true,
+            remembered: true,
+            store_available: true,
+            stored_for_session_only: false,
+        }
+    );
+    let (header, token) = relaunched.session().begin(Provider::OpenAi, ID).unwrap();
+    assert_eq!(header, "Bearer persisted-key");
+
+    let forgotten = relaunched
+        .forget_key(&store_dyn, Provider::OpenAi)
+        .await
+        .unwrap();
+    assert_eq!(
+        forgotten,
+        KeyStatus {
+            configured: false,
+            remembered: false,
+            store_available: true,
+            stored_for_session_only: false,
+        }
+    );
+    assert!(token.is_cancelled());
+    assert_eq!(store.stored(Provider::OpenAi), None);
+    assert!(store.delete_count() >= 1);
+
+    let after_forget = TabAi::default();
+    assert!(!after_forget.has_key(&store_dyn, Provider::OpenAi).await);
+}
+
+#[tokio::test]
+async fn unavailable_keystore_falls_back_cleanly_to_session_only() {
+    let store = FakeKeyStore::unavailable();
+    let store_dyn: Arc<dyn KeyStore> = store.clone();
+    let app = TabAi::default();
+
+    let initial = app.status(&store_dyn, Provider::Gemini).await;
+    assert_eq!(
+        initial,
+        KeyStatus {
+            configured: false,
+            remembered: false,
+            store_available: false,
+            stored_for_session_only: false,
+        }
+    );
+
+    let saved = app
+        .set_key(&store_dyn, Provider::Gemini, "fallback-key", true)
+        .await
+        .unwrap();
+    assert_eq!(
+        saved,
+        KeyStatus {
+            configured: true,
+            remembered: false,
+            store_available: false,
+            stored_for_session_only: true,
+        }
+    );
+    assert!(app.has_key(&store_dyn, Provider::Gemini).await);
+}
+
+#[tokio::test]
+async fn unchecking_remember_removes_previously_persisted_entry() {
+    let store = FakeKeyStore::available();
+    let store_dyn: Arc<dyn KeyStore> = store.clone();
+    let app = TabAi::default();
+
+    app.set_key(&store_dyn, Provider::Gemini, "persisted-first", true)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.stored(Provider::Gemini).as_deref(),
+        Some("persisted-first")
+    );
+
+    let updated = app
+        .set_key(&store_dyn, Provider::Gemini, "session-replacement", false)
+        .await
+        .unwrap();
+    assert_eq!(
+        updated,
+        KeyStatus {
+            configured: true,
+            remembered: false,
+            store_available: true,
+            stored_for_session_only: false,
+        }
+    );
+    assert_eq!(store.stored(Provider::Gemini), None);
+}
+
+#[tokio::test]
+async fn keystore_delete_failure_surfaces_error_and_preserves_remembered_flag() {
+    let store = FakeKeyStore::available();
+    let store_dyn: Arc<dyn KeyStore> = store.clone();
+    let app = TabAi::default();
+
+    app.set_key(&store_dyn, Provider::OpenAi, "persisted-key", true)
+        .await
+        .unwrap();
+    store.set_fail_delete(true);
+
+    // Replacing a remembered key with session-only must fail loudly if OS deletion fails.
+    assert_eq!(
+        app.set_key(&store_dyn, Provider::OpenAi, "session-only-key", false)
+            .await
+            .unwrap_err(),
+        "keystore_delete_failed"
+    );
+    let after_replace = app.status(&store_dyn, Provider::OpenAi).await;
+    assert!(after_replace.configured);
+    assert!(after_replace.remembered);
+
+    // Forgetting a remembered key must still wipe memory, but report the OS delete failure
+    // and keep `remembered: true` so the user can retry forgetting it.
+    assert_eq!(
+        app.forget_key(&store_dyn, Provider::OpenAi)
+            .await
+            .unwrap_err(),
+        "keystore_delete_failed"
+    );
+    let after_forget = app.status(&store_dyn, Provider::OpenAi).await;
+    assert!(!after_forget.configured);
+    assert!(after_forget.remembered);
+    assert_eq!(
+        store.stored(Provider::OpenAi).as_deref(),
+        Some("persisted-key")
+    );
+}
+
+#[tokio::test]
+async fn tab_ai_stream_hydrates_remembered_key_on_first_request() {
+    let store = FakeKeyStore::available();
+    let store_dyn: Arc<dyn KeyStore> = store.clone();
+    let initial = TabAi::default();
+    initial
+        .set_key(&store_dyn, Provider::Gemini, "cold-start-key", true)
+        .await
+        .unwrap();
+
+    let cold_app = TabAi::default();
+    cold_app.ensure_hydrated(&store_dyn, Provider::Gemini).await;
+    let (cred, _token, _guard) = cold_app
+        .begin_request(Provider::Gemini, ID.to_owned())
+        .unwrap();
+    assert_eq!(cred, "cold-start-key");
+}
+
+#[tokio::test]
+async fn concurrent_forget_waits_for_in_flight_save_and_deletes_persisted_entry() {
+    struct BlockingSaveStore {
+        entered: std::sync::mpsc::Sender<()>,
+        release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+        entries: Mutex<std::collections::HashMap<Provider, String>>,
+    }
+
+    impl KeyStore for BlockingSaveStore {
+        fn is_available(&self) -> bool {
+            true
+        }
+
+        fn load(&self, provider: Provider) -> Result<Option<String>, KeyStoreError> {
+            Ok(self.entries.lock().unwrap().get(&provider).cloned())
+        }
+
+        fn save(&self, provider: Provider, key: &str) -> Result<(), KeyStoreError> {
+            let _ = self.entered.send(());
+            let release_rx = self.release.lock().unwrap().take();
+            if let Some(rx) = release_rx {
+                let _ = rx.recv();
+            }
+            self.entries
+                .lock()
+                .unwrap()
+                .insert(provider, key.to_owned());
+            Ok(())
+        }
+
+        fn delete(&self, provider: Provider) -> Result<(), KeyStoreError> {
+            self.entries.lock().unwrap().remove(&provider);
+            Ok(())
+        }
+    }
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let store = Arc::new(BlockingSaveStore {
+        entered: entered_tx,
+        release: Mutex::new(Some(release_rx)),
+        entries: Mutex::new(std::collections::HashMap::new()),
+    });
+    let store_dyn: Arc<dyn KeyStore> = store.clone();
+    let app = Arc::new(TabAi::default());
+
+    let app_save = Arc::clone(&app);
+    let store_save = Arc::clone(&store_dyn);
+    let save_task = tokio::spawn(async move {
+        app_save
+            .set_key(&store_save, Provider::OpenAi, "race-secret", true)
+            .await
+    });
+
+    // Wait until `store.save(...)` is actively executing on the blocking pool.
+    tokio::task::spawn_blocking(move || entered_rx.recv().unwrap())
+        .await
+        .unwrap();
+
+    // Launch `forget_key` while `save` is in flight; `keystore_lock` must serialize it after `save`.
+    let app_forget = Arc::clone(&app);
+    let store_forget = Arc::clone(&store_dyn);
+    let forget_task =
+        tokio::spawn(async move { app_forget.forget_key(&store_forget, Provider::OpenAi).await });
+
+    // Give `forget_key` a chance to reach the keystore lock before releasing `save`.
+    tokio::task::yield_now().await;
+    release_tx.send(()).unwrap();
+
+    save_task.await.unwrap().unwrap();
+    let forgotten = forget_task.await.unwrap().unwrap();
+    assert!(!forgotten.configured);
+    assert!(!forgotten.remembered);
+    assert_eq!(store.entries.lock().unwrap().get(&Provider::OpenAi), None);
+
+    // A relaunched instance must see no remembered key.
+    let relaunched = TabAi::default();
+    assert!(!relaunched.has_key(&store_dyn, Provider::OpenAi).await);
+}
+
+#[tokio::test]
+async fn pre_hydration_forget_propagates_keystore_delete_failure() {
+    let store = FakeKeyStore::available();
+    let store_dyn: Arc<dyn KeyStore> = store.clone();
+    store
+        .entries
+        .lock()
+        .unwrap()
+        .insert(Provider::OpenAi, "persisted-before-launch".to_owned());
+    store.set_fail_delete(true);
+
+    // Cold instance calls `forget_key` before ever hydrating; delete failure must not be silenced.
+    let cold_app = TabAi::default();
+    assert_eq!(
+        cold_app
+            .forget_key(&store_dyn, Provider::OpenAi)
+            .await
+            .unwrap_err(),
+        "keystore_delete_failed"
+    );
+
+    // Because hydration was not marked complete on failure, a later `status` still surfaces the key.
+    let status = cold_app.status(&store_dyn, Provider::OpenAi).await;
+    assert!(status.configured);
+    assert!(status.remembered);
+}

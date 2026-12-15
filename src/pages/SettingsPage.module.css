@@ -299,6 +299,12 @@
     flex-shrink: 0;
   }
 
+  .apiKeyHint {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
   .apiKeyField {
     display: flex;
     flex-direction: column;

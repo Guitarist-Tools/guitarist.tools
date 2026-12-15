@@ -32,7 +32,29 @@ async function desktopImport(page: Page, consent: 'OpenAI' | 'Gemini', hold = fa
       if (cmd === 'tab_ai_set_key') {
         if (args?.key) configured.add(provider);
         else configured.delete(provider);
-        return;
+        return {
+          configured: configured.has(provider),
+          remembered: false,
+          storeAvailable: true,
+          storedForSessionOnly: false,
+        };
+      }
+      if (cmd === 'tab_ai_forget_key') {
+        configured.delete(provider);
+        return {
+          configured: false,
+          remembered: false,
+          storeAvailable: true,
+          storedForSessionOnly: false,
+        };
+      }
+      if (cmd === 'tab_ai_key_status') {
+        return {
+          configured: configured.has(provider),
+          remembered: false,
+          storeAvailable: true,
+          storedForSessionOnly: false,
+        };
       }
       if (cmd === 'tab_ai_has_key') return configured.has(provider);
       if (cmd === 'tab_ai_cancel') {
@@ -72,8 +94,9 @@ async function desktopImport(page: Page, consent: 'OpenAI' | 'Gemini', hold = fa
     const form = page.getByRole('form', { name: name + ' API key' });
     await form.locator('input[type=password]').fill('mock-' + name);
     await form.getByRole('button', { name: 'Use for this session' }).click();
-    await expect(form.getByRole('checkbox')).toBeVisible();
-    if (name === consent) await form.getByRole('checkbox').check();
+    const scanCheckbox = form.getByRole('checkbox', { name: /Read tuning automatically/i });
+    await expect(scanCheckbox).toBeVisible();
+    if (name === consent) await scanCheckbox.check();
   }
   await page.getByRole('complementary', { name: 'Studio navigation' })
     .getByRole('link', { name: 'Tabs', exact: true }).click();

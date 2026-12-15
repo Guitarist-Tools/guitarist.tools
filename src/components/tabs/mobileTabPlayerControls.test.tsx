@@ -73,6 +73,7 @@ function makeMobileTabToolbarProps(
     onJumpToSection: vi.fn(),
     timeSignature: '4/4',
     onChangeTimeSig: vi.fn(),
+    onSelectAllBars: vi.fn(),
     onOpenPedalboard: vi.fn(),
     onSelectDuration: vi.fn(),
     onToggleDotted: vi.fn(),

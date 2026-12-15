@@ -16,7 +16,7 @@ import {
 } from './tabAuthoringOps';
 import { toggleDoubleDottedNotes } from './tabGp8Ops';
 import { exportTabDocumentToMusicXml } from './tabExporters';
-import { rebarScore, selectionMeter } from './tabMeter';
+import { rebarScore, selectionMeter, wouldMoveSections } from './tabMeter';
 import { resolveWorkingTabDraft, updateActiveTrackBars } from './tabTracks';
 import {
   arrangeBarsToTimeSignature,
@@ -84,6 +84,117 @@ describe('rebarScore', () => {
     expect(bars![1]!.columns[5]!.annotation).toBe('rit.');
     expect(bars![2]!.columns[0]!.restDurationSteps).toBe(8);
     expect(bars!.every(b => validateTabBar(b).isValid)).toBe(true);
+  });
+
+  it('offers continuous 7/4 for a labeled run of eighths and preserves the original section behavior by default', () => {
+    const original = Array.from({ length: 7 }, (_, i) => {
+      const bar = createEmptyBar(i, 4, 8);
+      bar.columns.forEach((col, j) => col.notes.push(note((8 * i + j) % 12)));
+      return bar;
+    });
+    original[0]!.section = 'A';
+    original[4]!.section = 'B';
+    original[4]!.columns[0]!.annotation = 'palm mute';
+    const range = { startBar: 0, endBar: 6 };
+    const meter = { beats: 7, beatType: 4 } as const;
+    expect(wouldMoveSections([original], range, meter)).toBe(true);
+    const [preserved] = change([original], range, meter);
+    expect(frets(preserved!).map(notes => notes.length)).toEqual([14, 14, 4, 14, 10]);
+    expect(preserved![2]!.columns.map(c => c.restDurationSteps).filter(Boolean)).toEqual([8, 2]);
+    expect(preserved![3]!.section).toBe('B');
+
+    const [continuous] = change([original], range, { ...meter, sectionMode: 'continuous' });
+    expect(continuous).toHaveLength(4);
+    expect(continuous![0]!.section).toBe('A');
+    expect(continuous![2]!.columns[4]!.annotation).toBe('B · palm mute');
+    const columns = continuous!.flatMap(bar => bar.columns);
+    expect(columns.every(col => !col.restDurationSteps)).toBe(true);
+    expect(columns.map(col => col.notes)).toEqual(original.flatMap(bar => bar.columns.map(col => col.notes)));
+    expect(original[4]!.columns[0]!.annotation).toBe('palm mute');
+  });
+
+  it('keeps aligned labels on downbeats, including after intervening pauses and section labels', () => {
+    const bars = [0, 1, 2, 3, 4].map(quarters);
+    bars[1]!.section = 'B';
+    bars[1]!.columns[0]!.notes = [];
+    bars[1]!.columns[0]!.restDurationSteps = 1;
+    bars[2]!.section = 'C';
+    bars[2]!.columns[0]!.notes = [];
+    bars[3]!.section = 'D';
+    bars[3]!.columns[0]!.annotation = 'soft';
+    const [out] = change([bars], { startBar: 0, endBar: 4 }, { ...waltz, sectionMode: 'continuous' });
+    expect(out![1]!.columns[1]).toMatchObject({ annotation: 'B', restDurationSteps: 1 });
+    expect(out![2]!.columns[2]).toMatchObject({ annotation: 'C', restDurationSteps: 1 });
+    expect(out![4]!.section).toBe('D');
+    expect(out![4]!.columns[0]!.annotation).toBe('soft');
+  });
+
+  it('resets the section offset at structural marks on any part and checks the whole selection', () => {
+    const lead = [0, 1, 2, 3, 4, 5].map(quarters);
+    const bass = [0, 1, 2, 3, 4, 5].map(quarters);
+    bass[0]!.repeatEnd = 2;
+    lead[1]!.section = 'A';
+    lead[4]!.section = 'B';
+    lead[5]!.section = 'C';
+    const range = { startBar: 0, endBar: 5 };
+    expect(wouldMoveSections([lead, bass], { ...range, endBar: 4 }, waltz)).toBe(false);
+    expect(wouldMoveSections([lead, bass], range, waltz)).toBe(true);
+    const [out] = change([lead, bass], range, { ...waltz, sectionMode: 'continuous' });
+    expect(out![2]!.section).toBe('A');
+    expect(out![6]!.section).toBe('B');
+    expect(out![7]!.columns[1]!.annotation).toBe('C');
+    bass[5]!.bpm = 100;
+    expect(wouldMoveSections([lead, bass], range, waltz)).toBe(false);
+    const [fixed] = change([lead, bass], range, { ...waltz, sectionMode: 'continuous' });
+    expect(fixed![8]!.section).toBe('C');
+  });
+
+  it('measures partial selections in the target beat unit and avoids repeating identical text', () => {
+    const bars = [quarters(0), createEmptyBar(1, 6, 6, { beatType: 8 }), quarters(2)];
+    bars[2]!.section = 'Solo';
+    bars[2]!.columns[0]!.annotation = 'Solo';
+    const range = { startBar: 1, endBar: 2 };
+    expect(wouldMoveSections([bars], range, waltz)).toBe(false);
+    const meter = { beats: 7, beatType: 8, sectionMode: 'continuous' } as const;
+    expect(wouldMoveSections([bars], range, meter)).toBe(true);
+    const [out] = change([bars], range, meter);
+    expect(out![0]).toEqual(bars[0]);
+    expect(out![1]!.columns[6]!.annotation).toBe('Solo');
+  });
+
+  it('rejects an oversized combined annotation without losing text', () => {
+    const bars = [0, 1].map(quarters);
+    bars[1]!.section = 'B';
+    bars[1]!.columns[0]!.annotation = 'a'.repeat(120);
+    expect(rebarScore([bars], two, { ...waltz, sectionMode: 'continuous' }))
+      .toEqual({ ok: false, reason: 'tabs.meterAnnotationTooLong' });
+    expect(bars[1]!.section).toBe('B');
+    expect(bars[1]!.columns[0]!.annotation).toHaveLength(120);
+  });
+
+  it('ignores whitespace-only sections, deduplicates trimmed annotations, and guards invalid meters in wouldMoveSections', () => {
+    const blankLabeled = [quarters(0), quarters(1)];
+    blankLabeled[1]!.section = '   ';
+    blankLabeled[1]!.columns[0]!.annotation = 'let ring';
+    expect(wouldMoveSections([blankLabeled], two, waltz)).toBe(false);
+    const [reflowed] = change([blankLabeled], two, { ...waltz, sectionMode: 'continuous' });
+    expect(reflowed![1]!.columns[1]!.annotation).toBe('let ring');
+    expect(reflowed![1]!.section).toBeUndefined();
+
+    const paddedDuplicate = [quarters(0), quarters(1)];
+    paddedDuplicate[1]!.section = '  Solo  ';
+    paddedDuplicate[1]!.columns[0]!.annotation = 'Solo ';
+    expect(wouldMoveSections([paddedDuplicate], two, waltz)).toBe(true);
+    const [deduped] = change([paddedDuplicate], two, { ...waltz, sectionMode: 'continuous' });
+    expect(deduped![1]!.columns[1]!.annotation).toBe('Solo');
+
+    const withSection = [quarters(0), quarters(1)];
+    withSection[1]!.section = 'Chorus';
+    expect(wouldMoveSections([withSection], two, { beats: 0, beatType: 4 })).toBe(false);
+    expect(wouldMoveSections([withSection], two, { beats: -3, beatType: 4 })).toBe(false);
+    expect(wouldMoveSections([withSection], two, { beats: 3.5, beatType: 4 })).toBe(false);
+    expect(wouldMoveSections([withSection], two, { beats: 3, beatType: 0 as never })).toBe(false);
+    expect(wouldMoveSections([withSection], two, { beats: 3, beatType: 2.5 as never })).toBe(false);
   });
 
   it('uses exact subdivisions across unequal part lengths and mixed source meters', () => {

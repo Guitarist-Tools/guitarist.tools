@@ -45,6 +45,7 @@ interface Props {
   shortcutScope?: 'study' | 'player';
   onEdit?: () => void;
   onPlayingChange?: (study?: Study) => void;
+  onCreateExercise?: (range: StudyRange) => void;
   onMetronomeChange?: (pattern: MetronomeMaterial) => void;
 }
 
@@ -96,7 +97,7 @@ export function StudyPlayer(props: Props) {
   return <StudyTransport key={props.study.id} {...props} />;
 }
 
-function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes, shortcutScope, onEdit, onPlayingChange, onMetronomeChange }: Props) {
+function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes, shortcutScope, onEdit, onPlayingChange, onMetronomeChange, onCreateExercise }: Props) {
   const { t } = useI18n();
   const { data } = usePractice();
   const metronomePanelId = useId();
@@ -370,6 +371,11 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes
             fromInputRef.current?.focus();
           }} aria-label={t('study.clearRange')} title={t('study.clearRange')} />}
         </div>}
+        {onCreateExercise && <Button size="sm" icon="add" aria-haspopup="dialog" onClick={event => {
+          // WebKit does not focus a button on a pointer click. Restore focus here on close.
+          event.currentTarget.focus({ preventScroll: true });
+          onCreateExercise({ from, to });
+        }}>{t('tabs.createExercise')}</Button>}
         {metronomeButton}
         {metronome && !onMetronomeChange && <>
           <label><input type="checkbox" checked={click}
@@ -405,6 +411,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes
       metronome,
       metronomeButton,
       metronomeExpanded,
+      onCreateExercise,
       onMetronomeChange,
       playing,
       practicePattern,

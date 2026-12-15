@@ -525,6 +525,7 @@ export function MobileTabToolsPanel(props: TabBuilderToolbarProps) {
           <span>{t('tabStrip.commandsBtn')}</span>
         </button>
       </div>
+      {props.exerciseSlot}
 
       <div className={styles.mobileToolsGrid}>
         <button

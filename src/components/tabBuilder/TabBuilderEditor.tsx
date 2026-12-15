@@ -189,6 +189,7 @@ export interface TabBuilderEditorProps {
   onChangeBpm: (nextBpm: number) => void;
   onChangeCapo?: (capo: number) => void;
   onChangeAutoLetRing?: (enabled: boolean) => void;
+  onCreateExercise?: (selection: TabSelectionRange | null) => void;
 }
 
 const MAX_HISTORY = 60;
@@ -237,6 +238,7 @@ function TrackEditor({
   onChangeBpm,
   onChangeCapo,
   onChangeAutoLetRing,
+  onCreateExercise,
 }: TabBuilderEditorProps & { history: ReturnType<typeof useScoreHistory> }) {
   const { t } = useI18n();
   const [localCapo, setLocalCapo] = useState(0);
@@ -445,7 +447,8 @@ function TrackEditor({
     const startBar = Math.max(0, Math.min(maxBar, selection.startBar));
     const endBar = Math.max(startBar, Math.min(maxBar, selection.endBar));
     const startStep = Math.max(0, Math.min((bars[startBar]?.stepsPerBar ?? 16) - 1, selection.startStep));
-    const endStep = Math.max(0, Math.min((bars[endBar]?.stepsPerBar ?? 16) - 1, selection.endStep));
+    const clampedEndStep = Math.max(0, Math.min((bars[endBar]?.stepsPerBar ?? 16) - 1, selection.endStep));
+    const endStep = startBar === endBar ? Math.max(startStep, clampedEndStep) : clampedEndStep;
     return { startBar, startStep, endBar, endStep };
   }, [bars, selection]);
 
@@ -1857,6 +1860,7 @@ function TrackEditor({
 
       if (key === 'Escape' && (safeSelection || loopEnabledRef.current)) {
         e.preventDefault();
+        e.stopPropagation();
         clearSelection();
         return;
       }
@@ -2416,6 +2420,16 @@ function TrackEditor({
             onTranspose={handleSmartTranspose}
           />
         }
+        exerciseSlot={onCreateExercise && (
+          <button type="button" className={styles.tbBtn} aria-haspopup="dialog"
+            onClick={event => {
+              event.currentTarget.focus({ preventScroll: true });
+              onCreateExercise(safeSelection);
+            }}>
+            <span className="material-symbols-outlined" aria-hidden="true">add</span>
+            {t('tabs.createExercise')}
+          </button>
+        )}
         validationSlot={
           <TabValidationPopover
             report={scoreValidation}

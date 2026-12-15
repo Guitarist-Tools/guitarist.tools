@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode, type Ref, type SyntheticEvent } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import styles from './Primitives.module.css';
 
@@ -243,7 +243,9 @@ export function Switch({
 export function ModalDialog({
   open,
   title,
+  headerActions,
   onClose,
+  onCancel,
   children,
   footer,
   size = 'md',
@@ -253,7 +255,9 @@ export function ModalDialog({
 }: {
   open: boolean;
   title: string;
+  headerActions?: ReactNode;
   onClose: () => void;
+  onCancel?: (event: SyntheticEvent<HTMLDialogElement>) => void;
   children: ReactNode;
   footer?: ReactNode;
   size?: 'md' | 'xl';
@@ -333,7 +337,9 @@ export function ModalDialog({
         e.stopPropagation();
         if (!dismissible) {
           e.preventDefault();
+          return;
         }
+        onCancel?.(e);
       }}
       onClose={(e) => {
         if (e.target !== e.currentTarget) return;
@@ -368,6 +374,7 @@ export function ModalDialog({
             <h2 id={titleId} className={styles.modalTitle}>
               {title}
             </h2>
+            {headerActions}
             <button
               type="button"
               className={styles.closeBtn}

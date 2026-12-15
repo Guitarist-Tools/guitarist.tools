@@ -19,10 +19,11 @@ import {
   moveTabInLibrary,
   SONGS_FOLDER_ID,
   type CustomTabDocument,
+  type TabEditorTrack,
   type TabFolder,
 } from '../domain/tabBuilder';
 import { newStudy, type Study } from '../domain/studies';
-import { tabFromDocument, visibleTabLibrary } from '../domain/studyTab';
+import { exerciseFromTab, tabFromDocument, visibleTabLibrary, type TabExcerpt } from '../domain/studyTab';
 import { findSongsFolder } from '../domain/tabLibraryMigration';
 import { recomputeBarsMidiForTuning } from '../domain/tabModel';
 import {
@@ -56,6 +57,7 @@ import { MobileActionSheet, type MobileSheetAction } from '../components/ui/Mobi
 import { showAppToast } from '../components/ui/AppToast';
 import { useIsPhone } from '../hooks/useIsPhone';
 import { TabTuningControl } from '../components/tabs/TabTuningControl';
+import { CreateTabExerciseDialog } from '../components/exercises/CreateTabExerciseDialog';
 import { FolderTreeSidebar, type DriveViewTarget } from '../components/tabBuilder/FolderTreeSidebar';
 import {
   canAcceptDrop,
@@ -87,8 +89,9 @@ const UploadTabModal = lazyWithRetry(
   'upload-tab-modal',
 );
 
-function TabReader({ doc, onEdit, onBack }: {
+function TabReader({ doc, onEdit, onBack, onCreateExercise }: {
   doc: CustomTabDocument;
+  onCreateExercise: (track: TabEditorTrack, range: TabExcerpt) => void;
   onEdit: (trackId: string) => void;
   onBack: () => void;
 }) {
@@ -117,7 +120,9 @@ function TabReader({ doc, onEdit, onBack }: {
         <Button icon="edit" size="sm" onClick={() => onEdit(track.id)}>{t('ui.editTab')}</Button>
       </>} />
     <Suspense fallback={t('common.loading')}>
-      {study ? <StudyPlayer key={track.id} study={study} preview shortcutScope="player" /> : t('studyTab.noTrack')}
+      {study ? <StudyPlayer key={track.id} study={study} preview shortcutScope="player"
+        onCreateExercise={({ from, to }) => onCreateExercise(track, { startBar: from, endBar: to })} />
+        : t('studyTab.noTrack')}
     </Suspense>
   </div>;
 }
@@ -152,6 +157,10 @@ export default function TabBuilderPage() {
   const [draftState, setDraftState] = useState<TabDraftStateSnapshot | null>(null);
   const [viewedTrack, setViewedTrack] = useState<{ tabId: string; trackId: string } | null>(null);
   const [discardSeq, setDiscardSeq] = useState(0);
+  const [excerpt, setExcerpt] = useState<{ tabId: string; study: Study; part: string }>();
+  if (excerpt && excerpt.tabId !== editingTabId) {
+    setExcerpt(undefined);
+  }
 
   const { workingTab, isDirty } = useMemo(
     () => resolveWorkingTabDraft(activeTab, draftState, viewedTrack),
@@ -299,6 +308,7 @@ export default function TabBuilderPage() {
   };
   const closeEditor = () => {
     setViewedTrack(null);
+    setExcerpt(undefined);
     setSearchParams({}, { replace: false });
   };
 
@@ -452,14 +462,27 @@ export default function TabBuilderPage() {
   }
 
   const openReader = (tab: string) => setSearchParams({ tab, view: 'read' });
+  const createExercise = (track: TabEditorTrack, range: TabExcerpt | null) => {
+    if (!workingTab || !activeTab || !track.bars.length) return;
+    const doc = { ...workingTab, title: workingTab.title.trim() || t('tabs.newTab'), updatedAt: activeTab.updatedAt };
+    const selection = range ?? { startBar: 0, endBar: track.bars.length - 1 };
+    setExcerpt({ tabId: workingTab.id, study: exerciseFromTab(doc, track, selection, isDirty), part: track.name });
+  };
+  const exerciseDialog = excerpt && workingTab && excerpt.tabId === workingTab.id && (
+    <CreateTabExerciseDialog study={excerpt.study} part={excerpt.part} close={() => setExcerpt(undefined)} />
+  );
   if (workingTab && searchParams.get('view') === 'read') {
-    return <TabReader key={workingTab.id} doc={workingTab} onBack={() => guardAction(closeEditor)}
-      onEdit={trackId => {
-        if (trackId !== getActiveDocumentTrack(workingTab).id) {
-          selectDraftTrack(trackId);
-        }
-        openTabInEditor(workingTab.id, { preserveViewedTrack: true });
-      }} />;
+    return <>
+      <TabReader key={workingTab.id} doc={workingTab} onBack={() => guardAction(closeEditor)}
+        onCreateExercise={createExercise}
+        onEdit={trackId => {
+          if (trackId !== getActiveDocumentTrack(workingTab).id) {
+            selectDraftTrack(trackId);
+          }
+          openTabInEditor(workingTab.id, { preserveViewedTrack: true });
+        }} />
+      {exerciseDialog}
+    </>;
   }
 
   // Full-width Guitar-Pro-style Tab Editor view
@@ -794,6 +817,7 @@ export default function TabBuilderPage() {
         >
           <TabBuilderEditor
             key={JSON.stringify([workingTab.id, discardSeq, docTracks.map(track => [track.id, track.tuning])])}
+            onCreateExercise={selection => createExercise(activeTrack, selection)}
             tabMeta={{
               tabId: workingTab.id,
               title: workingTab.title,
@@ -820,6 +844,7 @@ export default function TabBuilderPage() {
             }
           />
         </Suspense>
+        {exerciseDialog}
       </div>
     );
   }

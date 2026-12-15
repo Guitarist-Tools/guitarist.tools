@@ -60,14 +60,13 @@ export const landingKo: LandingDictionary = {
   'nav.themeDark': '다크',
   'nav.langAria': '언어 선택',
 
-  'hero.eyebrow': '무료 오픈소스 · 오프라인 우선 · 로컬 AI',
-  'hero.title': '기타·베이스 연습과 탭 작성을 한곳에서',
+  'hero.eyebrow': '무료 오픈소스 · 오프라인 우선',
+  'hero.title': '기타·베이스 연습과 로컬 AI 잼을 한곳에서',
   'hero.subtitle':
-    'guitarist.tools는 매일 연습에 쓰는 무료 오픈소스 스튜디오입니다. 곡을 스템으로 분리하고, 4~8현 탭을 작성하며, 24프렛 이론을 탐색하고 NAM 릭으로 연주하세요.',
+    '곡 스템 분리, 4~8현 탭 작성, 14가지 드릴 연습, 데스크톱·모바일 실시간 NAM 앰프 연주를 모두 오프라인으로.',
   'hero.ctaWeb': '웹 버전 시작하기',
-  'hero.ctaDownload': '최신 데스크톱 버전 다운로드',
-  'hero.ctaHint':
-    '웹 버전은 브라우저에서 바로 실행됩니다(타브, 뉴럴 앰프, 연습 드릴, 도구). 로컬 AI 스템 분리와 저지연 네이티브 오디오는 macOS, Windows, Linux 데스크톱 버전에서 이용할 수 있습니다.',
+  'hero.ctaDownload': '릴리스 다운로드',
+  'hero.ctaHint': '웹 · macOS · Windows · Linux · iOS & Android',
 
   'showcase.tabSongs': 'Songs Studio',
   'showcase.tabTabs': '탭 에디터',

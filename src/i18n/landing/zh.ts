@@ -60,14 +60,13 @@ export const landingZh: LandingDictionary = {
   'nav.themeDark': '深色',
   'nav.langAria': '选择语言',
 
-  'hero.eyebrow': '免费开源 · 离线优先 · 本地 AI',
-  'hero.title': '吉他、贝斯练习与制谱一站完成',
+  'hero.eyebrow': '免费开源 · 离线优先',
+  'hero.title': '练习吉他、贝斯，并与本地 AI 即兴合奏',
   'hero.subtitle':
-    'guitarist.tools 是我每天使用的免费开源练习工作室。本地分离歌曲音轨、编写 4–8 弦六线谱、探索 24 品乐理，并通过 NAM 音箱模拟演奏。',
+    '本地分离歌曲音轨、编写 4–8 弦六线谱、练习 14 项技巧训练，并在电脑或手机上运行实时 NAM 音箱。',
   'hero.ctaWeb': '体验网页版',
-  'hero.ctaDownload': '下载最新桌面版',
-  'hero.ctaHint':
-    '网页版直接在浏览器中运行（曲谱、神经网络音箱、技巧练习与工具）。下载 macOS、Windows 或 Linux 桌面版即可解锁本地歌曲分轨提取与低延迟原生音频。',
+  'hero.ctaDownload': '下载发行版',
+  'hero.ctaHint': '网页 · macOS · Windows · Linux · iOS 与 Android',
 
   'showcase.tabSongs': '歌曲工作室',
   'showcase.tabTabs': '制谱编辑器',

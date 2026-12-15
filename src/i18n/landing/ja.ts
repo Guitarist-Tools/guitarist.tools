@@ -60,14 +60,13 @@ export const landingJa: LandingDictionary = {
   'nav.themeDark': 'ダーク',
   'nav.langAria': '言語を選択',
 
-  'hero.eyebrow': '無料 & オープンソース · オフライン対応 · ローカル AI',
-  'hero.title': 'ギター・ベース練習とTAB作成をひとつに',
+  'hero.eyebrow': '無料 & オープンソース · オフライン対応',
+  'hero.title': 'ギター・ベースを練習し、ローカル AI とジャム',
   'hero.subtitle':
-    'guitarist.toolsは毎日の練習に使う無料・オープンソースの練習スタジオです。曲をステム分離し、4〜8弦TABを作成、24フレット理論を探求し、NAMリグで演奏できます。',
+    '楽曲のステム分離、4〜8弦TAB作成、14種のドリル練習、デスクトップやスマホでのリアルタイム NAM アンプ演奏に対応。',
   'hero.ctaWeb': 'Web版を試す',
-  'hero.ctaDownload': '最新リリースをダウンロード',
-  'hero.ctaHint':
-    'Web版はブラウザ上ですぐに動作します（TAB譜・ニューラルアンプ・練習ドリル・ツール）。ローカル楽曲ステム分離と低遅延ネイティブオーディオを使うには macOS / Windows / Linux 向けデスクトップ版をご利用ください。',
+  'hero.ctaDownload': 'リリースをダウンロード',
+  'hero.ctaHint': 'Web · macOS · Windows · Linux · iOS & Android',
 
   'showcase.tabSongs': 'Songs Studio',
   'showcase.tabTabs': 'TABエディター',

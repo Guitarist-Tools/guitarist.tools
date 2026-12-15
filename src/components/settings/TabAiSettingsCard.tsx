@@ -16,10 +16,11 @@ import styles from '../../pages/SettingsPage.module.css';
 interface ProviderKeyFormProps {
   provider: TabProvider;
   configured: boolean | undefined;
+  helpId: string;
   onConfigured: (active: boolean) => void;
 }
 
-function ProviderKeyForm({ provider, configured, onConfigured }: ProviderKeyFormProps) {
+function ProviderKeyForm({ provider, configured, helpId, onConfigured }: ProviderKeyFormProps) {
   const { t } = useI18n();
   const labelId = useId();
   const inputId = useId();
@@ -76,7 +77,7 @@ function ProviderKeyForm({ provider, configured, onConfigured }: ProviderKeyForm
           type={visible ? 'text' : 'password'}
           data-unsaved={hasDraft || undefined}
           onChange={(event) => setHasDraft(Boolean(event.target.value.trim()))}
-          aria-describedby="gemini-help"
+          aria-describedby={helpId}
           autoComplete="off"
           autoCorrect="off"
           autoCapitalize="none"
@@ -95,7 +96,7 @@ function ProviderKeyForm({ provider, configured, onConfigured }: ProviderKeyForm
           {visible ? t('common.hide') : t('common.show')}<span className="sr-only"> {label}</span>
         </Button>
         <Button type="submit" variant="primary" size="sm" disabled={disabled || !hasDraft}>
-          {t('settings.gemini.saveKey')}
+          {t('settings.gemini.saveKey')}<span className="sr-only"> {label}</span>
         </Button>
         {configured && (
           <Button variant="ghost" size="sm" icon="delete" disabled={disabled} onClick={() => void updateKey('')}>
@@ -123,6 +124,7 @@ function ProviderKeyForm({ provider, configured, onConfigured }: ProviderKeyForm
 
 export function TabAiSettingsCard() {
   const { t } = useI18n();
+  const helpId = useId();
   const providers: TabProvider[] = isTabAiDesktop() ? ['openai', 'gemini'] : ['gemini'];
   const [configured, setConfigured] = useState<TabProvider[] | null>(null);
 
@@ -140,13 +142,14 @@ export function TabAiSettingsCard() {
         <h3 id="gemini" tabIndex={-1} className={styles.sectionTitle}>
           {t('settings.gemini.title')}
         </h3>
-        <p id="gemini-help" className={styles.sectionSub}>{t('settings.gemini.sub')}</p>
+        <p id={helpId} className={styles.sectionSub}>{t('settings.gemini.sub')}</p>
       </div>
       {providers.map((provider) => (
         <ProviderKeyForm
           key={provider}
           provider={provider}
           configured={configured?.includes(provider)}
+          helpId={helpId}
           onConfigured={(active) => setConfigured((previous) => {
             const others = (previous ?? []).filter((item) => item !== provider);
             return active ? [...others, provider] : others;

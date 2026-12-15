@@ -414,16 +414,28 @@ export function parseTabResponse(
   const method = provider === 'openai' ? 'openai' : 'gemini-ai';
   const convert = (bars: StructuredBarInput[]) => {
     for (const bar of bars) {
+      if (!bar || typeof bar !== 'object' || Array.isArray(bar)) {
+        throw new Error('Invalid bar structure in the transcription.');
+      }
+      if (bar.rests != null && !Array.isArray(bar.rests)) {
+        throw new Error('Invalid bar length or rest in the transcription.');
+      }
+      if (bar.notes != null && !Array.isArray(bar.notes)) {
+        throw new Error('Invalid or overlapping note in the transcription.');
+      }
       const positions = new Set<string>();
       const grid = bar.steps;
       const inBar = (step: number, duration?: number) =>
         Number.isInteger(step) && step >= 0 && step < (grid ?? 64) &&
         (duration == null || (Number.isInteger(duration) && duration > 0 && step + duration <= (grid ?? 64)));
       if ((grid != null && (!Number.isInteger(grid) || grid < 4 || grid > 64)) ||
-          (bar.rests ?? []).some(rest => !inBar(rest.t, rest.d))) {
+          (bar.rests ?? []).some(rest => !rest || typeof rest !== 'object' || !inBar(rest.t, rest.d))) {
         throw new Error('Invalid bar length or rest in the transcription.');
       }
       for (const note of bar.notes ?? []) {
+        if (!note || typeof note !== 'object') {
+          throw new Error('Invalid or overlapping note in the transcription.');
+        }
         if (!Number.isInteger(note.s) || note.s < 1 || note.s > tuning.stringCount) {
           throw new Error('Invalid string ' + note.s + ' for a ' + tuning.stringCount + '-string tab. Check the tuning.');
         }
@@ -464,9 +476,9 @@ export function parseTabResponse(
   if (provider === 'openai' && !Array.isArray(parsedObj?.bars)) {
     throw new Error('OpenAI returned an invalid score.');
   }
-  if (parsedObj) {
-    title = parsedObj.title?.trim() || undefined;
-    artist = parsedObj.artist?.trim() || undefined;
+  if (parsedObj && typeof parsedObj === 'object' && !Array.isArray(parsedObj)) {
+    title = typeof parsedObj.title === 'string' ? parsedObj.title.trim() || undefined : undefined;
+    artist = typeof parsedObj.artist === 'string' ? parsedObj.artist.trim() || undefined : undefined;
     bpm = sanitizeBpm(parsedObj.bpm);
 
     if (Array.isArray(parsedObj.bars) && parsedObj.bars.length > 0) {

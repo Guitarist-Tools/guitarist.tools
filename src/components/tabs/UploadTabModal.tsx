@@ -123,7 +123,9 @@ export function UploadTabModal({
   const providers = available ?? [];
   const [choice, setChoice] = useState<TabProvider | 'offline'>();
   const [forceAi, setForceAi] = useState(false);
-  const provider = choice === 'offline' ? undefined : choice ?? providers[0];
+  const provider = choice === 'offline'
+    ? undefined
+    : (choice && providers.includes(choice) ? choice : providers[0]);
   const importController = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -658,7 +660,7 @@ export function UploadTabModal({
                 {!forceAi && t('ui.offlineImport')}{' '}
                 {provider
                   ? t('ui.geminiImport', { model: provider === 'openai' ? OPENAI_TAB_MODEL : GEMINI_TAB_MODEL })
-                  : !providers.length && t('ui.geminiRequired')}
+                  : (!providers.length || offlineImage) && t('ui.geminiRequired')}
               </span>
               <Link
                 to="/settings#gemini"

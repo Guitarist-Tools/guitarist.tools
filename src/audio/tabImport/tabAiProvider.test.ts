@@ -81,6 +81,39 @@ describe('visual tab import', () => {
       .toThrow('incomplete score');
   });
 
+  it('buffers multi-line SSE data frames until the blank-line event separator', async () => {
+    const prettyEvent = JSON.stringify({ type: 'response.output_text.delta', delta: score }, null, 2);
+    const multiLineFrame = prettyEvent.split('\n').map(line => `data: ${line}`).join('\n') + '\n\n';
+    post.mockImplementationOnce(async (_provider, _model, _body, send) => {
+      send(multiLineFrame);
+      send(`data: ${JSON.stringify({ type: 'response.completed' })}\n\n`);
+      return 200;
+    });
+    const { stitched } = await transcribe();
+    expect(stitched.bars).toHaveLength(1);
+    expect(stitched.bars[0]?.columns[0]?.notes[0]).toMatchObject({ stringIndex: 6, midiNote: 33 });
+  });
+
+  it('rejects malformed bar/note/rest shapes cleanly and ignores non-string metadata', () => {
+    const nonStringMeta = parseTabResponse(
+      JSON.stringify({ title: 123, artist: ['band'], bars: [{ steps: 8, notes: [note] }] }),
+      'model',
+      tuning,
+    );
+    expect(nonStringMeta.title).toBeUndefined();
+    expect(nonStringMeta.artist).toBeUndefined();
+
+    for (const malformed of [
+      { bars: [null] },
+      { bars: [{ steps: 8, notes: 'not-an-array' }] },
+      { bars: [{ steps: 8, notes: [null] }] },
+      { bars: [{ steps: 8, rests: 'not-an-array', notes: [] }] },
+      { bars: [{ steps: 8, rests: [null], notes: [] }] },
+    ]) {
+      expect(() => parseTabResponse(JSON.stringify(malformed), 'model', tuning)).toThrow(/Invalid/);
+    }
+  });
+
   it.each([
     { notes: [note, note] }, { notes: [{ ...note, s: 8 }] }, { notes: [{ ...note, f: 25 }] },
     { notes: [{ ...note, t: 8 }] }, { notes: [{ ...note, d: 9 }] },

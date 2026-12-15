@@ -1,6 +1,7 @@
 import { setTabKey } from './tabImport/tabAiTransport';
 import { getTuningConfigByPresetId } from '../domain/tuning';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as visionContextBuilder from './tabImport/visionContextBuilder';
 import {
   buildGeminiTabRequest,
   DEFAULT_FALLBACK_BPM,
@@ -458,6 +459,63 @@ describe('physical strings and rhythm in visual imports', () => {
 
   it('rejects a string outside the selected range before conversion', () => {
     expect(() => parseTabResponse(JSON.stringify({ bars: [bar] }))).toThrow('Invalid string 7');
+  });
+
+  it('rejects malformed bar/note entries with domain errors instead of raw TypeError', () => {
+    expect(() => parseTabResponse(JSON.stringify({ bars: [null] }))).toThrow(
+      'Invalid bar structure in the transcription.',
+    );
+    expect(() =>
+      parseTabResponse(JSON.stringify({ bars: [{ steps: 8, notes: 'not-an-array' }] })),
+    ).toThrow('Invalid or overlapping note in the transcription.');
+    expect(() =>
+      parseTabResponse(JSON.stringify({ bars: [{ steps: 8, notes: [null] }] })),
+    ).toThrow('Invalid or overlapping note in the transcription.');
+  });
+
+  it('uses the detected string count from annotated image chunks when importTabImage is called without tuning', async () => {
+    await setTabKey('gemini', 'AIzaImgKey');
+    vi.spyOn(visionContextBuilder, 'renderAnnotatedImageChunks').mockResolvedValueOnce([
+      { base64Png: 'cG5n', label: 'img sys 1–1', pageNumber: 1, detectedStringCount: 8 },
+    ]);
+    const ssePayload = `data: ${JSON.stringify({
+      candidates: [
+        {
+          finishReason: 'STOP',
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  bars: [{ steps: 8, notes: [{ s: 8, f: 0, t: 0, d: 2 }] }],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    })}\n\n`;
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(ssePayload, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const imgFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'eight-string.png', {
+        type: 'image/png',
+      });
+      const result = await importTabImage(imgFile, { provider: 'gemini' });
+      expect(result.tuning?.stringCount).toBe(8);
+      expect(result.bars[0]!.columns[0]!.notes[0]!.stringIndex).toBe(7);
+      const sentBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+        contents: Array<{ parts: Array<{ text?: string }> }>;
+      };
+      expect(sentBody.contents[0]!.parts[0]!.text).toContain('Line 8 = ');
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each(['4-bass-standard', '5-bass-standard', '6-bass-standard', '7-bb-standard', '8-f-standard'])(

@@ -35,14 +35,30 @@ export function TabImportPreview({
 
   return (
     <div className={styles.preview}>
-      <div role="status" aria-live="polite" className={styles.evidence}>
-        {!detection ? t('tabs.checkTuning') : (
+      <div
+        role="status"
+        aria-live="polite"
+        aria-label={t('tabs.details')}
+        className={styles.evidence}
+      >
+        {!detection ? (
+          <p>{t('tabs.checkTuning')}</p>
+        ) : (
           <>
-            {tuning && <strong>{t('tabs.detectedTuning', { tuning: describeTuning(tuning) })}</strong>}
-            {source && <span>{source}{detection.candidate && ' · ' + describeTuning(detection.candidate)}</span>}
-            {!tuning && count && <span>{t('tabs.detectedLines', { count })}</span>}
-            {!tuning && !count && !conflict && <span>{t('tabs.unknownTuning')}</span>}
-            {conflict && <span className={styles.caution}>{t('tabs.tuningConflict')}</span>}
+            {tuning && (
+              <p>
+                <strong>{t('tabs.detectedTuning', { tuning: describeTuning(tuning) })}</strong>
+              </p>
+            )}
+            {source && (
+              <p>
+                {source}
+                {detection.candidate && ' · ' + describeTuning(detection.candidate)}
+              </p>
+            )}
+            {!tuning && count && <p>{t('tabs.detectedLines', { count })}</p>}
+            {!tuning && !count && !conflict && <p>{t('tabs.unknownTuning')}</p>}
+            {conflict && <p className={styles.caution}>{t('tabs.tuningConflict')}</p>}
           </>
         )}
       </div>

@@ -620,14 +620,14 @@ export function UploadTabModal({
               </span>
               {selectedFile ? (
                 <>
-                  <span className={styles.fileDropName}>{selectedFile.name}</span>
+                  <span className={styles.fileDropName}>{selectedFile.name}</span>{' '}
                   <span className={styles.fileDropMeta}>
                     {(selectedFile.size / 1024).toFixed(0)} KB · {t('ui.replaceFile')}
                   </span>
                 </>
               ) : (
                 <>
-                  <span>{t('ui.tabFiles')}</span>
+                  <span>{t('ui.tabFiles')}</span>{' '}
                   <span className={styles.fileDropMeta}>{ACCEPTED_TAB_EXTENSIONS.join(' · ')}</span>
                 </>
               )}
@@ -709,7 +709,12 @@ export function UploadTabModal({
         )}
       </div>
       {progress && (isParsing || error) && (
-        <div className={styles.statusPanel} role="status" aria-live="polite">
+        <div
+          className={styles.statusPanel}
+          role="status"
+          aria-live="polite"
+          aria-label={t('ui.progress')}
+        >
           <div className={styles.statusTop}>
             <div className={styles.statusLeft}>
               <span

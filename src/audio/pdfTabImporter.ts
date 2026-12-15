@@ -9,11 +9,19 @@ import {
   type TabBar,
 } from '../domain/tabModel';
 import {
-  DEFAULT_GUITAR_TUNING_CONFIG, formatMidiNoteName, inferTuningInstrument, type GuitarTuningConfig,
+  DEFAULT_GUITAR_TUNING_CONFIG,
+  formatMidiNoteName,
+  getDefaultTuningForStringCount,
+  inferTuningInstrument,
+  type GuitarTuningConfig,
 } from '../domain/tuning';
 import { getStringGuideStyles } from './tabImageAnnotator';
 import { parsePdfTabLocally } from './tabImport/localPdfTabEngine';
-import { parseTuningLineFromText } from './tabImport/pdfXObjectExtractor';
+import {
+  joinPdfTextItemsByLine,
+  parseTuningLineFromText,
+  type PdfTextLikeItem,
+} from './tabImport/pdfXObjectExtractor';
 import {
   buildAnnotatedChunksFromCanvas,
   formatPriorStripContext,
@@ -616,7 +624,7 @@ async function renderAnnotatedPdfChunks(file: File, { tuning, signal, staffPage 
         try {
           const tc = await page.getTextContent();
           const allStrings = tc.items.map((it) => ('str' in it ? it.str.trim() : '')).filter(Boolean);
-          page1Tuning = parseTuningLineFromText(allStrings.join(' '));
+          page1Tuning = parseTuningLineFromText(joinPdfTextItemsByLine(tc.items as readonly PdfTextLikeItem[]));
           const nonEmpty = allStrings.filter(
             (s) =>
               !/^tuning:/i.test(s) &&
@@ -779,6 +787,14 @@ async function transcribeStrip(opts: VisionContext & {
   throw new Error('No transcription model available.');
 }
 
+function inferTuningFromVisionChunks(chunks: readonly VisionStripChunk[]): GuitarTuningConfig | undefined {
+  const counts = new Set(
+    chunks.map((c) => c.detectedStringCount).filter((n): n is NonNullable<typeof n> => n !== undefined),
+  );
+  if (counts.size !== 1) return undefined;
+  return getDefaultTuningForStringCount([...counts][0]!);
+}
+
 /** Only completed strips contribute to the score and subsequent context. */
 export async function transcribeVisionStripChunks(
   chunks: readonly VisionStripChunk[],
@@ -836,8 +852,9 @@ async function transcribeFile(
   signal?.throwIfAborted();
   emit('encoding', 'Preparing annotated tab strips…');
   const bundle = isPdf ? await renderAnnotatedPdfChunks(file, options) : null;
-  const tuning = options.tuning ?? bundle?.page1Tuning ?? DEFAULT_GUITAR_TUNING_CONFIG;
-  const chunks = isPdf ? bundle?.chunks : await renderAnnotatedImageChunks(file, SYSTEMS_PER_CHUNK, tuning);
+  const initialTuning = options.tuning ?? bundle?.page1Tuning;
+  const chunks = isPdf ? bundle?.chunks : await renderAnnotatedImageChunks(file, SYSTEMS_PER_CHUNK, initialTuning);
+  const tuning = initialTuning ?? (chunks?.length ? inferTuningFromVisionChunks(chunks) : undefined) ?? DEFAULT_GUITAR_TUNING_CONFIG;
   signal?.throwIfAborted();
   let parsed: PdfTabParseResult;
   let chars: number;

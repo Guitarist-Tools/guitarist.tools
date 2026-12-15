@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PdfPageCanvas, serializePdfDocument } from '../../domain/pdf/pdfWriter';
 import { barsToAsciiTab, parseAsciiTabToBars, structuredBarsToTabBars } from '../../domain/tabModel';
 import { ALL_TUNING_PRESETS, formatTuningSummary, getTuningConfigByPresetId } from '../../domain/tuning';
-import { parseTuningLineFromText } from './pdfXObjectExtractor';
+import { extractPdfHeaderMeta, joinPdfTextItemsByLine, parseTuningLineFromText } from './pdfXObjectExtractor';
+import { createPdfLoadingTask } from './localPdfTabEngine';
 import { detectTabTuning, renderTabTuningCrop } from './tabTuningDetection';
 import * as detection from './tabTuningDetection';
 import * as provider from './tabAiProvider';
@@ -22,14 +23,27 @@ describe('printed tuning evidence', () => {
     ['F B♭ E♭ A♭ D♭ G♭ B♭ E♭', '8-f-standard'],
     ['Tuning: B♭-E♭-A♭-D♭-G♭-B♭-E♭', '7-bb-standard'],
     ['Tuning: C♯ G♯ C♯ F♯ A♯ D♯', '6-drop-db'],
+    ['Tuning: Standard E', '6-standard'],
+    ['Tuning: E Standard', '6-standard'],
+    ['Tuning: 8-string E Standard', '8-e-standard'],
     ['Tuning: F Standard', '8-f-standard'],
     ['Tuning: 7-string Drop A', '7-drop-a'],
     ['Tuning: DADGAD', '6-dadgad'],
+    ['Tuning: high to low: EBGDAE', '6-standard'],
+    ['Tuning: Standard E · Intro: C G D A', '6-standard'],
     ['Tuning: high to low: E B G D A E B F#', '8-standard'],
     ['Tuning: G2 D2 A1 E1 B0', '5-bass-standard'],
     ['Tuning: B0 E1 A1 D2 G2 C3', '6-bass-standard'],
   ])('normalizes %s in physical string order', (header, preset) => {
     expect(parseTuningLineFromText(header)).toEqual(getTuningConfigByPresetId(preset));
+  });
+
+  it('honors explicit Guitar and Bass keywords regardless of active workspace instrument', () => {
+    expect(parseTuningLineFromText('Tuning: Guitar Standard E', 'bass')).toEqual(getTuningConfigByPresetId('6-standard'));
+    expect(parseTuningLineFromText('Tuning: Guitar Drop D', 'bass')).toEqual(getTuningConfigByPresetId('6-drop-d'));
+    expect(parseTuningLineFromText('Tuning: Standard E', 'bass')).toEqual(getTuningConfigByPresetId('4-bass-standard'));
+    expect(parseTuningLineFromText('Tuning: E Standard', 'bass')).toEqual(getTuningConfigByPresetId('4-bass-standard'));
+    expect(parseTuningLineFromText('Tuning: Bass Drop D', 'guitar')).toEqual(getTuningConfigByPresetId('4-bass-drop-d'));
   });
 
   it('preserves unusual explicit octaves rather than forcing a similar preset', () => {
@@ -39,10 +53,41 @@ describe('printed tuning evidence', () => {
   });
 
   it.each([
-    'Meshuggah – 8-string study', 'Tuning: B E A', 'Tuning: C F Bb Eb Ab Db Gb Bb Eb',
-    'Tuning: B0 E A D G', 'Tuning: A0 D1 G1 C7', 'Tuning: E A D G B E | Tuning: D A D G B E',
+    'Meshuggah – 8-string study',
+    'FADE TO BLACK',
+    'DEAD SKIN MASK',
+    'FACE DOWN',
+    'FACADE',
+    'BEAD',
+    'Intro (A D E A)',
+    'Tuning: B E A',
+    'Tuning: C F Bb Eb Ab Db Gb Bb Eb',
+    'Tuning: E A D G B E##',
+    'Tuning: E A D G B End',
+    'Tuning: B0 E A D G',
+    'Tuning: A0 D1 G1 C7',
+    'Tuning: E A D G B E | Tuning: D A D G B E',
   ])('does not assume a tuning from %s', text => {
     expect(parseTuningLineFromText(text)).toBeUndefined();
+  });
+
+  it('joins PDF text items across Y breaks so named tuning headers stay separate from frets below', async () => {
+    const joined = joinPdfTextItemsByLine([
+      { str: 'Tuning: 7-string Drop A', transform: [1, 0, 0, 1, 20, 740] },
+      { str: '0', transform: [1, 0, 0, 1, 120, 620] },
+      { str: '6', transform: [1, 0, 0, 1, 220, 610] },
+    ]);
+    expect(joined).toBe('Tuning: 7-string Drop A · 0 · 6');
+    expect(parseTuningLineFromText(joined)).toEqual(getTuningConfigByPresetId('7-drop-a'));
+
+    const bytes = serializePdfDocument([staff(7, 'Tuning: 7-string Drop A')], { title: 'Drop A', creator: 'Test', producer: 'Test' });
+    const { loadingTask } = await createPdfLoadingTask(new Uint8Array(bytes));
+    try {
+      const meta = await extractPdfHeaderMeta(await loadingTask.promise);
+      expect(meta.tuning).toEqual(getTuningConfigByPresetId('7-drop-a'));
+    } finally {
+      await loadingTask.destroy();
+    }
   });
 
   it('keeps both D strings in Drop D through ASCII conversion', () => {
@@ -139,6 +184,32 @@ describe('local file preflight', () => {
     });
     expect(await detectTabTuning(asPdf(page), 'bass')).toEqual({
       stringCount: 5, source: 'labels', sourcePage: 1, tuning: getTuningConfigByPresetId('5-bass-standard'),
+    });
+  });
+
+  it('does not let a stray left-margin rehearsal mark consume string 1 of a 6-string guitar column', async () => {
+    const page = new PdfPageCanvas();
+    // Rehearsal mark 'A' sitting above string 1 at the same X, plus an interleaved 'B' at a shifted X.
+    page.drawText('A', 20, 82, { font: 'F1', size: 10 });
+    page.drawText('B', 46, 118, { font: 'F1', size: 10 });
+    ['e', 'B', 'G', 'D', 'A', 'E'].forEach((pitch, i) => {
+      page.drawText(pitch, 20, 100 + i * 12, { font: 'F4', size: 9 });
+    });
+    expect(await detectTabTuning(asPdf(page), 'guitar')).toEqual({
+      stringCount: 6, source: 'labels', sourcePage: 1, tuning: getTuningConfigByPresetId('6-standard'),
+    });
+  });
+
+  it('keeps right-aligned accidental string labels in the same vertical column', async () => {
+    const page = new PdfPageCanvas();
+    const labels: Array<[string, number]> = [
+      ['Eb', 16], ['Bb', 16], ['Gb', 16], ['Db', 16], ['Ab', 16], ['Eb', 16],
+    ];
+    labels.forEach(([pitch, x], i) => {
+      page.drawText(pitch, x, 100 + i * 12, { font: 'F4', size: 9 });
+    });
+    expect(await detectTabTuning(asPdf(page), 'guitar')).toEqual({
+      stringCount: 6, source: 'labels', sourcePage: 1, tuning: getTuningConfigByPresetId('6-eb-standard'),
     });
   });
 

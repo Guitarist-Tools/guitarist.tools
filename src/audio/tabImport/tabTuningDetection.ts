@@ -3,6 +3,7 @@ import type { InstrumentFamily } from '../../domain/modes/types';
 import { sameTuning, type GuitarStringCount, type GuitarTuningConfig } from '../../domain/tuning';
 import { detectTabSystemsInRgba } from '../tabImageAnnotator';
 import { createPdfLoadingTask } from './localPdfTabEngine';
+import { joinPdfTextItemsByLine, type PdfTextLikeItem } from './pdfXObjectExtractor';
 import { printedTabTunings, tuningFromStringLabels } from './printedTabTuning';
 import { detectVectorStringCounts } from './vectorPdfTabExtractor';
 import { isDarkModeRgba, renderTabImageToCanvas } from './visionContextBuilder';
@@ -45,45 +46,90 @@ export function resolvePrintedTunings(staff: TabTuningDetection, pages: readonly
   return { ...evidence, stringCount: tuning.stringCount, tuning };
 }
 
+interface PositionedLabel {
+  readonly x: number;
+  readonly y: number;
+  readonly note: string;
+}
+
+const LEFT_MARGIN_RATIO = 0.2;
+const LABEL_COLUMN_X_TOLERANCE = 10;
+const MIN_LABEL_GAP = 3;
+const MAX_LABEL_GAP = 32;
+const LABEL_GAP_TOLERANCE_RATIO = 0.25;
+
+function clusterLabelsByColumn(labels: readonly PositionedLabel[]): PositionedLabel[][] {
+  const sortedByX = [...labels].sort((a, b) => a.x - b.x);
+  const columns: PositionedLabel[][] = [];
+  for (const label of sortedByX) {
+    const current = columns.at(-1);
+    if (current && label.x - current[0]!.x <= LABEL_COLUMN_X_TOLERANCE) {
+      current.push(label);
+    } else {
+      columns.push([label]);
+    }
+  }
+  return columns;
+}
+
+function extractLabelTuningsFromColumn(
+  column: readonly PositionedLabel[],
+  instrument: InstrumentFamily,
+): GuitarTuningConfig[] {
+  const ordered = [...column].sort((a, b) => b.y - a.y);
+  const found: GuitarTuningConfig[] = [];
+  for (let start = 0; start < ordered.length;) {
+    const first = ordered[start]!;
+    const next = ordered[start + 1];
+    if (!next) break;
+    const gap = first.y - next.y;
+    if (gap < MIN_LABEL_GAP || gap > MAX_LABEL_GAP) {
+      start += 1;
+      continue;
+    }
+    let end = start + 1;
+    while (end < ordered.length) {
+      const step = ordered[end - 1]!.y - ordered[end]!.y;
+      if (Math.abs(step - gap) > gap * LABEL_GAP_TOLERANCE_RATIO) break;
+      end += 1;
+    }
+    if (end - start < 4) {
+      start += 1;
+      continue;
+    }
+    const tuning = tuningFromStringLabels(ordered.slice(start, end).map((label) => label.note), instrument);
+    if (tuning) {
+      found.push(tuning);
+      start = end;
+    } else {
+      start += 1;
+    }
+  }
+  return found;
+}
+
 /** Read a vertical column of open-string labels, including text-based ASCII systems. */
 async function readPrintedTuning(page: PDFPageProxy, instrument: InstrumentFamily): Promise<PrintedTunings> {
   const { items } = await page.getTextContent();
-  const text: string[] = [];
-  let lastY: number | undefined;
-  const labels: { x: number; y: number; note: string }[] = [];
-  const leftMargin = page.view[0]! + (page.view[2]! - page.view[0]!) * 0.2;
+  const labels: PositionedLabel[] = [];
+  const leftMargin = page.view[0]! + (page.view[2]! - page.view[0]!) * LEFT_MARGIN_RATIO;
   for (const item of items) {
     if (!('str' in item) || !item.str.trim()) continue;
     const value = item.str.trim();
-    const y = item.transform[5];
-    // Keep vertical string labels out of horizontal pitch lists and frets out of tuning names.
-    if (lastY !== undefined && Math.abs(lastY - y) >= 3 && !/\btuning\s*[:=]?\s*$/i.test(text.at(-1)!)) {
-      text.push('·');
-    }
-    lastY = y;
-    text.push(value);
     const note = /^([A-G][#b♯♭]?\d?)(?:\s*[|:].*|)$/i.exec(value)?.[1];
     const x = item.transform[4];
+    const y = item.transform[5];
     if (note && x <= leftMargin) labels.push({ x, y, note });
   }
-  const labelTunings: GuitarTuningConfig[] = [];
-
-  labels.sort((a, b) => b.y - a.y);
-  for (let start = 0; start < labels.length;) {
-    const first = labels[start]!;
-    const gap = first.y - (labels[start + 1]?.y ?? first.y);
-    let end = start + 1;
-    while (gap >= 3 && gap <= 32 && end < labels.length) {
-      const current = labels[end]!;
-      const step = labels[end - 1]!.y - current.y;
-      if (Math.abs(current.x - first.x) > 6 || Math.abs(step - gap) > gap * 0.25) break;
-      end++;
-    }
-    const tuning = tuningFromStringLabels(labels.slice(start, end).map(l => l.note), instrument);
-    if (tuning) labelTunings.push(tuning);
-    start = end;
-  }
-  return { sourcePage: page.pageNumber, headers: printedTabTunings(text.join(' '), instrument), labels: labelTunings };
+  const labelTunings = clusterLabelsByColumn(labels).flatMap((col) =>
+    extractLabelTuningsFromColumn(col, instrument),
+  );
+  const joinedText = joinPdfTextItemsByLine(items as readonly PdfTextLikeItem[]);
+  return {
+    sourcePage: page.pageNumber,
+    headers: printedTabTunings(joinedText, instrument),
+    labels: labelTunings,
+  };
 }
 
 function scanCanvas(canvas: HTMLCanvasElement, expectedCount?: GuitarStringCount) {
@@ -123,17 +169,38 @@ async function withPdf<T>(
   }
 }
 
-async function withPageCanvas<T>(page: PDFPageProxy, visit: (canvas: HTMLCanvasElement) => T) {
+async function withPageCanvas<T>(
+  page: PDFPageProxy,
+  signal: AbortSignal | undefined,
+  visit: (canvas: HTMLCanvasElement) => T,
+) {
   if (typeof document === 'undefined') return;
+  signal?.throwIfAborted();
+  const size = page.getViewport({ scale: 1 });
+  if (size.width <= 0 || size.height <= 0) return;
+
   const canvas = document.createElement('canvas');
   try {
-    const size = page.getViewport({ scale: 1 });
     const viewport = page.getViewport({ scale: Math.min(2, 1800 / size.width, 2600 / size.height) });
     canvas.width = Math.round(viewport.width);
     canvas.height = Math.round(viewport.height);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+
+    const renderTask = page.render({ canvas, canvasContext: ctx, viewport });
+    const cancelRender = () => {
+      renderTask.cancel();
+    };
+    signal?.addEventListener('abort', cancelRender, { once: true });
+    try {
+      await renderTask.promise;
+    } catch (err) {
+      if (signal?.aborted) signal.throwIfAborted();
+      throw err;
+    } finally {
+      signal?.removeEventListener('abort', cancelRender);
+    }
+    signal?.throwIfAborted();
     return visit(canvas);
   } finally {
     canvas.width = canvas.height = 0;
@@ -183,7 +250,7 @@ export async function detectTabTuning(
           if (vectorCounts.length) {
             vector = true;
             counts.push(...vectorCounts);
-          } else await withPageCanvas(page, canvas => scan(canvas, expected));
+          } else await withPageCanvas(page, signal, canvas => scan(canvas, expected));
           if (p > 1 && counts.length) staffPage = p;
         } finally {
           page.cleanup();
@@ -223,7 +290,7 @@ export async function renderTabTuningCrop(file: File, signal?: AbortSignal, staf
   return withPdf(file, signal, async doc => {
     const page = await doc.getPage(staffPage);
     try {
-      return await withPageCanvas(page, cropHeader);
+      return await withPageCanvas(page, signal, cropHeader);
     } finally {
       page.cleanup();
     }

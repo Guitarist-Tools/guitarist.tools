@@ -73,6 +73,10 @@
     line-height: 1.4;
   }
 
+  .evidence p {
+    margin: 0;
+  }
+
   .evidence strong {
     color: var(--text-primary);
     font-weight: var(--weight-semibold);

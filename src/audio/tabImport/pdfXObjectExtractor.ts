@@ -24,6 +24,36 @@ export interface PdfHeaderMeta {
 
 export { parseTuningLineFromText };
 
+export interface PdfTextLikeItem {
+  readonly str?: string;
+  readonly transform?: readonly number[];
+}
+
+const LINE_BREAK_Y_THRESHOLD = 3;
+
+/** Joins PDF text items with `' · '` on vertical Y breaks so tuning headers stay separate from frets below. */
+export function joinPdfTextItemsByLine(items: readonly PdfTextLikeItem[]): string {
+  const parts: string[] = [];
+  let lastY: number | undefined;
+  for (const item of items) {
+    if (typeof item.str !== 'string') continue;
+    const value = item.str.trim();
+    if (!value) continue;
+    const y = item.transform?.[5];
+    if (
+      y !== undefined &&
+      lastY !== undefined &&
+      Math.abs(lastY - y) >= LINE_BREAK_Y_THRESHOLD &&
+      !/\btuning\s*[:=]?\s*$/i.test(parts.at(-1) ?? '')
+    ) {
+      parts.push('·');
+    }
+    if (y !== undefined) lastY = y;
+    parts.push(value);
+  }
+  return parts.join(' ');
+}
+
 const MIN_SYSTEM_WIDTH = 400;
 const MIN_SYSTEM_HEIGHT = 80;
 const MIN_SYSTEM_ASPECT = 0.35;
@@ -85,7 +115,7 @@ export async function extractPdfHeaderMeta(pdf: PDFDocumentProxy): Promise<PdfHe
       for (const item of content.items) {
         if ('str' in item && item.str.trim()) lines.push(item.str.trim());
       }
-      const joined = lines.join(' ');
+      const joined = joinPdfTextItemsByLine(content.items as readonly PdfTextLikeItem[]);
       const bpmMatch = /(?:=\s*|tempo[:\s]*|bpm[:\s]*)(\d{2,3})\b/i.exec(joined);
       const bpmRaw = bpmMatch ? Number(bpmMatch[1]) : undefined;
       const bpm = bpmRaw && bpmRaw >= 40 && bpmRaw <= 260 ? bpmRaw : undefined;

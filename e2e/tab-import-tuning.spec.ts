@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { PdfPageCanvas, serializePdfDocument } from '../src/domain/pdf/pdfWriter';
 import { generateTabPdf } from '../src/domain/pdf/tabPdfGenerator';
@@ -42,9 +43,20 @@ test('reads actual PDF tuning and respects manual override on replacement', asyn
   await modal.getByLabel('Tab tuning').selectOption('7-drop-a');
   await expect(status).toContainText('disagree');
   await expect(status).toContainText('Suggested tuning · 7-String Bb Standard');
+  const conflictAxe = await new AxeBuilder({ page })
+    .include('dialog[open]')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(conflictAxe.violations).toEqual([]);
   await modal.getByRole('button', { name: 'Use suggestion' }).click();
   await expect(modal.getByLabel('Tab tuning')).toHaveValue('7-bb-standard');
   await expect(status).not.toContainText('disagree');
+  const detectedAxe = await new AxeBuilder({ page })
+    .include('dialog[open]')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(detectedAxe.violations).toEqual([]);
+  await expect(modal.getByRole('button', { name: /7-bb-standard\.pdf \d+ KB/ })).toBeVisible();
   await modal.getByLabel('Tab tuning').selectOption('7-drop-a');
   await input.setInputFiles(score('7-bb-standard'));
   await expect(modal.getByRole('status')).toContainText('disagree');

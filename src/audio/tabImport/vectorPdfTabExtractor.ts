@@ -46,6 +46,7 @@ interface DetectedVectorSystem {
   readonly xMax: number;
   readonly barXs: number[];
   readonly gap: number;
+  readonly frets: number;
 }
 
 function extractVectorLinesFromOps(
@@ -235,6 +236,53 @@ function detectBarlinesForSystem(
   return barXs;
 }
 
+function filterDualStaffCandidates(
+  candidates: readonly DetectedVectorSystem[],
+  expectedCount?: GuitarStringCount,
+): DetectedVectorSystem[] {
+  if (candidates.length < 2) return [...candidates];
+
+  const anchor = candidates.reduce((best, current) => {
+    if (current.frets !== best.frets) return current.frets > best.frets ? current : best;
+    if (expectedCount) {
+      const currentMatches = current.staffYs.length === expectedCount;
+      const bestMatches = best.staffYs.length === expectedCount;
+      if (currentMatches !== bestMatches) return currentMatches ? current : best;
+    }
+    return current.gap > best.gap ? current : best;
+  }, candidates[0]!);
+
+  const refGap = anchor.gap;
+  const gapConsistent = candidates.filter((c) => c.gap >= refGap * 0.80 && c.gap <= refGap * 1.25);
+  const pool = gapConsistent.length > 0 ? gapConsistent : [...candidates];
+
+  if (anchor.staffYs.length !== 5) {
+    const nonNotation = pool.filter(
+      (c) => c.staffYs.length !== 5 || (c.frets >= anchor.frets * 0.5 && c.gap >= refGap * 0.95),
+    );
+    if (nonNotation.length > 0) return nonNotation;
+  } else {
+    const withoutStrayNotation = pool.filter(
+      (c) => !(c.gap < refGap * 0.92 && c.frets <= 3 && c.frets < anchor.frets * 0.35),
+    );
+    if (withoutStrayNotation.length > 0) return withoutStrayNotation;
+  }
+  return pool;
+}
+
+function selectPageTabSystems(
+  systems: readonly DetectedVectorSystem[],
+  expectedCount: GuitarStringCount,
+): DetectedVectorSystem[] | null {
+  const matching = systems.filter((sys) => sys.staffYs.length === expectedCount);
+  if (matching.length === 0) return null;
+  const nonMatching = systems.filter((sys) => sys.staffYs.length !== expectedCount);
+  const onlyStrayNotation = nonMatching.every(
+    (sys) => sys.staffYs.length === 5 || (sys.staffYs.length === 4 && sys.frets <= 3),
+  );
+  return onlyStrayNotation ? matching : null;
+}
+
 /**
  * Match the full staff before considering a string count. Prevent notation staves
  * from turning into four-line TAB by consuming rejected five-line groups as a unit.
@@ -247,7 +295,7 @@ function detectVectorSystems(
   const mergedHoriz = mergeHorizontalStaffLines(lines);
   const fretTokens = tokens.filter((t) => parseSingleFretToken(t.str) !== null);
   const usedLineIdx = new Set<number>();
-  const candidates: Array<DetectedVectorSystem & { frets: number }> = [];
+  const candidates: DetectedVectorSystem[] = [];
 
   for (let i = 0; i < mergedHoriz.length; i++) {
     if (usedLineIdx.has(i)) continue;
@@ -310,7 +358,7 @@ function detectVectorSystems(
         group.some((line) => Math.abs(cy - line.y) <= gap * 0.48);
     });
     if (fretTokens.length > 0 && hits.length === 0) continue;
-    if (group.length === 5 && expectedCount !== 5) {
+    if (group.length === 5) {
       // A time signature alone is not five-string TAB. Require numeric fret
       // text centered on the lines at distinct horizontal positions.
       const xs = hits.filter((tok) => /^\d{1,2}$/.test(tok.str) &&
@@ -322,14 +370,7 @@ function detectVectorSystems(
     candidates.push({ staffYs: group.map((g) => g.y), xMin, xMax, barXs, gap, frets: hits.length });
   }
 
-  // On dual-staff pages (5-line treble ~4.5pt vs 6-line TAB ~6.75pt), anchor on the fret-richest system's gap
-  if (candidates.length >= 2) {
-    const anchor = candidates.reduce((best, c) => (c.frets > best.frets ? c : best), candidates[0]!);
-    const refGap = anchor.gap;
-    const consistent = candidates.filter((c) => c.gap >= refGap * 0.80 && c.gap <= refGap * 1.25);
-    if (consistent.length > 0) return consistent;
-  }
-  return candidates;
+  return filterDualStaffCandidates(candidates, expectedCount);
 }
 
 /** Finds the modal fret font height across detected systems to filter bar-number and triplet-numeral outliers. */
@@ -499,10 +540,15 @@ export async function extractVectorPdfTabs(
     const { tokens, lines, systems } = await readVectorPage(page, ops, count).finally(() => page.cleanup());
     if (systems.length === 0) continue;
 
-    const modalFretH = computeModalFretHeight(systems, tokens);
-    for (const sys of systems) {
-      count ??= sys.staffYs.length as GuitarStringCount;
-      if (sys.staffYs.length !== count) return null;
+    if (!count) {
+      const richest = systems.reduce((best, sys) => (sys.frets > best.frets ? sys : best), systems[0]!);
+      count = richest.staffYs.length as GuitarStringCount;
+    }
+    const pageSystems = selectPageTabSystems(systems, count);
+    if (!pageSystems) return null;
+
+    const modalFretH = computeModalFretHeight(pageSystems, tokens);
+    for (const sys of pageSystems) {
       for (let b = 0; b < sys.barXs.length - 1; b++) {
         const bx0 = sys.barXs[b]!;
         const bx1 = sys.barXs[b + 1]!;

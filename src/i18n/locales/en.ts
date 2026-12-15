@@ -378,6 +378,8 @@ export const en = {
   'tabs.stringLabels': 'String labels',
   'tabs.sourcePage': 'Page {page}',
   'tabs.useSuggestion': 'Use suggestion',
+  'tabs.retryWithAi': 'Retry with AI',
+  'tabs.retryWithAiTitle': 'Upload this PDF to {provider} instead of using the offline preview',
   'tabs.checkScore': 'Checking the score offline…',
   'tabs.estimatedTiming': 'Rhythm estimated from note spacing.',
   'tabs.checkBars': 'Check timing in bars {bars}.',

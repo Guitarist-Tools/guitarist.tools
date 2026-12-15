@@ -372,6 +372,8 @@ export const bg: TranslationDictionary = {
   'tabs.stringLabels': 'Означения на струните',
   'tabs.sourcePage': 'Страница {page}',
   'tabs.useSuggestion': 'Използвай предложението',
+  'tabs.retryWithAi': 'Опитай отново с ИИ',
+  'tabs.retryWithAiTitle': 'Качи този PDF в {provider} вместо офлайн прегледа',
   'tabs.checkScore': 'Проверка на партитурата офлайн…',
   'tabs.estimatedTiming': 'Ритъмът е изчислен приблизително по разстоянието между нотите.',
   'tabs.checkBars': 'Проверете ритъма в тактове {bars}.',

@@ -371,6 +371,8 @@ export const ko: TranslationDictionary = {
   'tabs.stringLabels': '각 줄의 음이름',
   'tabs.sourcePage': '{page}페이지',
   'tabs.useSuggestion': '제안 적용',
+  'tabs.retryWithAi': 'AI로 다시 시도',
+  'tabs.retryWithAiTitle': '오프라인 미리보기 대신 이 PDF를 {provider}에 전송',
   'tabs.checkScore': '오프라인에서 악보 확인 중…',
   'tabs.estimatedTiming': '음표 간격을 바탕으로 리듬을 추정했습니다.',
   'tabs.checkBars': '{bars}마디의 타이밍을 확인하세요.',

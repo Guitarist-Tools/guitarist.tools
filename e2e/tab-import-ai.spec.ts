@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { PdfPageCanvas, serializePdfDocument } from '../src/domain/pdf/pdfWriter';
 import { generateTabPdf } from '../src/domain/pdf/tabPdfGenerator';
 import { displacedRiff } from '../src/domain/studyPatterns';
 import { getTuningConfigByPresetId } from '../src/domain/tuning';
@@ -127,7 +128,7 @@ const savedTabs = (page: Page) => page.evaluate(() => {
   const docs = (window as unknown as AiHarness).__GT_TEST_TAURI__.getDocs();
   const { tabs } = JSON.parse(docs['tab-library'] ?? '{"tabs":[]}');
   return tabs.filter((tab: { sourceFileName?: string }) =>
-    ['scan.jpg', 'scan.pdf', 'vector.pdf'].includes(tab.sourceFileName ?? ''));
+    ['scan.jpg', 'scan.pdf', 'vector.pdf', 'flagged.pdf'].includes(tab.sourceFileName ?? ''));
 });
 
 for (const name of ['OpenAI', 'Gemini'] as const) {
@@ -192,4 +193,44 @@ test('cancelling an import discards a late successful stream', async ({ page }) 
   await expect(page).toHaveURL(/#\/tabs$/);
   await expect(page.getByRole('textbox', { name: 'Tab title' })).toHaveCount(0);
   expect(await savedTabs(page)).toEqual([]);
+});
+
+test('flagged vector PDF offers opt-in Retry with AI without uploading automatically (#127)', async ({
+  page,
+}) => {
+  const modal = await desktopImport(page, 'OpenAI');
+  const sparse = new PdfPageCanvas();
+  for (let i = 0; i < 8; i++) sparse.drawLine(50, 100 + i * 10, 550, 100 + i * 10, { width: 0.6 });
+  sparse.drawText('0', 120, 172, { font: 'F2', size: 8 });
+  sparse.drawText('3', 220, 162, { font: 'F2', size: 8 });
+  const flaggedPdf = {
+    name: 'flagged.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(
+      serializePdfDocument([sparse], { title: 'Flagged', creator: 'Test', producer: 'Test' }),
+    ),
+  };
+
+  await modal.locator('input[type=file]').setInputFiles(flaggedPdf);
+  const status = modal.getByRole('status');
+  await expect(status).toContainText('Check timing in bars 1');
+  await expect(status).toContainText('Check the layout on pages 1');
+
+  // Automatic uploads stay off until the user opts in
+  expect(await streams(page)).toEqual([]);
+  const retryBtn = modal.getByRole('button', { name: 'Retry with AI', exact: true });
+  await expect(retryBtn).toBeVisible();
+  await expect(retryBtn).toBeEnabled();
+
+  // Selecting Offline only hides Retry with AI
+  await modal.getByLabel('AI provider').selectOption('offline');
+  await expect(retryBtn).toHaveCount(0);
+  await modal.getByLabel('AI provider').selectOption('openai');
+  await expect(retryBtn).toBeVisible();
+
+  // Clicking Retry with AI explicitly sends the PDF to the chosen AI provider and imports
+  await retryBtn.click();
+  await expect(modal).toHaveCount(0);
+  expect(await streams(page)).toMatchObject([{ provider: 'openai', kind: 'bars', png: true }]);
+  await expect.poll(async () => (await savedTabs(page))[0]?.sourceFileName).toBe('flagged.pdf');
 });

@@ -371,6 +371,8 @@ export const hi: TranslationDictionary = {
   'tabs.stringLabels': 'तारों के लेबल',
   'tabs.sourcePage': 'पृष्ठ {page}',
   'tabs.useSuggestion': 'सुझाव अपनाएँ',
+  'tabs.retryWithAi': 'AI के साथ पुनः प्रयास करें',
+  'tabs.retryWithAiTitle': 'ऑफ़लाइन पूर्वावलोकन के बजाय यह PDF {provider} पर भेजें',
   'tabs.checkScore': 'स्कोर की ऑफ़लाइन जाँच हो रही है…',
   'tabs.estimatedTiming': 'नोट्स के बीच की दूरी से लय का अनुमान लगाया गया है।',
   'tabs.checkBars': 'बार {bars} में लय जाँचें।',

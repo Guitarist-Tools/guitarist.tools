@@ -371,6 +371,8 @@ export const zh: TranslationDictionary = {
   'tabs.stringLabels': '琴弦标注',
   'tabs.sourcePage': '第 {page} 页',
   'tabs.useSuggestion': '采用建议',
+  'tabs.retryWithAi': '使用 AI 重试',
+  'tabs.retryWithAiTitle': '将此 PDF 发送到 {provider}，而不使用离线预览',
   'tabs.checkScore': '正在离线检查乐谱…',
   'tabs.estimatedTiming': '已根据音符间距估算节奏。',
   'tabs.checkBars': '请检查第 {bars} 小节的节奏。',

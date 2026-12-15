@@ -371,6 +371,8 @@ export const es: TranslationDictionary = {
   'tabs.stringLabels': 'Etiquetas de las cuerdas',
   'tabs.sourcePage': 'Página {page}',
   'tabs.useSuggestion': 'Usar sugerencia',
+  'tabs.retryWithAi': 'Reintentar con IA',
+  'tabs.retryWithAiTitle': 'Enviar este PDF a {provider} en lugar de usar la vista previa sin conexión',
   'tabs.checkScore': 'Comprobando la partitura sin conexión…',
   'tabs.estimatedTiming': 'Ritmo estimado a partir del espacio entre las notas.',
   'tabs.checkBars': 'Revisa el ritmo en los compases {bars}.',

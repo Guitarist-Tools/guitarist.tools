@@ -371,6 +371,8 @@ export const fr: TranslationDictionary = {
   'tabs.stringLabels': 'Noms des cordes',
   'tabs.sourcePage': 'Page {page}',
   'tabs.useSuggestion': 'Utiliser la suggestion',
+  'tabs.retryWithAi': 'Réessayer avec l’IA',
+  'tabs.retryWithAiTitle': 'Envoyer ce PDF à {provider} au lieu d’utiliser l’aperçu hors ligne',
   'tabs.checkScore': 'Vérification de la partition hors ligne…',
   'tabs.estimatedTiming': 'Rythme estimé à partir de l’espacement des notes.',
   'tabs.checkBars': 'Vérifiez le rythme des mesures {bars}.',

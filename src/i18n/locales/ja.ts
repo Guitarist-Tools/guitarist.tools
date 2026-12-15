@@ -371,6 +371,8 @@ export const ja: TranslationDictionary = {
   'tabs.stringLabels': '各弦の音名',
   'tabs.sourcePage': '{page}ページ',
   'tabs.useSuggestion': '提案を適用',
+  'tabs.retryWithAi': 'AIで再試行',
+  'tabs.retryWithAiTitle': 'オフラインプレビューの代わりにこのPDFを{provider}に送信',
   'tabs.checkScore': '楽譜をオフラインで確認中…',
   'tabs.estimatedTiming': '音符の間隔からリズムを推定しました。',
   'tabs.checkBars': '{bars}小節目のタイミングを確認してください。',

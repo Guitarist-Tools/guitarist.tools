@@ -371,6 +371,8 @@ export const de: TranslationDictionary = {
   'tabs.stringLabels': 'Saitenbeschriftungen',
   'tabs.sourcePage': 'Seite {page}',
   'tabs.useSuggestion': 'Vorschlag übernehmen',
+  'tabs.retryWithAi': 'Mit KI wiederholen',
+  'tabs.retryWithAiTitle': 'Dieses PDF statt der Offline-Vorschau an {provider} senden',
   'tabs.checkScore': 'Partitur wird offline geprüft…',
   'tabs.estimatedTiming': 'Rhythmus anhand der Notenabstände geschätzt.',
   'tabs.checkBars': 'Timing in den Takten {bars} prüfen.',

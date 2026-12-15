@@ -3,7 +3,7 @@ import { PdfPageCanvas, serializePdfDocument } from '../../domain/pdf/pdfWriter'
 import { barsToAsciiTab, parseAsciiTabToBars, structuredBarsToTabBars } from '../../domain/tabModel';
 import { ALL_TUNING_PRESETS, formatTuningSummary, getTuningConfigByPresetId } from '../../domain/tuning';
 import { extractPdfHeaderMeta, joinPdfTextItemsByLine, parseTuningLineFromText } from './pdfXObjectExtractor';
-import { createPdfLoadingTask } from './localPdfTabEngine';
+import { withTabPdf } from './localPdfTabEngine';
 import { detectTabTuning, renderTabTuningCrop } from './tabTuningDetection';
 import * as detection from './tabTuningDetection';
 import * as provider from './tabAiProvider';
@@ -81,13 +81,8 @@ describe('printed tuning evidence', () => {
     expect(parseTuningLineFromText(joined)).toEqual(getTuningConfigByPresetId('7-drop-a'));
 
     const bytes = serializePdfDocument([staff(7, 'Tuning: 7-string Drop A')], { title: 'Drop A', creator: 'Test', producer: 'Test' });
-    const { loadingTask } = await createPdfLoadingTask(new Uint8Array(bytes));
-    try {
-      const meta = await extractPdfHeaderMeta(await loadingTask.promise);
-      expect(meta.tuning).toEqual(getTuningConfigByPresetId('7-drop-a'));
-    } finally {
-      await loadingTask.destroy();
-    }
+    const meta = await withTabPdf(new Uint8Array(bytes), undefined, (doc) => extractPdfHeaderMeta(doc));
+    expect(meta.tuning).toEqual(getTuningConfigByPresetId('7-drop-a'));
   });
 
   it('keeps both D strings in Drop D through ASCII conversion', () => {

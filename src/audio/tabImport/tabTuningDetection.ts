@@ -1,8 +1,8 @@
-import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
+import type { PDFPageProxy } from 'pdfjs-dist';
 import type { InstrumentFamily } from '../../domain/modes/types';
 import { sameTuning, type GuitarStringCount, type GuitarTuningConfig } from '../../domain/tuning';
 import { detectTabSystemsInRgba } from '../tabImageAnnotator';
-import { createPdfLoadingTask } from './localPdfTabEngine';
+import { withTabPdf } from './localPdfTabEngine';
 import { joinPdfTextItemsByLine, type PdfTextLikeItem } from './pdfXObjectExtractor';
 import { printedTabTunings, tuningFromStringLabels } from './printedTabTuning';
 import { detectVectorStringCounts } from './vectorPdfTabExtractor';
@@ -147,28 +147,6 @@ function scanCanvas(canvas: HTMLCanvasElement, expectedCount?: GuitarStringCount
   return detectTabSystemsInRgba(rgba, width, height, expectedCount);
 }
 
-async function withPdf<T>(
-  file: File,
-  signal: AbortSignal | undefined,
-  visit: (doc: PDFDocumentProxy, ops: Parameters<typeof detectVectorStringCounts>[1]) => Promise<T>,
-): Promise<T> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  signal?.throwIfAborted();
-  const { loadingTask, OPS } = await createPdfLoadingTask(bytes);
-  let closing: Promise<void> | undefined;
-  const close = () => { closing ??= loadingTask.destroy().catch(() => {}); };
-  signal?.addEventListener('abort', close, { once: true });
-  try {
-    signal?.throwIfAborted();
-    return await visit(await loadingTask.promise, OPS);
-  } finally {
-    signal?.removeEventListener('abort', close);
-    close();
-    await closing;
-    signal?.throwIfAborted();
-  }
-}
-
 async function withPageCanvas<T>(
   page: PDFPageProxy,
   signal: AbortSignal | undefined,
@@ -238,7 +216,7 @@ export async function detectTabTuning(
     }
   };
   if (isTabPdf(file)) {
-    await withPdf(file, signal, async (doc, ops) => {
+    await withTabPdf(file, signal, async (doc, ops) => {
       for (let p = 1; p <= Math.min(doc.numPages, 3) && !counts.length; p++) {
         const page = await doc.getPage(p);
         try {
@@ -287,7 +265,7 @@ function cropHeader(canvas: HTMLCanvasElement): string | undefined {
 export async function renderTabTuningCrop(file: File, signal?: AbortSignal, staffPage = 1): Promise<string | undefined> {
   signal?.throwIfAborted();
   if (!isTabPdf(file)) return withImageCanvas(file, signal, cropHeader);
-  return withPdf(file, signal, async doc => {
+  return withTabPdf(file, signal, async doc => {
     const page = await doc.getPage(staffPage);
     try {
       return await withPageCanvas(page, signal, cropHeader);

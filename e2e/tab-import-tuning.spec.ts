@@ -38,6 +38,8 @@ test('reads actual PDF tuning and respects manual override on replacement', asyn
   const status = modal.getByRole('status');
   await expect(status).toContainText('Suggested tuning · 8-String F Standard');
   await expect(status).toContainText('Page 1 · Tuning header');
+  await expect(status).toContainText('Bars · 2 · Rhythm estimated from note spacing.');
+  await expect(status).not.toContainText('%');
   await input.setInputFiles(score('7-bb-standard'));
   await expect(modal.getByLabel('Tab tuning')).toHaveValue('7-bb-standard');
   await modal.getByLabel('Tab tuning').selectOption('7-drop-a');
@@ -66,7 +68,7 @@ test('reads actual PDF tuning and respects manual override on replacement', asyn
   await expect(page.getByLabel('Tab tuning').first()).toHaveValue('7-drop-a');
 });
 
-test('distinguishes string labels, staff lines and a conflicting header', async ({ page }) => {
+test('distinguishes string labels, uncertain bar timing and a conflicting header', async ({ page }) => {
   const modal = await openImport(page);
   const status = modal.getByRole('status');
   const input = modal.locator('input[type=file]');
@@ -89,6 +91,13 @@ test('distinguishes string labels, staff lines and a conflicting header', async 
   await upload([sparse]);
   await expect(status).toContainText('7 tab lines detected');
   await expect(status).not.toContainText('Suggested tuning');
+  await expect(status).toContainText('Check timing in bars 1');
+  await expect(status).toContainText('Check the layout on pages 1');
+  const cautionAxe = await new AxeBuilder({ page })
+    .include('dialog[open]')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(cautionAxe.violations).toEqual([]);
 
   const cover = new PdfPageCanvas();
   cover.drawText('Tuning: F Standard', 20, 50, { font: 'F1', size: 12 });
@@ -98,6 +107,11 @@ test('distinguishes string labels, staff lines and a conflicting header', async 
   await expect(status).toContainText('disagree');
   await expect(modal.getByLabel('String count')).toHaveValue('7');
   await expect(modal.getByRole('button', { name: 'Use suggestion' })).toHaveCount(0);
+
+  // Switching to a conflicting string count keeps the tuning conflict without a misleading offline fallback hint.
+  await modal.getByLabel('String count').selectOption('6');
+  await expect(status).toContainText('disagree');
+  await expect(status).not.toContainText('Set an API key in Settings');
 });
 
 test.describe('portrait tab import', () => {

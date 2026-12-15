@@ -18,7 +18,7 @@ import {
   rasterizePdfPagesToSystems,
 } from './pdfXObjectExtractor';
 import { extractBarsFromGrayscaleSystem } from './rasterTabOmr';
-import { extractVectorPdfTabs } from './vectorPdfTabExtractor';
+import { extractVectorPdfTabs, type VectorPdfDiagnostics } from './vectorPdfTabExtractor';
 
 export interface LocalPdfOmrResult {
   readonly title?: string;
@@ -28,15 +28,24 @@ export interface LocalPdfOmrResult {
   readonly ascii: string;
   readonly bars: TabBar[];
   readonly method: 'local-vector-pdf' | 'local-omr-cnn';
-  readonly meanConfidence: number;
-  readonly lowConfidenceCount: number;
+  readonly vectorDiagnostics?: VectorPdfDiagnostics;
+  /** Measures individual glyph predictions, never correctness of the score. */
+  readonly glyphConfidence?: { readonly count: number; readonly mean: number; readonly lowCount: number };
 }
 
 export interface LocalPdfProgressCallback {
   (stage: string, detail: string, barsDetected?: number): void;
 }
 
-export async function createPdfLoadingTask(bytes: Uint8Array) {
+/** Both preflight and import own the PDF worker until completion or cancellation. */
+export async function withTabPdf<T>(
+  source: File | Uint8Array,
+  signal: AbortSignal | undefined,
+  visit: (doc: PDFDocumentProxy, ops: typeof import('pdfjs-dist').OPS) => Promise<T>,
+): Promise<T> {
+  signal?.throwIfAborted();
+  const data = source instanceof Uint8Array ? new Uint8Array(source) : new Uint8Array(await source.arrayBuffer());
+  signal?.throwIfAborted();
   const isTestNode = import.meta.env.MODE === 'test' && typeof window === 'undefined';
   const pdfjs = isTestNode
     ? await import('pdfjs-dist/legacy/build/pdf.mjs')
@@ -44,8 +53,19 @@ export async function createPdfLoadingTask(bytes: Uint8Array) {
   if (!isTestNode && pdfjs.GlobalWorkerOptions) {
     pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
   }
-  const loadingTask = pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: true });
-  return { loadingTask, OPS: pdfjs.OPS };
+  const loadingTask = pdfjs.getDocument({ data, useSystemFonts: true });
+  let closing: Promise<void> | undefined;
+  const close = () => { closing ??= loadingTask.destroy().catch(() => {}); };
+  signal?.addEventListener('abort', close, { once: true });
+  try {
+    signal?.throwIfAborted();
+    return await visit(await loadingTask.promise, pdfjs.OPS);
+  } finally {
+    signal?.removeEventListener('abort', close);
+    close();
+    await closing;
+    signal?.throwIfAborted();
+  }
 }
 
 async function extractTier2OmrTab(
@@ -103,10 +123,13 @@ async function extractTier2OmrTab(
   if (allStructured.length === 0) return null;
 
   const bars = structuredBarsToTabBars(allStructured, tuning);
-  const meanConfidence = totalGlyphs > 0 ? totalConfSum / totalGlyphs : 0.0;
+  const glyphConfidence = totalGlyphs
+    ? { count: totalGlyphs, mean: totalConfSum / totalGlyphs, lowCount: totalLowConf }
+    : undefined;
+  const detail = glyphConfidence ? ' (' + Math.round(glyphConfidence.mean * 100) + '% glyph confidence)' : '';
   onProgress?.(
     'done',
-    `Imported ${bars.length} bars offline (${Math.round(meanConfidence * 100)}% glyph confidence)`,
+    `Imported ${bars.length} bars offline${detail}`,
     bars.length,
   );
 
@@ -118,8 +141,7 @@ async function extractTier2OmrTab(
     ascii: barsToAsciiTab(bars, tuning),
     bars,
     method: 'local-omr-cnn',
-    meanConfidence,
-    lowConfidenceCount: totalLowConf,
+    ...(glyphConfidence && { glyphConfidence }),
   };
 }
 
@@ -128,24 +150,21 @@ async function extractTier2OmrTab(
  * Tries Tier 1 (Native Vector PDF) first, then Tier 2 (Deterministic OMR + Tiny Bundled CNN).
  */
 export async function parsePdfTabLocally(
-  pdfBytes: Uint8Array,
+  source: File | Uint8Array,
   fallbackTitle?: string,
   onProgress?: LocalPdfProgressCallback,
-  options: { readonly vectorOnly?: boolean; readonly tuning?: GuitarTuningConfig } = {},
+  options: { readonly vectorOnly?: boolean; readonly tuning?: GuitarTuningConfig; readonly signal?: AbortSignal } = {},
 ): Promise<LocalPdfOmrResult | null> {
+  options.signal?.throwIfAborted();
   onProgress?.('inspecting', 'Inspecting PDF structure locally…');
-  const { loadingTask, OPS } = await createPdfLoadingTask(pdfBytes);
-
-  try {
-    const doc = await loadingTask.promise;
-
+  return withTabPdf(source, options.signal, async (doc, OPS) => {
     // Tier 1: Native Vector PDF (Guitar Pro / MuseScore / Songsterr / guitarist.tools exports)
     const vectorResult = await extractVectorPdfTabs(doc, OPS, options.tuning?.stringCount);
 
     if (vectorResult && vectorResult.bars.length > 0) {
       const tuning = options.tuning ?? vectorResult.tuning;
       const bars = structuredBarsToTabBars(vectorResult.bars, tuning);
-      onProgress?.('done', `Parsed ${bars.length} bars via native Vector PDF (<200 ms)`, bars.length);
+      onProgress?.('done', `Parsed ${bars.length} bars from PDF notation. Timing estimated from spacing.`, bars.length);
       return {
         title: vectorResult.title || fallbackTitle,
         artist: vectorResult.artist,
@@ -154,8 +173,7 @@ export async function parsePdfTabLocally(
         ascii: barsToAsciiTab(bars, tuning),
         bars,
         method: 'local-vector-pdf',
-        meanConfidence: 0.99,
-        lowConfidenceCount: 0,
+        vectorDiagnostics: vectorResult.diagnostics,
       };
     }
 
@@ -165,7 +183,5 @@ export async function parsePdfTabLocally(
 
     // Tier 2: Direct Lossless XObject Extraction (Ultimate Guitar Official PDFs) -> Raster fallback
     return await extractTier2OmrTab(doc, OPS.paintImageXObject, fallbackTitle, onProgress, options.tuning);
-  } finally {
-    await loadingTask.destroy().catch(() => {});
-  }
+  });
 }

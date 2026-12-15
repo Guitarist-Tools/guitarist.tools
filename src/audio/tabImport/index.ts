@@ -1,9 +1,4 @@
-/**
- * Unified Tab Importer entry point:
- *   Tier 0 — Native Guitar Pro (.gp / .gpx) & MusicXML (.musicxml / .xml) (100% lossless, <30 ms)
- *   Tier 1 — Native Vector PDF (Guitar Pro / MuseScore / LilyPond / guitarist.tools, >99% F1, <200 ms)
- *   Tier 2 — Vision + Local OMR-as-Context (Ultimate Guitar, raster/scanned PDFs & tab images/screenshots)
- */
+/** Native scores use their own parsers. Visual imports can use a local PDF reader or AI. */
 import type { InstrumentFamily } from '../../domain/modes/types';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import {
@@ -21,8 +16,6 @@ export interface UnifiedTabImportResult extends PdfTabParseResult {
   readonly tuning?: GuitarTuningConfig;
   readonly instrument?: InstrumentFamily;
   readonly tracks?: readonly ImportedTabTrack[];
-  readonly meanConfidence?: number;
-  readonly lowConfidenceCount?: number;
 }
 
 export const SUPPORTED_TAB_FILE_ACCEPT =
@@ -58,7 +51,7 @@ export async function importTabFromFile(
       parsed.tracks.length > 1 ? ` across ${parsed.tracks.length} tracks` : '';
     onProgress?.({
       phase: 'done',
-      message: `Imported ${parsed.bars.length} lossless bars${trackSummary} from Guitar Pro`,
+      message: `Imported ${parsed.bars.length} bars${trackSummary} from Guitar Pro`,
       barsDetected: parsed.bars.length,
       logs: [`Success: parsed ${parsed.bars.length} bars${trackSummary} from Guitar Pro`],
     });
@@ -72,8 +65,6 @@ export async function importTabFromFile(
       ascii: parsed.ascii,
       bars: parsed.bars,
       method: 'local-guitarpro',
-      meanConfidence: 1.0,
-      lowConfidenceCount: 0,
     };
   }
 
@@ -85,7 +76,7 @@ export async function importTabFromFile(
       parsed.tracks.length > 1 ? ` across ${parsed.tracks.length} tracks` : '';
     onProgress?.({
       phase: 'done',
-      message: `Imported ${parsed.bars.length} lossless bars${trackSummary} from MusicXML`,
+      message: `Imported ${parsed.bars.length} bars${trackSummary} from MusicXML`,
       barsDetected: parsed.bars.length,
       logs: [`Success: parsed ${parsed.bars.length} bars${trackSummary} from MusicXML`],
     });
@@ -99,8 +90,6 @@ export async function importTabFromFile(
       ascii: parsed.ascii,
       bars: parsed.bars,
       method: 'local-musicxml',
-      meanConfidence: 1.0,
-      lowConfidenceCount: 0,
     };
   }
 

@@ -294,12 +294,20 @@ test.describe('Audit Batch 7: 11-Locale i18n Parity & Localization Flows', () =>
 
       await gotoAppRoute(mobilePage, '#/rig-builder');
       await expect(mobilePage.locator('html')).toHaveAttribute('lang', 'de');
-      await expect(mobilePage.getByRole('button', { name: de['rig.browseTone'] })).toBeVisible();
-      // Click Amp block to open NamAmpPanel inspector
+      const t3kTrigger = mobilePage.getByRole('button', { name: de['rig.browseTone'] });
+      await expect(t3kTrigger).toBeVisible();
+      // Clicking T3K on mobile web opens the localized Desktop & Mobile App install prompt
+      await t3kTrigger.click();
+      const t3kDialog = mobilePage.locator('dialog[open]').first();
+      await expect(t3kDialog).toContainText(de['tone3k.webGateTitle']);
+      await expect(t3kDialog).toContainText(de['tone3k.webGateDownloadBtn']);
+      await mobilePage.keyboard.press('Escape');
+      await expect(t3kDialog).toBeHidden();
+      // Click Amp block to open NamAmpPanel inspector (mobile web shows local/sync hint)
       const ampBtn = mobilePage.locator('button[aria-label*="NAM"]').first();
       await ampBtn.click();
       await expect(mobilePage.getByText(de['nam.hintEngine'])).toBeVisible();
-      await expect(mobilePage.getByText(de['nam.hintDesktopPrefix'].trim())).toBeVisible();
+      await expect(mobilePage.getByText(de['ui.syncRigs'])).toBeVisible();
       await assertNoHorizontalOverflow(mobilePage, 'Mobile Rig Builder de');
       mobileErrors.assertClean();
     } finally {

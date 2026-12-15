@@ -12,13 +12,13 @@ describe('runtimeCapabilities (Desktop Tauri+Rust vs Web fallback)', () => {
     expect(caps.inputShortLabel).toBe('Interface');
   });
 
-  it('falls back to Web Audio getUserMedia and disables Desktop-only features in Web mode', () => {
+  it('falls back to Web Audio getUserMedia and disables native-only features in Web mode', () => {
     const caps = getRuntimeCapabilities(false, false);
     expect(caps.isDesktopApp).toBe(false);
     expect(caps.audioBackend).toBe('web-audio');
     expect(caps.isTabUploadAvailable).toBe(true);
     expect(caps.isTrackExtractionAvailable).toBe(false);
-    expect(caps.isTone3000Available).toBe(true);
+    expect(caps.isTone3000Available).toBe(false);
     expect(caps.inputShortLabel).toBe('Mic');
   });
 
@@ -33,10 +33,10 @@ describe('runtimeCapabilities (Desktop Tauri+Rust vs Web fallback)', () => {
     expect(caps.inputShortLabel).toBe('Interface');
   });
 
-  it('enables TONE3000 on Mobile Web as well', () => {
+  it('disables direct TONE3000 OAuth on Mobile Web (static web gate prompts native app install)', () => {
     const caps = getRuntimeCapabilities(false, true);
     expect(caps.isMobileNativeApp).toBe(false);
-    expect(caps.isTone3000Available).toBe(true);
+    expect(caps.isTone3000Available).toBe(false);
   });
 
   it('defaults to Web mode when __TAURI_INTERNALS__ is absent', () => {
@@ -44,6 +44,7 @@ describe('runtimeCapabilities (Desktop Tauri+Rust vs Web fallback)', () => {
     expect(caps.isDesktopApp).toBe(false);
     expect(caps.isTabUploadAvailable).toBe(true);
     expect(caps.isTrackExtractionAvailable).toBe(false);
+    expect(caps.isTone3000Available).toBe(false);
     expect(caps.audioBackend).toBe('web-audio');
   });
 });

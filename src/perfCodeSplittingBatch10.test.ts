@@ -110,7 +110,7 @@ describe('Batch 10 Code-Splitting & Platform Bundle Boundaries (AUD-056 – AUD-
     expect(rigDynamic.some((s) => s.includes('RigDesktopRecorderHost'))).toBe(true);
 
     // Mount guards ensure chunks only load when user actually opens the modal or desktop recorder
-    expect(rigBuilderPageSource).toContain('isTone3000Available && t3kModalOpen');
+    expect(rigBuilderPageSource).toContain('{t3kModalOpen && (');
     expect(rigBuilderPageSource).toContain('!mobileRecordingEnabled && isDesktopRecorderOpen');
     expect(rigBuilderPageSource).toContain('onRecordingActiveChange={setIsDesktopRecorderActive}');
 

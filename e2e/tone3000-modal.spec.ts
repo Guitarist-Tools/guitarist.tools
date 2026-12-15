@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { installDesktopHarness } from './desktop-harness';
 import { attachErrorWatchers, gotoAppRoute, initTheme, stubExternalNetwork, type ThemeMode } from './helpers';
 
 const MOCK_NAM_TONES = [
@@ -97,114 +98,234 @@ const REAL_NAM_JSON = fs.readFileSync(
   path.resolve(process.cwd(), 'public/nam/models/5153.nam'),
   'utf8',
 );
+const REAL_NAM_BASE64 = Buffer.from(REAL_NAM_JSON, 'utf8').toString('base64');
 const REAL_IR_WAV = fs.readFileSync(
   path.resolve(process.cwd(), 'public/nam/irs/mesa.wav'),
 );
+const REAL_IR_BASE64 = REAL_IR_WAV.toString('base64');
 
 async function installMockTone3000Api(
   page: Page,
   opts: { signedIn: boolean; failFirstFeed?: boolean },
 ) {
-  if (opts.signedIn) {
-    await page.addInitScript(() => {
-      window.localStorage.setItem(
-        'gt_t3k_web_tokens',
-        JSON.stringify({
-          access_token: 'mock-access-token',
-          refresh_token: 'mock-refresh-token',
-          expires_at: Date.now() + 3_600_000,
-        }),
-      );
-    });
-  }
+  await installDesktopHarness(page);
+  await page.addInitScript(
+    ({ signedIn, failFirstFeed, namTones, irTones, models, namBase64, irBase64 }) => {
+      const tauri = (window as unknown as {
+        __TAURI_INTERNALS__?: {
+          invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+        };
+      }).__TAURI_INTERNALS__;
+      if (!tauri) return;
+      const baseInvoke = tauri.invoke;
+      let shouldFailFeed = Boolean(failFirstFeed);
+      let config = { publishableKey: 't3k_pub_demo_key', redirectUri: 'auto' };
+      let isSignedIn = Boolean(signedIn);
+      const rigAssets = new Map<string, { id: string; kind: string; name: string; bytesBase64: string; tone3000?: unknown }>();
 
-  let shouldFailFeed = Boolean(opts.failFirstFeed);
-  await page.route('https://www.tone3000.com/**', async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === '/api/v1/user') {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ username: 'tone_player', display_name: 'Tone Player' }),
-      });
-      return;
-    }
-    if (
-      url.pathname === '/api/v1/tones/search' ||
-      url.pathname === '/api/v1/tones/trending' ||
-      url.pathname === '/api/v1/tones/latest' ||
-      url.pathname === '/api/v1/tones/favorited' ||
-      url.pathname === '/api/v1/tones/downloaded'
-    ) {
-      if (shouldFailFeed) {
-        shouldFailFeed = false;
-        await route.fulfill({ status: 503, body: 'Temporary upstream outage' });
-        return;
-      }
-      const fmt = url.searchParams.get('format') ?? 'nam';
-      const q = (url.searchParams.get('query') ?? '').toLowerCase();
-      const a2Only = url.searchParams.get('architecture') === '2';
-      const pool = fmt === 'ir' ? MOCK_IR_TONES : MOCK_NAM_TONES;
-      const filtered = pool.filter((t) => {
-        if (a2Only && t.a2_models_count === 0) return false;
-        if (!q) return true;
-        return (
-          t.title.toLowerCase().includes(q) ||
-          t.tags.some((tag) => tag.toLowerCase().includes(q)) ||
-          t.makes.some((make) => make.toLowerCase().includes(q))
-        );
-      });
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: filtered, page: 1, total_pages: 1, total: filtered.length }),
-      });
-      return;
-    }
-    if (url.pathname === '/api/v1/models') {
-      const toneId = Number(url.searchParams.get('tone_id') ?? '0');
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: MOCK_MODELS[toneId] ?? [] }),
-      });
-      return;
-    }
-    if (/^\/api\/v1\/tones\/\d+\/favorite$/.test(url.pathname)) {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ ok: true }),
-      });
-      return;
-    }
-    if (url.pathname.startsWith('/dl/model-')) {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: REAL_NAM_JSON,
-      });
-      return;
-    }
-    if (url.pathname.startsWith('/dl/ir-')) {
-      await route.fulfill({
-        status: 200,
-        contentType: 'audio/wav',
-        body: REAL_IR_WAV,
-      });
-      return;
-    }
-    await route.fulfill({ status: 404, body: 'Not found' });
-  });
+      tauri.invoke = async (cmd: string, args?: Record<string, unknown>) => {
+        switch (cmd) {
+          case 't3k_status':
+            return {
+              config,
+              signedIn: isSignedIn,
+              user: isSignedIn ? { username: 'tone_player', display_name: 'Tone Player' } : null,
+            };
+          case 't3k_update_config': {
+            const next = (args?.config as { publishableKey?: string; redirectUri?: string }) ?? {};
+            config = {
+              publishableKey: next.publishableKey ?? config.publishableKey,
+              redirectUri: next.redirectUri ?? config.redirectUri,
+            };
+            return config;
+          }
+          case 't3k_sign_out':
+            isSignedIn = false;
+            return null;
+          case 't3k_cancel_sign_in':
+            return null;
+          case 't3k_fetch_feed': {
+            if (shouldFailFeed) {
+              shouldFailFeed = false;
+              throw new Error('TONE3000 returned HTTP 503: Temporary upstream outage');
+            }
+            const query = (args?.query as { tab?: string; format?: string; query?: string; a2Only?: boolean }) ?? {};
+            const fmt = query.format ?? 'nam';
+            const q = (query.query ?? '').toLowerCase();
+            const a2Only = Boolean(query.a2Only);
+            const isFeedTab = query.tab === 'trending' || query.tab === 'latest';
+            const pool = isFeedTab ? namTones : fmt === 'ir' ? irTones : namTones;
+            const filtered = pool.filter((t) => {
+              if (a2Only && t.a2_models_count === 0) return false;
+              if (!q) return true;
+              return (
+                t.title.toLowerCase().includes(q) ||
+                t.tags.some((tag) => tag.toLowerCase().includes(q)) ||
+                t.makes.some((make) => make.toLowerCase().includes(q))
+              );
+            });
+            return { data: filtered, page: 1, total_pages: 1, total: filtered.length };
+          }
+          case 't3k_fetch_models': {
+            const toneId = Number(args?.toneId ?? 0);
+            return models[toneId] ?? [];
+          }
+          case 't3k_toggle_favorite':
+            return Boolean(args?.favorite);
+          case 't3k_download_model': {
+            const url = String(args?.modelUrl ?? '');
+            return { bytesBase64: url.includes('/dl/ir-') ? irBase64 : namBase64 };
+          }
+          case 'list_local_rig_assets':
+            return [...rigAssets.values()].map((a) => ({
+              id: a.id,
+              kind: a.kind,
+              name: a.name,
+              byteLength: Math.floor((a.bytesBase64.length * 3) / 4),
+              tone3000: a.tone3000 ?? null,
+            }));
+          case 'read_local_rig_asset': {
+            const key = `${String(args?.kind ?? '')}:${String(args?.id ?? '')}`;
+            const found = rigAssets.get(key);
+            return found ? { id: found.id, kind: found.kind, name: found.name, bytesBase64: found.bytesBase64, tone3000: found.tone3000 ?? null } : null;
+          }
+          case 'upsert_local_rig_asset': {
+            const id = String(args?.id ?? '');
+            const kind = String(args?.kind ?? '');
+            const name = String(args?.name ?? '');
+            const bytesBase64 = String(args?.bytesBase64 ?? '');
+            rigAssets.set(`${kind}:${id}`, { id, kind, name, bytesBase64, tone3000: args?.tone3000 ?? undefined });
+            return null;
+          }
+          case 'delete_local_rig_asset': {
+            const key = `${String(args?.kind ?? '')}:${String(args?.id ?? '')}`;
+            rigAssets.delete(key);
+            return null;
+          }
+          default:
+            return baseInvoke(cmd, args);
+        }
+      };
+    },
+    {
+      signedIn: opts.signedIn,
+      failFirstFeed: Boolean(opts.failFirstFeed),
+      namTones: MOCK_NAM_TONES,
+      irTones: MOCK_IR_TONES,
+      models: MOCK_MODELS,
+      namBase64: REAL_NAM_BASE64,
+      irBase64: REAL_IR_BASE64,
+    },
+  );
 }
 
 const THEMES: readonly ThemeMode[] = ['dark', 'light'];
 
 test.describe('TONE3000 Library Modal — Design System, Workflows & WCAG AA', () => {
+  for (const theme of THEMES) {
+    test(`Static Web (${theme}): clicking TONE3000 opens Desktop & Mobile App install prompt, purges legacy tokens, and passes WCAG AA`, async ({
+      page,
+    }) => {
+      await stubExternalNetwork(page);
+      await initTheme(page, theme);
+      await page.addInitScript(() => {
+        window.localStorage.setItem('gt_t3k_web_tokens', JSON.stringify({ access_token: 'legacy-stale' }));
+      });
+      let t3kRequests = 0;
+      await page.route('https://www.tone3000.com/**', async (route) => {
+        t3kRequests += 1;
+        await route.abort();
+      });
+      const errors = attachErrorWatchers(page);
+
+      await gotoAppRoute(page, '#/rig-builder');
+      // Legacy web OAuth tokens are purged automatically on static web startup
+      const remainingTokens = await page.evaluate(() => window.localStorage.getItem('gt_t3k_web_tokens'));
+      expect(remainingTokens).toBeNull();
+
+      await page.getByRole('button', { name: /Browse TONE3000 library/i }).click();
+      const dialog = page.locator('dialog[open]').first();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('heading', { name: 'Install the Desktop or Mobile App' })).toBeVisible();
+      await expect(dialog.getByText('Desktop & Mobile App', { exact: true })).toBeVisible();
+      await expect(dialog.getByText('macOS · Windows · Linux')).toBeVisible();
+      await expect(dialog.getByText('iOS · Android')).toBeVisible();
+      await expect(dialog.getByRole('link', { name: /Get Desktop & Mobile Apps/i })).toHaveAttribute(
+        'href',
+        'https://github.com/Guitarist-Tools/guitarist.tools/releases/latest',
+      );
+      await expect(dialog.getByRole('link', { name: /Browse tone3000\.com/i })).toHaveAttribute(
+        'href',
+        'https://www.tone3000.com/',
+      );
+      // Expand Technical details
+      await dialog.getByText('Technical details').click();
+      await expect(dialog.getByText(/OS-sandboxed local storage/i)).toBeVisible();
+      // Zero OAuth/API calls attempted from static web
+      expect(t3kRequests).toBe(0);
+
+      const axe = await new AxeBuilder({ page })
+        .include('dialog[open]')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze();
+      expect(axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
+
+      errors.assertClean();
+    });
+  }
+
+  test('Mobile Web (393x852): clicking T3K opens Desktop & Mobile App install prompt cleanly without overflow', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 393, height: 852 },
+      hasTouch: true,
+      isMobile: true,
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    });
+    const page = await context.newPage();
+    try {
+      await stubExternalNetwork(page);
+      await initTheme(page, 'dark');
+      const errors = attachErrorWatchers(page);
+
+      await gotoAppRoute(page, '#/rig-builder');
+      const triggerBtn = page.getByRole('button', { name: /Browse TONE3000 library/i });
+      await triggerBtn.click();
+      const dialog = page.locator('dialog[open]').first();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('heading', { name: 'Install the Desktop or Mobile App' })).toBeVisible();
+      await expect(dialog.getByRole('link', { name: /Get Desktop & Mobile Apps/i })).toBeVisible();
+
+      const overflow = await page.evaluate(() => {
+        const dlg = document.querySelector('dialog[open]') as HTMLElement | null;
+        return {
+          docOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+          dialogOverflow: dlg ? dlg.scrollWidth > dlg.clientWidth : true,
+        };
+      });
+      expect(overflow).toEqual({ docOverflow: false, dialogOverflow: false });
+
+      const axe = await new AxeBuilder({ page })
+        .include('dialog[open]')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze();
+      expect(axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
+
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      errors.assertClean();
+    } finally {
+      await context.close();
+    }
+  });
+
   test('Signed-out onboarding hides dead tabs, accepts desktop "auto" redirect URI, and guards secret keys', async ({
     page,
   }) => {
     await stubExternalNetwork(page);
+    await installMockTone3000Api(page, { signedIn: false });
     await initTheme(page, 'dark');
     const errors = attachErrorWatchers(page);
 

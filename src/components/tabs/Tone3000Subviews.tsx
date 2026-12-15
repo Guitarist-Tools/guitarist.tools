@@ -14,6 +14,98 @@ import { useI18n } from '../../i18n/useI18n';
 import { Badge, Button } from '../ui/Primitives';
 import styles from './Tone3000Modal.module.css';
 
+const RELEASES_URL = 'https://github.com/Guitarist-Tools/guitarist.tools/releases/latest';
+const TONE3000_SITE_URL = 'https://www.tone3000.com/';
+
+/**
+ * Shown in the static Web app (GitHub Pages) when opening TONE3000.
+ * Explains that TONE3000 sign-in and direct downloads run in the native Desktop and Mobile apps,
+ * mirroring TrackExtractionWebGate and JamModeWebGate.
+ */
+export function Tone3000WebGateView() {
+  const { t } = useI18n();
+  return (
+    <div className={styles.webGateWrap}>
+      <div className={styles.webGateHeader}>
+        <span className={styles.webGateIcon} aria-hidden="true">
+          <span className="material-symbols-outlined">cloud_download</span>
+        </span>
+        <div className={styles.webGateHeadingCol}>
+          <div className={styles.webGateTitleRow}>
+            <h3 className={styles.webGateTitle}>{t('tone3k.webGateTitle')}</h3>
+            <Badge tone="info">{t('tone3k.webGateBadge')}</Badge>
+          </div>
+          <p className={styles.webGateDesc}>{t('tone3k.webGateDesc')}</p>
+        </div>
+      </div>
+
+      <div className={styles.webGatePlatforms}>
+        <div className={styles.webGatePlatformCard}>
+          <div className={styles.webGatePlatformHead}>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              desktop_windows
+            </span>
+            <div>
+              <strong>{t('tone3k.webGateDesktopTitle')}</strong>
+              <span className={styles.webGatePlatformMeta}>
+                {t('tone3k.webGateDesktopPlatforms')}
+              </span>
+            </div>
+          </div>
+          <p>{t('tone3k.webGateDesktopBody')}</p>
+        </div>
+
+        <div className={styles.webGatePlatformCard}>
+          <div className={styles.webGatePlatformHead}>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              smartphone
+            </span>
+            <div>
+              <strong>{t('tone3k.webGateMobileTitle')}</strong>
+              <span className={styles.webGatePlatformMeta}>
+                {t('tone3k.webGateMobilePlatforms')}
+              </span>
+            </div>
+          </div>
+          <p>{t('tone3k.webGateMobileBody')}</p>
+        </div>
+      </div>
+
+      <details className={styles.webGateDetails}>
+        <summary>{t('songs.technicalDetails')}</summary>
+        <p>{t('tone3k.webGateReasonSecurity')}</p>
+        <p>{t('tone3k.webGateReasonLibrary')}</p>
+        <p>{t('tone3k.webGateReasonManual')}</p>
+      </details>
+
+      <div className={styles.webGateActions}>
+        <a
+          href={RELEASES_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={styles.webGatePrimaryLink}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            download
+          </span>
+          <span>{t('tone3k.webGateDownloadBtn')}</span>
+        </a>
+        <a
+          href={TONE3000_SITE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={styles.webGateSecondaryLink}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            open_in_new
+          </span>
+          <span>{t('tone3k.webGateBrowseSiteBtn')}</span>
+        </a>
+      </div>
+    </div>
+  );
+}
+
 interface ApiSettingsPanelProps {
   readonly config: T3kConfig;
   readonly onChangeConfig: (next: T3kConfig) => void;

@@ -562,13 +562,13 @@ describe('Batch 5 11-locale component parity (AUD-031, AUD-032, AUD-033)', () =>
     expect(bassHtml).not.toContain(dict['rig.bottomRailFlowGuitar']);
   });
 
-  it('localizes NamAmpPanel with TONE3000 copy on mobile (isTone3000Available)', async () => {
+  it('localizes NamAmpPanel with TONE3000 copy on native mobile and local upload copy on mobile web', async () => {
     const dict = await loadLocaleDictionary('de');
     const { createDefaultPedalboard } = await import('../domain/pedalboard');
     const board = createDefaultPedalboard();
     const noop = () => {};
 
-    // Simulate mobile browser where TONE3000 is now enabled
+    // 1. Mobile Web (no __TAURI_INTERNALS__): TONE3000 direct downloads disabled -> shows local/sync hint
     vi.stubGlobal('navigator', {
       platform: 'iPhone',
       userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15',
@@ -578,7 +578,7 @@ describe('Batch 5 11-locale component parity (AUD-031, AUD-032, AUD-033)', () =>
     const { I18nContext } = await import('./useI18n');
     const { NamAmpPanel } = await import('../components/tabs/NamAmpPanel');
 
-    const mobileHtml = decodeHtml(
+    const mobileWebHtml = decodeHtml(
       renderToStaticMarkup(
         createElement(
           I18nContext.Provider,
@@ -592,12 +592,35 @@ describe('Batch 5 11-locale component parity (AUD-031, AUD-032, AUD-033)', () =>
       ),
     );
 
-    expect(mobileHtml).toContain(dict['nam.hintEngine']);
-    expect(mobileHtml).toContain(dict['nam.hintDesktopPrefix']);
-    expect(mobileHtml).toContain(dict['nam.loadCustomBtn']);
-    expect(mobileHtml).toContain(dict['nam.cabSectionTitle']);
-    expect(mobileHtml).toContain('TONE3000');
-    expect(mobileHtml).not.toContain('Use ');
+    expect(mobileWebHtml).toContain(dict['nam.hintEngine']);
+    expect(mobileWebHtml).toContain(dict['ui.syncRigs']);
+    expect(mobileWebHtml).toContain(dict['nam.loadCustomBtn']);
+    expect(mobileWebHtml).toContain(dict['nam.cabSectionTitle']);
+    expect(mobileWebHtml).not.toContain('Use ');
+
+    // 2. Native Mobile Tauri app: TONE3000 is enabled -> shows TONE3000 hint copy
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+    vi.resetModules();
+    const { I18nContext: NativeI18nContext } = await import('./useI18n');
+    const { NamAmpPanel: NativeNamAmpPanel } = await import('../components/tabs/NamAmpPanel');
+
+    const mobileNativeHtml = decodeHtml(
+      renderToStaticMarkup(
+        createElement(
+          NativeI18nContext.Provider,
+          { value: makeI18nValue('de', dict) },
+          createElement(NativeNamAmpPanel, {
+            board,
+            engineStatus: { state: 'ready' },
+            onChangeBoard: noop,
+          }),
+        ),
+      ),
+    );
+
+    expect(mobileNativeHtml).toContain(dict['nam.hintEngine']);
+    expect(mobileNativeHtml).toContain(dict['nam.hintDesktopPrefix']);
+    expect(mobileNativeHtml).toContain('TONE3000');
   });
 
   it('localizes ScaleHeatmapStats, LegatoTabSheet, and MobileWaveformBar in German and Japanese', async () => {

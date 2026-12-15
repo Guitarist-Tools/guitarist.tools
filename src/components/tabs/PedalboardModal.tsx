@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { useMemo, useState, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   clonePedalboardConfig,
@@ -7,12 +7,6 @@ import {
   type SavedRigPreset,
 } from '../../domain/pedalboard';
 import type { RigAuditionControls } from '../../audio/guitarSynth';
-import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
-import {
-  clearPendingT3kModalResume,
-  peekPendingT3kModalResume,
-  type PendingT3kModalResume,
-} from '../../audio/tone3000WebOAuth';
 import { useI18n } from '../../i18n/useI18n';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
@@ -50,19 +44,9 @@ export function PedalboardModal({
   const navigate = useNavigate();
   const { guardAction } = useNavigationGuard();
   const { data, selectRigPreset, saveRigPreset } = usePractice();
-  const { isTone3000Available } = getRuntimeCapabilities();
   const [newRigName, setNewRigName] = useState('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [pendingT3kResume, setPendingT3kResume] = useState<PendingT3kModalResume | null>(() =>
-    isTone3000Available ? peekPendingT3kModalResume() : null,
-  );
-  const [t3kOpen, setT3kOpen] = useState(() => pendingT3kResume !== null);
-
-  useEffect(() => {
-    if (open && pendingT3kResume) {
-      clearPendingT3kModalResume();
-    }
-  }, [open, pendingT3kResume]);
+  const [t3kOpen, setT3kOpen] = useState(false);
 
   const resolvedAuditionControls = useMemo<RigAuditionControls>(
     () =>
@@ -192,17 +176,15 @@ export function PedalboardModal({
             </div>
 
             <div className={rigStyles.presetActions}>
-              {isTone3000Available && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon="cloud_download"
-                  aria-label={t('rig.browseTone')}
-                  onClick={() => setT3kOpen(true)}
-                >
-                  TONE3000…
-                </Button>
-              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="cloud_download"
+                aria-label={t('rig.browseTone')}
+                onClick={() => setT3kOpen(true)}
+              >
+                TONE3000…
+              </Button>
               <Button
                 variant="secondary"
                 size="sm"
@@ -228,19 +210,14 @@ export function PedalboardModal({
           onChangeBoard={onChange}
         />
 
-        {isTone3000Available && (
+        {open && t3kOpen && (
           <Tone3000Modal
             open={open && t3kOpen}
-            initialFormat={pendingT3kResume?.format ?? 'nam'}
-            initialResume={pendingT3kResume}
             board={board}
             engineStatus={namStatus}
             auditionControls={resolvedAuditionControls}
             onChangeBoard={onChange}
-            onClose={() => {
-              setPendingT3kResume(null);
-              setT3kOpen(false);
-            }}
+            onClose={() => setT3kOpen(false)}
           />
         )}
       </div>

@@ -17,7 +17,6 @@ import {
   downloadT3kModelBytes,
   fetchT3kFeed,
   fetchT3kModels,
-  fetchT3kToneWithModels,
   formatCompactCount,
   formatGearBadge,
   getT3kStatus,
@@ -31,7 +30,6 @@ import {
   tone3000SavedIrId,
   tone3000SavedNamId,
   updateT3kConfig,
-  type PendingT3kModalResume,
   type T3kConfig,
   type T3kFormatFilter,
   type T3kGearFilter,
@@ -51,13 +49,13 @@ import {
   Tone3000FeedSkeleton,
   Tone3000SignInView,
   Tone3000ToneDetail,
+  Tone3000WebGateView,
 } from './Tone3000Subviews';
 import styles from './Tone3000Modal.module.css';
 
 interface Tone3000ModalProps {
   open: boolean;
   initialFormat?: T3kFormatFilter;
-  initialResume?: PendingT3kModalResume | null;
   board: PedalboardConfig;
   engineStatus?: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string };
   savedNamIds?: Set<string>;
@@ -180,10 +178,28 @@ function useTone3000LayoutMode(): { isMobilePortrait: boolean; isPhoneLandscape:
   return mode;
 }
 
-export function Tone3000Modal({
+export function Tone3000Modal(props: Tone3000ModalProps) {
+  const { t } = useI18n();
+  if (!getRuntimeCapabilities().isTone3000Available) {
+    return (
+      <ModalDialog
+        open={props.open}
+        title={t('tone3k.modalTitle')}
+        size="md"
+        scrollMode="body"
+        dialogClassName={styles.t3kWebGateDialog}
+        onClose={props.onClose}
+      >
+        <Tone3000WebGateView />
+      </ModalDialog>
+    );
+  }
+  return <Tone3000NativeModal {...props} />;
+}
+
+function Tone3000NativeModal({
   open,
   initialFormat = 'nam',
-  initialResume = null,
   board,
   engineStatus,
   savedNamIds: savedNamIdsProp,
@@ -396,38 +412,21 @@ export function Tone3000Modal({
     if (!open || !getRuntimeCapabilities().isTone3000Available) return;
     let active = true;
     void getT3kStatus()
-      .then(async (st) => {
+      .then((st) => {
         if (!active) return;
-        const effectiveFormat = initialResume?.format ?? initialFormat;
         setMobilePane('list');
         setMobileFiltersOpen(false);
         setTab('search');
-        setAuthError(initialResume?.authError ?? null);
+        setAuthError(null);
         setFeedError(null);
         setModelsError(null);
         setShowSettings(false);
-        setFormat(effectiveFormat);
+        setFormat(initialFormat);
         setPage(1);
         setConfig(st.config);
         setUser(st.signedIn ? st.user : null);
         if (st.signedIn && st.user) {
-          if (initialResume?.selectedToneId) {
-            try {
-              const picked = await fetchT3kToneWithModels(initialResume.selectedToneId);
-              if (!active) return;
-              setTones([picked.tone]);
-              setModelsByTone((prev) => ({ ...prev, [picked.tone.id]: picked.models }));
-              setSelectedToneId(picked.tone.id);
-              setTotal(1);
-              setTotalPages(1);
-              setMobilePane('detail');
-              return;
-            } catch (err) {
-              if (!active) return;
-              setAuthError(err instanceof Error ? err.message : String(err));
-            }
-          }
-          void runFeed({ nextTab: 'search', nextPage: 1, nextFormat: effectiveFormat });
+          void runFeed({ nextTab: 'search', nextPage: 1, nextFormat: initialFormat });
         }
       })
       .catch((err: unknown) => {
@@ -438,7 +437,7 @@ export function Tone3000Modal({
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialFormat, initialResume, open]);
+  }, [initialFormat, open]);
 
   const handleRevertAudition = useCallback(
     (silent = false) => {
@@ -1097,10 +1096,6 @@ export function Tone3000Modal({
       </div>
     </div>
   );
-
-  if (!getRuntimeCapabilities().isTone3000Available) {
-    return null;
-  }
 
   return (
     <ModalDialog

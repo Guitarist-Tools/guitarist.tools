@@ -7,18 +7,13 @@ import {
   saveCabinetIrBytes,
 } from './namLibraryDb';
 import {
-  clearPendingT3kModalResume,
-  peekPendingT3kModalResume,
-} from './tone3000WebOAuth';
-import {
   buildSearchQueryString,
-  completePendingWebOAuthRedirectIfPresent,
-  consumePendingT3kModalResume,
+  clearLegacyWebTone3000Storage,
   DEFAULT_T3K_PUBLISHABLE_KEY,
   downloadT3kModelBytes,
   formatCompactCount,
   formatGearBadge,
-  handleWebOAuthCallbackIfPresent,
+  getT3kStatus,
   isToneFullRig,
   isToneIr,
   normalizeModel,
@@ -204,98 +199,16 @@ describe('tone3000Client', () => {
     ).toBe('riff');
   });
 
-  it('clears persisted web config when reset to defaults and relays COOP-detached OAuth callbacks via pending state', async () => {
-    const storage = new Map<string, string>();
-    const posted: unknown[] = [];
-    const closeSpy = vi.fn();
-    const replaceStateSpy = vi.fn();
+  it('blocks web OAuth sign-in on static web and purges any legacy browser token storage', async () => {
+    const local = new Map<string, string>([
+      ['gt_t3k_web_tokens', JSON.stringify({ access_token: 'stale-token' })],
+      ['gt_t3k_web_config', JSON.stringify({ publishableKey: 't3k_pub_old' })],
+      ['gt_t3k_oauth_pending_state', 'stale'],
+      ['gt_t3k_oauth_redirect_tx', 'stale'],
+    ]);
+    const session = new Map<string, string>([['gt_t3k_oauth_resume', 'stale']]);
 
-    class FakeBroadcastChannel {
-      postMessage(data: unknown) {
-        posted.push(data);
-      }
-      close() {}
-    }
-
-    vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
     vi.stubGlobal('window', {
-      location: {
-        origin: 'https://guitarist.tools',
-        pathname: '/app.html',
-        search: '?code=abc123&state=pending-state-xyz',
-        hash: '',
-        href: 'https://guitarist.tools/app.html?code=abc123&state=pending-state-xyz',
-      },
-      name: '',
-      opener: null,
-      history: { replaceState: replaceStateSpy },
-      close: closeSpy,
-      localStorage: {
-        getItem: (k: string) => storage.get(k) ?? null,
-        setItem: (k: string, v: string) => {
-          storage.set(k, v);
-        },
-        removeItem: (k: string) => {
-          storage.delete(k);
-        },
-      },
-    });
-
-    // Saving custom config writes to storage; resetting to defaults removes stale override
-    await updateT3kConfig({
-      publishableKey: 't3k_pub_custom_override',
-      redirectUri: 'https://guitarist.tools/app.html',
-    });
-    expect(storage.has('gt_t3k_web_config')).toBe(true);
-
-    await updateT3kConfig({
-      publishableKey: DEFAULT_T3K_PUBLISHABLE_KEY,
-      redirectUri: 'https://guitarist.tools/app.html',
-    });
-    expect(storage.has('gt_t3k_web_config')).toBe(false);
-
-    // Without matching pending state (and no opener/name), callback is ignored
-    expect(handleWebOAuthCallbackIfPresent()).toBe(false);
-
-    // With matching pending state (e.g. COOP cleared window.opener & window.name), callback relays cleanly
-    storage.set(
-      'gt_t3k_oauth_pending_state',
-      JSON.stringify({ state: 'pending-state-xyz', ts: Date.now() }),
-    );
-    expect(handleWebOAuthCallbackIfPresent()).toBe(true);
-    expect(posted).toHaveLength(1);
-    expect(posted[0]).toMatchObject({
-      type: 'gt_t3k_oauth_callback',
-      code: 'abc123',
-      state: 'pending-state-xyz',
-    });
-    expect(replaceStateSpy).toHaveBeenCalledOnce();
-    expect(closeSpy).toHaveBeenCalledOnce();
-  });
-
-  it('uses same-tab PKCE redirect on mobile web and completes token exchange + modal resume on return', async () => {
-    const local = new Map<string, string>();
-    const session = new Map<string, string>();
-    const assignSpy = vi.fn();
-    const replaceStateSpy = vi.fn();
-    const openSpy = vi.fn();
-
-    vi.stubGlobal('navigator', {
-      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15',
-    });
-    vi.stubGlobal('window', {
-      location: {
-        origin: 'https://guitarist.tools',
-        pathname: '/app.html',
-        search: '',
-        hash: '#/rig-builder',
-        href: 'https://guitarist.tools/app.html#/rig-builder',
-        assign: assignSpy,
-      },
-      name: '',
-      opener: null,
-      open: openSpy,
-      history: { replaceState: replaceStateSpy },
       localStorage: {
         getItem: (k: string) => local.get(k) ?? null,
         setItem: (k: string, v: string) => {
@@ -316,68 +229,20 @@ describe('tone3000Client', () => {
       },
     });
 
-    // Start mobile web sign-in: must redirect same tab without calling window.open
-    void signInT3k().catch(() => {});
-    await vi.waitFor(() => {
-      expect(assignSpy).toHaveBeenCalledOnce();
-    });
-    expect(openSpy).not.toHaveBeenCalled();
+    const status = await getT3kStatus();
+    expect(status.signedIn).toBe(false);
+    expect(status.user).toBeNull();
+    expect(local.size).toBe(0);
+    expect(session.size).toBe(0);
 
-    const redirectedUrl = new URL(assignSpy.mock.calls[0]![0] as string);
-    expect(redirectedUrl.origin).toBe('https://www.tone3000.com');
-    expect(redirectedUrl.pathname).toBe('/api/v1/oauth/authorize');
-    const state = redirectedUrl.searchParams.get('state');
-    expect(state).toBeTruthy();
-    expect(local.has('gt_t3k_oauth_redirect_tx')).toBe(true);
+    await expect(signInT3k()).rejects.toThrow(/native Guitarist Tools desktop or mobile app/i);
+    await expect(
+      updateT3kConfig({ publishableKey: DEFAULT_T3K_PUBLISHABLE_KEY, redirectUri: 'auto' }),
+    ).rejects.toThrow(/native Guitarist Tools desktop or mobile app/i);
 
-    // Simulate returning from TONE3000 with ?code=...&state=...&tone_id=501
-    (window.location as { search: string; href: string }).search =
-      `?code=mobile-auth-code&state=${encodeURIComponent(state!)}&tone_id=501`;
-    (window.location as { search: string; href: string }).href =
-      `https://guitarist.tools/app.html?code=mobile-auth-code&state=${encodeURIComponent(state!)}&tone_id=501`;
-
-    const fetchSpy = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        access_token: 'mobile-access-token',
-        refresh_token: 'mobile-refresh-token',
-        expires_in: 3600,
-      }),
-    });
-    vi.stubGlobal('fetch', fetchSpy);
-
-    const handled = await completePendingWebOAuthRedirectIfPresent();
-    expect(handled).toBe(true);
-    expect(fetchSpy).toHaveBeenCalledOnce();
-    expect(replaceStateSpy).toHaveBeenCalledWith(null, '', '/app.html#/rig-builder');
-    expect(local.has('gt_t3k_oauth_redirect_tx')).toBe(false);
-    expect(JSON.parse(local.get('gt_t3k_web_tokens')!)).toMatchObject({
-      access_token: 'mobile-access-token',
-      refresh_token: 'mobile-refresh-token',
-    });
-
-    // Peek is StrictMode-safe (idempotent across double-invoked initializers) until cleared
-    expect(peekPendingT3kModalResume()).toMatchObject({
-      format: 'nam',
-      selectedToneId: 501,
-      authError: null,
-    });
-    expect(peekPendingT3kModalResume()).toMatchObject({
-      format: 'nam',
-      selectedToneId: 501,
-      authError: null,
-    });
-
-    const resume = consumePendingT3kModalResume();
-    expect(resume).toMatchObject({
-      format: 'nam',
-      selectedToneId: 501,
-      authError: null,
-    });
-    // Consuming once clears the one-shot resume entry
-    expect(consumePendingT3kModalResume()).toBeNull();
-    clearPendingT3kModalResume();
+    local.set('gt_t3k_web_tokens', 'stale');
+    clearLegacyWebTone3000Storage();
+    expect(local.has('gt_t3k_web_tokens')).toBe(false);
   });
 
   afterEach(() => {

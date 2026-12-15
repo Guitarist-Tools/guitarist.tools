@@ -1,4 +1,8 @@
+import { useId, useState } from 'react';
+import type { SectionMode } from '../../domain/tabMeter';
 import { useI18n } from '../../i18n/useI18n';
+import { Button, ModalDialog } from '../ui/Primitives';
+import styles from './TabBuilder.module.css';
 
 const PRESETS = [[4,4], [3,4], [2,4], [5,4], [6,4], [7,4], [6,8], [7,8], [9,8], [12,8]] as const;
 
@@ -25,5 +29,42 @@ export function TimeSignatureSelect({ value, title, onChange }: {
         return <option key={name} value={name}>{name}</option>;
       })}
     </select>
+  );
+}
+
+export function MeterSectionDialog({ meter, scope, onCancel, onApply }: {
+  meter: { beats: number; beatType: number };
+  scope: string;
+  onCancel: () => void;
+  onApply: (mode: SectionMode) => void;
+}) {
+  const { t } = useI18n();
+  const name = useId();
+  const [mode, setMode] = useState<SectionMode>('preserve');
+  return (
+    <ModalDialog
+      open
+      title={`${t('tabs.changeMeter', meter)} · ${scope}`}
+      onClose={onCancel}
+      footer={<>
+        <Button onClick={onCancel}>{t('common.cancel')}</Button>
+        <Button variant="primary" onClick={() => onApply(mode)}>{t('tabs.applyMeter')}</Button>
+      </>}
+    >
+      {(['preserve', 'continuous'] as const).map(option => (
+        <label key={option} className={styles.sectionChoice}>
+          <input
+            type="radio" name={name} value={option} checked={mode === option}
+            aria-labelledby={`${name}-${option}`}
+            aria-describedby={`${name}-${option}-hint`}
+            onChange={() => setMode(option)}
+          />
+          <span>
+            <strong id={`${name}-${option}`}>{t(`tabs.meter.${option}`)}</strong>
+            <span id={`${name}-${option}-hint`}>{t(`tabs.meter.${option}Hint`)}</span>
+          </span>
+        </label>
+      ))}
+    </ModalDialog>
   );
 }

@@ -83,6 +83,8 @@ export interface TabNote {
   finger?: LeftHandFinger;
 }
 
+export const MAX_TAB_ANNOTATION_LENGTH = 120;
+
 export interface TabColumn {
   id: string;
   barIndex: number;

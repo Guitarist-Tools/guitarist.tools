@@ -76,6 +76,37 @@ test('eight dense bars wrap into four full rows in a desktop exercise', async ({
   errors.assertClean();
 });
 
+test.describe('phone exercise meter', () => {
+  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true });
+
+  test('selects all bars by touch and carries eighth notes through a section in 7/4', async ({ page }) => {
+    const { dialog, staffs, errors } = await editTab(page, 'articulation');
+    await dialog.getByRole('button', { name: 'Speed 100%' }).tap();
+    await dialog.getByRole('button', { name: 'Select all bars' }).tap();
+    const meter = dialog.getByRole('combobox', { name: 'Measure time signature' });
+    await meter.selectOption('7/4');
+    const choice = page.getByRole('dialog', { name: 'Change to 7/4 · Bars 1–2' });
+    await choice.getByRole('radio', { name: 'Continuous' }).tap();
+    const apply = choice.getByRole('button', { name: 'Apply', exact: true });
+    expect(await apply.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      const nav = document.querySelector('nav[data-mobile-nav="true"]')!.getBoundingClientRect();
+      return rect.bottom < nav.top && el.contains(document.elementFromPoint(
+        rect.x + rect.width / 2, rect.y + rect.height / 2,
+      ));
+    })).toBe(true);
+    await apply.tap();
+    await expect(meter).toHaveValue('7/4');
+    await dialog.getByRole('button', { name: 'Hide', exact: true }).tap();
+    await expect(staffs.first().locator('button[aria-label*="fret"]')).toHaveCount(14);
+    await expect(staffs.last().locator('button[aria-label*="fret"]')).toHaveCount(2);
+    await expect(staffs.first().locator('svg text').filter({ hasText: 'Hammer-ons' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Apply update' }).tap();
+    await expect(dialog).toBeHidden();
+    errors.assertClean();
+  });
+});
+
 test.describe('phone exercise editing', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 

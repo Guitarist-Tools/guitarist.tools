@@ -1,5 +1,5 @@
 import type { TabSelectionRange } from './tabBuilder';
-import type { TabBar, TabBeatType, TabColumn, TabNote } from './tabModel';
+import { MAX_TAB_ANNOTATION_LENGTH, type TabBar, type TabBeatType, type TabColumn, type TabNote } from './tabModel';
 import {
   createEmptyBar,
   isBlankBar,
@@ -11,7 +11,9 @@ import {
 
 type BarRange = Pick<TabSelectionRange, 'startBar' | 'endBar'>;
 type Tracks = readonly (readonly TabBar[])[];
+export type SectionMode = 'preserve' | 'continuous';
 interface Meter {
+  sectionMode?: SectionMode;
   beats: number;
   beatType: TabBeatType;
   stepsPerBeat?: number;
@@ -33,9 +35,8 @@ export function selectionMeter(bars: readonly TabBar[], { startBar, endBar }: Ba
   return `${beats}/${unit}`;
 }
 
-type RebarResult =
-  | { ok: false; reason: 'tabs.meterTooDense' | 'tabs.meterConflict' }
-  | { ok: true; tracks: TabBar[][]; endBar: number };
+type RebarFailure = { ok: false; reason: 'tabs.meterTooDense' | 'tabs.meterConflict' | 'tabs.meterAnnotationTooLong' };
+type RebarResult = RebarFailure | { ok: true; tracks: TabBar[][]; endBar: number };
 
 const conflict = { ok: false, reason: 'tabs.meterConflict' } as const;
 const tooDense = { ok: false, reason: 'tabs.meterTooDense' } as const;
@@ -77,7 +78,7 @@ function gridSize(tracks: Tracks, start: number, end: number, meter: Meter): num
 }
 
 function startsSection(bar?: TabBar) {
-  return bar && (bar.section || bar.bpm || bar.repeatStart || bar.keySignature ||
+  return bar && (bar.bpm || bar.repeatStart || bar.keySignature ||
     bar.tripletFeel || bar.anacrusis || bar.fermata || bar.roadmap);
 }
 
@@ -96,8 +97,35 @@ function isSegmentBoundary(prev?: TabBar, next?: TabBar): boolean {
   );
 }
 
+// Only a label on its own can move. Structural marks on any part bind all parts.
+function boundaryAfter(tracks: Tracks, index: number) {
+  let labeled = false;
+  for (const track of tracks) {
+    const next = track[index + 1];
+    if (isSegmentBoundary(track[index], next)) return 'fixed';
+    if (next?.section) labeled = true;
+  }
+  return labeled ? 'section' : undefined;
+}
+
+/** Ask only when a label would fall inside a bar in the new meter. */
+export function wouldMoveSections(tracks: Tracks, { startBar, endBar }: BarRange, meter: Meter): boolean {
+  let elapsed = 0;
+  for (let index = startBar; index < endBar; index++) {
+    const bar = tracks.find(track => track[index])?.[index];
+    if (!bar) continue;
+    // Tab beat units are powers of two, so these sums are exact.
+    elapsed += (bar.beats ?? 4) * meter.beatType / (bar.beatType ?? 4);
+    const boundary = boundaryAfter(tracks, index);
+    if (boundary === 'fixed') elapsed = 0;
+    if (boundary === 'section' && elapsed % meter.beats !== 0) return true;
+  }
+  return false;
+}
+
 interface Event {
   column: TabColumn;
+  section?: string;
   at: number;
   scale: number;
 }
@@ -254,7 +282,8 @@ function timedEvents(
     let shift = 0;
     let shiftedEnd = 0;
     for (const column of bar.columns) {
-      if (!hasColumnContent(column)) continue;
+      const section = index > start && column.stepInBar === 0 ? bar.section : undefined;
+      if (!section && !hasColumnContent(column)) continue;
       const { notes, restDurationSteps: rest } = column;
       const original = offset + column.stepInBar * scale;
       if (!allowBarShift && shift > 0) {
@@ -287,7 +316,7 @@ function timedEvents(
       }
       if (!allowBarShift && shift > 0) shiftedEnd = Math.max(shiftedEnd, colEnd);
       length = Math.max(length, colEnd);
-      events.push({ at, column, scale });
+      events.push({ at, column, scale, section });
     }
     // Empty space between attacks is music. Only the unused tail of the
     // final bar can be replaced with the new meter's closing rests.
@@ -354,21 +383,33 @@ function fillBarGapsWithRests(bars: TabBar[], grid: number): void {
   }
 }
 
-function writeEvents(bars: TabBar[], events: Event[], grid: number): boolean {
-  for (const { column, at, scale } of events) {
+function writeEvents(bars: TabBar[], events: Event[], grid: number): RebarFailure | undefined {
+  for (const { column, at, scale, section } of events) {
     const { id, barIndex, stepInBar, notes, restDurationSteps, ...marks } = column;
     void id;
     void barIndex;
     void stepInBar;
-    const dest = bars[Math.floor(at / grid)]!.columns[at % grid]!;
+    const bar = bars[Math.floor(at / grid)]!;
+    const dest = bar.columns[at % grid]!;
     Object.assign(dest, marks);
-    for (const note of notes) {
-      if (!writeSpan(bars, grid, at, (note.durationSteps ?? 1) * scale, note)) return false;
+    if (section) {
+      if (at % grid === 0) {
+        bar.section = section;
+      } else {
+        dest.annotation = dest.annotation && dest.annotation !== section
+          ? `${section} · ${dest.annotation}`
+          : section;
+        if (dest.annotation.length > MAX_TAB_ANNOTATION_LENGTH) {
+          return { ok: false, reason: 'tabs.meterAnnotationTooLong' };
+        }
+      }
     }
-    if (restDurationSteps && !writeSpan(bars, grid, at, restDurationSteps * scale)) return false;
+    for (const note of notes) {
+      if (!writeSpan(bars, grid, at, (note.durationSteps ?? 1) * scale, note)) return conflict;
+    }
+    if (restDurationSteps && !writeSpan(bars, grid, at, restDurationSteps * scale)) return conflict;
   }
   fillBarGapsWithRests(bars, grid);
-  return true;
 }
 
 function createSegmentBars(first: TabBar, last: TabBar, count: number, grid: number, meter: Meter): TabBar[] {
@@ -447,7 +488,10 @@ export function rebarScore(
       if ((bar.beats ?? 4) * (reference.beatType ?? 4) !==
           (reference.beats ?? 4) * (bar.beatType ?? 4)) return conflict;
     }
-    if (end < endBar && !tracks.some((track) => isSegmentBoundary(track[end], track[end + 1]))) continue;
+    if (end < endBar) {
+      const boundary = boundaryAfter(tracks, end);
+      if (!boundary || (boundary === 'section' && meter.sectionMode === 'continuous')) continue;
+    }
     const grid = gridSize(tracks, start, end, meter);
     if (!Number.isSafeInteger(grid) || grid < 1 || grid > 4096) return tooDense;
     const parts = tracks.map((track) =>
@@ -466,7 +510,8 @@ export function rebarScore(
     if (columns > 250_000) return tooDense;
     for (const [i, track] of tracks.entries()) {
       const bars = createSegmentBars(track[start]!, track[end]!, count, grid, meter);
-      if (!writeEvents(bars, parts[i]!.events, grid)) return conflict;
+      const failure = writeEvents(bars, parts[i]!.events, grid);
+      if (failure) return failure;
       // Padding before a protected boundary must not disconnect an outgoing
       // tie. Its continuation would be silent on playback.
       if (hasDisconnectedOutgoingTie(track, end, bars, grid)) return conflict;

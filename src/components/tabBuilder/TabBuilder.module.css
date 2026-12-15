@@ -6,6 +6,34 @@
     overflow-anchor: none;
   }
 
+  .editor .sectionChoice {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    color: var(--text-primary);
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    cursor: pointer;
+  }
+
+  .sectionChoice:has(:checked) {
+    border-color: var(--accent-primary);
+    background: var(--accent-soft);
+  }
+
+  .sectionChoice strong {
+    display: block;
+    margin-block-end: var(--space-1);
+  }
+
+  .sectionChoice span span {
+    color: var(--text-secondary);
+  }
+
   .annotationForm {
     display: flex;
     flex-direction: column;

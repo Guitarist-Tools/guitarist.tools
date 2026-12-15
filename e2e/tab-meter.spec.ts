@@ -47,6 +47,46 @@ test('Select All changes every track in one edit, including undo, redo and save'
   await expect(cell(2, 1)).toHaveAccessibleName(/fret 5/);
 });
 
+test('a section can stay on beat one or move with its notes in a continuous meter change', async ({ page }) => {
+  const { meter, cell } = await newTab(page);
+  await cell(1, 15).click();
+  await page.keyboard.press('5');
+  await cell(2, 1).click();
+  await page.keyboard.press('7');
+  await page.keyboard.press('Shift+m');
+  const label = page.getByRole('textbox', { name: 'Bar 2 label' });
+  await label.fill('Bridge');
+  await label.press('Enter');
+  await page.getByRole('application').press('Control+a');
+
+  const choice = page.getByRole('dialog', { name: 'Change to 7/4 · Bars 1–4' });
+  await meter.selectOption('7/4');
+  await expect(choice.getByRole('radio', { name: 'Keep sections' })).toBeChecked();
+  await choice.getByRole('button', { name: 'Cancel' }).click();
+  await expect(meter).toHaveValue('4/4');
+  await expect(cell(2, 1)).toHaveAccessibleName(/fret 7/);
+
+  await meter.selectOption('7/4');
+  await choice.getByRole('button', { name: 'Apply' }).click();
+  await expect(cell(1, 17)).toHaveAccessibleName(/rest/);
+  await expect(cell(2, 1)).toHaveAccessibleName(/fret 7/);
+  await page.getByRole('application').press('Control+z');
+
+  await meter.selectOption('7/4');
+  await choice.getByRole('radio', { name: 'Continuous' }).check();
+  await choice.getByRole('button', { name: 'Apply' }).click();
+  await expect(cell(1, 15)).toHaveAccessibleName(/fret 5/);
+  await expect(cell(1, 17)).toHaveAccessibleName(/fret 7/);
+  await expect(page.locator('svg text').filter({ hasText: 'Bridge' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(meter).toHaveValue('7/4');
+  await expect(cell(1, 17)).toHaveAccessibleName(/fret 7/);
+  await expect(page.locator('svg text').filter({ hasText: 'Bridge' })).toBeVisible();
+});
+
 test('Time targets the current bar or all bars touched by a selection', async ({ page }) => {
   const { meter, cell } = await newTab(page);
   await cell(2, 1).click();

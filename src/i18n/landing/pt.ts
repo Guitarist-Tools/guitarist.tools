@@ -60,14 +60,13 @@ export const landingPt: LandingDictionary = {
   'nav.themeDark': 'Escuro',
   'nav.langAria': 'Selecionar idioma',
 
-  'hero.eyebrow': 'Gratuito & Open Source · Offline\u2011First · IA local',
-  'hero.title': 'Pratique guitarra, baixo e escreva tablaturas',
+  'hero.eyebrow': 'Gratuito & Open Source · Offline\u2011First',
+  'hero.title': 'Pratique guitarra, baixo e faça jam com IA local',
   'hero.subtitle':
-    'guitarist.tools é um estúdio gratuito e open source que uso todos os dias. Separe músicas em stems, escreva tablaturas de 4–8 cordas, explore teoria em 24 casas e toque com rigs NAM.',
+    'Separe stems de músicas, escreva tablaturas de 4–8 cordas, treine 14 exercícios e rode amps NAM ao vivo no desktop ou celular.',
   'hero.ctaWeb': 'Testar versão web',
-  'hero.ctaDownload': 'Baixar última versão',
-  'hero.ctaHint':
-    'A versão web roda direto no navegador (tablaturas, amps neurais, exercícios e ferramentas). Baixe a versão desktop para macOS, Windows ou Linux para separação local de faixas e áudio nativo de baixa latência.',
+  'hero.ctaDownload': 'Baixar versão',
+  'hero.ctaHint': 'Web · macOS · Windows · Linux · iOS e Android',
 
   'showcase.tabSongs': 'Songs Studio',
   'showcase.tabTabs': 'Editor de Tabs',

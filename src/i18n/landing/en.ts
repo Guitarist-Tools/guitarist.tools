@@ -24,14 +24,13 @@ export const landingEn = {
   'nav.closeMenu': 'Close menu',
   'nav.langAria': 'Select language',
 
-  'hero.eyebrow': 'Free & Open Source · Offline\u2011First · Local AI',
-  'hero.title': 'Practice guitar, bass, author tabs, and jam with local AI',
+  'hero.eyebrow': 'Free & Open Source · Offline\u2011First',
+  'hero.title': 'Practice guitar, bass, and jam with local AI',
   'hero.subtitle':
-    'guitarist.tools is a free, offline-first practice studio for desktop, web, and native iOS & Android. Separate songs into stems, turn your phone into a live NAM + TONE3000 amp, shed 14 guitar & bass drills, write 4–8 string tabs, and jam live with on-device Google Magenta RealTime 3.',
+    'Isolate song stems, write 4–8 string tabs, shed 14 drills, and run live NAM amps on desktop or phone.',
   'hero.ctaWeb': 'Try Web Version',
-  'hero.ctaDownload': 'Download Latest Release',
-  'hero.ctaHint':
-    'Run in your browser or install the native iOS & Android mobile app to use your phone as a live NAM + TONE3000 amp and sync songs in progress from desktop via local QR pairing. Grab the desktop release (macOS, Windows, Linux) for local stem extraction, USB audio, and Apple Silicon AI Jam.',
+  'hero.ctaDownload': 'Download Release',
+  'hero.ctaHint': 'Web · macOS · Windows · Linux · iOS & Android',
 
   'jam.kicker': 'Experimental · Google Magenta RealTime 3',
   'jam.title': 'Jam live with an on-device AI band',

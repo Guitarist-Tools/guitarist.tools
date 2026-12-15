@@ -60,14 +60,13 @@ export const landingFr: LandingDictionary = {
   'nav.themeDark': 'Sombre',
   'nav.langAria': 'Choisir la langue',
 
-  'hero.eyebrow': 'Gratuit & Open Source · Hors\u2011ligne · IA locale',
-  'hero.title': 'Pratiquez guitare, basse et créez vos tablatures',
+  'hero.eyebrow': 'Gratuit & Open Source · Hors\u2011ligne',
+  'hero.title': 'Pratiquez guitare, basse et jammez avec l’IA locale',
   'hero.subtitle':
-    'guitarist.tools est un studio de pratique gratuit et open source que j’utilise chaque jour. Séparez les pistes, écrivez des tablatures 4–8 cordes, explorez la théorie sur 24 frettes et jouez via des rigs NAM.',
+    'Isolez les pistes, écrivez des tablatures 4–8 cordes, travaillez 14 exercices et jouez sur des amplis NAM en direct sur bureau ou mobile.',
   'hero.ctaWeb': 'Essayer la version web',
-  'hero.ctaDownload': 'Télécharger la dernière version',
-  'hero.ctaHint':
-    'La version web tourne directement dans votre navigateur (tablatures, amplis neuronaux, exercices et outils). Téléchargez l’app bureau pour macOS, Windows ou Linux pour la séparation locale de pistes et l’audio natif faible latence.',
+  'hero.ctaDownload': 'Télécharger l’app',
+  'hero.ctaHint': 'Web · macOS · Windows · Linux · iOS & Android',
 
   'showcase.tabSongs': 'Songs Studio',
   'showcase.tabTabs': 'Éditeur de Tabs',

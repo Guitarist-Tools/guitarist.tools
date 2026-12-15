@@ -60,14 +60,13 @@ export const landingDe: LandingDictionary = {
   'nav.themeDark': 'Dunkel',
   'nav.langAria': 'Sprache auswählen',
 
-  'hero.eyebrow': 'Kostenlos & Open Source · Offline\u2011First · Lokale KI',
-  'hero.title': 'Übe Gitarre, Bass und schreibe Tabs',
+  'hero.eyebrow': 'Kostenlos & Open Source · Offline\u2011First',
+  'hero.title': 'Übe Gitarre, Bass und jamme mit lokaler KI',
   'hero.subtitle':
-    'guitarist.tools ist ein kostenloses Open-Source-Übungsstudio, das ich täglich nutze. Trenne Songs in Stems, schreibe 4–8-Saiter-Tabs, erkunde 24-Bund-Theorie und jamme über NAM-Rigs.',
+    'Trenne Song-Stems, schreibe 4–8-Saiter-Tabs, übe 14 Drills und spiele Live-NAM-Amps auf Desktop oder Smartphone.',
   'hero.ctaWeb': 'Web-Version starten',
-  'hero.ctaDownload': 'Aktuelle Version laden',
-  'hero.ctaHint':
-    'Die Web-Version läuft direkt im Browser (Tabs, Neural Amps, Übungen & Tools). Hol dir die Desktop-App für macOS, Windows oder Linux für lokale Stem-Trennung und Niedriglatenz-Audio.',
+  'hero.ctaDownload': 'Version laden',
+  'hero.ctaHint': 'Web · macOS · Windows · Linux · iOS & Android',
 
   'showcase.tabSongs': 'Songs Studio',
   'showcase.tabTabs': 'Tab-Editor',

@@ -16,6 +16,7 @@ interface Props {
   checkingScore: boolean;
   vector?: VectorPdfPreview;
   provider?: TabProvider;
+  hasProviders?: boolean;
 }
 
 function describeTuning(tuning: GuitarTuningConfig) {
@@ -36,7 +37,7 @@ function ranges(numbers: readonly number[]) {
 }
 
 export function TabImportPreview({
-  detection, readBy, conflict, onUseSuggestion, checkingScore, vector, provider,
+  detection, readBy, conflict, onUseSuggestion, checkingScore, vector, provider, hasProviders,
 }: Props) {
   const { t } = useI18n();
   const source = [
@@ -49,6 +50,7 @@ export function TabImportPreview({
   const review = result?.vectorDiagnostics;
   const count = detection?.stringCount;
   const tuning = detection?.tuning;
+  const hasStringCountConflict = Boolean(count && vector && count !== vector.tuning.stringCount);
 
   return (
     <div className={styles.preview}>
@@ -78,20 +80,24 @@ export function TabImportPreview({
             {conflict && <p className={styles.caution}>{t('tabs.tuningConflict')}</p>}
           </>
         )}
-        {checkingScore && <span>{t('tabs.checkScore')}</span>}
+        {checkingScore && <p>{t('tabs.checkScore')}</p>}
         {result && review && (
           <>
-            <span>{t('study.bars')} · {result.bars.length} · {t('tabs.estimatedTiming')}</span>
+            <p>{t('study.bars')} · {result.bars.length} · {t('tabs.estimatedTiming')}</p>
             {review.irregularGridBars.length > 0 && (
-              <span className={styles.caution}>{t('tabs.checkBars', { bars: ranges(review.irregularGridBars) })}</span>
+              <p className={styles.caution}>{t('tabs.checkBars', { bars: ranges(review.irregularGridBars) })}</p>
             )}
             {review.uncertainLayoutPages.length > 0 && (
-              <span className={styles.caution}>{t('tabs.checkPages', { pages: ranges(review.uncertainLayoutPages) })}</span>
+              <p className={styles.caution}>{t('tabs.checkPages', { pages: ranges(review.uncertainLayoutPages) })}</p>
             )}
           </>
         )}
-        {vector && !result && provider && (
-          <span className={styles.caution}>{t('tabs.vectorFallback', { provider: PROVIDER_NAME[provider] })}</span>
+        {vector && !result && !hasStringCountConflict && (
+          <p className={styles.caution}>
+            {provider
+              ? t('tabs.vectorFallback', { provider: PROVIDER_NAME[provider] })
+              : t(hasProviders ? 'tabs.offlineFailed' : 'ui.geminiRequired')}
+          </p>
         )}
       </div>
       {tuning && conflict && (

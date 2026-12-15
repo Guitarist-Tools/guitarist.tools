@@ -27,6 +27,7 @@ import {
   TabKeyRequiredError,
   previewVectorPdf,
   resolveImportedBpm,
+  retuneVectorPdfResult,
   type VectorPdfPreview,
   type PdfImportProgress,
 } from '../../audio/pdfTabImporter';
@@ -142,10 +143,13 @@ export function UploadTabModal({
   }, [open]);
   const close = () => {
     importController.current?.abort();
+    setScore(undefined);
+    setPreview(undefined);
     onClose();
   };
 
   const [sourceMode, setSourceMode] = useState<'pdf' | 'ascii'>('pdf');
+  const [prevOpen, setPrevOpen] = useState(open);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [asciiInput, setAsciiInput] = useState('');
@@ -178,21 +182,42 @@ export function UploadTabModal({
   }, [manualTuning, detected, count, data.guitarTuning, mode.instrument.id]);
   const vectorFile = detection?.vector && !forceAi ? visualFile : null;
   const [score, setScore] = useState<VectorPdfPreview>();
-  const vector = score?.file === vectorFile && sameTuning(score.tuning, tabTuning) ? score : undefined;
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+    if (!open) {
+      setScore(undefined);
+      setPreview(undefined);
+    }
+  }
+  const vector = useMemo<VectorPdfPreview | undefined>(() => {
+    if (!vectorFile || !score || score.file !== vectorFile) return undefined;
+    if (score.tuning.stringCount !== tabTuning.stringCount) return undefined;
+    if (sameTuning(score.tuning, tabTuning)) return score;
+    return {
+      file: vectorFile,
+      tuning: tabTuning,
+      result: score.result ? retuneVectorPdfResult(score.result, tabTuning) : null,
+    };
+  }, [vectorFile, score, tabTuning]);
   const checkingScore = Boolean(vectorFile && !vector);
   const inspecting = Boolean(visualFile && (!available || !detection || checkingScore));
+  const selectedStringCount = tabTuning.stringCount;
+  const hasCachedStringCount = Boolean(
+    vectorFile && score?.file === vectorFile && score.tuning.stringCount === selectedStringCount,
+  );
 
   useEffect(() => {
-    if (!vectorFile || vector) return;
+    if (!vectorFile || hasCachedStringCount) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void previewVectorPdf(vectorFile, tabTuning, signal).then(result => {
+    const previewTuning = getDefaultTuningForStringCount(selectedStringCount);
+    void previewVectorPdf(vectorFile, previewTuning, signal).then(result => {
       if (!signal.aborted) setScore(result);
     }).catch(() => {
-      if (!signal.aborted) setScore({ file: vectorFile, tuning: tabTuning, result: null });
+      if (!signal.aborted) setScore({ file: vectorFile, tuning: previewTuning, result: null });
     });
     return () => controller.abort();
-  }, [vectorFile, tabTuning, vector]);
+  }, [vectorFile, selectedStringCount, hasCachedStringCount]);
 
   const bass = inferTuningInstrument(tabTuning) === 'bass';
   const trackRole = roleOverride ?? (bass ? 'bass' : 'rhythm');
@@ -479,7 +504,13 @@ export function UploadTabModal({
           <SegmentedControl<'pdf' | 'ascii'>
             ariaLabel={t('ui.tabSource')}
             value={sourceMode}
-            onChange={setSourceMode}
+            onChange={(next) => {
+              setSourceMode(next);
+              if (next === 'ascii') {
+                setScore(undefined);
+                setPreview(undefined);
+              }
+            }}
             options={[
               { value: 'pdf', label: t('ui.chooseFile') },
               { value: 'ascii', label: t('ui.pasteAscii') },
@@ -496,6 +527,7 @@ export function UploadTabModal({
             checkingScore={checkingScore}
             vector={vector}
             provider={provider}
+            hasProviders={providers.length > 0}
           />
         )}
 

@@ -1,9 +1,9 @@
 import { buildOpenAiRequest, streamTabAi, type TokenUsage } from './tabImport/tabAiProvider';
 import { OPENAI_TAB_MODEL, PROVIDER_NAME, type TabProvider } from './tabImport/tabAiTransport';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   barsToAsciiTab,
   parseAsciiTabToBars,
+  recomputeBarsMidiForTuning,
   structuredBarsToTabBars,
   type StructuredBarInput,
   type TabBar,
@@ -18,7 +18,7 @@ import {
 } from '../domain/tuning';
 import { getStringGuideStyles } from './tabImageAnnotator';
 import type { VectorPdfDiagnostics } from './tabImport/vectorPdfTabExtractor';
-import { parsePdfTabLocally } from './tabImport/localPdfTabEngine';
+import { parsePdfTabLocally, withTabPdf } from './tabImport/localPdfTabEngine';
 import {
   joinPdfTextItemsByLine,
   parseTuningLineFromText,
@@ -599,83 +599,74 @@ async function renderAnnotatedPdfChunks(file: File, { tuning, signal, staffPage 
     return null;
   }
 
-  let loadingTask: { destroy: () => Promise<void> } | null = null;
   try {
-    const pdfjs = await import('pdfjs-dist');
-    pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const task = pdfjs.getDocument({ data: bytes });
-    loadingTask = task;
-    const doc = await task.promise;
-    if (doc.numPages > MAX_VISION_PAGES) {
-      throw new RangeError('Split this PDF into sections of up to ' + MAX_VISION_PAGES + ' pages for AI import.');
-    }
-    const totalPages = doc.numPages;
-    const chunks: VisionStripChunk[] = [];
-    let page1Title: string | undefined;
-    let page1Artist: string | undefined;
-    let page1Tuning: GuitarTuningConfig | undefined;
+    return await withTabPdf(file, signal, async (doc) => {
+      if (doc.numPages > MAX_VISION_PAGES) {
+        throw new RangeError('Split this PDF into sections of up to ' + MAX_VISION_PAGES + ' pages for AI import.');
+      }
+      const totalPages = doc.numPages;
+      const chunks: VisionStripChunk[] = [];
+      let page1Title: string | undefined;
+      let page1Artist: string | undefined;
+      let page1Tuning: GuitarTuningConfig | undefined;
 
-    for (let p = staffPage ?? 1; p <= totalPages; p++) {
-      signal?.throwIfAborted();
-      const page = await doc.getPage(p);
+      for (let p = staffPage ?? 1; p <= totalPages; p++) {
+        signal?.throwIfAborted();
+        const page = await doc.getPage(p);
 
-      // Extract clean printed title/artist/tuning directly from page 1 text metadata if available
-      if (p === 1) {
+        // Extract clean printed title/artist/tuning directly from page 1 text metadata if available
+        if (p === 1) {
+          try {
+            const tc = await page.getTextContent();
+            const allStrings = tc.items.map((it) => ('str' in it ? it.str.trim() : '')).filter(Boolean);
+            page1Tuning = parseTuningLineFromText(joinPdfTextItemsByLine(tc.items as readonly PdfTextLikeItem[]));
+            const nonEmpty = allStrings.filter(
+              (s) =>
+                !/^tuning:/i.test(s) &&
+                !/^https?:\/\//i.test(s) &&
+                !/^\d{1,2}\/\d{1,2}\/\d{2,4}/.test(s) &&
+                !/ultimate-guitar/i.test(s) &&
+                !/^\d+\/\d+$/.test(s),
+            );
+            if (nonEmpty[0]) page1Title = nonEmpty[0];
+            if (nonEmpty[1]) page1Artist = nonEmpty[1];
+          } catch {
+            // Non-fatal metadata read
+          }
+        }
+
+        const baseVp = page.getViewport({ scale: 1.0 });
+        const scale = Math.min(2.4, MAX_PAGE_PNG_WIDTH / Math.max(1, baseVp.width));
+        const viewport = page.getViewport({ scale });
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          page.cleanup();
+          return null;
+        }
+
         try {
-          const tc = await page.getTextContent();
-          const allStrings = tc.items.map((it) => ('str' in it ? it.str.trim() : '')).filter(Boolean);
-          page1Tuning = parseTuningLineFromText(joinPdfTextItemsByLine(tc.items as readonly PdfTextLikeItem[]));
-          const nonEmpty = allStrings.filter(
-            (s) =>
-              !/^tuning:/i.test(s) &&
-              !/^https?:\/\//i.test(s) &&
-              !/^\d{1,2}\/\d{1,2}\/\d{2,4}/.test(s) &&
-              !/ultimate-guitar/i.test(s) &&
-              !/^\d+\/\d+$/.test(s),
-          );
-          if (nonEmpty[0]) page1Title = nonEmpty[0];
-          if (nonEmpty[1]) page1Artist = nonEmpty[1];
-        } catch {
-          // Non-fatal metadata read
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+
+          chunks.push(...buildAnnotatedChunksFromCanvas(canvas, p, SYSTEMS_PER_CHUNK, `p.${p}`, tuning ?? page1Tuning));
+        } finally {
+          canvas.width = 0;
+          canvas.height = 0;
+          page.cleanup();
         }
       }
 
-      const baseVp = page.getViewport({ scale: 1.0 });
-      const scale = Math.min(2.4, MAX_PAGE_PNG_WIDTH / Math.max(1, baseVp.width));
-      const viewport = page.getViewport({ scale });
-
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(viewport.width);
-      canvas.height = Math.round(viewport.height);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        page.cleanup();
-        return null;
-      }
-
-      try {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvasContext: ctx, viewport, canvas }).promise;
-
-        chunks.push(...buildAnnotatedChunksFromCanvas(canvas, p, SYSTEMS_PER_CHUNK, `p.${p}`, tuning ?? page1Tuning));
-      } finally {
-        canvas.width = 0;
-        canvas.height = 0;
-        page.cleanup();
-      }
-    }
-
-    return chunks.length > 0 ? { chunks, page1Title, page1Artist, page1Tuning, totalPages } : null;
+      return chunks.length > 0 ? { chunks, page1Title, page1Artist, page1Tuning, totalPages } : null;
+    });
   } catch (error) {
     signal?.throwIfAborted();
     if (error instanceof RangeError) throw error;
     return null;
-  } finally {
-    if (loadingTask) {
-      await loadingTask.destroy().catch(() => {});
-    }
   }
 }
 
@@ -903,15 +894,8 @@ async function parseLocallyFromPdfText(
   const logs = [...priorLogs, 'Reading PDF text locally…'];
   onProgress?.({ phase: 'parsing', message: 'Extracting text from PDF locally…', logs: [...logs] });
 
-  const pdfjs = await import('pdfjs-dist');
-  pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-
-  const data = new Uint8Array(await file.arrayBuffer());
-  const loadingTask = pdfjs.getDocument({ data });
-  const allLines: string[] = [];
-
-  try {
-    const doc = await loadingTask.promise;
+  const allLines = await withTabPdf(file, signal, async (doc) => {
+    const collected: string[] = [];
     for (let p = 1; p <= doc.numPages; p++) {
       signal?.throwIfAborted();
       const page = await doc.getPage(p);
@@ -932,15 +916,14 @@ async function parseLocallyFromPdfText(
         const sortedYs = Array.from(rowMap.keys()).sort((a, b) => b - a);
         for (const y of sortedYs) {
           const items = (rowMap.get(y) ?? []).sort((a, b) => a.x - b.x);
-          allLines.push(items.map((it) => it.str).join(''));
+          collected.push(items.map((it) => it.str).join(''));
         }
       } finally {
         page.cleanup();
       }
     }
-  } finally {
-    await loadingTask.destroy().catch(() => {});
-  }
+    return collected;
+  });
 
   const extracted = allLines.join('\n');
   const bars = parseAsciiTabToBars(extracted, tuning);
@@ -999,15 +982,39 @@ async function readVectorPdf(file: File, { onProgress, tuning, signal }: VisualI
   }
 }
 
+/** Re-tunes a cached vector PDF result synchronously without re-parsing the PDF. */
+export function retuneVectorPdfResult(
+  result: PdfTabParseResult,
+  tuning: GuitarTuningConfig,
+): PdfTabParseResult {
+  if (result.tuning && sameTuning(result.tuning, tuning)) return result;
+  const bars = recomputeBarsMidiForTuning(result.bars, tuning);
+  return {
+    ...result,
+    tuning,
+    bars,
+    ascii: barsToAsciiTab(bars, tuning),
+  };
+}
+
+function resolveCachedVectorPreview(
+  file: File,
+  preview: VectorPdfPreview | undefined,
+  tuning: GuitarTuningConfig | undefined,
+): { readonly hit: true; readonly result: PdfTabParseResult | null } | { readonly hit: false } {
+  if (!preview || preview.file !== file || !tuning) return { hit: false };
+  if (preview.tuning.stringCount !== tuning.stringCount) return { hit: false };
+  if (!preview.result) return { hit: true, result: null };
+  return { hit: true, result: retuneVectorPdfResult(preview.result, tuning) };
+}
+
 export async function importTabPdf(file: File, options: VisualImportOptions = {}): Promise<PdfTabParseResult> {
   const { onProgress, tuning, signal } = options;
   signal?.throwIfAborted();
   if (options.forceAi) return transcribeFile(file, options, true);
   const logs: string[] = [];
-  const preview = options.vectorPreview;
-  const local = preview?.file === file && tuning && sameTuning(preview.tuning, tuning)
-    ? preview.result
-    : await readVectorPdf(file, options, logs);
+  const cached = resolveCachedVectorPreview(file, options.vectorPreview, tuning);
+  const local = cached.hit ? cached.result : await readVectorPdf(file, options, logs);
   signal?.throwIfAborted();
   if (local?.bars.length) return local;
   if (options.provider) return transcribeFile(file, options, true);

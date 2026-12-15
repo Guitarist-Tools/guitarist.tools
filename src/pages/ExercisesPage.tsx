@@ -123,10 +123,11 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
         const tags = filter.index.tagsOf(key(row));
         const folder = filter.index.locations.get(key(row));
         const hasOrganization = Boolean(folder || tags.length > 0);
-        const hasBadges = Boolean(study && moduleKinds.filter(kind => study[kind]).length >= 2);
+        // The group label alone would announce only "Modules".
+        const badgeId = (kind: string) => `module-${kind}-${id}`;
         const describedBy = [
           hidden ? `hidden-${id}` : '',
-          hasBadges ? `modules-${id}` : '',
+          ...moduleKinds.filter(kind => study?.[kind]).map(badgeId),
           `description-${id}`,
           hasOrganization ? `organization-${id}` : '',
         ].filter(Boolean).join(' ');
@@ -145,7 +146,7 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
                 >
                   {title}
                 </button>
-                {study && <ModuleBadges id={hasBadges ? `modules-${id}` : undefined} study={study} />}
+                {study && <ModuleBadges idFor={badgeId} study={study} />}
                 </span>
                 <span id={`description-${id}`}>{description}</span>
                 {hasOrganization && <span id={`organization-${id}`} className={styles.organization}>

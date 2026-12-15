@@ -79,6 +79,7 @@ export interface TabBuilderToolbarProps {
   onJumpToSection: (barIndex: number) => void;
   timeSignature: string;
   timeSignatureScope?: string;
+  onSelectAllBars: () => void;
   onChangeTimeSig: (beats: number, beatType: 4 | 8) => void;
   onOpenPedalboard: () => void;
   onSelectDuration: (dur: NoteDurationId) => void;

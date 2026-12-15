@@ -131,7 +131,8 @@ import { usePractice } from '../../state/store';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { dismissAppToast, showAppToast } from '../ui/AppToast';
 import { Button, ModalDialog } from '../ui/Primitives';
-import { rebarScore, selectionMeter } from '../../domain/tabMeter';
+import { rebarScore, selectionMeter, wouldMoveSections, type SectionMode } from '../../domain/tabMeter';
+import { MeterSectionDialog } from './TimeSignatureSelect';
 import { useI18n } from '../../i18n/useI18n';
 import { PedalboardModal } from '../tabs/PedalboardModal';
 import { BarContextMenu, type BarContextMenuState } from './BarContextMenu';
@@ -1318,8 +1319,13 @@ function TrackEditor({
     const lastIdx = bars.length - 1;
     const lastStep = Math.max(0, (bars[lastIdx]?.stepsPerBar ?? 16) - 1);
     setSelection({ startBar: 0, startStep: 0, endBar: lastIdx, endStep: lastStep });
-    setStatusMessage(`Selected all ${bars.length} bars`);
-  }, [bars]);
+    const firstNum = bars[0]!.barNumber ?? 1;
+    setStatusMessage(
+      bars.length === 1
+        ? t('tabs.barScopeSingle', { bar: firstNum })
+        : t('study.rangeSelected', { from: firstNum, to: bars[lastIdx]!.barNumber ?? bars.length }),
+    );
+  }, [bars, t]);
 
   // ─── Guitar Pro 8 Advanced Articulation, Bar & Repair Handlers ───
   const handleToggleDoubleDotted = useCallback(() => {
@@ -1509,9 +1515,16 @@ function TrackEditor({
       : t('tabs.barScopeRange', { start: startNum, end: endNum });
   }, [bars, meterRange.endBar, meterRange.startBar, t]);
 
-  const changeMeter = useCallback((beats: number, beatType: TabBeatType, repair = false) => {
+  const [pendingMeter, setPendingMeter] = useState<{ beats: number; beatType: TabBeatType } | null>(null);
+  const changeMeter = useCallback((beats: number, beatType: TabBeatType, mode?: SectionMode | 'repair') => {
+    const repair = mode === 'repair';
     const range = repair && !safeSelection ? wholeScore : meterRange;
-    const result = rebarScore(allTracks?.map(track => track.bars) ?? [bars], range, { beats, beatType }, repair);
+    const tracks = allTracks?.map(track => track.bars) ?? [bars];
+    if (!mode && wouldMoveSections(tracks, range, { beats, beatType })) {
+      setPendingMeter({ beats, beatType });
+      return;
+    }
+    const result = rebarScore(tracks, range, { beats, beatType, sectionMode: repair ? 'preserve' : mode }, repair);
     if (!result.ok) {
       showAppToast({ tone: 'danger', message: t(result.reason) });
       return;
@@ -1547,7 +1560,7 @@ function TrackEditor({
 
   const handleBarArranger = useCallback(() => {
     const first = bars[safeSelection?.startBar ?? 0];
-    if (first) changeMeter(first.beats ?? 4, first.beatType ?? 4, true);
+    if (first) changeMeter(first.beats ?? 4, first.beatType ?? 4, 'repair');
   }, [bars, changeMeter, safeSelection]);
 
   const handleCompleteReduceBars = useCallback(() => {
@@ -1635,6 +1648,7 @@ function TrackEditor({
     () => [
       { id: 'check-f4', category: t('tabCmd.cat.validation'), label: t('tabShortcuts.tools.check'), keywords: 'check score bar durations inspector validate errors warnings f4', shortcut: 'F4', run: () => setValidationOpenSignal((n) => n + 1) },
       { id: 'fix-all', category: t('tabCmd.cat.validation'), label: t('tabCmd.fixAll'), keywords: 'fix all safe validation issues repair trim overlaps auto fix', run: handleFixAllSafe },
+      { id: 'select-all-bars', category: t('tabCmd.cat.barTools'), label: t('tabs.selectAllBars'), keywords: 'select all bars measures', shortcut: isMacKeyboard ? '⌘A' : 'Ctrl+A', run: handleSelectAllBars },
       { id: 'bar-arranger', category: t('tabCmd.cat.barTools'), label: t('tabCmd.barArranger'), keywords: 'bar arranger reflow across barlines rebeam pack bars', run: handleBarArranger },
       { id: 'complete-reduce', category: t('tabCmd.cat.barTools'), label: t('tabCmd.completeReduce'), keywords: 'complete reduce bars with rests normalize capacity', run: handleCompleteReduceBars },
       { id: 'auto-fix-art', category: t('tabCmd.cat.validation'), label: t('tabCmd.autoFixArt'), keywords: 'auto fix inverted hammer pull dangling ties', run: handleAutoFixArticulations },
@@ -1713,6 +1727,7 @@ function TrackEditor({
       handleRippleInsertBeat,
       handleScaleDurations,
       handleSeekPlayCursor,
+      handleSelectAllBars,
       handleSelectDuration,
       handleSetBrush,
       handleSetFade,
@@ -2325,6 +2340,7 @@ function TrackEditor({
         timeSignature={mixed ? '' : activeMeter}
         timeSignatureScope={timeSignatureScope}
         onChangeTimeSig={changeMeter}
+        onSelectAllBars={handleSelectAllBars}
         onOpenPedalboard={() => setPedalboardOpen(true)}
         onSelectDuration={handleSelectDuration}
         onToggleDotted={handleToggleDotted}
@@ -2509,6 +2525,18 @@ function TrackEditor({
       <p role="status" className="sr-only">
         {statusMessage}
       </p>
+
+      {pendingMeter && (
+        <MeterSectionDialog
+          meter={pendingMeter}
+          scope={timeSignatureScope}
+          onCancel={() => setPendingMeter(null)}
+          onApply={mode => {
+            setPendingMeter(null);
+            changeMeter(pendingMeter.beats, pendingMeter.beatType, mode);
+          }}
+        />
+      )}
 
       <ModalDialog
         open={annotationModalCursor !== null}

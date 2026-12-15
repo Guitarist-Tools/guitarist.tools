@@ -499,13 +499,6 @@
     accent-color: var(--accent-primary);
   }
 
-  .sheetValue {
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-    min-inline-size: 2.5rem;
-    text-align: end;
-  }
-
   .sheetResetBtn {
     min-block-size: max(2.75rem, var(--target-size));
     padding: 0.35rem 0.65rem;

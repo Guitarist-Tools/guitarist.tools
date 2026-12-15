@@ -148,11 +148,17 @@
     outline-offset: 2px;
   }
 
+  .compactSelectModified {
+    border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--control-border));
+    background-color: var(--accent-soft);
+    color: var(--accent-primary);
+  }
+
   .volumeWrap {
     display: inline-flex;
     align-items: center;
     gap: var(--control-gap);
-    inline-size: 13.5rem;
+    inline-size: min(100%, 16rem);
     min-block-size: var(--control-height);
     padding-inline: var(--control-padding-inline);
     border-radius: var(--radius-sm);

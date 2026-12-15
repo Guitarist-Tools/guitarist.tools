@@ -108,6 +108,7 @@ import {
 import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
+import { PercentLevelInput } from './PercentLevelInput';
 import { SmartMetronomeBar } from './SmartMetronomeBar';
 import { SongMarkersPanel } from './SongMarkersPanel';
 import { StemTrackRow } from './StemTrackRow';
@@ -513,6 +514,8 @@ export function StemMixer({
     setVolume: setAudioStemVolume,
     toggleMute: toggleStemMute,
     toggleSolo: toggleStemSolo,
+    resetStem: resetAudioStem,
+    resetMix: resetAudioMix,
     setGuitarMode: setAudioGuitarMode,
     getCurrentTime: getAudioCurrentTime,
     subscribeTime: subscribeAudioTime,
@@ -819,6 +822,44 @@ export function StemMixer({
     },
     [audio.mixState, scheduleMixPresetSave, toggleStemSolo],
   );
+
+  const handleResetStem = useCallback(
+    (stemId: string) => {
+      resetAudioStem(stemId);
+      scheduleMixPresetSave(
+        {
+          stemVolumes: { [stemId]: 1.0 },
+          stemMuted: { [stemId]: false },
+          stemSolo: { [stemId]: false },
+        },
+        true,
+      );
+    },
+    [resetAudioStem, scheduleMixPresetSave],
+  );
+
+  const handleResetMix = useCallback(() => {
+    notifyManualMasterChange();
+    lastNonZeroMasterVolRef.current = 1.0;
+    resetAudioMix();
+    const stemVolumes: Record<string, number> = {};
+    const stemMuted: Record<string, boolean> = {};
+    const stemSolo: Record<string, boolean> = {};
+    for (const stem of job.stems) {
+      stemVolumes[stem.id] = 1.0;
+      stemMuted[stem.id] = false;
+      stemSolo[stem.id] = false;
+    }
+    scheduleMixPresetSave(
+      {
+        masterVolume: 1.0,
+        stemVolumes,
+        stemMuted,
+        stemSolo,
+      },
+      true,
+    );
+  }, [job.stems, notifyManualMasterChange, resetAudioMix, scheduleMixPresetSave]);
 
   const handleGuitarModeChange = useCallback(
     (mode: GuitarMixMode) => {
@@ -2052,20 +2093,13 @@ export function StemMixer({
     [t],
   );
 
+  const speedPct = Math.round(audio.playbackRate * 100);
+  const defaultSpeedPct = Math.round(DEFAULT_SONG_PLAYBACK_RATE * 100);
   const speedSliderControl = (
     <div className={styles.masterVolumeControl}>
-      <button
-        type="button"
-        className={styles.masterVolumeBtn}
-        disabled={audio.isLoading}
-        onClick={() => handlePlaybackRateChange(DEFAULT_SONG_PLAYBACK_RATE)}
-        aria-label={t('songs.resetSpeedAria')}
-        title={t('songs.resetSpeedTitle')}
-      >
-        <span className="material-symbols-outlined" aria-hidden="true">
-          speed
-        </span>
-      </button>
+      <span className={styles.speedLeadingIcon} aria-hidden="true">
+        <span className="material-symbols-outlined">speed</span>
+      </span>
       <label htmlFor={speedSliderId} className={styles.masterVolumeLabel}>
         {t('common.speed')}
       </label>
@@ -2075,35 +2109,35 @@ export function StemMixer({
         min={Math.round(MIN_SONG_PLAYBACK_RATE * 100)}
         max={Math.round(MAX_SONG_PLAYBACK_RATE * 100)}
         step={1}
-        value={Math.round(audio.playbackRate * 100)}
+        value={speedPct}
         disabled={audio.isLoading}
-        aria-valuetext={t('songs.speedValueText', { pct: Math.round(audio.playbackRate * 100) })}
+        aria-valuetext={t('songs.speedValueText', { pct: speedPct })}
         className={`${styles.studioSlider} ${styles.transportSlider}`}
         style={
           {
             '--attr-min': Math.round(MIN_SONG_PLAYBACK_RATE * 100),
             '--attr-max': Math.round(MAX_SONG_PLAYBACK_RATE * 100),
-            '--control-value': Math.round(audio.playbackRate * 100),
+            '--control-value': speedPct,
           } as CSSProperties
         }
         onChange={(e) => handlePlaybackRateChange(Number(e.target.value) / 100)}
       />
-      <button
-        type="button"
-        className={`${styles.speedPctBtn} ${
-          Math.abs(audio.playbackRate - DEFAULT_SONG_PLAYBACK_RATE) > 0.005
-            ? styles.speedPctBtnModified
-            : ''
-        }`}
+      <PercentLevelInput
+        value={speedPct}
+        min={Math.round(MIN_SONG_PLAYBACK_RATE * 100)}
+        max={Math.round(MAX_SONG_PLAYBACK_RATE * 100)}
+        defaultValue={defaultSpeedPct}
         disabled={audio.isLoading}
-        title={t('songs.clickResetSpeedTitle')}
-        onClick={() => handlePlaybackRateChange(DEFAULT_SONG_PLAYBACK_RATE)}
-      >
-        {Math.round(audio.playbackRate * 100)}%
-      </button>
+        ariaLabel={t('songs.speedPctAria')}
+        onCommit={(pct) => handlePlaybackRateChange(pct / 100)}
+        onReset={() => handlePlaybackRateChange(DEFAULT_SONG_PLAYBACK_RATE)}
+        resetAriaLabel={t('songs.resetSpeedAria')}
+        resetTitle={t('songs.resetSpeedTitle')}
+      />
     </div>
   );
 
+  const masterVolumePct = Math.round(audio.masterVolume * 100);
   const masterVolumeControl = (
     <div className={styles.masterVolumeControl}>
       <button
@@ -2130,25 +2164,29 @@ export function StemMixer({
         min={0}
         max={150}
         step={1}
-        value={Math.round(audio.masterVolume * 100)}
-        aria-valuetext={t('songs.percentValue', { pct: Math.round(audio.masterVolume * 100) })}
+        value={masterVolumePct}
+        aria-valuetext={t('songs.percentValue', { pct: masterVolumePct })}
         className={`${styles.studioSlider} ${styles.transportSlider}`}
         style={
           {
             '--attr-min': 0,
             '--attr-max': 150,
-            '--control-value': Math.round(audio.masterVolume * 100),
+            '--control-value': masterVolumePct,
           } as CSSProperties
         }
         onChange={(e) => handleMasterVolumeChange(Number(e.target.value) / 100)}
       />
-      <span
-        className={`${styles.masterVolumePct} ${
-          audio.masterVolume <= 0.001 ? styles.masterVolumeMuted : ''
-        }`}
-      >
-        {audio.masterVolume <= 0.001 ? t('songs.muteBadge') : `${Math.round(audio.masterVolume * 100)}%`}
-      </span>
+      <PercentLevelInput
+        value={masterVolumePct}
+        min={0}
+        max={150}
+        defaultValue={100}
+        isMuted={audio.masterVolume <= 0.001}
+        ariaLabel={t('songs.songVolPctAria')}
+        onCommit={(pct) => handleMasterVolumeChange(pct / 100)}
+        onReset={() => handleMasterVolumeChange(1.0)}
+        resetAriaLabel={t('songs.resetSongVolAria')}
+      />
       <button
         type="button"
         className={`${styles.autoBalanceBtn} ${
@@ -2247,8 +2285,28 @@ export function StemMixer({
     />
   );
 
+  const hasModifiedMix =
+    masterVolumePct !== 100 ||
+    visibleStems.some((stem) => {
+      const state = audio.mixState[stem.id] ?? DEFAULT_STEM_MIX_STATE;
+      return Math.round(state.volume * 100) !== 100 || state.isMuted || state.isSolo;
+    });
+
   const stemRackNode = (
     <Card className={styles.stemRack}>
+      <div className={styles.stemRackHeader}>
+        <span className={styles.stemRackTitle}>{t('songs.stemsHeading')}</span>
+        <Button
+          variant="secondary"
+          size="sm"
+          icon="restart_alt"
+          disabled={!hasModifiedMix}
+          title={t('songs.resetMixTitle')}
+          onClick={handleResetMix}
+        >
+          {t('songs.resetMix')}
+        </Button>
+      </div>
       <ul className={styles.stemList} role="list" aria-label={t('songs.separatedTracksAria')}>
         {visibleStems.map((stem) => {
           const state = audio.mixState[stem.id] ?? DEFAULT_STEM_MIX_STATE;
@@ -2272,6 +2330,7 @@ export function StemMixer({
               onVolumeChange={handleStemVolumeChange}
               onToggleMute={handleToggleStemMute}
               onToggleSolo={handleToggleStemSolo}
+              onResetStem={handleResetStem}
               onSeekRatio={handleWaveformSeek}
               onWheelNavigate={handleStemWheelNavigate}
             />

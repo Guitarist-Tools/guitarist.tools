@@ -125,7 +125,9 @@ export function UploadTabModal({
   const providers = available ?? [];
   const [choice, setChoice] = useState<TabProvider | 'offline'>();
   const [forceAi, setForceAi] = useState(false);
-  const provider = choice === 'offline' ? undefined : choice ?? providers[0];
+  const provider = choice === 'offline'
+    ? undefined
+    : (choice && providers.includes(choice) ? choice : providers[0]);
   const importController = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -641,14 +643,14 @@ export function UploadTabModal({
               </span>
               {selectedFile ? (
                 <>
-                  <span className={styles.fileDropName}>{selectedFile.name}</span>
+                  <span className={styles.fileDropName}>{selectedFile.name}</span>{' '}
                   <span className={styles.fileDropMeta}>
                     {(selectedFile.size / 1024).toFixed(0)} KB · {t('ui.replaceFile')}
                   </span>
                 </>
               ) : (
                 <>
-                  <span>{t('ui.tabFiles')}</span>
+                  <span>{t('ui.tabFiles')}</span>{' '}
                   <span className={styles.fileDropMeta}>{ACCEPTED_TAB_EXTENSIONS.join(' · ')}</span>
                 </>
               )}
@@ -681,7 +683,7 @@ export function UploadTabModal({
                 {!forceAi && t('ui.offlineImport')}{' '}
                 {provider
                   ? t('ui.geminiImport', { model: provider === 'openai' ? OPENAI_TAB_MODEL : GEMINI_TAB_MODEL })
-                  : !providers.length && t('ui.geminiRequired')}
+                  : (!providers.length || offlineImage) && t('ui.geminiRequired')}
               </span>
               <Link
                 to="/settings#gemini"
@@ -730,7 +732,12 @@ export function UploadTabModal({
         )}
       </div>
       {progress && (isParsing || error) && (
-        <div className={styles.statusPanel} role="status" aria-live="polite">
+        <div
+          className={styles.statusPanel}
+          role="status"
+          aria-live="polite"
+          aria-label={t('ui.progress')}
+        >
           <div className={styles.statusTop}>
             <div className={styles.statusLeft}>
               <span

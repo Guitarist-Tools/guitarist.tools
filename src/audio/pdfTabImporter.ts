@@ -9,12 +9,21 @@ import {
   type TabBar,
 } from '../domain/tabModel';
 import {
-  DEFAULT_GUITAR_TUNING_CONFIG, formatMidiNoteName, inferTuningInstrument, sameTuning, type GuitarTuningConfig,
+  DEFAULT_GUITAR_TUNING_CONFIG,
+  formatMidiNoteName,
+  getDefaultTuningForStringCount,
+  inferTuningInstrument,
+  sameTuning,
+  type GuitarTuningConfig,
 } from '../domain/tuning';
 import { getStringGuideStyles } from './tabImageAnnotator';
 import type { VectorPdfDiagnostics } from './tabImport/vectorPdfTabExtractor';
 import { parsePdfTabLocally } from './tabImport/localPdfTabEngine';
-import { parseTuningLineFromText } from './tabImport/pdfXObjectExtractor';
+import {
+  joinPdfTextItemsByLine,
+  parseTuningLineFromText,
+  type PdfTextLikeItem,
+} from './tabImport/pdfXObjectExtractor';
 import {
   buildAnnotatedChunksFromCanvas,
   formatPriorStripContext,
@@ -414,16 +423,28 @@ export function parseTabResponse(
   const method = provider === 'openai' ? 'openai' : 'gemini-ai';
   const convert = (bars: StructuredBarInput[]) => {
     for (const bar of bars) {
+      if (!bar || typeof bar !== 'object' || Array.isArray(bar)) {
+        throw new Error('Invalid bar structure in the transcription.');
+      }
+      if (bar.rests != null && !Array.isArray(bar.rests)) {
+        throw new Error('Invalid bar length or rest in the transcription.');
+      }
+      if (bar.notes != null && !Array.isArray(bar.notes)) {
+        throw new Error('Invalid or overlapping note in the transcription.');
+      }
       const positions = new Set<string>();
       const grid = bar.steps;
       const inBar = (step: number, duration?: number) =>
         Number.isInteger(step) && step >= 0 && step < (grid ?? 64) &&
         (duration == null || (Number.isInteger(duration) && duration > 0 && step + duration <= (grid ?? 64)));
       if ((grid != null && (!Number.isInteger(grid) || grid < 4 || grid > 64)) ||
-          (bar.rests ?? []).some(rest => !inBar(rest.t, rest.d))) {
+          (bar.rests ?? []).some(rest => !rest || typeof rest !== 'object' || !inBar(rest.t, rest.d))) {
         throw new Error('Invalid bar length or rest in the transcription.');
       }
       for (const note of bar.notes ?? []) {
+        if (!note || typeof note !== 'object') {
+          throw new Error('Invalid or overlapping note in the transcription.');
+        }
         if (!Number.isInteger(note.s) || note.s < 1 || note.s > tuning.stringCount) {
           throw new Error('Invalid string ' + note.s + ' for a ' + tuning.stringCount + '-string tab. Check the tuning.');
         }
@@ -464,9 +485,9 @@ export function parseTabResponse(
   if (provider === 'openai' && !Array.isArray(parsedObj?.bars)) {
     throw new Error('OpenAI returned an invalid score.');
   }
-  if (parsedObj) {
-    title = parsedObj.title?.trim() || undefined;
-    artist = parsedObj.artist?.trim() || undefined;
+  if (parsedObj && typeof parsedObj === 'object' && !Array.isArray(parsedObj)) {
+    title = typeof parsedObj.title === 'string' ? parsedObj.title.trim() || undefined : undefined;
+    artist = typeof parsedObj.artist === 'string' ? parsedObj.artist.trim() || undefined : undefined;
     bpm = sanitizeBpm(parsedObj.bpm);
 
     if (Array.isArray(parsedObj.bars) && parsedObj.bars.length > 0) {
@@ -604,7 +625,7 @@ async function renderAnnotatedPdfChunks(file: File, { tuning, signal, staffPage 
         try {
           const tc = await page.getTextContent();
           const allStrings = tc.items.map((it) => ('str' in it ? it.str.trim() : '')).filter(Boolean);
-          page1Tuning = parseTuningLineFromText(allStrings.join(' '));
+          page1Tuning = parseTuningLineFromText(joinPdfTextItemsByLine(tc.items as readonly PdfTextLikeItem[]));
           const nonEmpty = allStrings.filter(
             (s) =>
               !/^tuning:/i.test(s) &&
@@ -767,6 +788,14 @@ async function transcribeStrip(opts: VisionContext & {
   throw new Error('No transcription model available.');
 }
 
+function inferTuningFromVisionChunks(chunks: readonly VisionStripChunk[]): GuitarTuningConfig | undefined {
+  const counts = new Set(
+    chunks.map((c) => c.detectedStringCount).filter((n): n is NonNullable<typeof n> => n !== undefined),
+  );
+  if (counts.size !== 1) return undefined;
+  return getDefaultTuningForStringCount([...counts][0]!);
+}
+
 /** Only completed strips contribute to the score and subsequent context. */
 export async function transcribeVisionStripChunks(
   chunks: readonly VisionStripChunk[],
@@ -831,8 +860,9 @@ async function transcribeFile(
   signal?.throwIfAborted();
   emit('encoding', 'Preparing annotated tab strips…');
   const bundle = isPdf ? await renderAnnotatedPdfChunks(file, options) : null;
-  const tuning = options.tuning ?? bundle?.page1Tuning ?? DEFAULT_GUITAR_TUNING_CONFIG;
-  const chunks = isPdf ? bundle?.chunks : await renderAnnotatedImageChunks(file, SYSTEMS_PER_CHUNK, tuning);
+  const initialTuning = options.tuning ?? bundle?.page1Tuning;
+  const chunks = isPdf ? bundle?.chunks : await renderAnnotatedImageChunks(file, SYSTEMS_PER_CHUNK, initialTuning);
+  const tuning = initialTuning ?? (chunks?.length ? inferTuningFromVisionChunks(chunks) : undefined) ?? DEFAULT_GUITAR_TUNING_CONFIG;
   signal?.throwIfAborted();
   let parsed: PdfTabParseResult;
   let chars: number;

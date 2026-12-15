@@ -52,30 +52,46 @@ export function TabImportPreview({
 
   return (
     <div className={styles.preview}>
-      <div role="status" aria-live="polite" className={styles.evidence}>
-        {!detection ? t('tabs.checkTuning') : (
+      <div
+        role="status"
+        aria-live="polite"
+        aria-label={t('tabs.details')}
+        className={styles.evidence}
+      >
+        {!detection ? (
+          <p>{t('tabs.checkTuning')}</p>
+        ) : (
           <>
-            {tuning && <strong>{t('tabs.detectedTuning', { tuning: describeTuning(tuning) })}</strong>}
-            {source && <span>{source}{detection.candidate && ' · ' + describeTuning(detection.candidate)}</span>}
-            {!tuning && count && <span>{t('tabs.detectedLines', { count })}</span>}
-            {!tuning && !count && !conflict && <span>{t('tabs.unknownTuning')}</span>}
-            {conflict && <span className={styles.caution}>{t('tabs.tuningConflict')}</span>}
+            {tuning && (
+              <p>
+                <strong>{t('tabs.detectedTuning', { tuning: describeTuning(tuning) })}</strong>
+              </p>
+            )}
+            {source && (
+              <p>
+                {source}
+                {detection.candidate && ' · ' + describeTuning(detection.candidate)}
+              </p>
+            )}
+            {!tuning && count && <p>{t('tabs.detectedLines', { count })}</p>}
+            {!tuning && !count && !conflict && <p>{t('tabs.unknownTuning')}</p>}
+            {conflict && <p className={styles.caution}>{t('tabs.tuningConflict')}</p>}
           </>
         )}
-        {checkingScore && <span>{t('tabs.checkScore')}</span>}
+        {checkingScore && <p>{t('tabs.checkScore')}</p>}
         {result && review && (
           <>
-            <span>{t('study.bars')} · {result.bars.length} · {t('tabs.estimatedTiming')}</span>
+            <p>{t('study.bars')} · {result.bars.length} · {t('tabs.estimatedTiming')}</p>
             {review.irregularGridBars.length > 0 && (
-              <span className={styles.caution}>{t('tabs.checkBars', { bars: ranges(review.irregularGridBars) })}</span>
+              <p className={styles.caution}>{t('tabs.checkBars', { bars: ranges(review.irregularGridBars) })}</p>
             )}
             {review.uncertainLayoutPages.length > 0 && (
-              <span className={styles.caution}>{t('tabs.checkPages', { pages: ranges(review.uncertainLayoutPages) })}</span>
+              <p className={styles.caution}>{t('tabs.checkPages', { pages: ranges(review.uncertainLayoutPages) })}</p>
             )}
           </>
         )}
         {vector && !result && provider && (
-          <span className={styles.caution}>{t('tabs.vectorFallback', { provider: PROVIDER_NAME[provider] })}</span>
+          <p className={styles.caution}>{t('tabs.vectorFallback', { provider: PROVIDER_NAME[provider] })}</p>
         )}
       </div>
       {tuning && conflict && (

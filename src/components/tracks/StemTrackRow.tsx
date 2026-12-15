@@ -6,6 +6,7 @@ import { stemAudioUrl } from '../../tracks/tracksApi';
 import type { StemMetadata, TrackMixState } from '../../tracks/types';
 import type { PlaybackTimeListener } from '../../tracks/useMultiTrackAudio';
 import { Badge } from '../ui/Primitives';
+import { PercentLevelInput } from './PercentLevelInput';
 import { WaveformCanvas } from './WaveformCanvas';
 import styles from '../../pages/TrackExtractionPage.module.css';
 
@@ -26,6 +27,7 @@ interface StemTrackRowProps {
   readonly onVolumeChange: (stemId: string, volume: number) => void;
   readonly onToggleMute: (stemId: string) => void;
   readonly onToggleSolo: (stemId: string) => void;
+  readonly onResetStem: (stemId: string) => void;
   readonly onSeekRatio: (ratio: number, snapToBar: boolean) => void;
   readonly onWheelNavigate?: (
     deltaX: number,
@@ -52,6 +54,7 @@ export const StemTrackRow = memo(function StemTrackRow({
   onVolumeChange,
   onToggleMute,
   onToggleSolo,
+  onResetStem,
   onSeekRatio,
   onWheelNavigate,
 }: StemTrackRowProps) {
@@ -60,6 +63,7 @@ export const StemTrackRow = memo(function StemTrackRow({
   const accent = visualMeta.accent;
   const stemLabel = visualMeta.fullNameKey ? t(visualMeta.fullNameKey) : stem.label;
   const volumePercent = Math.round(mixState.volume * 100);
+  const isStemModified = volumePercent !== 100 || mixState.isMuted || mixState.isSolo;
   const sliderId = `stem-volume-${jobId}-${stem.id}`;
   const rowVars = { '--stem-accent': accent } as CSSProperties;
   const sliderVars = {
@@ -121,7 +125,18 @@ export const StemTrackRow = memo(function StemTrackRow({
             aria-valuetext={t('songs.percentText', { pct: volumePercent })}
             onChange={(event) => onVolumeChange(stem.id, Number(event.target.value) / 100)}
           />
-          <span className={`${styles.volValue} mono-tabular`}>{volumePercent}%</span>
+          <PercentLevelInput
+            value={volumePercent}
+            min={0}
+            max={150}
+            defaultValue={100}
+            isModified={isStemModified}
+            isMuted={mixState.isMuted}
+            ariaLabel={t('songs.stemVolPctAria', { label: stemLabel })}
+            onCommit={(pct) => onVolumeChange(stem.id, pct / 100)}
+            onReset={() => onResetStem(stem.id)}
+            resetAriaLabel={t('songs.resetStemAria', { label: stemLabel })}
+          />
         </div>
       </div>
 

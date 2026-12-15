@@ -176,6 +176,12 @@ export function MobileTabPlaybackPanel(
             />
           </label>
         </div>
+        <div className={styles.mobilePanelRow}>
+          <span className={styles.mobilePanelLabel}>{props.timeSignatureScope}</span>
+          <button type="button" className={styles.tbBtn} onClick={props.onSelectAllBars}>
+            {t('tabs.selectAllBars')}
+          </button>
+        </div>
       </div>
 
       <div className={styles.mobilePanelStack}>
@@ -519,6 +525,7 @@ export function MobileTabToolsPanel(props: TabBuilderToolbarProps) {
           <span>{t('tabStrip.commandsBtn')}</span>
         </button>
       </div>
+      {props.exerciseSlot}
 
       <div className={styles.mobileToolsGrid}>
         <button

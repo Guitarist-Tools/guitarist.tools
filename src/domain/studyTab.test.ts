@@ -1,11 +1,126 @@
 import { describe, expect, it } from 'vitest';
-import { duplicateStudy, newStudy, reviseStudy, validateMaterial } from './studies';
+import { duplicateStudy, newStudy, reviseStudy, validateMaterial, validateStudy } from './studies';
 import { resolveStudy } from './studyTimeline';
-import { blankTab, tabFromDocument, visibleTabLibrary } from './studyTab';
+import { blankTab, exerciseFromTab, tabFromDocument, visibleTabLibrary } from './studyTab';
+import { getActiveDocumentTrack } from './tabTracks';
 import { createBlankTabDocument, createDefaultTabLibrary, createEmptyBar, updateMeasureMeta } from './tabBuilder';
 import { DEFAULT_BASS_TUNING_CONFIG } from './tuning';
 
 describe('study tab sources', () => {
+  it('creates independent exercises for the selected part with its opening meter and source range', () => {
+    const doc = createBlankTabDocument('Duet');
+    const bars = [createEmptyBar(0, 4, 8, { bpm: 97 }), createEmptyBar(1, 7, 14), createEmptyBar(2)];
+    const bass = { id: 'bass', name: 'Bass', role: 'bass' as const, tuning: DEFAULT_BASS_TUNING_CONFIG, bars, capo: 1 };
+    const range = { startBar: 1, endBar: 2 };
+    const exercise = exerciseFromTab(doc, bass, range, false);
+    expect(validateStudy(exercise)).toBe(true);
+    expect(exercise).toMatchObject({
+      instrument: 'bass', strings: [1, 2, 3, 4], bpm: 97, views: ['tab'], click: false,
+      meters: [{ beats: 7, unit: 4, groups: [7] }],
+      tab: { capo: 1, source: { id: doc.id, trackId: bass.id, from: 2, to: 3, updatedAt: doc.updatedAt } },
+    });
+    expect(exercise.tab!.bars.map(bar => bar.barNumber)).toEqual([2, 3]);
+    const draft = exerciseFromTab(doc, bass, range, true);
+    expect(draft.id).not.toBe(exercise.id);
+    expect(draft.tab!.source).toBeUndefined();
+    expect(draft.tab!.bars).toEqual(exercise.tab!.bars);
+  });
+
+  it('keeps only selected columns at their written beats, clipping notes and rests on a copy', () => {
+    const doc = createBlankTabDocument('Pickup');
+    const track = getActiveDocumentTrack(doc);
+    const bar = track.bars[0]!;
+    const note = { stringIndex: 0, fret: 5, midiNote: 69, durationSteps: 4 };
+    bar.columns[0]!.notes = [note];
+    bar.columns[1]!.annotation = 'Omit';
+    bar.columns[4]!.notes = [note];
+    bar.columns[8]!.restDurationSteps = 4;
+    const saved = structuredClone(bar);
+    const slice = (startStep: number, endStep: number) =>
+      exerciseFromTab(doc, track, { startBar: 0, endBar: 0, startStep, endStep }, false).tab!;
+    const part = slice(4, 5);
+    expect(part.source).toBeUndefined();
+    expect(part.bars[0]!.columns[1]!.annotation).toBeUndefined();
+    expect(part.bars[0]!.columns.flatMap(c => c.notes)).toEqual([{ ...note, durationSteps: 2 }]);
+    expect(part.bars[0]!.columns[8]!.restDurationSteps).toBeUndefined();
+    expect(slice(3, 8).bars[0]!.columns[8]!.restDurationSteps).toBe(1);
+    expect(slice(0, 15).source).toMatchObject({ from: 1, to: 1 });
+    expect(bar).toEqual(saved);
+  });
+
+  it('normalizes inverted multi-bar and single-bar selections and clamps out-of-bounds ranges', () => {
+    const doc = createBlankTabDocument('Inverted');
+    const track = getActiveDocumentTrack(doc);
+    track.bars = [createEmptyBar(0), createEmptyBar(1), createEmptyBar(2)];
+    const noteA = { stringIndex: 0, fret: 3, midiNote: 67, durationSteps: 4 };
+    const noteB = { stringIndex: 0, fret: 5, midiNote: 69, durationSteps: 4 };
+    const noteC = { stringIndex: 0, fret: 7, midiNote: 71, durationSteps: 4 };
+    track.bars[0]!.columns[4]!.notes = [noteA];
+    track.bars[0]!.columns[10]!.notes = [noteB];
+    track.bars[2]!.columns[2]!.notes = [noteC];
+    track.bars[2]!.columns[8]!.notes = [noteA];
+
+    // Inverted multi-bar whole-bar selection
+    const multiWhole = exerciseFromTab(doc, track, { startBar: 2, endBar: 1 }, false);
+    expect(validateStudy(multiWhole)).toBe(true);
+    expect(multiWhole.tab!.bars.map(b => b.barNumber)).toEqual([2, 3]);
+    expect(multiWhole.tab!.source).toMatchObject({ from: 2, to: 3 });
+
+    // Inverted multi-bar selection with steps: (bar 2, step 3) back to (bar 0, step 10)
+    const multiStepped = exerciseFromTab(doc, track, {
+      startBar: 2, endBar: 0, startStep: 3, endStep: 10,
+    }, false);
+    expect(validateStudy(multiStepped)).toBe(true);
+    expect(multiStepped.tab!.source).toBeUndefined();
+    expect(multiStepped.tab!.bars).toHaveLength(3);
+    expect(multiStepped.tab!.bars[0]!.columns[4]!.notes).toEqual([]);
+    expect(multiStepped.tab!.bars[0]!.columns[10]!.notes).toEqual([noteB]);
+    expect(multiStepped.tab!.bars[2]!.columns[2]!.notes).toEqual([{ ...noteC, durationSteps: 2 }]);
+    expect(multiStepped.tab!.bars[2]!.columns[8]!.notes).toEqual([]);
+
+    // Inverted single-bar selection
+    const singleInverted = exerciseFromTab(doc, track, {
+      startBar: 0, endBar: 0, startStep: 10, endStep: 4,
+    }, false);
+    expect(validateStudy(singleInverted)).toBe(true);
+    expect(singleInverted.tab!.source).toBeUndefined();
+    expect(singleInverted.tab!.bars[0]!.columns[4]!.notes).toEqual([noteA]);
+    expect(singleInverted.tab!.bars[0]!.columns[10]!.notes).toEqual([{ ...noteB, durationSteps: 1 }]);
+
+    // Out-of-bounds bars and steps clamp cleanly
+    const clampedWhole = exerciseFromTab(doc, track, {
+      startBar: -3, endBar: 99, startStep: -5, endStep: 999,
+    }, false);
+    expect(validateStudy(clampedWhole)).toBe(true);
+    expect(clampedWhole.tab!.bars).toHaveLength(3);
+    expect(clampedWhole.tab!.source).toMatchObject({ from: 1, to: 3 });
+
+    const clampedInvertedSteps = exerciseFromTab(doc, track, {
+      startBar: 0, endBar: 0, startStep: 99, endStep: 10,
+    }, false);
+    expect(validateStudy(clampedInvertedSteps)).toBe(true);
+    expect(clampedInvertedSteps.tab!.bars[0]!.columns[4]!.notes).toEqual([]);
+    expect(clampedInvertedSteps.tab!.bars[0]!.columns[10]!.notes).toEqual([noteB]);
+  });
+
+  it('rounds fractional imported document and bar BPMs so exercises pass integer study validation', () => {
+    const doc = createBlankTabDocument('Fractional');
+    doc.bpm = 124.6;
+    const track = getActiveDocumentTrack(doc);
+    track.bars = [createEmptyBar(0), createEmptyBar(1, 4, 16, { bpm: 97.4 })];
+
+    const fromDocBpm = exerciseFromTab(doc, track, { startBar: 0, endBar: 0 }, false);
+    expect(fromDocBpm.bpm).toBe(125);
+    expect(fromDocBpm.tab!.bpm).toBe(125);
+    expect(validateStudy(fromDocBpm)).toBe(true);
+
+    const fromBarBpm = exerciseFromTab(doc, track, { startBar: 1, endBar: 1 }, false);
+    expect(fromBarBpm.bpm).toBe(97);
+    expect(fromBarBpm.tab!.bpm).toBe(97);
+    expect(fromBarBpm.tab!.bars[0]!.bpm).toBe(97);
+    expect(validateStudy(fromBarBpm)).toBe(true);
+  });
+
   it('preserves rhythm, technique, tempo changes and inherited markings across long excerpts', () => {
     const doc = createBlankTabDocument('Line');
     const bars = Array.from({ length: 18 }, (_, i) => createEmptyBar(i));

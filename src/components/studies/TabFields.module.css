@@ -1,4 +1,50 @@
 @layer components {
+  .sizeToggle {
+    max-inline-size: 45%;
+  }
+
+  .sizeText {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 640px) {
+    :is(.editorDialog, .maximized) > :has(> .sizeToggle) {
+      gap: var(--space-1);
+      padding: var(--space-1) var(--space-2);
+    }
+
+    button.sizeToggle {
+      min-inline-size: var(--target-size);
+      padding-inline: 0;
+    }
+
+    .sizeText { display: none; }
+  }
+
+  .maximized[open] {
+    inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+    max-inline-size: calc(100dvi - var(--safe-left) - var(--safe-right));
+    block-size: calc(100dvb - var(--safe-top) - var(--safe-bottom));
+    max-block-size: none;
+    border-radius: 0;
+  }
+
+  /* Let the audio group and its nested preset picker shrink together at text zoom. */
+  :is(.editorDialog, .maximized) [role="toolbar"] [role="group"]:has(> div > select),
+  :is(.editorDialog, .maximized) [role="toolbar"] [role="group"] > div:has(> select) {
+    min-inline-size: 0;
+  }
+
+  @media (max-width: 900px) and (orientation: portrait) {
+    .editorDialog[open],
+    .maximized[open] {
+      inset-block-start: var(--safe-top);
+      inset-block-end: calc(var(--nav-mobile-height) + var(--safe-bottom));
+      max-block-size: calc(100dvb - var(--safe-top) - var(--nav-mobile-height) - var(--safe-bottom));
+    }
+  }
+
   .stack {
     display: grid;
     min-inline-size: 0;
@@ -43,7 +89,11 @@
     color: var(--text-primary);
   }
 
-  @container (max-width: 30rem) {
+  .withSections {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) repeat(2, minmax(0, 0.55fr));
+  }
+
+  @container (max-width: 34rem) {
     .fieldGrid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--space-2);

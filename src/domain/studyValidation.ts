@@ -3,7 +3,7 @@ import { normalizeChordSequences } from './chordSequence';
 import { inferTuningInstrument, type GuitarTuningConfig } from './tuning';
 import { isStudyIcon } from './studyIcons';
 import { STUDIO_ACCENT_INTERVALS, STUDIO_NOTES, STUDIO_TICKS_PER_WHOLE } from './studioMetronome';
-import { TAB_BEAT_TYPES } from './tabModel';
+import { MAX_TAB_ANNOTATION_LENGTH, TAB_BEAT_TYPES } from './tabModel';
 import { WHOLE, type Fraction, type Material, type Meter, type Study, type TabMaterial } from './studyTypes';
 
 function int(value: unknown, low: number, high: number): value is number {
@@ -58,7 +58,7 @@ function tab(v: TabMaterial) {
       && Array.isArray(bar.columns) && bar.columns.length === bar.stepsPerBar
       && bar.columns.every((col, step) => col?.stepInBar === step
         && (col.restDurationSteps === undefined || int(col.restDurationSteps, 1, 4096))
-        && optionalText(col.annotation, 120) && optionalText(col.chordName, 64)
+        && optionalText(col.annotation, MAX_TAB_ANNOTATION_LENGTH) && optionalText(col.chordName, 64)
         && optionalText(col.dynamic, 16)
         && Array.isArray(col.notes) && col.notes.length <= maxNotesPerCol
         && col.notes.every(note => int(note?.stringIndex, 0, v.tuning.stringCount - 1)

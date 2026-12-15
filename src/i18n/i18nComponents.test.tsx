@@ -284,6 +284,7 @@ describe('MobileTabToolbarPanels WCAG 2.5.3 localized accessible names', () => {
       onChangeSpeedRamp: noop,
       onChangeMetronome: noop,
       onChangeTimeSig: noop,
+      onSelectAllBars: noop,
       onJumpToSection: noop,
       onOpenPedalboard: noop,
       onToggleMatch: noop,

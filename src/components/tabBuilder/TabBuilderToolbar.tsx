@@ -79,6 +79,7 @@ export interface TabBuilderToolbarProps {
   onJumpToSection: (barIndex: number) => void;
   timeSignature: string;
   timeSignatureScope?: string;
+  onSelectAllBars: () => void;
   onChangeTimeSig: (beats: number, beatType: 4 | 8) => void;
   onOpenPedalboard: () => void;
   onSelectDuration: (dur: NoteDurationId) => void;
@@ -104,6 +105,7 @@ export interface TabBuilderToolbarProps {
   effectsMenuSlot?: ReactNode;
   toolsMenuSlot?: ReactNode;
   validationSlot?: ReactNode;
+  exerciseSlot?: ReactNode;
 }
 
 const MIN_TAB_SPEED_PCT = 25;
@@ -218,6 +220,7 @@ function DesktopTabBuilderToolbar({
   effectsMenuSlot,
   toolsMenuSlot,
   validationSlot,
+  exerciseSlot,
 }: TabBuilderToolbarProps) {
   const { t } = useI18n();
   const stickyHostRef = useRef<HTMLDivElement | null>(null);
@@ -708,6 +711,8 @@ function DesktopTabBuilderToolbar({
                 {isMacKeyboard ? '⌘E' : 'Ctrl+E'}
               </button>
             </div>
+
+            {exerciseSlot}
 
             {/* Entry Mode & History Cluster */}
             <div role="group" aria-label={t('tabs.edit')} className={`${styles.paletteCluster} ${styles.toolbarClusterEnd}`}>

@@ -78,20 +78,20 @@ export function TabImportPreview({
             {conflict && <p className={styles.caution}>{t('tabs.tuningConflict')}</p>}
           </>
         )}
-        {checkingScore && <p>{t('tabs.checkScore')}</p>}
+        {checkingScore && <span>{t('tabs.checkScore')}</span>}
         {result && review && (
           <>
-            <p>{t('study.bars')} · {result.bars.length} · {t('tabs.estimatedTiming')}</p>
+            <span>{t('study.bars')} · {result.bars.length} · {t('tabs.estimatedTiming')}</span>
             {review.irregularGridBars.length > 0 && (
-              <p className={styles.caution}>{t('tabs.checkBars', { bars: ranges(review.irregularGridBars) })}</p>
+              <span className={styles.caution}>{t('tabs.checkBars', { bars: ranges(review.irregularGridBars) })}</span>
             )}
             {review.uncertainLayoutPages.length > 0 && (
-              <p className={styles.caution}>{t('tabs.checkPages', { pages: ranges(review.uncertainLayoutPages) })}</p>
+              <span className={styles.caution}>{t('tabs.checkPages', { pages: ranges(review.uncertainLayoutPages) })}</span>
             )}
           </>
         )}
         {vector && !result && provider && (
-          <p className={styles.caution}>{t('tabs.vectorFallback', { provider: PROVIDER_NAME[provider] })}</p>
+          <span className={styles.caution}>{t('tabs.vectorFallback', { provider: PROVIDER_NAME[provider] })}</span>
         )}
       </div>
       {tuning && conflict && (

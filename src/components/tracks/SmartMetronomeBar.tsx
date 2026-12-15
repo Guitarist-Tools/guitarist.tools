@@ -1,5 +1,6 @@
 import { memo, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import type { MetronomeSound, Subdivision } from '../../domain/types';
+import { DEFAULT_TRACK_STUDIO_PREFS } from '../../domain/trackStudioPrefs';
 import {
   findBeatStateAtTime,
   type ActiveBeatState,
@@ -13,6 +14,7 @@ import type {
   TempoMultiplier,
 } from '../../tracks/types';
 import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
+import { LevelResetButton, PercentLevelInput } from './PercentLevelInput';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import pageStyles from '../../pages/TrackExtractionPage.module.css';
@@ -53,6 +55,11 @@ const FEEL_OPTIONS: readonly { readonly value: FeelKey; readonly label: string }
   { value: '1', label: '1×' },
   { value: '2', label: '2×' },
 ];
+
+const DEFAULT_METRONOME_SOUND: MetronomeSound = 'woodblock';
+const DEFAULT_METRONOME_VOLUME_PCT = Math.round(
+  DEFAULT_TRACK_STUDIO_PREFS.smartMetronomeVolume * 100,
+);
 
 const SOUND_OPTIONS: readonly { readonly value: MetronomeSound; readonly labelKey: TranslationKey }[] = [
   { value: 'woodblock', labelKey: 'songs.soundWoodblock' },
@@ -133,8 +140,19 @@ const BeatAudioControls = memo(function BeatAudioControls({
           aria-valuetext={t('songs.metronomeVolAria', { pct: volumePercent })}
           onChange={(event) => onSettingsChange({ volume: Number(event.target.value) / 100 })}
         />
-        <span className={`${styles.volumePct} mono-tabular`}>{volumePercent}%</span>
-      </div>
+          <PercentLevelInput
+            value={volumePercent}
+            min={0}
+            max={200}
+            defaultValue={DEFAULT_METRONOME_VOLUME_PCT}
+            ariaLabel={t('songs.metronomeVolPctAria')}
+            onCommit={(pct) => onSettingsChange({ volume: pct / 100 })}
+            onReset={() =>
+              onSettingsChange({ volume: DEFAULT_TRACK_STUDIO_PREFS.smartMetronomeVolume })
+            }
+            resetAriaLabel={t('songs.resetMetronomeVolAria')}
+          />
+        </div>
 
       <div className={styles.controlField}>
         <label htmlFor={soundId} className={styles.fieldLabel}>
@@ -142,7 +160,9 @@ const BeatAudioControls = memo(function BeatAudioControls({
         </label>
         <select
           id={soundId}
-          className={styles.compactSelect}
+          className={`${styles.compactSelect} ${
+            settings.soundType !== DEFAULT_METRONOME_SOUND ? styles.compactSelectModified : ''
+          }`}
           value={settings.soundType}
           onChange={(event) =>
             onSettingsChange({ soundType: event.target.value as MetronomeSound })
@@ -154,6 +174,12 @@ const BeatAudioControls = memo(function BeatAudioControls({
             </option>
           ))}
         </select>
+        <LevelResetButton
+          disabled={settings.soundType === DEFAULT_METRONOME_SOUND}
+          ariaLabel={t('songs.resetMetronomeSoundAria')}
+          title={t('songs.resetMetronomeSoundAria')}
+          onReset={() => onSettingsChange({ soundType: DEFAULT_METRONOME_SOUND })}
+        />
       </div>
 
       <SegmentedControl<SubdivisionKey>

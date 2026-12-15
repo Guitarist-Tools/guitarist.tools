@@ -1,5 +1,5 @@
 import { APP_EDITION } from '../config/appEdition';
-import { normalizePracticeDataWithDefaults } from './practiceNormalization';
+import { normalizePracticeDataWithDefaults, withoutProviderKeys } from './practiceNormalization';
 import { getDefaultTuningForInstrument } from './tuning';
 import type { CustomTabDocument, TabEditorTrack, TabFolder, TabLibraryState } from './tabBuilder';
 import type { TabBar } from './tabModel';
@@ -23,7 +23,7 @@ export function serializeBackup(data: PracticeData, tabLibrary?: TabLibraryState
     app: APP_EDITION.brandName,
     schemaVersion: 3,
     exportedAt: new Date().toISOString(),
-    data,
+    data: withoutProviderKeys(data),
     ...(tabLibrary ? { tabLibrary } : {}),
   };
   return JSON.stringify(envelope, null, 2);

@@ -41,7 +41,6 @@ function makePracticeCtx(patch: Partial<PracticeData> = {}): PracticeContextValu
     setMetronomeSubdivision: () => undefined,
     rememberExerciseBpm: () => undefined,
     rememberExerciseSubdivision: () => undefined,
-    setGeminiApiKey: () => undefined,
     selectRigPreset: () => undefined,
     saveRigPreset: () => undefined,
     deleteRigPreset: () => undefined,

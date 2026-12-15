@@ -81,6 +81,9 @@ impl DesktopStorage {
 
         let initial_dir = custom_dir.unwrap_or_else(|| default_data_dir.clone());
         ensure_layout(&initial_dir)?;
+        // Migrate before the sync server starts. A damaged document must still
+        // reach the normal read error path without preventing app startup.
+        let _ = read_practice_file(&initial_dir);
 
         Ok(Self {
             config_dir,
@@ -162,11 +165,9 @@ impl DesktopStorage {
     /// holds `with_document_lock`.
     pub fn read_practice_unlocked(&self) -> Result<Option<Value>, String> {
         let dir = self.data_dir();
-        let Some(raw) = read_optional_file(&dir.join("practice.json"))? else {
+        let Some(mut practice) = read_practice_file(&dir)? else {
             return Ok(None);
         };
-        let mut practice: Value =
-            serde_json::from_str(&raw).map_err(|e| format!("Invalid practice.json: {e}"))?;
         if let Some(text) = read_optional_file(&dir.join("studies.json"))? {
             let records: Vec<Value> =
                 serde_json::from_str(&text).map_err(|e| format!("Invalid studies.json: {e}"))?;
@@ -211,6 +212,9 @@ impl DesktopStorage {
             .map_err(|e| format!("Invalid JSON payload for {filename}: {e}"))?;
         let dir = self.data_dir();
         ensure_layout(&dir)?;
+        if doc_key == "practice" {
+            strip_provider_keys(&mut parsed);
+        }
         if doc_key == "practice"
             && let Some(records) = parsed.as_object_mut().and_then(|obj| obj.remove("studies"))
         {
@@ -292,6 +296,7 @@ impl DesktopStorage {
         if migrate_existing && norm_current != norm_target {
             migrate_portable_data(&current, &target)?;
         }
+        let _ = read_practice_file(&target);
 
         let cfg = StorageConfig {
             custom_data_dir: trimmed.map(|_| target.to_string_lossy().to_string()),
@@ -415,6 +420,40 @@ fn ensure_layout(data_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Practice settings used to include a Gemini key. Drop it regardless of
+/// value type, including when a legacy peer restores a malformed snapshot.
+pub fn strip_provider_keys(practice: &mut Value) -> bool {
+    let Some(fields) = practice.as_object_mut() else {
+        return false;
+    };
+    let before = fields.len();
+    for key in [
+        "geminiApiKey",
+        "openaiApiKey",
+        "openAiApiKey",
+        "openAIApiKey",
+    ] {
+        fields.remove(key);
+    }
+    fields.len() != before
+}
+
+fn read_practice_file(dir: &Path) -> Result<Option<Value>, String> {
+    let path = dir.join("practice.json");
+    let Some(raw) = read_optional_file(&path)? else {
+        return Ok(None);
+    };
+    let mut practice: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("Invalid practice.json: {e}"))?;
+    if strip_provider_keys(&mut practice) {
+        // Even a read-only portable folder must yield clean IPC and sync data.
+        if write_json_file(&path, &practice).is_err() {
+            eprintln!("Could not remove legacy API credentials from practice.json");
+        }
+    }
+    Ok(Some(practice))
+}
+
 fn read_optional_file(path: &Path) -> Result<Option<String>, String> {
     match fs::read_to_string(path) {
         Ok(raw) => Ok(Some(raw)),
@@ -527,8 +566,13 @@ fn migrate_portable_data(from_dir: &Path, to_dir: &Path) -> Result<(), String> {
         );
     }
 
+    let destination = to_dir.join("practice.json");
+    if !destination.exists()
+        && let Some(practice) = read_practice_file(from_dir)?
+    {
+        write_json_file(&destination, &practice)?;
+    }
     for filename in [
-        "practice.json",
         "studies.json",
         "tab-library.json",
         "audio-prefs.json",
@@ -621,6 +665,60 @@ mod tests {
                 .as_nanos()
         );
         std::env::temp_dir().join(unique)
+    }
+
+    #[test]
+    fn removes_provider_keys_before_ipc_sync_and_portable_copy() {
+        let root = temp_test_dir("provider-keys");
+        let dir = root.join("data");
+        let path = dir.join("practice.json");
+        let clean = serde_json::json!({"version": 2, "custom": {"setting": 42}});
+        let mut legacy = clean.clone();
+        legacy["geminiApiKey"] = serde_json::json!("old");
+        legacy["openaiApiKey"] = serde_json::json!({"bad": true});
+        legacy["openAiApiKey"] = serde_json::json!(false);
+        legacy["openAIApiKey"] = Value::Null;
+        let raw = legacy.to_string();
+        let on_disk = |file: &Path| {
+            serde_json::from_str::<Value>(&fs::read_to_string(file).unwrap()).unwrap()
+        };
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&path, &raw).unwrap();
+        let storage = DesktopStorage::new(root.join("config"), dir, true).unwrap();
+        assert_eq!(on_disk(&path), clean);
+        fs::write(&path, &raw).unwrap();
+        assert_eq!(storage.read_practice().unwrap().as_ref(), Some(&clean));
+        fs::write(&path, &raw).unwrap();
+        assert_eq!(
+            storage.read_document("practice").unwrap(),
+            Some(clean.to_string())
+        );
+        storage.write_document("practice", &raw).unwrap();
+        assert_eq!(on_disk(&path), clean);
+        fs::write(&path, &raw).unwrap();
+        let target = root.join("target");
+        storage
+            .set_custom_data_dir(Some(target.to_string_lossy().to_string()), true)
+            .unwrap();
+        assert_eq!(on_disk(&target.join("practice.json")), clean);
+        fs::write(&path, &raw).unwrap();
+        storage.set_custom_data_dir(None, false).unwrap();
+        assert_eq!(on_disk(&path), clean);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn provider_migration_leaves_unreadable_practice_intact() {
+        let root = temp_test_dir("provider-corrupt");
+        let dir = root.join("data");
+        let path = dir.join("practice.json");
+        let partial = r#"{"geminiApiKey":"broken""#;
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&path, partial).unwrap();
+        let storage = DesktopStorage::new(root.join("config"), dir, false).unwrap();
+        assert!(storage.read_practice().is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), partial);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

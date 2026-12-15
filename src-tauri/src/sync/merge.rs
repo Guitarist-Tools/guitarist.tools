@@ -52,13 +52,18 @@ pub struct SyncMergeSummary {
 /// complete combined history.
 pub fn merge_practice_documents(local: &Value, remote: &Value) -> (Value, SyncMergeSummary) {
     let mut summary = SyncMergeSummary::default();
+    let mut merged_document = local.clone();
+    crate::storage::strip_provider_keys(&mut merged_document);
     let Some(remote_obj) = remote.as_object() else {
-        return (local.clone(), summary);
+        return (merged_document, summary);
     };
     let empty_local = Map::new();
     let local_obj = local.as_object().unwrap_or(&empty_local);
 
-    let mut merged = local_obj.clone();
+    let mut merged = match merged_document {
+        Value::Object(fields) => fields,
+        _ => Map::new(),
+    };
     if !merged.contains_key("version")
         && let Some(ver) = remote_obj.get("version")
     {
@@ -1510,6 +1515,22 @@ mod tests {
     use serde_json::json;
 
     use super::{merge_practice_documents, merge_tab_libraries};
+
+    #[test]
+    fn legacy_provider_keys_are_excluded_in_both_sync_directions() {
+        let local = json!({"version": 2, "geminiApiKey": "private"});
+        let remote = json!({"version": 2, "openaiApiKey": { "old": true }});
+        for (source, peer) in [
+            (&local, &remote),
+            (&remote, &local),
+            (&local, &serde_json::Value::Null),
+        ] {
+            let (merged, _) = merge_practice_documents(source, peer);
+            assert_eq!(merged["version"], 2);
+            assert!(merged.get("geminiApiKey").is_none());
+            assert!(merged.get("openaiApiKey").is_none());
+        }
+    }
 
     #[test]
     fn merges_study_history_by_revision_including_tombstones() {

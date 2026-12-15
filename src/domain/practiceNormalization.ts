@@ -19,6 +19,17 @@ import type { BpmLogEntry, PracticeData, SessionRecord, Workout, WorkoutBlock } 
 
 export const MAX_LOG_HISTORY = 5000;
 
+// Keep in sync with strip_provider_keys in the desktop storage layer.
+const PROVIDER_KEYS = ['geminiApiKey', 'openaiApiKey', 'openAiApiKey', 'openAIApiKey'];
+
+/** Discard legacy credentials of any type while preserving other document fields. */
+export function withoutProviderKeys<T extends Partial<PracticeData>>(data: T): T {
+  if (!PROVIDER_KEYS.some(key => Object.hasOwn(data, key))) return data;
+  const clean = { ...data };
+  for (const key of PROVIDER_KEYS) Reflect.deleteProperty(clean, key);
+  return clean;
+}
+
 function trimNewestBpmLogs(
   logs: readonly PracticeData['bpmLogs'][number][],
 ): PracticeData['bpmLogs'] {
@@ -223,8 +234,9 @@ export function normalizePracticeDataWithDefaults(
   defaults: PracticeData,
   storedStudies: StudyLibrary = [],
 ): PracticeData {
-  if (!isPlainObject(parsed)) return defaults;
-  if (parsed.version !== undefined && parsed.version !== 2) return defaults;
+  if (!isPlainObject(parsed) || (parsed.version !== undefined && parsed.version !== 2)) {
+    return withoutProviderKeys(defaults);
+  }
 
   const workspaceMode = normalizeWorkspaceMode(parsed.workspaceMode, defaults.workspaceMode);
   const defaultInstrument = defaults.workspaceMode?.instrument ?? 'guitar';
@@ -370,5 +382,5 @@ export function normalizePracticeDataWithDefaults(
       : exercisePrefs,
     pedalboard,
   };
-  return refreshStudyWorkouts(migrateStudies(normalized));
+  return refreshStudyWorkouts(migrateStudies(withoutProviderKeys(normalized)));
 }

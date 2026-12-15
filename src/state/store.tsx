@@ -1,5 +1,6 @@
 import { normalizeStudies, migrateStudies, type StudyLibrary } from '../domain/studies';
 import { refreshStudyWorkouts } from '../domain/studyWorkouts';
+import { withoutProviderKeys } from '../domain/practiceNormalization';
 import { loadWebStudies, saveWebStudies } from './studyLibraryDb';
 import { organizeExercises, type OrganizationChange } from '../domain/exerciseOrganization';
 import { applyExerciseNote } from '../domain/exerciseNotes';
@@ -481,7 +482,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         const includeStudies =
           forceWriteStudiesRef.current || latest.studies !== persistedStudies.current;
         const json = includeStudies
-          ? JSON.stringify({ ...latest, studies: latest.studies ?? [] })
+          ? JSON.stringify({ ...withoutProviderKeys(latest), studies: latest.studies ?? [] })
           : latest === snapshot
             ? serialized
             : serializePracticeMetadata(latest);
@@ -906,7 +907,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     if (!desktopReadyRef.current || !diskReadable.current) throw new Error('Desktop storage is unavailable.');
     const snapshot = latestDataRef.current;
     const applyChange = (state: PracticeData) => {
-      const applied = apply(state);
+      const applied = withoutProviderKeys(apply(state));
       return applied === state ? state : refreshStudyWorkouts(migrateStudies(applied));
     };
     const next = applyChange(snapshot);
@@ -915,7 +916,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     const write = async (state: PracticeData) => {
       try {
         const serialized = state.studies === persistedStudies.current
-          ? serializePracticeMetadata(state) : JSON.stringify(state);
+          ? serializePracticeMetadata(state) : JSON.stringify(withoutProviderKeys(state));
         await writeDesktopDocument('practice', serialized);
         persistedStudies.current = state.studies ?? [];
       } catch {
@@ -1243,10 +1244,6 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const setGeminiApiKey = useCallback((key: string) => {
-    setData((prev) => ({ ...prev, geminiApiKey: key.trim() || undefined }));
-  }, []);
-
   const setLanguage = useCallback((locale: LocaleCode) => {
     const safe = normalizeLocale(locale);
     setData((prev) => (prev.language === safe ? prev : { ...prev, language: safe }));
@@ -1358,7 +1355,6 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setGlobalRigEnabled,
       saveRigPreset,
       deleteRigPreset,
-      setGeminiApiKey,
       setLanguage,
       setCheckForUpdates,
       setLeftHandedMode,
@@ -1415,7 +1411,6 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setGlobalRigEnabled,
       saveRigPreset,
       deleteRigPreset,
-      setGeminiApiKey,
       setLanguage,
       setCheckForUpdates,
       setLeftHandedMode,

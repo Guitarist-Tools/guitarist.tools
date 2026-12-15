@@ -783,7 +783,6 @@ describe('Batch 5 11-locale component parity (AUD-031, AUD-032, AUD-033)', () =>
           data: createInitialPracticeData(),
           setWorkspaceInstrument: noop,
           setPracticeProfile: noop,
-          setGeminiApiKey: noop,
           selectRigPreset: noop,
           saveRigPreset: noop,
           deleteRigPreset: noop,

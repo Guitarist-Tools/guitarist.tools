@@ -1,3 +1,5 @@
+import { buildOpenAiRequest, streamTabAi, type TokenUsage } from './tabImport/tabAiProvider';
+import { OPENAI_TAB_MODEL, PROVIDER_NAME, type TabProvider } from './tabImport/tabAiTransport';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   barsToAsciiTab,
@@ -22,9 +24,9 @@ import {
 /** Primary Gemini model ID for multimodal PDF tab transcription. */
 export const GEMINI_TAB_MODEL = 'gemini-4-hydrogen';
 
-export class GeminiKeyRequiredError extends Error {
+export class TabKeyRequiredError extends Error {
   constructor() {
-    super('Add a Gemini API key in Settings to import images and scanned tabs.');
+    super('Add an API key in Settings to import images and scanned tabs.');
   }
 }
 
@@ -65,6 +67,7 @@ export interface PdfTabParseResult {
     | 'local-vector-pdf'
     | 'local-omr-cnn'
     | 'local-pdf-text'
+    | 'openai'
     | 'gemini-ai';
   model?: string;
   meanConfidence?: number;
@@ -228,42 +231,17 @@ export function resolveImportedBpm(
   return { bpm: DEFAULT_FALLBACK_BPM, source: 'default' };
 }
 
-export type GeminiVisionMimeType = 'application/pdf' | 'image/png' | 'image/jpeg' | 'image/webp';
+export type VisionMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
 
-/** Builds a Gemini generateContent payload tailored to Gemini 4 or Gemini 3.x models (PDF or high-res strip/image). */
-export function buildGeminiTabRequest(
-  base64Data: string,
-  opts: {
-    tuning?: GuitarTuningConfig;
-    model?: string;
-    minimal?: boolean;
-    mimeType?: GeminiVisionMimeType;
-    pageIndex?: number;
-    totalPages?: number;
-    omrContext?: string;
-    priorContext?: string;
-  } = {},
-) {
-  const tuning = opts.tuning ?? DEFAULT_GUITAR_TUNING_CONFIG;
-  const model = opts.model ?? GEMINI_TAB_MODEL;
-  const isGemini4 = model.startsWith('gemini-4');
-  const mimeType = opts.mimeType ?? 'application/pdf';
-  const isImage = mimeType.startsWith('image/');
+interface VisionContext {
+  tuning?: GuitarTuningConfig;
+  pageIndex?: number;
+  totalPages?: number;
+  omrContext?: string;
+  priorContext?: string;
+}
 
-  const generationConfig: Record<string, unknown> = {
-    responseMimeType: 'application/json',
-    maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
-  };
-
-  if (!opts.minimal) {
-    generationConfig.responseSchema = tabResponseSchema(tuning);
-    if (isGemini4) {
-      generationConfig.thinkingConfig = {
-        thinkingLevel: isImage ? 'medium' : 'low',
-      };
-    }
-  }
-
+function visionPrompt(opts: VisionContext) {
   const pageScopeHint =
     opts.pageIndex !== undefined && opts.totalPages !== undefined
       ? `\n\nSTRIP CONTEXT: You are transcribing STRIP ${opts.pageIndex + 1} of ${opts.totalPages}. Transcribe EVERY measure visible on this strip in exact order from top-left to bottom-right.`
@@ -277,12 +255,38 @@ export function buildGeminiTabRequest(
     ? `\n\nOPTIONAL LOCAL PIXEL-LEVEL OMR DRAFT (accurate on raw fret digits & string lines, but incomplete on rhythm, bends, legato, slides, vibrato, ties, and P.M. — use it as a cross-check to avoid shifting strings or misreading digits, and ALWAYS prefer the image if they conflict):\n${opts.omrContext}`
     : '';
 
+  return transcriptionPrompt(opts.tuning ?? DEFAULT_GUITAR_TUNING_CONFIG) + pageScopeHint + priorContextHint + omrContextHint;
+}
+
+export function buildGeminiTabRequest(
+  base64Data: string,
+  opts: VisionContext & { model?: string; minimal?: boolean; mimeType?: VisionMimeType } = {},
+) {
+  const tuning = opts.tuning ?? DEFAULT_GUITAR_TUNING_CONFIG;
+  const model = opts.model ?? GEMINI_TAB_MODEL;
+  const isGemini4 = model.startsWith('gemini-4');
+  const mimeType = opts.mimeType ?? 'image/png';
+
+  const generationConfig: Record<string, unknown> = {
+    responseMimeType: 'application/json',
+    maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
+  };
+
+  if (!opts.minimal) {
+    generationConfig.responseSchema = tabResponseSchema(tuning);
+    if (isGemini4) {
+      generationConfig.thinkingConfig = {
+        thinkingLevel: 'medium',
+      };
+    }
+  }
+
   return {
     contents: [
       {
         role: 'user',
         parts: [
-          { text: `${transcriptionPrompt(tuning)}${pageScopeHint}${priorContextHint}${omrContextHint}` },
+          { text: visionPrompt(opts) },
           { inlineData: { mimeType, data: base64Data } },
         ],
       },
@@ -390,7 +394,7 @@ function recoverTruncatedAscii(text: string): string {
   return unescapeJsonString(text).trim();
 }
 
-interface ParsedGeminiPayload {
+interface ParsedTabPayload {
   title?: string;
   artist?: string;
   bpm?: number | string;
@@ -398,19 +402,37 @@ interface ParsedGeminiPayload {
   ascii?: string;
 }
 
-/** Parses and validates structured JSON bars OR ASCII tab payloads (including truncated responses) from Gemini. */
-export function parseGeminiTabResponse(
+/** Live imports must finish. Recovery is available only for previously captured Gemini responses. */
+export function parseTabResponse(
   rawText: string,
   model: string = GEMINI_TAB_MODEL,
   tuning: GuitarTuningConfig = DEFAULT_GUITAR_TUNING_CONFIG,
   preserveLeadingRests = false,
+  provider: TabProvider = 'gemini',
+  live = false,
 ): PdfTabParseResult {
+  const method = provider === 'openai' ? 'openai' : 'gemini-ai';
   const convert = (bars: StructuredBarInput[]) => {
     for (const bar of bars) {
+      const positions = new Set<string>();
+      const grid = bar.steps;
+      const inBar = (step: number, duration?: number) =>
+        Number.isInteger(step) && step >= 0 && step < (grid ?? 64) &&
+        (duration == null || (Number.isInteger(duration) && duration > 0 && step + duration <= (grid ?? 64)));
+      if ((grid != null && (!Number.isInteger(grid) || grid < 4 || grid > 64)) ||
+          (bar.rests ?? []).some(rest => !inBar(rest.t, rest.d))) {
+        throw new Error('Invalid bar length or rest in the transcription.');
+      }
       for (const note of bar.notes ?? []) {
         if (!Number.isInteger(note.s) || note.s < 1 || note.s > tuning.stringCount) {
           throw new Error('Invalid string ' + note.s + ' for a ' + tuning.stringCount + '-string tab. Check the tuning.');
         }
+        const position = note.s + '/' + note.t;
+        if (positions.has(position) || !inBar(note.t, note.d) ||
+            (!note.dead && (!Number.isInteger(note.f) || note.f < 0 || note.f > 24))) {
+          throw new Error('Invalid or overlapping note in the transcription.');
+        }
+        positions.add(position);
       }
     }
     return structuredBarsToTabBars(bars, tuning, { preserveLeadingRests });
@@ -423,21 +445,25 @@ export function parseGeminiTabResponse(
   let title: string | undefined;
   let artist: string | undefined;
   let bpm: number | undefined;
-  let parsedObj: ParsedGeminiPayload | null = null;
+  let parsedObj: ParsedTabPayload | null = null;
 
   try {
-    parsedObj = JSON.parse(cleaned) as ParsedGeminiPayload;
+    parsedObj = JSON.parse(cleaned) as ParsedTabPayload;
   } catch {
+    if (live) throw new Error(model + ' returned an incomplete score.');
     const jsonSlice = cleaned.match(/\{[\s\S]*\}/);
     if (jsonSlice) {
       try {
-        parsedObj = JSON.parse(jsonSlice[0]) as ParsedGeminiPayload;
+        parsedObj = JSON.parse(jsonSlice[0]) as ParsedTabPayload;
       } catch {
         parsedObj = null;
       }
     }
   }
 
+  if (provider === 'openai' && !Array.isArray(parsedObj?.bars)) {
+    throw new Error('OpenAI returned an invalid score.');
+  }
   if (parsedObj) {
     title = parsedObj.title?.trim() || undefined;
     artist = parsedObj.artist?.trim() || undefined;
@@ -453,7 +479,7 @@ export function parseGeminiTabResponse(
           tuning,
           ascii: barsToAsciiTab(bars, tuning),
           bars,
-          method: 'gemini-ai',
+          method,
           model,
         };
       }
@@ -470,13 +496,14 @@ export function parseGeminiTabResponse(
           tuning,
           ascii,
           bars,
-          method: 'gemini-ai',
+          method,
           model,
         };
       }
     }
   }
 
+  if (live || provider === 'openai') throw new Error(model + ' returned no playable bars.');
   title = title ?? extractStringField(cleaned, 'title');
   artist = artist ?? extractStringField(cleaned, 'artist');
   bpm = bpm ?? sanitizeBpm(extractNumberField(cleaned, 'bpm'));
@@ -492,7 +519,7 @@ export function parseGeminiTabResponse(
         tuning,
         ascii: barsToAsciiTab(bars, tuning),
         bars,
-        method: 'gemini-ai',
+        method,
         model,
       };
     }
@@ -508,13 +535,12 @@ export function parseGeminiTabResponse(
       tuning,
       ascii: recoveredAscii,
       bars: asciiBars,
-      method: 'gemini-ai',
+      method,
       model,
     };
   }
 
-  const preview = cleaned.slice(0, 220).replace(/\s+/g, ' ');
-  throw new Error(`${model} responded, but no playable guitar bars were recognized. Preview: "${preview}"`);
+  throw new Error(model + ' returned no playable bars.');
 }
 
 function arrayBufferToBase64(buf: ArrayBuffer): string {
@@ -525,130 +551,6 @@ function arrayBufferToBase64(buf: ArrayBuffer): string {
     parts.push(String.fromCharCode(...bytes.subarray(i, i + chunk)));
   }
   return btoa(parts.join(''));
-}
-
-function formatApiErrorDetail(status: number, bodyText: string): string {
-  try {
-    const errObj = JSON.parse(bodyText) as { error?: { message?: string; status?: string } };
-    if (errObj.error?.message) {
-      return `${errObj.error.status ?? status}: ${errObj.error.message}`;
-    }
-  } catch {
-    // Fall back to raw snippet
-  }
-  return bodyText.slice(0, 260);
-}
-
-interface GeminiCandidateChunk {
-  candidates?: Array<{
-    finishReason?: string;
-    content?: { parts?: Array<{ text?: string; thought?: boolean }> };
-  }>;
-}
-
-function extractTextFromChunkObj(obj: GeminiCandidateChunk): { text: string; finishReason?: string } {
-  const candidate = obj.candidates?.[0];
-  const textParts = (candidate?.content?.parts ?? [])
-    .filter((p) => !p.thought && typeof p.text === 'string')
-    .map((p) => p.text ?? '');
-  return { text: textParts.join(''), finishReason: candidate?.finishReason };
-}
-
-/**
- * Posts to Gemini's `:streamGenerateContent?alt=sse` endpoint and streams live
- * chunk-by-chunk progress (characters received & bars detected) back to the UI.
- * Also handles standard non-SSE JSON responses transparently.
- */
-async function streamGeminiPdf(
-  model: string,
-  apiKey: string,
-  payload: ReturnType<typeof buildGeminiTabRequest>,
-  onStreamChunk: (charsReceived: number, approxBars: number) => void,
-): Promise<{ ok: boolean; status: number; rawText: string; finishReason?: string; errorBody?: string }> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    const errorBody = await response.text();
-    return { ok: false, status: response.status, rawText: '', errorBody };
-  }
-
-  const contentType = response.headers.get('content-type') ?? '';
-  // Support SSE streaming when readable stream + text/event-stream is returned
-  if (response.body && typeof response.body.getReader === 'function' && contentType.includes('text/event-stream')) {
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let sseBuffer = '';
-    let accumulated = '';
-    let finishReason: string | undefined;
-
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      sseBuffer += decoder.decode(value, { stream: true });
-
-      const lines = sseBuffer.split(/\r?\n/);
-      sseBuffer = lines.pop() ?? '';
-
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith('data:')) continue;
-        const dataStr = trimmed.slice(5).trim();
-        if (!dataStr || dataStr === '[DONE]') continue;
-        try {
-          const chunkObj = JSON.parse(dataStr) as GeminiCandidateChunk;
-          const extracted = extractTextFromChunkObj(chunkObj);
-          if (extracted.finishReason) finishReason = extracted.finishReason;
-          if (extracted.text) {
-            accumulated += extracted.text;
-            const approxBars = (accumulated.match(/"notes"\s*:/g) ?? []).length;
-            onStreamChunk(accumulated.length, approxBars);
-          }
-        } catch {
-          // Skip partial SSE frame
-        }
-      }
-    }
-
-    if (sseBuffer.trim().startsWith('data:')) {
-      try {
-        const chunkObj = JSON.parse(sseBuffer.trim().slice(5).trim()) as GeminiCandidateChunk;
-        const extracted = extractTextFromChunkObj(chunkObj);
-        if (extracted.finishReason) finishReason = extracted.finishReason;
-        if (extracted.text) accumulated += extracted.text;
-      } catch {
-        // Ignore trailing fragment
-      }
-    }
-
-    return { ok: true, status: response.status, rawText: accumulated.trim(), finishReason };
-  }
-
-  // Non-SSE JSON fallback (standard Response or unit test mocks)
-  const bodyText = await response.text();
-  try {
-    const parsed = JSON.parse(bodyText) as GeminiCandidateChunk | GeminiCandidateChunk[];
-    if (Array.isArray(parsed)) {
-      let combined = '';
-      let finishReason: string | undefined;
-      for (const item of parsed) {
-        const ex = extractTextFromChunkObj(item);
-        combined += ex.text;
-        if (ex.finishReason) finishReason = ex.finishReason;
-      }
-      onStreamChunk(combined.length, (combined.match(/"notes"\s*:/g) ?? []).length);
-      return { ok: true, status: response.status, rawText: combined.trim(), finishReason };
-    }
-    const ex = extractTextFromChunkObj(parsed);
-    onStreamChunk(ex.text.length, (ex.text.match(/"notes"\s*:/g) ?? []).length);
-    return { ok: true, status: response.status, rawText: ex.text.trim(), finishReason: ex.finishReason };
-  } catch {
-    return { ok: true, status: response.status, rawText: bodyText.trim() };
-  }
 }
 
 const MAX_VISION_PAGES = 20;
@@ -669,7 +571,7 @@ interface ExtractedPdfVisionBundle {
  * and attaches zero-cost local `rasterTabOmr` fret/string drafts (LEGATO 2 §2.5).
  * Returns `null` when Canvas 2D is unavailable (e.g. headless Node unit tests).
  */
-async function renderAnnotatedPdfChunks(file: File, tuning?: GuitarTuningConfig): Promise<ExtractedPdfVisionBundle | null> {
+async function renderAnnotatedPdfChunks(file: File, { tuning, signal, staffPage }: VisualImportOptions): Promise<ExtractedPdfVisionBundle | null> {
   if (typeof document === 'undefined') return null;
   const testCanvas = document.createElement('canvas');
   if (typeof testCanvas.getContext !== 'function' || !testCanvas.getContext('2d')) {
@@ -684,13 +586,17 @@ async function renderAnnotatedPdfChunks(file: File, tuning?: GuitarTuningConfig)
     const task = pdfjs.getDocument({ data: bytes });
     loadingTask = task;
     const doc = await task.promise;
-    const totalPages = Math.min(doc.numPages, MAX_VISION_PAGES);
+    if (doc.numPages > MAX_VISION_PAGES) {
+      throw new RangeError('Split this PDF into sections of up to ' + MAX_VISION_PAGES + ' pages for AI import.');
+    }
+    const totalPages = doc.numPages;
     const chunks: VisionStripChunk[] = [];
     let page1Title: string | undefined;
     let page1Artist: string | undefined;
     let page1Tuning: GuitarTuningConfig | undefined;
 
-    for (let p = 1; p <= totalPages; p++) {
+    for (let p = staffPage ?? 1; p <= totalPages; p++) {
+      signal?.throwIfAborted();
       const page = await doc.getPage(p);
 
       // Extract clean printed title/artist/tuning directly from page 1 text metadata if available
@@ -741,7 +647,9 @@ async function renderAnnotatedPdfChunks(file: File, tuning?: GuitarTuningConfig)
     }
 
     return chunks.length > 0 ? { chunks, page1Title, page1Artist, page1Tuning, totalPages } : null;
-  } catch {
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof RangeError) throw error;
     return null;
   } finally {
     if (loadingTask) {
@@ -786,287 +694,165 @@ export function stitchParsedTabPages(pages: readonly PdfTabParseResult[]): PdfTa
     tuning: pages[0]?.tuning,
     ascii: barsToAsciiTab(stitchedBars, pages[0]?.tuning),
     bars: stitchedBars,
-    method: 'gemini-ai',
+    method: pages[0]?.method ?? 'gemini-ai',
     model,
   };
 }
 
-async function requestGeminiWithFailover(opts: {
+type ProgressEmitter = (
+  phase: PdfImportProgress['phase'],
+  message: string,
+  extra?: Partial<Omit<PdfImportProgress, 'phase' | 'message' | 'logs'>>,
+  appendLog?: string,
+) => void;
+
+function progressEmitter(options: VisualImportOptions): ProgressEmitter {
+  const logs: string[] = [];
+  return (phase, message, extra, log) => {
+    if (options.signal?.aborted) return;
+    if (log) logs.push(log);
+    options.onProgress?.({ phase, message, logs: [...logs], ...extra });
+  };
+}
+
+async function transcribeStrip(opts: VisionContext & {
+  provider: TabProvider;
   base64Data: string;
-  tuning?: GuitarTuningConfig;
-  mimeType: GeminiVisionMimeType;
-  apiKey: string;
-  pageIndex?: number;
-  totalPages?: number;
-  omrContext?: string;
-  priorContext?: string;
+  mimeType: VisionMimeType;
+  tuning: GuitarTuningConfig;
   priorChars: number;
   priorBars: number;
-  emit: (
-    phase: PdfImportProgress['phase'],
-    message: string,
-    extra?: Partial<Omit<PdfImportProgress, 'phase' | 'message' | 'logs'>>,
-    appendLog?: string,
-  ) => void;
-}): Promise<{ parsed: PdfTabParseResult; rawChars: number }> {
-  const attemptErrors: string[] = [];
-  const pageTag =
-    opts.pageIndex !== undefined && opts.totalPages !== undefined
-      ? `Strip ${opts.pageIndex + 1}/${opts.totalPages}`
-      : 'Tab';
-
-  for (let i = 0; i < GEMINI_FALLBACK_MODELS.length; i++) {
-    const model = GEMINI_FALLBACK_MODELS[i]!;
-    const nextModel = GEMINI_FALLBACK_MODELS[i + 1];
-
-    opts.emit(
-      'connecting',
-      i === 0 ? `${pageTag} · Sending to ${model}…` : `${pageTag} · Retrying with ${model}…`,
-      { model, charsReceived: opts.priorChars, barsDetected: opts.priorBars },
-      i === 0 ? `${pageTag}: requesting ${model}…` : `${pageTag}: trying fallback ${model}…`,
-    );
-
-    let lastStreamEmit = 0;
-    const onStreamChunk = (charsReceived: number, barsDetected: number) => {
-      const now = Date.now();
-      if (now - lastStreamEmit < 120 && charsReceived > 100) return;
-      lastStreamEmit = now;
-      opts.emit('streaming', `${pageTag} · Receiving bars from ${model}…`, {
-        model,
-        charsReceived: opts.priorChars + charsReceived,
-        barsDetected: opts.priorBars + barsDetected,
+  emit: ProgressEmitter;
+  signal?: AbortSignal;
+}): Promise<{ parsed: PdfTabParseResult; rawChars: number; usage: TokenUsage }> {
+  const { provider, base64Data, mimeType, signal, tuning } = opts;
+  const models = provider === 'openai' ? [OPENAI_TAB_MODEL] : GEMINI_FALLBACK_MODELS;
+  const tag = opts.pageIndex === undefined ? 'Tab' : `Strip ${opts.pageIndex + 1}/${opts.totalPages}`;
+  for (const [index, model] of models.entries()) {
+    signal?.throwIfAborted();
+    const label = `${tag} · Sending to ${model}…`;
+    opts.emit('connecting', label, { model, charsReceived: opts.priorChars, barsDetected: opts.priorBars }, label);
+    let lastUpdate = 0;
+    const progress = (chars: number, bars: number) => {
+      if (Date.now() - lastUpdate < 120) return;
+      lastUpdate = Date.now();
+      opts.emit('streaming', `${tag} · Receiving bars from ${model}…`, {
+        model, charsReceived: opts.priorChars + chars, barsDetected: opts.priorBars + bars,
       });
     };
-
-    const reqOpts = {
-      model,
-      tuning: opts.tuning,
-      mimeType: opts.mimeType,
-      pageIndex: opts.pageIndex,
-      totalPages: opts.totalPages,
-      omrContext: opts.omrContext,
-      priorContext: opts.priorContext,
-    };
-
-    let res = await streamGeminiPdf(
-      model,
-      opts.apiKey,
-      buildGeminiTabRequest(opts.base64Data, { ...reqOpts, minimal: false }),
-      onStreamChunk,
-    );
-
-    if (!res.ok && res.status === 400) {
-      opts.emit(
-        'connecting',
-        `${pageTag} · Retrying ${model} in standard JSON mode…`,
-        { model },
-        `${pageTag}: ${model} rejected schema (400) — retrying standard JSON`,
-      );
-      res = await streamGeminiPdf(
-        model,
-        opts.apiKey,
-        buildGeminiTabRequest(opts.base64Data, { ...reqOpts, minimal: true }),
-        onStreamChunk,
-      );
+    const payload = provider === 'openai'
+      ? buildOpenAiRequest(base64Data, mimeType, visionPrompt(opts), tabResponseSchema(tuning))
+      : buildGeminiTabRequest(base64Data, { ...opts, model });
+    let response = await streamTabAi(provider, model, payload, progress, signal);
+    if (provider === 'gemini' && response.status === 400) {
+      response = await streamTabAi(provider, model,
+        buildGeminiTabRequest(base64Data, { ...opts, model, minimal: true }), progress, signal);
     }
-
-    if (!res.ok) {
-      const detail = formatApiErrorDetail(res.status, res.errorBody ?? '');
-      attemptErrors.push(`${model} (${res.status}): ${detail}`);
-
-      if (res.status === 401 || res.status === 403) {
-        throw new Error(`Gemini API key error (${res.status}): ${detail}`);
-      }
-
-      if (isRetryableGeminiStatus(res.status) && nextModel) {
-        opts.emit(
-          'fallback',
-          `${pageTag} · ${model} unavailable (${res.status}) — switching to ${nextModel}…`,
-          { model: nextModel },
-          `${pageTag}: ${model} returned ${res.status} — failing over to ${nextModel}`,
-        );
+    const { ok, status, rawText, usage } = response;
+    if (!ok) {
+      const next = models[index + 1];
+      if (provider === 'gemini' && isRetryableGeminiStatus(status) && next) {
+        const message = `${model} unavailable (${status}). Trying ${next}…`;
+        opts.emit('fallback', message, { model: next }, message);
         continue;
       }
-
-      if (!nextModel) break;
-      continue;
+      const detail = status === 401 || status === 403 ? 'Check the API key in Settings.'
+        : status === 429 ? 'Check your quota or try again later.' : 'Try again or choose another provider.';
+      throw new Error(`${PROVIDER_NAME[provider]} (${status}). ${detail}`);
     }
-
-    if (!res.rawText) {
-      attemptErrors.push(`${model}: empty response (${res.finishReason ?? 'unknown'})`);
-      continue;
-    }
-
-    opts.emit('parsing', `${pageTag} · Verifying bars from ${model}…`, {
-      model,
-      charsReceived: opts.priorChars + res.rawText.length,
-    });
-
-    try {
-      const parsed = parseGeminiTabResponse(res.rawText, model, opts.tuning, opts.priorBars > 0);
-      return { parsed, rawChars: res.rawText.length };
-    } catch (parseErr) {
-      attemptErrors.push(parseErr instanceof Error ? parseErr.message : String(parseErr));
-      if (nextModel) {
-        opts.emit(
-          'fallback',
-          `${pageTag} · ${model} output unreadable — retrying with ${nextModel}…`,
-          { model: nextModel },
-          `${pageTag}: ${model} returned unparseable bars — switching to ${nextModel}`,
-        );
-        continue;
-      }
-      throw parseErr;
-    }
+    opts.emit('parsing', `${tag} · Verifying bars…`, { model, charsReceived: opts.priorChars + rawText.length });
+    const parsed = parseTabResponse(rawText, model, tuning, opts.priorBars > 0, provider, true);
+    return { parsed, rawChars: rawText.length, usage };
   }
-
-  throw new Error(`${pageTag} failed (${attemptErrors.join(' | ')})`);
+  throw new Error('No transcription model available.');
 }
 
-/**
- * Transcribes annotated system strips sequentially with LEGATO 2 prior-strip carry-over (§2.2)
- * and zero-cost local `rasterTabOmr` fret/string context (§2.5).
- */
-async function transcribeVisionStripChunks(
+/** Only completed strips contribute to the score and subsequent context. */
+export async function transcribeVisionStripChunks(
   chunks: readonly VisionStripChunk[],
-  tuning: GuitarTuningConfig | undefined,
-  apiKey: string,
-  emit: (
-    phase: PdfImportProgress['phase'],
-    message: string,
-    extra?: Partial<Omit<PdfImportProgress, 'phase' | 'message' | 'logs'>>,
-    appendLog?: string,
-  ) => void,
-): Promise<{ stitched: PdfTabParseResult; totalChars: number }> {
-  const chunkResults: PdfTabParseResult[] = [];
-  const accumulatedBars: TabBar[] = [];
+  tuning: GuitarTuningConfig,
+  provider: TabProvider,
+  emit: ProgressEmitter,
+  signal?: AbortSignal,
+) {
+  const results: PdfTabParseResult[] = [];
+  const bars: TabBar[] = [];
+  const usage = { input: 0, output: 0 };
   let activeBpm: number | undefined;
   let totalChars = 0;
-
-  for (let c = 0; c < chunks.length; c++) {
-    const chunk = chunks[c]!;
-    const priorContext = formatPriorStripContext(accumulatedBars, activeBpm);
-    const { parsed, rawChars } = await requestGeminiWithFailover({
-      tuning,
-      base64Data: chunk.base64Png,
-      mimeType: 'image/png',
-      apiKey,
-      pageIndex: c,
-      totalPages: chunks.length,
+  for (const [index, chunk] of chunks.entries()) {
+    const result = await transcribeStrip({
+      provider, tuning, signal, emit,
+      base64Data: chunk.base64Png, mimeType: 'image/png',
+      pageIndex: index, totalPages: chunks.length,
       omrContext: chunk.omrContext,
-      priorContext,
-      priorChars: totalChars,
-      priorBars: accumulatedBars.length,
-      emit,
+      priorContext: formatPriorStripContext(bars, activeBpm),
+      priorChars: totalChars, priorBars: bars.length,
     });
-    chunkResults.push(parsed);
-    accumulatedBars.push(...parsed.bars);
+    const { parsed } = result;
+    results.push(parsed);
+    bars.push(...parsed.bars);
     if (parsed.bpm) activeBpm = parsed.bpm;
-    for (const b of parsed.bars) {
-      if (b.bpm) activeBpm = b.bpm;
+    for (const bar of parsed.bars) {
+      if (bar.bpm) activeBpm = bar.bpm;
     }
-    totalChars += rawChars;
-
-    const omrTag = chunk.omrContext ? ' + local OMR anchor' : '';
-    emit(
-      'parsing',
-      `Completed ${c + 1}/${chunks.length} strips (${chunk.label} · ${accumulatedBars.length} bars)…`,
-      { model: parsed.model, charsReceived: totalChars, barsDetected: accumulatedBars.length },
-      `Strip ${c + 1}/${chunks.length} (${chunk.label}${omrTag}): ${parsed.bars.length} bars by ${parsed.model ?? GEMINI_TAB_MODEL}`,
-    );
+    usage.input += result.usage.input;
+    usage.output += result.usage.output;
+    totalChars += result.rawChars;
+    const message = `Completed strip ${index + 1}/${chunks.length} · ${chunk.label} · ${bars.length} bars`;
+    emit('parsing', message, { model: parsed.model, charsReceived: totalChars, barsDetected: bars.length }, message);
   }
-
-  return { stitched: stitchParsedTabPages(chunkResults), totalChars };
+  return { stitched: stitchParsedTabPages(results), totalChars, usage };
 }
 
-/**
- * Uses Gemini 4 Hydrogen with high-DPI system-by-system Vision OMR (plus local OMR-as-Context
- * and sequential prior-strip continuity), live SSE streaming progress, and automatic failover.
- */
-async function parseWithGeminiPdf(
-  file: File,
-  apiKey: string,
-  onProgress?: (progress: PdfImportProgress) => void,
-  tuning?: GuitarTuningConfig,
+export interface VisualImportOptions {
+  provider?: TabProvider;
+  forceAi?: boolean;
+  staffPage?: number;
+  tuning?: GuitarTuningConfig;
+  signal?: AbortSignal;
+  onProgress?: (progress: PdfImportProgress) => void;
+}
+
+async function transcribeFile(
+  file: File, options: VisualImportOptions, isPdf: boolean,
 ): Promise<PdfTabParseResult> {
-  if (file.size > MAX_INLINE_PDF_BYTES) {
-    throw new Error(
-      `PDF is ${(file.size / (1024 * 1024)).toFixed(1)} MB, which exceeds the 18 MB inline Gemini upload limit. Try a smaller PDF or split the pages.`,
-    );
-  }
-
-  const logs: string[] = [];
-  const emit = (
-    phase: PdfImportProgress['phase'],
-    message: string,
-    extra?: Partial<Omit<PdfImportProgress, 'phase' | 'message' | 'logs'>>,
-    appendLog?: string,
-  ) => {
-    if (appendLog) logs.push(appendLog);
-    onProgress?.({ phase, message, logs: [...logs], ...extra });
-  };
-
-  emit('encoding', 'Rendering high-DPI staff strips & local OMR anchors…', undefined, `Preparing ${file.name} (${(file.size / 1024).toFixed(0)} KB)`);
-  const bundle = await renderAnnotatedPdfChunks(file, tuning);
-
-  try {
-    if (bundle && bundle.chunks.length > 0) {
-      const omrCount = bundle.chunks.filter((c) => Boolean(c.omrContext)).length;
-      emit(
-        'encoding',
-        `Prepared ${bundle.chunks.length} color-guided system strips across ${bundle.totalPages} pages…`,
-        undefined,
-        `Detected ${bundle.chunks.length} system strips (${omrCount} with local OMR fret/string drafts) across ${bundle.totalPages} pages`,
-      );
-
-      const { stitched, totalChars } = await transcribeVisionStripChunks(
-        bundle.chunks, tuning ?? bundle.page1Tuning, apiKey, emit,
-      );
-      const finalResult: PdfTabParseResult = {
-        ...stitched,
-        title: stitched.title ?? bundle.page1Title,
-        artist: stitched.artist ?? bundle.page1Artist,
-      };
-      emit(
-        'done',
-        `Imported ${finalResult.bars.length} bars across ${bundle.totalPages} pages`,
-        { model: finalResult.model, charsReceived: totalChars, barsDetected: finalResult.bars.length },
-        `Success: ${finalResult.bars.length} bars stitched cleanly across ${bundle.chunks.length} annotated strips`,
-      );
-      return finalResult;
+  const { provider, signal } = options;
+  if (!provider) throw new TabKeyRequiredError();
+  if (file.size > MAX_INLINE_PDF_BYTES) throw new Error('Split the score into files smaller than 18 MB.');
+  const emit = progressEmitter(options);
+  signal?.throwIfAborted();
+  emit('encoding', 'Preparing annotated tab strips…');
+  const bundle = isPdf ? await renderAnnotatedPdfChunks(file, options) : null;
+  const tuning = options.tuning ?? bundle?.page1Tuning ?? DEFAULT_GUITAR_TUNING_CONFIG;
+  const chunks = isPdf ? bundle?.chunks : await renderAnnotatedImageChunks(file, SYSTEMS_PER_CHUNK, tuning);
+  signal?.throwIfAborted();
+  let parsed: PdfTabParseResult;
+  let chars: number;
+  if (chunks?.length) {
+    const result = await transcribeVisionStripChunks(chunks, tuning, provider, emit, signal);
+    parsed = result.stitched;
+    chars = result.totalChars;
+  } else {
+    // Never upload the original PDF on a canvas/decoder failure.
+    if (isPdf) {
+      throw new Error('Could not render the PDF. Try exporting the pages as images.');
     }
-
-    // Fallback path (headless/non-canvas environments): send full PDF inline
-    const base64 = arrayBufferToBase64(await file.arrayBuffer());
-    const { parsed, rawChars } = await requestGeminiWithFailover({
-      tuning,
-      base64Data: base64,
-      mimeType: 'application/pdf',
-      apiKey,
-      priorChars: 0,
-      priorBars: 0,
-      emit,
+    const result = await transcribeStrip({
+      provider, tuning, signal, emit, base64Data: arrayBufferToBase64(await file.arrayBuffer()),
+      mimeType: resolveImageMimeType(file), priorChars: 0, priorBars: 0,
     });
-    emit(
-      'done',
-      `Imported ${parsed.bars.length} bars from ${parsed.model ?? GEMINI_TAB_MODEL}`,
-      { model: parsed.model, charsReceived: rawChars, barsDetected: parsed.bars.length },
-      `Success: ${parsed.bars.length} bars transcribed by ${parsed.model ?? GEMINI_TAB_MODEL}`,
-    );
-    return parsed;
-  } catch (err) {
-    if (err instanceof Error && err.message.startsWith('Gemini API key error')) {
-      throw err;
-    }
-    try {
-      emit('fallback', 'All Gemini endpoints busy — checking PDF for local ASCII text…', undefined, 'Trying offline PDF text fallback');
-      return await parseLocallyFromPdfText(file, onProgress, logs, tuning);
-    } catch {
-      throw new Error(
-        `PDF tab import could not complete (${err instanceof Error ? err.message : String(err)}).`,
-      );
-    }
+    parsed = result.parsed;
+    chars = result.rawChars;
   }
+  signal?.throwIfAborted();
+  emit('done', `Imported ${parsed.bars.length} bars`, {
+    model: parsed.model, charsReceived: chars, barsDetected: parsed.bars.length,
+  });
+  return {
+    ...parsed, title: parsed.title || bundle?.page1Title || file.name.replace(/\.[^.]+$/, ''),
+    artist: parsed.artist ?? bundle?.page1Artist,
+  };
 }
 
 /** Extracts text-based ASCII tabs directly from a PDF offline using pdfjs-dist. */
@@ -1075,6 +861,7 @@ async function parseLocallyFromPdfText(
   onProgress?: (progress: PdfImportProgress) => void,
   priorLogs: string[] = [],
   tuning?: GuitarTuningConfig,
+  signal?: AbortSignal,
 ): Promise<PdfTabParseResult> {
   const logs = [...priorLogs, 'Reading PDF text locally…'];
   onProgress?.({ phase: 'parsing', message: 'Extracting text from PDF locally…', logs: [...logs] });
@@ -1088,7 +875,8 @@ async function parseLocallyFromPdfText(
 
   try {
     const doc = await loadingTask.promise;
-    for (let p = 1; p <= Math.min(doc.numPages, 25); p++) {
+    for (let p = 1; p <= doc.numPages; p++) {
+      signal?.throwIfAborted();
       const page = await doc.getPage(p);
       try {
         const content = await page.getTextContent();
@@ -1120,7 +908,7 @@ async function parseLocallyFromPdfText(
   const extracted = allLines.join('\n');
   const bars = parseAsciiTabToBars(extracted, tuning);
   if (bars.length === 0) {
-    throw new GeminiKeyRequiredError();
+    throw new TabKeyRequiredError();
   }
 
   onProgress?.({
@@ -1140,22 +928,14 @@ async function parseLocallyFromPdfText(
   };
 }
 
-/**
- * Hybrid PDF tab importer:
- *   1. Tier 1 (Native Vector PDF — Guitar Pro / MuseScore / LilyPond / guitarist.tools, >99% F1, <200 ms)
- *   2. Tier 2 (Gemini Vision — primary path for Ultimate Guitar & raster/scanned PDFs with full articulations & sections)
- *   3. Offline ASCII PDF text fallback when no Gemini API key is configured
- */
-export async function importTabPdf(
-  file: File,
-  geminiApiKey?: string,
-  onProgress?: (progress: PdfImportProgress) => void,
-  tuning?: GuitarTuningConfig,
-): Promise<PdfTabParseResult> {
+export async function importTabPdf(file: File, options: VisualImportOptions = {}): Promise<PdfTabParseResult> {
+  const { onProgress, tuning, signal } = options;
+  signal?.throwIfAborted();
+  if (options.forceAi) return transcribeFile(file, options, true);
   const logs: string[] = [];
   const fallbackTitle = file.name.replace(/\.pdf$/i, '');
 
-  // Step 1: Always check fast, exact Tier 1 Vector PDF extraction first (zero API cost, >99% accuracy)
+  // Keep recognized vector scores offline unless AI was explicitly requested.
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const vectorLocal = await parsePdfTabLocally(
@@ -1173,6 +953,7 @@ export async function importTabPdf(
       { vectorOnly: true, tuning },
     );
 
+    signal?.throwIfAborted();
     if (vectorLocal && vectorLocal.bars.length > 0) {
       return {
         title: vectorLocal.title,
@@ -1190,103 +971,17 @@ export async function importTabPdf(
     logs.push(`Vector PDF check note: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  // Step 2: Raster / Ultimate Guitar / Scanned PDFs -> route directly to Gemini Vision
-  const key = geminiApiKey?.trim();
-  if (key) {
-    logs.push(`Routing raster/image PDF directly to Gemini Vision (${GEMINI_TAB_MODEL})…`);
-    onProgress?.({
-      phase: 'encoding',
-      model: GEMINI_TAB_MODEL,
-      message: `Transcribing visual tab PDF with ${GEMINI_TAB_MODEL}…`,
-      logs: [...logs],
-    });
-    return parseWithGeminiPdf(file, key, onProgress, tuning);
-  }
-
-  // Step 3: No Gemini API key configured -> try selectable ASCII text, otherwise ask for Gemini key
-  return parseLocallyFromPdfText(file, onProgress, logs, tuning);
+  signal?.throwIfAborted();
+  if (options.provider) return transcribeFile(file, options, true);
+  return parseLocallyFromPdfText(file, onProgress, logs, tuning, signal);
 }
 
-function resolveImageMimeType(file: File): GeminiVisionMimeType {
+function resolveImageMimeType(file: File): VisionMimeType {
   if (file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name)) return 'image/jpeg';
   if (file.type === 'image/webp' || /\.webp$/i.test(file.name)) return 'image/webp';
   return 'image/png';
 }
 
-/**
- * Transcribes a standalone guitar tab image/screenshot (`.png`, `.jpg`, `.webp`) using
- * dark-mode auto-inversion, color-coded string guides, local `rasterTabOmr` OMR-as-Context,
- * sequential prior-strip carry-over, and Gemini Vision.
- */
-export async function importTabImage(
-  file: File,
-  geminiApiKey?: string,
-  onProgress?: (progress: PdfImportProgress) => void,
-  tuning?: GuitarTuningConfig,
-): Promise<PdfTabParseResult> {
-  if (file.size > MAX_INLINE_PDF_BYTES) {
-    throw new Error(
-      `Image is ${(file.size / (1024 * 1024)).toFixed(1)} MB, which exceeds the 18 MB upload limit.`,
-    );
-  }
-  const key = geminiApiKey?.trim();
-  if (!key) {
-    throw new GeminiKeyRequiredError();
-  }
-
-  const logs: string[] = [];
-  const emit = (
-    phase: PdfImportProgress['phase'],
-    message: string,
-    extra?: Partial<Omit<PdfImportProgress, 'phase' | 'message' | 'logs'>>,
-    appendLog?: string,
-  ) => {
-    if (appendLog) logs.push(appendLog);
-    onProgress?.({ phase, message, logs: [...logs], ...extra });
-  };
-
-  const fallbackTitle = file.name.replace(/\.(png|jpe?g|webp)$/i, '');
-  emit('encoding', 'Detecting TAB staves, dark-mode theme & local OMR anchors…', undefined, `Preparing image ${file.name}`);
-
-  const chunks = await renderAnnotatedImageChunks(file, SYSTEMS_PER_CHUNK, tuning);
-  if (chunks && chunks.length > 0) {
-    const omrCount = chunks.filter((c) => Boolean(c.omrContext)).length;
-    emit(
-      'encoding',
-      `Prepared ${chunks.length} color-guided strip(s) from image…`,
-      undefined,
-      `Detected ${chunks.length} strip(s) (${omrCount} with local OMR fret/string drafts)`,
-    );
-    const { stitched, totalChars } = await transcribeVisionStripChunks(chunks, tuning, key, emit);
-    const finalResult: PdfTabParseResult = {
-      ...stitched,
-      title: stitched.title || fallbackTitle,
-    };
-    emit(
-      'done',
-      `Imported ${finalResult.bars.length} bars from tab image`,
-      { model: finalResult.model, charsReceived: totalChars, barsDetected: finalResult.bars.length },
-      `Success: ${finalResult.bars.length} bars transcribed from ${file.name}`,
-    );
-    return finalResult;
-  }
-
-  // Fallback for headless/non-canvas environments: send raw image bytes directly
-  const base64 = arrayBufferToBase64(await file.arrayBuffer());
-  const { parsed, rawChars } = await requestGeminiWithFailover({
-    tuning,
-    base64Data: base64,
-    mimeType: resolveImageMimeType(file),
-    apiKey: key,
-    priorChars: 0,
-    priorBars: 0,
-    emit,
-  });
-  emit(
-    'done',
-    `Imported ${parsed.bars.length} bars from tab image`,
-    { model: parsed.model, charsReceived: rawChars, barsDetected: parsed.bars.length },
-    `Success: ${parsed.bars.length} bars transcribed by ${parsed.model ?? GEMINI_TAB_MODEL}`,
-  );
-  return { ...parsed, title: parsed.title || fallbackTitle };
+export function importTabImage(file: File, options: VisualImportOptions = {}): Promise<PdfTabParseResult> {
+  return transcribeFile(file, options, false);
 }

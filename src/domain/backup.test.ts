@@ -34,6 +34,23 @@ describe('backup (portable v2/v3 serialization)', () => {
     expect(parsed.tabLibrary).toBeUndefined();
   });
 
+  it.each([2, 3])('keeps credentials out of exports and v%i restores, even with legacy defaults', schemaVersion => {
+    const fields = { geminiApiKey: 'legacy', openaiApiKey: { value: 'secret' }, openAiApiKey: false, openAIApiKey: null };
+    const defaults = { ...createInitialPracticeData(), ...fields };
+    const data = { ...defaults, activeStageId: 'stage-3' };
+    const exported = JSON.parse(serializeBackup(data));
+    const restored = parseBackup(JSON.stringify({ app: 'guitarist.tools', schemaVersion, data }), defaults);
+    const oldBackup = parseBackup(JSON.stringify({ app: 'guitarist.tools', schemaVersion, data: {} }), defaults);
+    expect(restored.ok && restored.data.activeStageId).toBe('stage-3');
+    expect(oldBackup.ok).toBe(true);
+    for (const key of Object.keys(fields)) {
+      expect(exported.data).not.toHaveProperty(key);
+      expect(restored.ok && restored.data).not.toHaveProperty(key);
+      expect(oldBackup.ok && oldBackup.data).not.toHaveProperty(key);
+    }
+    expect(data).toMatchObject(fields);
+  });
+
   it('rejects malformed or unsupported backup files safely', () => {
     const bad = parseBackup('{"app":"other","schemaVersion":99}', createInitialPracticeData());
     expect(bad.ok).toBe(false);

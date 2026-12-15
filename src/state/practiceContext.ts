@@ -102,7 +102,6 @@ export interface PracticeContextValue {
   setGlobalRigEnabled: (enabled: boolean) => void;
   saveRigPreset: (rig: SavedRigPreset) => void;
   deleteRigPreset: (rigId: string) => void;
-  setGeminiApiKey: (key: string) => void;
   setLanguage: (locale: LocaleCode) => void;
   setCheckForUpdates: (enabled: boolean) => void;
   setLeftHandedMode: (enabled: boolean) => void;

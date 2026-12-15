@@ -502,7 +502,6 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
       setGlobalRigEnabled: vi.fn(),
       saveRigPreset: vi.fn(),
       deleteRigPreset: vi.fn(),
-      setGeminiApiKey: vi.fn(),
       setLanguage: vi.fn(),
       setCheckForUpdates: vi.fn(),
       setLeftHandedMode: vi.fn(),

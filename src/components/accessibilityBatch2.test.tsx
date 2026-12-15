@@ -14,7 +14,7 @@ import type { TrackJobRecord } from '../tracks/types';
 import { ExerciseActions } from './exercises/ExerciseActions';
 import { RouteErrorBoundary } from './layout/RouteErrorBoundary';
 import { LatencyTestBench } from './rhythm/LatencyTestBench';
-import { GeminiApiSettingsCard } from './settings/GeminiApiSettingsCard';
+import { TabAiSettingsCard } from './settings/TabAiSettingsCard';
 import { PracticeHeatmap } from './statistics/PracticeHeatmap';
 import { StudyIconPicker } from './studies/StudyIconPicker';
 import { resolveStudyIconGridNextIndex } from './studies/studyIconGrid';
@@ -40,7 +40,6 @@ function makePracticeCtx(): PracticeContextValue {
     data,
     setWorkspaceInstrument: () => undefined,
     setPracticeProfile: () => undefined,
-    setGeminiApiKey: () => undefined,
     selectRigPreset: () => undefined,
     saveRigPreset: () => undefined,
     deleteRigPreset: () => undefined,
@@ -107,7 +106,7 @@ describe('Batch 2 accessibility SSR & semantic contracts', () => {
     expect(emptyHtml).toContain('aria-live="polite"');
   });
 
-  it('LatencyTestBench radiogroup and GeminiApiSettingsCard visibility button satisfy ARIA & WCAG 2.5.3 contracts', () => {
+  it('LatencyTestBench radiogroup and TabAiSettingsCard visibility button satisfy ARIA & WCAG 2.5.3 contracts', () => {
     const latencyHtml = renderToStaticMarkup(
       wrapProviders(
         createElement(LatencyTestBench, {
@@ -136,10 +135,12 @@ describe('Batch 2 accessibility SSR & semantic contracts', () => {
     expect(latencyHtml).toMatch(/role="radio"[^>]*aria-checked="true"[^>]*tabindex="0"/);
     expect(latencyHtml).toMatch(/role="radio"[^>]*aria-checked="false"[^>]*tabindex="-1"/);
 
-    const geminiHtml = renderToStaticMarkup(
-      wrapProviders(createElement(GeminiApiSettingsCard)),
+    const settingsHtml = renderToStaticMarkup(
+      wrapProviders(createElement(TabAiSettingsCard)),
     );
-    expect(geminiHtml).toContain('Show<span class="sr-only"> API key</span>');
+    expect(settingsHtml).toContain('Show<span class="sr-only"> Gemini API key</span>');
+    expect(settingsHtml).toMatch(/type="password"[^>]*autocomplete="off"/i);
+    expect(settingsHtml).not.toContain('OpenAI API key');
   });
 
   it('PracticeHeatmap uses roving tabIndex with exactly one tabbable day cell', () => {

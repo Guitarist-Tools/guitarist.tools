@@ -73,23 +73,23 @@ describe('local file preflight', () => {
   it('looks past a cover page and reports a count without inventing pitches or making an API call', async () => {
     const network = vi.spyOn(globalThis, 'fetch');
     expect(await detectTabTuning(asPdf(new PdfPageCanvas(), staff(8)), 'guitar'))
-      .toEqual({ stringCount: 8, source: 'staff' });
+      .toEqual({ vector: true, stringCount: 8, source: 'staff', staffPage: 2 });
     expect(network).not.toHaveBeenCalled();
   });
 
   it('combines matching header and staff, and flags mismatches with the observed line count', async () => {
     const header = 'Tuning: 8-String Standard F# (F# B E A D G B E)';
     expect(await detectTabTuning(asPdf(staff(8, header)), 'guitar')).toEqual({
-      stringCount: 8, source: 'header', tuning: getTuningConfigByPresetId('8-standard'),
+      vector: true, stringCount: 8, source: 'header', tuning: getTuningConfigByPresetId('8-standard'),
     });
-    expect(await detectTabTuning(asPdf(staff(7, header)), 'guitar')).toEqual({ conflict: true, stringCount: 7 });
+    expect(await detectTabTuning(asPdf(staff(7, header)), 'guitar')).toEqual({ vector: true, conflict: true, stringCount: 7 });
   });
 
   it('requires fret evidence before treating five bare lines as bass TAB', async () => {
     const notation = new PdfPageCanvas();
     for (let i = 0; i < 5; i++) notation.drawLine(50, 100 + i * 10, 550, 100 + i * 10, { width: 0.6 });
     expect(await detectTabTuning(asPdf(notation), 'bass')).toEqual({});
-    expect(await detectTabTuning(asPdf(staff(5)), 'guitar')).toEqual({ stringCount: 5, source: 'staff' });
+    expect(await detectTabTuning(asPdf(staff(5)), 'guitar')).toEqual({ vector: true, stringCount: 5, source: 'staff' });
   });
 
   it('reads top-to-bottom labels from ASCII rows', async () => {

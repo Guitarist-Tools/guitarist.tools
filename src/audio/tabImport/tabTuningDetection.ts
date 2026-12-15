@@ -12,6 +12,8 @@ export interface TabTuningDetection {
   readonly tuning?: GuitarTuningConfig;
   readonly source?: 'header' | 'staff' | 'labels';
   readonly conflict?: boolean;
+  readonly vector?: boolean;
+  readonly staffPage?: number;
 }
 
 interface Evidence {
@@ -143,6 +145,8 @@ export async function detectTabTuning(
   signal?: AbortSignal,
 ): Promise<TabTuningDetection> {
   signal?.throwIfAborted();
+  let vector = false;
+  let staffPage: number | undefined;
   const evidence: Evidence = { headers: [], labels: [], counts: [] };
   const scan = (canvas: HTMLCanvasElement, expected?: GuitarStringCount) => {
     for (const sys of scanCanvas(canvas, expected)) {
@@ -159,8 +163,11 @@ export async function detectTabTuning(
           const expected = (evidence.headers[0] ?? evidence.labels[0])?.stringCount;
           const counts = await detectVectorStringCounts(page, ops, expected);
           signal?.throwIfAborted();
-          if (counts.length) evidence.counts.push(...counts);
-          else await withPageCanvas(page, canvas => scan(canvas, expected));
+          if (counts.length) {
+            vector = true;
+            evidence.counts.push(...counts);
+          } else await withPageCanvas(page, canvas => scan(canvas, expected));
+          if (p > 1 && evidence.counts.length) staffPage = p;
         } finally {
           page.cleanup();
         }
@@ -169,7 +176,7 @@ export async function detectTabTuning(
   } else if (/^image\/(jpeg|png|webp)$/.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name)) {
     await withImageCanvas(file, signal, scan);
   }
-  return resolveEvidence(evidence);
+  return { ...resolveEvidence(evidence), ...(vector ? { vector } : {}), ...(staffPage ? { staffPage } : {}) };
 }
 
 function cropHeader(canvas: HTMLCanvasElement): string | undefined {
@@ -188,11 +195,11 @@ function cropHeader(canvas: HTMLCanvasElement): string | undefined {
 }
 
 /** On demand only. Base64 PNG of the unmarked header and first staff, or the top region if uncertain. */
-export async function renderTabTuningCrop(file: File, signal?: AbortSignal): Promise<string | undefined> {
+export async function renderTabTuningCrop(file: File, signal?: AbortSignal, staffPage = 1): Promise<string | undefined> {
   signal?.throwIfAborted();
   if (!isPdf(file)) return withImageCanvas(file, signal, cropHeader);
   return withPdf(file, signal, async doc => {
-    const page = await doc.getPage(1);
+    const page = await doc.getPage(staffPage);
     try {
       return await withPageCanvas(page, cropHeader);
     } finally {

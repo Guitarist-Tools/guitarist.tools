@@ -36,6 +36,8 @@ mod runtime_pack;
 mod sidecars;
 mod storage;
 mod sync;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod tab_ai;
 mod temp_file;
 mod tone3000;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -1086,6 +1088,7 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Arc::new(updater::DesktopUpdaterState::default()))
+        .manage(tab_ai::TabAi::default())
         .on_page_load(mcp::page_load);
 
     let app = match builder
@@ -1185,6 +1188,14 @@ pub fn run() {
         .manage(sync_manager)
         .manage(dropped_files)
         .invoke_handler(tauri::generate_handler![
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            tab_ai::tab_ai_has_key,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            tab_ai::tab_ai_set_key,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            tab_ai::tab_ai_stream,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            tab_ai::tab_ai_cancel,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             mcp::desktop_mcp_status,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]

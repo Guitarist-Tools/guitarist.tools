@@ -46,7 +46,9 @@ Splits any audio/video song locally into Vocals, Drums, Bass, Guitar, Piano, and
 - **Linux GPU acceleration:** uses the pre-built SHA-256-verified CPU Studio Runtime Pack by default for fast setup. To install GPU-aware PyTorch wheels via `uv` instead, launch with `UV_TORCH_BACKEND=auto` (or e.g. `UV_TORCH_BACKEND=rocm7.2` / `cu130`) before setup; `cpu` keeps the pre-built pack.
 
 ### Scanned PDF Tab Import *(Optional)*
-Text-based tab PDFs import offline out of the box. For scanned/image PDFs, optionally add a Gemini API key in **Settings** (stored locally on your device only).
+Tab imports check PDF tuning and string count locally. Review the suggested tuning or choose your own. Guitar Pro, MusicXML and supported vector or text PDFs work offline.
+
+For scans and images, enter a Gemini key or, on desktop, an OpenAI key under **Settings → AI tab import**. Keys last for the session. Older backups may still contain a Gemini key. Imports send score images to the selected provider and can incur API charges. Automatic header reading is opt-in and sends the header and first staff when you select a scan. Select **Offline only** before picking a file to keep it local.
 
 ---
 

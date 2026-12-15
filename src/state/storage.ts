@@ -28,6 +28,7 @@ import { scrubDeletedWorkoutFromParked } from '../domain/modes/workspace';
 import {
   MAX_LOG_HISTORY,
   normalizePracticeDataWithDefaults,
+  withoutProviderKeys,
 } from '../domain/practiceNormalization';
 import { DEFAULT_TRACK_STUDIO_PREFS } from '../domain/trackStudioPrefs';
 import { getDefaultTuningForInstrument } from '../domain/tuning';
@@ -97,7 +98,7 @@ export function normalizePracticeData(
   defaults: PracticeData = createInitialPracticeData(),
   storedStudies: StudyLibrary = [],
 ): PracticeData {
-  if (!parsed || parsed.version !== 2) return defaults;
+  if (!parsed || parsed.version !== 2) return withoutProviderKeys(defaults);
   return normalizePracticeDataWithDefaults(parsed, defaults, storedStudies);
 }
 
@@ -194,7 +195,16 @@ export function readPracticeSnapshot(studies: StudyLibrary = []): { data: Practi
   try {
     const parsed = JSON.parse(raw) as Partial<PracticeData>;
     if (parsed?.version === 2) {
-      return { data: normalizePracticeData(parsed, undefined, studies), unreadable: false };
+      const clean = withoutProviderKeys(parsed);
+      if (clean !== parsed) {
+        // Preserve embedded legacy studies until they have migrated to IndexedDB.
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+        } catch {
+          // A blocked write must not discard readable practice history.
+        }
+      }
+      return { data: normalizePracticeData(clean, undefined, studies), unreadable: false };
     }
   } catch {
     // Malformed JSON is treated as unreadable so autosave pauses instead of overwriting it.
@@ -207,7 +217,7 @@ export function loadPracticeData(studies: StudyLibrary = []): PracticeData {
 }
 
 export function serializePracticeMetadata(data: PracticeData): string {
-  return JSON.stringify({ ...data, studies: undefined });
+  return JSON.stringify({ ...withoutProviderKeys(data), studies: undefined });
 }
 
 export function savePracticeData(data: PracticeData): string {

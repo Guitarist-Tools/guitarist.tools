@@ -1,7 +1,6 @@
 import type { InstrumentFamily } from '../../domain/modes/types';
-import { sameTuning } from '../../domain/tuning';
-import { parseTuningLineFromText, tuningFromStringLabels } from './printedTabTuning';
-import { renderTabTuningCrop, type TabTuningDetection } from './tabTuningDetection';
+import { printedTabTunings, tuningFromStringLabels } from './printedTabTuning';
+import { isTabPdf, renderTabTuningCrop, resolvePrintedTunings, type TabTuningDetection } from './tabTuningDetection';
 import { buildOpenAiRequest, streamTabAi } from './tabAiProvider';
 import { OPENAI_TAB_MODEL, type TabProvider } from './tabAiTransport';
 import { GEMINI_TAB_MODEL } from '../pdfTabImporter';
@@ -38,13 +37,12 @@ export async function readTabHeader(
   const reply = await streamTabAi(provider, model, payload, () => {}, signal);
   if (!reply.ok) return local;
   const result = JSON.parse(reply.rawText) as { header?: string; labels?: string[] };
-  const header = typeof result.header === 'string' ? parseTuningLineFromText(result.header, instrument) : undefined;
+  const headers = typeof result.header === 'string' ? printedTabTunings(result.header, instrument) : [];
   const labels = Array.isArray(result.labels) && result.labels.every(v => typeof v === 'string')
     ? tuningFromStringLabels(result.labels, instrument) : undefined;
-  const tuning = header ?? labels;
-  if (!tuning) return local;
-  if ((header && labels && !sameTuning(header, labels)) || (local.stringCount && local.stringCount !== tuning.stringCount)) {
-    return { ...local, conflict: true };
-  }
-  return { ...local, tuning, stringCount: tuning.stringCount, source: header ? 'header' : 'labels' };
+  return resolvePrintedTunings(local, [{
+    headers,
+    labels: labels ? [labels] : [],
+    sourcePage: isTabPdf(file) ? local.staffPage ?? 1 : undefined,
+  }]);
 }

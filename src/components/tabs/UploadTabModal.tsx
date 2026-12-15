@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { InstrumentFamily } from '../../domain/modes/types';
 import {
@@ -15,7 +15,6 @@ import {
 } from '../../domain/tabBuilder';
 import {
   formatTuningShortName,
-  formatTuningSummary,
   getDefaultTuningForStringCount,
   sameTuning,
   inferTuningInstrument,
@@ -39,7 +38,7 @@ import {
   canReadHeader, configuredProviders, OPENAI_TAB_MODEL, PROVIDER_NAME, type TabProvider,
 } from '../../audio/tabImport/tabAiTransport';
 import { readTabHeader } from '../../audio/tabImport/tabAiTuning';
-import { detectTabTuning, type TabTuningDetection } from '../../audio/tabImport/tabTuningDetection';
+import { detectTabTuning, isTabPdf, type TabTuningDetection } from '../../audio/tabImport/tabTuningDetection';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useTauriFileDrop } from '../../hooks/useTauriFileDrop';
@@ -47,6 +46,7 @@ import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import { Button, ModalDialog, SegmentedControl } from '../ui/Primitives';
+import { TabImportPreview } from './TabImportPreview';
 import { TabTuningControl } from './TabTuningControl';
 import styles from './UploadTabModal.module.css';
 
@@ -149,22 +149,36 @@ export function UploadTabModal({
   const visualFile = open && sourceMode === 'pdf' && selectedFile &&
     (/\.(pdf|png|jpe?g|webp)$/i.test(selectedFile.name) || /^(application\/pdf|image\/)/.test(selectedFile.type))
     ? selectedFile : null;
-  const readWith = !manualTuning && provider && canReadHeader(provider) ? provider : undefined;
-  const detection = preview?.file === visualFile && preview?.attempted === readWith ? preview?.result : undefined;
-  const inspecting = Boolean(visualFile && (!available || !detection));
-  const pdf = visualFile && (visualFile.type === 'application/pdf' || /\.pdf$/i.test(visualFile.name));
+  const tuningRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (visualFile) tuningRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [visualFile]);
+
+  // Keep an existing suggestion when the user adjusts a string. A manual choice
+  // on a new file must not start a paid header read.
+  const currentPreview = preview?.file === visualFile ? preview : undefined;
+  const readWith = provider && canReadHeader(provider) && (!manualTuning || currentPreview?.attempted === provider)
+    ? provider : undefined;
+  const detection = currentPreview?.attempted === readWith ? currentPreview?.result : undefined;
+  const pdf = visualFile && isTabPdf(visualFile);
   const offlineImage = choice === 'offline' && visualFile && !pdf;
-  const workspaceTuning = normalizeGuitarTuning(data.guitarTuning, mode.instrument.id);
   const detected = detection?.conflict ? undefined : detection?.tuning;
-  const tabTuning = manualTuning ?? detected ?? (detection?.stringCount && detection.stringCount !== workspaceTuning.stringCount
-    ? getDefaultTuningForStringCount(detection.stringCount, detection.stringCount === 6 ? mode.instrument.id : undefined)
-    : workspaceTuning);
+  const count = detection?.stringCount;
+  const tabTuning = useMemo(() => {
+    if (manualTuning) return manualTuning;
+    if (detected) return detected;
+    const workspace = normalizeGuitarTuning(data.guitarTuning, mode.instrument.id);
+    return count && count !== workspace.stringCount
+      ? getDefaultTuningForStringCount(count, count === 6 ? mode.instrument.id : undefined)
+      : workspace;
+  }, [manualTuning, detected, count, data.guitarTuning, mode.instrument.id]);
+  const inspecting = Boolean(visualFile && (!available || !detection));
   const bass = inferTuningInstrument(tabTuning) === 'bass';
   const trackRole = roleOverride ?? (bass ? 'bass' : 'rhythm');
   const trackName = nameOverride ?? (bass ? 'Bass' : 'Rhythm Guitar');
   const conflict = detection?.conflict || (detected
     ? !sameTuning(detected, tabTuning)
-    : detection?.stringCount && detection.stringCount !== tabTuning.stringCount);
+    : Boolean(count && count !== tabTuning.stringCount));
 
   useEffect(() => {
     if (!visualFile || !available) return;
@@ -176,7 +190,7 @@ export function UploadTabModal({
       if (signal.aborted) return;
       if (readWith && !local.conflict && !local.tuning && !local.vector) {
         const result = await readTabHeader(readWith, file, local, mode.instrument.id, signal).catch(() => local);
-        if (!signal.aborted) setPreview({ file, result, attempted: readWith, readBy: result.tuning ? readWith : undefined });
+        if (!signal.aborted) setPreview({ file, result, attempted: readWith, readBy: result.tuning || result.candidate ? readWith : undefined });
       } else {
         setPreview({ file, result: local, attempted: readWith });
       }
@@ -187,12 +201,12 @@ export function UploadTabModal({
     return () => controller.abort();
   }, [visualFile, mode.instrument.id, readWith, available]);
 
-  const selectTuning = (next: GuitarTuningConfig) => {
+  const selectTuning = (next: GuitarTuningConfig, useDetected = false) => {
     if (inferTuningInstrument(next) !== inferTuningInstrument(tabTuning)) {
       setTrackRole(null);
       if (TRACK_ROLE_OPTIONS.some(opt => opt.defaultName === nameOverride)) setTrackName(null);
     }
-    setTabTuning(next);
+    setTabTuning(useDetected ? undefined : next);
   };
 
   const [isParsing, setIsParsing] = useState(false);
@@ -439,7 +453,7 @@ export function UploadTabModal({
       }
     >
       <div inert={isParsing} className={styles.fields}>
-        <div className={styles.row}>
+        <div ref={tuningRow} className={styles.row}>
           <SegmentedControl<'pdf' | 'ascii'>
             ariaLabel={t('ui.tabSource')}
             value={sourceMode}
@@ -452,14 +466,12 @@ export function UploadTabModal({
           <TabTuningControl value={tabTuning} onChange={selectTuning} showLabel />
         </div>
         {visualFile && (
-          <div className={styles.fieldHint} role="status" aria-live="polite">
-            {inspecting ? t('tabs.checkTuning')
-              : conflict ? t('tabs.tuningConflict')
-              : detected && preview?.readBy ? t('tabs.aiHeader', { provider: PROVIDER_NAME[preview.readBy], tuning: formatTuningSummary(detected) })
-              : detected ? t('tabs.detectedTuning', { tuning: formatTuningSummary(detected) })
-              : detection?.stringCount ? t('tabs.detectedLines', { count: detection.stringCount })
-              : t('tabs.unknownTuning')}
-          </div>
+          <TabImportPreview
+            detection={detection}
+            readBy={currentPreview?.readBy}
+            conflict={conflict}
+            onUseSuggestion={() => detected && selectTuning(detected, true)}
+          />
         )}
 
         <div className={styles.field}>

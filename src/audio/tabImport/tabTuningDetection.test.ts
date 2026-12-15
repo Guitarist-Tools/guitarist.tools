@@ -4,6 +4,9 @@ import { barsToAsciiTab, parseAsciiTabToBars, structuredBarsToTabBars } from '..
 import { ALL_TUNING_PRESETS, formatTuningSummary, getTuningConfigByPresetId } from '../../domain/tuning';
 import { parseTuningLineFromText } from './pdfXObjectExtractor';
 import { detectTabTuning, renderTabTuningCrop } from './tabTuningDetection';
+import * as detection from './tabTuningDetection';
+import * as provider from './tabAiProvider';
+import { readTabHeader } from './tabAiTuning';
 import * as vision from './visionContextBuilder';
 
 describe('printed tuning evidence', () => {
@@ -73,23 +76,60 @@ describe('local file preflight', () => {
   it('looks past a cover page and reports a count without inventing pitches or making an API call', async () => {
     const network = vi.spyOn(globalThis, 'fetch');
     expect(await detectTabTuning(asPdf(new PdfPageCanvas(), staff(8)), 'guitar'))
-      .toEqual({ vector: true, stringCount: 8, source: 'staff', staffPage: 2 });
+      .toEqual({ vector: true, stringCount: 8, source: 'staff', staffPage: 2, sourcePage: 2 });
     expect(network).not.toHaveBeenCalled();
   });
 
   it('combines matching header and staff, and flags mismatches with the observed line count', async () => {
     const header = 'Tuning: 8-String Standard F# (F# B E A D G B E)';
     expect(await detectTabTuning(asPdf(staff(8, header)), 'guitar')).toEqual({
-      vector: true, stringCount: 8, source: 'header', tuning: getTuningConfigByPresetId('8-standard'),
+      vector: true, stringCount: 8, source: 'header', sourcePage: 1, tuning: getTuningConfigByPresetId('8-standard'),
     });
-    expect(await detectTabTuning(asPdf(staff(7, header)), 'guitar')).toEqual({ vector: true, conflict: true, stringCount: 7 });
+    expect(await detectTabTuning(asPdf(staff(7, header)), 'guitar')).toEqual({
+      vector: true, conflict: true, stringCount: 7, source: 'header', sourcePage: 1,
+      candidate: getTuningConfigByPresetId('8-standard'),
+    });
+  });
+
+  it('separates a named tuning from the fret numbers below it', async () => {
+    expect(await detectTabTuning(asPdf(new PdfPageCanvas(), staff(7, 'Tuning: 7-string Drop A')), 'guitar')).toEqual({
+      vector: true, stringCount: 7, staffPage: 2, source: 'header', sourcePage: 2,
+      tuning: getTuningConfigByPresetId('7-drop-a'),
+    });
+  });
+
+  it('distinguishes a tuning printed on the cover from the first playable page', async () => {
+    const cover = new PdfPageCanvas();
+    cover.drawText('Tuning: 7-string Drop A', 20, 50, { font: 'F1', size: 12 });
+    expect(await detectTabTuning(asPdf(cover, staff(7)), 'guitar')).toEqual({
+      vector: true, stringCount: 7, staffPage: 2, source: 'header', sourcePage: 1,
+      tuning: getTuningConfigByPresetId('7-drop-a'),
+    });
+  });
+
+  it('keeps the observed count but no candidate when two pages give different tunings', async () => {
+    const cover = new PdfPageCanvas();
+    cover.drawText('Tuning: D A D G B E', 20, 50, { font: 'F1', size: 12 });
+    expect(await detectTabTuning(asPdf(cover, staff(6, 'Tuning: E A D G B E')), 'guitar')).toEqual({
+      vector: true, conflict: true, stringCount: 6, staffPage: 2, source: 'staff', sourcePage: 2,
+    });
   });
 
   it('requires fret evidence before treating five bare lines as bass TAB', async () => {
     const notation = new PdfPageCanvas();
     for (let i = 0; i < 5; i++) notation.drawLine(50, 100 + i * 10, 550, 100 + i * 10, { width: 0.6 });
     expect(await detectTabTuning(asPdf(notation), 'bass')).toEqual({});
-    expect(await detectTabTuning(asPdf(staff(5)), 'guitar')).toEqual({ vector: true, stringCount: 5, source: 'staff' });
+    expect(await detectTabTuning(asPdf(staff(5)), 'guitar')).toEqual({ vector: true, stringCount: 5, source: 'staff', sourcePage: 1 });
+  });
+
+  it('distinguishes vertical open pitches from a horizontal tuning header', async () => {
+    const page = new PdfPageCanvas();
+    ['E4', 'B3', 'G3', 'D3', 'A2', 'D2'].forEach((pitch, i) => {
+      page.drawText(pitch, 20, 100 + i * 12, { font: 'F4', size: 9 });
+    });
+    expect(await detectTabTuning(asPdf(new PdfPageCanvas(), page), 'guitar')).toEqual({
+      stringCount: 6, source: 'labels', sourcePage: 2, tuning: getTuningConfigByPresetId('6-drop-d'),
+    });
   });
 
   it('reads top-to-bottom labels from ASCII rows', async () => {
@@ -98,7 +138,7 @@ describe('local file preflight', () => {
       page.drawText(pitch + '|---0---|', 20, 100 + i * 12, { font: 'F4', size: 9 });
     });
     expect(await detectTabTuning(asPdf(page), 'bass')).toEqual({
-      stringCount: 5, source: 'labels', tuning: getTuningConfigByPresetId('5-bass-standard'),
+      stringCount: 5, source: 'labels', sourcePage: 1, tuning: getTuningConfigByPresetId('5-bass-standard'),
     });
   });
 
@@ -133,5 +173,52 @@ describe('local file preflight', () => {
     expect(await renderTabTuningCrop(file)).toBe('cG5n');
     expect(drawImage).toHaveBeenCalledOnce();
     expect(crop.height).toBe(0);
+  });
+});
+
+describe('AI tuning evidence', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function reply(header: string, labels: string[] = []) {
+    vi.spyOn(provider, 'streamTabAi').mockResolvedValueOnce({
+      ok: true, status: 200, rawText: JSON.stringify({ header, labels }), usage: { input: 0, output: 0 },
+    });
+    return vi.spyOn(detection, 'renderTabTuningCrop').mockResolvedValueOnce('cG5n');
+  }
+
+  it('attributes labels to the page actually sent for recognition', async () => {
+    const file = asPdf(new PdfPageCanvas(), staff(7));
+    const signal = new AbortController().signal;
+    const crop = reply('', ['E', 'B', 'G', 'D', 'A', 'E', 'A']);
+    const local = { stringCount: 7, source: 'staff', sourcePage: 2, staffPage: 2 } as const;
+    expect(await readTabHeader('openai', file, local, 'guitar', signal)).toEqual({
+      ...local, source: 'labels', tuning: getTuningConfigByPresetId('7-drop-a'),
+    });
+    expect(crop).toHaveBeenCalledWith(file, signal, 2);
+  });
+
+  it('includes page one for a scanned PDF but no page for a screenshot', async () => {
+    const signal = new AbortController().signal;
+    const tuning = getTuningConfigByPresetId('6-drop-d');
+    reply('Tuning: Drop D');
+    expect(await readTabHeader('gemini', asPdf(staff(6)), {}, 'guitar', signal)).toEqual({
+      stringCount: 6, tuning, source: 'header', sourcePage: 1,
+    });
+    reply('Tuning: Drop D');
+    expect(await readTabHeader('openai', new File([], 'study.png'), {}, 'guitar', signal)).toStrictEqual({
+      stringCount: 6, tuning, source: 'header',
+    });
+  });
+
+  it('preserves local evidence if no tuning is read', async () => {
+    const local = { stringCount: 7, source: 'staff', sourcePage: 1 } as const;
+    reply('');
+    expect(await readTabHeader('openai', asPdf(staff(7)), local, 'guitar', new AbortController().signal)).toBe(local);
+  });
+
+  it('does not offer one of several conflicting printed tunings', async () => {
+    reply('Tuning: D A D G B E | Tuning: E A D G B E', ['E', 'B', 'G', 'D', 'A', 'D']);
+    expect(await readTabHeader('openai', asPdf(staff(6)), {}, 'guitar', new AbortController().signal))
+      .toEqual({ conflict: true });
   });
 });

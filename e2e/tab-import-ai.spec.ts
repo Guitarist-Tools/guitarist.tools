@@ -140,7 +140,12 @@ for (const name of ['OpenAI', 'Gemini'] as const) {
     await expect(modal.getByRole('status')).toContainText('8 tab lines detected');
     expect(await streams(page)).toEqual([]);
     await picker.selectOption(provider);
-    await expect(modal.getByRole('status')).toContainText('Tuning read by ' + name);
+    const status = modal.getByRole('status');
+    await expect(status).toContainText('Page 1 · Tuning header · Read by ' + name);
+    await modal.getByLabel('Tab tuning').selectOption('8-drop-e');
+    await expect(status).toContainText('Suggested tuning · 8-String F Standard');
+    await expect(status).toContainText('Read by ' + name);
+    await modal.getByRole('button', { name: 'Use suggestion' }).click();
     await expect(modal.getByLabel('Tab tuning')).toHaveValue('8-f-standard');
     expect(await streams(page)).toMatchObject([{ provider, kind: 'header', png: true }]);
     await modal.getByRole('button', { name: 'Import and edit' }).click();

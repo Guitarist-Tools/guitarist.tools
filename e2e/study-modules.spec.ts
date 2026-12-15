@@ -30,6 +30,9 @@ test('a blank exercise is silent and module badges follow attachments in all thr
   await expect(page.getByLabel('Count-In · Bars')).toHaveValue('0');
   await expect(page.getByRole('checkbox', { name: /rhythmic grid/i })).toHaveCount(0);
   await button('Save').click();
+  const row = page.getByRole('listitem').filter({ has: button(title) });
+  await expect(row).toBeVisible();
+  await expect(row.getByRole('group', { name: 'Modules' })).toHaveCount(0);
   await button(title).click();
   await expect(button('Play')).toHaveCount(0);
   await button('Practice metronome').click();
@@ -51,15 +54,15 @@ test('a blank exercise is silent and module badges follow attachments in all thr
   await expect(button('Play')).toHaveCount(0);
   await button('Tabs').click();
   await expect(button('Play')).toBeVisible();
-  await expect(badges).toHaveCount(0);
+  await expect(badges.locator('span')).toHaveText(['Tabs']);
   await button('Metronome').click();
   await expect(badges.locator('span')).toHaveText(['Tabs', 'Metronome']);
   await button('Remove · Metronome').click();
-  await expect(badges).toHaveCount(0);
+  await expect(badges.locator('span')).toHaveText(['Tabs']);
   await button('Metronome').click();
   await button('Save').first().click();
-  await expect(page.getByRole('listitem').filter({ has: button(title) }).getByRole('group', { name: 'Modules' })
-    .locator('span')).toHaveText(['Tabs', 'Metronome']);
+  await expect(row.getByRole('group', { name: 'Modules' }).locator('span')).toHaveText(['Tabs', 'Metronome']);
+  await expect(button(title)).toHaveAccessibleDescription(/^Tabs Metronome /);
   await button(title).click();
   await expect(badges.locator('span')).toHaveText(['Tabs', 'Metronome']);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -155,6 +158,23 @@ test('toggling the Guide Tones chord progression leaves the exercise unchanged',
 for (const mobile of [false, true]) {
   test.describe(mobile ? 'portrait touch' : 'desktop', () => {
     if (mobile) test.use({ viewport: { width: 393, height: 852 }, hasTouch: true });
+
+    test('a single module appears in the editor, library and practice header', async ({ page }) => {
+      const { button } = await openEditor(page, 'study-guitar-meshuggah');
+      const title = 'Djent-style 17-step rhythmic displacement cycle';
+      const badges = page.getByRole('group', { name: 'Modules', exact: true });
+      await expect(badges.locator('span')).toHaveText(['Tabs']);
+      await button('Cancel').click();
+
+      const row = page.getByRole('listitem').filter({ has: button(title) });
+      await expect(row.getByRole('group', { name: 'Modules' }).locator('span')).toHaveText(['Tabs']);
+      await expect(button(title)).toHaveAccessibleDescription(/^Tabs /);
+      await assertLayoutAndControlGeometry(page, 'Exercise library', { maxSelectHeightPx: 50 });
+      await button(title).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+      await expect(badges.locator('span')).toHaveText(['Tabs']);
+      await assertLayoutAndControlGeometry(page, title, { maxSelectHeightPx: 50 });
+    });
 
     test('keyboard removal and Undo return focus to a reachable module button', async ({ page }) => {
       const { choose, button } = await openEditor(page);

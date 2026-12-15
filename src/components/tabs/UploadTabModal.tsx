@@ -15,7 +15,6 @@ import {
 } from '../../domain/tabBuilder';
 import {
   formatTuningShortName,
-  formatTuningSummary,
   getDefaultTuningForStringCount,
   sameTuning,
   inferTuningInstrument,
@@ -43,6 +42,7 @@ import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import { Button, ModalDialog, SegmentedControl } from '../ui/Primitives';
+import { TabImportPreview } from './TabImportPreview';
 import { TabTuningControl } from './TabTuningControl';
 import styles from './UploadTabModal.module.css';
 
@@ -119,6 +119,11 @@ export function UploadTabModal({
   const visualFile = open && sourceMode === 'pdf' && selectedFile &&
     (/\.(pdf|png|jpe?g|webp)$/i.test(selectedFile.name) || /^(application\/pdf|image\/)/.test(selectedFile.type))
     ? selectedFile : null;
+  const tuningRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (visualFile) tuningRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [visualFile]);
+
   const detection = preview && preview.file === visualFile ? preview.result : undefined;
   const inspecting = Boolean(visualFile && !detection);
   const workspaceTuning = normalizeGuitarTuning(data.guitarTuning, mode.instrument.id);
@@ -131,7 +136,7 @@ export function UploadTabModal({
   const trackName = nameOverride ?? (bass ? 'Bass' : 'Rhythm Guitar');
   const conflict = detection?.conflict || (detected
     ? !sameTuning(detected, tabTuning)
-    : detection?.stringCount && detection.stringCount !== tabTuning.stringCount);
+    : Boolean(detection?.stringCount && detection.stringCount !== tabTuning.stringCount));
 
   useEffect(() => {
     if (!visualFile) return;
@@ -145,12 +150,12 @@ export function UploadTabModal({
     return () => controller.abort();
   }, [visualFile, mode.instrument.id]);
 
-  const selectTuning = (next: GuitarTuningConfig) => {
+  const selectTuning = (next: GuitarTuningConfig, useDetected = false) => {
     if (inferTuningInstrument(next) !== inferTuningInstrument(tabTuning)) {
       setTrackRole(null);
       if (TRACK_ROLE_OPTIONS.some(opt => opt.defaultName === nameOverride)) setTrackName(null);
     }
-    setTabTuning(next);
+    setTabTuning(useDetected ? undefined : next);
   };
 
   const [isParsing, setIsParsing] = useState(false);
@@ -389,7 +394,7 @@ export function UploadTabModal({
         </>
       }
     >
-      <div className={styles.row}>
+      <div ref={tuningRow} className={styles.row}>
         <SegmentedControl<'pdf' | 'ascii'>
           ariaLabel={t('ui.tabSource')}
           value={sourceMode}
@@ -402,13 +407,11 @@ export function UploadTabModal({
         <TabTuningControl value={tabTuning} onChange={selectTuning} showLabel />
       </div>
       {visualFile && (
-        <div className={styles.fieldHint} role="status" aria-live="polite">
-          {inspecting ? t('tabs.checkTuning')
-            : conflict ? t('tabs.tuningConflict')
-            : detected ? t('tabs.detectedTuning', { tuning: formatTuningSummary(detected) })
-            : detection?.stringCount ? t('tabs.detectedLines', { count: detection.stringCount })
-            : t('tabs.unknownTuning')}
-        </div>
+        <TabImportPreview
+          detection={detection}
+          conflict={conflict}
+          onUseSuggestion={() => detected && selectTuning(detected, true)}
+        />
       )}
 
       <div className={styles.field}>

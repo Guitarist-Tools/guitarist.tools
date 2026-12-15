@@ -10,46 +10,63 @@ import { isDarkModeRgba, renderTabImageToCanvas } from './visionContextBuilder';
 export interface TabTuningDetection {
   readonly stringCount?: GuitarStringCount;
   readonly tuning?: GuitarTuningConfig;
+  /** One consistent printed tuning contradicted by the staff. For display only. */
+  readonly candidate?: GuitarTuningConfig;
   readonly source?: 'header' | 'staff' | 'labels';
+  /** One-based PDF page containing the evidence. A tuning may precede the first staff. */
+  readonly sourcePage?: number;
   readonly conflict?: boolean;
+  readonly vector?: boolean;
+  readonly staffPage?: number;
 }
 
-interface Evidence {
+interface PrintedTunings {
   headers: GuitarTuningConfig[];
   labels: GuitarTuningConfig[];
-  counts: GuitarStringCount[];
+  sourcePage?: number;
 }
 
-function resolveEvidence({ headers, labels, counts }: Evidence): TabTuningDetection {
-  const tunings = [...headers, ...labels];
-  const tuning = tunings[0];
-  const staff = new Set(counts);
-  if (staff.size > 1) return { conflict: true };
-  const count = counts[0];
-  if (tuning) {
-    if ((count && count !== tuning.stringCount) || tunings.some(t => !sameTuning(tuning, t))) {
-      return { conflict: true, stringCount: count };
-    }
-    return { stringCount: tuning.stringCount, tuning, source: headers.length ? 'header' : 'labels' };
+/** Keep the observed line count when printed tunings disagree. Never select a conflicting tuning. */
+export function resolvePrintedTunings(staff: TabTuningDetection, pages: readonly PrintedTunings[]): TabTuningDetection {
+  const page = pages.find(p => p.headers.length) ?? pages.find(p => p.labels.length);
+  if (!page || staff.conflict) return staff;
+  const tuning = page.headers[0] ?? page.labels[0]!;
+  if (pages.some(p => [...p.headers, ...p.labels].some(t => !sameTuning(tuning, t)))) {
+    return { ...staff, conflict: true };
   }
-  return count ? { stringCount: count, source: 'staff' } : {};
+  const evidence: TabTuningDetection = {
+    ...staff,
+    source: page.headers.length ? 'header' : 'labels',
+    ...(page.sourcePage ? { sourcePage: page.sourcePage } : {}),
+  };
+  if (staff.stringCount && staff.stringCount !== tuning.stringCount) {
+    return { ...evidence, conflict: true, candidate: tuning };
+  }
+  return { ...evidence, stringCount: tuning.stringCount, tuning };
 }
 
 /** Read a vertical column of open-string labels, including text-based ASCII systems. */
-async function readPrintedTuning(page: PDFPageProxy, instrument: InstrumentFamily, evidence: Evidence) {
+async function readPrintedTuning(page: PDFPageProxy, instrument: InstrumentFamily): Promise<PrintedTunings> {
   const { items } = await page.getTextContent();
   const text: string[] = [];
+  let lastY: number | undefined;
   const labels: { x: number; y: number; note: string }[] = [];
   const leftMargin = page.view[0]! + (page.view[2]! - page.view[0]!) * 0.2;
   for (const item of items) {
     if (!('str' in item) || !item.str.trim()) continue;
     const value = item.str.trim();
+    const y = item.transform[5];
+    // Keep vertical string labels out of horizontal pitch lists and frets out of tuning names.
+    if (lastY !== undefined && Math.abs(lastY - y) >= 3 && !/\btuning\s*[:=]?\s*$/i.test(text.at(-1)!)) {
+      text.push('·');
+    }
+    lastY = y;
     text.push(value);
     const note = /^([A-G][#b♯♭]?\d?)(?:\s*[|:].*|)$/i.exec(value)?.[1];
     const x = item.transform[4];
-    if (note && x <= leftMargin) labels.push({ x, y: item.transform[5], note });
+    if (note && x <= leftMargin) labels.push({ x, y, note });
   }
-  evidence.headers.push(...printedTabTunings(text.join(' '), instrument));
+  const labelTunings: GuitarTuningConfig[] = [];
 
   labels.sort((a, b) => b.y - a.y);
   for (let start = 0; start < labels.length;) {
@@ -63,9 +80,10 @@ async function readPrintedTuning(page: PDFPageProxy, instrument: InstrumentFamil
       end++;
     }
     const tuning = tuningFromStringLabels(labels.slice(start, end).map(l => l.note), instrument);
-    if (tuning) evidence.labels.push(tuning);
+    if (tuning) labelTunings.push(tuning);
     start = end;
   }
+  return { sourcePage: page.pageNumber, headers: printedTabTunings(text.join(' '), instrument), labels: labelTunings };
 }
 
 function scanCanvas(canvas: HTMLCanvasElement, expectedCount?: GuitarStringCount) {
@@ -132,7 +150,7 @@ async function withImageCanvas<T>(file: File, signal: AbortSignal | undefined, v
   }
 }
 
-function isPdf(file: File) {
+export function isTabPdf(file: File) {
   return file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 }
 
@@ -143,24 +161,30 @@ export async function detectTabTuning(
   signal?: AbortSignal,
 ): Promise<TabTuningDetection> {
   signal?.throwIfAborted();
-  const evidence: Evidence = { headers: [], labels: [], counts: [] };
+  let vector = false;
+  let staffPage: number | undefined;
+  const printed: PrintedTunings[] = [];
+  const counts: GuitarStringCount[] = [];
   const scan = (canvas: HTMLCanvasElement, expected?: GuitarStringCount) => {
     for (const sys of scanCanvas(canvas, expected)) {
-      evidence.counts.push(sys.lineYs.length as GuitarStringCount);
+      counts.push(sys.lineYs.length as GuitarStringCount);
     }
   };
-  if (isPdf(file)) {
+  if (isTabPdf(file)) {
     await withPdf(file, signal, async (doc, ops) => {
-      for (let p = 1; p <= Math.min(doc.numPages, 3) && !evidence.counts.length; p++) {
+      for (let p = 1; p <= Math.min(doc.numPages, 3) && !counts.length; p++) {
         const page = await doc.getPage(p);
         try {
-          await readPrintedTuning(page, preferredInstrument, evidence);
+          printed.push(await readPrintedTuning(page, preferredInstrument));
           signal?.throwIfAborted();
-          const expected = (evidence.headers[0] ?? evidence.labels[0])?.stringCount;
-          const counts = await detectVectorStringCounts(page, ops, expected);
+          const expected = resolvePrintedTunings({}, printed).stringCount;
+          const vectorCounts = await detectVectorStringCounts(page, ops, expected);
           signal?.throwIfAborted();
-          if (counts.length) evidence.counts.push(...counts);
-          else await withPageCanvas(page, canvas => scan(canvas, expected));
+          if (vectorCounts.length) {
+            vector = true;
+            counts.push(...vectorCounts);
+          } else await withPageCanvas(page, canvas => scan(canvas, expected));
+          if (p > 1 && counts.length) staffPage = p;
         } finally {
           page.cleanup();
         }
@@ -169,7 +193,12 @@ export async function detectTabTuning(
   } else if (/^image\/(jpeg|png|webp)$/.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name)) {
     await withImageCanvas(file, signal, scan);
   }
-  return resolveEvidence(evidence);
+  const staff = { ...(vector ? { vector } : {}), ...(staffPage ? { staffPage } : {}) };
+  if (new Set(counts).size > 1) return { ...staff, conflict: true };
+  const stringCount = counts[0];
+  return resolvePrintedTunings(stringCount ? {
+    ...staff, stringCount, source: 'staff', ...(isTabPdf(file) ? { sourcePage: staffPage ?? 1 } : {}),
+  } : {}, printed);
 }
 
 function cropHeader(canvas: HTMLCanvasElement): string | undefined {
@@ -188,11 +217,11 @@ function cropHeader(canvas: HTMLCanvasElement): string | undefined {
 }
 
 /** On demand only. Base64 PNG of the unmarked header and first staff, or the top region if uncertain. */
-export async function renderTabTuningCrop(file: File, signal?: AbortSignal): Promise<string | undefined> {
+export async function renderTabTuningCrop(file: File, signal?: AbortSignal, staffPage = 1): Promise<string | undefined> {
   signal?.throwIfAborted();
-  if (!isPdf(file)) return withImageCanvas(file, signal, cropHeader);
+  if (!isTabPdf(file)) return withImageCanvas(file, signal, cropHeader);
   return withPdf(file, signal, async doc => {
-    const page = await doc.getPage(1);
+    const page = await doc.getPage(staffPage);
     try {
       return await withPageCanvas(page, cropHeader);
     } finally {

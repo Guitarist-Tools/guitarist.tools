@@ -15,6 +15,8 @@ import {
 } from '../../domain/tabBuilder';
 import {
   formatTuningShortName,
+  getDefaultTuningForStringCount,
+  sameTuning,
   inferTuningInstrument,
   normalizeGuitarTuning,
   resolveTuningForTabRole,
@@ -32,6 +34,7 @@ import {
   SUPPORTED_TAB_FILE_ACCEPT,
   type ImportedTabTrack,
 } from '../../audio/tabImport';
+import { detectTabTuning, type TabTuningDetection } from '../../audio/tabImport/tabTuningDetection';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useTauriFileDrop } from '../../hooks/useTauriFileDrop';
@@ -39,6 +42,7 @@ import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import { Button, ModalDialog, SegmentedControl } from '../ui/Primitives';
+import { TabImportPreview } from './TabImportPreview';
 import { TabTuningControl } from './TabTuningControl';
 import styles from './UploadTabModal.module.css';
 
@@ -97,24 +101,62 @@ export function UploadTabModal({
   const { data } = usePractice();
   const mode = useWorkspaceMode();
   const idPrefix = useId();
-  const isBassWorkspace = mode.instrument.id === 'bass';
 
   const [targetFolderId, setTargetFolderId] = useState<string>(defaultFolderId ?? '');
   const [songTitle, setSongTitle] = useState('');
   const [songArtist, setSongArtist] = useState('');
-  const [trackName, setTrackName] = useState(() => (isBassWorkspace ? 'Bass' : 'Rhythm Guitar'));
-  const [trackRole, setTrackRole] = useState<TabTrackRole>(() =>
-    isBassWorkspace ? 'bass' : 'rhythm',
-  );
+  const [nameOverride, setTrackName] = useState<string | null>(null);
+  const [roleOverride, setTrackRole] = useState<TabTrackRole | null>(null);
   const [bpmInput, setBpmInput] = useState('');
-  const [tabTuning, setTabTuning] = useState<GuitarTuningConfig>(() =>
-    normalizeGuitarTuning(data.guitarTuning, mode.instrument.id),
-  );
+  const [manualTuning, setTabTuning] = useState<GuitarTuningConfig>();
+  const [preview, setPreview] = useState<{ file: File; result: TabTuningDetection }>();
 
   const [sourceMode, setSourceMode] = useState<'pdf' | 'ascii'>('pdf');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [asciiInput, setAsciiInput] = useState('');
+
+  const visualFile = open && sourceMode === 'pdf' && selectedFile &&
+    (/\.(pdf|png|jpe?g|webp)$/i.test(selectedFile.name) || /^(application\/pdf|image\/)/.test(selectedFile.type))
+    ? selectedFile : null;
+  const tuningRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (visualFile) tuningRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [visualFile]);
+
+  const detection = preview && preview.file === visualFile ? preview.result : undefined;
+  const inspecting = Boolean(visualFile && !detection);
+  const workspaceTuning = normalizeGuitarTuning(data.guitarTuning, mode.instrument.id);
+  const detected = detection?.conflict ? undefined : detection?.tuning;
+  const tabTuning = manualTuning ?? detected ?? (detection?.stringCount && detection.stringCount !== workspaceTuning.stringCount
+    ? getDefaultTuningForStringCount(detection.stringCount, detection.stringCount === 6 ? mode.instrument.id : undefined)
+    : workspaceTuning);
+  const bass = inferTuningInstrument(tabTuning) === 'bass';
+  const trackRole = roleOverride ?? (bass ? 'bass' : 'rhythm');
+  const trackName = nameOverride ?? (bass ? 'Bass' : 'Rhythm Guitar');
+  const conflict = detection?.conflict || (detected
+    ? !sameTuning(detected, tabTuning)
+    : Boolean(detection?.stringCount && detection.stringCount !== tabTuning.stringCount));
+
+  useEffect(() => {
+    if (!visualFile) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void detectTabTuning(visualFile, mode.instrument.id, signal)
+      .catch(() => ({}))
+      .then(result => {
+        if (!signal.aborted) setPreview({ file: visualFile, result });
+      });
+    return () => controller.abort();
+  }, [visualFile, mode.instrument.id]);
+
+  const selectTuning = (next: GuitarTuningConfig, useDetected = false) => {
+    if (inferTuningInstrument(next) !== inferTuningInstrument(tabTuning)) {
+      setTrackRole(null);
+      if (TRACK_ROLE_OPTIONS.some(opt => opt.defaultName === nameOverride)) setTrackName(null);
+    }
+    setTabTuning(useDetected ? undefined : next);
+  };
 
   const [isParsing, setIsParsing] = useState(false);
   const [progress, setProgress] = useState<PdfImportProgress | null>(null);
@@ -146,7 +188,7 @@ export function UploadTabModal({
       return;
     }
     setSelectedFile(file);
-    if (!songTitle) setSongTitle(file.name.replace(/\.(pdf|png|jpe?g|webp|gp|gpx|musicxml|xml)$/i, ''));
+    if (!songTitle || songTitle === selectedFile?.name.replace(/\.[^.]+$/, '')) setSongTitle(file.name.replace(/\.(pdf|png|jpe?g|webp|gp|gpx|musicxml|xml)$/i, ''));
   };
 
   const handleDropPdf = (e: DragEvent<HTMLButtonElement>) => {
@@ -205,15 +247,13 @@ export function UploadTabModal({
           return;
         }
         sourceFileName = selectedFile.name;
-        const preferredInstrument: InstrumentFamily =
-          trackRole === 'bass' || inferTuningInstrument(tabTuning) === 'bass'
-            ? 'bass'
-            : mode.instrument.id;
+        const preferredInstrument: InstrumentFamily = inferTuningInstrument(tabTuning);
         const result = await importTabFromFile(
           selectedFile,
           geminiApiKey,
           setProgress,
           preferredInstrument,
+          tabTuning,
         );
         ascii = result.ascii;
         parsedBars = result.bars;
@@ -344,7 +384,7 @@ export function UploadTabModal({
           <Button variant="ghost" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" icon="upload_file" disabled={isParsing} onClick={() => void handleImport()}>
+          <Button variant="primary" icon="upload_file" disabled={isParsing || inspecting} onClick={() => void handleImport()}>
             {isParsing
               ? progress?.phase === 'streaming'
                 ? t('ui.receiving')
@@ -354,7 +394,7 @@ export function UploadTabModal({
         </>
       }
     >
-      <div className={styles.row}>
+      <div ref={tuningRow} className={styles.row}>
         <SegmentedControl<'pdf' | 'ascii'>
           ariaLabel={t('ui.tabSource')}
           value={sourceMode}
@@ -364,8 +404,15 @@ export function UploadTabModal({
             { value: 'ascii', label: t('ui.pasteAscii') },
           ]}
         />
-        <TabTuningControl value={tabTuning} onChange={setTabTuning} showLabel />
+        <TabTuningControl value={tabTuning} onChange={selectTuning} showLabel />
       </div>
+      {visualFile && (
+        <TabImportPreview
+          detection={detection}
+          conflict={conflict}
+          onUseSuggestion={() => detected && selectTuning(detected, true)}
+        />
+      )}
 
       <div className={styles.field}>
         <label htmlFor={folderSelectId}>{t('ui.folderPath')}</label>

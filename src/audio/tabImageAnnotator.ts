@@ -1,13 +1,15 @@
-/**
- * Deterministic pixel-level 6-string guitar TAB staff detector & visual guide annotator.
- * Finds exact horizontal string-line Y coordinates in any rendered PDF page or system strip,
- * slices multi-system pages into high-resolution system strips, and overlays subtle
- * color-coded string guides (`1:e` .. `6:E`) so Vision OMR models never miscount string lines.
- */
+/** Pixel-level guitar and bass TAB staff detection and visual guides. */
+import {
+  getDefaultTuningForStringCount,
+  getTuningStringLabels,
+  type GuitarStringCount,
+  type GuitarTuningConfig,
+} from '../domain/tuning';
+import { groupRasterStaffLines } from './tabImport/rasterTabGeometry';
 
 export interface DetectedTabSystem {
-  /** Exact Y pixel centers of the 6 horizontal staff lines: [e, B, G, D, A, E]. */
-  lineYs: [number, number, number, number, number, number];
+  /** String centers from the top (string 1) to the bottom of the staff. */
+  lineYs: number[];
   /** Leftmost & rightmost X coordinates of the horizontal staff lines. */
   staffLeftX: number;
   staffRightX: number;
@@ -18,30 +20,34 @@ export interface DetectedTabSystem {
   lineSpacing: number;
 }
 
-export const STRING_GUIDE_STYLES = [
-  { num: 1, label: '1:e', hex: '#2563eb', tint: 'rgba(37, 99, 235, 0.28)' },
-  { num: 2, label: '2:B', hex: '#16a34a', tint: 'rgba(22, 163, 74, 0.28)' },
-  { num: 3, label: '3:G', hex: '#ca8a04', tint: 'rgba(202, 138, 4, 0.30)' },
-  { num: 4, label: '4:D', hex: '#9333ea', tint: 'rgba(147, 51, 234, 0.30)' },
-  { num: 5, label: '5:A', hex: '#0891b2', tint: 'rgba(8, 145, 178, 0.30)' },
-  { num: 6, label: '6:E', hex: '#dc2626', tint: 'rgba(220, 38, 38, 0.30)' },
-] as const;
+const STRING_COLORS = [
+  { color: 'Blue', hex: '#2563eb', tint: 'rgba(37, 99, 235, 0.28)' },
+  { color: 'Green', hex: '#16a34a', tint: 'rgba(22, 163, 74, 0.28)' },
+  { color: 'Gold', hex: '#ca8a04', tint: 'rgba(202, 138, 4, 0.30)' },
+  { color: 'Purple', hex: '#9333ea', tint: 'rgba(147, 51, 234, 0.30)' },
+  { color: 'Teal', hex: '#0891b2', tint: 'rgba(8, 145, 178, 0.30)' },
+  { color: 'Red', hex: '#dc2626', tint: 'rgba(220, 38, 38, 0.30)' },
+  { color: 'Orange', hex: '#ea580c', tint: 'rgba(234, 88, 12, 0.30)' },
+  { color: 'Pink', hex: '#db2777', tint: 'rgba(219, 39, 119, 0.30)' },
+];
 
-interface HorizontalCandidate {
-  y: number;
-  minX: number;
-  maxX: number;
-  coverage: number;
+export function getStringGuideStyles(tuning: GuitarTuningConfig) {
+  return getTuningStringLabels(tuning).map((pitch, i) => ({
+    ...STRING_COLORS[i]!,
+    num: i + 1,
+    label: `${i + 1}:${pitch}`,
+  }));
 }
 
 /**
- * Scans an RGBA pixel buffer to locate all 6-line guitar TAB staves on the image.
+ * Scans an RGBA pixel buffer to locate guitar and bass TAB staves on the image.
  * Works on both full PDF pages (containing 4-8 systems) and individual extracted system strips.
  */
 export function detectTabSystemsInRgba(
   rgba: Uint8ClampedArray | Uint8Array,
   width: number,
   height: number,
+  expectedCount?: GuitarStringCount,
 ): DetectedTabSystem[] {
   if (width < 120 || height < 40) return [];
 
@@ -72,7 +78,7 @@ export function detectTabSystemsInRgba(
   }
 
   // 2. Collapse multi-pixel thick lines into single row centers, rejecting thick filled beams (> 5px tall)
-  const lines: HorizontalCandidate[] = [];
+  const lines: Array<{ y: number; lx: number; rx: number }> = [];
   let i = 0;
   while (i < rawRows.length) {
     let j = i;
@@ -92,83 +98,52 @@ export function detectTabSystemsInRgba(
       }
       lines.push({
         y: Math.round(weightedY / Math.max(1e-6, totalW)),
-        minX: best.minX,
-        maxX: best.maxX,
-        coverage: best.coverage,
+        lx: best.minX,
+        rx: best.maxX,
       });
     }
     i = j + 1;
   }
 
-  // 3. Group lines into evenly-spaced 6-line guitar TAB staves
-  const systems: DetectedTabSystem[] = [];
-  let cursor = 0;
-  while (cursor + 5 < lines.length) {
-    const slice = lines.slice(cursor, cursor + 6);
-    const gaps: number[] = [];
-    for (let g = 0; g < 5; g++) {
-      gaps.push(slice[g + 1]!.y - slice[g]!.y);
-    }
-    const medianGap = [...gaps].sort((a, b) => a - b)[2]!;
-    const minValidGap = Math.max(5, height * 0.004);
-    const maxValidGap = Math.min(80, height * 0.16);
+  const groups = groupRasterStaffLines(
+    lines, Math.max(5, height * 0.004), Math.min(80, height * 0.16), expectedCount,
+  );
+  const systems = groups.map(({ staffYs, lx, rx, gap }) => ({
+    lineYs: staffYs,
+    staffLeftX: lx,
+    staffRightX: rx,
+    cropTopY: Math.max(0, staffYs[0]! - Math.round(gap * 3.8)),
+    cropBottomY: Math.min(height - 1, staffYs.at(-1)! + Math.round(gap * 5.2)),
+    lineSpacing: gap,
+  }));
 
-    const minXSpread = Math.max(...slice.map((l) => l.minX)) - Math.min(...slice.map((l) => l.minX));
-    const maxXSpread = Math.max(...slice.map((l) => l.maxX)) - Math.min(...slice.map((l) => l.maxX));
-    const alignedEdges = minXSpread <= width * 0.06 && maxXSpread <= width * 0.06;
-
-    const isEven6LineStaff =
-      alignedEdges &&
-      medianGap >= minValidGap &&
-      medianGap <= maxValidGap &&
-      gaps.every((g) => Math.abs(g - medianGap) <= Math.max(2.5, medianGap * 0.22));
-
-    if (isEven6LineStaff) {
-      const lineYs = slice.map((l) => l.y) as [number, number, number, number, number, number];
-      const staffLeftX = Math.min(...slice.map((l) => l.minX));
-      const staffRightX = Math.max(...slice.map((l) => l.maxX));
-      const padAbove = Math.round(medianGap * 3.8);
-      const padBelow = Math.round(medianGap * 4.4);
-      systems.push({
-        lineYs,
-        staffLeftX,
-        staffRightX,
-        cropTopY: Math.max(0, lineYs[0] - padAbove),
-        cropBottomY: Math.min(height - 1, lineYs[5] + padBelow),
-        lineSpacing: medianGap,
-      });
-      cursor += 6;
-    } else {
-      cursor += 1;
-    }
-  }
-
-  // 4. Refine vertical crop boundaries between consecutive systems so adjacent rows never overlap or clip P.M./section headers
+  // Refine vertical crop boundaries between consecutive systems so adjacent rows never overlap or clip P.M./section headers
   for (let s = 0; s < systems.length - 1; s++) {
     const cur = systems[s]!;
     const next = systems[s + 1]!;
     if (cur.cropBottomY >= next.cropTopY) {
-      // Split roughly 54% below current staff (rhythm stems + P.M. + lyrics) and 46% above next staff (section + bends)
-      const gapSpan = next.lineYs[0] - cur.lineYs[5];
-      const splitY = cur.lineYs[5] + Math.round(gapSpan * 0.56);
-      cur.cropBottomY = Math.max(cur.lineYs[5] + 4, splitY);
-      next.cropTopY = Math.min(next.lineYs[0] - 4, splitY);
+      // Leave a little more space for rhythm beams below than for section names above.
+      const bottom = cur.lineYs.at(-1)!;
+      const splitY = bottom + Math.round((next.lineYs[0]! - bottom) * 0.56);
+      cur.cropBottomY = splitY;
+      next.cropTopY = splitY + 1;
     }
   }
 
   return systems;
 }
 
-/**
- * Draws a crisp annotated PNG canvas for a slice of 1-3 detected TAB systems from `sourceCanvas`:
- * - Adds a top color-key legend banner (`1:e` .. `6:E`)
- * - Tints each detected horizontal string line subtly with its unique string color
- * - Stamps crisp `1:e` .. `6:E` pill labels on BOTH left and right margins aligned to exact line Y!
- */
+/** Label the same string numbers and pitches used in the transcription prompt. */
 export function renderAnnotatedSystemsCanvas(
   sourceCanvas: HTMLCanvasElement,
   systems: readonly DetectedTabSystem[],
+  tuning?: GuitarTuningConfig,
 ): HTMLCanvasElement {
+  if (!systems.length) return sourceCanvas;
+  const count = systems[0]!.lineYs.length as GuitarStringCount;
+  const resolved = tuning ?? getDefaultTuningForStringCount(count);
+  if (systems.some((sys) => sys.lineYs.length !== resolved.stringCount)) return sourceCanvas;
+  const guides = getStringGuideStyles(resolved);
   const srcW = sourceCanvas.width;
   const legendH = 38;
   const marginX = 58;
@@ -190,7 +165,7 @@ export function renderAnnotatedSystemsCanvas(
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
 
-  // Top legend bar so Vision OMR maps colors & numbers 1..6 deterministically
+  // Top legend bar
   ctx.fillStyle = '#f8fafc';
   ctx.fillRect(0, 0, outCanvas.width, legendH);
   ctx.strokeStyle = '#cbd5e1';
@@ -203,15 +178,20 @@ export function renderAnnotatedSystemsCanvas(
   ctx.font = 'bold 14px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#0f172a';
-  ctx.fillText('STRING LINE GUIDE:', 16, legendH / 2);
-
-  let lx = 186;
-  for (const st of STRING_GUIDE_STYLES) {
+  const showTitle = outCanvas.width >= 186 + guides.length * 68;
+  if (showTitle) ctx.fillText('STRING LINE GUIDE:', 16, legendH / 2);
+  let lx = showTitle ? 186 : 8;
+  const stride = Math.min(82, (outCanvas.width - lx) / guides.length);
+  for (const st of guides) {
     ctx.fillStyle = st.hex;
-    ctx.fillRect(lx, legendH / 2 - 5, 16, 10);
-    ctx.fillStyle = '#0f172a';
-    ctx.fillText(st.label, lx + 22, legendH / 2);
-    lx += 82;
+    if (stride >= 60) {
+      ctx.fillRect(lx, legendH / 2 - 5, 16, 10);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText(st.label, lx + 22, legendH / 2);
+    } else {
+      ctx.fillText(st.label, lx, legendH / 2, stride - 2);
+    }
+    lx += stride;
   }
 
   let destY = legendH + 4;
@@ -223,8 +203,8 @@ export function renderAnnotatedSystemsCanvas(
     ctx.font = `bold ${fontPx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
     ctx.textBaseline = 'middle';
 
-    for (let sIdx = 0; sIdx < 6; sIdx++) {
-      const style = STRING_GUIDE_STYLES[sIdx]!;
+    for (let sIdx = 0; sIdx < guides.length; sIdx++) {
+      const style = guides[sIdx]!;
       const y = destY + (sys.lineYs[sIdx]! - sys.cropTopY);
 
       // Subtle translucent color guide right along the horizontal string line (digits remain 100% legible)

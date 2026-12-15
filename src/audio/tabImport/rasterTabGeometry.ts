@@ -1,9 +1,10 @@
 /**
  * Pure geometry helpers for Tier 2 raster tablature OMR:
- * connected components, 6-string staff + short-coda barline detection,
+ * connected components, variable-count staff + short-coda barline detection,
  * non-destructive staff-line erasure, curved parenthesis discrimination,
  * multi-bar rest detection, and surgical P.M. baseline-signature tracing.
  */
+import type { GuitarStringCount } from '../../domain/tuning';
 
 export interface BBox {
   x0: number;
@@ -59,8 +60,64 @@ export interface DetectedRasterStaff {
   readonly intervals: Array<[number, number]>;
 }
 
+interface HorizontalLine {
+  y: number;
+  lx: number;
+  rx: number;
+}
+
 /**
- * Detects ALL 6-line evenly-spaced horizontal TAB staves (supporting both single-system XObjects
+ * Match a whole run before accepting it. A five-line notation staff must never
+ * yield a four-string suffix, nor an eight-string staff a six-string prefix.
+ */
+export function groupRasterStaffLines(
+  lines: readonly HorizontalLine[],
+  minGap: number,
+  maxGap: number,
+  expectedCount?: GuitarStringCount,
+) {
+  const groups: Array<{ staffYs: number[]; gap: number; lx: number; rx: number }> = [];
+  let i = 0;
+  while (i + 3 < lines.length) {
+    const first = lines[i]!;
+    const gaps = [0, 1, 2].map((n) => lines[i + n + 1]!.y - lines[i + n]!.y);
+    const gap = gaps.sort((a, b) => a - b)[1]!;
+    const tol = Math.max(2.5, gap * 0.22);
+    if (gap < minGap || gap > maxGap || gaps.some((d) => Math.abs(d - gap) > tol)) {
+      i++;
+      continue;
+    }
+
+    const alignTol = Math.max(14, (first.rx - first.lx) * 0.08);
+    let end = i + 1;
+    while (end < lines.length) {
+      const line = lines[end]!;
+      if (Math.abs(line.y - lines[end - 1]!.y - gap) > tol ||
+          Math.abs(line.lx - first.lx) > alignTol || Math.abs(line.rx - first.rx) > alignTol) break;
+      end++;
+    }
+
+    const count = end - i;
+    if (count < 4) {
+      i++;
+      continue;
+    }
+    if (count <= 8 && (count !== 5 || expectedCount === 5)) {
+      const group = lines.slice(i, end);
+      groups.push({
+        staffYs: group.map((l) => l.y),
+        gap: (group[count - 1]!.y - first.y) / (count - 1),
+        lx: Math.min(...group.map((l) => l.lx)),
+        rx: Math.max(...group.map((l) => l.rx)),
+      });
+    }
+    i = end;
+  }
+  return groups;
+}
+
+/**
+ * Detects evenly-spaced horizontal TAB staves (supporting both single-system XObjects
  * and full-page multi-system scanned PDFs, as well as short final coda bars down to 6% width)
  * along with vertical measure barline intervals for each detected staff.
  */
@@ -68,6 +125,7 @@ export function detectAllStaffSystemsInGray(
   gray: Uint8Array,
   w: number,
   h: number,
+  expectedCount?: GuitarStringCount,
 ): DetectedRasterStaff[] {
   const minDark = Math.max(45, Math.floor(w * 0.055));
   const minSpan = Math.max(55, Math.floor(w * 0.06));
@@ -99,7 +157,7 @@ export function detectAllStaffSystemsInGray(
     else prev.push(item);
   }
 
-  const lines: Array<{ y: number; lx: number; rx: number }> = [];
+  const lines: HorizontalLine[] = [];
   for (const g of groups) {
     if (g.length <= 5) {
       const y = g.reduce((a, v) => a + v[0], 0) / g.length;
@@ -110,36 +168,14 @@ export function detectAllStaffSystemsInGray(
   }
 
   const results: DetectedRasterStaff[] = [];
-  let i = 0;
-  while (i <= lines.length - 6) {
-    const sl = lines.slice(i, i + 6);
-    const gaps = [
-      sl[1]!.y - sl[0]!.y,
-      sl[2]!.y - sl[1]!.y,
-      sl[3]!.y - sl[2]!.y,
-      sl[4]!.y - sl[3]!.y,
-      sl[5]!.y - sl[4]!.y,
-    ];
-    const med = [...gaps].sort((a, b) => a - b)[2]!;
-    if (med < 8 || med > 65) { i++; continue; }
-    const tol = Math.max(2.5, med * 0.18);
-    if (!gaps.every((g) => Math.abs(g - med) <= tol)) { i++; continue; }
-
-    const lx = Math.min(...sl.map((v) => v.lx));
-    const maxLx = Math.max(...sl.map((v) => v.lx));
-    const rx = Math.max(...sl.map((v) => v.rx));
-    const minRx = Math.min(...sl.map((v) => v.rx));
-    const alignTol = Math.max(14, (rx - lx) * 0.08);
-    if (maxLx - lx > alignTol || rx - minRx > alignTol) { i++; continue; }
-
-    const staffYs = sl.map((v) => v.y);
+  for (const { staffYs, lx, rx } of groupRasterStaffLines(lines, 8, 65, expectedCount)) {
     const y0 = Math.max(0, Math.round(staffYs[0]!));
-    const y5 = Math.min(h - 1, Math.round(staffYs[5]!));
-    const staffH = Math.max(1, y5 - y0 + 1);
+    const bottom = Math.min(h - 1, Math.round(staffYs.at(-1)!));
+    const staffH = Math.max(1, bottom - y0 + 1);
     const barCols: number[] = [];
     for (let x = lx; x <= rx; x++) {
       let dark = 0;
-      for (let y = y0; y <= y5; y++) {
+      for (let y = y0; y <= bottom; y++) {
         if (gray[y * w + x]! < 185) dark++;
       }
       if (dark / staffH >= 0.85) barCols.push(x);
@@ -159,23 +195,19 @@ export function detectAllStaffSystemsInGray(
     for (let b = 0; b < barXs.length - 1; b++) {
       if (barXs[b + 1]! - barXs[b]! >= 45) intervals.push([barXs[b]!, barXs[b + 1]!]);
     }
-    if (intervals.length > 0) {
-      results.push({ staffYs, intervals });
-      i += 6;
-    } else {
-      i++;
-    }
+    if (intervals.length > 0) results.push({ staffYs, intervals });
   }
   return results;
 }
 
-/** Detects the first 6-string staff and its barlines inside a single-system grayscale bitmap. */
+/** Detects the first TAB staff and its barlines inside a single-system grayscale bitmap. */
 export function detectStaffAndBarlines(
   gray: Uint8Array,
   w: number,
   h: number,
+  expectedCount?: GuitarStringCount,
 ): { staffYs: number[]; intervals: Array<[number, number]> } {
-  const all = detectAllStaffSystemsInGray(gray, w, h);
+  const all = detectAllStaffSystemsInGray(gray, w, h, expectedCount);
   return all[0] ?? { staffYs: [], intervals: [] };
 }
 
@@ -262,7 +294,7 @@ export function isSingleStringParen(mask: Uint8Array, w: number, h: number, gap:
   return bowLeft || bowRight;
 }
 
-/** Detects a thick horizontal multi-bar rest symbol (`|======|`) centered between strings 3 and 4. */
+/** Detects a thick horizontal multi-bar rest symbol centered on the staff. */
 export function isMultiBarRest(
   gray: Uint8Array,
   w: number,
@@ -272,8 +304,9 @@ export function isMultiBarRest(
   x1: number,
   gap: number,
 ): boolean {
-  const midY0 = Math.max(0, Math.round(staffYs[2]! + 3));
-  const midY1 = Math.min(h, Math.round(staffYs[3]! - 3));
+  const center = (staffYs[0]! + staffYs.at(-1)!) / 2;
+  const midY0 = Math.max(0, Math.round(center - gap / 2 + 3));
+  const midY1 = Math.min(h, Math.round(center + gap / 2 - 3));
   const barW = x1 - x0;
   if (midY1 - midY0 < 6 || barW < gap * 2.4) return false;
 
@@ -314,8 +347,8 @@ export function detectPmSpansInBar(
 ): Uint8Array {
   const barW = Math.max(1, x1 - x0);
   const pmMask = new Uint8Array(barW);
-  const y0 = Math.min(h - 1, Math.round(staffYs[5]! + gap * 2.95));
-  const y1 = Math.min(h, Math.round(staffYs[5]! + gap * 5.2));
+  const y0 = Math.min(h - 1, Math.round(staffYs.at(-1)! + gap * 2.95));
+  const y1 = Math.min(h, Math.round(staffYs.at(-1)! + gap * 5.2));
   const bandH = y1 - y0;
   if (bandH < 12) return pmMask;
 

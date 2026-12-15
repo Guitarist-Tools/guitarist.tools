@@ -1,3 +1,4 @@
+import { getTuningConfigByPresetId } from '../domain/tuning';
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildGeminiTabRequest,
@@ -196,7 +197,7 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
     });
     const dataPart = pageReq.contents[0]!.parts[1] as { inlineData: { mimeType: string } };
     expect(dataPart.inlineData.mimeType).toBe('image/png');
-    expect((pageReq.contents[0]!.parts[0] as { text: string }).text).toContain('PAGE 2 of 5');
+    expect((pageReq.contents[0]!.parts[0] as { text: string }).text).toContain('STRIP 2 of 5');
 
     const page1 = parseGeminiTabResponse(
       JSON.stringify({
@@ -428,4 +429,38 @@ describe('pdfTabImporter (Gemini 4 Hydrogen, structured bars, truncated recovery
       vi.unstubAllGlobals();
     }
   });
+});
+
+describe('physical strings and rhythm in visual imports', () => {
+  const tuning = getTuningConfigByPresetId('8-f-standard')!;
+  const bar = { steps: 16, notes: [6, 7, 8].map(s => ({ s, f: 0, t: 3, d: 2 })), rests: [{ t: 0, d: 3 }] };
+
+  it('keeps simultaneous low strings, including across recovery and stitching', () => {
+    const first = parseGeminiTabResponse(JSON.stringify({ bars: [bar] }), undefined, tuning);
+    const second = parseGeminiTabResponse('{"bars":[' + JSON.stringify(bar) + ',{"notes":', undefined, tuning);
+    const result = stitchParsedTabPages([first, second]);
+    expect(result.tuning).toEqual(tuning);
+    expect(result.ascii.split('\n')).toHaveLength(8);
+    expect(result.bars).toHaveLength(2);
+    for (const { columns } of result.bars) {
+      expect(columns[0]?.restDurationSteps).toBe(3);
+      expect(columns[3]?.notes.map(n => [n.stringIndex, n.midiNote, n.durationSteps]))
+        .toEqual([[5, 39, 2], [6, 34, 2], [7, 29, 2]]);
+    }
+  });
+
+  it('rejects a string outside the selected range before conversion', () => {
+    expect(() => parseGeminiTabResponse(JSON.stringify({ bars: [bar] }))).toThrow('Invalid string 7');
+  });
+
+  it.each(['4-bass-standard', '5-bass-standard', '6-bass-standard', '7-bb-standard', '8-f-standard'])(
+    'builds the prompt and schema from %s', id => {
+      const config = getTuningConfigByPresetId(id)!;
+      const req = buildGeminiTabRequest('image', { tuning: config });
+      const prompt = req.contents[0]!.parts[0]!.text!;
+      expect(prompt).toContain('Line ' + config.stringCount + ' = ');
+      expect(prompt).not.toContain('Line ' + (config.stringCount + 1) + ' = ');
+      expect(JSON.stringify(req.generationConfig.responseSchema)).toContain(config.stringCount + ' (bottom)');
+    },
+  );
 });

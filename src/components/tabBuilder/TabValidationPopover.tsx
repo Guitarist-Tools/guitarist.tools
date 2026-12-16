@@ -79,6 +79,7 @@ export function TabValidationPopover({
         <span className="material-symbols-outlined" aria-hidden="true">
           {hasErrors ? 'error' : hasWarnings ? 'warning' : 'check_circle'}
         </span>
+        <span className={styles.checkScoreVerboseLabel}>{t('ui.scoreCheck')}</span>
         <span className="mono-tabular">{totalCount === 0 ? 'OK' : totalCount}</span>
       </button>
 

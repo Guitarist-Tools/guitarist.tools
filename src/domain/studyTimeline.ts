@@ -59,9 +59,9 @@ function transposeTab(tab: Study['tab'], offset: number) {
   })) })) };
 }
 
-export function studyChords(s: Study, offset: number) {
+export function studyChords(s: Study, offset: number, sequence = s.harmony?.sequence) {
   const shifts = shapeOffsets(offset, 24);
-  const chords = s.harmony?.sequence.chords ?? [];
+  const chords = sequence?.chords ?? [];
   const fits = (grip: readonly (number | null)[] | null, n: number) =>
     !grip || grip.every(f => f === null || (f + n >= 0 && f + n <= 24));
   const common = shifts.find(n => chords.every(c => fits(c.frets, n)));
@@ -70,7 +70,7 @@ export function studyChords(s: Study, offset: number) {
     const slide = common ?? shifts.find(n => fits(grip, n));
     const frets = !offset ? grip : slide === undefined ? null : grip?.map(f => f === null ? null : f + slide);
     const voices = frets?.flatMap((fret, i) =>
-      fret === null ? [] : [s.harmony!.sequence.tuning.midiNotes[i]! + fret]);
+      fret === null ? [] : [sequence!.tuning.midiNotes[i]! + fret]);
     const intervals = getChordQuality(chord.quality).intervals;
     const pitches = voices ?? [36 + bassPitchClass(chord), ...[chord.lower, chord].flatMap(layer =>
       layer ? getChordQuality(layer.quality).intervals.map(n => n + layer.rootPc + (layer === chord && chord.lower ? 60 : 48)) : [])];
@@ -125,8 +125,10 @@ export interface StudyRange { from: number; to: number }
 
 export interface StudyOccurrence {
   index: number;
+  bar: number;
   iteration: number;
   chord: ReturnType<typeof studyChords>[number];
+  variation?: number;
 }
 
 export function studyMeterAt(study: Study, index: number): Meter {
@@ -225,7 +227,7 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
   cycle(harmony, round * length, (frame, index, iteration) => {
     frame.change = index;
     frame.occurrence = occurrences.length;
-    occurrences.push({ index, iteration, chord: chords[index]! });
+    occurrences.push({ index, iteration, bar: frame.bar, chord: chords[index]! });
   });
   const shift = steps.length ? total(rhythm.slice(0, mod(s.displacement, steps.length))) : 0;
   const attacks = steps.filter(step => step.action === 'play').length;

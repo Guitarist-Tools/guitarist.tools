@@ -21,7 +21,7 @@ type Fields = Record<string, unknown>;
 const materialFields = {
   rhythm: ['steps'],
   melody: ['mode', 'values'],
-  harmony: ['sequence', 'sequenceId', 'durations', 'source', 'showChordTab', 'voicingOptions'],
+  harmony: ['sequence', 'sequenceId', 'durations', 'source', 'showChordTab', 'voicingOptions', 'variationCycles'],
   scale: ['settings'],
   metronome: ['note', 'accent', 'sound', 'overrides'],
   tab: ['tuning', 'capo', 'bpm', 'bars', 'source'],

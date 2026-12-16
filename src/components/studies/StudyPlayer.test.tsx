@@ -1,7 +1,10 @@
 import { createElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeMetronome, newStudy, type Study } from '../../domain/studies';
+import { fromSequence, makeMetronome, newStudy, type Study } from '../../domain/studies';
+import { startSequence } from '../../domain/chordSequenceDraft';
+import { prepareVariations } from '../../domain/studyVariations';
+import { VariationControls } from './VariationControls';
 import { newBlankStudy } from '../../domain/studyModules';
 import { blankTab } from '../../domain/studyTab';
 import { createInitialPracticeData } from '../../state/storage';
@@ -96,8 +99,9 @@ vi.mock('../../i18n/useI18n', () => ({
   useI18n: () => ({ t: (key: string) => key }),
 }));
 
+const saveChordSequence = vi.hoisted(() => vi.fn());
 vi.mock('../../state/store', () => ({
-  usePractice: () => ({ data: createInitialPracticeData() }),
+  usePractice: () => ({ data: createInitialPracticeData(), saveChordSequence }),
 }));
 
 vi.mock('../../hooks/usePracticeActivityTracker', () => ({
@@ -362,6 +366,29 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
     expect(findElement(tree, el => el.props['aria-label'] === 'common.reset · tools.metronome')).not.toBeNull();
     tree = renderTree({ ...study, revision: 'rev-2' });
     expect(findElement(tree, el => el.props['aria-label'] === 'common.reset · tools.metronome')).toBeNull();
+  });
+
+  it('uses run-only variation overrides and saves a separate copy of the active row', () => {
+    const base = newStudy('guitar');
+    const sequence = startSequence('minor-ii-v', base.tuning, 'Cadence', 24);
+    const study = { ...base, harmony: fromSequence(base, sequence) };
+    const controls = (value: Study) => findElement(renderTree(value, { preview: true }), el => el.type === VariationControls)!;
+    expect(controls(study).props.plan).toBeUndefined();
+    (controls(study).props.onChange as (cycles: number) => void)(2);
+    expect(controls(study).props.plan).toBeTruthy();
+    expect(study.harmony.variationCycles).toBeUndefined();
+    expect(controls({ ...study, revision: 'next' }).props.plan).toBeUndefined();
+
+    const plan = prepareVariations({ ...study.harmony, variationCycles: 2 })!;
+    const buttons = VariationControls({ cycles: 2, disabled: true, plan, iteration: 2, row: 1,
+      offset: 0, onChange: vi.fn(), command: vi.fn() });
+    const save = findElement(buttons, el => el.props.children === 'study.saveVariation')!;
+    expect(save.props.disabled).toBe(false);
+    (save.props.onClick as () => void)();
+    expect(saveChordSequence).toHaveBeenCalledOnce();
+    expect(saveChordSequence.mock.calls[0]![0]).toMatchObject({ chords: plan.rows[1]!.chords, tuning: sequence.tuning });
+    expect(saveChordSequence.mock.calls[0]![0].id).not.toBe(sequence.id);
+    expect(study.harmony.source).toEqual(sequence);
   });
 
   it('renders an Add module CTA inside the blank study card when onEdit is supplied (L6)', () => {

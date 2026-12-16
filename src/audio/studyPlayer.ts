@@ -320,7 +320,8 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       // The lookahead can already contain the next downbeat. Keep its audio,
       // chart and attribution intact, and change only unscheduled cycles.
       plan = queueVariation(plan, action, through, visible?.timeline.occurrences[0]?.iteration ?? 0);
-      if (timeline.occurrences.at(-1)!.iteration > through) {
+      const last = timeline.occurrences.at(-1);
+      if (last && last.iteration > through) {
         timeline = withVariations(study, timeline, plan);
         frames = studyBarFrames(timeline, barIndex, mix.metronome);
         for (const bar of scheduledBars) if (bar.pass === pass) bar.timeline = timeline;

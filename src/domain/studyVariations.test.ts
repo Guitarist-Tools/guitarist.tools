@@ -3,7 +3,7 @@ import { startSequence } from './chordSequenceDraft';
 import { transposeSequence } from './chordTranspose';
 import { fromSequence, makeRhythm, materialHeader, newStudy, reviseStudy, validateStudy, type Study } from './studies';
 import { resolveStudy } from './studyTimeline';
-import { prepareVariations, queueVariation, variationAt, withVariations } from './studyVariations';
+import { playableVariation, prepareVariations, queueVariation, variationAt, withVariations, type VariationPlan } from './studyVariations';
 
 function example(): Study {
   const base = { ...newStudy('guitar'), title: 'Cadence' };
@@ -21,6 +21,9 @@ describe('progression variations', () => {
     expect(plan.rows[0]).toBe(harmony.sequence);
     expect([0, 1, 2, 3, 2 * plan.rows.length].map(i => variationAt(plan, i))).toEqual([0, 0, 1, 1, 0]);
     expect(prepareVariations({ ...harmony, variationCycles: undefined })).toBeUndefined();
+    for (const invalidCycles of [0, -2, 0.5, Number.POSITIVE_INFINITY, 1000]) {
+      expect(prepareVariations({ ...harmony, variationCycles: invalidCycles })).toBeUndefined();
+    }
     expect(prepareVariations({ ...harmony, voicingOptions: { strings: [] } })).toBeUndefined();
     expect(validateStudy({ ...study, harmony: { ...harmony, variationCycles: 0 } })).toBe(false);
     expect(validateStudy({ ...study, harmony: { ...harmony, variationCycles: 1.5 } })).toBe(false);
@@ -59,6 +62,52 @@ describe('progression variations', () => {
     expect(variationAt(released, 11)).toBe(1);
     expect(variationAt(released, 13)).toBe(2 % plan.rows.length);
     expect(variationAt(plan, 2)).toBe(1);
+  });
+
+  it('advances past an already-scheduled boundary on Next and preserves the queued row when followed by Hold', () => {
+    const study = example();
+    const oneCycle = prepareVariations({ ...study.harmony!, variationCycles: 1 })!;
+    expect(oneCycle.rows.length).toBeGreaterThanOrEqual(3);
+    // On cycles = 1, cycle 1 is already scheduled for row 1; Next must skip to row 2 immediately.
+    const skippedOnOne = queueVariation(oneCycle, 'next', 0, 0);
+    expect(variationAt(skippedOnOne, 0)).toBe(0);
+    expect(variationAt(skippedOnOne, 1)).toBe(2 % oneCycle.rows.length);
+    const skippedTwice = queueVariation(skippedOnOne, 'next', 0, 0);
+    expect(variationAt(skippedTwice, 1)).toBe(3 % oneCycle.rows.length);
+
+    // On cycles = 2, at the final cycle (through = 1), cycle 2 is already scheduled for row 1; Next skips to row 2.
+    const twoCycles = prepareVariations(study.harmony)!;
+    expect(variationAt(twoCycles, 2)).toBe(1);
+    const skippedAtEnd = queueVariation(twoCycles, 'next', 1, 0);
+    expect(variationAt(skippedAtEnd, 1)).toBe(0);
+    expect(variationAt(skippedAtEnd, 2)).toBe(2 % twoCycles.rows.length);
+
+    // Pressing Hold at the same boundary keeps the queued row from Next and holds it.
+    const heldAtSameBoundary = queueVariation(skippedAtEnd, 'hold', 1, 0);
+    expect(variationAt(heldAtSameBoundary, 1)).toBe(0);
+    expect(variationAt(heldAtSameBoundary, 2)).toBe(2 % twoCycles.rows.length);
+    expect(variationAt(heldAtSameBoundary, 10)).toBe(2 % twoCycles.rows.length);
+  });
+
+  it('falls back to original in playableVariation when transposition makes the scheduled row unplayable', () => {
+    const study = example();
+    const original = study.harmony!.sequence;
+    // Construct a row with an open-string chord spanning frets 0 and 4 so transposing down/up fails shape mode if invalid,
+    // or use a grip at fret 24 + 0 that cannot slide to any +1 semitone offset within 24 frets.
+    const unplayableRow = {
+      ...original,
+      chords: original.chords.map((chord, index) => (
+        index === 0 ? { ...chord, frets: [0, null, null, null, null, 24] } : chord
+      )),
+    };
+    const plan: VariationPlan = {
+      rows: [original, unplayableRow],
+      cycles: 1,
+      changes: [{ at: 0, row: 0, hold: false }],
+    };
+    expect(playableVariation(plan, 1, 0)).toBe(1);
+    expect(playableVariation(plan, 1, 1)).toBe(0);
+    expect(playableVariation(plan, 0, 1)).toBe(0);
   });
 
   it('shares the sounding key and grip with the saved variation and preserves the random melody', () => {

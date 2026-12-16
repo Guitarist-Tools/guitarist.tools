@@ -1,5 +1,31 @@
-import { expect, test } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
 import { assertLayoutAndControlGeometry, gotoAppRoute, stubExternalNetwork } from './helpers';
+
+async function assertWcagAA(page: Page, context: string) {
+  // Exclude the pre-existing ProgressionChart strip whose aria-label order is locked by giant-steps.spec.ts.
+  const results = await new AxeBuilder({ page })
+    .exclude('[role="group"][aria-label="Chord chart"]')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  const severe = results.violations.filter(v => v.impact === 'critical' || v.impact === 'serious');
+  const formatted = severe.map(v => {
+    const sample = v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(', ');
+    return `[${context}] ${v.impact?.toUpperCase()} ${v.id}: ${v.help} (${sample})`;
+  });
+  expect(formatted, `WCAG 2.1 AA violations:\n${formatted.join('\n')}`).toEqual([]);
+}
+
+async function assertLandmarkUnique(page: Page, context: string) {
+  const results = await new AxeBuilder({ page })
+    .withRules(['landmark-unique'])
+    .analyze();
+  const formatted = results.violations.map(v => {
+    const sample = v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(', ');
+    return `[${context}] ${v.id}: ${v.help} (${sample})`;
+  });
+  expect(formatted, `Landmark uniqueness violations:\n${formatted.join('\n')}`).toEqual([]);
+}
 
 test('the editor keeps Chord TAB independent from the chart and from authored tablature', async ({ page }) => {
   await stubExternalNetwork(page);
@@ -34,7 +60,10 @@ test('the editor keeps Chord TAB independent from the chart and from authored ta
   const firstBar = page.locator('[data-bar-index="0"]');
   await expect(firstBar.locator('svg text').filter({ hasText: 'Bmaj7' })).toBeVisible();
   await expect(firstBar.locator('[data-fret]').first()).toHaveAttribute('data-fret', '7');
+  await assertWcagAA(page, 'Chord TAB desktop');
   await copy.click();
+  await expect(confirmation).toBeVisible();
+  await assertWcagAA(page, 'CreateTabExerciseDialog');
   await confirmation.getByLabel('Exercise title').fill('Independent TAB');
   await confirmation.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(confirmation).toBeHidden();
@@ -45,6 +74,64 @@ test('the editor keeps Chord TAB independent from the chart and from authored ta
   await expect(firstBar.locator('svg text').filter({ hasText: 'Bmaj7' })).toBeVisible();
   await button('Edit').click();
   await expect(button('Edit tab')).toBeVisible();
+});
+
+test('Chord TAB with 1-bar authored TAB uses unique landmarks and Escape inside copy dialog preserves active bar range', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await page.addInitScript(() => {
+    if (localStorage.getItem('guitarist_tools_v2_data')) return;
+    localStorage.setItem('guitarist_tools_v2_data', JSON.stringify({
+      version: 2, workspaceMode: { instrument: 'guitar', profile: 'advanced' },
+    }));
+  });
+  await gotoAppRoute(page, '#/exercises');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const chordTab = page.getByRole('checkbox', { name: 'Chord TAB' });
+
+  // 1. Study displaying both Chord TAB and a 1-bar authored TAB must have unique region landmarks.
+  await button('New exercise').click();
+  await page.getByRole('combobox', { name: 'Template' }).selectOption('study-guitar-giant-steps');
+  await button('Tabs').click();
+  await chordTab.check();
+  await page.getByLabel('Exercise title', { exact: true }).fill('Both TABs');
+  await button('Save').first().click();
+  await button('Both TABs').click();
+  await expect(page.getByRole('region', { name: 'Chord TAB' })).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'Bars' })).toHaveCount(1);
+  await assertWcagAA(page, 'Chord TAB with 1-bar authored TAB');
+  await assertLandmarkUnique(page, 'Chord TAB with 1-bar authored TAB');
+
+  // 2. Pressing Escape inside "Copy to new TAB exercise" dialog closes it without clearing an active bar range.
+  await gotoAppRoute(page, '#/exercises');
+  await button('New exercise').click();
+  await page.getByRole('combobox', { name: 'Template' }).selectOption('study-guitar-meshuggah');
+  await button('Chord progression').click();
+  await page.getByRole('combobox', { name: 'Choose a shape' }).selectOption({ index: 1 });
+  await chordTab.check();
+  await page.getByLabel('Exercise title', { exact: true }).fill('Range Escape');
+  await button('Save').first().click();
+  await button('Range Escape').click();
+
+  const fromInput = page.getByLabel('Bars · From');
+  const toInput = page.getByLabel('Bars · To');
+  await fromInput.fill('2');
+  await fromInput.press('Enter');
+  await toInput.fill('3');
+  await toInput.press('Enter');
+  const clearRange = page.getByRole('button', { name: 'Clear selection' });
+  await expect(clearRange).toBeVisible();
+
+  await button('Copy to new TAB exercise').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await assertWcagAA(page, 'CreateTabExerciseDialog with active range');
+  // Focus a non-input button inside the dialog so the dialog guard (not the text-input guard) is exercised.
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(clearRange).toBeVisible();
+  await expect(fromInput).toHaveValue('2');
+  await expect(toInput).toHaveValue('3');
 });
 
 test.describe('phone', () => {
@@ -60,6 +147,7 @@ test.describe('phone', () => {
     await page.getByRole('checkbox', { name: 'Chord TAB' }).check();
     const copy = page.getByRole('button', { name: 'Copy to new TAB exercise' });
     await expect(copy).toBeEnabled();
+    await assertWcagAA(page, 'Chord TAB phone portrait');
     await assertLayoutAndControlGeometry(page, 'Chord TAB on phone', { maxSelectHeightPx: 44 });
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await expect.poll(() => copy.evaluate(button => {

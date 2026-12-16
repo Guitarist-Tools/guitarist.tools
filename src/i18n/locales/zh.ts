@@ -546,6 +546,8 @@ export const zh: TranslationDictionary = {
   'voicing.optional': "可选",
   'voicing.extensions': "允许兼容的延伸音",
   'voicing.title': "和弦排列",
+  'voicing.bass': "低音",
+  'voicing.saveAsNew': "另存为新和弦进行",
   'voicing.optimize': "优化声部进行",
   'voicing.suggest': "推荐变奏",
   'voicing.written': "按原谱",

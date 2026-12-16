@@ -546,6 +546,8 @@ export const es: TranslationDictionary = {
   'voicing.optional': "Opcional",
   'voicing.extensions': "Permitir extensiones compatibles",
   'voicing.title': "Disposiciones",
+  'voicing.bass': "Bajo",
+  'voicing.saveAsNew': "Guardar como nueva",
   'voicing.optimize': "Optimizar conducción de voces",
   'voicing.suggest': "Proponer variaciones",
   'voicing.written': "Como está escrito",

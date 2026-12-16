@@ -546,6 +546,8 @@ export const ru: TranslationDictionary = {
   'voicing.optional': "По желанию",
   'voicing.extensions': "Разрешить совместимые надстройки",
   'voicing.title': "Расположения",
+  'voicing.bass': "Бас",
+  'voicing.saveAsNew': "Сохранить как новую",
   'voicing.optimize': "Оптимизировать голосоведение",
   'voicing.suggest': "Предложить варианты",
   'voicing.written': "Как записано",

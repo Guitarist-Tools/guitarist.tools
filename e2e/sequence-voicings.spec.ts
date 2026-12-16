@@ -1,16 +1,17 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
-const tuning = { stringCount: 7, presetId: '7-bb-standard', midiNotes: [63,58,54,49,44,39,34] };
+const tuning = { stringCount: 7, presetId: '7-bb-standard', midiNotes: [63, 58, 54, 49, 44, 39, 34] };
 const sequence = {
   id: 'minor', name: 'Minor cadence', key: { rootPc: 6, mode: 'minor' }, tuning,
   chords: [
     { id: 'ii', spec: { rootPc: 8, quality: 'm7b5', inversion: 0, spacing: 'any' },
-      frets: [null,1,0,1,0,null,null], overlay: null },
+      frets: [null, 1, 0, 1, 0, null, null], overlay: null },
     { id: 'V', spec: { rootPc: 1, quality: '7alt', inversion: 0, spacing: 'spread' },
-      frets: [null,1,1,4,null,4,3], overlay: null },
+      frets: [null, 1, 1, 4, null, 4, 3], overlay: null },
     { id: 'i', spec: { rootPc: 6, quality: 'm7', inversion: 0, spacing: 'spread' },
-      frets: [null,null,3,3,1,3,null], overlay: null },
+      frets: [null, null, 3, 3, 1, 3, null], overlay: null },
   ],
 };
 
@@ -23,8 +24,11 @@ async function open(page: Page, route = '#/chords', repeats = 1) {
       version: 2, globalRigEnabled: true, workspaceMode: { instrument: 'guitar', profile: 'advanced' },
       guitarTuning: seq.tuning, chordSequences: [seq],
     }));
-  }, { ...sequence, chords: Array.from({ length: repeats }, (_, i) =>
-    sequence.chords.map(chord => ({ ...chord, id: chord.id + i }))).flat() });
+  }, {
+    ...sequence,
+    chords: Array.from({ length: repeats }, (_, i) =>
+      sequence.chords.map(chord => ({ ...chord, id: chord.id + i }))).flat(),
+  });
   await gotoAppRoute(page, route);
   const panel = page.getByRole('dialog', { name: /Voicings ·/ });
   const show = () => page.getByRole('button', { name: 'Voicings', exact: true }).click();
@@ -32,39 +36,79 @@ async function open(page: Page, route = '#/chords', repeats = 1) {
   return { errors, show, panel, button };
 }
 
-test('compares the bass line, protects the draft when saving a copy, and applies on request', async ({ page }) => {
+async function expectAccessible(page: Page) {
+  const audit = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(audit.violations).toEqual([]);
+}
+
+test('compares the bass line, audits a11y, previews playback, protects draft on copy, and applies on request', async ({ page }) => {
   const { errors, show, panel, button } = await open(page);
+  // Preview audition modal directly from Chords page
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const previewDialog = page.getByRole('dialog', { name: 'Minor cadence' });
+  await expect(previewDialog).toBeVisible();
+  await previewDialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(previewDialog).not.toBeVisible();
+
   await show();
   await panel.getByLabel('From', { exact: true }).selectOption('3');
   await panel.getByLabel('To', { exact: true }).selectOption('6');
-  for (const n of [1,2,7]) await button(String(n)).click();
+  for (const n of [1, 2, 7]) await button(String(n)).click();
   await button('Optimize voice leading').click();
   const row = panel.getByRole('region', { name: 'Variation 1' });
   await expect(row).toContainText('C♯7alt/G');
   await expect(row).toContainText('G♯ → G → F♯');
-  await button('Save As New').click();
-  const dialog = page.getByRole('dialog', { name: 'Save As New' });
+  await expectAccessible(page);
+
+  // Audition a variation via Play button and verify modal opens and closes cleanly
+  await button('Play · Variation 1').click();
+  const auditionDialog = page.getByRole('dialog', { name: 'Minor cadence', exact: true });
+  await expect(auditionDialog).toBeVisible();
+  await auditionDialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(auditionDialog).not.toBeVisible();
+
+  await button('Save as new · Variation 1').click();
+  const dialog = page.getByRole('dialog', { name: 'Save as new' });
+  await expectAccessible(page);
   await dialog.getByRole('textbox').fill('Chromatic bass');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('region', { name: 'Original' })).not.toContainText('C♯7alt/G');
-  await button('Apply').click();
+
+  await button('Apply · Variation 1').click();
   await expect(page.getByRole('list', { name: 'Sequence' })).toContainText('C♯7alt/G');
   await expect(page.getByRole('textbox', { name: 'Sequence' })).toHaveValue('Minor cadence');
   await expect(page.getByLabel('Open sequence').locator('option')).toContainText(['Chromatic bass']);
   errors.assertClean();
 });
 
-test('practice applies a proposal to the local harmony and preserves locked grips', async ({ page }) => {
+test('practice applies a proposal, preserves locked grips, and reset does not dirty an unmodified study', async ({ page }) => {
   const { errors, show, panel, button } = await open(page, '#/exercises?edit=new');
   await page.getByRole('button', { name: 'Chord progression', exact: true }).click();
   await page.getByLabel('Saved sequences').selectOption('minor');
+  await page.getByLabel('Exercise Title').fill('Voice leading study');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+  // Reopen the saved study to verify clicking Reset does not dirty an unmodified study
+  await page.getByRole('button', { name: 'Voice leading study', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await show();
+  await button('Reset').click();
+  await panel.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: /Unsaved/i })).toHaveCount(0);
+
+  // Re-enter edit mode to test locked grips and Apply
+  await page.getByRole('button', { name: 'Voice leading study', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await show();
   await panel.getByLabel(/Lock grip · 1/).check();
   await button('Propose variations').click();
   await expect(panel.getByRole('region', { name: /Variation/ })).toHaveCount(3);
   await expect(panel.getByRole('region', { name: 'Variation 1' })).toContainText('x x 0 1 0 1 x');
-  await button('Apply').first().click();
+  await button('Apply · Variation 1').click();
   await expect(panel).not.toBeVisible();
   errors.assertClean();
 });
@@ -103,7 +147,7 @@ test('the loop, chart, saved variation and TAB copy share the same rootless grip
   await expect(player.getByRole('group', { name: 'Chord chart' })).toContainText('F♯m11');
   await expect(tonic).toContainText('F♯m11');
   const frets = () => tonic.locator('[data-fret]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-fret')));
-  expect(await frets()).toEqual(['0','1','1','1']);
+  expect(await frets()).toEqual(['0', '1', '1', '1']);
   await action('Save variation').click();
   await action('Pause').click();
   await action('Copy to new TAB exercise').click();
@@ -116,7 +160,7 @@ test('the loop, chart, saved variation and TAB copy share the same rootless grip
   await gotoAppRoute(page, '#/exercises');
   await page.getByRole('button', { name: 'Rootless TAB', exact: true }).click();
   await expect(tonic).toContainText('F♯m11');
-  expect(await frets()).toEqual(['0','1','1','1']);
+  expect(await frets()).toEqual(['0', '1', '1', '1']);
   errors.assertClean();
 });
 
@@ -139,12 +183,13 @@ test.describe('compact comparison', () => {
     errors.assertClean();
   });
 
-  test('locks and compares one proposal at a time in a shared scroller', async ({ page }) => {
+  test('locks and compares one proposal at a time in a shared scroller with WCAG AA compliance', async ({ page }) => {
     const { errors, show, panel, button } = await open(page, '#/chords', 4);
     await show();
     await panel.getByLabel(/Lock bass · 2 /).check();
     await button('Propose variations').click();
-    await panel.getByRole('combobox', { name: 'Voicings' }).selectOption('1');
+    await expectAccessible(page);
+    await panel.getByRole('combobox', { name: 'Voicings · Propose variations' }).selectOption('1');
     await expect(panel.getByRole('region', { name: /Variation/ })).toHaveCount(1);
     const scroller = panel.getByRole('region', { name: 'Voicings', exact: true });
     const positions = await scroller.evaluate(node => {
@@ -152,16 +197,16 @@ test.describe('compact comparison', () => {
       return Array.from(node.querySelectorAll('section'), row => row.querySelector('[role=img]')!.getBoundingClientRect().left);
     });
     expect(positions[0]).toBeCloseTo(positions[1]!, 0);
-    const apply = button('Save As New');
-    await apply.evaluate(node => node.scrollIntoView({block: 'end'}));
-    await expect(apply).toBeInViewport();
-    expect(await apply.evaluate(node => {
+    const saveCopy = button('Save as new · Variation 2');
+    await saveCopy.evaluate(node => node.scrollIntoView({ block: 'end' }));
+    await expect(saveCopy).toBeInViewport();
+    expect(await saveCopy.evaluate(node => {
       const rect = node.getBoundingClientRect();
       const nav = document.querySelector('nav[data-mobile-nav=true]');
       return !!nav && rect.bottom < nav.getBoundingClientRect().top &&
         node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
     })).toBe(true);
-    await button('Apply').click();
+    await button('Apply · Variation 2').click();
     errors.assertClean();
   });
 });

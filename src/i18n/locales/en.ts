@@ -554,6 +554,8 @@ export const en = {
   'voicing.optional': "Optional",
   'voicing.extensions': "Allow compatible extensions",
   'voicing.title': "Voicings",
+  'voicing.bass': "Bass",
+  'voicing.saveAsNew': "Save as new",
   'voicing.optimize': "Optimize voice leading",
   'voicing.suggest': "Propose variations",
   'voicing.written': "As written",

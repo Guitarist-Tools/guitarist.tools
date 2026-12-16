@@ -546,6 +546,8 @@ export const ja: TranslationDictionary = {
   'voicing.optional': "任意",
   'voicing.extensions': "響きに合うテンションを許可",
   'voicing.title': "ボイシング",
+  'voicing.bass': "低音",
+  'voicing.saveAsNew': "新規保存",
   'voicing.optimize': "声部進行を最適化",
   'voicing.suggest': "バリエーションを提案",
   'voicing.written': "楽譜どおり",

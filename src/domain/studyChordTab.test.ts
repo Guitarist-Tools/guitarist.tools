@@ -117,4 +117,43 @@ describe('chord TAB', () => {
     expect(row!.hasArticulations).toBe(true);
     expect(widths.slice(0, 4).every(width => width >= 108)).toBe(true);
   });
+
+  it('syncs tab.bpm to overridden tempo when no authored tab exists and guards non-finite tempos', () => {
+    const study = changes();
+    study.bpm = 100;
+    const timeline = resolveStudy(study);
+    const score = projectChordTab(study, timeline)!;
+
+    const faster = copyChordTabExercise(study, timeline, score, 148)!;
+    expect(faster.bpm).toBe(148);
+    expect(faster.tab!.bpm).toBe(148);
+    expect(validateStudy(faster)).toBe(true);
+
+    const clamped = copyChordTabExercise(study, timeline, score, 999)!;
+    expect(clamped.bpm).toBe(400);
+    expect(clamped.tab!.bpm).toBe(400);
+
+    for (const badTempo of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const fallback = copyChordTabExercise(study, timeline, score, badTempo)!;
+      expect(fallback.bpm).toBe(100);
+      expect(fallback.tab!.bpm).toBe(100);
+    }
+  });
+
+  it('preserves custom printed bar numbers and omits redundant carried bar BPM on sliced tabs', () => {
+    const study = changes();
+    study.tab = blankTab(study, 'Custom');
+    study.tab.bpm = 120;
+    const pickup = { ...createEmptyBar(0, 4, 16), barNumber: 0 };
+    const bar1 = { ...createEmptyBar(1, 4, 16), barNumber: 1 };
+    const bar2 = { ...createEmptyBar(2, 4, 16, { bpm: 120 }), barNumber: 10 };
+    study.tab.bars = [pickup, bar1, bar2];
+
+    const timeline = resolveStudy(study, 0, { from: 1, to: 2 });
+    const score = projectChordTab(study, timeline)!;
+    expect(score.tab.bars.map(bar => [bar.barNumber, bar.bpm])).toEqual([
+      [1, undefined],
+      [10, 120],
+    ]);
+  });
 });

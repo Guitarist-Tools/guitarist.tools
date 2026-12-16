@@ -12,6 +12,7 @@ import {
   parseTabResponse,
   resolveImportedBpm,
   stitchParsedTabPages,
+  StripValidationError,
 } from './pdfTabImporter';
 import { importTabFromFile, isSupportedTabFileName } from './tabImport';
 
@@ -461,16 +462,44 @@ describe('physical strings and rhythm in visual imports', () => {
     expect(() => parseTabResponse(JSON.stringify({ bars: [bar] }))).toThrow('Invalid string 7');
   });
 
-  it('rejects malformed bar/note entries with domain errors instead of raw TypeError', () => {
-    expect(() => parseTabResponse(JSON.stringify({ bars: [null] }))).toThrow(
-      'Invalid bar structure in the transcription.',
-    );
-    expect(() =>
-      parseTabResponse(JSON.stringify({ bars: [{ steps: 8, notes: 'not-an-array' }] })),
-    ).toThrow('Invalid or overlapping note in the transcription.');
-    expect(() =>
-      parseTabResponse(JSON.stringify({ bars: [{ steps: 8, notes: [null] }] })),
-    ).toThrow('Invalid or overlapping note in the transcription.');
+  it.each(['openai', 'gemini'] as const)('locates a duplicate onset within a %s strip', provider => {
+    const raw = JSON.stringify({ bars: [bar, { ...bar, barNumber: 34, notes: [...bar.notes, bar.notes[2]] }] });
+    const parse = () => parseTabResponse(raw, 'model', tuning, true, provider, true);
+    expect(parse).toThrow(StripValidationError);
+    expect(parse).toThrow('Invalid note in bar 2 of this strip. Two notes start on string 8 at step 4.');
+  });
+
+  it.each([
+    [null, 'bar structure'],
+    [{ notes: 'not-an-array' }, 'note list'],
+    [{ notes: [null] }, 'note'],
+    [{ notes: [{ s: 8, t: 0, f: 1, k: {} }] }, 'playing technique'],
+    [{ notes: [{ s: 'private text', t: 0, f: 1 }] }, 'string'],
+    [{ notes: [{ s: 9, t: 0, f: 1 }] }, 'string 9'],
+    [{ steps: 3 }, 'bar length'],
+    [{ rests: [null] }, 'rest'],
+  ] as const)('reports malformed entries without echoing the response (%j)', (entry, cause) => {
+    const raw = JSON.stringify({ bars: [entry] });
+    const parse = () => parseTabResponse(raw, 'model', tuning, false, 'gemini', true);
+    expect(parse).toThrow(StripValidationError);
+    expect(parse).toThrow(`Invalid ${cause} in bar 1 of this strip.`);
+  });
+
+  it.each([
+    [{ notes: [{ s: 8, t: 16, f: 0 }] }, 'note on string 8 must start between steps 1 and 16'],
+    [{ notes: [{ s: 8, t: 0, f: 0, d: 0 }] }, 'note on string 8 at step 1 must last'],
+    [{ notes: [{ s: 8, t: 15, f: 0, d: 2 }] }, 'note on string 8 at step 16 extends past the end'],
+    [{ notes: [{ s: 8, t: 4, f: 25 }] }, 'note on string 8 at step 5 needs a fret from 0 to 24'],
+    [{ rests: [{ t: 15, d: 2 }] }, 'rest at step 16 extends past the end'],
+  ] as const)('distinguishes timing and fret errors (%j)', (entry, cause) => {
+    const raw = JSON.stringify({ bars: [{ steps: 16, ...entry }] });
+    const parse = () => parseTabResponse(raw, 'model', tuning, false, 'openai', true);
+    expect(parse).toThrow(StripValidationError);
+    expect(parse).toThrow(cause);
+  });
+
+  it.each(['{"bars":[', '{}', '{"bars":[]}'])('flags incomplete or empty live responses (%s)', raw => {
+    expect(() => parseTabResponse(raw, 'model', tuning, false, 'openai', true)).toThrow(StripValidationError);
   });
 
   it('uses the detected string count from annotated image chunks when importTabImage is called without tuning', async () => {

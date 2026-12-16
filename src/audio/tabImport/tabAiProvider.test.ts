@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTuningConfigByPresetId } from '../../domain/tuning';
-import { importTabPdf, parseTabResponse, transcribeVisionStripChunks } from '../pdfTabImporter';
+import { importTabPdf, MissingStripsError, parseTabResponse, transcribeVisionStripChunks } from '../pdfTabImporter';
+import type { StripCheckpoint } from './stripCheckpoint';
 import { OPENAI_TAB_MODEL, postTabAi } from './tabAiTransport';
 
 vi.mock('./tabAiTransport', async importOriginal => ({
@@ -121,5 +122,108 @@ describe('visual tab import', () => {
   ])('rejects invalid string, fret or rhythm before conversion (%j)', bar => {
     expect(() => parseTabResponse(JSON.stringify({ bars: [{ steps: 8, ...bar }] }), 'model', tuning))
       .toThrow(/Invalid/);
+  });
+});
+
+describe('multi-strip recovery', () => {
+  const strips = [1, 2, 3].map(pageNumber => ({ ...strip, pageNumber, label: 'p.' + pageNumber }));
+  const invalid = JSON.stringify({ bars: [{ steps: 8, notes: [note, note] }] });
+  function session() {
+    let previous: StripCheckpoint | undefined;
+    const save = vi.fn(async (snapshot: StripCheckpoint) => { previous = snapshot; });
+    return {
+      save,
+      run: (only?: number, signal?: AbortSignal, provider: 'openai' | 'gemini' = 'openai') =>
+        transcribeVisionStripChunks(strips, tuning, provider, vi.fn(), signal, { previous, only, save }),
+    };
+  }
+
+  it('retries strip 6 of 42 exactly once without sending the other 41 again', async () => {
+    const scorePages = Array.from({ length: 42 }, (_, i) => ({ ...strip, label: 'Strip ' + (i + 1) }));
+    const seven = getTuningConfigByPresetId('8-f-standard')!.midiNotes.slice(1);
+    const lowF = { ...tuning, presetId: 'custom', midiNotes: seven };
+    for (let i = 0; i < 42; i++) replay('response.completed', i === 5 ? invalid : score);
+    let previous: StripCheckpoint | undefined;
+    const run = () => transcribeVisionStripChunks(scorePages, lowF, 'openai', vi.fn(), undefined, {
+      previous, save: async snapshot => { previous = snapshot; },
+    });
+    await expect(run()).rejects.toBeInstanceOf(MissingStripsError);
+    expect(Object.keys(previous!.completed)).toHaveLength(41);
+    expect(Object.keys(previous!.failures)).toEqual(['5']);
+    replay('response.completed');
+    const { stitched } = await run();
+    expect(post).toHaveBeenCalledTimes(43);
+    expect(JSON.stringify(post.mock.calls[42]![2])).toContain('STRIP 6 of 42');
+    expect(stitched.bars).toHaveLength(42);
+    expect(stitched.bars.every(bar => bar.columns[0]?.notes[0]?.midiNote === 29)).toBe(true);
+  });
+
+  it('keeps the strips around a gap, resets context and retries just the failed passage with another provider', async () => {
+    const { save, run } = session();
+    replay('response.completed');
+    replay('response.completed', invalid);
+    replay('response.completed', JSON.stringify({ bars: [
+      { steps: 8, notes: [] }, { steps: 8, notes: [{ ...note, f: 5 }] },
+    ] }));
+    await expect(run()).rejects.toBeInstanceOf(MissingStripsError);
+    expect(save).toHaveBeenCalledTimes(3);
+    expect(save.mock.calls[2]![0].failures[1]).toContain('Two notes');
+    expect(JSON.stringify(post.mock.calls[1]![2])).toContain('PRECEDING STRIP');
+    expect(JSON.stringify(post.mock.calls[2]![2])).not.toContain('PRECEDING STRIP');
+    post.mockImplementationOnce(async (_provider, _model, _body, send) => {
+      const text = JSON.stringify({ bars: [{ steps: 8, notes: [{ ...note, f: 3 }] }] });
+      send('data: ' + JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text }] } }] }));
+      return 200;
+    });
+    const { stitched } = await run(undefined, undefined, 'gemini');
+    expect(post).toHaveBeenCalledTimes(4);
+    expect(post.mock.calls[3]![0]).toBe('gemini');
+    expect(JSON.stringify(post.mock.calls[3]![2])).toContain('STRIP 2 of 3');
+    expect(JSON.stringify(post.mock.calls[3]![2])).toContain('PRECEDING STRIP');
+    expect(stitched.bars.map(b => b.columns[0]?.notes[0]?.fret)).toEqual([0, 3, undefined, 5]);
+    expect(stitched.bars.map(b => b.index)).toEqual([0, 1, 2, 3]);
+  });
+
+  it('retains a leading rest after failed strip one and allows individual repairs without losing other gaps', async () => {
+    const { save, run } = session();
+    replay('response.completed', invalid);
+    replay('response.completed', JSON.stringify({ bars: [{ steps: 8, notes: [] }] }));
+    replay('response.completed', invalid);
+    await expect(run()).rejects.toBeInstanceOf(MissingStripsError);
+    replay('response.completed', JSON.stringify({ bars: [{ steps: 8, notes: [{ ...note, tie: true }] }] }));
+    await expect(run(2)).rejects.toBeInstanceOf(MissingStripsError);
+    expect(Object.keys(save.mock.calls.at(-1)![0].failures)).toEqual(['0']);
+    replay('response.completed');
+    const { stitched } = await run(0);
+    expect(stitched.bars).toHaveLength(3);
+    expect(stitched.reviewJoins).toEqual([3]);
+    expect(post).toHaveBeenCalledTimes(5);
+  });
+
+  it.each([401, 429, 503])('pauses on HTTP %s and resumes without repeating completed work', async status => {
+    const { run } = session();
+    replay('response.completed');
+    post.mockResolvedValueOnce(status);
+    await expect(run()).rejects.toThrow('OpenAI (' + status + ')');
+    expect(post).toHaveBeenCalledTimes(2);
+    replay('response.completed');
+    replay('response.completed');
+    expect((await run()).stitched.bars).toHaveLength(3);
+    expect(JSON.stringify(post.mock.calls[2]![2])).toContain('STRIP 2 of 3');
+    expect(post).toHaveBeenCalledTimes(4);
+  });
+
+  it('stops on cancellation and refuses a mismatched layout before sending the next strip', async () => {
+    const controller = new AbortController();
+    let previous: StripCheckpoint | undefined;
+    replay('response.completed');
+    await expect(transcribeVisionStripChunks(strips, tuning, 'openai', vi.fn(), controller.signal, {
+      save: async snapshot => { previous = snapshot; controller.abort(); },
+    })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(Object.keys(previous!.completed)).toEqual(['0']);
+    await expect(transcribeVisionStripChunks(strips.slice(1), tuning, 'openai', vi.fn(), undefined, {
+      previous, save: vi.fn(),
+    })).rejects.toThrow('layout has changed');
+    expect(post).toHaveBeenCalledTimes(1);
   });
 });

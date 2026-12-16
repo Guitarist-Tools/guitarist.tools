@@ -763,10 +763,11 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
     // Duplicate desktop canvas header zoom pill stays hidden on phone viewports
     await expect(page.locator('[data-tab-zoom-control="true"]')).toBeHidden();
 
-    // More tab: scroll to bottom and verify last control clears bottom nav, and Zoom (- 100% +) works
+    // More tab: scroll to bottom and verify full-width Tab Zoom row (label, steppers, tap-to-reset) and bottom clearance
     await toolbarHost.getByRole('tab', { name: /More/i }).click();
     const mobileZoom = tabPanel.locator('[data-mobile-more-zoom="true"]');
     await expect(mobileZoom).toBeVisible();
+    await expect(mobileZoom).toContainText('Tab Zoom');
     await expect(mobileZoom).toContainText('100%');
     await mobileZoom.getByRole('button', { name: /Zoom in tabs/i }).click();
     await expect(mobileZoom).toContainText('110%');
@@ -778,8 +779,10 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
         }),
       )
       .toBe('1.1');
-    await mobileZoom.getByRole('button', { name: /Zoom out tabs/i }).click();
+    // Tapping the modified percentage readout resets global tab zoom back to 100%
+    await mobileZoom.getByRole('button', { name: /Reset tab zoom/i }).click();
     await expect(mobileZoom).toContainText('100%');
+    await expect(tabPanel.getByRole('button', { name: /Check score/i })).toBeVisible();
     await assertLastControlClearsBottomNav('More tab bottom control');
 
     errors.assertClean();

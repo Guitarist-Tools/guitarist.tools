@@ -167,7 +167,7 @@ describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
     expect(html).not.toContain('data-mobile-section-nav="true"');
   });
 
-  it('MobileTabToolsPanel renders the exact 2-column pairs including zoom (- 100% +) and + Exercise', () => {
+  it('MobileTabToolsPanel renders Effects/Tools, full-width Tab Zoom row, action pairs, and bottom validation row', () => {
     const html = renderWithI18n(
       createElement(
         MobileTabToolsPanel,
@@ -182,22 +182,25 @@ describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
 
     const effectsIdx = html.indexOf('>Effects<');
     const toolsIdx = html.indexOf('>Tools<');
-    const okIdx = html.indexOf('>OK<');
     const zoomIdx = html.indexOf('data-mobile-more-zoom="true"');
+    const zoomLabelIdx = html.indexOf('>Tab Zoom<');
     const commandsIdx = html.indexOf('>Commands<');
     const exerciseIdx = html.indexOf('>Exercise<');
     const guitarInIdx = html.indexOf('>Guitar In<');
     const shortcutsIdx = html.indexOf('>Shortcuts<');
+    const okIdx = html.indexOf('>OK<');
 
     expect(effectsIdx).toBeGreaterThan(-1);
     expect(toolsIdx).toBeGreaterThan(effectsIdx);
-    expect(okIdx).toBeGreaterThan(toolsIdx);
-    expect(zoomIdx).toBeGreaterThan(okIdx);
-    expect(commandsIdx).toBeGreaterThan(zoomIdx);
+    expect(zoomIdx).toBeGreaterThan(toolsIdx);
+    expect(zoomLabelIdx).toBeGreaterThan(zoomIdx);
+    expect(commandsIdx).toBeGreaterThan(zoomLabelIdx);
     expect(exerciseIdx).toBeGreaterThan(commandsIdx);
     expect(guitarInIdx).toBeGreaterThan(exerciseIdx);
     expect(shortcutsIdx).toBeGreaterThan(guitarInIdx);
+    expect(okIdx).toBeGreaterThan(shortcutsIdx);
     expect(html).toContain('aria-label="Zoom out tabs"');
+    expect(html).toContain('aria-label="Tab Zoom 100%, Reset tab zoom to 100%"');
     expect(html).toContain('>100%<');
     expect(html).toContain('aria-label="Zoom in tabs"');
   });

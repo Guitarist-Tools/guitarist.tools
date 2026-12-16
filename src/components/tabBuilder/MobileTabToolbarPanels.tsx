@@ -490,11 +490,13 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
   );
 }
 
-/** Expandable Effects, Tools, Validation, Zoom, Commands, Exercise & Guitar-In panel for mobile Tab Authoring. */
+/** Expandable Effects, Tools, Tab Zoom, Commands, Exercise, Guitar-In, Shortcuts & Validation panel for mobile Tab Authoring. */
 export function MobileTabToolsPanel(props: TabBuilderToolbarProps) {
   const { t } = useI18n();
-  const { zoomPct, canZoomOut, canZoomIn, isDefault, zoomOut, zoomIn } = useGlobalTabZoom();
+  const { zoomPct, canZoomOut, canZoomIn, isDefault, zoomOut, zoomIn, resetZoom } =
+    useGlobalTabZoom();
   const exerciseAction = props.mobileExerciseSlot ?? props.exerciseSlot;
+  const resetAriaLabel = `${t('syncedTab.tabZoom')} ${zoomPct}%, ${t('syncedTab.zoomResetTitle')}`;
 
   return (
     <div className={styles.mobilePanelStack}>
@@ -503,41 +505,55 @@ export function MobileTabToolsPanel(props: TabBuilderToolbarProps) {
         {props.effectsMenuSlot}
         {props.toolsMenuSlot}
 
-        {/* Row 2: OK | Zoom level (- 100% +) */}
-        {props.validationSlot}
+        {/* Row 2 (full-width): Tab Zoom [ − | 100% | + ] */}
         <div
-          className={styles.mobileZoomControl}
+          className={styles.mobileZoomRow}
           role="group"
           aria-label={t('syncedTab.zoomControlsAria')}
           data-mobile-more-zoom="true"
         >
-          <button
-            type="button"
-            className={styles.mobileZoomStepBtn}
-            disabled={!canZoomOut}
-            aria-label={t('syncedTab.zoomOutAria')}
-            title={t('syncedTab.zoomOutGlobalTitle')}
-            onClick={zoomOut}
-          >
-            −
-          </button>
-          <span
-            className={`${styles.mobileZoomValue} ${!isDefault ? styles.mobileZoomValueModified : ''} mono-tabular`}
-            aria-live="polite"
-            aria-atomic="true"
-          >
-            {zoomPct}%
+          <span className={styles.mobileZoomRowLabel}>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              zoom_in
+            </span>
+            <span>{t('syncedTab.tabZoom')}</span>
           </span>
-          <button
-            type="button"
-            className={styles.mobileZoomStepBtn}
-            disabled={!canZoomIn}
-            aria-label={t('syncedTab.zoomInAria')}
-            title={t('syncedTab.zoomInGlobalTitle')}
-            onClick={zoomIn}
-          >
-            +
-          </button>
+          <div className={styles.mobileZoomCapsule}>
+            <button
+              type="button"
+              className={styles.mobileZoomStepBtn}
+              disabled={!canZoomOut}
+              aria-label={t('syncedTab.zoomOutAria')}
+              title={t('syncedTab.zoomOutGlobalTitle')}
+              onClick={zoomOut}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              className={`${styles.mobileZoomValue} ${!isDefault ? styles.mobileZoomValueModified : ''} mono-tabular`}
+              aria-label={resetAriaLabel}
+              title={t('syncedTab.zoomResetTitle')}
+              onClick={() => {
+                if (!isDefault) resetZoom();
+              }}
+            >
+              {zoomPct}%
+            </button>
+            <button
+              type="button"
+              className={styles.mobileZoomStepBtn}
+              disabled={!canZoomIn}
+              aria-label={t('syncedTab.zoomInAria')}
+              title={t('syncedTab.zoomInGlobalTitle')}
+              onClick={zoomIn}
+            >
+              +
+            </button>
+          </div>
+          <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {`${t('syncedTab.tabZoom')} ${zoomPct}%`}
+          </span>
         </div>
 
         {/* Row 3: Commands | + Exercise */}
@@ -549,7 +565,7 @@ export function MobileTabToolsPanel(props: TabBuilderToolbarProps) {
         </button>
         {exerciseAction}
 
-        {/* Row 4: Guitar in | Shortcuts */}
+        {/* Row 4: Guitar In | Shortcuts */}
         <button
           type="button"
           className={`${styles.tbBtn} ${props.guitarInputEnabled ? styles.tbBtnListening : ''}`}
@@ -576,6 +592,11 @@ export function MobileTabToolsPanel(props: TabBuilderToolbarProps) {
           </span>
           <span>{t('tabStrip.shortcutsBtn')}</span>
         </button>
+
+        {/* Row 5 (full-width): Score Validation (Check score · OK / issue count) */}
+        {props.validationSlot && (
+          <div className={styles.mobileValidationRow}>{props.validationSlot}</div>
+        )}
       </div>
     </div>
   );

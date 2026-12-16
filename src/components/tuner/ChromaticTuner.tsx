@@ -33,7 +33,7 @@ export function ChromaticTuner() {
   const mode = useWorkspaceMode();
   const tuning = data.guitarTuning;
   const targetStrings = getTuningStringsLowToHigh(tuning);
-  const tuningName = formatTuningShortName(tuning);
+  const tuningName = formatTuningShortName(tuning, data.savedTunings);
   const [isEnabled, setIsEnabled] = useState(false);
   const pitch = useLivePitch(isEnabled);
   const [idleMonitorEnabled, setIdleMonitorEnabled] = useState<boolean>(() =>

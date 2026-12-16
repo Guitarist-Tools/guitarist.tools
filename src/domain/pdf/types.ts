@@ -1,4 +1,5 @@
 import { APP_EDITION } from '../../config/appEdition';
+import type { SavedTuning } from '../savedTunings';
 import type { CustomTabDocument } from '../tabBuilder';
 import { getDocumentTracks } from '../tabTracks';
 import type { TabBar, TabTrack, TabTrackRole, UploadedTabSong } from '../tabModel';
@@ -59,10 +60,11 @@ export function tabTrackToPdfDocument(
     notes?: readonly string[];
     guitarTuning?: GuitarTuningConfig;
   },
+  savedTunings?: readonly SavedTuning[],
 ): TabPdfDocument {
   const title = meta?.title?.trim() || track.name.trim() || 'Untitled Guitar Tab';
   const resolvedTuning = normalizeGuitarTuning(track.tuning ?? meta?.guitarTuning);
-  const tuningText = formatTuningSummary(resolvedTuning);
+  const tuningText = formatTuningSummary(resolvedTuning, savedTunings);
   return {
     title,
     artist: meta?.artist?.trim() || undefined,
@@ -86,12 +88,15 @@ export function tabTrackToPdfDocument(
 }
 
 /** Converts an entire multi-track `UploadedTabSong` into a single `TabPdfDocument`. */
-export function uploadedSongToPdfDocument(song: UploadedTabSong): TabPdfDocument {
+export function uploadedSongToPdfDocument(
+  song: UploadedTabSong,
+  savedTunings?: readonly SavedTuning[],
+): TabPdfDocument {
   const primaryTuning = normalizeGuitarTuning(song.tracks[0]?.tuning);
   return {
     title: song.title.trim() || 'Untitled Song',
     artist: song.artist.trim() || undefined,
-    tuning: formatTuningSummary(primaryTuning),
+    tuning: formatTuningSummary(primaryTuning, savedTunings),
     guitarTuning: primaryTuning,
     bpm: song.bpm,
     tracks: song.tracks.map((track) => {
@@ -100,7 +105,7 @@ export function uploadedSongToPdfDocument(song: UploadedTabSong): TabPdfDocument
         name: track.name,
         role: track.role,
         bpm: track.bpm,
-        tuning: formatTuningSummary(trackTuning),
+        tuning: formatTuningSummary(trackTuning, savedTunings),
         guitarTuning: trackTuning,
         bars: track.bars,
         rawAscii: track.rawAscii,
@@ -110,10 +115,13 @@ export function uploadedSongToPdfDocument(song: UploadedTabSong): TabPdfDocument
 }
 
 /** Converts a Tab Builder `CustomTabDocument` (single- or multi-track) into a `TabPdfDocument`. */
-export function customTabToPdfDocument(doc: CustomTabDocument): TabPdfDocument {
+export function customTabToPdfDocument(
+  doc: CustomTabDocument,
+  savedTunings?: readonly SavedTuning[],
+): TabPdfDocument {
   const docTracks = getDocumentTracks(doc);
   const primaryTuning = normalizeGuitarTuning(docTracks[0]?.tuning ?? doc.tuning);
-  const primaryTuningText = formatTuningSummary(primaryTuning);
+  const primaryTuningText = formatTuningSummary(primaryTuning, savedTunings);
 
   if (docTracks.length > 1) {
     return {
@@ -128,7 +136,7 @@ export function customTabToPdfDocument(doc: CustomTabDocument): TabPdfDocument {
           name: track.name.trim() || formatTrackRoleLabel(track.role),
           role: track.role,
           bpm: doc.bpm,
-          tuning: formatTuningSummary(trackTuning),
+          tuning: formatTuningSummary(trackTuning, savedTunings),
           guitarTuning: trackTuning,
           bars: track.bars,
         };

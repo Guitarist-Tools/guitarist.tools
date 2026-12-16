@@ -5,8 +5,6 @@ import type { InstrumentFamily } from '../../domain/modes/types';
 import {
   changeTuningStringCount,
   formatTuningNotesLowToHigh,
-  getTuningConfigByPresetId,
-  getTuningPresetsForInstrument,
   getTuningStringsLowToHigh,
   inferTuningInstrument,
   MAX_OPEN_STRING_MIDI,
@@ -14,8 +12,9 @@ import {
   setTuningStringMidi,
   type GuitarStringCount,
   type GuitarTuningConfig,
-  type GuitarTuningPreset,
 } from '../../domain/tuning';
+import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
+import { StringPitchSelect, TuningPresetSelect } from '../tuning/TuningPresetSelect';
 import styles from './TabTuningControl.module.css';
 
 export interface TabTuningControlProps {
@@ -27,20 +26,6 @@ export interface TabTuningControlProps {
   instrument?: InstrumentFamily;
   /** When true, restricts string counts and 6-string presets to `instrument`. */
   lockInstrument?: boolean;
-}
-
-function renderPresetOption(preset: GuitarTuningPreset) {
-  const notes = formatTuningNotesLowToHigh({
-    stringCount: preset.stringCount,
-    presetId: preset.id,
-    midiNotes: preset.midiNotes,
-    instrument: preset.instrument,
-  });
-  return (
-    <option key={preset.id} value={preset.id}>
-      {preset.name} ({notes})
-    </option>
-  );
 }
 
 /**
@@ -64,15 +49,14 @@ export function TabTuningControl({
   const activeInstrument = instrument ?? inferTuningInstrument(value);
   const stringsLowToHigh = getTuningStringsLowToHigh(value);
 
-  const isSixString = value.stringCount === 6;
-  const guitarSixPresets = isSixString ? getTuningPresetsForInstrument('guitar', 6) : [];
-  const bassSixPresets = isSixString ? getTuningPresetsForInstrument('bass', 6) : [];
-  const singleGroupPresets = isSixString
-    ? []
-    : getTuningPresetsForInstrument(
-        value.stringCount === 4 || value.stringCount === 5 ? 'bass' : 'guitar',
-        value.stringCount,
-      );
+  useViewportClearanceMaxHeight({ active: isOpen, scrollContainerRef: popoverRef });
+
+  const openPopover = () => {
+    const el = popoverRef.current;
+    if (el && !el.matches(':popover-open')) {
+      el.showPopover?.();
+    }
+  };
 
   const togglePopover = () => {
     const el = popoverRef.current as
@@ -118,46 +102,16 @@ export function TabTuningControl({
 
         <label className={styles.inlineSelect}>
           {showLabel && <span>{t('tabTuning.tuningLabel')}</span>}
-          <select
+          <TuningPresetSelect
             className={styles.presetSelect}
-            value={value.presetId}
-            onChange={(e) => {
-              const preset = getTuningConfigByPresetId(e.target.value);
-              if (preset) onChange(preset);
-            }}
-            aria-label={resolvedTuningLabel}
-          >
-            {isSixString ? (
-              lockInstrument ? (
-                (activeInstrument === 'bass' ? bassSixPresets : guitarSixPresets).map(renderPresetOption)
-              ) : activeInstrument === 'bass' ? (
-                <>
-                  <optgroup label={t('tabTuning.bass6')}>
-                    {bassSixPresets.map(renderPresetOption)}
-                  </optgroup>
-                  <optgroup label={t('tabTuning.guitar6')}>
-                    {guitarSixPresets.map(renderPresetOption)}
-                  </optgroup>
-                </>
-              ) : (
-                <>
-                  <optgroup label={t('tabTuning.guitar6')}>
-                    {guitarSixPresets.map(renderPresetOption)}
-                  </optgroup>
-                  <optgroup label={t('tabTuning.bass6')}>
-                    {bassSixPresets.map(renderPresetOption)}
-                  </optgroup>
-                </>
-              )
-            ) : (
-              singleGroupPresets.map(renderPresetOption)
-            )}
-            {value.presetId === 'custom' && (
-              <option value="custom">
-                {t('tabTuning.customNotes', { notes: formatTuningNotesLowToHigh(value) })}
-              </option>
-            )}
-          </select>
+            value={value}
+            ariaLabel={resolvedTuningLabel}
+            onChange={onChange}
+            onCustom={openPopover}
+            instrument={activeInstrument}
+            lockInstrument={lockInstrument}
+            compact
+          />
         </label>
 
         <button
@@ -200,10 +154,15 @@ export function TabTuningControl({
         </div>
 
         <div className={styles.stringsRow}>
-          {stringsLowToHigh.map((str) => (
+          {isOpen && stringsLowToHigh.map((str) => (
             <div key={`${value.stringCount}-${str.stringIndex}`} className={styles.stringBox}>
               <span className={styles.stringOrd}>{str.name}</span>
-              <span className={`${styles.stringPitch} mono-tabular`}>{str.label}</span>
+              <StringPitchSelect
+                className={`${styles.stringPitch} mono-tabular`}
+                stringIndex={str.stringIndex}
+                midi={str.midi}
+                onChange={pitch => onChange(setTuningStringMidi(value, str.stringIndex, pitch))}
+              />
               <div className={styles.stepper}>
                 <button
                   type="button"

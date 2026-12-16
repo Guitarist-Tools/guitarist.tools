@@ -11,6 +11,7 @@ import { refreshLinkedWorkouts } from './workoutSnapshots';
 import { normalizePracticeActivities } from './practiceActivity';
 import { normalizeTrackStudioPreferences } from './trackStudioPrefs';
 import { normalizeGuitarTuning } from './tuning';
+import { normalizeSavedTunings } from './savedTunings';
 import { normalizeFretCountOverride, normalizeInstrumentFamily, normalizeWorkspaceMode } from './modes/specs';
 import { normalizeParkedWorkspaces, normalizePedalboardConfig } from './modes/workspace';
 import type { SavedRigPreset } from './pedalboard';
@@ -373,6 +374,7 @@ export function normalizePracticeDataWithDefaults(
     metronomeSubdivision,
     lastSubdivisionByExercise: normalizeLastSubdivisions(parsed.lastSubdivisionByExercise),
     guitarTuning: normalizeGuitarTuning(tuningInput, workspaceMode.instrument),
+    savedTunings: normalizeSavedTunings(parsed.savedTunings),
     workspaceMode,
     ...(fretCountOverride ? { fretCountOverride } : { fretCountOverride: undefined }),
     ...(parkedWorkspaces ? { parkedWorkspaces } : { parkedWorkspaces: undefined }),

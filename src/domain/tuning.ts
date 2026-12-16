@@ -1,3 +1,4 @@
+import type { SavedTuning } from './savedTunings';
 import { NOTES } from './music';
 import type { InstrumentFamily } from './modes/types';
 
@@ -115,9 +116,11 @@ function buildTuningConfig(
   midiNotes: readonly number[],
   instrument: InstrumentFamily,
 ): GuitarTuningConfig {
-  return instrument === 'bass'
-    ? { stringCount, presetId, midiNotes: [...midiNotes], instrument: 'bass' }
-    : { stringCount, presetId, midiNotes: [...midiNotes] };
+  const tuning = { stringCount, presetId, midiNotes: [...midiNotes] };
+  // Keep the guitar tag when these pitches alone would be mistaken for a six-string bass.
+  return instrument === 'bass' || inferTuningInstrument(tuning) !== instrument
+    ? { ...tuning, instrument }
+    : tuning;
 }
 
 /** Infers whether a tuning belongs to `'bass'` or `'guitar'`, disambiguating 6-string bass (`C3..B0`) from 6-string guitar. */
@@ -362,13 +365,15 @@ export function formatTuningNotesLowToHigh(tuning: GuitarTuningConfig): string {
 }
 
 /** Formats a readable tuning display label (e.g. `"Standard E (E A D G B E)"`, `"5-String Bass Standard B (B E A D G)"`). */
-export function formatTuningSummary(tuning: GuitarTuningConfig): string {
+export function formatTuningSummary(tuning: GuitarTuningConfig, saved?: readonly SavedTuning[]): string {
   const notes = formatTuningNotesLowToHigh(tuning);
-  return `${formatTuningShortName(tuning)} (${notes})`;
+  return `${formatTuningShortName(tuning, saved)} (${notes})`;
 }
 
 /** Returns a concise tuning name without note list (e.g. `"Standard E"`, `"7-String Standard B"`, `"4-String Bass Standard E"`). */
-export function formatTuningShortName(tuning: GuitarTuningConfig): string {
+export function formatTuningShortName(tuning: GuitarTuningConfig, saved?: readonly SavedTuning[]): string {
+  const match = saved?.find(entry => sameTuning(entry.tuning, tuning));
+  if (match) return match.name;
   const instrument = inferTuningInstrument(tuning);
   const preset = ALL_TUNING_PRESETS.find(
     (p) =>

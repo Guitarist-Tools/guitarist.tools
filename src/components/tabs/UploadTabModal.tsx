@@ -24,6 +24,7 @@ import {
 } from '../../domain/tuning';
 import {
   GEMINI_TAB_MODEL,
+  MissingStripsError,
   TabKeyRequiredError,
   previewVectorPdf,
   resolveImportedBpm,
@@ -47,8 +48,12 @@ import type { TranslationKey } from '../../i18n/locales/en';
 import { useTauriFileDrop } from '../../hooks/useTauriFileDrop';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { useNavigationGuard } from '../../state/navigationGuard';
+import { useSavedTunings } from '../../state/practiceContext';
 import { usePractice } from '../../state/store';
 import { Button, ModalDialog, SegmentedControl } from '../ui/Primitives';
+import { showAppToast } from '../ui/AppToast';
+import { StripRecoveryPanel } from './StripRecoveryPanel';
+import { useStripRecovery } from './useStripRecovery';
 import { TabImportPreview } from './TabImportPreview';
 import { TabTuningControl } from './TabTuningControl';
 import styles from './UploadTabModal.module.css';
@@ -106,6 +111,7 @@ export function UploadTabModal({
   const navigate = useNavigate();
   const { guardAction } = useNavigationGuard();
   const { data } = usePractice();
+  const savedTunings = useSavedTunings();
   const mode = useWorkspaceMode();
   const idPrefix = useId();
 
@@ -143,6 +149,8 @@ export function UploadTabModal({
   }, [open]);
   const close = () => {
     importController.current?.abort();
+    setError(null);
+    setProgress(null);
     setScore(undefined);
     setPreview(undefined);
     onClose();
@@ -200,7 +208,13 @@ export function UploadTabModal({
     };
   }, [vectorFile, score, tabTuning]);
   const checkingScore = Boolean(vectorFile && !vector);
-  const inspecting = Boolean(visualFile && (!available || !detection || checkingScore));
+  const recovery = useStripRecovery(provider && detection ? visualFile : null, tabTuning, detection?.staffPage);
+  const { checkpoint } = recovery;
+  const inspecting = Boolean(visualFile && (!available || !detection || checkingScore || recovery.loading));
+  const resumeLabel = checkpoint && (Object.keys(checkpoint.failures).length
+    ? t('tabs.retryGaps') : t('tabs.resumeAi'));
+  // A restored AI run never preempts a valid offline preview.
+  const resumeInFooter = Boolean(resumeLabel && !vector?.result);
   const selectedStringCount = tabTuning.stringCount;
   const hasCachedStringCount = Boolean(
     vectorFile && score?.file === vectorFile && score.tuning.stringCount === selectedStringCount,
@@ -260,6 +274,13 @@ export function UploadTabModal({
   const [elapsedSec, setElapsedSec] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: 'nearest' });
+    else if (isParsing) statusRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [isParsing, error]);
 
   useEffect(() => {
     if (!isParsing) return;
@@ -316,7 +337,8 @@ export function UploadTabModal({
     if (nextTuning !== tabTuning) setTabTuning(nextTuning);
   };
 
-  const handleImport = async (retryWithAi = false) => {
+  const handleImport = async (retryWithAi = false, only?: number) => {
+    if (isParsing || inspecting) return;
     setError(null);
     const precheckBpm = resolveImportedBpm(bpmInput);
     if ('error' in precheckBpm) {
@@ -328,6 +350,8 @@ export function UploadTabModal({
     importController.current = controller;
     const { signal } = controller;
 
+    let usedAi = false;
+    let reviewJoins: number[] | undefined;
     let ascii: string;
     let parsedBars: ReturnType<typeof parseAsciiTabToBars> | null = null;
     let detectedBpm: number | undefined;
@@ -354,10 +378,13 @@ export function UploadTabModal({
         const useAi = Boolean(provider && (forceAi || retryWithAi));
         const result = await importTabFromFile(selectedFile, {
           provider, preferredInstrument, tuning: tabTuning, signal, staffPage: detection?.staffPage,
+          recovery: recovery.begin(signal, only),
           vectorPreview: useAi ? undefined : vector, forceAi: useAi,
           onProgress: next => { if (!signal.aborted) setProgress(next); },
         });
         if (signal.aborted) return;
+        usedAi = result.method === 'openai' || result.method === 'gemini-ai';
+        reviewJoins = result.reviewJoins;
         ascii = result.ascii;
         parsedBars = result.bars;
         detectedBpm = result.bpm;
@@ -445,7 +472,7 @@ export function UploadTabModal({
       const freshDoc: CustomTabDocument = {
         id: createUid('tabdoc'),
         title: finalTitle,
-        artist: songArtist.trim() || detectedArtist || formatTuningShortName(effectiveTuning),
+        artist: songArtist.trim() || detectedArtist || formatTuningShortName(effectiveTuning, savedTunings),
         folderId: targetFolderId || null,
         bpm: resolvedBpm.bpm,
         tuning: primaryMultiTrack?.tuning ?? effectiveTuning,
@@ -461,11 +488,15 @@ export function UploadTabModal({
       };
 
       onImported(freshDoc);
+      if (usedAi) recovery.clear();
       onClose();
+      if (reviewJoins?.length) {
+        showAppToast({ tone: 'info', message: t('tabs.reviewJoin', { bars: reviewJoins.join(', ') }) });
+      }
     } catch (err) {
       if (signal.aborted) return;
+      if (err instanceof MissingStripsError) return;
       if (err instanceof TabKeyRequiredError) {
-        setProgress(null);
         setError(t(providers.length ? 'tabs.offlineFailed' : 'ui.geminiRequired'));
       } else {
         setError(err instanceof Error ? err.message : String(err));
@@ -491,12 +522,13 @@ export function UploadTabModal({
           <Button variant="ghost" onClick={close}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" icon="upload_file" disabled={isParsing || inspecting || Boolean(offlineImage)} onClick={() => void handleImport()}>
+          <Button variant="primary" icon={resumeInFooter ? 'refresh' : 'upload_file'}
+            disabled={isParsing || inspecting || Boolean(offlineImage)} onClick={() => void handleImport(Boolean(resumeInFooter))}>
             {isParsing
               ? progress?.phase === 'streaming'
                 ? t('ui.receiving')
                 : t('ui.importing')
-              : t('ui.importTab')}
+              : resumeInFooter ? resumeLabel : t('ui.importTab')}
           </Button>
         </>
       }
@@ -532,7 +564,7 @@ export function UploadTabModal({
             hasProviders={providers.length > 0}
             forceAi={forceAi}
             canRetryWithAi={!isParsing && !inspecting && Boolean(provider)}
-            onRetryWithAi={() => {
+            onRetryWithAi={checkpoint ? undefined : () => {
               if (!provider || isParsing || inspecting) return;
               void handleImport(true);
             }}
@@ -771,8 +803,23 @@ export function UploadTabModal({
           </label>
         )}
       </div>
-      {progress && (isParsing || error) && (
+      {checkpoint && provider && (
+        <StripRecoveryPanel
+          checkpoint={checkpoint}
+          persistent={recovery.persistent}
+          provider={provider}
+          busy={isParsing || inspecting}
+          inlineAction={resumeInFooter ? undefined : resumeLabel}
+          retry={index => void handleImport(true, index)}
+          discard={() => {
+            recovery.clear();
+            setError(null);
+          }}
+        />
+      )}
+      {progress && isParsing && (
         <div
+          ref={statusRef}
           className={styles.statusPanel}
           role="status"
           aria-live="polite"
@@ -781,10 +828,7 @@ export function UploadTabModal({
           <div className={styles.statusTop}>
             <div className={styles.statusLeft}>
               <span
-                className={[
-                  styles.statusDot,
-                  isParsing ? styles.statusDotLive : error ? styles.statusDotErr : styles.statusDotDone,
-                ].join(' ')}
+                className={styles.statusDot + ' ' + styles.statusDotLive}
                 aria-hidden="true"
               />
               <span className={styles.statusMessage}>{progress.message}</span>
@@ -797,7 +841,7 @@ export function UploadTabModal({
                   {progress.barsDetected ? ` ${t('tabs.barsDetected', { count: progress.barsDetected })}` : ''}
                 </span>
               )}
-              {isParsing && <span>{elapsedSec}s</span>}
+              <span>{elapsedSec}s</span>
             </div>
           </div>
 
@@ -812,7 +856,7 @@ export function UploadTabModal({
       )}
 
       {error && (
-        <div className={styles.errorBox} role="alert">
+        <div ref={errorRef} className={styles.errorBox} role="alert">
           {error}
         </div>
       )}

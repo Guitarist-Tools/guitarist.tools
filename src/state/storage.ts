@@ -80,6 +80,7 @@ export function createInitialPracticeData(): PracticeData {
     leftHandedMode: false,
     experimentalAiJam: false,
     guitarTuning: getDefaultTuningForInstrument(DEFAULT_WORKSPACE_MODE.instrument),
+    savedTunings: [],
     workspaceMode: DEFAULT_WORKSPACE_MODE,
     trackStudio: {
       ...DEFAULT_TRACK_STUDIO_PREFS,

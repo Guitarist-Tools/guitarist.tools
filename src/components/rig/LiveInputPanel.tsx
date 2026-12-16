@@ -38,6 +38,7 @@ import {
   listNativeAudioDevices,
   loadNativeAudioPrefs,
   subscribeNativeAudioPrefs,
+  type NativeAudioDeviceInfo,
   type NativeAudioDeviceList,
   type NativeAudioPreferences,
 } from '../../audio/nativeRhythmBridge';
@@ -48,7 +49,11 @@ import { Button, Card, ModalDialog } from '../ui/Primitives';
 import { showAppToast } from '../ui/AppToast';
 import styles from './LiveInputPanel.module.css';
 
-function describeAlert(snap: NativeLiveRigSnapshot, t: TranslateFn): { text: string; danger: boolean } | null {
+function describeAlert(
+  snap: NativeLiveRigSnapshot,
+  t: TranslateFn,
+  lowerLatencyInterfaceOut: NativeAudioDeviceInfo | null,
+): { text: string; danger: boolean } | null {
   if (snap.status === 'error') {
     return { text: snap.error ?? t('rig.live.startFailed'), danger: true };
   }
@@ -77,6 +82,20 @@ function describeAlert(snap: NativeLiveRigSnapshot, t: TranslateFn): { text: str
         : t('rig.live.dropoutMany', { count: snap.rig.underruns }),
     );
   }
+  if (
+    (snap.rig.outputStreamLatencyMs ?? 0) >= 8 &&
+    snap.rig.outputDevice &&
+    lowerLatencyInterfaceOut &&
+    lowerLatencyInterfaceOut.name !== snap.rig.outputDevice
+  ) {
+    warnings.push(
+      t('rig.live.speakerDspHint', {
+        device: snap.rig.outputDevice,
+        ms: (snap.rig.outputStreamLatencyMs ?? 0).toFixed(1),
+        interfaceName: lowerLatencyInterfaceOut.displayName || lowerLatencyInterfaceOut.name,
+      }),
+    );
+  }
 
   const level = assessInputLevel(snap.heldPeak, snap.trimDb);
   if (level.status === 'clipping') {
@@ -89,8 +108,22 @@ function describeAlert(snap: NativeLiveRigSnapshot, t: TranslateFn): { text: str
 
 function describeLatencyTooltip(snap: NativeLiveRigSnapshot): string | undefined {
   if (snap.status !== 'live' || !snap.rig) return undefined;
-  const { sampleRate, bufferFrames, hardwareLatencyMs, cushionMs, resampleMs } = snap.rig;
-  const parts = [`${(sampleRate / 1000).toFixed(1)} kHz`, `${bufferFrames} smp`, `HW ${hardwareLatencyMs.toFixed(1)} ms`];
+  const {
+    sampleRate,
+    bufferFrames,
+    hardwareLatencyMs,
+    inputHardwareLatencyMs,
+    outputHardwareLatencyMs,
+    cushionMs,
+    resampleMs,
+  } = snap.rig;
+  const hwLabel =
+    typeof inputHardwareLatencyMs === 'number' &&
+    typeof outputHardwareLatencyMs === 'number' &&
+    (inputHardwareLatencyMs > 0 || outputHardwareLatencyMs > 0)
+      ? `In ${inputHardwareLatencyMs.toFixed(1)} ms + Out ${outputHardwareLatencyMs.toFixed(1)} ms`
+      : `HW ${hardwareLatencyMs.toFixed(1)} ms`;
+  const parts = [`${(sampleRate / 1000).toFixed(1)} kHz`, `${bufferFrames} smp`, hwLabel];
   if (cushionMs > 0.05) parts.push(`FIFO +${cushionMs.toFixed(1)} ms`);
   if (resampleMs > 0.05) parts.push(`Resample +${resampleMs.toFixed(1)} ms`);
   return parts.join(' · ');
@@ -283,7 +316,9 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const gateEnabled = isInputGateEnabled(snap.inputGateDb);
   const gateClamping = snap.status === 'live' && gateEnabled && Boolean(snap.rig?.inputGateClamping);
   const gateMeterPos = gateThresholdToMeterPos(snap.inputGateDb);
-  const alert = describeAlert(snap, t);
+  const lowerLatencyInterfaceOut =
+    osDevices?.outputs.find((d) => d.isAudioInterface) ?? null;
+  const alert = describeAlert(snap, t, lowerLatencyInterfaceOut);
   const latencyTier = snap.status === 'live' && snap.rig ? classifyMonitorLatency(snap.rig.latencyMs) : null;
   const latencyTooltip = describeLatencyTooltip(snap);
   const sampleRate = snap.rig?.sampleRate ?? 48_000;
@@ -334,6 +369,18 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
       void rig.setDriver(selectedAsioId);
     }
   };
+
+  const isAsioView = driverType === 'asio' && asioDrivers.length > 0;
+  const hasEndpointsToggle = !isAsioView && hasAdvancedAudioDevices(osDevices);
+  const drawerGridClass = isAsioView
+    ? canPickDriverType
+      ? styles.drawerAsioWithDriver
+      : styles.drawerAsioSolo
+    : canPickDriverType
+      ? styles.drawerWasapiWithDriver
+      : hasEndpointsToggle
+        ? styles.drawerLinuxEndpoints
+        : styles.drawerFive;
 
   return (
     <Card>
@@ -436,9 +483,9 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
           </Button>
         </div>
 
-        {/* Collapsible Audio Drawer */}
+        {/* Collapsible Audio Drawer — single-row CSS Grid on desktop, 2-column grid on mobile */}
         {audioOpen && (
-          <div className={styles.drawer}>
+          <div className={`${styles.drawer} ${drawerGridClass}`}>
             {canPickDriverType && (
               <label className={`${styles.field} ${styles.fieldWide}`}>
                 <span>{t('rig.live.driver')}</span>

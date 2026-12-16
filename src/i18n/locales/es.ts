@@ -1446,6 +1446,8 @@ export const es: TranslationDictionary = {
   'rig.live.unsupportedPedals': 'Aún no disponible en vivo, así que se omite: {pedals}.',
   'rig.live.dropoutOne': '1 corte. Si hay chasquidos, aumenta el búfer.',
   'rig.live.dropoutMany': '{count} cortes. Si hay chasquidos, aumenta el búfer.',
+  'rig.live.speakerDspHint':
+    '{device} añade {ms} ms de DSP de altavoces — cambia la salida a {interfaceName} o auriculares con cable para menor latencia.',
   'rig.live.headphonesTitle': '¿Llevas auriculares?',
   'rig.live.headphonesConfirm': 'Llevo auriculares',
   'rig.live.headphonesBody': 'Entrada seleccionada: {device}. Usa auriculares para evitar acoples fuertes con los altavoces.',

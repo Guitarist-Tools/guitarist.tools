@@ -1446,6 +1446,8 @@ export const ja: TranslationDictionary = {
   'rig.live.unsupportedPedals': 'ライブではまだ使えないためバイパス：{pedals}。',
   'rig.live.dropoutOne': '音切れ1回。クリック音が出る場合はバッファを増やしてください。',
   'rig.live.dropoutMany': '音切れ{count}回。クリック音が出る場合はバッファを増やしてください。',
+  'rig.live.speakerDspHint':
+    '{device} は内蔵スピーカー DSP により {ms} ms の遅延が加わります。出力を {interfaceName} または有線ヘッドホンにすると低遅延になります。',
   'rig.live.headphonesTitle': 'ヘッドホンを着けていますか？',
   'rig.live.headphonesConfirm': 'ヘッドホンを着けています',
   'rig.live.headphonesBody': '入力は{device}です。スピーカーからの大きなハウリングを防ぐため、ヘッドホンを使用してください。',

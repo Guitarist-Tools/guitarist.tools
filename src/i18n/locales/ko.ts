@@ -1446,6 +1446,8 @@ export const ko: TranslationDictionary = {
   'rig.live.unsupportedPedals': '아직 라이브에서 지원되지 않아 바이패스됨: {pedals}.',
   'rig.live.dropoutOne': '끊김 1회. 잡음이 들리면 버퍼를 늘려 보세요.',
   'rig.live.dropoutMany': '끊김 {count}회. 잡음이 들리면 버퍼를 늘려 보세요.',
+  'rig.live.speakerDspHint':
+    '{device}의 내장 스피커 DSP로 {ms} ms 지연이 추가됩니다 — 출력을 {interfaceName} 또는 유선 헤드폰으로 바꾸면 지연이 크게 줄어듭니다.',
   'rig.live.headphonesTitle': '헤드폰을 착용하셨나요?',
   'rig.live.headphonesConfirm': '헤드폰을 착용했어요',
   'rig.live.headphonesBody': '입력 장치는 {device}입니다. 스피커에서 큰 하울링이 발생하지 않도록 헤드폰을 사용하세요.',

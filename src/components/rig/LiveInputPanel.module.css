@@ -1,5 +1,6 @@
 @layer components {
   .panel {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
@@ -9,23 +10,69 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-2) clamp(0.5rem, 1vw, 0.75rem);
   }
 
   .drawer {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-    padding-block-start: var(--space-2);
+    --control-height: var(--control-height-lg);
+    display: grid;
+    align-items: end;
+    gap: var(--space-2) var(--space-3);
+    padding-block-start: var(--space-3);
     border-block-start: 1px solid var(--border-subtle);
+  }
+
+  .drawerFive {
+    grid-template-columns:
+      minmax(0, 1.45fr)
+      minmax(0, 1.45fr)
+      minmax(0, 0.7fr)
+      minmax(0, 0.7fr)
+      minmax(0, 0.9fr);
+  }
+
+  .drawerAsioSolo {
+    grid-template-columns:
+      minmax(0, 1.8fr)
+      minmax(0, 0.75fr)
+      minmax(0, 0.75fr)
+      minmax(0, 0.95fr);
+  }
+
+  .drawerAsioWithDriver {
+    grid-template-columns:
+      minmax(0, 0.85fr)
+      minmax(0, 1.6fr)
+      minmax(0, 0.7fr)
+      minmax(0, 0.7fr)
+      minmax(0, 0.9fr);
+  }
+
+  .drawerWasapiWithDriver {
+    grid-template-columns:
+      minmax(0, 0.8fr)
+      minmax(0, 1.35fr)
+      minmax(0, 1.35fr)
+      minmax(0, 0.65fr)
+      minmax(0, 0.65fr)
+      minmax(0, 0.85fr);
+  }
+
+  .drawerLinuxEndpoints {
+    grid-template-columns:
+      minmax(0, 1.35fr)
+      minmax(0, 1.35fr)
+      minmax(0, 0.8fr)
+      minmax(0, 0.65fr)
+      minmax(0, 0.65fr)
+      minmax(0, 0.85fr);
   }
 
   /* Fixed size so level updates never shift layout. */
   .meter {
     position: relative;
-    flex: 1;
-    min-inline-size: 8rem;
+    flex: 1 1 5rem;
+    min-inline-size: 4rem;
     block-size: 0.5rem;
     border-radius: var(--radius-full);
     background: var(--surface-sunken);
@@ -40,8 +87,34 @@
     transition: transform 90ms linear;
   }
 
-  /* Label beside its control so every item in the row shares one centre line. */
-  .field,
+  .drawer .field {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.3rem;
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-medium);
+    color: var(--text-muted);
+    line-height: 1.2;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    white-space: nowrap;
+  }
+
+  .drawer .field > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .drawer .field select,
+  .drawer .field button {
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    font-size: var(--text-xs);
+  }
+
+  /* Label beside its control so every item in the live bar shares one centre line. */
   .trim,
   .gate {
     display: flex;
@@ -52,12 +125,6 @@
     white-space: nowrap;
     min-inline-size: 0;
     max-inline-size: 100%;
-  }
-
-  .field select {
-    min-inline-size: 0;
-    max-inline-size: 100%;
-    font-size: var(--text-xs);
   }
 
   .webCompactNote {
@@ -74,7 +141,7 @@
 
   .trim input,
   .gate input {
-    inline-size: 6.5rem;
+    inline-size: clamp(4.5rem, 6vw, 6rem);
     block-size: var(--target-size);
     min-block-size: var(--target-size);
     margin: 0;
@@ -206,6 +273,22 @@
     background: color-mix(in srgb, var(--status-danger) 12%, transparent);
   }
 
+  @container (max-width: 44rem) {
+    .drawer,
+    .drawerFive,
+    .drawerAsioSolo,
+    .drawerAsioWithDriver,
+    .drawerWasapiWithDriver,
+    .drawerLinuxEndpoints {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-3) var(--space-2);
+    }
+
+    .drawer .fieldWide {
+      grid-column: 1 / -1;
+    }
+  }
+
   @media (max-width: 640px) {
     .panel {
       gap: var(--space-3);
@@ -249,38 +332,13 @@
       inline-size: 100%;
     }
 
-    .drawer {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      align-items: end;
-      gap: var(--space-3) var(--space-2);
-      padding-block-start: var(--space-3);
-    }
-
-    .drawer .field {
-      display: flex;
-      flex-direction: column;
-      align-items: stretch;
-      gap: 0.3rem;
-      min-inline-size: 0;
-      white-space: normal;
-    }
-
-    .drawer .fieldWide {
-      grid-column: 1 / -1;
-    }
-
     .drawer .field > span {
-      font-size: var(--text-2xs);
-      font-weight: var(--weight-semibold);
       letter-spacing: 0.04em;
       text-transform: uppercase;
-      color: var(--text-muted);
     }
 
     .drawer .field select,
     .drawer .field button {
-      inline-size: 100%;
       min-block-size: var(--target-size);
       font-size: var(--text-sm);
     }

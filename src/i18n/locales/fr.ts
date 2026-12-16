@@ -1446,6 +1446,8 @@ export const fr: TranslationDictionary = {
   'rig.live.unsupportedPedals': 'Pas encore disponible en direct, donc contourné : {pedals}.',
   'rig.live.dropoutOne': '1 coupure. En cas de clics, augmenter la mémoire tampon.',
   'rig.live.dropoutMany': '{count} coupures. En cas de clics, augmenter la mémoire tampon.',
+  'rig.live.speakerDspHint':
+    '{device} ajoute {ms} ms de DSP haut-parleur — passez la sortie sur {interfaceName} ou un casque filaire pour réduire la latence.',
   'rig.live.headphonesTitle': 'Vous portez un casque ?',
   'rig.live.headphonesConfirm': "J'ai un casque",
   'rig.live.headphonesBody': 'Entrée sélectionnée : {device}. Utiliser un casque pour éviter un larsen puissant avec les enceintes.',

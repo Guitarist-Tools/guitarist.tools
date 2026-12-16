@@ -854,157 +854,153 @@ export default function RigBuilderPage() {
           </div>
         ) : (
           <div className={styles.presetBar}>
-            <div className={styles.presetRow}>
-              <div className={styles.presetBrowseGroup}>
-                <label className={styles.fieldCol}>
-                  <span>
-                    {t('rig.presets')} ({visibleRigs.length})
-                  </span>
-                  <span className={styles.selectWrap}>
-                    <select
-                      value={activeSavedRig?.id ?? ''}
-                      onChange={(e) => handleSelectRig(e.target.value)}
-                    >
-                      {visibleUserRigs.length > 0 && (
-                        <optgroup label={t('rig.userPresets')}>
-                          {visibleUserRigs.map((rig) => (
-                            <option key={rig.id} value={rig.id}>
-                              ★ {rig.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                      {visibleFactoryRigs.length > 0 && (
-                        <optgroup label={t('rig.factoryPresets')}>
-                          {visibleFactoryRigs.map((rig) => (
-                            <option key={rig.id} value={rig.id}>
-                              {rig.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                    </select>
-                  </span>
-                </label>
-
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon="library_music"
-                  title={t('rig.catalogHint')}
-                  onClick={() => setPresetCatalogOpen(true)}
+            <label className={styles.fieldCol}>
+              <span>
+                {t('rig.presets')} ({visibleRigs.length})
+              </span>
+              <span className={styles.selectWrap}>
+                <select
+                  value={activeSavedRig?.id ?? ''}
+                  onChange={(e) => handleSelectRig(e.target.value)}
                 >
-                  {t('rig.catalog')}
-                </Button>
+                  {visibleUserRigs.length > 0 && (
+                    <optgroup label={t('rig.userPresets')}>
+                      {visibleUserRigs.map((rig) => (
+                        <option key={rig.id} value={rig.id}>
+                          ★ {rig.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {visibleFactoryRigs.length > 0 && (
+                    <optgroup label={t('rig.factoryPresets')}>
+                      {visibleFactoryRigs.map((rig) => (
+                        <option key={rig.id} value={rig.id}>
+                          {rig.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </span>
+            </label>
 
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon="cloud_download"
-                  title={t('rig.browseTone')}
-                  onClick={() => setT3kModalOpen(true)}
-                >
-                  {t('rig.browseTone')}
-                </Button>
+            <div className={styles.presetBrowseActions}>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="library_music"
+                title={t('rig.catalogHint')}
+                onClick={() => setPresetCatalogOpen(true)}
+              >
+                {t('rig.catalog')}
+              </Button>
 
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={globalRigEnabled}
-                  className={`${styles.globalToggleBtn} ${
-                    globalRigEnabled ? styles.globalToggleBtnActive : ''
-                  }`}
-                  title={globalRigEnabled ? t('rig.globalOff') : t('rig.globalHint')}
-                  onClick={handleToggleGlobalRig}
-                >
-                  <span>{t('rig.global')}</span>
-                  <span className={styles.globalToggleTrack} aria-hidden="true">
-                    <span className={styles.globalToggleThumb} />
-                  </span>
-                </button>
-              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="cloud_download"
+                title={t('rig.browseTone')}
+                onClick={() => setT3kModalOpen(true)}
+              >
+                {t('rig.browseTone')}
+              </Button>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={globalRigEnabled}
+                className={`${styles.globalToggleBtn} ${styles.globalTogglePush} ${
+                  globalRigEnabled ? styles.globalToggleBtnActive : ''
+                }`}
+                title={globalRigEnabled ? t('rig.globalOff') : t('rig.globalHint')}
+                onClick={handleToggleGlobalRig}
+              >
+                <span>{t('rig.global')}</span>
+                <span className={styles.globalToggleTrack} aria-hidden="true">
+                  <span className={styles.globalToggleThumb} />
+                </span>
+              </button>
             </div>
 
-            <div className={styles.presetRow}>
-              <label className={`${styles.fieldCol} ${styles.fieldColName}`}>
-                <span>{t('rig.rigName')}</span>
-                <input
-                  type="text"
-                  value={rigNameDraft}
-                  data-unsaved={rigNameDraft !== (activeSavedRig?.name ?? defaultCustomRigName) || undefined}
-                  placeholder={mode.state.profile === 'advanced' ? t('rig.rigName') : t('rig.placeholderExamples')}
-                  onChange={(e) => setRigNameDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      if (canOverwriteActiveRig) {
-                        void handleSaveCurrent();
-                      } else {
-                        void handleSaveAsNew();
-                      }
+            <label className={styles.fieldCol}>
+              <span>{t('rig.rigName')}</span>
+              <input
+                type="text"
+                value={rigNameDraft}
+                data-unsaved={rigNameDraft !== (activeSavedRig?.name ?? defaultCustomRigName) || undefined}
+                placeholder={mode.state.profile === 'advanced' ? t('rig.rigName') : t('rig.placeholderExamples')}
+                onChange={(e) => setRigNameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (canOverwriteActiveRig) {
+                      void handleSaveCurrent();
+                    } else {
+                      void handleSaveAsNew();
                     }
-                  }}
-                />
-              </label>
+                  }
+                }}
+              />
+            </label>
 
-              <div className={styles.presetActions}>
-                <Button
-                  variant={canOverwriteActiveRig ? 'primary' : 'secondary'}
-                  size="sm"
-                  icon="save"
-                  disabled={!canOverwriteActiveRig || isPresetBusy}
-                  title={
-                    canOverwriteActiveRig
-                      ? t('rig.overwrite', { name: activeSavedRig?.name ?? '' })
-                      : t('rig.factoryReadOnly')
-                  }
-                  onClick={() => void handleSaveCurrent()}
-                >
-                  {t('rig.saveRig')}
-                </Button>
-                <Button
-                  variant={canOverwriteActiveRig ? 'secondary' : 'primary'}
-                  size="sm"
-                  icon="content_copy"
-                  disabled={isPresetBusy}
-                  onClick={() => void handleSaveAsNew()}
-                >
-                  {t('rig.saveAsNew')}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon="upload_file"
-                  disabled={isPresetBusy}
-                  title={t('rig.importJson')}
-                  onClick={() => importInputRef.current?.click()}
-                >
-                  {t('common.import')}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon="download"
-                  title={
-                    isTone3000Available
-                      ? `${t('rig.exportJson')} (${t('rig.withIds')})`
-                      : t('rig.exportJson')
-                  }
-                  onClick={handleExportJson}
-                >
-                  {t('common.export')}
-                </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  icon="delete"
-                  disabled={!canDeleteActiveRig || isPresetBusy}
-                  title={canDeleteActiveRig ? t('rig.deleteRig') : t('rig.cannotDelete')}
-                  onClick={() => setConfirmDeleteOpen(true)}
-                >
-                  {t('common.delete')}
-                </Button>
-              </div>
+            <div className={styles.presetActions}>
+              <Button
+                variant={canOverwriteActiveRig ? 'primary' : 'secondary'}
+                size="sm"
+                icon="save"
+                disabled={!canOverwriteActiveRig || isPresetBusy}
+                title={
+                  canOverwriteActiveRig
+                    ? t('rig.overwrite', { name: activeSavedRig?.name ?? '' })
+                    : t('rig.factoryReadOnly')
+                }
+                onClick={() => void handleSaveCurrent()}
+              >
+                {t('rig.saveRig')}
+              </Button>
+              <Button
+                variant={canOverwriteActiveRig ? 'secondary' : 'primary'}
+                size="sm"
+                icon="content_copy"
+                disabled={isPresetBusy}
+                onClick={() => void handleSaveAsNew()}
+              >
+                {t('rig.saveAsNew')}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="upload_file"
+                disabled={isPresetBusy}
+                title={t('rig.importJson')}
+                onClick={() => importInputRef.current?.click()}
+              >
+                {t('common.import')}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="download"
+                title={
+                  isTone3000Available
+                    ? `${t('rig.exportJson')} (${t('rig.withIds')})`
+                    : t('rig.exportJson')
+                }
+                onClick={handleExportJson}
+              >
+                {t('common.export')}
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                icon="delete"
+                disabled={!canDeleteActiveRig || isPresetBusy}
+                title={canDeleteActiveRig ? t('rig.deleteRig') : t('rig.cannotDelete')}
+                onClick={() => setConfirmDeleteOpen(true)}
+              >
+                {t('common.delete')}
+              </Button>
             </div>
           </div>
         )}

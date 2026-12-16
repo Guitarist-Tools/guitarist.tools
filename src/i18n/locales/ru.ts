@@ -1446,6 +1446,8 @@ export const ru: TranslationDictionary = {
   'rig.live.unsupportedPedals': 'Пока недоступно вживую, поэтому в обходе: {pedals}.',
   'rig.live.dropoutOne': '1 пропуск. При щелчках увеличьте буфер.',
   'rig.live.dropoutMany': 'Пропусков: {count}. При щелчках увеличьте буфер.',
+  'rig.live.speakerDspHint':
+    '{device} добавляет {ms} мс DSP динамиков — выберите {interfaceName} или проводные наушники для меньшей задержки.',
   'rig.live.headphonesTitle': 'Вы в наушниках?',
   'rig.live.headphonesConfirm': 'Я в наушниках',
   'rig.live.headphonesBody': 'Вход: {device}. Используйте наушники, чтобы избежать громкой обратной связи через динамики.',

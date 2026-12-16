@@ -243,8 +243,12 @@ pub struct ResolvedStreamSpec {
 #[cfg(target_os = "linux")]
 pub const DEFAULT_BUFFER_FRAMES: u32 = 256;
 
-/// Default audio buffer size in frames on CoreAudio (macOS) and ASIO/WASAPI (Windows).
-#[cfg(not(target_os = "linux"))]
+/// Default audio buffer size in frames on macOS full-duplex CoreAudio HAL (~0.67 ms/side at 48 kHz).
+#[cfg(target_os = "macos")]
+pub const DEFAULT_BUFFER_FRAMES: u32 = 32;
+
+/// Default audio buffer size in frames on Windows ASIO/WASAPI and mobile fallback paths.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub const DEFAULT_BUFFER_FRAMES: u32 = 64;
 
 /// Highest fixed buffer size the app explicitly requests before falling back to driver default.

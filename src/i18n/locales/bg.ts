@@ -1462,6 +1462,8 @@ export const bg: TranslationDictionary = {
   'rig.live.unsupportedPedals': 'Още не е налично на живо, затова е заобиколено: {pedals}.',
   'rig.live.dropoutOne': '1 прекъсване. При пукане увеличи буфера.',
   'rig.live.dropoutMany': '{count} прекъсвания. При пукане увеличи буфера.',
+  'rig.live.speakerDspHint':
+    '{device} добавя {ms} ms DSP на говорителите — превключи изхода към {interfaceName} или жични слушалки за по-ниска латентност.',
   'rig.live.headphonesTitle': 'С слушалки ли сте?',
   'rig.live.headphonesConfirm': 'Със слушалки съм',
   'rig.live.headphonesBody': 'Избран вход: {device}. Използвай слушалки, за да избегнеш силна обратна връзка от колоните.',

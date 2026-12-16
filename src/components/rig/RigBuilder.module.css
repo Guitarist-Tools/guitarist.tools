@@ -23,37 +23,13 @@
     color: var(--status-danger);
   }
 
-  /* Saved Rig Preset Bar */
+  /* Saved Rig Preset Bar — unified 2-column CSS Grid so both input tracks and action rails align */
   .presetBar {
     --control-height: var(--control-height-lg);
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(14rem, 1fr) auto;
+    align-items: end;
     gap: var(--space-3);
-  }
-
-  .presetRow {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: var(--space-2) var(--space-3);
-  }
-
-  .presetBrowseGroup {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--control-gap);
-    min-inline-size: 0;
-  }
-
-  .presetFields {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-2);
-    flex: 1 1 20rem;
-    min-inline-size: 0;
   }
 
   .fieldCol {
@@ -61,10 +37,6 @@
     flex-direction: column;
     gap: 0.3rem;
     min-inline-size: 0;
-  }
-
-  .fieldColName {
-    flex: 1 1 13rem;
   }
 
   .fieldCol > span {
@@ -76,10 +48,10 @@
 
   .selectWrap {
     position: relative;
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    min-inline-size: 13.5rem;
-    max-inline-size: 18rem;
+    inline-size: 100%;
+    min-inline-size: 0;
   }
 
   .selectWrap select {
@@ -96,11 +68,16 @@
     text-overflow: ellipsis;
   }
 
-  .presetSelectRow {
-    display: inline-flex;
+  .presetBrowseActions {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-1);
+    gap: var(--control-gap);
     min-inline-size: 0;
+  }
+
+  .globalTogglePush {
+    margin-inline-start: auto;
   }
 
   .presetActions {
@@ -108,6 +85,17 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--control-gap);
+  }
+
+  @media (max-width: 860px) {
+    .presetBar {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-2);
+    }
+
+    .globalTogglePush {
+      margin-inline-start: 0;
+    }
   }
 
   .globalToggleBtn {

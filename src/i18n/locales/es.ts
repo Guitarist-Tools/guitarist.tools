@@ -535,6 +535,8 @@ export const es: TranslationDictionary = {
   'chords.examples': "Ejemplos",
   'chords.delete': "Eliminar secuencia",
   'voicing.title': "Disposiciones",
+  'voicing.bass': "Bajo",
+  'voicing.saveAsNew': "Guardar como nueva",
   'voicing.optimize': "Optimizar conducción de voces",
   'voicing.suggest': "Proponer variaciones",
   'voicing.written': "Como está escrito",

@@ -17,18 +17,110 @@ export interface VoicingOptions {
   lockedGrips?: readonly string[];
 }
 
-export function validVoicingOptions(o: VoicingOptions): boolean {
-  const inRange = (v: number, min: number, max: number) => Number.isInteger(v) && v >= min && v <= max;
-  return !!o && typeof o === 'object' && !Array.isArray(o)
-    && (o.spacing === undefined || ['written', 'any', 'close', 'spread'].includes(o.spacing))
-    && (o.bass === undefined || ['free', 'keep', 'root'].includes(o.bass))
-    && (o.priority === undefined || ['voices', 'hand'].includes(o.priority))
-    && (o.loop === undefined || typeof o.loop === 'boolean')
-    && (o.range === undefined || (Array.isArray(o.range) && o.range.length === 2
-      && inRange(o.range[0], 0, 24) && inRange(o.range[1], o.range[0], 24)))
-    && (o.strings === undefined || (Array.isArray(o.strings) && o.strings.every(n => inRange(n, 1, 8))))
-    && [o.lockedBass, o.lockedGrips].every(ids =>
-      ids === undefined || (Array.isArray(ids) && ids.every(id => typeof id === 'string')));
+const ALLOWED_OPTION_KEYS = new Set<string>([
+  'spacing', 'bass', 'priority', 'loop', 'range', 'strings', 'lockedBass', 'lockedGrips',
+]);
+const VALID_SPACINGS = new Set<string>(['written', 'any', 'close', 'spread']);
+const VALID_BASS_MODES = new Set<string>(['free', 'keep', 'root']);
+const VALID_PRIORITIES = new Set<string>(['voices', 'hand']);
+const MAX_FRET = 24;
+const MAX_LOCKED_IDS = 256;
+// Cap every layer, retaining alternatives from different inversions. Edge costs
+// are calculated once and reused when solving for each possible starting grip.
+const MAX_CHOICES = 32;
+
+function isIntInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
+function isValidIdList(ids: unknown): boolean {
+  if (ids === undefined) return true;
+  return Array.isArray(ids) && ids.length <= MAX_LOCKED_IDS
+    && ids.every(id => typeof id === 'string' && id.length > 0);
+}
+
+function isValidStringList(strings: unknown, maxStrings: number): boolean {
+  if (strings === undefined) return true;
+  if (!Array.isArray(strings) || strings.length > maxStrings) return false;
+  if (!strings.every(n => isIntInRange(n, 1, maxStrings))) return false;
+  return new Set(strings).size === strings.length;
+}
+
+/** Validate serialized voicing options against allowed keys, bounds, and string count. */
+export function validVoicingOptions(o: unknown, maxStrings = 8): o is VoicingOptions {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
+  const record = o as Record<string, unknown>;
+  if (!Object.keys(record).every(key => ALLOWED_OPTION_KEYS.has(key))) return false;
+  const { spacing, bass, priority, loop, range, strings, lockedBass, lockedGrips } = record;
+  return (spacing === undefined || (typeof spacing === 'string' && VALID_SPACINGS.has(spacing)))
+    && (bass === undefined || (typeof bass === 'string' && VALID_BASS_MODES.has(bass)))
+    && (priority === undefined || (typeof priority === 'string' && VALID_PRIORITIES.has(priority)))
+    && (loop === undefined || typeof loop === 'boolean')
+    && (range === undefined || (Array.isArray(range) && range.length === 2
+      && isIntInRange(range[0], 0, MAX_FRET) && isIntInRange(range[1], range[0], MAX_FRET)))
+    && isValidStringList(strings, maxStrings)
+    && isValidIdList(lockedBass)
+    && isValidIdList(lockedGrips);
+}
+
+/** Omit undefined fields and empty lock arrays; return undefined if no options remain. */
+export function compactVoicingOptions(options?: VoicingOptions): VoicingOptions | undefined {
+  if (!options) return undefined;
+  const next: VoicingOptions = {};
+  if (options.spacing !== undefined) next.spacing = options.spacing;
+  if (options.bass !== undefined) next.bass = options.bass;
+  if (options.priority !== undefined) next.priority = options.priority;
+  if (options.loop !== undefined) next.loop = options.loop;
+  if (options.range !== undefined) next.range = options.range;
+  if (options.strings !== undefined) next.strings = options.strings;
+  if (options.lockedBass?.length) next.lockedBass = options.lockedBass;
+  if (options.lockedGrips?.length) next.lockedGrips = options.lockedGrips;
+  return Object.keys(next).length ? next : undefined;
+}
+
+function fretsEqual(a: ChordShape['frets'] | null, b: ChordShape['frets'] | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((fret, index) => fret === b[index]);
+}
+
+export interface PruneVoicingOptionsContext {
+  previousChords?: readonly SequenceChord[];
+  stringCount?: number;
+  unlockIds?: readonly string[];
+}
+
+/** Drop stale string selections and chord locks after tuning, chord-spec, or deletion edits. */
+export function pruneVoicingOptions(
+  options: VoicingOptions | undefined,
+  chords: readonly SequenceChord[],
+  context?: PruneVoicingOptionsContext,
+): VoicingOptions | undefined {
+  if (!options) return undefined;
+  const chordById = new Map(chords.map(chord => [chord.id, chord]));
+  const previousById = context?.previousChords
+    ? new Map(context.previousChords.map(chord => [chord.id, chord]))
+    : undefined;
+  const unlockSet = context?.unlockIds ? new Set(context.unlockIds) : undefined;
+  const next: VoicingOptions = { ...options };
+
+  if (next.strings !== undefined && context?.stringCount !== undefined) {
+    const kept = next.strings.filter(n => n >= 1 && n <= context.stringCount!);
+    next.strings = !kept.length || kept.length === context.stringCount ? undefined : kept;
+  }
+  if (next.lockedBass !== undefined) {
+    next.lockedBass = next.lockedBass.filter(id => chordById.has(id));
+  }
+  if (next.lockedGrips !== undefined) {
+    next.lockedGrips = next.lockedGrips.filter(id => {
+      if (unlockSet?.has(id)) return false;
+      const current = chordById.get(id);
+      if (!current?.frets) return false;
+      const previous = previousById?.get(id);
+      return !previous || fretsEqual(previous.frets, current.frets);
+    });
+  }
+  return compactVoicingOptions(next);
 }
 
 type Frets = ChordShape['frets'];
@@ -39,6 +131,7 @@ interface Candidate {
   cost: number;
 }
 
+/** Return sorted sounding MIDI pitches for a grip in the given tuning. */
 export function gripPitches(frets: Frets, tuning: GuitarTuningConfig) {
   return frets.flatMap((f, i) => f === null ? [] : [tuning.midiNotes[i]! + f]).sort((a, b) => a - b);
 }
@@ -87,9 +180,31 @@ function alternatives(chord: SequenceChord, options: VoicingOptions) {
   });
 }
 
-// Cap every layer, retaining alternatives from different inversions. Edge costs
-// are calculated once and reused when solving for each possible starting grip.
-const MAX_CHOICES = 32;
+function scoreCandidates(
+  items: readonly { frets: Frets }[],
+  next: ChordSpec,
+  originalSpec: ChordSpec,
+  originalFrets: Frets | null,
+  tuning: GuitarTuningConfig,
+  seen: Set<string>,
+): Candidate[] {
+  return items.flatMap(({ frets }) => {
+    const id = frets.join(',');
+    if (seen.has(id)) return [];
+    seen.add(id);
+    const pitches = gripPitches(frets, tuning);
+    const strings = frets.flatMap((f, i) => f === null ? [] : [i]);
+    const skipped = strings.at(-1)! - strings[0]! + 1 - strings.length;
+    const position = handPosition(frets);
+    const span = Math.max(0, Math.max(...frets.map(f => f ?? 0)) - position);
+    const drift = originalFrets ? Math.abs(position - handPosition(originalFrets)) : position;
+    const targetVoices = Math.min(tuning.stringCount, getChordQuality(next.quality).intervals.length, 4);
+    const cost = 0.25 * drift + 0.85 * skipped + 0.18 * span
+      + 1.1 * Math.abs(pitches.length - targetVoices)
+      + (bassPitchClass(next) === bassPitchClass(originalSpec) ? 0 : 0.6);
+    return [{ spec: next, frets, pitches, cost }];
+  }).sort((a, b) => a.cost - b.cost);
+}
 
 function choices(chord: SequenceChord, tuning: GuitarTuningConfig, options: VoicingOptions,
   numFrets: FretCountOption, cache: Map<string, ChordShape[]>): Candidate[] {
@@ -97,8 +212,8 @@ function choices(chord: SequenceChord, tuning: GuitarTuningConfig, options: Voic
   const [from, to] = options.range ?? [0, numFrets];
   const accept = (frets: Frets) => frets.every((fret, index) => fret === null ||
     (fret >= from && fret <= to && (!options.strings || options.strings.includes(index + 1))));
-  if (options.lockedGrips?.includes(chord.id)) {
-    return original && isChordShapeValid(spec, tuning, { frets: original }, numFrets)
+  if (original && options.lockedGrips?.includes(chord.id)) {
+    return isChordShapeValid(spec, tuning, { frets: original }, numFrets)
       ? [{ spec, frets: original, pitches: gripPitches(original, tuning), cost: 0 }] : [];
   }
   const seen = new Set<string>();
@@ -111,21 +226,7 @@ function choices(chord: SequenceChord, tuning: GuitarTuningConfig, options: Voic
     }
     const items = original && accept(original) && isChordShapeValid(next, tuning, { frets: original }, numFrets)
       ? [{ frets: original }, ...shapes] : shapes;
-    return items.flatMap(({ frets }) => {
-      const id = frets.join(',');
-      if (seen.has(id)) return [];
-      seen.add(id);
-      const pitches = gripPitches(frets, tuning);
-      const strings = frets.flatMap((f, i) => f === null ? [] : [i]);
-      const skipped = strings.at(-1)! - strings[0]! + 1 - strings.length;
-      const position = handPosition(frets);
-      const span = Math.max(...frets.map(f => f ?? 0)) - position;
-      const drift = original ? Math.abs(position - handPosition(original)) : position;
-      const cost = 0.25 * drift + 0.85 * skipped + 0.18 * span
-        + 1.1 * Math.abs(pitches.length - Math.min(tuning.stringCount, getChordQuality(next.quality).intervals.length, 4))
-        + (bassPitchClass(next) === bassPitchClass(spec) ? 0 : 0.6);
-      return [{ spec: next, frets, pitches, cost }];
-    }).sort((a, b) => a.cost - b.cost);
+    return scoreCandidates(items, next, spec, original, tuning, seen);
   });
   const result: Candidate[] = [];
   // A hand-picked voicing can sit outside the normal ranking window.
@@ -133,13 +234,12 @@ function choices(chord: SequenceChord, tuning: GuitarTuningConfig, options: Voic
     const index = group.findIndex(item => item.frets === original);
     if (index >= 0) result.push(...group.splice(index, 1));
   }
-  for (let rank = 0; rank <= MAX_CHOICES; rank++) {
+  for (let rank = 0; rank <= MAX_CHOICES && result.length < MAX_CHOICES; rank++) {
     for (const group of groups) {
       const item = group[rank];
       if (item) result.push(item);
       if (result.length === MAX_CHOICES) break;
     }
-    if (result.length === MAX_CHOICES) break;
   }
   return result;
 }
@@ -181,6 +281,7 @@ function bestPath(layers: Candidate[][], edges: number[][][], loop: boolean): Ca
   return path;
 }
 
+/** Rank playable voice-led realizations across a chord progression and optional loop return. */
 export function solveVoicings(sequence: ChordSequence, options: VoicingOptions = {}, numFrets: FretCountOption = 24) {
   const cache = new Map<string, ChordShape[]>();
   const { chords, tuning } = sequence;
@@ -216,6 +317,7 @@ export function solveVoicings(sequence: ChordSequence, options: VoicingOptions =
   return { blocked, proposals, best };
 }
 
+/** Return up to three distinct voice-led alternatives for a chord sequence. */
 export function proposeVoicings(sequence: ChordSequence, options?: VoicingOptions, numFrets?: FretCountOption) {
   return solveVoicings(sequence, options, numFrets).proposals;
 }

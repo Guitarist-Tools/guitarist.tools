@@ -543,6 +543,8 @@ export const en = {
   'chords.examples': "Examples",
   'chords.delete': "Delete sequence",
   'voicing.title': "Voicings",
+  'voicing.bass': "Bass",
+  'voicing.saveAsNew': "Save as new",
   'voicing.optimize': "Optimize voice leading",
   'voicing.suggest': "Propose variations",
   'voicing.written': "As written",

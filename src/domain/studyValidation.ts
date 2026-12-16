@@ -97,9 +97,9 @@ export function validateMaterial(raw: unknown): raw is Material {
           v.mode === 'notes' ? int(n, 0, 127) : v.mode === 'intervals' ? int(n, -48, 48) : int(n, 1, 64));
     case 'harmony': {
       const seq = normalizeChordSequences([v.sequence])[0];
-      return (v.voicingOptions === undefined || validVoicingOptions(v.voicingOptions))
-        && !!seq && seq.chords.length > 0 && seq.chords.length === v.sequence.chords.length
+      return !!seq && seq.chords.length > 0 && seq.chords.length === v.sequence.chords.length
         && tuning(v.sequence.tuning, v.instrument)
+        && (v.voicingOptions === undefined || validVoicingOptions(v.voicingOptions, seq.tuning.stringCount))
         && (v.showChordTab === undefined || typeof v.showChordTab === 'boolean')
         && (!v.source || !!normalizeChordSequences([v.source])[0])
         && seq.chords.every((c, i) => JSON.stringify(c.frets) === JSON.stringify(v.sequence.chords[i]?.frets))

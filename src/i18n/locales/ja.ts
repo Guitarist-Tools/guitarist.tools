@@ -535,6 +535,8 @@ export const ja: TranslationDictionary = {
   'chords.examples': "例",
   'chords.delete': "コード進行を削除",
   'voicing.title': "ボイシング",
+  'voicing.bass': "低音",
+  'voicing.saveAsNew': "新規保存",
   'voicing.optimize': "声部進行を最適化",
   'voicing.suggest': "バリエーションを提案",
   'voicing.written': "楽譜どおり",

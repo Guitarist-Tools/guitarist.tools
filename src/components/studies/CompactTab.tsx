@@ -1,3 +1,4 @@
+import { useSavedTunings } from '../../state/practiceContext';
 import {
   memo,
   useCallback,
@@ -173,6 +174,7 @@ export const CompactTab = memo(function CompactTab({
   onRange,
   onSelect,
 }: Props) {
+  const savedTunings = useSavedTunings();
   const { t } = useI18n();
   const panelRef = useRef<HTMLDivElement>(null);
   const infoRef = useRef<HTMLDivElement>(null);
@@ -413,7 +415,7 @@ export const CompactTab = memo(function CompactTab({
       {liveAnnouncement}
     </div>
     <div className={styles.info} ref={infoRef}>
-      <span>{formatTuningSummary(tab.tuning)}
+      <span>{formatTuningSummary(tab.tuning, savedTunings)}
         {tab.capo > 0 && ' · ' + t('studyTab.capo') + ' ' + tab.capo}</span>
       {hasFingers && <label>
         <input type="checkbox" checked={showFingers} onChange={e => setShowFingers(e.target.checked)} />

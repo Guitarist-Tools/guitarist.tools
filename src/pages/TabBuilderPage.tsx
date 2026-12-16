@@ -396,8 +396,8 @@ export default function TabBuilderPage() {
 
   const handleExportPdf = useCallback(async (doc: CustomTabDocument) => {
     const { exportTabDocumentToPdf } = await import('../domain/pdf/exportTabPdf');
-    await exportTabDocumentToPdf(customTabToPdfDocument(doc));
-  }, []);
+    await exportTabDocumentToPdf(customTabToPdfDocument(doc, data.savedTunings));
+  }, [data.savedTunings]);
 
   const handleConfirmDelete = () => {
     if (!deleteTarget) return;
@@ -549,7 +549,7 @@ export default function TabBuilderPage() {
     const editorSheetActions: MobileSheetAction[] = [
       {
         id: 'details-tuning',
-        label: `${t('tabs.details')} · ${formatTuningShortName(activeTabTuning)}`,
+        label: `${t('tabs.details')} · ${formatTuningShortName(activeTabTuning, data.savedTunings)}`,
         icon: 'tune',
         onSelect: () => setDetailsSheetOpen(true),
       },
@@ -1149,7 +1149,7 @@ export default function TabBuilderPage() {
                               <Badge tone="accent">{t(`tabs.role.${doc.role}`)}</Badge>
                             )}
                             {doc.tuning && (doc.tuning.stringCount !== 6 || doc.tuning.presetId !== '6-standard') && (
-                              <Badge tone="accent">{formatTuningShortName(normalizeGuitarTuning(doc.tuning))}</Badge>
+                              <Badge tone="accent">{formatTuningShortName(normalizeGuitarTuning(doc.tuning), data.savedTunings)}</Badge>
                             )}
                           </div>
                           <div className={styles.itemIconActions}>

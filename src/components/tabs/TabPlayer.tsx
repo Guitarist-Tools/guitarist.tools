@@ -36,6 +36,7 @@ import {
 } from '../../audio/guitarSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { useSavedTunings } from '../../state/practiceContext';
 import { usePractice } from '../../state/store';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { useIsPhone } from '../../hooks/useIsPhone';
@@ -87,6 +88,7 @@ export function TabPlayer({
   const engineRef = useRef<TabPlaybackEngine | null>(null);
   const stickyHostRef = useRef<HTMLDivElement | null>(null);
   const isPhone = useIsPhone();
+  const savedTunings = useSavedTunings();
   const isControlsStuck = useStickyStuckState(stickyHostRef);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -560,13 +562,17 @@ export function TabPlayer({
         disabled={track.bars.length === 0 && !track.rawAscii.trim()}
         onClick={() =>
           void exportTabDocumentToPdf(
-            tabTrackToPdfDocument(track, {
-              title: songTitle,
-              artist: songArtist,
-              subtitle: songSubtitle,
-              notes,
-              guitarTuning: trackTuning,
-            }),
+            tabTrackToPdfDocument(
+              track,
+              {
+                title: songTitle,
+                artist: songArtist,
+                subtitle: songSubtitle,
+                notes,
+                guitarTuning: trackTuning,
+              },
+              savedTunings,
+            ),
           )
         }
         title={t('tabPlayer.exportPdfTitle')}

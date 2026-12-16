@@ -469,6 +469,7 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
       setMetronomeSubdivision: vi.fn(),
       rememberExerciseSubdivision: vi.fn(),
       setGuitarTuning: vi.fn(),
+      setSavedTunings: vi.fn(),
       setFretCountOverride: vi.fn(),
       setCountInEnabled: vi.fn(),
       updateTrackStudioPrefs: vi.fn(),

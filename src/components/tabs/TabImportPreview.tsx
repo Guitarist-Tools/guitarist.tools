@@ -1,10 +1,12 @@
 import type { VectorPdfPreview } from '../../audio/pdfTabImporter';
 import { PROVIDER_NAME, type TabProvider } from '../../audio/tabImport/tabAiTransport';
 import type { TabTuningDetection } from '../../audio/tabImport/tabTuningDetection';
+import type { SavedTuning } from '../../domain/savedTunings';
 import {
-  formatTuningSummary, getTuningStringsLowToHigh, type GuitarTuningConfig,
+  formatTuningSummary, getTuningStringsLowToHigh, sameTuning, type GuitarTuningConfig,
 } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
+import { useSavedTunings } from '../../state/practiceContext';
 import { Button } from '../ui/Primitives';
 import styles from './UploadTabModal.module.css';
 
@@ -22,10 +24,13 @@ interface Props {
   onRetryWithAi?: () => void;
 }
 
-function describeTuning(tuning: GuitarTuningConfig) {
-  return tuning.presetId === 'custom'
-    ? getTuningStringsLowToHigh(tuning).map(string => string.label).join(' ')
-    : formatTuningSummary(tuning);
+function describeTuning(tuning: GuitarTuningConfig, savedTunings?: readonly SavedTuning[]) {
+  const hasKnownName =
+    tuning.presetId !== 'custom' ||
+    Boolean(savedTunings?.some(entry => sameTuning(entry.tuning, tuning)));
+  return hasKnownName
+    ? formatTuningSummary(tuning, savedTunings)
+    : getTuningStringsLowToHigh(tuning).map(string => string.label).join(' ');
 }
 
 // Group consecutive bars so a long passage stays readable on a phone.
@@ -53,6 +58,7 @@ export function TabImportPreview({
   onRetryWithAi,
 }: Props) {
   const { t } = useI18n();
+  const savedTunings = useSavedTunings();
   const source = [
     detection?.sourcePage && t('tabs.sourcePage', { page: detection.sourcePage }),
     detection?.source === 'header' && t('tabs.tuningHeader'),
@@ -91,13 +97,13 @@ export function TabImportPreview({
           <>
             {tuning && (
               <p>
-                <strong>{t('tabs.detectedTuning', { tuning: describeTuning(tuning) })}</strong>
+                <strong>{t('tabs.detectedTuning', { tuning: describeTuning(tuning, savedTunings) })}</strong>
               </p>
             )}
             {source && (
               <p>
                 {source}
-                {detection.candidate && ' · ' + describeTuning(detection.candidate)}
+                {detection.candidate && ' · ' + describeTuning(detection.candidate, savedTunings)}
               </p>
             )}
             {!tuning && count && <p>{t('tabs.detectedLines', { count })}</p>}

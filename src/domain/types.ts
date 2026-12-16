@@ -10,6 +10,7 @@ import type { ExercisePreferences } from './exercisePrefs';
 import type { ExerciseWidgetConfig } from './routineWidgets';
 import type { TrackStudioPreferences } from './trackStudioPrefs';
 import type { GuitarTuningConfig } from './tuning';
+import type { SavedTuning } from './savedTunings';
 import type {
   FretCountOption,
   InstrumentFamily,
@@ -276,6 +277,8 @@ export interface PracticeData {
   metronomeSubdivision: Subdivision;
   lastSubdivisionByExercise: Record<string, Subdivision>;
   guitarTuning: GuitarTuningConfig;
+  /** Named presets on this device, shared by instrument workspaces and included in backups. */
+  savedTunings?: readonly SavedTuning[];
   /** Orthogonal instrument (`guitar | bass`) and theory profile (`classic | advanced`) workspace mode. */
   workspaceMode?: WorkspaceModeState;
   /** Optional explicit neck fret count override (`22 | 24`); omitted uses automatic mode/tuning default. */

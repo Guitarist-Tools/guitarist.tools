@@ -24,6 +24,7 @@ import type {
   TrackStudioPreferences,
 } from '../domain/trackStudioPrefs';
 import type { GuitarTuningConfig } from '../domain/tuning';
+import type { SavedTuning } from '../domain/savedTunings';
 import type {
   FretCountOption,
   InstrumentFamily,
@@ -62,6 +63,7 @@ export interface PracticeContextValue {
     patch: Partial<ExercisePreferences[K]>,
   ) => void;
   setGuitarTuning: (tuning: GuitarTuningConfig) => void;
+  setSavedTunings: (next: readonly SavedTuning[]) => void;
   setWorkspaceInstrument: (instrument: InstrumentFamily) => void;
   setPracticeProfile: (profile: PracticeProfileId) => void;
   setFretCountOverride: (override: FretCountOption | undefined) => void;
@@ -148,6 +150,12 @@ export const ExerciseNotesStoreContext = createContext<ExerciseNotesStore | null
 export const PracticeActionsContext = createContext<PracticeActionsValue | null>(null);
 export const PracticeInstrumentContext = createContext<InstrumentFamily>('guitar');
 export const PracticeContext = createContext<PracticeContextValue | null>(null);
+export const SavedTuningsContext = createContext<readonly SavedTuning[] | undefined>(undefined);
+
+/** Keep score views independent of frequent practice log updates. */
+export function useSavedTunings() {
+  return useContext(SavedTuningsContext);
+}
 
 const EMPTY_EXERCISE_NOTES: ExerciseNotes = [];
 const NOOP_SUBSCRIBE = () => () => {};

@@ -4,6 +4,7 @@ import { formatTuningSummary, normalizeGuitarTuning } from '../../domain/tuning'
 import type { TabTrack } from '../../domain/tabModel';
 import type { WorkoutBlock } from '../../domain/types';
 import { useI18n } from '../../i18n/useI18n';
+import { useSavedTunings } from '../../state/practiceContext';
 import { ExerciseNotes } from '../exercises/ExerciseNotes';
 import { TabPlayer } from '../tabs/TabPlayer';
 import { Button, Card } from '../ui/Primitives';
@@ -69,6 +70,7 @@ export function SessionReferenceCard({
   onSavePersonalTab,
 }: SessionReferenceCardProps) {
   const { t } = useI18n();
+  const savedTunings = useSavedTunings();
   const [isEditingTab, setIsEditingTab] = useState(false);
   const [tabDraft, setTabDraft] = useState(block.tab ?? '');
 
@@ -93,13 +95,13 @@ export function SessionReferenceCard({
     await exportTabDocumentToPdf({
       title: block.title,
       subtitle,
-      tuning: formatTuningSummary(tuning),
+      tuning: formatTuningSummary(tuning, savedTunings),
       guitarTuning: tuning,
       bpm,
       notes: block.cues,
       tracks: [{ name: block.title, bpm, bars: [], rawAscii: block.tab }],
     });
-  }, [block.cues, block.tab, block.tabTuning, block.title, bpm, defaultGuitarTuning, subtitle]);
+  }, [block.cues, block.tab, block.tabTuning, block.title, bpm, defaultGuitarTuning, savedTunings, subtitle]);
 
   if (!hasAnyContent) return notes || null;
 

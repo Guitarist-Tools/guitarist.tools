@@ -47,6 +47,7 @@ import {
   type TrackStudioPreferences,
 } from '../domain/trackStudioPrefs';
 import { normalizeGuitarTuning, type GuitarTuningConfig } from '../domain/tuning';
+import { normalizeSavedTunings, type SavedTuning } from '../domain/savedTunings';
 import {
   DEFAULT_WORKSPACE_MODE,
   normalizeWorkspaceMode,
@@ -93,6 +94,7 @@ import {
   PracticeActionsContext,
   PracticeContext,
   PracticeInstrumentContext,
+  SavedTuningsContext,
   type ExerciseNotesStore,
   type ExercisePrefsSection,
   type PracticeActionsValue,
@@ -672,6 +674,11 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       const activeInstrument = prev.workspaceMode?.instrument ?? 'guitar';
       return { ...prev, guitarTuning: normalizeGuitarTuning(guitarTuning, activeInstrument) };
     });
+  }, []);
+
+  const setSavedTunings = useCallback((next: readonly SavedTuning[]) => {
+    const savedTunings = normalizeSavedTunings(next);
+    setData(prev => ({ ...prev, savedTunings }));
   }, []);
 
   const setWorkspaceInstrument = useCallback((instrument: InstrumentFamily) => {
@@ -1320,6 +1327,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       rememberExerciseSubdivision,
       updateExercisePrefs,
       setGuitarTuning,
+      setSavedTunings,
       setWorkspaceInstrument,
       setPracticeProfile,
       setFretCountOverride,
@@ -1376,6 +1384,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       rememberExerciseSubdivision,
       updateExercisePrefs,
       setGuitarTuning,
+      setSavedTunings,
       setWorkspaceInstrument,
       setPracticeProfile,
       setFretCountOverride,
@@ -1440,7 +1449,9 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     <PracticeActionsContext.Provider value={actionsValue}>
       <PracticeInstrumentContext.Provider value={activeInstrument}>
         <ExerciseNotesStoreContext.Provider value={notesStore}>
-          <PracticeContext.Provider value={value}>{children}</PracticeContext.Provider>
+          <SavedTuningsContext.Provider value={data.savedTunings}>
+            <PracticeContext.Provider value={value}>{children}</PracticeContext.Provider>
+          </SavedTuningsContext.Provider>
         </ExerciseNotesStoreContext.Provider>
       </PracticeInstrumentContext.Provider>
     </PracticeActionsContext.Provider>

@@ -212,7 +212,7 @@ export function FretboardExplorer({ profile }: { profile?: PracticeProfileId }) 
             )}
           </h2>
           <p className={styles.explorerSub}>
-            {activeCollection.formula} · {formatTuningSummary(tuning)} ·{' '}
+            {activeCollection.formula} · {formatTuningSummary(tuning, data.savedTunings)} ·{' '}
             {t('tools.fretsCount', { count: numFrets })}
           </p>
         </div>

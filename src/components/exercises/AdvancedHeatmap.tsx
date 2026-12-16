@@ -207,7 +207,7 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
       ...advancedHeatmapMetrics(snapshot),
       ...clickMetrics.current,
       usedGuitarInput: snapshot.totalPlayed > 0 || pitch.isListening,
-      detail: `${collection.displayTitle} · ${position} · ${formatTuningSummary(tuning)}`,
+      detail: `${collection.displayTitle} · ${position} · ${formatTuningSummary(tuning, data.savedTunings)}`,
     }),
     onSessionReset: () => {
       session.current.reset();
@@ -260,7 +260,7 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
       <div className={styles.header}>
         <div>
           <h2 className={explorer.explorerTitle}>{collection.displayTitle}</h2>
-          <p className={explorer.explorerSub}>{collection.formula} · {formatTuningSummary(tuning)}</p>
+          <p className={explorer.explorerSub}>{collection.formula} · {formatTuningSummary(tuning, data.savedTunings)}</p>
         </div>
         <div className={explorer.controlBar}>
           <BpmInput

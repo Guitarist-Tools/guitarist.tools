@@ -29,6 +29,13 @@
     margin-block-start: var(--space-1);
   }
 
+  .errorText {
+    font-size: var(--text-sm);
+    color: var(--status-danger);
+    overflow-wrap: anywhere;
+    margin-block-start: var(--space-1);
+  }
+
   .controlsRow {
     display: flex;
     flex-wrap: wrap;
@@ -37,7 +44,15 @@
     gap: var(--control-gap);
   }
 
-  .controlsRow button {
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--control-gap);
+    justify-content: flex-end;
+  }
+
+  .controlsRow button,
+  .actions button {
     max-inline-size: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -55,12 +70,15 @@
     color: var(--text-secondary);
   }
 
+  .presetField input,
   .presetField select {
     inline-size: 100%;
     font-size: var(--text-xs);
   }
 
   .summaryPill {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
@@ -82,7 +100,7 @@
   .stringsGrid {
     --step-size: var(--control-height-sm);
     /* Two step buttons, tile padding, a 2px gap and two borders. */
-    --tile-min: calc(2 * var(--step-size) + 2 * var(--space-2) + 4px);
+    --tile-min: max(6.375rem, calc(2 * var(--step-size) + 2 * var(--space-2) + 4px));
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--tile-min)), 1fr));
     gap: var(--space-2);
@@ -91,6 +109,18 @@
   @media (max-width: 640px) {
     .stringsGrid {
       grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--tile-min), 45%)), 1fr));
+    }
+  }
+
+  @media (pointer: coarse) {
+    .stringsGrid {
+      --tile-min: max(7.5rem, calc(2 * var(--step-size) + 2 * var(--space-2) + 4px));
+    }
+  }
+
+  @supports (-webkit-touch-callout: none) {
+    .stringsGrid {
+      --tile-min: max(7.5rem, calc(2 * var(--step-size) + 2 * var(--space-2) + 4px));
     }
   }
 
@@ -111,7 +141,12 @@
   }
 
   .stringNote {
-    font-size: var(--text-sm);
+    inline-size: 100%;
+    min-inline-size: 0;
+    padding-inline: var(--space-1) 1.25rem;
+    text-align: center;
+    background-position: right 0.2rem center;
+    font-size: var(--text-xs);
     font-weight: var(--weight-bold);
     color: var(--text-primary);
   }

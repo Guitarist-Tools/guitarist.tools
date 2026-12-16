@@ -527,7 +527,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes
       <div className={styles.row}>
         {study.scale && !chordNow && <strong>{scaleCollection.displayTitle}</strong>}
         <strong>{tones.map(noteName).join(' · ')}</strong>
-        <span className={styles.note}>{formatTuningSummary(tuning)}</span>
+        <span className={styles.note}>{formatTuningSummary(tuning, data.savedTunings)}</span>
       </div>
       <Fretboard
         tuning={tuning}

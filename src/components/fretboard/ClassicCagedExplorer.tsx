@@ -1,3 +1,4 @@
+import { useSavedTunings } from '../../state/practiceContext';
 import { useMemo } from 'react';
 import { createCagedNoteGetter, getShapeFocusFret } from '../../domain/caged';
 import type { ToolsPreferences } from '../../domain/exercisePrefs';
@@ -31,6 +32,7 @@ export function ClassicCagedExplorer({
   leftHanded,
   onUpdateTools,
 }: ClassicCagedExplorerProps) {
+  const savedTunings = useSavedTunings();
   const { t } = useI18n();
 
   const cagedGetNote = useMemo(
@@ -91,7 +93,7 @@ export function ClassicCagedExplorer({
             </span>
           </h2>
           <p className={styles.explorerSub}>
-            {formatTuningSummary(tuning)} · {t('tools.fretsCount', { count: numFrets })}
+            {formatTuningSummary(tuning, savedTunings)} · {t('tools.fretsCount', { count: numFrets })}
           </p>
         </div>
 

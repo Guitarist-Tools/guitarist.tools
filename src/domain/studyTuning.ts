@@ -1,5 +1,6 @@
 import type { SequenceChord } from './chordSequence';
 import { findChordVoicings, isChordShapeValid } from './chordVoicings';
+import { pruneVoicingOptions } from './sequenceVoicings';
 import type { Study, TabMaterial } from './studyTypes';
 import { recomputeBarsMidiForTuning } from './tabModel';
 import { sameTuning, type GuitarTuningConfig } from './tuning';
@@ -62,7 +63,14 @@ export function retuneStudy(study: Study, tuning: GuitarTuningConfig): Study | u
   if (harmony && !sameTuning(harmony.sequence.tuning, tuning)) {
     const { sequence } = harmony;
     const chords = sequence.chords.map(chord => retuneVoicing(chord, sequence.tuning, tuning));
-    next.harmony = { ...harmony, sequence: { ...sequence, tuning, chords } };
+    const voicingOptions = pruneVoicingOptions(harmony.voicingOptions, chords, {
+      previousChords: sequence.chords,
+      stringCount: tuning.stringCount,
+    });
+    const nextHarmony = { ...harmony, sequence: { ...sequence, tuning, chords } };
+    if (voicingOptions) nextHarmony.voicingOptions = voicingOptions;
+    else delete nextHarmony.voicingOptions;
+    next.harmony = nextHarmony;
   }
   return next;
 }

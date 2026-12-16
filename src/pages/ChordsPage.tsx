@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { SequenceVoicings } from '../components/chords/SequenceVoicings';
 import { ChordEditor } from '../components/chords/ChordEditor';
 import { ChordScaleOverlay } from '../components/chords/ChordScaleOverlay';
 import { ChordSequenceBar } from '../components/chords/ChordSequenceBar';
@@ -34,7 +35,13 @@ export default function ChordsPage() {
   const [starter, setStarter] = useState<ChordSequence | null>(null);
   const library = data.chordSequences;
   const selectedId = params.get('sequence');
-  const saved = library.find((item) => item.id === selectedId) ?? (!selectedId ? library[0] : undefined);
+  // Saving a proposal prepends a library entry. Keep the current draft mounted,
+  // while falling back cleanly if initialId was deleted or library hydrates asynchronously.
+  const [initialId] = useState(() => library[0]?.id);
+  const [savedCopyIds, setSavedCopyIds] = useState<ReadonlySet<string>>(() => new Set());
+  const fallback = (initialId ? library.find((item) => item.id === initialId) : undefined)
+    ?? library.find((item) => !savedCopyIds.has(item.id));
+  const saved = selectedId ? library.find((item) => item.id === selectedId) : fallback;
   const source = saved ?? starter ?? initialDraft;
 
   useEffect(() => {
@@ -55,7 +62,11 @@ export default function ChordsPage() {
     select(next.id);
   }
 
-  return <SequenceWorkspace key={source.id} source={source} saved={!!saved} begin={begin} select={select} />;
+  const noteSavedCopy = useCallback((id: string) => {
+    setSavedCopyIds((prev) => new Set(prev).add(id));
+  }, []);
+
+  return <SequenceWorkspace key={source.id} source={source} saved={!!saved} begin={begin} select={select} onSavedCopy={noteSavedCopy} />;
 }
 
 interface WorkspaceProps {
@@ -63,9 +74,10 @@ interface WorkspaceProps {
   readonly saved: boolean;
   readonly begin: (kind: StartingSequence) => void;
   readonly select: (id: string) => void;
+  readonly onSavedCopy: (id: string) => void;
 }
 
-function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
+function SequenceWorkspace({ source, saved, begin, select, onSavedCopy }: WorkspaceProps) {
   const { data, saveChordSequence, deleteChordSequence, updateExercisePrefs } = usePractice();
   const { guardAction, setGuard } = useNavigationGuard();
   const { t } = useI18n();
@@ -209,7 +221,9 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
         onAddStep={addStep}
         onMoveStep={moveStep}
         onRemoveStep={removeStep}
-      />
+      >
+        <SequenceVoicings sequence={sequence} onApply={setEdits} onSavedCopy={onSavedCopy} />
+      </ChordSequenceBar>
 
       {step && (
         <>

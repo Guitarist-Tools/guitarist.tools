@@ -399,13 +399,22 @@ export function setColumnMeta(
     hairpin?: 'cresc' | 'decresc' | undefined;
   },
 ): TabBar[] {
-  return mapTargetedColumns(bars, cursor, null, (col) => ({
-    ...col,
-    ...('chordName' in patch ? { chordName: patch.chordName?.trim() || undefined } : {}),
-    ...('annotation' in patch ? { annotation: patch.annotation?.trim() || undefined } : {}),
-    ...('lyric' in patch ? { lyric: patch.lyric?.trim() || undefined } : {}),
-    ...('hairpin' in patch ? { hairpin: col.hairpin === patch.hairpin ? undefined : patch.hairpin } : {}),
-  }));
+  return mapTargetedColumns(bars, cursor, null, (col) => {
+    const nextChordName = 'chordName' in patch ? (patch.chordName?.trim() || undefined) : col.chordName;
+    const chordPatch = 'chordName' in patch
+      ? {
+          chordName: nextChordName,
+          ...(nextChordName !== col.chordName ? { chordSpec: undefined } : {}),
+        }
+      : {};
+    return {
+      ...col,
+      ...chordPatch,
+      ...('annotation' in patch ? { annotation: patch.annotation?.trim() || undefined } : {}),
+      ...('lyric' in patch ? { lyric: patch.lyric?.trim() || undefined } : {}),
+      ...('hairpin' in patch ? { hairpin: col.hairpin === patch.hairpin ? undefined : patch.hairpin } : {}),
+    };
+  });
 }
 
 /**

@@ -379,7 +379,15 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
           {(Object.keys(displays) as View[]).filter(v => viewOwner(study, v) === kind).map(viewSwitch)}
           {m.kind === 'harmony' && <label>
             <input type="checkbox" checked={!!m.showChordTab}
-              onChange={e => update({ harmony: { ...m, showChordTab: e.target.checked } })} />
+              onChange={e => {
+                if (e.target.checked) {
+                  update({ harmony: { ...m, showChordTab: true } });
+                } else {
+                  const rest = { ...m };
+                  delete rest.showChordTab;
+                  update({ harmony: rest });
+                }
+              }} />
             {t('study.chordTab')}
           </label>}
         </div>

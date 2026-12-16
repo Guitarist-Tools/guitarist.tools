@@ -37,6 +37,13 @@ function isInteractiveFieldTarget(target: EventTarget | null): boolean {
   return !['checkbox', 'radio', 'button', 'submit', 'reset'].includes(type);
 }
 
+function isInsideNestedDialog(target: EventTarget | null, container: EventTarget | null): boolean {
+  if (typeof Element === 'undefined' || !(target instanceof Element)) return false;
+  const dialog = target.closest('dialog');
+  if (!dialog) return false;
+  return !(container instanceof Element && dialog.contains(container));
+}
+
 interface Props {
   study: Study;
   bpm?: number;
@@ -473,7 +480,8 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, editing, 
       bounded &&
       event.key === 'Escape' &&
       !event.defaultPrevented &&
-      !isInteractiveFieldTarget(event.target)
+      !isInteractiveFieldTarget(event.target) &&
+      !isInsideNestedDialog(event.target, event.currentTarget)
     ) {
       event.preventDefault();
       event.stopPropagation();

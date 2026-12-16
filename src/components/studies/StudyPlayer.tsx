@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { resolveSeekWithLoop, type TabLoopRange, type TabPos } from '../../audio/guitarSynth';
 import { playStudy, type Cursor } from '../../audio/studyPlayer';
+import { chordNeckFrets } from '../../domain/chordSequenceDraft';
+import { buildVariationRows, createVariationPlan, withVariations, type VariationPlan } from '../../domain/studyVariations';
 import { formatChordNote, formatFretTab } from '../../domain/chordCatalog';
 import { makeMetronome, type MetronomeMaterial, type Pulse, type Study } from '../../domain/studies';
 import { isBlankStudy } from '../../domain/studyModules';
@@ -21,6 +23,7 @@ import { MetronomeTempoControls } from '../metronome/MetronomeTempoControls';
 import { Button, Card } from '../ui/Primitives';
 import HarmonicReview from './HarmonicReview';
 import { ProgressionChart } from './ProgressionChart';
+import { VariationControls } from './VariationControls';
 import { ChordTab } from './ChordTab';
 import styles from './Study.module.css';
 import { StudyMetronome } from './StudyMetronome';
@@ -58,14 +61,13 @@ function isInsideNestedDialog(target: EventTarget | null, container: EventTarget
   if (!dialog) return false;
   return !(container instanceof Element && dialog.contains(container));
 }
-
 interface Props {
   controlsRef?: React.Ref<StudyPlayerControls>;
   study: Study;
   bpm?: number;
   workoutContext?: WorkoutContext;
   preview?: boolean;
-  /** The editor already has a persistent Chord TAB switch in its harmony module. */
+  /** The editor already has persistent TAB and variation switches in its harmony module. */
   editing?: boolean;
   showNotes?: boolean;
   shortcutScope?: 'study' | 'player';
@@ -166,6 +168,24 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const study = studyPlaying ?? source;
   const tab = study.tab;
   const showChordTab = chordTabOverride ?? !!source.harmony?.showChordTab;
+  const [variationOverride, setVariationOverride] = useState<{ revision: string; cycles?: number }>();
+  const [livePlan, setLivePlan] = useState<VariationPlan>();
+  const harmony = study.harmony;
+  const cyclesPerRow = variationOverride?.revision === study.revision
+    ? variationOverride.cycles : harmony?.variationCycles;
+  const variationsEnabled = Boolean(cyclesPerRow);
+  const harmonySequence = harmony?.sequence;
+  const harmonyVoicingOptions = harmony?.voicingOptions;
+  const neck = harmonySequence && chordNeckFrets(data, harmonySequence.tuning);
+  const variationRows = useMemo(
+    () => (variationsEnabled && harmonySequence ? buildVariationRows(harmonySequence, harmonyVoicingOptions, neck) : undefined),
+    [variationsEnabled, harmonySequence, harmonyVoicingOptions, neck],
+  );
+  const prepared = useMemo(
+    () => createVariationPlan(variationRows, cyclesPerRow),
+    [variationRows, cyclesPerRow],
+  );
+  const plan = studyPlaying ? livePlan : prepared;
   const metronome = practicePattern ?? source.metronome;
   const click = clickOverride ?? source.click;
   const backing = backingOverride ?? source.backing;
@@ -245,6 +265,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     transport.current = undefined;
     setPaused(false);
     if (capture) stopHarmonic(performance.now());
+    setLivePlan(undefined);
     setStudyPlaying(undefined);
     onPlayingChange?.();
     setCursor(undefined);
@@ -309,6 +330,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           prev.metronomeTick === frame.metronomeTick &&
           prev.chord === frame.chord &&
           prev.occurrence === frame.occurrence &&
+          prev.timeline === frame.timeline &&
           prev.pass === frame.pass &&
           prev.count === frame.count &&
           prev.timeline.response === frame.timeline.response &&
@@ -316,14 +338,15 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
             ? prev
             : frame
         ));
-      }, () => { cycles.current++; finishStudyPlayback(); }, capture ? chord : undefined);
+      }, () => { cycles.current++; finishStudyPlayback(); }, capture ? chord : undefined, prepared ?? null);
+      setLivePlan(prepared);
       setStudyPlaying(source);
       onPlayingChange?.(source);
     } catch {
       finishStudyPlayback();
       setError(true);
     }
-  }, [backing, bounded, capture, chord, click, data, directTab, effectiveTempo, finishStudyPlayback, looping, metronome, onPlayingChange, paused, source, useDirectEngine]);
+  }, [backing, bounded, capture, chord, click, data, directTab, effectiveTempo, finishStudyPlayback, looping, metronome, onPlayingChange, paused, prepared, source, useDirectEngine]);
 
   useImperativeHandle(controlsRef, () => ({ play: startStudyPlayback, stop: stopAll }), [startStudyPlayback, stopAll]);
 
@@ -428,12 +451,15 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     setPracticePattern(undefined);
   }, [setPracticePattern]);
 
-  const initial = useMemo(() => resolveStudy(study, 0, bounded), [study, bounded]);
+  const initial = useMemo(() => withVariations(study, resolveStudy(study, 0, bounded), prepared),
+    [study, bounded, prepared]);
   const timeline = cursor?.timeline ?? initial;
   const { scale, chords, tab: displayedTab } = timeline;
-  const longChart = study.views.includes('chart') && chords.length > 6;
+  const longChart = study.views.includes('chart') && (chords.length > 6 || !!plan);
+  const occurrence = cursor && timeline.occurrences[cursor.occurrence ?? 0];
   const selected = cursor?.chord ?? (!studyPlaying && selection < chords.length ? selection : 0);
-  const grip = longChart && !study.scale ? chords[selected]?.frets : null;
+  const activeChord = occurrence?.chord ?? chords[selected];
+  const grip = longChart && !study.scale ? activeChord?.frets : null;
   const tuning = grip ? study.harmony!.sequence.tuning : study.tuning;
   const held = grip?.filter((fret): fret is number => fret !== null && fret > 0);
   const heldMin = held?.length ? Math.min(...held) : undefined;
@@ -443,7 +469,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     [heldMin, heldMax, study.frets],
   );
   const focusFret = grip ? Math.round((fretWindow[0] + fretWindow[1]) / 2) : study.frets[0];
-  const chordNow = chords[selected]?.chord;
+  const chordNow = activeChord?.chord;
   const scaleCollection = scale.collection;
   const hasScale = Boolean(study.scale);
   const accidentalStyle = study.scale?.settings.accidentalStyle;
@@ -630,6 +656,20 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
         ].filter(Boolean).join(' ')}>
           {toolbarElement}
 
+          {harmony && (!editing || cyclesPerRow) && (
+            <VariationControls
+              editing={editing}
+              cycles={cyclesPerRow}
+              disabled={isPlaying}
+              plan={plan}
+              onChange={cycles => setVariationOverride({ revision: study.revision, cycles })}
+              iteration={occurrence?.iteration ?? 0}
+              row={occurrence?.variation ?? 0}
+              offset={timeline.offset}
+              command={action => setLivePlan(transport.current?.changeVariation(action))}
+            />
+          )}
+
           {metronome && (
             <div id={metronomePanelId} className={deck.disclosureStack}>
               {studioTempoDeck}
@@ -711,7 +751,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           </div>
 
           {longChart ? (
-            <ProgressionChart study={study} timeline={timeline} selected={selected} onSelect={setSelection}
+            <ProgressionChart plan={plan} occurrence={cursor?.occurrence} study={study} timeline={timeline} selected={selected} onSelect={setSelection}
               pass={isPlaying ? passCount : undefined} range={bounded} looping={looping} leftHanded={Boolean(data.leftHandedMode)} />
           ) : study.views.includes('chart') && study.harmony && (
             <div className={styles.chart}>

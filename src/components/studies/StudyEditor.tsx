@@ -26,7 +26,8 @@ import {
 import { ModuleBadges } from './ModuleBadges';
 import { StudyIconPicker } from './StudyIconPicker';
 import { StudyMetronomeEditor } from './StudyMetronome';
-import { StudyPlayer } from './StudyPlayer';
+import { SequenceVoicings } from '../chords/SequenceVoicings';
+import { StudyPlayer, type StudyPlayerControls } from './StudyPlayer';
 import { TabFields } from './TabFields';
 import styles from './Study.module.css';
 
@@ -73,6 +74,7 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   const [paused, setPaused] = useState<Partial<Record<Kind, DetachedModule>>>({});
   const freshSnapshots = useRef<Partial<Record<Kind, string>>>({});
   const undoToasts = useRef(new Map<Kind, number>());
+  const previewControls = useRef<StudyPlayerControls>(null);
   const focusModule = useRef<Kind | null>(null);
   const blank = (): Study => ({ ...newBlankStudy(instrument.id), tuning: data.guitarTuning,
     strings: data.guitarTuning.midiNotes.map((_,i) => i+1) });
@@ -386,6 +388,12 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
         <Button size="sm" variant="ghost" icon="close" aria-label={t('settings.models.remove') + ' · ' + t(types[kind])}
           onClick={() => detach(kind)} />
       </div>
+      {kind === 'harmony' && m.kind === 'harmony' && <div className={styles.row}>
+        <SequenceVoicings key={m.sequence.id} sequence={m.sequence} study={study}
+          onOpen={() => previewControls.current?.stop()}
+          onOptionsChange={voicingOptions => attach({ ...m, voicingOptions })}
+          onApply={sequence => attach({ ...m, sequence })} />
+      </div>}
       {materialFields(m)}
       {kind === 'rhythm' && <div className={styles.shiftRow}>
         <NumberField label={t('study.shift')} min={-4096} max={4096}
@@ -499,7 +507,7 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
       </div>
       <aside className={styles.stack + ' ' + styles.preview}>
         <h2>{t('ui.tonePreview')}</h2>
-        {valid && <StudyPlayer study={study} onMetronomeChange={attach} preview editing />}
+        {valid && <StudyPlayer controlsRef={previewControls} study={study} onMetronomeChange={attach} preview editing />}
       </aside>
     </div>
     {pending && <ModalDialog open title={t('study.update')} onClose={() => setPending(undefined)}

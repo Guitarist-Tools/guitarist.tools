@@ -39,6 +39,9 @@ vi.mock('react', async () => {
     ...actual,
     memo: <T,>(c: T) => c,
     useContext: () => null,
+    useImperativeHandle: <T,>(ref: { current: T } | undefined, init: () => T) => {
+      if (ref) ref.current = init();
+    },
     useEffectEvent: <T,>(fn: T) => fn,
     useId: () => {
       const idx = runtime.index++;

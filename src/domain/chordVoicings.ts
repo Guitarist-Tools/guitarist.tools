@@ -331,6 +331,7 @@ export function findChordVoicings(
   fretCount: FretCountOption = NUM_FRETS,
   referenceFrets?: readonly Fret[] | null,
   handPositions?: readonly number[],
+  accept?: (frets: readonly Fret[]) => boolean,
 ): ChordShape[] {
   if (limit <= 0) return [];
   const positions = handPositions ?? Array.from({ length: fretCount }, (_, i) => i + 1);
@@ -346,7 +347,7 @@ export function findChordVoicings(
   const offer: ShapeOffer = (frets, score, motion = 0) => {
     const worst = ranked.at(-1);
     if (worst && ranked.length >= limit && (motion > worst.motion || (motion === worst.motion && score >= worst.score))) return;
-    if (fingerCount(frets) > 4) return;
+    if (fingerCount(frets) > 4 || (accept && !accept(frets))) return;
     const key = frets.join(',');
     if (seen.has(key)) return;
     seen.add(key);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { SequenceVoicings } from '../components/chords/SequenceVoicings';
 import { ChordEditor } from '../components/chords/ChordEditor';
 import { ChordScaleOverlay } from '../components/chords/ChordScaleOverlay';
 import { ChordSequenceBar } from '../components/chords/ChordSequenceBar';
@@ -34,7 +35,9 @@ export default function ChordsPage() {
   const [starter, setStarter] = useState<ChordSequence | null>(null);
   const library = data.chordSequences;
   const selectedId = params.get('sequence');
-  const saved = library.find((item) => item.id === selectedId) ?? (!selectedId ? library[0] : undefined);
+  // Saving a proposal prepends a library entry. Keep the current draft mounted.
+  const [initialId] = useState(library[0]?.id);
+  const saved = library.find((item) => item.id === (selectedId ?? initialId));
   const source = saved ?? starter ?? initialDraft;
 
   useEffect(() => {
@@ -209,7 +212,9 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
         onAddStep={addStep}
         onMoveStep={moveStep}
         onRemoveStep={removeStep}
-      />
+      >
+        <SequenceVoicings sequence={sequence} onApply={setEdits} />
+      </ChordSequenceBar>
 
       {step && (
         <>

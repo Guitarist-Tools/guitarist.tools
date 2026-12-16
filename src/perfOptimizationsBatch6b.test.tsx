@@ -193,6 +193,9 @@ vi.mock('react', async () => {
     },
     useId: () => `:b6b-${hookRuntime.idCounter++}:`,
     useContext: readContext,
+    useImperativeHandle: <T,>(ref: { current: T } | undefined, init: () => T) => {
+      if (ref) ref.current = init();
+    },
     useEffectEvent: <T,>(fn: T) => fn,
     use: (usable: unknown) => {
       if (usable && typeof usable === 'object' && '_currentValue' in usable) {

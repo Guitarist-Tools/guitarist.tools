@@ -52,7 +52,6 @@ export function MobileTabPlaybackPanel(
   const volumeSliderId = useId();
   const lastNonZeroVolumeRef = useRef(0.82);
   const volumePct = Math.round(props.volume * 100);
-  const activeBarIdx = props.activeBar?.index ?? 0;
 
   const handleToggleMute = () => {
     if (props.volume > 0.01) {
@@ -205,26 +204,6 @@ export function MobileTabPlaybackPanel(
             />
           </div>
         </div>
-
-        {props.sections.length > 0 && (
-          <label className={`${styles.mobileFieldCard} ${styles.mobileFieldCardFull}`}>
-            <span className={styles.mobileFieldLabel}>{t('tabStrip.sectionLabel')}</span>
-            <select
-              value={
-                [...props.sections].reverse().find((s) => s.barIndex <= activeBarIdx)?.barIndex ??
-                props.sections[0]!.barIndex
-              }
-              onChange={(e) => props.onJumpToSection(Number(e.target.value))}
-              aria-label={t('tabStrip.jumpSectionAria')}
-            >
-              {props.sections.map((sec) => (
-                <option key={`${sec.barIndex}-${sec.label}`} value={sec.barIndex}>
-                  {t('tabStrip.barNumberInline', { label: sec.label, bar: sec.barNumber })}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
 
         <div className={styles.mobileSubCard}>
           <div className={styles.mobileRigRow}>

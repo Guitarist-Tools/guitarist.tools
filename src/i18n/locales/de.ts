@@ -2453,6 +2453,8 @@ export const de: TranslationDictionary = {
   'tabStrip.restBtn': "Pause",
     'tabStrip.sectionLabel': "Abschnitt",
   'tabStrip.jumpSectionAria': "Zu Abschnitt springen",
+  'tabStrip.prevSectionAria': "Vorheriger Abschnitt",
+  'tabStrip.nextSectionAria': "Nächster Abschnitt",
   'tabStrip.tempoClusterAria': "Tempo, Taktart und Abschnitte",
   'tabStrip.audioClusterAria': "Audioausgabe, Amp-Rig und Live-Abgleich",
   'tabStrip.dottedAria': "· Punktierte Notendauer",

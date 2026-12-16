@@ -2453,6 +2453,8 @@ export const ru: TranslationDictionary = {
   "tabStrip.restBtn": "Пауза",
     "tabStrip.sectionLabel": "Раздел",
   "tabStrip.jumpSectionAria": "Перейти к разделу",
+  "tabStrip.prevSectionAria": "Предыдущий раздел",
+  "tabStrip.nextSectionAria": "Следующий раздел",
   "tabStrip.tempoClusterAria": "Темп, размер и разделы",
   "tabStrip.audioClusterAria": "Аудиовыход, усилитель и распознавание вживую",
   "tabStrip.dottedAria": "· Нота с точкой",

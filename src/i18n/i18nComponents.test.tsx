@@ -362,10 +362,30 @@ describe('MobileTabToolbarPanels WCAG 2.5.3 localized accessible names', () => {
         ),
       ),
     );
-    expect(playbackHtml).toContain(`aria-label="${dict['tabStrip.jumpSectionAria']}"`);
-    expect(playbackHtml).not.toContain('aria-label="Jump to section"');
     expect(playbackHtml).toContain(`aria-label="${dict['tabs.measureTimeSignature']}"`);
     expect(playbackHtml).not.toContain('aria-label="Measure time signature"');
+
+    const { MobileTabToolbar } = await import('../components/tabBuilder/MobileTabToolbar');
+    const mobileToolbarHtml = renderToStaticMarkup(
+      createElement(
+        PracticeContext.Provider,
+        { value: mockPractice as never },
+        createElement(
+          I18nContext.Provider,
+          { value: makeI18nValue('de', dict) },
+          createElement(MobileTabToolbar, {
+            ...(baseProps as unknown as Parameters<typeof MobileTabToolbar>[0]),
+            speedRatio: 1,
+            canStop: false,
+            activeBar: { index: 0 } as Parameters<typeof MobileTabToolbar>[0]['activeBar'],
+          }),
+        ),
+      ),
+    );
+    expect(mobileToolbarHtml).toContain(`aria-label="${dict['tabStrip.jumpSectionAria']}"`);
+    expect(mobileToolbarHtml).toContain(`aria-label="${dict['tabStrip.prevSectionAria']}"`);
+    expect(mobileToolbarHtml).toContain(`aria-label="${dict['tabStrip.nextSectionAria']}"`);
+    expect(mobileToolbarHtml).not.toContain('aria-label="Jump to section"');
   });
 });
 

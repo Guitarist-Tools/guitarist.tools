@@ -2453,6 +2453,8 @@ export const zh: TranslationDictionary = {
   'tabStrip.restBtn': "休止",
     'tabStrip.sectionLabel': "段落",
   'tabStrip.jumpSectionAria': "跳转到段落",
+  'tabStrip.prevSectionAria': "上一段落",
+  'tabStrip.nextSectionAria': "下一段落",
   'tabStrip.tempoClusterAria': "速度、拍号与段落",
   'tabStrip.audioClusterAria': "音频输出、箱头效果器与实时匹配",
   'tabStrip.dottedAria': "· 附点音符时值",

@@ -2453,6 +2453,8 @@ export const ja: TranslationDictionary = {
   'tabStrip.restBtn': "休符",
     'tabStrip.sectionLabel': "セクション",
   'tabStrip.jumpSectionAria': "セクションへ移動",
+  'tabStrip.prevSectionAria': "前のセクション",
+  'tabStrip.nextSectionAria': "次のセクション",
   'tabStrip.tempoClusterAria': "テンポ・拍子・セクション",
   'tabStrip.audioClusterAria': "オーディオ出力・アンプ・ライブ判定",
   'tabStrip.dottedAria': "· 付点音符の長さ",

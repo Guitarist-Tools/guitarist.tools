@@ -84,6 +84,9 @@ export function measureWindowTabReadingBand(surface: HTMLElement | null): Window
   const stickyToolbar =
     (stickyParent && typeof stickyParent.querySelector === 'function'
       ? stickyParent.querySelector<HTMLElement>(
+          '[data-mobile-tab-toolbar="true"] [data-mobile-tab-toolbar-header="true"]',
+        ) ??
+        stickyParent.querySelector<HTMLElement>(
           '[data-mobile-tab-toolbar="true"] [role="toolbar"], [role="toolbar"]',
         )
       : null) ??

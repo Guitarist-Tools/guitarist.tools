@@ -2453,6 +2453,8 @@ export const hi: TranslationDictionary = {
   "tabStrip.restBtn": "विराम",
     "tabStrip.sectionLabel": "सेक्शन",
   "tabStrip.jumpSectionAria": "सेक्शन पर जाएं",
+  "tabStrip.prevSectionAria": "पिछला सेक्शन",
+  "tabStrip.nextSectionAria": "अगला सेक्शन",
   "tabStrip.tempoClusterAria": "टेम्पो, ताल और सेक्शन",
   "tabStrip.audioClusterAria": "ऑडियो आउटपुट, एम्प रिग और लाइव मैचिंग",
   "tabStrip.dottedAria": "· डॉटेड नोट अवधि",

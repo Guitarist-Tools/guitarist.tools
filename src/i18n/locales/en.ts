@@ -2490,6 +2490,8 @@ export const en = {
   'tabStrip.restBtn': 'Rest',
     'tabStrip.sectionLabel': "Section",
   'tabStrip.jumpSectionAria': "Jump to section",
+  'tabStrip.prevSectionAria': "Previous section",
+  'tabStrip.nextSectionAria': "Next section",
   'tabStrip.tempoClusterAria': "Tempo, meter, and sections",
   'tabStrip.audioClusterAria': "Audio output, amp rig, and live matching",
   'tabStrip.dottedAria': "· Dotted note duration",

@@ -2469,6 +2469,8 @@ export const bg: TranslationDictionary = {
   "tabStrip.restBtn": "Пауза",
     "tabStrip.sectionLabel": "Секция",
   "tabStrip.jumpSectionAria": "Преход към секция",
+  "tabStrip.prevSectionAria": "Предишна секция",
+  "tabStrip.nextSectionAria": "Следваща секция",
   "tabStrip.tempoClusterAria": "Темпо, размер и секции",
   "tabStrip.audioClusterAria": "Аудио изход, усилвател и разпознаване на живо",
   "tabStrip.dottedAria": "· Нота с точка",

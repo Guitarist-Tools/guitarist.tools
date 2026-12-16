@@ -24,6 +24,9 @@ export function useStripRecovery(file: File | null, tuning: GuitarTuningConfig, 
   const source = useMemo(() => file && file.size <= MAX_INLINE_PDF_BYTES
     ? { file, tuning, staffPage } : undefined, [file, tuning, staffPage]);
   const [loaded, setLoaded] = useState<Loaded>();
+  if (!source && loaded) {
+    setLoaded(undefined);
+  }
   const current = source && loaded?.source === source ? loaded : undefined;
 
   useEffect(() => {
@@ -43,20 +46,25 @@ export function useStripRecovery(file: File | null, tuning: GuitarTuningConfig, 
 
   function begin(signal: AbortSignal, only?: number): StripRecovery | undefined {
     if (!current) return;
+    const activeSource = current.source;
+    const key = current.key;
     return {
       previous: current.checkpoint,
       only,
       async save(checkpoint) {
-        const persistent = current.key ? await saveStripCheckpoint(current.key, checkpoint) : false;
-        if (!signal.aborted) setLoaded({ ...current, checkpoint, persistent });
+        const persistent = key ? await saveStripCheckpoint(key, checkpoint) : false;
+        if (!signal.aborted) {
+          setLoaded(prev => (prev?.source === activeSource ? { ...prev, checkpoint, persistent } : prev));
+        }
       },
     };
   }
 
   function clear() {
     if (!current) return;
+    const activeSource = current.source;
     if (current.key) void clearStripCheckpoint(current.key);
-    setLoaded({ ...current, checkpoint: undefined });
+    setLoaded(prev => (prev?.source === activeSource ? { ...prev, checkpoint: undefined } : prev));
   }
 
   return { loading: Boolean(source && !current), checkpoint: current?.checkpoint,

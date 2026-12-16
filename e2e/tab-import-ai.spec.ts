@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { PdfPageCanvas, serializePdfDocument } from '../src/domain/pdf/pdfWriter';
 import { generateTabPdf } from '../src/domain/pdf/tabPdfGenerator';
@@ -235,6 +236,39 @@ test.describe('PDF recovery', () => {
     await expect(modal).not.toContainText('Verifying bars');
     expect((await streams(page)).map(s => s.strip)).toEqual([1, 2, 3]);
     expect(await savedTabs(page)).toEqual([]);
+
+    // Verify .caution warning color is not overridden by .evidence strong and audit WCAG 2.1 AA.
+    const cautionColors = await modal.locator('strong', { hasText: 'Strip 2' }).evaluate(el => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--status-warning)';
+      el.parentElement!.appendChild(probe);
+      const expected = getComputedStyle(probe).color;
+      probe.remove();
+      return { actual: getComputedStyle(el).color, expected };
+    });
+    expect(cautionColors.actual).toBe(cautionColors.expected);
+
+    const failedStateAxe = await new AxeBuilder({ page })
+      .include('dialog[open]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(failedStateAxe.violations).toEqual([]);
+
+    // Verify discard confirmation uses distinct accessible names, passes WCAG 2.1 AA, and restores focus.
+    const discardBtn = modal.getByRole('button', { name: 'Discard saved progress', exact: true });
+    await discardBtn.click();
+    await expect(modal.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(1);
+    const cancelDiscardBtn = modal.getByRole('button', { name: 'Cancel · Discard saved progress', exact: true });
+    const confirmDeleteBtn = modal.getByRole('button', { name: 'Delete · Discard saved progress', exact: true });
+    await expect(cancelDiscardBtn).toBeVisible();
+    await expect(confirmDeleteBtn).toBeVisible();
+    const confirmStateAxe = await new AxeBuilder({ page })
+      .include('dialog[open]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(confirmStateAxe.violations).toEqual([]);
+    await cancelDiscardBtn.click();
+    await expect(discardBtn).toBeFocused();
 
     // Discard all in-memory state and reopen the same PDF with only OpenAI configured.
     await page.goto('about:blank');

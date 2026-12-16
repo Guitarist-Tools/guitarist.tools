@@ -89,6 +89,7 @@
     font-weight: var(--weight-semibold);
   }
 
+  .evidence .caution,
   .caution {
     color: var(--status-warning);
     font-weight: var(--weight-medium);
@@ -328,6 +329,7 @@
   }
 
   .statusMessage {
+    margin: 0;
     font-size: var(--text-xs);
     font-weight: var(--weight-semibold);
     color: var(--text-primary);

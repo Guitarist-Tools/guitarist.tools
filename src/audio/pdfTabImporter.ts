@@ -421,6 +421,91 @@ export class StripValidationError extends Error {
   override readonly name = 'StripValidationError';
 }
 
+const MIN_STEPS_PER_BAR = 4;
+const MAX_STEPS_PER_BAR = 64;
+const MAX_FRET = 24;
+
+function barValidationError(barIndex: number, what: string, detail?: string): StripValidationError {
+  return new StripValidationError(
+    `Invalid ${what} in bar ${barIndex + 1} of this strip.${detail ? ' ' + detail : ''}`,
+  );
+}
+
+function validateBarTiming(
+  barIndex: number,
+  grid: number,
+  event: string,
+  step: number,
+  duration?: number,
+): void {
+  // Model offsets are zero-based. Show the same one-based steps as the editor.
+  if (!Number.isInteger(step) || step < 0 || step >= grid) {
+    throw barValidationError(barIndex, 'start time', `The ${event} must start between steps 1 and ${grid}.`);
+  }
+  if (duration == null) return;
+  if (!Number.isInteger(duration) || duration < 1) {
+    throw barValidationError(barIndex, 'duration', `The ${event} at step ${step + 1} must last one or more whole steps.`);
+  }
+  if (step + duration > grid) {
+    throw barValidationError(barIndex, 'duration', `The ${event} at step ${step + 1} extends past the end of the bar.`);
+  }
+}
+
+function validateStructuredNote(
+  note: NonNullable<StructuredBarInput['notes']>[number],
+  barIndex: number,
+  grid: number,
+  stringCount: number,
+  positions: Set<string>,
+): void {
+  if (!note || typeof note !== 'object' || Array.isArray(note)) {
+    throw barValidationError(barIndex, 'note');
+  }
+  if (!Number.isInteger(note.s) || note.s < 1 || note.s > stringCount) {
+    const number = Number.isSafeInteger(note.s) ? ' ' + note.s : '';
+    throw barValidationError(barIndex, 'string' + number, `Check the tuning for this ${stringCount}-string tab.`);
+  }
+  validateBarTiming(barIndex, grid, 'note on string ' + note.s, note.t, note.d);
+  const position = `${note.s}/${note.t}`;
+  const location = `on string ${note.s} at step ${note.t + 1}`;
+  if (positions.has(position)) {
+    throw barValidationError(barIndex, 'note', `Two notes start ${location}.`);
+  }
+  if (!note.dead && (!Number.isInteger(note.f) || note.f < 0 || note.f > MAX_FRET)) {
+    throw barValidationError(barIndex, 'fret', `The note ${location} needs a fret from 0 to ${MAX_FRET}.`);
+  }
+  if ([note.k, note.bendStyle, note.harmonic].some(value => value != null && typeof value !== 'string')) {
+    throw barValidationError(barIndex, 'playing technique', `Check the note ${location}.`);
+  }
+  positions.add(position);
+}
+
+function validateStructuredBar(bar: StructuredBarInput, barIndex: number, stringCount: number): void {
+  if (!bar || typeof bar !== 'object' || Array.isArray(bar)) {
+    throw barValidationError(barIndex, 'bar structure');
+  }
+  if (bar.rests != null && !Array.isArray(bar.rests)) {
+    throw barValidationError(barIndex, 'rest list');
+  }
+  if (bar.notes != null && !Array.isArray(bar.notes)) {
+    throw barValidationError(barIndex, 'note list');
+  }
+  const grid = bar.steps ?? MAX_STEPS_PER_BAR;
+  if (!Number.isInteger(grid) || grid < MIN_STEPS_PER_BAR || grid > MAX_STEPS_PER_BAR) {
+    throw barValidationError(barIndex, 'bar length', `Expected ${MIN_STEPS_PER_BAR} to ${MAX_STEPS_PER_BAR} steps.`);
+  }
+  for (const rest of bar.rests ?? []) {
+    if (!rest || typeof rest !== 'object' || Array.isArray(rest)) {
+      throw barValidationError(barIndex, 'rest');
+    }
+    validateBarTiming(barIndex, grid, 'rest', rest.t, rest.d);
+  }
+  const positions = new Set<string>();
+  for (const note of bar.notes ?? []) {
+    validateStructuredNote(note, barIndex, grid, stringCount, positions);
+  }
+}
+
 /** Live imports must finish. Recovery is available only for previously captured Gemini responses. */
 export function parseTabResponse(
   rawText: string,
@@ -432,64 +517,7 @@ export function parseTabResponse(
 ): PdfTabParseResult {
   const method = provider === 'openai' ? 'openai' : 'gemini-ai';
   const convert = (bars: StructuredBarInput[]) => {
-    for (const [index, bar] of bars.entries()) {
-      const invalid = (what: string, detail?: string) => new StripValidationError(
-        `Invalid ${what} in bar ${index + 1} of this strip.${detail ? ' ' + detail : ''}`,
-      );
-      if (!bar || typeof bar !== 'object' || Array.isArray(bar)) {
-        throw invalid('bar structure');
-      }
-      if (bar.rests != null && !Array.isArray(bar.rests)) {
-        throw invalid('rest list');
-      }
-      if (bar.notes != null && !Array.isArray(bar.notes)) {
-        throw invalid('note list');
-      }
-      const grid = bar.steps ?? 64;
-      if (!Number.isInteger(grid) || grid < 4 || grid > 64) {
-        throw invalid('bar length', 'Expected 4 to 64 steps.');
-      }
-      // Model offsets are zero-based. Show the same one-based steps as the editor.
-      const checkTiming = (event: string, step: number, duration?: number) => {
-        if (!Number.isInteger(step) || step < 0 || step >= grid) {
-          throw invalid('start time', `The ${event} must start between steps 1 and ${grid}.`);
-        }
-        if (duration == null) return;
-        if (!Number.isInteger(duration) || duration < 1) {
-          throw invalid('duration', `The ${event} at step ${step + 1} must last one or more whole steps.`);
-        }
-        if (step + duration > grid) {
-          throw invalid('duration', `The ${event} at step ${step + 1} extends past the end of the bar.`);
-        }
-      };
-      for (const rest of bar.rests ?? []) {
-        if (!rest || typeof rest !== 'object' || Array.isArray(rest)) throw invalid('rest');
-        checkTiming('rest', rest.t, rest.d);
-      }
-      const positions = new Set<string>();
-      for (const note of bar.notes ?? []) {
-        if (!note || typeof note !== 'object' || Array.isArray(note)) {
-          throw invalid('note');
-        }
-        if (!Number.isInteger(note.s) || note.s < 1 || note.s > tuning.stringCount) {
-          const number = Number.isSafeInteger(note.s) ? ' ' + note.s : '';
-          throw invalid('string' + number, `Check the tuning for this ${tuning.stringCount}-string tab.`);
-        }
-        checkTiming('note on string ' + note.s, note.t, note.d);
-        const position = note.s + '/' + note.t;
-        const location = `on string ${note.s} at step ${note.t + 1}`;
-        if (positions.has(position)) {
-          throw invalid('note', `Two notes start ${location}.`);
-        }
-        if (!note.dead && (!Number.isInteger(note.f) || note.f < 0 || note.f > 24)) {
-          throw invalid('fret', `The note ${location} needs a fret from 0 to 24.`);
-        }
-        if ([note.k, note.bendStyle, note.harmonic].some(value => value != null && typeof value !== 'string')) {
-          throw invalid('playing technique', `Check the note ${location}.`);
-        }
-        positions.add(position);
-      }
-    }
+    bars.forEach((bar, index) => validateStructuredBar(bar, index, tuning.stringCount));
     return structuredBarsToTabBars(bars, tuning, { preserveLeadingRests });
   };
   const cleaned = rawText
@@ -854,6 +882,85 @@ export class MissingStripsError extends Error {
   }
 }
 
+type StripAttemptOutcome =
+  | { ok: true; parsed: PdfTabParseResult; rawChars: number; usage: TokenUsage }
+  | { ok: false; reason: string };
+
+function assertMatchingCheckpointLayout(
+  previous: StripCheckpoint | undefined,
+  labels: readonly string[],
+): void {
+  if (!previous) return;
+  const matches = previous.labels.length === labels.length &&
+    previous.labels.every((label, index) => label === labels[index]);
+  if (!matches) {
+    throw new Error('The strip layout has changed. Discard saved progress to start over.');
+  }
+}
+
+function resolveStripActiveBpm(parsed: PdfTabParseResult, currentBpm?: number): number | undefined {
+  let nextBpm = parsed.bpm ?? currentBpm;
+  for (const bar of parsed.bars) {
+    if (bar.bpm) nextBpm = bar.bpm;
+  }
+  return nextBpm;
+}
+
+async function attemptStripTranscription(opts: {
+  chunk: VisionStripChunk;
+  index: number;
+  totalChunks: number;
+  tuning: GuitarTuningConfig;
+  provider: TabProvider;
+  emit: ProgressEmitter;
+  priorContext?: string;
+  priorChars: number;
+  priorBars: number;
+  retry: boolean;
+  canSkipInvalid: boolean;
+  signal?: AbortSignal;
+}): Promise<StripAttemptOutcome> {
+  try {
+    const result = await transcribeStrip({
+      provider: opts.provider,
+      tuning: opts.tuning,
+      signal: opts.signal,
+      emit: opts.emit,
+      base64Data: opts.chunk.base64Png,
+      mimeType: 'image/png',
+      pageIndex: opts.index,
+      totalPages: opts.totalChunks,
+      omrContext: opts.chunk.omrContext,
+      priorContext: opts.priorContext,
+      priorChars: opts.priorChars,
+      priorBars: opts.priorBars,
+      retry: opts.retry,
+    });
+    return { ok: true, ...result };
+  } catch (error) {
+    opts.signal?.throwIfAborted();
+    // Only a completed but invalid transcription is safe to skip. Pause on
+    // transport errors, refusals, quota or cancellation, without more requests.
+    if (!opts.canSkipInvalid || !(error instanceof StripValidationError)) throw error;
+    const message = `Strip ${opts.index + 1}/${opts.totalChunks} · ${opts.chunk.label} · ${error.message}`;
+    opts.emit('parsing', message, {}, message);
+    return { ok: false, reason: error.message };
+  }
+}
+
+async function persistStripSnapshot(
+  recovery: StripRecovery | undefined,
+  labels: string[],
+  completed: Record<number, PdfTabParseResult>,
+  failures: Record<number, string>,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!recovery) return;
+  signal?.throwIfAborted();
+  await recovery.save({ labels, completed: { ...completed }, failures: { ...failures } });
+  signal?.throwIfAborted();
+}
+
 export async function transcribeVisionStripChunks(
   chunks: readonly VisionStripChunk[],
   tuning: GuitarTuningConfig,
@@ -864,17 +971,10 @@ export async function transcribeVisionStripChunks(
 ) {
   const labels = chunks.map(chunk => chunk.label);
   const previous = recovery?.previous;
-  if (previous && (previous.labels.length !== labels.length ||
-      previous.labels.some((label, i) => label !== labels[i]))) {
-    throw new Error('The strip layout has changed. Discard saved progress to start over.');
-  }
-  const completed = { ...previous?.completed };
-  const failures = { ...previous?.failures };
-  const save = async () => {
-    signal?.throwIfAborted();
-    await recovery?.save({ labels, completed: { ...completed }, failures: { ...failures } });
-    signal?.throwIfAborted();
-  };
+  assertMatchingCheckpointLayout(previous, labels);
+  const completed: Record<number, PdfTabParseResult> = { ...previous?.completed };
+  const failures: Record<number, string> = { ...previous?.failures };
+  const canPersistGaps = Boolean(recovery && chunks.length > 1);
   const results: PdfTabParseResult[] = [];
   const context: TabBar[] = [];
   const usage = { input: 0, output: 0 };
@@ -885,32 +985,24 @@ export async function transcribeVisionStripChunks(
   for (const [index, chunk] of chunks.entries()) {
     signal?.throwIfAborted();
     const cached = completed[index];
-    if (!cached && (recovery?.only === undefined || recovery.only === index)) {
-      try {
-        const result = await transcribeStrip({
-          provider, tuning, signal, emit,
-          base64Data: chunk.base64Png, mimeType: 'image/png',
-          pageIndex: index, totalPages: chunks.length,
-          omrContext: chunk.omrContext,
-          priorContext: formatPriorStripContext(context, activeBpm),
-          priorChars: totalChars, priorBars: barCount,
-          retry: Boolean(failures[index]),
-        });
-        completed[index] = result.parsed;
+    const shouldRun = !cached && (recovery?.only === undefined || recovery.only === index);
+    if (shouldRun) {
+      const outcome = await attemptStripTranscription({
+        chunk, index, totalChunks: chunks.length, tuning, provider, emit,
+        priorContext: formatPriorStripContext(context, activeBpm),
+        priorChars: totalChars, priorBars: barCount,
+        retry: Boolean(failures[index]), canSkipInvalid: canPersistGaps, signal,
+      });
+      if (outcome.ok) {
+        completed[index] = outcome.parsed;
         delete failures[index];
-        usage.input += result.usage.input;
-        usage.output += result.usage.output;
-        totalChars += result.rawChars;
-      } catch (error) {
-        signal?.throwIfAborted();
-        // Only a completed but invalid transcription is safe to skip. Pause on
-        // transport errors, refusals, quota or cancellation, without more requests.
-        if (!recovery || chunks.length < 2 || !(error instanceof StripValidationError)) throw error;
-        failures[index] = error.message;
-        const message = `Strip ${index + 1}/${chunks.length} · ${chunk.label} · ${error.message}`;
-        emit('parsing', message, {}, message);
+        usage.input += outcome.usage.input;
+        usage.output += outcome.usage.output;
+        totalChars += outcome.rawChars;
+      } else {
+        failures[index] = outcome.reason;
       }
-      if (recovery && chunks.length > 1) await save();
+      if (canPersistGaps) await persistStripSnapshot(recovery, labels, completed, failures, signal);
     }
 
     const parsed = completed[index];
@@ -923,10 +1015,7 @@ export async function transcribeVisionStripChunks(
     results.push(parsed);
     context.push(...parsed.bars);
     barCount += parsed.bars.length;
-    if (parsed.bpm) activeBpm = parsed.bpm;
-    for (const bar of parsed.bars) {
-      if (bar.bpm) activeBpm = bar.bpm;
-    }
+    activeBpm = resolveStripActiveBpm(parsed, activeBpm);
     if (!cached) {
       const message = `Completed strip ${index + 1}/${chunks.length} · ${chunk.label} · ${barCount} bars`;
       emit('parsing', message, { model: parsed.model, charsReceived: totalChars, barsDetected: barCount }, message);

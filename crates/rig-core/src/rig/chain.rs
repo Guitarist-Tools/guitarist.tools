@@ -16,6 +16,7 @@ use super::compressor::{Compressor, CompressorSettings};
 use super::convolver::Convolver;
 use super::filters::{Biquad, BiquadKind, DcBlocker};
 use super::gate::{DEFAULT_INPUT_GATE_DB, INPUT_GATE_MIN_DB, InputNoiseGate};
+use super::input_cleanup::{InputCleanup, InputHumFilterMode};
 use super::pedals::{PedalChain, RigVoicing};
 use super::plugin_host::{HostTransport, HostedPlugin};
 use super::resampler::RateBridge;
@@ -38,6 +39,9 @@ pub struct RigParams {
     /// Front-of-chain input noise gate threshold in dBFS (`<= -89` = Off).
     #[serde(default = "default_input_gate_db_off")]
     pub input_gate_db: f32,
+    /// Optional front-of-chain DC + sub-bass HPF + 50/60 Hz mains hum notch before the gate.
+    #[serde(default)]
+    pub input_hum_filter: InputHumFilterMode,
     pub nam_enabled: bool,
     pub input_db: f32,
     pub output_db: f32,
@@ -58,6 +62,7 @@ impl Default for RigParams {
         Self {
             trim_db: 0.0,
             input_gate_db: DEFAULT_INPUT_GATE_DB,
+            input_hum_filter: InputHumFilterMode::Off,
             nam_enabled: true,
             input_db: 0.0,
             output_db: 0.0,
@@ -165,6 +170,7 @@ pub struct RigChain {
     model: Option<Box<LoadedModel>>,
     ir: Option<Box<Convolver>>,
     trim: f32,
+    input_cleanup: InputCleanup,
     input_gate: InputNoiseGate,
     input_gain: f32,
     output_gain: f32,
@@ -210,6 +216,7 @@ impl RigChain {
             model: None,
             ir: None,
             trim: 1.0,
+            input_cleanup: InputCleanup::new(sample_rate),
             input_gate: InputNoiseGate::new(sample_rate),
             input_gain: 1.0,
             output_gain: 1.0,
@@ -254,6 +261,7 @@ impl RigChain {
     pub fn set_params(&mut self, p: RigParams) {
         let sr = f64::from(self.sample_rate);
         self.trim = db_to_gain(p.trim_db.clamp(-12.0, 12.0));
+        self.input_cleanup.configure(p.input_hum_filter, p.voicing);
         self.input_gate.set_threshold_db(p.input_gate_db);
         self.input_gain = db_to_gain(p.input_db.clamp(-24.0, 24.0));
         self.output_gain = db_to_gain(p.output_db.clamp(-24.0, 24.0));
@@ -539,7 +547,8 @@ impl RigChain {
         let p = self.params;
         let met_cfg = self.metronome.config();
         for s in io.iter_mut() {
-            *s = self.input_gate.process(*s * self.trim);
+            let conditioned = self.input_cleanup.process(*s * self.trim);
+            *s = self.input_gate.process(conditioned);
         }
         self.pedals
             .process_pre_block(io, start_q, q_step, met_cfg, &mut self.plugins);
@@ -828,6 +837,29 @@ mod tests {
         }"#;
         let parsed: RigParams = serde_json::from_str(raw).expect("legacy RigParams JSON");
         assert_eq!(parsed.voicing, RigVoicing::Guitar);
+        assert_eq!(parsed.input_hum_filter, InputHumFilterMode::Off);
+    }
+
+    #[test]
+    fn hum_filter_runs_before_input_gate_so_mains_hum_cannot_hold_gate_open() {
+        let hum_amp = db_to_gain(-38.0);
+        let mut chain = open_chain(RigParams {
+            nam_enabled: false,
+            input_gate_db: -48.0,
+            input_hum_filter: InputHumFilterMode::Hz60,
+            ..RigParams::default()
+        });
+        let mut block = sine(60.0, hum_amp, 48_000);
+        chain.process_block(&mut block);
+        assert!(
+            chain.is_input_gate_clamping(),
+            "60 Hz hum should be notched before the gate so the gate stays clamped"
+        );
+        let tail_peak = block[36_000..].iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+        assert!(
+            tail_peak < 1e-4,
+            "expected gated 60 Hz hum to be silent, got tail peak {tail_peak}"
+        );
     }
 
     #[test]

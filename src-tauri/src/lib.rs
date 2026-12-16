@@ -1227,6 +1227,8 @@ pub fn run() {
             live_rig::live_rig_set_output_open,
             live_rig::live_rig_status,
             live_rig::live_rig_list_drivers,
+            live_rig::live_rig_get_os_input_gain,
+            live_rig::live_rig_set_os_input_gain,
             live_rig::rig_list_user_presets,
             live_rig::rig_save_new_user_preset,
             live_rig::rig_overwrite_user_preset,

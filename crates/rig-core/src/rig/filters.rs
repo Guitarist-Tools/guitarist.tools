@@ -13,6 +13,7 @@ pub enum BiquadKind {
     Lowshelf,
     Highshelf,
     Allpass,
+    Notch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -70,6 +71,10 @@ impl Biquad {
                     -2.0 * cos,
                     1.0 - alpha,
                 )
+            }
+            BiquadKind::Notch => {
+                let alpha = sin / (2.0 * q.max(1e-4));
+                (1.0, -2.0 * cos, 1.0, 1.0 + alpha, -2.0 * cos, 1.0 - alpha)
             }
             BiquadKind::Peaking => {
                 let a = 10f64.powf(gain_db / 40.0);
@@ -287,6 +292,7 @@ mod tests {
             BiquadKind::Lowpass,
             BiquadKind::Highpass,
             BiquadKind::Allpass,
+            BiquadKind::Notch,
         ] {
             // Gain-independent kinds must produce identical coefficients regardless of `gain_db`.
             assert_eq!(
@@ -318,5 +324,13 @@ mod tests {
         assert_eq!(pk.b2, ((1.0 - alpha_pk * a) / a0_pk) as f32);
         assert_eq!(pk.a1, ((-2.0 * cos_pk) / a0_pk) as f32);
         assert_eq!(pk.a2, ((1.0 - alpha_pk / a) / a0_pk) as f32);
+    }
+
+    #[test]
+    fn notch_attenuates_center_frequency_and_passes_neighbors() {
+        let notch = Biquad::new(BiquadKind::Notch, SR, 1000.0, 4.0, 0.0);
+        assert!(notch.magnitude_at(SR, 1000.0) < 1e-4);
+        assert!((db(notch.magnitude_at(SR, 250.0))).abs() < 0.05);
+        assert!((db(notch.magnitude_at(SR, 4000.0))).abs() < 0.05);
     }
 }

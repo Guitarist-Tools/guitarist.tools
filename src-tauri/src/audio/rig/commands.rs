@@ -19,6 +19,7 @@ use super::chain::RigParams;
 use super::engine::{
     LiveRigDriverOption, LiveRigEngine, LiveRigStartConfig, LiveRigStatus, list_live_rig_drivers,
 };
+use super::input_gain::OsInputGainInfo;
 use super::pedals::PedalSpec;
 
 async fn blocking<T: Send + 'static>(
@@ -106,6 +107,29 @@ pub async fn live_rig_list_drivers() -> Vec<LiveRigDriverOption> {
     tauri::async_runtime::spawn_blocking(list_live_rig_drivers)
         .await
         .unwrap_or_else(|_| list_live_rig_drivers())
+}
+
+#[tauri::command]
+pub async fn live_rig_get_os_input_gain(
+    engine: State<'_, Arc<LiveRigEngine>>,
+    device_name: Option<String>,
+) -> Result<OsInputGainInfo, String> {
+    blocking(&engine, "get OS input gain", move |e| {
+        e.get_os_input_gain(device_name.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn live_rig_set_os_input_gain(
+    engine: State<'_, Arc<LiveRigEngine>>,
+    device_name: Option<String>,
+    scalar: f32,
+) -> Result<OsInputGainInfo, String> {
+    blocking(&engine, "set OS input gain", move |e| {
+        e.set_os_input_gain(device_name.as_deref(), scalar)
+    })
+    .await?
 }
 
 /// A user-saved preset file stored inside the shared `%LOCALAPPDATA%\guitarist-tools\presets\`

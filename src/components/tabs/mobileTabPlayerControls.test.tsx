@@ -163,6 +163,73 @@ describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
     expect(html).toContain('>Pause<');
     expect(html).toContain('aria-label="Stop"');
     expect(html).toContain('aria-disabled="false"');
+    expect(html).not.toContain('data-mobile-section-nav="true"');
+  });
+
+  it('MobileTabToolbar exposes the section jump dropdown and steppers directly on mobile when sections exist', () => {
+    const sections = [
+      { barIndex: 0, barNumber: 1, label: 'Intro' },
+      { barIndex: 8, barNumber: 9, label: 'Main Riff' },
+      { barIndex: 16, barNumber: 17, label: 'Solo' },
+    ] as const;
+
+    const firstSectionHtml = renderWithI18n(
+      createElement(
+        MobileTabToolbar,
+        makeMobileTabToolbarProps({
+          sections,
+          activeBar: { index: 0 } as TabBuilderToolbarProps['activeBar'],
+        }),
+      ),
+    );
+    expect(firstSectionHtml).toContain('data-mobile-section-nav="true"');
+    expect(firstSectionHtml).toContain('aria-label="Jump to section"');
+    expect(firstSectionHtml).toContain('Intro (Bar 1)');
+    expect(firstSectionHtml).toContain('Main Riff (Bar 9)');
+    expect(firstSectionHtml).toContain('Solo (Bar 17)');
+    expect(firstSectionHtml).toContain('value="0" selected=""');
+    expect(firstSectionHtml).toMatch(/disabled=""[^>]*aria-label="Previous section"/);
+    expect(firstSectionHtml).not.toMatch(/disabled=""[^>]*aria-label="Next section"/);
+
+    const midSectionHtml = renderWithI18n(
+      createElement(
+        MobileTabToolbar,
+        makeMobileTabToolbarProps({
+          sections,
+          activeBar: { index: 11 } as TabBuilderToolbarProps['activeBar'],
+        }),
+      ),
+    );
+    expect(midSectionHtml).toContain('value="8" selected=""');
+    expect(midSectionHtml).not.toMatch(/disabled=""[^>]*aria-label="Previous section"/);
+    expect(midSectionHtml).not.toMatch(/disabled=""[^>]*aria-label="Next section"/);
+
+    const lastSectionHtml = renderWithI18n(
+      createElement(
+        MobileTabToolbar,
+        makeMobileTabToolbarProps({
+          sections,
+          activeBar: { index: 20 } as TabBuilderToolbarProps['activeBar'],
+        }),
+      ),
+    );
+    expect(lastSectionHtml).toContain('value="16" selected=""');
+    expect(lastSectionHtml).not.toMatch(/disabled=""[^>]*aria-label="Previous section"/);
+    expect(lastSectionHtml).toMatch(/disabled=""[^>]*aria-label="Next section"/);
+
+    // Single-section tab disables both steppers and falls back to first section when activeBar precedes it
+    const singleOffsetHtml = renderWithI18n(
+      createElement(
+        MobileTabToolbar,
+        makeMobileTabToolbarProps({
+          sections: [{ barIndex: 4, barNumber: 5, label: 'Chorus' }],
+          activeBar: { index: 0 } as TabBuilderToolbarProps['activeBar'],
+        }),
+      ),
+    );
+    expect(singleOffsetHtml).toContain('value="4" selected=""');
+    expect(singleOffsetHtml).toMatch(/disabled=""[^>]*aria-label="Previous section"/);
+    expect(singleOffsetHtml).toMatch(/disabled=""[^>]*aria-label="Next section"/);
   });
 
   it('keeps TabBuilder mobile toolbar sticky below --safe-top in both portrait and landscape', () => {

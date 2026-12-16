@@ -436,4 +436,130 @@ test.describe('Tab Editor smooth virtualized scrolling & loop stability', () => 
     expect(errors.consoleErrors).toEqual([]);
     expect(errors.pageErrors).toEqual([]);
   });
+
+  test('exposes sticky mobile section jump dropdown and steppers on portrait and inline on landscape without trapping drawer controls', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 393, height: 852 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const page = await context.newPage();
+    const errors = attachErrorWatchers(page);
+    await stubExternalNetwork(page);
+    await seedTrooperStyleTab(page);
+
+    try {
+      await gotoAppRoute(page, `#/tabs?tab=${LONG_TAB_ID}`);
+      const sectionNav = page.locator('[data-mobile-section-nav="true"]');
+      const sectionSelect = sectionNav.locator('select');
+      const prevBtn = sectionNav.getByRole('button', { name: 'Previous section' });
+      const nextBtn = sectionNav.getByRole('button', { name: 'Next section' });
+
+      await expect(sectionSelect).toBeVisible({ timeout: 10_000 });
+      await expect(sectionSelect).toHaveValue('0');
+      await expect(prevBtn).toBeDisabled();
+      await expect(nextBtn).toBeEnabled();
+
+      // Jump directly to Solo (barIndex 88) via dropdown, confirm target bar clears the sticky section bar,
+      // then step backward & forward
+      await sectionSelect.selectOption('88');
+      await expect(sectionSelect).toHaveValue('88');
+      await expect(prevBtn).toBeEnabled();
+
+      await page.waitForTimeout(150);
+      const jumpedClearance = await page.evaluate(() => {
+        const nav = document.querySelector<HTMLElement>('[data-mobile-section-nav="true"]');
+        const bar = document.querySelector<HTMLElement>('[data-bar-idx="88"]');
+        if (!nav || !bar) return null;
+        return {
+          navBottom: Math.round(nav.getBoundingClientRect().bottom),
+          barTop: Math.round(bar.getBoundingClientRect().top),
+        };
+      });
+      expect(jumpedClearance).not.toBeNull();
+      expect(jumpedClearance!.barTop).toBeGreaterThanOrEqual(jumpedClearance!.navBottom);
+
+      const portraitTargets = await page.evaluate(() => {
+        const nav = document.querySelector<HTMLElement>('[data-mobile-section-nav="true"]');
+        if (!nav) return [];
+        return Array.from(nav.querySelectorAll<HTMLElement>('button, select')).map((el) => ({
+          w: Math.round(el.getBoundingClientRect().width),
+          h: Math.round(el.getBoundingClientRect().height),
+        }));
+      });
+      expect(portraitTargets).toHaveLength(3);
+      for (const target of portraitTargets) {
+        expect(target.w).toBeGreaterThanOrEqual(44);
+        expect(target.h).toBeGreaterThanOrEqual(44);
+      }
+
+      await prevBtn.tap();
+      await expect(sectionSelect).toHaveValue('32');
+
+      await nextBtn.tap();
+      await expect(sectionSelect).toHaveValue('88');
+
+      const portraitOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(portraitOverflow).toBeLessThanOrEqual(1);
+
+      // Reset to scrollY = 0 and verify open Controls drawer keeps its last control above fixed bottom nav
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await page.locator('[data-mobile-tab-toolbar="true"]').getByRole('button', { name: /Controls/i }).tap();
+      const drawerPanel = page.locator('[data-mobile-tab-toolbar="true"] [role="tabpanel"]');
+      await expect(drawerPanel).toBeVisible();
+
+      const clearance = await page.evaluate(() => {
+        const panel = document.querySelector<HTMLElement>('[data-mobile-tab-toolbar="true"] [role="tabpanel"]');
+        const nav = document.querySelector<HTMLElement>('nav[data-mobile-nav="true"]');
+        if (!panel || !nav) return null;
+        panel.scrollTop = panel.scrollHeight;
+        const buttons = Array.from(panel.querySelectorAll<HTMLElement>('button, select, input'));
+        const last = buttons[buttons.length - 1];
+        if (!last) return null;
+        const lastRect = last.getBoundingClientRect();
+        const navRect = nav.getBoundingClientRect();
+        const cx = lastRect.left + lastRect.width / 2;
+        const cy = lastRect.top + lastRect.height / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        return {
+          lastBottom: Math.round(lastRect.bottom),
+          navTop: Math.round(navRect.top),
+          hitInsideLast: Boolean(hit && (hit === last || last.contains(hit))),
+        };
+      });
+      expect(clearance).not.toBeNull();
+      expect(clearance!.lastBottom).toBeLessThanOrEqual(clearance!.navTop);
+      expect(clearance!.hitInsideLast).toBe(true);
+
+      // Switch to mobile landscape (852x393) and confirm section dropdown merges onto Row 1 inline
+      await page.locator('[data-mobile-tab-toolbar="true"]').getByRole('button', { name: /Hide/i }).tap();
+      await page.setViewportSize({ width: 852, height: 393 });
+      await expect(sectionSelect).toBeVisible();
+
+      const landscapeLayout = await page.evaluate(() => {
+        const toolbar = document.querySelector<HTMLElement>('[data-mobile-tab-toolbar="true"] [role="toolbar"]');
+        const secBar = document.querySelector<HTMLElement>('[data-mobile-section-nav="true"]');
+        const overflow = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+        if (!toolbar || !secBar) return null;
+        const tRect = toolbar.getBoundingClientRect();
+        const sRect = secBar.getBoundingClientRect();
+        return {
+          verticalDelta: Math.abs(Math.round(tRect.top - sRect.top)),
+          overflow,
+        };
+      });
+      expect(landscapeLayout).not.toBeNull();
+      expect(landscapeLayout!.verticalDelta).toBeLessThanOrEqual(6);
+      expect(landscapeLayout!.overflow).toBeLessThanOrEqual(1);
+
+      expect(errors.consoleErrors).toEqual([]);
+      expect(errors.pageErrors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
 });

@@ -2472,6 +2472,8 @@ export const fr: TranslationDictionary = {
   'tabStrip.restBtn': "Silence",
     'tabStrip.sectionLabel': "Section",
   'tabStrip.jumpSectionAria': "Aller à la section",
+  'tabStrip.prevSectionAria': "Section précédente",
+  'tabStrip.nextSectionAria': "Section suivante",
   'tabStrip.tempoClusterAria': "Tempo, mesure et sections",
   'tabStrip.audioClusterAria': "Sortie audio, rig et détection en direct",
   'tabStrip.dottedAria': "· Note pointée",

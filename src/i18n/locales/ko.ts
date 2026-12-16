@@ -2472,6 +2472,8 @@ export const ko: TranslationDictionary = {
   "tabStrip.restBtn": "쉼표",
     "tabStrip.sectionLabel": "섹션",
   "tabStrip.jumpSectionAria": "섹션으로 이동",
+  "tabStrip.prevSectionAria": "이전 섹션",
+  "tabStrip.nextSectionAria": "다음 섹션",
   "tabStrip.tempoClusterAria": "템포, 박자 및 섹션",
   "tabStrip.audioClusterAria": "오디오 출력, 앰프 리그 및 라이브 매칭",
   "tabStrip.dottedAria": "· 점음표 길이",

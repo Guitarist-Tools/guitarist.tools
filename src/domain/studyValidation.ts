@@ -1,6 +1,7 @@
 import { normalizeAdvancedHeatmapSettings } from './advancedHeatmap';
 import { normalizeChordSequences } from './chordSequence';
 import { inferTuningInstrument, type GuitarTuningConfig } from './tuning';
+import { validVoicingOptions } from './sequenceVoicings';
 import { isStudyIcon } from './studyIcons';
 import { STUDIO_ACCENT_INTERVALS, STUDIO_NOTES, STUDIO_TICKS_PER_WHOLE } from './studioMetronome';
 import { MAX_TAB_ANNOTATION_LENGTH, TAB_BEAT_TYPES } from './tabModel';
@@ -95,7 +96,8 @@ export function validateMaterial(raw: unknown): raw is Material {
           v.mode === 'notes' ? int(n, 0, 127) : v.mode === 'intervals' ? int(n, -48, 48) : int(n, 1, 64));
     case 'harmony': {
       const seq = normalizeChordSequences([v.sequence])[0];
-      return !!seq && seq.chords.length > 0 && seq.chords.length === v.sequence.chords.length
+      return (v.voicingOptions === undefined || validVoicingOptions(v.voicingOptions))
+        && !!seq && seq.chords.length > 0 && seq.chords.length === v.sequence.chords.length
         && tuning(v.sequence.tuning, v.instrument)
         && (!v.source || !!normalizeChordSequences([v.source])[0])
         && seq.chords.every((c, i) => JSON.stringify(c.frets) === JSON.stringify(v.sequence.chords[i]?.frets))

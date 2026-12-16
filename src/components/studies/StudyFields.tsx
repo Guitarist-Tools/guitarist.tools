@@ -8,6 +8,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { Button } from '../ui/Primitives';
 import { PulseMark } from './StudyPlayer';
+import { VariationSettings } from './VariationControls';
 import styles from './Study.module.css';
 
 interface FieldProps<T> {
@@ -151,7 +152,11 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
         <select value={source?.id ?? ''} onChange={e => {
           const next = saved.find(s => s.id === e.target.value);
           if (next) {
-            onChange({ ...fromSequence(study, next), ...(value.showChordTab ? { showChordTab: true } : {}) });
+            onChange({
+              ...fromSequence(study, next),
+              ...(value.showChordTab ? { showChordTab: true } : {}),
+              ...(value.variationCycles !== undefined ? { variationCycles: value.variationCycles } : {}),
+            });
             setSelected(0);
           }
         }}>
@@ -177,6 +182,9 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
           { id: newId('chord'), spec: DEFAULT_CHORD_SPEC, frets: null, overlay: null }] },
           durations: [...durations, durations.at(-1)!] });
       }}>{t('chords.add')}</Button>
+    </div>
+    <div className={styles.row}>
+      <VariationSettings cycles={value.variationCycles} onChange={variationCycles => onChange({ ...value, variationCycles })} />
     </div>
     <div className={styles.chart}>
       {chords.map((c,k) => <button type="button" key={c.id} onClick={() => setSelected(k)} aria-pressed={i===k}>

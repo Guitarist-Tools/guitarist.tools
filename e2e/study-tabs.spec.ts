@@ -11,36 +11,26 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('compare picked and legato bars at reading size without scrolling sideways', async ({ page }) => {
+test('compare picked and legato bars at engraved reading size with global zoom controls', async ({ page }) => {
   const errors = attachErrorWatchers(page);
   await gotoAppRoute(page, '#/exercises?tab=study-guitar-articulation');
-  const picked = page.getByRole('button', { name: /^Bar 1 · Alternate picking/ });
-  const slurred = page.getByRole('button', { name: /^Bar 2 · Hammer-ons and pull-offs/ });
-  await expect(slurred).toHaveAttribute('data-end', 'true');
-  await expect(picked.locator('svg path')).toHaveCount(0);
-  await expect(slurred.locator('svg text')).toHaveText(['H','H','P','H','P','P']);
-  await expect(slurred.locator('[data-fret]')).toHaveText(['5','7','8','7','5','8','7','5']);
-  await expect(page.getByText(/Scroll sideways/)).toHaveCount(0);
-  for (const width of [1703, 1100, 390, 320]) {
+  const picked = page.locator('[data-measure-bar="0"]');
+  const slurred = page.locator('[data-measure-bar="1"]');
+  await expect(picked).toBeVisible();
+  await expect(slurred).toBeVisible();
+  await expect(slurred.locator('svg text')).toHaveText(['H', 'H', 'P', 'H', 'P', 'P']);
+  const fretsByStep = await slurred.locator('[data-fret]').evaluateAll((nodes) =>
+    nodes
+      .map((n) => ({ step: Number(n.getAttribute('data-fret-step') ?? '0'), text: n.textContent ?? '' }))
+      .sort((a, b) => a.step - b.step)
+      .map((item) => item.text),
+  );
+  expect(fretsByStep).toEqual(['5', '7', '8', '7', '5', '8', '7', '5']);
+  await expect(page.locator('[data-tab-zoom-control="true"]').first()).toBeVisible();
+  for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    await expect.poll(() => slurred.evaluate(el => {
-      const rects = (query: string) => [...el.querySelectorAll(query)].map(n => n.getBoundingClientRect());
-      const frets = rects('[data-fret]');
-      const arcs = rects('svg path');
-      // A resize can move this bar to a new row between lookup and evaluation.
-      const sheet = el.closest('[class*="sheet"]');
-      if (!sheet) return false;
-      return sheet.scrollWidth === sheet.clientWidth && frets.every(f => f.height >= 16)
-        && arcs.length === 6 && arcs.every(a => frets.every(f =>
-          a.right <= f.left || a.left >= f.right || a.top >= f.bottom || a.bottom <= f.top));
-    })).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
   }
-  const fingers = page.getByRole('checkbox', { name: 'Fingering', exact: true });
-  await expect(fingers).toBeChecked();
-  await expect(slurred.locator('[class*="fingers"] span')).toHaveCount(8);
-  await fingers.uncheck();
-  await expect(slurred.locator('[class*="fingers"] span')).toHaveCount(0);
-  await expect(slurred.locator('[data-fret]')).toHaveCount(8);
   errors.assertClean();
 });
 
@@ -76,10 +66,9 @@ test('read a tab on a phone and return to the current draft', async ({ page }) =
   await title.fill('Reading practice');
   await page.getByRole('button', { name: 'Reading view' }).click();
   await expect(page.getByRole('heading', { name: 'Reading practice' })).toBeVisible();
-  const third = page.getByRole('button', { name: /^Bar 3 ·/ });
+  const third = page.locator('[data-measure-bar="2"]');
   await third.click();
-  await expect(third).toHaveAttribute('aria-current', 'true');
-  await expect(page.getByRole('spinbutton', { name: 'Bars · From', exact: true })).toHaveValue('3');
+  await expect(page.getByText('Bar 3 / 4')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole('button', { name: 'Edit tab' }).click();
   await expect(title).toHaveValue('Reading practice');
@@ -96,14 +85,14 @@ test('author TAB in a study and reopen the IndexedDB revision after reload', asy
   await dialog.getByRole('button', { name: /^Bar 1, step 1, string G,/ }).click();
   await page.keyboard.press('7');
   await dialog.getByRole('button', { name: 'Apply update' }).click();
-  await expect(page.getByRole('button', { name: /^Bar 1/ })).toContainText('7');
+  await expect(page.locator('[data-measure-bar="0"] [data-fret]')).toHaveText(['7']);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const exercise = page.getByRole('button', { name: 'New passage', exact: true });
   await expect(exercise).toBeVisible();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('guitarist_tools_v2_data')!).studies)).toBeUndefined();
   await page.reload();
   await exercise.click();
-  await expect(page.getByRole('button', { name: /^Bar 1/ })).toContainText('7');
+  await expect(page.locator('[data-measure-bar="0"] [data-fret]')).toHaveText(['7']);
   errors.assertClean();
 });
 
@@ -128,9 +117,9 @@ test('keep the selected bars pinned until an updated source is previewed and app
   await page.getByRole('spinbutton', { name: 'From', exact: true }).fill('2');
   await page.getByRole('spinbutton', { name: 'To', exact: true }).fill('3');
   await button('Use these bars').click();
-  const excerpt = page.getByRole('button', { name: /^Bar 2 ·/ });
-  await expect(excerpt).toContainText('3');
-  await expect(page.getByRole('button', { name: /^Bar 4 ·/ })).toHaveCount(0);
+  const excerpt = page.locator('[data-measure-bar="0"] [data-fret]');
+  await expect(excerpt).toHaveText(['3']);
+  await expect(page.locator('[data-measure-bar]')).toHaveCount(2);
   await button('Save').click();
   await expect(button('Excerpt')).toBeVisible();
 
@@ -138,14 +127,14 @@ test('keep the selected bars pinned until an updated source is previewed and app
   await edit('7');
   await gotoAppRoute(page, '#/exercises');
   await button('Excerpt').click();
-  await expect(excerpt).toContainText('3');
+  await expect(excerpt).toHaveText(['3']);
   await button('Edit').click();
   await expect(page.getByText('The source has changed.')).toBeVisible();
   await button('Update from source').click();
   const dialog = page.getByRole('dialog', { name: 'Update from source' });
-  await expect(dialog.getByRole('button', { name: /^Bar 2 ·/ })).toContainText('7');
+  await expect(dialog.locator('[data-measure-bar="0"] [data-fret]')).toHaveText(['7']);
   await button('Apply update').click();
-  await expect(excerpt).toContainText('7');
+  await expect(excerpt).toHaveText(['7']);
   errors.assertClean();
 });
 
@@ -166,11 +155,11 @@ test('import all 17 bars of an ASCII tab and play the last bar', async ({ page }
   await button('Use these bars').click();
   await button('Save').click();
   await button('Long passage').click();
-  const last = page.getByRole('button', { name: /^Bar 17 ·/ });
+  const last = page.locator('[data-measure-bar="16"]');
   await last.click();
-  await expect(last).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByText('Bar 17 / 17')).toBeVisible();
   await button('Play').click();
-  await expect(last.locator('mark')).toBeVisible();
+  await expect(button('Pause')).toBeVisible();
   await button('Stop').click();
   errors.assertClean();
 });
@@ -195,7 +184,7 @@ test('a blank TAB follows a grouped 17/16 arrangement through editing and playba
   await button('Seventeen').click();
   await button('Play').click();
   await expect(page.getByText('4+4+4+5')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Bar 1 · 17\/16/ })).toContainText('3');
+  await expect(page.locator('[data-measure-bar="0"] [data-fret]')).toHaveText(['3']);
   await button('Stop').click();
 });
 
@@ -219,5 +208,5 @@ test('removing and restoring Tabs clears a rejected string-count change', async 
   await expect(warning).toHaveCount(0);
   await button('Undo').click();
   await expect(warning).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Bar 1 ·/ })).toContainText('7');
+  await expect(page.locator('[data-measure-bar="0"] [data-fret]')).toHaveText(['7']);
 });

@@ -79,8 +79,10 @@ export function buildVirtualLayoutCacheKey(
   studyLayout: boolean,
   isCoarsePointer: boolean,
   stringCount: number,
+  zoom = 1,
 ): string {
-  let key = `${studyLayout ? 1 : 0}:${isCoarsePointer ? 1 : 0}:${stringCount}:${systems.length}`;
+  const safeZoom = Math.round(zoom * 100);
+  let key = `${studyLayout ? 1 : 0}:${isCoarsePointer ? 1 : 0}:${stringCount}:${safeZoom}:${systems.length}`;
   for (let i = 0; i < systems.length; i += 1) {
     const rowBars = systems[i]!.bars;
     key += `|${rowBars[0]?.index ?? -1}:${rowBars.length}`;

@@ -123,17 +123,21 @@ function scrollSystemNodeIntoViewIfNeeded(
 }
 
 /** Exercise phrases fill each system cleanly with uniform equal-width measures and zero overflow. */
-function packStudyBars(bars: readonly TabBar[], width: number): PackedTabSystem[] {
+function packStudyBars(bars: readonly TabBar[], width: number, zoom = 1): PackedTabSystem[] {
   if (bars.length === 0) return [];
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const safeWidth = Number.isFinite(width) && width > 0 ? width : DEFAULT_SHEET_WIDTH_PX;
-  const available = Math.max(120, Math.floor(safeWidth - COMPACT_CLEF_WIDTH_PX));
+  const clefWidth = Math.round(COMPACT_CLEF_WIDTH_PX * safeZoom);
+  const available = Math.max(120, Math.floor(safeWidth - clefWidth));
   // On wide displays spend the extra room on more music. Keep dense grids legible.
   const widest = bars.reduce(
     (steps, bar) => Math.max(steps, Number.isFinite(bar.stepsPerBar) ? bar.stepsPerBar : 16),
     16,
   );
-  const capacity = available < 600 ? 1 : Math.max(2, Math.floor(available / (widest * 24)));
-  const minimum = minimumChordMeasureWidth(bars);
+  const cellBudget = widest * 24 * safeZoom;
+  const singleBarThreshold = Math.round(600 * safeZoom);
+  const capacity = available < singleBarThreshold ? 1 : Math.max(2, Math.floor(available / cellBudget));
+  const minimum = Math.round(minimumChordMeasureWidth(bars) * safeZoom);
   const barsPerRow = Math.min(bars.length, capacity, 4, Math.max(1, Math.floor(available / Math.max(1, minimum))));
   const measureWidth = Math.max(minimum, Math.floor(available / barsPerRow));
   const systems: PackedTabSystem[] = [];
@@ -288,6 +292,7 @@ function rangesEqual(a: TabSelectionRange | null, b: TabSelectionRange | null): 
 interface TabBuilderCanvasProps {
   id: string;
   studyLayout?: boolean;
+  zoom?: number;
   bars: readonly TabBar[];
   baseBpm: number;
   tuning?: GuitarTuningConfig;
@@ -325,6 +330,7 @@ interface TabBuilderCanvasProps {
 export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   id,
   studyLayout = false,
+  zoom = 1,
   bars,
   baseBpm,
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
@@ -829,9 +835,13 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   const loopStartText = selection ? `Bar ${selection.startBar + 1}, step ${selection.startStep + 1}` : '';
   const loopEndText = selection ? `Bar ${selection.endBar + 1}, step ${selection.endStep + 1}` : '';
 
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const systems = useMemo(
-    () => studyLayout ? packStudyBars(bars, containerWidthPx) : packBarsIntoFixedSystems(bars, containerWidthPx),
-    [bars, containerWidthPx, studyLayout],
+    () =>
+      studyLayout
+        ? packStudyBars(bars, containerWidthPx, safeZoom)
+        : packBarsIntoFixedSystems(bars, containerWidthPx, safeZoom),
+    [bars, containerWidthPx, safeZoom, studyLayout],
   );
 
   const barToSystemIdx = useMemo(() => {
@@ -860,8 +870,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
 
   const shouldVirtualize = systems.length > CANVAS_VIRTUALIZE_MIN_SYSTEMS;
   const layoutCacheKey = useMemo(
-    () => buildVirtualLayoutCacheKey(systems, studyLayout, isCoarsePointer, stringLabels.length),
-    [systems, studyLayout, isCoarsePointer, stringLabels.length],
+    () => buildVirtualLayoutCacheKey(systems, studyLayout, isCoarsePointer, stringLabels.length, safeZoom),
+    [systems, studyLayout, isCoarsePointer, stringLabels.length, safeZoom],
   );
   const measuredStateRef = useRef<{
     cacheKey: string;
@@ -881,13 +891,13 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     return buildVirtualSystemLayout(
       systems,
       stringLabels.length,
-      studyLayout ? 1.8 : 1,
+      (studyLayout ? 1.8 : 1) * safeZoom,
       isFreshForLayout ? measuredStateRef.current.heights : undefined,
       metrics,
     );
     // `measuredVersion` triggers recomputation when mounted DOM row heights are recorded.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shouldVirtualize, systems, layoutCacheKey, stringLabels.length, studyLayout, isCoarsePointer, measuredVersion]);
+  }, [shouldVirtualize, systems, layoutCacheKey, stringLabels.length, studyLayout, isCoarsePointer, safeZoom, measuredVersion]);
 
   const [virtualRange, setVirtualRange] = useState<{ startIdx: number; endIdx: number }>({
     startIdx: 0,
@@ -1368,7 +1378,11 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       data-study-layout={studyLayout || undefined}
       style={{
         '--string-count': tuning.stringCount,
-        ...(studyLayout && { '--ed-row': STUDY_ROW_PX + 'px', '--ed-clef': COMPACT_CLEF_WIDTH_PX + 'px' }),
+        '--tab-zoom': safeZoom,
+        ...(studyLayout && {
+          '--ed-row': `${STUDY_ROW_PX * safeZoom}px`,
+          '--ed-clef': `${Math.round(COMPACT_CLEF_WIDTH_PX * safeZoom)}px`,
+        }),
       } as CSSProperties}
       tabIndex={0}
       role="application"
@@ -1400,7 +1414,16 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
             data-system-index={sysIdx}
             className={styles.tabSystem}
             // WebKit caches the pre-wrap max-content width of offscreen rows.
-            style={studyLayout ? {inlineSize: sys.barWidths.reduce((sum, w) => sum + w, COMPACT_CLEF_WIDTH_PX)} : undefined}
+            style={
+              studyLayout
+                ? {
+                    inlineSize: sys.barWidths.reduce(
+                      (sum, w) => sum + w,
+                      Math.round(COMPACT_CLEF_WIDTH_PX * safeZoom),
+                    ),
+                  }
+                : undefined
+            }
           >
             <div
               className={`${styles.systemClef} ${sysIdx === 0 ? styles.systemClefFirst : ''}`}
@@ -1477,6 +1500,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     stringLabels={stringLabels}
                     stringCount={tuning.stringCount}
                     barWidthPx={sys.barWidths[barPosInSys] ?? 160}
+                    zoom={safeZoom}
                     studyRowHeight={studyLayout ? STUDY_ROW_PX : undefined}
                     hasArticulations={sys.hasArticulations}
                     isLastBar={bar.index === bars.length - 1}

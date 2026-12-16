@@ -1,0 +1,301 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createInitialPracticeData } from '../../state/storage';
+import { makeMetronome, newStudy } from '../../domain/studies';
+import { blankTab } from '../../domain/studyTab';
+import type { TabLoopRange, TabPos } from '../../audio/guitarSynth';
+
+type EffectEntry = {
+  deps?: readonly unknown[];
+  fn: () => void | (() => void);
+  cleanup?: () => void;
+};
+
+const hookRuntime = {
+  slots: [] as unknown[],
+  index: 0,
+  effects: [] as EffectEntry[],
+  effectIndex: 0,
+};
+
+function depsChanged(prev?: readonly unknown[], next?: readonly unknown[]): boolean {
+  if (!prev || !next) return true;
+  if (prev.length !== next.length) return true;
+  return next.some((v, i) => !Object.is(v, prev[i]));
+}
+
+function resetHookRuntime() {
+  for (const eff of hookRuntime.effects) eff.cleanup?.();
+  hookRuntime.slots = [];
+  hookRuntime.index = 0;
+  hookRuntime.effects = [];
+  hookRuntime.effectIndex = 0;
+}
+
+function flushEffects() {
+  for (const eff of hookRuntime.effects) {
+    if (!eff.cleanup) {
+      eff.cleanup = eff.fn() || undefined;
+    }
+  }
+}
+
+vi.mock('react', async () => {
+  const actual = await vi.importActual<typeof import('react')>('react');
+  return {
+    ...actual,
+    useRef: <T,>(init: T) => {
+      const idx = hookRuntime.index++;
+      if (!(idx in hookRuntime.slots)) hookRuntime.slots[idx] = { current: init };
+      return hookRuntime.slots[idx] as { current: T };
+    },
+    useState: <T,>(init: T | (() => T)) => {
+      const idx = hookRuntime.index++;
+      if (!(idx in hookRuntime.slots)) {
+        hookRuntime.slots[idx] = typeof init === 'function' ? (init as () => T)() : init;
+      }
+      const setState = (next: T | ((prev: T) => T)) => {
+        const prev = hookRuntime.slots[idx] as T;
+        hookRuntime.slots[idx] = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+      };
+      return [hookRuntime.slots[idx] as T, setState] as const;
+    },
+    useMemo: <T,>(fn: () => T, deps: readonly unknown[]) => {
+      const idx = hookRuntime.index++;
+      const prev = hookRuntime.slots[idx] as { val: T; deps: readonly unknown[] } | undefined;
+      if (!prev || depsChanged(prev.deps, deps)) {
+        hookRuntime.slots[idx] = { val: fn(), deps };
+      }
+      return (hookRuntime.slots[idx] as { val: T }).val;
+    },
+    useCallback: <T extends (...args: never[]) => unknown>(fn: T, deps: readonly unknown[]) => {
+      const idx = hookRuntime.index++;
+      const prev = hookRuntime.slots[idx] as { fn: T; deps: readonly unknown[] } | undefined;
+      if (!prev || depsChanged(prev.deps, deps)) {
+        hookRuntime.slots[idx] = { fn, deps };
+      }
+      return (hookRuntime.slots[idx] as { fn: T }).fn;
+    },
+    useEffect: (fn: () => void | (() => void), deps?: readonly unknown[]) => {
+      const idx = hookRuntime.effectIndex++;
+      const prev = hookRuntime.effects[idx];
+      if (!prev || depsChanged(prev.deps, deps)) {
+        prev?.cleanup?.();
+        hookRuntime.effects[idx] = { deps, fn, cleanup: undefined };
+      }
+    },
+  };
+});
+
+interface MockEngineInstance {
+  onCursor: ((bar: number, step: number, column: unknown, iteration: number) => void) | null;
+  onCountInBeat: ((beat: number | null, total: number) => void) | null;
+  onEnded: (() => void) | null;
+  onError: ((message: string) => void) | null;
+  configure: ReturnType<typeof vi.fn>;
+  setLoop: ReturnType<typeof vi.fn>;
+  start: ReturnType<typeof vi.fn>;
+  stop: ReturnType<typeof vi.fn>;
+  dispose: ReturnType<typeof vi.fn>;
+}
+
+const mockEngines: MockEngineInstance[] = [];
+
+vi.mock('../../audio/guitarSynth', async () => {
+  const actual = await vi.importActual<typeof import('../../audio/guitarSynth')>(
+    '../../audio/guitarSynth',
+  );
+  class MockTabPlaybackEngine implements MockEngineInstance {
+    onCursor: ((bar: number, step: number, column: unknown, iteration: number) => void) | null = null;
+    onCountInBeat: ((beat: number | null, total: number) => void) | null = null;
+    onEnded: (() => void) | null = null;
+    onError: ((message: string) => void) | null = null;
+    configure = vi.fn();
+    setLoop = vi.fn();
+    start = vi.fn();
+    stop = vi.fn();
+    dispose = vi.fn();
+    constructor() {
+      mockEngines.push(this);
+    }
+  }
+  return {
+    ...actual,
+    TabPlaybackEngine: MockTabPlaybackEngine,
+  };
+});
+
+import {
+  canUseDirectTabEngine,
+  clampTabLoopRange,
+  formatTabLoopSpan,
+  toStudyBarRange,
+  useStudyTabPlayback,
+  type UseStudyTabPlaybackOptions,
+} from './useStudyTabPlayback';
+
+function makeTabStudy(barCount = 4) {
+  const study = newStudy('guitar', 'tab-ex-1');
+  study.views = ['tab'];
+  study.meters = Array.from({ length: barCount }, () => study.meters[0]!);
+  study.tab = blankTab(study, 'Test riff');
+  return study;
+}
+
+describe('useStudyTabPlayback helpers', () => {
+  it('enables direct TabPlaybackEngine for pure tab exercises and falls back for hybrid or custom metronome studies', () => {
+    const pureTab = makeTabStudy(4);
+    expect(canUseDirectTabEngine(pureTab, false)).toBe(true);
+    expect(canUseDirectTabEngine(pureTab, true)).toBe(false);
+
+    const withFretboard = { ...pureTab, views: ['tab', 'fretboard'] as typeof pureTab.views };
+    expect(canUseDirectTabEngine(withFretboard, false)).toBe(false);
+
+    const withTranspose = { ...pureTab, transpose: 2 };
+    expect(canUseDirectTabEngine(withTranspose, false)).toBe(false);
+
+    const withMetronome = { ...pureTab, metronome: makeMetronome('guitar', 'Click', 'woodblock') };
+    expect(canUseDirectTabEngine(withMetronome, true)).toBe(false);
+  });
+
+  it('clamps out-of-bounds loop ranges safely against available bars and steps', () => {
+    const study = makeTabStudy(3);
+    const bars = study.tab!.bars;
+
+    const clamped = clampTabLoopRange(bars, {
+      startBar: -2,
+      startStep: -5,
+      endBar: 99,
+      endStep: 99,
+    });
+    expect(clamped).toEqual({
+      startBar: 0,
+      startStep: 0,
+      endBar: 2,
+      endStep: bars[2]!.columns.at(-1)!.stepInBar,
+    });
+
+    const invertedSingleBar = clampTabLoopRange(bars, {
+      startBar: 1,
+      startStep: 10,
+      endBar: 1,
+      endStep: 3,
+    });
+    expect(invertedSingleBar).toEqual({
+      startBar: 1,
+      startStep: 10,
+      endBar: 1,
+      endStep: 10,
+    });
+  });
+
+  it('converts step-level loop ranges to StudyRange and formats 1-based bar.step labels', () => {
+    const study = makeTabStudy(4);
+    const bars = study.tab!.bars.map((b, i) => ({ ...b, barNumber: i + 10 }));
+
+    expect(
+      toStudyBarRange(bars, { startBar: 1, startStep: 2, endBar: 3, endStep: 7 }),
+    ).toEqual({ from: 1, to: 3 });
+    expect(toStudyBarRange(bars.slice(0, 1), { startBar: 0, startStep: 0, endBar: 0, endStep: 4 })).toBeUndefined();
+
+    expect(
+      formatTabLoopSpan(bars, { startBar: 1, startStep: 2, endBar: 3, endStep: 7 }),
+    ).toEqual({ from: '11.3', to: '13.8' });
+  });
+});
+
+describe('useStudyTabPlayback hook lifecycle', () => {
+  beforeEach(() => {
+    resetHookRuntime();
+    mockEngines.length = 0;
+  });
+
+  afterEach(() => {
+    resetHookRuntime();
+  });
+
+  function RunStudyTabPlayback(options: UseStudyTabPlaybackOptions) {
+    hookRuntime.index = 0;
+    hookRuntime.effectIndex = 0;
+    const result = useStudyTabPlayback(options);
+    flushEffects();
+    return result;
+  }
+
+  function makeOptions(overrides: Partial<UseStudyTabPlaybackOptions> = {}): UseStudyTabPlaybackOptions {
+    const study = makeTabStudy(4);
+    return {
+      enabled: true,
+      bars: study.tab!.bars,
+      instrument: 'guitar',
+      capo: 0,
+      baseBpm: 120,
+      speedRatio: 1,
+      clickEnabled: false,
+      countInBars: 0,
+      loopEnabled: true,
+      loopRange: { startBar: 0, startStep: 0, endBar: 1, endStep: 15 },
+      pedalboard: createInitialPracticeData().pedalboard,
+      metronomeSound: 'woodblock',
+      onPassIncrement: vi.fn(),
+      onCursorUpdate: vi.fn(),
+      onEnded: vi.fn(),
+      onError: vi.fn(),
+      onLoopStateSync: vi.fn(),
+      ...overrides,
+    };
+  }
+
+  it('tracks 0-based loop iterations and resets pass tracking on applyLoopChange and jumpToPos restarts', () => {
+    const onPassIncrement = vi.fn();
+    const onCursorUpdate = vi.fn();
+    const opts = makeOptions({ onPassIncrement, onCursorUpdate });
+
+    let api = RunStudyTabPlayback(opts);
+    const engine = mockEngines[0]!;
+    expect(engine).toBeDefined();
+
+    api.startOrResume();
+    api = RunStudyTabPlayback(opts);
+    expect(api.isPlaying).toBe(true);
+
+    // TabPlaybackEngine emits 0-based iteration: 0 on pass 1, 1 on pass 2, 2 on pass 3.
+    engine.onCursor?.(0, 0, null, 0);
+    expect(onPassIncrement).not.toHaveBeenCalled();
+
+    engine.onCursor?.(0, 0, null, 1);
+    expect(onPassIncrement).toHaveBeenCalledTimes(1);
+    expect(onPassIncrement).toHaveBeenLastCalledWith(1);
+
+    engine.onCursor?.(0, 0, null, 2);
+    expect(onPassIncrement).toHaveBeenCalledTimes(2);
+    expect(onPassIncrement).toHaveBeenLastCalledWith(1);
+
+    // Moving loop range outside current cursor restarts engine from iteration 0.
+    const nextRange: TabLoopRange = { startBar: 2, startStep: 0, endBar: 3, endStep: 15 };
+    api.applyLoopChange(true, nextRange);
+    expect(engine.start).toHaveBeenLastCalledWith({ bar: 2, step: 0 });
+
+    // Next wrap after restart emits iteration = 1 and MUST increment passes immediately.
+    engine.onCursor?.(2, 0, null, 0);
+    expect(onPassIncrement).toHaveBeenCalledTimes(2);
+    engine.onCursor?.(2, 0, null, 1);
+    expect(onPassIncrement).toHaveBeenCalledTimes(3);
+    expect(onPassIncrement).toHaveBeenLastCalledWith(1);
+
+    // Seeking while playing also restarts engine from iteration 0.
+    const seekTarget: TabPos = { bar: 2, step: 4 };
+    api.jumpToPos(seekTarget);
+    expect(engine.start).toHaveBeenLastCalledWith(seekTarget);
+    engine.onCursor?.(2, 4, null, 0);
+    expect(onPassIncrement).toHaveBeenCalledTimes(3);
+    engine.onCursor?.(2, 0, null, 1);
+    expect(onPassIncrement).toHaveBeenCalledTimes(4);
+  });
+
+  it('uses preferredBar in createDefaultLoop when provided', () => {
+    const opts = makeOptions();
+    const api = RunStudyTabPlayback(opts);
+    const loopFromBar2 = api.createDefaultLoop(2);
+    expect(loopFromBar2?.startBar).toBe(2);
+  });
+});

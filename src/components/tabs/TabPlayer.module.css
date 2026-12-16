@@ -456,14 +456,48 @@
   }
 
   .scoreCard {
-    overflow-x: auto;
+    overflow: hidden;
+    padding: 0;
     background: var(--tab-paper);
   }
 
+  .scoreHeaderBar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: 0.35rem var(--space-3);
+    background: var(--surface-panel);
+    border-block-end: 1px solid var(--border-subtle);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .scoreHeaderMeta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .scoreViewport {
+    padding: var(--space-3);
     max-block-size: min(72dvh, 44rem);
     overflow: auto;
     overscroll-behavior: contain;
+  }
+
+  @media (max-width: 640px) {
+    .scoreHeaderBar {
+      padding: 0.3rem var(--space-2);
+    }
+
+    .scoreViewport {
+      padding: var(--space-2);
+    }
   }
 
   .emptyMsg {

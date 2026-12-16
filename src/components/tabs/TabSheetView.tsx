@@ -361,8 +361,18 @@ const TabMeasureView = memo(function TabMeasureView({
     [bar.columns, barGeom.normalizedEdges],
   );
 
+  const barDisplayNum = bar.barNumber ?? bar.index + 1;
+  const barAriaLabel = [
+    `Bar ${barDisplayNum}`,
+    bar.section,
+    bar.bpm ? `${bar.bpm} BPM` : undefined,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <div
+      data-bar-index={bar.index}
       className={[
         styles.measure,
         hasLoopStartHandle || hasLoopEndHandle ? styles.measureHasLoopHandle : '',
@@ -378,24 +388,25 @@ const TabMeasureView = memo(function TabMeasureView({
         onClick={() => onJumpToPos({ bar: bar.index, step: bar.columns[0]?.stepInBar ?? 0 })}
         title={
           isPlaying
-            ? `Jump playback to measure ${bar.barNumber ?? bar.index + 1}`
-            : `Move cursor to measure ${bar.barNumber ?? bar.index + 1}`
+            ? `Jump playback to measure ${barDisplayNum}`
+            : `Move cursor to measure ${barDisplayNum}`
         }
       >
         <button
           type="button"
           className={`${styles.measureNumBtn} mono-tabular`}
+          aria-label={barAriaLabel}
           onClick={(e) => {
             e.stopPropagation();
             onJumpToPos({ bar: bar.index, step: bar.columns[0]?.stepInBar ?? 0 });
           }}
           title={
             isPlaying
-              ? `Jump playback to measure ${bar.barNumber ?? bar.index + 1}`
-              : `Move cursor to measure ${bar.barNumber ?? bar.index + 1}`
+              ? `Jump playback to measure ${barDisplayNum}`
+              : `Move cursor to measure ${barDisplayNum}`
           }
         >
-          {bar.barNumber ?? bar.index + 1}
+          {barDisplayNum}
         </button>
         {(bar.section || bar.bpm) && (
           <span className={styles.measureSectionTag}>
@@ -574,6 +585,7 @@ const TabMeasureView = memo(function TabMeasureView({
                     style={{ gridColumn: idx + 1 }}
                   >
                     <span
+                      data-fret={note.fret}
                       data-fret-step={col.stepInBar}
                       className={[
                         styles.engravedFret,

@@ -1,11 +1,15 @@
 import { useLayoutEffect, useRef, type CSSProperties } from 'react';
 import {
   DEFAULT_GUITAR_TUNING_CONFIG,
+  formatTuningSummary,
   getTuningStringLabels,
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import type { LegatoStep } from '../../domain/legato';
+import { useGlobalTabZoom } from '../../hooks/useGlobalTabZoom';
 import { useI18n } from '../../i18n/useI18n';
+import { useSavedTunings } from '../../state/practiceContext';
+import { TabZoomControl } from '../tabs/TabZoomControl';
 import styles from './LegatoDrill.module.css';
 
 interface LegatoTabSheetProps {
@@ -161,6 +165,8 @@ export function LegatoTabSheet({
   onPreviewStep,
 }: LegatoTabSheetProps) {
   const { t } = useI18n();
+  const savedTunings = useSavedTunings();
+  const { zoom } = useGlobalTabZoom();
   const systems = splitIntoSystems(steps);
   const stringLabels = getTuningStringLabels(tuning);
   const currentMeasure = useRef<HTMLDivElement>(null);
@@ -180,11 +186,18 @@ export function LegatoTabSheet({
 
   return (
     <div
-      className={styles.tabSheetWrap}
-      style={{ '--string-count': tuning.stringCount } as CSSProperties}
-      role="region"
-      aria-label={t('legato.tabAria', { count: tuning.stringCount })}
+      className={styles.tabCard}
+      style={{ '--string-count': tuning.stringCount, '--tab-zoom': zoom } as CSSProperties}
     >
+      <div className={styles.tabSheetHeader}>
+        <span className={styles.tabSheetTuning}>{formatTuningSummary(tuning, savedTunings)}</span>
+        <TabZoomControl compact />
+      </div>
+      <div
+        className={styles.tabSheetWrap}
+        role="region"
+        aria-label={t('legato.tabAria', { count: tuning.stringCount })}
+      >
       {systems.map((sys, sysIdx) => {
         const colCount = sys.steps.length;
         const gridCols = { gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))` };
@@ -355,6 +368,7 @@ export function LegatoTabSheet({
           </div>
         );
       })}
+      </div>
 
       <div className={styles.tabLegend} role="group" aria-label={t('legato.legendAria')}>
         <span>

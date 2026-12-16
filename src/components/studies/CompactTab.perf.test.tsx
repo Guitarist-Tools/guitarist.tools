@@ -385,11 +385,11 @@ describe('AUD-053: CompactTab layout reflow elimination & StudyPlayer memoizatio
     const StudyTransport = transportEl.type as (props: Record<string, unknown>) => ReactNode;
 
     const treeIdle = renderComponent(StudyTransport, transportEl.props);
-    const playBtn = collectElements(
+    const toolbarIdle = collectElements(
       treeIdle,
-      (el) => el.props.variant === 'primary' && typeof el.props.onClick === 'function',
+      (el) => typeof el.props.onPlayPause === 'function',
     )[0]!;
-    (playBtn.props.onClick as () => void)();
+    (toolbarIdle.props.onPlayPause as () => void)();
 
     // Tick 1: bar 0, step 0, beat 0, notes = []
     onFrame({

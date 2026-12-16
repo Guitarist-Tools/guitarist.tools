@@ -2,13 +2,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { memo, useCallback, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { TabLoopRange, TabPos } from '../../audio/guitarSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
-import {
-  clampSyncedTabZoom,
-  DEFAULT_SYNCED_TAB_ZOOM,
-  MAX_SYNCED_TAB_ZOOM,
-  MIN_SYNCED_TAB_ZOOM,
-  SYNCED_TAB_ZOOM_STEP,
-} from '../../domain/trackStudioPrefs';
+import { clampSyncedTabZoom } from '../../domain/trackStudioPrefs';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import {
   resolveSyncedTabCursor,
@@ -22,6 +16,7 @@ import {
 import type { TrackLoopRange } from '../../tracks/trackLoopMath';
 import type { PlaybackTimeListener } from '../../tracks/useMultiTrackAudio';
 import { TabSheetView } from '../tabs/TabSheetView';
+import { TabZoomControl } from '../tabs/TabZoomControl';
 import { Badge, Button, Card } from '../ui/Primitives';
 import styles from './SyncedTabPreview.module.css';
 
@@ -470,39 +465,13 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
 
         {selectedTab && (
           <div className={styles.rightControls}>
-            <div className={styles.offsetGroup} role="group" aria-label={t('syncedTab.zoomControlsAria')}>
-              <span className={styles.selectLabel}>{t('syncedTab.tabZoom')}</span>
-              <div className={styles.stepperGroup}>
-                <button
-                  type="button"
-                  className={styles.nudgeBtn}
-                  disabled={safeTabZoom <= MIN_SYNCED_TAB_ZOOM + 0.001}
-                  aria-label={t('syncedTab.zoomOutAria')}
-                  title={t('syncedTab.zoomOutGlobalTitle')}
-                  onClick={() => onTabZoomChange(safeTabZoom - SYNCED_TAB_ZOOM_STEP)}
-                >
-                  −
-                </button>
-                <button
-                  type="button"
-                  className={styles.nudgeBtn}
-                  title={t('syncedTab.zoomResetTitle')}
-                  onClick={() => onTabZoomChange(DEFAULT_SYNCED_TAB_ZOOM)}
-                >
-                  <span className={styles.offsetReadout}>{Math.round(safeTabZoom * 100)}%</span>
-                </button>
-                <button
-                  type="button"
-                  className={styles.nudgeBtn}
-                  disabled={safeTabZoom >= MAX_SYNCED_TAB_ZOOM - 0.001}
-                  aria-label={t('syncedTab.zoomInAria')}
-                  title={t('syncedTab.zoomInGlobalTitle')}
-                  onClick={() => onTabZoomChange(safeTabZoom + SYNCED_TAB_ZOOM_STEP)}
-                >
-                  +
-                </button>
-              </div>
-            </div>
+            {!isPhone && (
+              <TabZoomControl
+                zoom={safeTabZoom}
+                onZoomChange={onTabZoomChange}
+                showLabel
+              />
+            )}
 
             <div className={styles.offsetGroup} role="group" aria-label={t('syncedTab.nudgeControlsAria')}>
               <span className={styles.selectLabel}>{t('syncedTab.syncNudge')}</span>
@@ -548,7 +517,14 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
       )}
 
       {selectedTab ? (
-        <SyncedTabSheetContent
+        <>
+          {isPhone && (
+            <div className={styles.mobileZoomBar}>
+              <span className={styles.mobileZoomLabel}>{selectedTab.trackName}</span>
+              <TabZoomControl zoom={safeTabZoom} onZoomChange={onTabZoomChange} compact />
+            </div>
+          )}
+          <SyncedTabSheetContent
           tab={selectedTab}
           barTimings={effectiveBarTimings}
           userOffsetSec={userOffsetSec}
@@ -563,6 +539,7 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
           onCommitTabLoopChange={handleCommitTabLoopChange}
           onJumpToPos={handleJumpToPos}
         />
+        </>
       ) : (
         <div className={styles.statusNote}>
           <span className="material-symbols-outlined" aria-hidden="true">

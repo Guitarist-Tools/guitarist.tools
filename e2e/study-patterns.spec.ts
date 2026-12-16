@@ -21,7 +21,7 @@ test('the 17-step accent moves through eight bars of 4/4 and returns to one', as
   await expect(page).toHaveURL(/tab=study-guitar-meshuggah/);
   const score = page.getByRole('main').getByRole('button', { name: /^Bar \d+\b/ });
   await expect(score).toHaveCount(8);
-  await expect(score.first()).toContainText('4/4');
+  await expect(page.getByText('4/4', { exact: true }).first()).toBeVisible();
   const slots = grid(page).locator('[data-slot]');
   await expect(slots).toHaveCount(16);
   await expect(grid(page).locator('[data-slot][data-accent=true]')).toHaveCount(1);

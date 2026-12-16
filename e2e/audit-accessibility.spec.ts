@@ -317,7 +317,7 @@ test.describe('Batch 2 Accessibility & Offline Icon Font Regression Gate', () =>
     await page.getByRole('button', { name: 'Reading view', exact: true }).click();
     await expect(page).toHaveURL(/view=read/);
     await expect(page.getByRole('button', { name: /Edit Tab/i })).toBeVisible();
-    await expect(page.getByRole('checkbox', { name: /Loop/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Loop/i })).toBeVisible();
 
     errors.assertClean();
   });

@@ -25,8 +25,10 @@ test('make several exercises from reading view, remembering only the last saved 
   await button(page, 'Save').click();
   await expect(button(page, 'Save')).toHaveCount(0);
   await button(page, 'Reading view').click();
-  await page.locator('[data-bar-index="1"]').click();
-  await page.locator('[data-bar-index="2"]').click({ modifiers: ['Shift'] });
+  // Drag across bars 2–3 on TabSheetView to select loop range.
+  const bar2 = page.locator('[data-measure-bar="1"]');
+  const bar3 = page.locator('[data-measure-bar="2"]');
+  await bar2.dragTo(bar3);
   const create = button(page, 'Create exercise');
   const dialog = page.getByRole('dialog', { name: 'Create exercise' });
   const location = dialog.getByRole('combobox', { name: 'Location' });
@@ -47,7 +49,7 @@ test('make several exercises from reading view, remembering only the last saved 
   await save.click();
   await expect(dialog).toHaveCount(0);
   await expect(create).toBeFocused();
-  await expect(page.getByLabel('Bars · From')).toHaveValue('2');
+  await expect(page.locator('[data-loop-handle="start"]')).toBeVisible();
   await page.reload();
   await create.click();
   await expect(location.locator('option:checked')).toHaveText('Etudes');
@@ -64,8 +66,8 @@ test('make several exercises from reading view, remembering only the last saved 
   await gotoAppRoute(page, '#/exercises');
   await page.getByLabel('Location', { exact: true }).selectOption({ label: 'Etudes (1)' });
   await button(page, 'Middle section').click();
-  await expect(page.locator('[data-bar-index]')).toHaveCount(2);
-  await expect(page.getByRole('button', { name: /^Bar 2 ·/ })).toContainText('7');
+  await expect(page.locator('[data-measure-bar]')).toHaveCount(2);
+  await expect(page.locator('[data-measure-bar="0"] [data-fret]')).toHaveText(['7']);
   await button(page, 'Edit').click();
   await expect(button(page, 'Update from source')).toBeVisible();
   await expect(page.getByText('The source has changed.')).toHaveCount(0);

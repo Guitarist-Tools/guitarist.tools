@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -15,12 +16,13 @@ import { barHasHeadroomArticulations } from '../../domain/tabArticulationGeometr
 import {
   computeBarColumnGeometry,
   packBarsIntoFixedSystems,
-  UNIFORM_MEASURE_MIN_WIDTH_PX,
 } from '../../domain/tabSheetLayout';
 import { formatTuningSummary, getTuningStringLabels } from '../../domain/tuning';
+import { useGlobalTabZoom } from '../../hooks/useGlobalTabZoom';
 import { useI18n } from '../../i18n/useI18n';
 import { TabArticulationOverlay } from '../tabs/TabArticulationOverlay';
 import { TabRhythmSvg } from '../tabs/TabRhythmSvg';
+import { TabZoomControl } from '../tabs/TabZoomControl';
 import { computeLookaheadScrollTop } from '../../utils/tabScrollFollow';
 import { computeAvailableScoreSpace } from './compactTabLayout';
 import { BeatNoteIcon } from './StudyTempo';
@@ -39,8 +41,8 @@ interface Props {
   onSelect?: (bar: number) => void;
 }
 
-const ROW = 24;
-const GUTTER = 36;
+const BASE_ROW = 16;
+const BASE_GUTTER = 32;
 const INSET = 12;
 const SCORE_SPACE_EPSILON_PX = 2;
 
@@ -54,25 +56,16 @@ function formatChordColumnFrets(
   }).reverse().join(' ');
 }
 
-function barHasWideNotation(measure: TabMaterial['bars'][number]): boolean {
-  return measure.columns.some(column =>
-    Boolean(column.chordName || column.annotation) ||
-    column.notes.some(note =>
-      Boolean(note.ghost || note.whammy) ||
-      note.trillFret !== undefined ||
-      note.bendStyle === 'hold'));
-}
+type StaffProps = Pick<Props, 'tab' | 'bar'> & { width: number; fingering: boolean; rowHeight: number; zoom: number };
 
-type StaffProps = Pick<Props, 'tab' | 'bar'> & { width: number; fingering: boolean };
-
-const Staff = memo(function Staff({ tab, bar, width, fingering }: StaffProps) {
+const Staff = memo(function Staff({ tab, bar, width, fingering, rowHeight, zoom }: StaffProps) {
   const measure = tab.bars[bar]!;
   const count = tab.tuning.stringCount;
   const { centers } = computeBarColumnGeometry(measure.columns, width);
   return <>
-    <span className={styles.staff} style={{ height: ROW * count }} aria-hidden="true">
+    <span className={styles.staff} style={{ height: rowHeight * count }} aria-hidden="true">
       {tab.tuning.midiNotes.map((_, index) => (
-        <span key={index} className={styles.string} style={{ top: (index + 0.5) * ROW }} />
+        <span key={index} className={styles.string} style={{ top: (index + 0.5) * rowHeight }} />
       ))}
       {measure.columns.map((column, index) => (
         <span className={styles.column} key={index} style={{ left: centers[index] }}>
@@ -81,7 +74,7 @@ const Staff = memo(function Staff({ tab, bar, width, fingering }: StaffProps) {
             {column.pickStroke === 'down' ? '⊓' : column.pickStroke === 'up' ? 'V' : ''}
           </span>
           {column.notes.map((note, n) => (
-            <span className={styles.note} data-fret={note.fret} key={n} style={{ top: (note.stringIndex + 0.5) * ROW }}>
+            <span className={styles.note} data-fret={note.fret} key={n} style={{ top: (note.stringIndex + 0.5) * rowHeight }}>
               {note.dead ? '×' : note.ghost ? '(' + note.fret + ')' : note.fret}
               {fingering && column.notes.length > 1 && note.finger && <sup>{note.finger}</sup>}
             </span>
@@ -89,12 +82,12 @@ const Staff = memo(function Staff({ tab, bar, width, fingering }: StaffProps) {
         </span>
       ))}
       <TabArticulationOverlay bar={measure} nextBarFirstCol={tab.bars[bar + 1]?.columns[0]}
-        measureWidthPx={width} horizontalPaddingPx={0} rowHeightPx={ROW} stringCount={count}
-        zoom={1.15} className={styles.effects} />
+        measureWidthPx={width} horizontalPaddingPx={0} rowHeightPx={rowHeight} stringCount={count}
+        zoom={zoom} className={styles.effects} />
     </span>
     <TabRhythmSvg columns={measure.columns} stepsPerBar={measure.stepsPerBar}
       beats={measure.beats} beatType={measure.beatType}
-      measureWidthPx={width} horizontalPaddingPx={0} showPickStrokes={false} className={styles.rhythm} />
+      measureWidthPx={width} horizontalPaddingPx={0} zoom={zoom} showPickStrokes={false} className={styles.rhythm} />
     {fingering && <span className={styles.fingers} aria-hidden>
       {measure.columns.map((column, i) => column.notes.length === 1 && column.notes[0]!.finger &&
         <span key={i} style={{ left: centers[i] }}>{column.notes[0]!.finger}</span>)}
@@ -107,6 +100,8 @@ export interface CompactTabMeasureProps {
   readonly measure: TabMaterial['bars'][number];
   readonly index: number;
   readonly width: number;
+  readonly rowHeight?: number;
+  readonly zoom?: number;
   readonly fingering: boolean;
   readonly isActive: boolean;
   readonly activeStep: number;
@@ -123,6 +118,8 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
   measure,
   index,
   width,
+  rowHeight = BASE_ROW,
+  zoom = 1,
   fingering,
   isActive,
   activeStep,
@@ -176,7 +173,7 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
       {center !== undefined && markWidth !== undefined && (
         <mark style={{ left: center, width: markWidth }} />
       )}
-      <Staff tab={tab} bar={index} width={width} fingering={fingering} />
+      <Staff tab={tab} bar={index} width={width} fingering={fingering} rowHeight={rowHeight} zoom={zoom} />
     </button>
   );
 });
@@ -194,6 +191,9 @@ export const CompactTab = memo(function CompactTab({
 }: Props) {
   const savedTunings = useSavedTunings();
   const { t } = useI18n();
+  const { zoom: tabZoom } = useGlobalTabZoom();
+  const rowHeight = Math.round(BASE_ROW * tabZoom);
+  const gutter = Math.round(BASE_GUTTER * tabZoom);
   const panelRef = useRef<HTMLDivElement>(null);
   const infoRef = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -208,26 +208,15 @@ export const CompactTab = memo(function CompactTab({
     measure.columns.some(column => column.notes.some(note => note.finger))), [tab]);
   const labels = useMemo(() => getTuningStringLabels(tab.tuning), [tab.tuning]);
   const systems = useMemo(() => {
-    // Keep complete bars together at equal measure width across every system row.
-    const available = Math.min(width - INSET * 2 - GUTTER, tab.bars.length * 520);
-    const sparse = tab.bars.every(measure => measure.stepsPerBar <= 8 ||
-      (tab.bars.length <= 2 && measure.stepsPerBar <= 16 &&
-        measure.columns.filter(column => column.notes.length || column.restDurationSteps).length <= 8));
-    const pair = sparse && tab.bars.length > 1 && available >= 2 * 280;
-    const target = pair ? Math.floor(available / 2) : available;
-    // Keep 4-bar studies in balanced 2×2 rows, and skip compacting when wide
-    // fixed-size labels or GP8 badges would collide on narrow 8-column bars.
-    const compact = sparse && tab.bars.length > 4 && !tab.bars.some(barHasWideNotation);
-    const zoom = sparse
-      ? Math.max(1.1, Math.min(compact ? 2.2 : 2.6, target / UNIFORM_MEASURE_MIN_WIDTH_PX))
-      : 1.45;
-    return packBarsIntoFixedSystems(tab.bars, available + GUTTER, zoom, GUTTER).map(system => ({
+    // Keep complete bars together at equal measure width across every system row, matching global tab zoom.
+    const available = Math.min(width - INSET * 2 - gutter, tab.bars.length * Math.round(420 * tabZoom));
+    return packBarsIntoFixedSystems(tab.bars, available + gutter, tabZoom, gutter).map(system => ({
       ...system,
       // A single mark above the staff needs clearance across the whole row.
       headroom: system.bars.some(bar => barHasHeadroomArticulations(bar)
         || bar.columns.some(column => column.pickStroke || column.isPalmMuted)),
     }));
-  }, [tab, width]);
+  }, [gutter, tab, tabZoom, width]);
   const systemStarts = useMemo(() => systems.map(s => s.startOffset), [systems]);
   const activeSystemIdx = useMemo(() => {
     for (let i = systems.length - 1; i >= 0; i -= 1) {
@@ -249,8 +238,8 @@ export const CompactTab = memo(function CompactTab({
     () =>
       width > 0 &&
       systems.some(system =>
-        system.barWidths.reduce((sum, w) => sum + w, GUTTER + INSET * 2) > width),
-    [systems, width],
+        system.barWidths.reduce((sum, w) => sum + w, gutter + INSET * 2) > width),
+    [gutter, systems, width],
   );
 
   // Screen-reader polite status announcement for touch anchor, selection changes, and clear.
@@ -429,7 +418,7 @@ export const CompactTab = memo(function CompactTab({
   const lastBarIndex = tab.bars.length - 1;
   const scoreLabel = label ?? t('study.bars');
 
-  return <div className={styles.panel} ref={panelRef}>
+  return <div className={styles.panel} ref={panelRef} style={{ '--tab-zoom': tabZoom } as CSSProperties}>
     <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
       {liveAnnouncement}
     </div>
@@ -441,7 +430,10 @@ export const CompactTab = memo(function CompactTab({
         {t('bass.drill.showFingering')}
       </label>}
       {overflows && <span>{t('study.scrollTab')} <span aria-hidden="true">↔</span></span>}
-      {headerTools}
+      <div className={styles.infoTools}>
+        {headerTools}
+        <TabZoomControl compact />
+      </div>
     </div>
     <div
       className={styles.sheet}
@@ -458,8 +450,8 @@ export const CompactTab = memo(function CompactTab({
         aria-label={interactive ? scoreLabel : undefined}
       >
         {systems.map(system => <div className={styles.system} key={system.startOffset} data-headroom={system.headroom}>
-          <span className={styles.labels} style={{ width: GUTTER }} aria-hidden>
-            {labels.map((label, index) => <span key={index} style={{ height: ROW }}>{label}</span>)}
+          <span className={styles.labels} style={{ width: gutter }} aria-hidden>
+            {labels.map((label, index) => <span key={index} style={{ height: rowHeight }}>{label}</span>)}
           </span>
           {system.bars.map((measure, i) => {
             const index = system.startOffset + i;
@@ -471,6 +463,8 @@ export const CompactTab = memo(function CompactTab({
                 measure={measure}
                 index={index}
                 width={system.barWidths[i]!}
+                rowHeight={rowHeight}
+                zoom={tabZoom}
                 fingering={showMeasureFingering}
                 isActive={isActive}
                 activeStep={isActive ? step : -1}

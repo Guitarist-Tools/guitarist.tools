@@ -1665,6 +1665,7 @@ export const pt: TranslationDictionary = {
   'chords.editor.lowerInversion': "Inversão inferior",
   'chords.editor.rootBass': "Posição fundamental · baixo em {note}",
   'chords.editor.invertedBass': "Inversão {index} · baixo em {note}",
+  'chords.editor.rootless': "Sem fundamental",
   'chords.editor.spacing': "Disposição",
   'chords.editor.any': "Qualquer",
   'chords.editor.close': "Fechada",

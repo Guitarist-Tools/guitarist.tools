@@ -1665,6 +1665,7 @@ export const hi: TranslationDictionary = {
   'chords.editor.lowerInversion': "निचला इन्वर्ज़न",
   'chords.editor.rootBass': "मूल स्थिति · बास {note}",
   'chords.editor.invertedBass': "इन्वर्ज़न {index} · बास {note}",
+  'chords.editor.rootless': "मूल स्वर के बिना",
   'chords.editor.spacing': "स्वर अंतराल",
   'chords.editor.any': "कोई भी",
   'chords.editor.close': "पास",

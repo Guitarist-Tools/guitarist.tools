@@ -1694,6 +1694,7 @@ export const en = {
   'chords.editor.lowerInversion': "Lower inversion",
   'chords.editor.rootBass': "Root position · {note} bass",
   'chords.editor.invertedBass': "Inversion {index} · {note} bass",
+  'chords.editor.rootless': "Rootless",
   'chords.editor.spacing': "Spacing",
   'chords.editor.any': "Any",
   'chords.editor.close': "Close",

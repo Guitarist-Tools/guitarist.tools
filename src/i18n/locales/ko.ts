@@ -1665,6 +1665,7 @@ export const ko: TranslationDictionary = {
   'chords.editor.lowerInversion': "아래 코드 전위",
   'chords.editor.rootBass': "기본형 · 베이스 {note}",
   'chords.editor.invertedBass': "제{index}전위 · 베이스 {note}",
+  'chords.editor.rootless': "근음 생략",
   'chords.editor.spacing': "음 배치",
   'chords.editor.any': "전체",
   'chords.editor.close': "밀집",

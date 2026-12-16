@@ -1665,6 +1665,7 @@ export const zh: TranslationDictionary = {
   'chords.editor.lowerInversion': "下层转位",
   'chords.editor.rootBass': "原位 · 低音 {note}",
   'chords.editor.invertedBass': "第 {index} 转位 · 低音 {note}",
+  'chords.editor.rootless': "省略根音",
   'chords.editor.spacing': "排列",
   'chords.editor.any': "任意",
   'chords.editor.close': "密集",

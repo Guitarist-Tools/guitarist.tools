@@ -8,6 +8,7 @@ import {
   fitsSpacing,
   isChordShapeValid,
   layerTones,
+  validRootPolicy,
   type ChordQualityId,
   type ChordShape,
   type ChordSpec,
@@ -332,7 +333,7 @@ export function findChordVoicings(
   referenceFrets?: readonly Fret[] | null,
   handPositions?: readonly number[],
 ): ChordShape[] {
-  if (limit <= 0) return [];
+  if (limit <= 0 || !validRootPolicy(spec)) return [];
   const positions = handPositions ?? Array.from({ length: fretCount }, (_, i) => i + 1);
   // Bounded searches need doubled voices too: adding a stop can put the hand inside the window.
   const fallback = handPositions ? Array<Fret>(tuning.stringCount).fill(null) : null;

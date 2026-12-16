@@ -1665,6 +1665,7 @@ export const fr: TranslationDictionary = {
   'chords.editor.lowerInversion': "Renversement inférieur",
   'chords.editor.rootBass': "État fondamental · {note} à la basse",
   'chords.editor.invertedBass': "Renversement {index} · {note} à la basse",
+  'chords.editor.rootless': "Sans fondamentale",
   'chords.editor.spacing': "Disposition",
   'chords.editor.any': "Toutes",
   'chords.editor.close': "Serrée",

@@ -1665,6 +1665,7 @@ export const de: TranslationDictionary = {
   'chords.editor.lowerInversion': "Untere Umkehrung",
   'chords.editor.rootBass': "Grundstellung · {note} im Bass",
   'chords.editor.invertedBass': "Umkehrung {index} · {note} im Bass",
+  'chords.editor.rootless': "Ohne Grundton",
   'chords.editor.spacing': "Lage",
   'chords.editor.any': "Alle",
   'chords.editor.close': "Eng",

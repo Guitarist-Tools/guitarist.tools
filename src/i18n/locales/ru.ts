@@ -1665,6 +1665,7 @@ export const ru: TranslationDictionary = {
   'chords.editor.lowerInversion': "Обращение нижнего аккорда",
   'chords.editor.rootBass': "Основной вид · {note} в басу",
   'chords.editor.invertedBass': "Обращение {index} · {note} в басу",
+  'chords.editor.rootless': "Без основного тона",
   'chords.editor.spacing': "Расположение",
   'chords.editor.any': "Любое",
   'chords.editor.close': "Тесное",

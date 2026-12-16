@@ -1681,6 +1681,7 @@ export const bg: TranslationDictionary = {
   'chords.editor.lowerInversion': "Обръщение на долния акорд",
   'chords.editor.rootBass': "Основен вид · {note} в баса",
   'chords.editor.invertedBass': "Обръщение {index} · {note} в баса",
+  'chords.editor.rootless': "Без основен тон",
   'chords.editor.spacing': "Разположение",
   'chords.editor.any': "Всяко",
   'chords.editor.close': "Тясно",

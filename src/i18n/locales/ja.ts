@@ -1665,6 +1665,7 @@ export const ja: TranslationDictionary = {
   'chords.editor.lowerInversion': "下部の転回形",
   'chords.editor.rootBass': "基本形 · ベース {note}",
   'chords.editor.invertedBass': "第{index}転回形 · ベース {note}",
+  'chords.editor.rootless': "ルート省略",
   'chords.editor.spacing': "音の配置",
   'chords.editor.any': "すべて",
   'chords.editor.close': "クローズ",

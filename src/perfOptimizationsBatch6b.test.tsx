@@ -193,6 +193,9 @@ vi.mock('react', async () => {
     },
     useId: () => `:b6b-${hookRuntime.idCounter++}:`,
     useContext: readContext,
+    useImperativeHandle: <T,>(ref: { current: T } | undefined, init: () => T) => {
+      if (ref) ref.current = init();
+    },
     useEffectEvent: <T,>(fn: T) => fn,
     use: (usable: unknown) => {
       if (usable && typeof usable === 'object' && '_currentValue' in usable) {
@@ -844,13 +847,13 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
     // This harness renders one component at a time. Nonempty studies mount a keyed transport.
     const player = renderComponent(StudyPlayer, { study }) as ReactElement<{ study: Study }>;
     const tree = renderComponent(player.type as typeof StudyPlayer, player.props);
-    const playBtn = findElement(
+    const toolbar = findElement(
       tree,
-      (el) => typeof el.props?.onClick === 'function' && el.props?.variant === 'primary',
+      (el) => typeof el.props?.onPlayPause === 'function',
     );
-    expect(playBtn).not.toBeNull();
+    expect(toolbar).not.toBeNull();
 
-    (playBtn!.props.onClick as () => void)();
+    (toolbar!.props.onPlayPause as () => void)();
     expect(emittedFrameCb).not.toBeNull();
 
     const totalCommits = () =>

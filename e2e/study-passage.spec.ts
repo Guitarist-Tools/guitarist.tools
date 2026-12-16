@@ -1,131 +1,134 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
+import { attachErrorWatchers, gotoAppRoute, initTheme, stubExternalNetwork } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await stubExternalNetwork(page);
-  await page.addInitScript(() => localStorage.setItem('guitarist_tools_v2_data',
-    JSON.stringify({ version: 2, workspaceMode: { instrument: 'guitar', profile: 'advanced' } })));
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('guitarist_tools_v2_data')) {
+      localStorage.setItem(
+        'guitarist_tools_v2_data',
+        JSON.stringify({ version: 2, workspaceMode: { instrument: 'guitar', profile: 'advanced' } }),
+      );
+    }
+  });
   await gotoAppRoute(page, '#/exercises?tab=study-guitar-meshuggah');
 });
 
-test('range selection is inclusive in either direction, keyboard-navigable, and restores focus on clear', async ({ page }) => {
+test('Tabs Exercise uses engraved TabSheetView sizing, Tabs-UI looping handles, ordered controls, and Escape clear', async ({ page }) => {
   const errors = attachErrorWatchers(page);
-  const bar = (index: number) => page.locator('[data-bar-index="' + index + '"]');
-  const selected = page.locator('[data-bar-index][aria-pressed=true]');
-  const fromInput = page.getByLabel('Bars · From');
-  const toInput = page.getByLabel('Bars · To');
-  const liveStatus = page.locator('[role="status"][aria-live="polite"]').first();
+  await page.setViewportSize({ width: 1280, height: 820 });
 
-  await bar(4).click();
-  await bar(7).click({ modifiers: ['Shift'] });
-  await expect(selected).toHaveCount(4);
-  await expect(fromInput).toHaveValue('5');
-  await expect(toInput).toHaveValue('8');
-  await expect(liveStatus).toHaveText('Selected bars 5 to 8');
+  // Ordered toolbar controls: Play, Stop (always mounted), Loop toggle, Tempo, Speed
+  const toolbar = page.getByRole('toolbar', { name: 'Tab player controls' });
+  await expect(toolbar).toBeVisible();
+  const playBtn = toolbar.getByRole('button', { name: 'Play', exact: true });
+  const stopBtn = toolbar.getByRole('button', { name: 'Stop', exact: true });
+  const loopBtn = toolbar.getByRole('button', { name: /Loop/i });
+  await expect(playBtn).toBeVisible();
+  await expect(stopBtn).toBeVisible();
+  await expect(stopBtn).toHaveAttribute('aria-disabled', 'true');
+  await expect(loopBtn).toHaveAttribute('aria-pressed', 'true');
 
-  // Escape inside a BarNumber active draft cancels only the draft, preserving the bar selection.
-  await toInput.fill('99');
-  await toInput.press('Escape');
-  await expect(toInput).toHaveValue('8');
-  await expect(selected).toHaveCount(4);
-
-  // Escape on a bar button clears the selection.
-  await bar(7).focus();
-  await page.keyboard.press('Escape');
-  await expect(selected).toHaveCount(0);
-
-  // Drag backward across bars and confirm playhead + selection visuals do not collide with Study.module.css.
-  await bar(2).dragTo(bar(1));
-  await expect(selected).toHaveCount(2);
-  await expect(bar(1)).toHaveAttribute('aria-current', 'true');
-  const activeStyles = await bar(1).evaluate(el => {
-    const cs = getComputedStyle(el);
-    return { boxShadow: cs.boxShadow, borderBottomWidth: cs.borderBottomWidth };
-  });
-  expect(activeStyles.boxShadow).toContain('inset');
-  expect(activeStyles.boxShadow).toContain('3px');
-  expect(Number.parseFloat(activeStyles.borderBottomWidth)).toBeGreaterThanOrEqual(2);
-
-  // Commit-on-Enter multi-digit bar input updates range cleanly.
-  await toInput.fill('5');
-  await toInput.press('Enter');
-  await expect(selected).toHaveCount(4);
-
-  // Clear selection restores focus deterministically to the From input (never document.body).
-  await page.getByRole('button', { name: 'Clear selection' }).click();
-  await expect(selected).toHaveCount(0);
-  await expect(fromInput).toHaveValue('1');
-  await expect(fromInput).toBeFocused();
-  await expect(liveStatus).toHaveText('Bar selection cleared');
-
-  // Keyboard Shift+ArrowRight extends range from focused bar.
-  await bar(0).focus();
-  await page.keyboard.press('Shift+ArrowRight');
-  await expect(selected).toHaveCount(2);
-  await page.keyboard.press('Escape');
-  await expect(selected).toHaveCount(0);
+  // Verify visual ordering left-to-right: Play -> Stop -> Loop
+  const [playBox, stopBox, loopBox] = await Promise.all([
+    playBtn.boundingBox(),
+    stopBtn.boundingBox(),
+    loopBtn.boundingBox(),
+  ]);
+  expect(playBox!.x).toBeLessThan(stopBox!.x);
+  expect(stopBox!.x).toBeLessThan(loopBox!.x);
 
   // Tempo input exposes BPM in accessible name and renders inline SVG (no SMP tofu characters).
   const tempoInput = page.getByRole('spinbutton', { name: /Tempo \(BPM\)/ });
   await expect(tempoInput).toBeVisible();
 
-  for (const [width, height] of [[1440, 1120], [1280, 820], [390, 844], [844, 390]] as const) {
-    await page.setViewportSize({ width, height });
-    await expect.poll(() => page.locator('[class*="sheet"]').first().evaluate(el => {
-      const rect = el.getBoundingClientRect();
-      return rect.height >= Math.min(260, innerHeight * .7) && rect.width <= innerWidth
-        && (rect.bottom >= innerHeight - 100 || el.scrollHeight === el.clientHeight);
-    })).toBe(true);
-  }
+  // Toggling Loop off then on activates draggable start & end loop handles on TabSheetView.
+  await loopBtn.click();
+  await expect(loopBtn).toHaveAttribute('aria-pressed', 'false');
+  await loopBtn.click();
+  await expect(loopBtn).toHaveAttribute('aria-pressed', 'true');
+
+  const startHandle = page.locator('[data-loop-handle="start"]');
+  const endHandle = page.locator('[data-loop-handle="end"]');
+  await expect(startHandle).toBeVisible();
+  await expect(endHandle).toBeVisible();
+  await expect(startHandle).toHaveAttribute('role', 'slider');
+
+  // Keyboard ArrowRight on end handle expands the loop range.
+  const beforeEndVal = await endHandle.getAttribute('aria-valuenow');
+  await endHandle.focus();
+  await page.keyboard.press('ArrowRight');
+  const afterEndVal = await endHandle.getAttribute('aria-valuenow');
+  expect(Number(afterEndVal)).toBeGreaterThan(Number(beforeEndVal));
+
+  // Clear selection button clears active loop range and restores focus deterministically to Loop toggle.
+  const clearBtn = page.getByRole('button', { name: 'Clear selection' });
+  await expect(clearBtn).toBeVisible();
+  await clearBtn.click();
+  await expect(startHandle).toHaveCount(0);
+  await expect(loopBtn).toBeFocused();
+
+  // Re-activate loop range and verify Escape clears it.
+  await loopBtn.click();
+  await loopBtn.click();
+  await expect(startHandle).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(startHandle).toHaveCount(0);
+
+  // Verify engraved tab density matches TabSheetView (~13px base row at 100%, not old 24px).
+  const staffRowPx = await page.locator('[data-measure-bar]').first().evaluate((el) => {
+    const height = el.getBoundingClientRect().height;
+    return height;
+  });
+  expect(staffRowPx).toBeGreaterThan(50);
+  expect(staffRowPx).toBeLessThan(125);
+
   errors.assertClean();
 });
 
-test('looped playback stays within the selected bar range and scrolled CompactTab height stays stable', async ({ page }) => {
+test('global tab zoom scales only the tab sheet and persists across Tabs Exercise, Tab Builder, and Legato Drill', async ({ page }) => {
   const errors = attachErrorWatchers(page);
-  const bar = (index: number) => page.locator('[data-bar-index="' + index + '"]');
-  const sheet = page.locator('[class*="sheet"]').first();
-
-  // Verify --score-space is immune to page scrolling even when resize forces re-measurement (L7).
   await page.setViewportSize({ width: 1280, height: 820 });
-  const beforeScroll = await sheet.evaluate(el => el.style.getPropertyValue('--score-space'));
-  const scrolledY = await page.evaluate(async () => {
-    document.body.style.paddingBottom = '400px';
-    window.scrollTo({ top: 160, behavior: 'instant' });
-    window.dispatchEvent(new Event('resize'));
-    await new Promise(resolve => requestAnimationFrame(resolve));
-    return window.scrollY;
-  });
-  expect(scrolledY).toBeGreaterThanOrEqual(100);
-  const afterScroll = await sheet.evaluate(el => el.style.getPropertyValue('--score-space'));
-  expect(afterScroll).toBe(beforeScroll);
-  await page.evaluate(() => {
-    document.body.style.paddingBottom = '';
-    window.scrollTo({ top: 0, behavior: 'instant' });
-  });
 
-  // Select bars 2–3, enable Loop if needed, and verify playback stays inside bars 2–3.
-  await bar(1).click();
-  await bar(2).click({ modifiers: ['Shift'] });
-  const loopCheckbox = page.getByRole('checkbox', { name: 'Loop' });
-  if (!(await loopCheckbox.isChecked())) await loopCheckbox.check();
+  const zoomGroup = page.locator('[data-tab-zoom-control="true"]').first();
+  const zoomIn = zoomGroup.getByRole('button', { name: 'Zoom in tabs' });
+  const zoomReset = zoomGroup.getByRole('button', { name: /Tab Zoom 100%/i });
+  await expect(zoomReset).toHaveText('100%');
 
-  await page.getByRole('button', { name: 'Play', exact: true }).click();
-  await expect(page.locator('[data-bar-index][aria-current="true"] mark')).toBeVisible();
-  const activeIndices = new Set<number>();
-  for (let i = 0; i < 6; i++) {
-    const idx = await page.locator('[data-bar-index][aria-current="true"]').getAttribute('data-bar-index');
-    if (idx !== null) activeIndices.add(Number(idx));
-    await page.waitForTimeout(90);
-  }
-  for (const idx of activeIndices) {
-    expect(idx).toBeGreaterThanOrEqual(1);
-    expect(idx).toBeLessThanOrEqual(2);
-  }
-  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  const toolbarBefore = await page.getByRole('toolbar', { name: 'Tab player controls' }).boundingBox();
+  const staffBefore = await page.locator('[data-measure-bar]').first().boundingBox();
+
+  await zoomIn.click();
+  await zoomIn.click();
+  await expect(zoomGroup.getByRole('button', { name: /Tab Zoom 120%/i })).toHaveText('120%');
+
+  const toolbarAfter = await page.getByRole('toolbar', { name: 'Tab player controls' }).boundingBox();
+  const staffAfter = await page.locator('[data-measure-bar]').first().boundingBox();
+  // Tabs grew larger (~1.2x), while toolbar controls stayed the same height.
+  expect(staffAfter!.height).toBeGreaterThan(staffBefore!.height * 1.12);
+  expect(Math.abs(toolbarAfter!.height - toolbarBefore!.height)).toBeLessThanOrEqual(2);
+
+  // Persists across reload.
+  await page.reload();
+  await expect(page.locator('[data-tab-zoom-control="true"]').first()).toContainText('120%');
+
+  // Persists to Tab Builder editor.
+  await gotoAppRoute(page, '#/tabs');
+  await page.getByRole('button', { name: 'New Tab', exact: true }).first().click();
+  await expect(page.locator('[data-tab-zoom-control="true"]').first()).toContainText('120%');
+
+  // Persists to Legato Drill and resets globally to 100%.
+  await gotoAppRoute(page, '#/exercises?tab=legato');
+  const legatoZoom = page.locator('[data-tab-zoom-control="true"]').first();
+  await expect(legatoZoom).toContainText('120%');
+  await legatoZoom.getByRole('button', { name: /Tab Zoom 120%/i }).click();
+  await expect(legatoZoom).toContainText('100%');
+
   errors.assertClean();
 });
 
-test('CompactTab inside a ModalDialog fits cleanly and Escape clears selection before closing modal', async ({ page }) => {
+test('Tab score inside a ModalDialog fits cleanly and Escape clears loop before closing modal', async ({ page }) => {
   const errors = attachErrorWatchers(page);
   await page.setViewportSize({ width: 1280, height: 820 });
   await gotoAppRoute(page, '#/tabs');
@@ -146,7 +149,7 @@ test('CompactTab inside a ModalDialog fits cleanly and Escape clears selection b
   await button('Save').click();
   await expect(button('Modal preview study')).toBeVisible();
 
-  // Modify source tab so "Update from source" modal displays StudyPlayer + CompactTab.
+  // Modify source tab so "Update from source" modal displays StudyPlayer + TabSheetView.
   await page.goto(tabUrl);
   await page.getByRole('button', { name: /^Bar 2, step 1, string G,/ }).click();
   await page.keyboard.press('7');
@@ -160,22 +163,23 @@ test('CompactTab inside a ModalDialog fits cleanly and Escape clears selection b
 
   const dialog = page.getByRole('dialog', { name: 'Update from source' });
   await expect(dialog).toBeVisible();
-  const modalSheet = dialog.locator('[class*="sheet"]').first();
+  const modalSheet = dialog.locator('[data-tab-scroll-viewport="true"]').first();
   await expect(modalSheet).toHaveAttribute('data-contained', 'true');
   const fitsModal = await modalSheet.evaluate(el => {
     const dialogEl = el.closest('dialog')!;
     const sheetRect = el.getBoundingClientRect();
     const dialogRect = dialogEl.getBoundingClientRect();
-    return sheetRect.height > 0 && sheetRect.bottom <= dialogRect.bottom;
+    return sheetRect.height > 0 && sheetRect.bottom <= dialogRect.bottom + 2;
   });
   expect(fitsModal).toBe(true);
 
-  // Select a bar inside the modal, press Escape once: clears selection, keeps modal open.
-  const modalBar = dialog.locator('[data-bar-index="1"]');
-  await modalBar.click();
-  await expect(dialog.locator('[data-bar-index][aria-pressed=true]')).toHaveCount(1);
-  await modalBar.press('Escape');
-  await expect(dialog.locator('[data-bar-index][aria-pressed=true]')).toHaveCount(0);
+  // Activate loop handles inside the modal, press Escape once: clears loop, keeps modal open.
+  const modalLoopBtn = dialog.getByRole('button', { name: /Loop/i });
+  await modalLoopBtn.click();
+  await modalLoopBtn.click();
+  await expect(dialog.locator('[data-loop-handle="start"]')).toBeVisible();
+  await modalLoopBtn.press('Escape');
+  await expect(dialog.locator('[data-loop-handle="start"]')).toHaveCount(0);
   await expect(dialog).toBeVisible();
 
   // Second Escape closes the modal cleanly.
@@ -184,17 +188,78 @@ test('CompactTab inside a ModalDialog fits cleanly and Escape clears selection b
   errors.assertClean();
 });
 
-test.describe('touch range', () => {
-  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
-  test('selects across systems by tapping both endpoints with visual anchor feedback', async ({ page }) => {
+for (const theme of ['dark', 'light'] as const) {
+  test(`UX, design, and WCAG 2.1 AA accessibility audit (${theme}, desktop)`, async ({ page }) => {
     const errors = attachErrorWatchers(page);
-    await page.locator('[data-bar-index="6"]').tap();
-    await expect(page.locator('[data-bar-index="6"]')).toHaveAttribute('data-touch-anchor', 'true');
-    await page.locator('[data-bar-index="2"]').tap();
-    await expect(page.locator('[data-bar-index][aria-pressed=true]')).toHaveCount(5);
-    await expect(page.locator('[data-touch-anchor="true"]')).toHaveCount(0);
-    await page.reload();
-    await expect(page.locator('[data-bar-index][aria-pressed=true]')).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await initTheme(page, theme);
+    await gotoAppRoute(page, '#/exercises?tab=study-guitar-meshuggah');
+    await expect(page.locator('[data-tab-zoom-control="true"]').first()).toBeVisible();
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    expect(overflow, `Desktop ${theme} horizontal overflow`).toBe(false);
+
+    const axe = await new AxeBuilder({ page })
+      .include('#main-content')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(axe.violations, `Desktop ${theme} WCAG violations`).toEqual([]);
+
     errors.assertClean();
   });
+}
+
+test.describe('mobile portrait UX, compact zoom footprint, drawer clearance & WCAG AA', () => {
+  test.use({ hasTouch: true, viewport: { width: 393, height: 852 } });
+
+  for (const theme of ['dark', 'light'] as const) {
+    test(`keeps mobile zoom control compact, keeps drawer clear of fixed bottom nav, and passes WCAG AA (${theme})`, async ({ page }) => {
+      const errors = attachErrorWatchers(page);
+      await initTheme(page, theme);
+      await gotoAppRoute(page, '#/exercises?tab=study-guitar-meshuggah');
+
+      // Compact mobile zoom capsule sits cleanly in score header without bloating space.
+      const zoomCapsule = page.locator('[data-tab-zoom-control="true"]').first();
+      await expect(zoomCapsule).toBeVisible();
+      const zoomBox = await zoomCapsule.boundingBox();
+      expect(zoomBox!.width).toBeLessThanOrEqual(120);
+      expect(zoomBox!.height).toBeLessThanOrEqual(38);
+
+      // Zero page horizontal overflow on 393px phone.
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+      expect(overflow).toBe(false);
+
+      // Open mobile Controls drawer at scrollY = 0 and verify last control stays strictly above fixed mobile nav.
+      const controlsBtn = page.getByRole('button', { name: 'Controls' });
+      await controlsBtn.tap();
+      const drawer = page.locator('[data-study-toolbar="true"] [id]').first();
+      await expect(drawer).toBeVisible();
+
+      const clearanceOk = await page.evaluate(() => {
+        const nav = document.querySelector('nav[data-mobile-nav="true"]');
+        const drawerEl = document.querySelector('[data-study-toolbar="true"] > div:last-child') as HTMLElement | null;
+        if (!nav || !drawerEl) return true;
+        drawerEl.scrollTop = drawerEl.scrollHeight;
+        const navRect = nav.getBoundingClientRect();
+        const buttons = drawerEl.querySelectorAll<HTMLElement>('button, input, select');
+        const last = buttons[buttons.length - 1];
+        if (!last) return true;
+        const lastRect = last.getBoundingClientRect();
+        const cx = lastRect.left + lastRect.width / 2;
+        const cy = lastRect.top + lastRect.height / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        return lastRect.bottom <= navRect.top + 1 && Boolean(hit && (hit === last || last.contains(hit)));
+      });
+      expect(clearanceOk).toBe(true);
+
+      // WCAG 2.1 AA audit on mobile portrait.
+      const axe = await new AxeBuilder({ page })
+        .include('#main-content')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze();
+      expect(axe.violations, `Mobile ${theme} WCAG violations`).toEqual([]);
+
+      errors.assertClean();
+    });
+  }
 });

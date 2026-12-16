@@ -152,6 +152,7 @@ export interface TabBuilderMeasureProps {
   stringLabels: readonly string[];
   stringCount: number;
   barWidthPx: number;
+  zoom?: number;
   studyRowHeight?: number;
   hasArticulations: boolean;
   isLastBar: boolean;
@@ -202,6 +203,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   stringLabels,
   stringCount,
   barWidthPx,
+  zoom = 1,
   studyRowHeight,
   hasArticulations,
   isLastBar,
@@ -498,8 +500,8 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           nextBarFirstCol={nextBarFirstCol}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={EDITOR_STAFF_PADDING_X_PX}
-          rowHeightPx={studyRowHeight ?? EDITOR_STAFF_ROW_HEIGHT_PX}
-          zoom={studyRowHeight ? 1.3 : 1}
+          rowHeightPx={(studyRowHeight ?? EDITOR_STAFF_ROW_HEIGHT_PX) * zoom}
+          zoom={(studyRowHeight ? 1.3 : 1) * zoom}
           stringCount={stringCount}
           className={styles.articulationOverlaySvg}
         />
@@ -755,7 +757,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           beatType={bar.beatType}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={EDITOR_STAFF_PADDING_X_PX}
-          zoom={studyRowHeight ? 1.2 : 1}
+          zoom={(studyRowHeight ? 1.2 : 1) * zoom}
           showPickStrokes={!studyRowHeight}
           className={styles.rhythmSvg}
         />

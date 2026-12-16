@@ -2,6 +2,7 @@ import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import { formatFretTab } from '../../domain/chordCatalog';
 import { resolveStudy, type StudyRange, type StudyTimeline } from '../../domain/studyTimeline';
 import type { Study } from '../../domain/studies';
+import { withVariations, type VariationPlan } from '../../domain/studyVariations';
 import { useI18n } from '../../i18n/useI18n';
 import { chordDiagram } from '../chords/chordDiagram';
 import { ChordShapeThumbnail } from '../chords/ChordShapeThumbnail';
@@ -12,6 +13,8 @@ interface Props {
   timeline: StudyTimeline;
   selected: number;
   pass?: number;
+  plan?: VariationPlan;
+  occurrence?: number;
   range?: StudyRange;
   looping: boolean;
   leftHanded: boolean;
@@ -20,31 +23,40 @@ interface Props {
 
 /** A single row keeps the next fingering in view even on small screens. */
 export const ProgressionChart = memo(function ProgressionChart({
-  study, timeline, selected, pass, range, looping, leftHanded, onSelect,
+  study, timeline, selected, pass, range, looping, leftHanded, onSelect, plan, occurrence = 0,
 }: Props) {
   const { t } = useI18n();
   const row = useRef<HTMLDivElement>(null);
   const current = useRef<HTMLButtonElement>(null);
   const harmony = study.harmony!;
+  const varying = !!plan && pass !== undefined;
+  const start = varying ? Math.max(0, occurrence - selected) : 0;
+  const activeIndex = varying ? occurrence - start : selected;
   const cards = useMemo(() => {
     const changes = new Map<number, number>();
-    for (const frame of timeline.frames) {
-      if (frame.change !== undefined && !changes.has(frame.change)) changes.set(frame.change, frame.bar);
+    if (!varying) for (const { index, bar } of timeline.occurrences) {
+      if (!changes.has(index)) changes.set(index, bar);
     }
     const makeCard = (item: StudyTimeline['chords'][number], index: number, bar?: number) => {
       const { chord, frets, symbol } = item;
       const diagram = frets && chordDiagram(frets, harmony.sequence.tuning, { leftHanded, chord });
-      return { index, bar, symbol, diagram, tab: frets && formatFretTab(frets) };
+      return { index, bar, symbol, diagram, rootless: chord.rootless, tab: frets && formatFretTab(frets) };
     };
-    const result = timeline.chords.map((item, i) => makeCard(item, i, changes.get(i)));
+    // Keep a single cycle visible even if a short progression repeats
+    // many times inside this pass.
+    const end = start + timeline.chords.length + 1;
+    const result = varying
+      ? timeline.occurrences.slice(start, end).map(({ chord, index, bar }) => makeCard(chord, index, bar))
+      : timeline.chords.map((item, i) => makeCard(item, i, changes.get(i)));
     // Include the next downbeat in the preview, also when the key rotates.
-    if (pass !== undefined && (looping || pass + 1 < study.repeats * (study.echo ? 2 : 1))) {
-      const next = resolveStudy(study, pass + 1, range);
-      const first = next.frames.find(frame => frame.change !== undefined);
-      if (first?.change !== undefined) result.push(makeCard(next.chords[first.change]!, first.change, first.bar));
+    if (pass !== undefined && (!varying || end > timeline.occurrences.length)
+      && (looping || pass + 1 < study.repeats * (study.echo ? 2 : 1))) {
+      const next = withVariations(study, resolveStudy(study, pass + 1, range, () => 0), plan);
+      const first = next.occurrences[0];
+      if (first) result.push(makeCard(first.chord, first.index, first.bar));
     }
     return result;
-  }, [harmony, timeline, leftHanded, looping, pass, range, study]);
+  }, [harmony, timeline, leftHanded, looping, pass, range, study, start, varying, plan]);
 
   useLayoutEffect(() => {
     const strip = row.current;
@@ -56,22 +68,23 @@ export const ProgressionChart = memo(function ProgressionChart({
     const observer = new ResizeObserver(follow);
     observer.observe(strip);
     return () => observer.disconnect();
-  }, [selected, pass]);
+  }, [activeIndex, pass, start]);
 
   return <div className={styles.progression}>
     <div className={`${styles.chart} ${styles.strip}`} ref={row} role="group" aria-label={t('study.chart')}>
-      {cards.map(({ index, bar, symbol, diagram, tab }, i) => {
-        const active = i === selected;
+      {cards.map(({ index, bar, symbol, diagram, tab, rootless }, i) => {
+        const active = i === activeIndex;
         const showDiagram = diagram && diagram.rows <= 6;
         return <button key={i} type="button" aria-pressed={active} ref={active ? current : undefined}
           aria-disabled={pass !== undefined} tabIndex={pass === undefined ? 0 : -1}
-          aria-label={[symbol, tab, bar !== undefined && t('callResp.barLabel', { n: bar + 1 }), harmony.durations[index]!.join('/')].filter(Boolean).join(' · ')}
+          aria-label={[symbol, rootless && t('chords.editor.rootless'), tab, bar !== undefined && t('callResp.barLabel', { n: bar + 1 }), harmony.durations[index]!.join('/')].filter(Boolean).join(' · ')}
           onClick={() => { if (pass === undefined) onSelect(index); }}>
           <small className={styles.location}>
             <span>{bar === undefined ? index + 1 : t('callResp.barLabel', { n: bar + 1 })}</span>
             <span>{harmony.durations[index]!.join('/')}</span>
           </small>
           <b>{symbol}</b>
+          {rootless && <small>{t('chords.editor.rootless')}</small>}
           {showDiagram && <span className={styles.diagram}><ChordShapeThumbnail diagram={diagram} /></span>}
           {tab && <span className={showDiagram ? styles.compactTab : styles.gripTab}>{tab}</span>}
         </button>;

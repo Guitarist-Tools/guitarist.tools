@@ -117,6 +117,7 @@ test('practice accessory follows 9/8 displacement without changing its saved set
   await expect(pulses).toHaveAttribute('data-compact', 'true');
   await expect(field('Play backing')).not.toBeChecked();
   await page.reload();
+  await button('Controls').click();
   await expect(button('Practice metronome')).toBeVisible();
   await expect(pulses).toHaveCount(0);
 });

@@ -55,9 +55,9 @@ test.describe('P0: Tab Player & Songs Stem Mixer Player — Functional & Visual 
     const speedSlider = page.locator('input[type="range"][aria-valuetext*="percent speed"]').first();
     if (await speedSlider.isVisible()) {
       await speedSlider.fill('80');
-      await expect(page.getByRole('button', { name: '80%' })).toBeVisible();
-      await page.getByRole('button', { name: '80%' }).click();
-      await expect(page.getByRole('button', { name: '100%' })).toBeVisible();
+      await expect(page.getByRole('button', { name: '80%', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: '80%', exact: true }).click();
+      await expect(page.getByRole('button', { name: '100%', exact: true })).toBeVisible();
     }
 
     // Open Rig / Pedalboard modal from player toolbar and verify geometry

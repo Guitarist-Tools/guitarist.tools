@@ -1,0 +1,139 @@
+@layer components {
+  .wrapper {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-shrink: 0;
+  }
+
+  .label {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  /* Compact, canvas-anchored segmented pill that stays slim on phones while keeping comfortable hit targets. */
+  .capsule {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-sunken);
+    border: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+
+  .btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: 1.5rem;
+    min-inline-size: 1.5rem;
+    padding: 0.12rem 0.35rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: var(--weight-semibold);
+    line-height: 1;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .btn {
+      transition: background-color var(--duration-fast) var(--ease-standard),
+        color var(--duration-fast) var(--ease-standard),
+        border-color var(--duration-fast) var(--ease-standard);
+    }
+  }
+
+  .stepBtn {
+    font-size: 0.85rem;
+    font-weight: var(--weight-bold);
+  }
+
+  .readoutBtn {
+    min-inline-size: 2.65rem;
+    padding-inline: 0.3rem;
+    font-weight: var(--weight-medium);
+    color: var(--text-primary);
+  }
+
+  .readoutModified {
+    color: var(--accent-primary);
+    font-weight: var(--weight-semibold);
+  }
+
+  @media (hover: hover) {
+    .btn:hover:not(:disabled) {
+      background: var(--surface-raised);
+      color: var(--text-primary);
+    }
+  }
+
+  .btn:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+    z-index: 2;
+  }
+
+  .btn:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+
+  /* Keep the mobile visual footprint slim (~88px x 28px) while extending vertical touch area cleanly. */
+  @media (pointer: coarse), (max-width: 640px) {
+    .capsule {
+      padding: 1px;
+      gap: 1px;
+    }
+
+    .btn {
+      min-block-size: 1.75rem;
+      min-inline-size: 1.75rem;
+      padding: 0.1rem 0.25rem;
+      font-size: 0.7rem;
+    }
+
+    .stepBtn {
+      font-size: 0.9rem;
+    }
+
+    .readoutBtn {
+      min-inline-size: 2.25rem;
+      padding-inline: 0.2rem;
+    }
+
+    .btn::after {
+      content: '';
+      position: absolute;
+      inset-block: -0.45rem;
+      inset-inline: -1px;
+    }
+  }
+
+  .compact .readoutBtn {
+    min-inline-size: 2.35rem;
+    padding-inline: 0.2rem;
+  }
+
+  @media (forced-colors: active) {
+    .capsule {
+      border-color: ButtonText;
+    }
+
+    .btn:focus-visible {
+      outline-color: Highlight;
+    }
+
+    .readoutModified {
+      color: Highlight;
+    }
+  }
+}

@@ -12,11 +12,17 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2) var(--space-4);
-    padding: var(--space-2) var(--space-4);
-    font: var(--text-sm)/1.4 var(--font-sans);
+    gap: var(--space-2) var(--space-3);
+    padding: 0.35rem var(--space-3);
+    font: var(--text-xs)/1.4 var(--font-sans);
     color: var(--text-secondary);
     border-bottom: 1px solid var(--border-subtle);
+  }
+  .infoTools {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline-start: auto;
   }
   .info label {
     display: inline-flex;
@@ -48,7 +54,7 @@
     --heading-line: max(32px, calc(var(--text-sm) * var(--leading-snug) + 14px));
     --heading-height: var(--heading-line);
   }
-  .system[data-headroom=true] { --heading-height: calc(var(--heading-line) + 32px); }
+  .system[data-headroom=true] { --heading-height: calc(var(--heading-line) + 32px * var(--tab-zoom, 1)); }
   .labels {
     display: grid;
     align-content: start;
@@ -132,7 +138,7 @@
   .staff::before, .staff::after {
     position: absolute;
     content: '';
-    inset-block: 12px 11px;
+    inset-block: calc(8px * var(--tab-zoom, 1)) calc(7px * var(--tab-zoom, 1));
     inset-inline-start: 0;
     border-inline-start: 1px solid currentColor;
   }
@@ -152,7 +158,7 @@
     border-inline: 1px solid var(--accent-primary);
   }
   .effects { left: 0; width: 100%; height: 100%; overflow: visible; }
-  .rhythm { display: block; width: 100%; height: 20px; overflow: visible; }
+  .rhythm { display: block; width: 100%; height: calc(18px * var(--tab-zoom, 1)); overflow: visible; }
   .note, .mark, .fingers > span {
     position: absolute;
     transform: translate(-50%, -50%);
@@ -160,13 +166,13 @@
     font-weight: 650;
     line-height: 1;
   }
-  .mark { top: -26px; font-size: 12px; }
+  .mark { top: calc(-20px * var(--tab-zoom, 1)); font-size: calc(10px * var(--tab-zoom, 1)); }
   .note {
     background: var(--paper);
-    font-size: 18px;
+    font-size: calc(12.5px * var(--tab-zoom, 1));
     padding-inline: 2px;
   }
-  .note sup { font-size: 11px; color: var(--accent-primary); }
+  .note sup { font-size: calc(9px * var(--tab-zoom, 1)); color: var(--accent-primary); }
   .fingers {
     position: relative;
     display: block;

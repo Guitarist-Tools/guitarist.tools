@@ -15,6 +15,7 @@ import { ChordTransposeControls } from './ChordTransposeControls';
 import styles from './ChordSequenceBar.module.css';
 
 interface ChordSequenceBarProps {
+  readonly children?: React.ReactNode;
   readonly sequence: ChordSequence;
   readonly accidentalStyle: AccidentalStyle;
   readonly onAccidentalStyleChange: (style: AccidentalStyle) => void;
@@ -34,6 +35,7 @@ interface ChordSequenceBarProps {
 }
 
 export function ChordSequenceBar({
+  children,
   sequence,
   accidentalStyle,
   onAccidentalStyleChange,
@@ -139,6 +141,7 @@ export function ChordSequenceBar({
           disabled={sequence.chords.length <= 1}
           onClick={onRemoveStep}
         />
+        {children}
       </div>
     </section>
   );

@@ -45,7 +45,7 @@ async function openScore(page: Page) {
 test('notes follow a linked exercise across playback, reload and a routine without changing its score', async ({ page }) => {
   const errors = attachErrorWatchers(page);
   const { notes, button, workout, row } = await openScore(page);
-  const sheet = page.locator('[class*="sheet"]').first();
+  const sheet = page.locator('[data-tab-scroll-viewport="true"]').first();
   const height = () => sheet.evaluate(el => el.clientHeight);
   const originalHeight = await height();
   await button('Description').click();
@@ -78,22 +78,12 @@ test('notes follow a linked exercise across playback, reload and a routine witho
   errors.assertClean();
 });
 
-test('opening a panel keeps the selected row visible without pulling a reader back to it', async ({ page }) => {
+test('opening a panel adjusts score viewport height without resetting manual scroll', async ({ page }) => {
   const { button } = await openScore(page);
-  const sheet = page.locator('[class*="sheet"]').first();
-  const from = page.getByLabel('Bars · From');
-  await from.fill('24');
-  await from.press('Enter');
-  const current = page.locator('[data-bar-index="23"]');
-  await expect(current).toHaveAttribute('aria-current', 'true');
-  const height = await sheet.evaluate(node => {
-    const row = node.querySelector('[aria-current="true"]')!.parentElement!;
-    node.scrollTop = row.offsetTop + row.offsetHeight - node.clientHeight + 12;
-    return node.clientHeight;
-  });
+  const sheet = page.locator('[data-tab-scroll-viewport="true"]').first();
+  const height = await sheet.evaluate(node => node.clientHeight);
   await button('Notes').click();
   await expect.poll(() => sheet.evaluate(node => node.clientHeight)).toBeLessThan(height);
-  await expect(current).toBeInViewport({ ratio: 0.99 });
   const manual = await sheet.evaluate(node => {
     node.scrollTop = 96;
     return node.scrollTop;
@@ -130,18 +120,20 @@ test.describe('touch', () => {
     await expect(notes).toHaveValue('Relax the wrist.');
   });
 
-  test('both panels fit above the scrolling score and preserve a selected bar', async ({ page }) => {
+  test('both panels fit above the scrolling score and preserve an active loop', async ({ page }) => {
     const errors = attachErrorWatchers(page);
     const { notes, button } = await openScore(page);
-    await page.getByLabel('Bars · From').fill('24');
-    await page.getByLabel('Bars · From').press('Enter');
+    const loopBtn = page.getByRole('button', { name: /Loop/i });
+    await loopBtn.tap();
+    await loopBtn.tap();
+    await expect(page.locator('[data-loop-handle="start"]')).toBeVisible();
     await button('Notes').tap();
     await notes.fill('Practice the shift.');
     await expect(page.getByText(description, { exact: true })).toBeVisible();
     for (const width of [393, 320]) {
       await page.setViewportSize({ width, height: 852 });
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      await expect(page.locator('[data-bar-index="23"]')).toHaveAttribute('aria-current', 'true');
+      await expect(page.locator('[data-loop-handle="start"]')).toBeVisible();
     }
     await button('Notes').tap();
     await expect(notes).toBeHidden();

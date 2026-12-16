@@ -136,6 +136,24 @@
     gap: var(--space-1);
   }
 
+  .mobileZoomBar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .mobileZoomLabel {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    color: var(--text-secondary);
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   /* Fixed-size compact 3-row viewport (measures never stretch; shows 3 full rows at once) */
   .viewportCompact {
     position: relative;

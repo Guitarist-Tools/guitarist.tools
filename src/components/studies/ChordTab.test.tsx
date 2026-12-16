@@ -16,9 +16,13 @@ vi.mock('../../state/store', () => ({
   usePractice: () => ({ data: createInitialPracticeData(), saveStudies: vi.fn() }),
 }));
 
-vi.mock('../../state/practiceContext', () => ({
-  useSavedTunings: () => [],
-}));
+vi.mock('../../state/practiceContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../state/practiceContext')>();
+  return {
+    ...actual,
+    useSavedTunings: () => [],
+  };
+});
 
 import { ChordTab } from './ChordTab';
 import { CompactTab, CompactTabMeasure } from './CompactTab';

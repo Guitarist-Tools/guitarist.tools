@@ -38,6 +38,7 @@ import {
 } from '../../domain/tabValidation';
 import {
   DEFAULT_GUITAR_TUNING_CONFIG,
+  formatTuningSummary,
   getTuningStringLabels,
   type GuitarTuningConfig,
 } from '../../domain/tuning';
@@ -128,7 +129,9 @@ import {
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useLivePitch } from '../../state/useLivePitch';
 import { usePractice } from '../../state/store';
+import { clampSyncedTabZoom, DEFAULT_SYNCED_TAB_ZOOM } from '../../domain/trackStudioPrefs';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
+import { TabZoomControl } from '../tabs/TabZoomControl';
 import { dismissAppToast, showAppToast } from '../ui/AppToast';
 import { Button, ModalDialog } from '../ui/Primitives';
 import { rebarScore, selectionMeter, wouldMoveSections, type SectionMode } from '../../domain/tabMeter';
@@ -268,6 +271,8 @@ function TrackEditor({
   }, [effectiveAutoLetRing, onChangeAutoLetRing, t]);
   const { data, setPedalboard, setCountInEnabled, updateExercisePrefs } = usePractice();
   const tabPrefs = data.exercisePrefs.tabPlayer;
+  const savedTunings = data.savedTunings;
+  const tabZoom = clampSyncedTabZoom(data.trackStudio?.syncedTabZoom ?? DEFAULT_SYNCED_TAB_ZOOM);
   const { inputShortLabel } = getRuntimeCapabilities();
   const canvasId = useId();
   const engineRef = useRef<TabPlaybackEngine | null>(null);
@@ -2441,35 +2446,52 @@ function TrackEditor({
         }
       />
 
-      <TabBuilderCanvas
-        studyLayout={compact === 'study'}
-        id={canvasId}
-        bars={bars}
-        baseBpm={bpm}
-        tuning={tuning}
-        cursor={safeCursor}
-        selection={safeSelection}
-        loopEnabled={loopEnabled}
-        playCursor={null}
-        subscribePlayCursor={subscribePlayCursor}
-        isPlaying={isPlaying}
-        matchMap={matchEnabled ? matchMap : undefined}
-        barValidations={barValidation.byIndex}
-        editingLabelBarIndex={editingLabelBarIndex}
-        editingTempoBarIndex={editingTempoBarIndex}
-        onSelectCell={handleSelectCell}
-        onSelectionChange={setSelection}
-        onSeekPlayCursor={handleSeekPlayCursor}
-        onEditBarLabel={handleEditBarLabel}
-        onCommitBarLabel={handleCommitBarLabel}
-        onCancelBarLabel={handleCancelBarLabel}
-        onEditBarTempo={handleEditBarTempo}
-        onCommitBarTempo={handleCommitBarTempo}
-        onCancelBarTempo={handleCancelBarTempo}
-        onBarContextMenu={handleOpenBarContextMenu}
-        onInspectBarValidation={() => setValidationOpenSignal((n) => n + 1)}
-        onKeyDown={handleCanvasKeyDown}
-      />
+      <div className={styles.canvasCard}>
+        <div className={styles.canvasHeaderBar}>
+          <span className={styles.canvasHeaderMeta}>
+            <span>{formatTuningSummary(tuning, savedTunings)}</span>
+            {effectiveCapo > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{t('studyTab.capo')} {effectiveCapo}</span>
+              </>
+            )}
+            <span aria-hidden="true">·</span>
+            <span className="mono-tabular">{t('syncedTab.barsCount', { count: bars.length })}</span>
+          </span>
+          <TabZoomControl compact />
+        </div>
+        <TabBuilderCanvas
+          studyLayout={compact === 'study'}
+          zoom={tabZoom}
+          id={canvasId}
+          bars={bars}
+          baseBpm={bpm}
+          tuning={tuning}
+          cursor={safeCursor}
+          selection={safeSelection}
+          loopEnabled={loopEnabled}
+          playCursor={null}
+          subscribePlayCursor={subscribePlayCursor}
+          isPlaying={isPlaying}
+          matchMap={matchEnabled ? matchMap : undefined}
+          barValidations={barValidation.byIndex}
+          editingLabelBarIndex={editingLabelBarIndex}
+          editingTempoBarIndex={editingTempoBarIndex}
+          onSelectCell={handleSelectCell}
+          onSelectionChange={setSelection}
+          onSeekPlayCursor={handleSeekPlayCursor}
+          onEditBarLabel={handleEditBarLabel}
+          onCommitBarLabel={handleCommitBarLabel}
+          onCancelBarLabel={handleCancelBarLabel}
+          onEditBarTempo={handleEditBarTempo}
+          onCommitBarTempo={handleCommitBarTempo}
+          onCancelBarTempo={handleCancelBarTempo}
+          onBarContextMenu={handleOpenBarContextMenu}
+          onInspectBarValidation={() => setValidationOpenSignal((n) => n + 1)}
+          onKeyDown={handleCanvasKeyDown}
+        />
+      </div>
 
       <BarContextMenu
         menuState={barMenuState}

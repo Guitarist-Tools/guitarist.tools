@@ -1,0 +1,152 @@
+import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
+import type { TabLoopRange, TabPos } from '../../audio/guitarSynth';
+import type { TabMaterial } from '../../domain/studies';
+import { formatTuningSummary } from '../../domain/tuning';
+import { useGlobalTabZoom } from '../../hooks/useGlobalTabZoom';
+import { useI18n } from '../../i18n/useI18n';
+import { useSavedTunings } from '../../state/practiceContext';
+import { TabSheetView } from '../tabs/TabSheetView';
+import { TabZoomControl } from '../tabs/TabZoomControl';
+import { Card } from '../ui/Primitives';
+import { computeAvailableScoreSpace } from './compactTabLayout';
+import styles from './StudyToolbar.module.css';
+
+const EMPTY_MATCH_MAP: Record<string, 'hit' | 'miss'> = {};
+const SCORE_SPACE_EPSILON_PX = 2;
+
+export interface StudyTabScoreCardProps {
+  readonly tab: TabMaterial;
+  readonly bpm: number;
+  readonly activeCursor: TabPos | null;
+  readonly subscribeCursor?: (listener: (pos: TabPos | null) => void) => () => void;
+  readonly loopEnabled: boolean;
+  readonly loopRange: TabLoopRange | null;
+  readonly isPlaying: boolean;
+  readonly contained?: boolean;
+  readonly headerTools?: ReactNode;
+  readonly onLoopRangeChange: (next: TabLoopRange) => void;
+  readonly onJumpToPos: (pos: TabPos) => void;
+}
+
+/**
+ * Engraved tablature card for Tabs Exercises & Tab Reader. Uses `TabSheetView` so tab size,
+ * density, and loop-handle interactions match Tab Builder, Tab Player, and Synced Tabs,
+ * with a canvas-anchored global TabZoomControl (`− 100% +`) in the score header.
+ */
+export const StudyTabScoreCard = memo(function StudyTabScoreCard({
+  tab,
+  bpm,
+  activeCursor,
+  subscribeCursor,
+  loopEnabled,
+  loopRange,
+  isPlaying,
+  contained = false,
+  headerTools,
+  onLoopRangeChange,
+  onJumpToPos,
+}: StudyTabScoreCardProps) {
+  const { t } = useI18n();
+  const savedTunings = useSavedTunings();
+  const { zoom } = useGlobalTabZoom();
+  const headerRef = useRef<HTMLDivElement>(null);
+  const notesRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const lastSpaceRef = useRef<number | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+
+    const measure = () => {
+      const { spacePx, contained: isContained } = computeAvailableScoreSpace(viewport);
+      if (isContained || contained) {
+        viewport.dataset.contained = 'true';
+      } else {
+        delete viewport.dataset.contained;
+      }
+      if (
+        lastSpaceRef.current === undefined ||
+        Math.abs(spacePx - lastSpaceRef.current) >= SCORE_SPACE_EPSILON_PX
+      ) {
+        lastSpaceRef.current = spacePx;
+        viewport.style.setProperty('--score-space', `${spacePx}px`);
+      }
+    };
+
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    const card = viewport.parentElement;
+    if (observer) {
+      if (headerRef.current) observer.observe(headerRef.current);
+      if (notesRef.current) observer.observe(notesRef.current);
+      for (let sib = card?.previousElementSibling ?? null; sib; sib = sib.previousElementSibling) {
+        observer.observe(sib);
+      }
+    }
+    measure();
+
+    window.addEventListener('resize', measure);
+    window.visualViewport?.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+      window.visualViewport?.removeEventListener('resize', measure);
+    };
+  }, [contained, headerTools]);
+
+  const tuningLabel =
+    formatTuningSummary(tab.tuning, savedTunings) +
+    (tab.capo > 0 ? ` · ${t('studyTab.capo')} ${tab.capo}` : '');
+
+  return (
+    <Card className={styles.scoreCard}>
+      <div ref={headerRef} className={styles.scoreHeader}>
+        <div className={styles.scoreHeaderLeft}>
+          <span className={styles.scoreTuning}>{tuningLabel}</span>
+          <span className={styles.scoreHint} aria-hidden="true">
+            ·
+          </span>
+          <span className={styles.scoreHint}>
+            {loopEnabled ? t('ui.dragLoop') : t('ui.seek')}
+          </span>
+        </div>
+
+        <div className={styles.scoreHeaderRight}>
+          <TabZoomControl compact />
+        </div>
+      </div>
+
+      {headerTools && (
+        <div ref={notesRef} className={styles.scoreNotesBand}>
+          {headerTools}
+        </div>
+      )}
+
+      <div
+        ref={viewportRef}
+        className={`${styles.scoreViewport} ${contained ? styles.scoreViewportContained : ''}`}
+        data-tab-scroll-viewport="true"
+        data-contained={contained ? 'true' : undefined}
+        role="region"
+        aria-label={t('study.bars')}
+      >
+        <TabSheetView
+          bars={tab.bars}
+          bpm={Math.round(bpm)}
+          tuning={tab.tuning}
+          activeCursor={activeCursor}
+          subscribeCursor={subscribeCursor}
+          matchMap={EMPTY_MATCH_MAP}
+          loopEnabled={loopEnabled}
+          loopRange={loopRange}
+          isPlaying={isPlaying}
+          zoom={zoom}
+          showTopMeta={false}
+          autoScrollMode="container-top"
+          onLoopRangeChange={onLoopRangeChange}
+          onJumpToPos={onJumpToPos}
+        />
+      </div>
+    </Card>
+  );
+});

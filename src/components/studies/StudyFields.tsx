@@ -1,12 +1,18 @@
 import { useId, useMemo, useState } from 'react';
-import { DEFAULT_CHORD_SPEC, CHORD_NOTE_NAMES, CHORD_QUALITIES, formatFretTab, getChordQuality, type ChordSpec } from '../../domain/chordCatalog';
+import {
+  DEFAULT_CHORD_SPEC, CHORD_NOTE_NAMES, CHORD_QUALITIES, canOmitRoot,
+  formatChordSymbol, formatFretTab, getChordQuality, type ChordSpec,
+} from '../../domain/chordCatalog';
+import { setRootless } from '../../domain/chordColors';
 import { findChordVoicings } from '../../domain/chordVoicings';
+import { pruneVoicingOptions, type VoicingOptions } from '../../domain/sequenceVoicings';
 import { fromSequence, newId, type Fraction, type HarmonyMaterial, type MelodyMaterial, type Pulse, type RhythmMaterial, type Study } from '../../domain/studies';
 import { inferTuningInstrument } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { Button } from '../ui/Primitives';
 import { PulseMark } from './StudyPlayer';
+import { VariationSettings } from './VariationControls';
 import styles from './Study.module.css';
 
 interface FieldProps<T> {
@@ -115,6 +121,13 @@ export function RhythmFields({ value, onChange }: FieldProps<RhythmMaterial>) {
   </>;
 }
 
+function withVoicingOptions(material: HarmonyMaterial, voicingOptions: VoicingOptions | undefined): HarmonyMaterial {
+  if (voicingOptions) return { ...material, voicingOptions };
+  const rest = { ...material };
+  delete rest.voicingOptions;
+  return rest;
+}
+
 export function HarmonyFields({ value, onChange, study, preview }: FieldProps<HarmonyMaterial> & { study: Study; preview: (next: HarmonyMaterial) => void }) {
   const { data } = usePractice();
   const { t } = useI18n();
@@ -127,17 +140,27 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
   const shapes = useMemo(() => findChordVoicings(spec, tuning, 12, 24), [spec,tuning]);
   const saved = data.chordSequences.filter(s => s.chords.length && inferTuningInstrument(s.tuning) === study.instrument);
   const latest = saved.find(s => s.id === source?.id);
-  const replace = (patch: Partial<typeof current>) => onChange({ ...value,
-    sequence: { ...sequence, chords: chords.map((c,k) => k === i ? { ...c, ...patch } : c) } });
+  const replace = (patch: Partial<typeof current>, unlockCurrent = false) => {
+    const nextChords = chords.map((c, k) => k === i ? { ...c, ...patch } : c);
+    const shouldUnlock = unlockCurrent || patch.frets === null;
+    const nextOptions = shouldUnlock
+      ? pruneVoicingOptions(value.voicingOptions, nextChords, { unlockIds: [current.id] })
+      : value.voicingOptions;
+    onChange(withVoicingOptions({ ...value, sequence: { ...sequence, chords: nextChords } }, nextOptions));
+  };
   const patchSpec = (patch: Partial<ChordSpec>) => replace({ spec: { ...spec, ...patch },
-    frets: null, sourceFrets: undefined, overlay: null });
+    frets: null, sourceFrets: undefined, overlay: null }, true);
   return <>
     <div className={styles.formRow}>
       <label className={styles.field}>{t('chords.library')}
         <select value={source?.id ?? ''} onChange={e => {
           const next = saved.find(s => s.id === e.target.value);
           if (next) {
-            onChange({ ...fromSequence(study, next), ...(value.showChordTab ? { showChordTab: true } : {}) });
+            onChange({
+              ...fromSequence(study, next),
+              ...(value.showChordTab ? { showChordTab: true } : {}),
+              ...(value.variationCycles !== undefined ? { variationCycles: value.variationCycles } : {}),
+            });
             setSelected(0);
           }
         }}>
@@ -146,7 +169,15 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
         </select>
       </label>
       {latest && JSON.stringify(latest) !== JSON.stringify(source) &&
-        <Button onClick={() => preview({ ...value, sequence: latest, source: latest, durations: fromSequence(study, latest, value).durations })}>
+        <Button onClick={() => {
+          const nextOptions = pruneVoicingOptions(value.voicingOptions, latest.chords, {
+            previousChords: chords,
+            stringCount: latest.tuning.stringCount,
+          });
+          preview(withVoicingOptions({
+            ...value, sequence: latest, source: latest, durations: fromSequence(study, latest, value).durations,
+          }, nextOptions));
+        }}>
           {t('study.update')}
         </Button>}
       <Button icon="add" onClick={() => {
@@ -156,10 +187,14 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
           durations: [...durations, durations.at(-1)!] });
       }}>{t('chords.add')}</Button>
     </div>
+    <div className={styles.row}>
+      <VariationSettings cycles={value.variationCycles} onChange={variationCycles => onChange({ ...value, variationCycles })} />
+    </div>
     <div className={styles.chart}>
       {chords.map((c,k) => <button type="button" key={c.id} onClick={() => setSelected(k)} aria-pressed={i===k}>
-        <b>{CHORD_NOTE_NAMES[c.spec.rootPc]}{getChordQuality(c.spec.quality).symbol}</b>
-        <small>{durations[k]!.join('/')}</small>
+        <b>{formatChordSymbol(c.spec)}</b>
+        {c.spec.rootless && <>{' '}<small>{t('chords.editor.rootless')}</small></>}
+        {' '}<small>{durations[k]!.join('/')}</small>
       </button>)}
     </div>
     <div className={styles.fieldGrid}>
@@ -171,14 +206,14 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
       </label>
       <label className={styles.field}>
         <span>{t('chords.editor.quality')}</span>
-        <select value={spec.quality} onChange={e => patchSpec({ quality: e.target.value as ChordSpec['quality'], inversion: 0 })}>
+        <select value={spec.quality} onChange={e => patchSpec({ quality: e.target.value as ChordSpec['quality'], inversion: spec.rootless ? 1 : 0 })}>
           {CHORD_QUALITIES.map(q => <option key={q.id} value={q.id}>{q.symbol || t('chords.major')}</option>)}
         </select>
       </label>
       <label className={styles.field}>
         <span>{t('chords.editor.inversion')}</span>
         <select value={spec.inversion} onChange={e => patchSpec({ inversion: Number(e.target.value), bassPc: undefined })}>
-          {getChordQuality(spec.lower?.quality ?? spec.quality).intervals.map((n,k) =>
+          {getChordQuality(spec.lower?.quality ?? spec.quality).intervals.map((n,k) => spec.rootless && k === 0 ? null :
             <option key={n} value={k}>{k} · {CHORD_NOTE_NAMES[((spec.lower ?? spec).rootPc+n)%12]}</option>)}
         </select>
       </label>
@@ -203,9 +238,24 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
         </select>
       </label>
     </div>
+    {canOmitRoot(spec) && (
+      <label>
+        <input type="checkbox" checked={!!spec.rootless} onChange={event => {
+          const next = setRootless(spec, event.target.checked);
+          const grip = findChordVoicings(next, tuning, 1, 24, current.frets)[0];
+          replace({ spec: next, frets: grip?.frets ?? null, sourceFrets: undefined }, true);
+        }} />
+        {t('chords.editor.rootless')}
+      </label>
+    )}
     <div className={styles.fieldActions}>
-      <Button variant="danger" icon="delete" disabled={chords.length === 1} onClick={() =>
-        onChange({ ...value, sequence: { ...sequence, chords: chords.filter((_,k) => k!==i) }, durations: durations.filter((_,k) => k!==i) })}>
+      <Button variant="danger" icon="delete" disabled={chords.length === 1} onClick={() => {
+        const nextChords = chords.filter((_, k) => k !== i);
+        const nextOptions = pruneVoicingOptions(value.voicingOptions, nextChords);
+        onChange(withVoicingOptions({
+          ...value, sequence: { ...sequence, chords: nextChords }, durations: durations.filter((_, k) => k !== i),
+        }, nextOptions));
+      }}>
         {t('chords.remove')}
       </Button>
     </div>

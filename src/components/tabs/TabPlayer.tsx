@@ -7,6 +7,7 @@ import {
   type TabTrack,
 } from '../../domain/tabModel';
 import {
+  formatTuningSummary,
   inferTuningInstrument,
   normalizeGuitarTuning,
   type GuitarTuningConfig,
@@ -18,13 +19,7 @@ import {
   type NoteMatchStatus,
 } from '../../domain/tabMatcher';
 import { formatChainSummary } from '../../domain/pedalboard';
-import {
-  clampSyncedTabZoom,
-  DEFAULT_SYNCED_TAB_ZOOM,
-  MAX_SYNCED_TAB_ZOOM,
-  MIN_SYNCED_TAB_ZOOM,
-  SYNCED_TAB_ZOOM_STEP,
-} from '../../domain/trackStudioPrefs';
+import { useGlobalTabZoom } from '../../hooks/useGlobalTabZoom';
 import {
   isPosInLoopRange,
   resolvePlayStartPos,
@@ -51,6 +46,7 @@ import { PedalboardModal } from './PedalboardModal';
 import { createDefaultTabLoopRange } from './tabLoopKeyboard';
 import { TabSheetView } from './TabSheetView';
 import { TabTuningControl } from './TabTuningControl';
+import { TabZoomControl } from './TabZoomControl';
 import { useI18n } from '../../i18n/useI18n';
 import styles from './TabPlayer.module.css';
 
@@ -81,9 +77,9 @@ export function TabPlayer({
   onUpdateTrack,
 }: TabPlayerProps) {
   const { t } = useI18n();
-  const { data, setPedalboard, setCountInEnabled, updateTrackStudioPrefs, updateExercisePrefs } = usePractice();
+  const { data, setPedalboard, setCountInEnabled, updateExercisePrefs } = usePractice();
   const tabPrefs = data.exercisePrefs.tabPlayer;
-  const safeTabZoom = clampSyncedTabZoom(data.trackStudio.syncedTabZoom);
+  const { zoom: safeTabZoom } = useGlobalTabZoom();
   const { inputShortLabel } = getRuntimeCapabilities();
   const engineRef = useRef<TabPlaybackEngine | null>(null);
   const stickyHostRef = useRef<HTMLDivElement | null>(null);
@@ -521,40 +517,6 @@ export function TabPlayer({
 
   const metaControls = (
     <>
-      <div className={styles.speedCapsule} role="group" aria-label={t('syncedTab.zoomControlsAria')}>
-        <button
-          type="button"
-          className={styles.speedPill}
-          disabled={safeTabZoom <= MIN_SYNCED_TAB_ZOOM + 0.001}
-          aria-label={t('syncedTab.zoomOutAria')}
-          title={t('tabPlayer.zoomOutSharedTitle')}
-          onClick={() =>
-            updateTrackStudioPrefs({ syncedTabZoom: clampSyncedTabZoom(safeTabZoom - SYNCED_TAB_ZOOM_STEP) })
-          }
-        >
-          −
-        </button>
-        <button
-          type="button"
-          className={`${styles.speedPill} ${styles.zoomReadoutPill} mono-tabular`}
-          title={t('syncedTab.zoomResetTitle')}
-          onClick={() => updateTrackStudioPrefs({ syncedTabZoom: DEFAULT_SYNCED_TAB_ZOOM })}
-        >
-          {Math.round(safeTabZoom * 100)}%
-        </button>
-        <button
-          type="button"
-          className={styles.speedPill}
-          disabled={safeTabZoom >= MAX_SYNCED_TAB_ZOOM - 0.001}
-          aria-label={t('syncedTab.zoomInAria')}
-          title={t('tabPlayer.zoomInSharedTitle')}
-          onClick={() =>
-            updateTrackStudioPrefs({ syncedTabZoom: clampSyncedTabZoom(safeTabZoom + SYNCED_TAB_ZOOM_STEP) })
-          }
-        >
-          +
-        </button>
-      </div>
       <TabTuningControl value={trackTuning} onChange={handleChangeTuning} />
       <button
         type="button"
@@ -768,6 +730,20 @@ export function TabPlayer({
       </div>
 
       <Card className={styles.scoreCard}>
+        <div className={styles.scoreHeaderBar}>
+          <span className={styles.scoreHeaderMeta}>
+            <span>{formatTuningSummary(trackTuning, savedTunings)}</span>
+            {capo ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{t('studyTab.capo')} {capo}</span>
+              </>
+            ) : null}
+            <span aria-hidden="true">·</span>
+            <span className="mono-tabular">{effectiveBpm} BPM</span>
+          </span>
+          <TabZoomControl compact />
+        </div>
         <div className={styles.scoreViewport} data-tab-scroll-viewport="true">
           <TabSheetView
             bars={track.bars}
@@ -780,6 +756,7 @@ export function TabPlayer({
             loopRange={effectiveLoopRange}
             isPlaying={isPlaying}
             zoom={safeTabZoom}
+            showTopMeta={false}
             autoScrollMode="container-top"
             onLoopRangeChange={handleLoopRangeChange}
             onJumpToPos={handleJumpToPos}

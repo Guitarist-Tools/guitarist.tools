@@ -99,6 +99,9 @@ vi.mock('react', async () => {
       memoWrapped.add(c);
       return c;
     },
+    useImperativeHandle: <T,>(ref: { current: T } | undefined, init: () => T) => {
+      if (ref) ref.current = init();
+    },
     useEffectEvent: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useRef: <T,>(init: T) => {
       const idx = hookRuntime.index++;

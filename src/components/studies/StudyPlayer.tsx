@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { playStudy, type Cursor } from '../../audio/studyPlayer';
 import { resolveStudy, selectedTones, ticks, type StudyRange, type StudyTimeline } from '../../domain/studyTimeline';
 import { makeMetronome, type MetronomeMaterial, type Pulse, type Study } from '../../domain/studies';
@@ -36,7 +36,10 @@ function isInteractiveFieldTarget(target: EventTarget | null): boolean {
   return !['checkbox', 'radio', 'button', 'submit', 'reset'].includes(type);
 }
 
+export interface StudyPlayerControls { play: () => void; stop: () => void }
+
 interface Props {
+  controlsRef?: React.Ref<StudyPlayerControls>;
   study: Study;
   bpm?: number;
   workoutContext?: WorkoutContext;
@@ -97,7 +100,7 @@ export function StudyPlayer(props: Props) {
   return <StudyTransport key={props.study.id} {...props} />;
 }
 
-function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes, shortcutScope, onEdit, onPlayingChange, onMetronomeChange, onCreateExercise }: Props) {
+function StudyTransport({ controlsRef, study: source, bpm, workoutContext, preview, showNotes, shortcutScope, onEdit, onPlayingChange, onMetronomeChange, onCreateExercise }: Props) {
   const { t } = useI18n();
   const { data } = usePractice();
   const metronomePanelId = useId();
@@ -229,6 +232,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes
       setError(true);
     }
   }, [backing, bounded, capture, chord, click, data, effectiveTempo, finish, looping, metronome, onPlayingChange, paused, source]);
+  useImperativeHandle(controlsRef, () => ({ play: start, stop: finish }), [start, finish]);
   const pause = useCallback(() => {
     transport.current?.pause();
     if (capture) stop(performance.now());

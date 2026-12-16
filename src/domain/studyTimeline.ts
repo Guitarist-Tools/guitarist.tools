@@ -17,6 +17,7 @@ export interface StudyFrame {
   click?: 1 | 2;
   metronomeTick?: number;
   change?: number;
+  occurrence?: number;
   pulse?: number;
   attack?: Pulse;
   duration?: number;
@@ -45,7 +46,10 @@ function transposeTab(tab: Study['tab'], offset: number) {
   const shifts = shapeOffsets(offset, last);
   const common = shifts.find(n => low + n >= 0 && high + n <= last);
   return { ...tab, bars: tab.bars.map(bar => ({ ...bar, columns: bar.columns.map(col => ({
-    ...col, notes: col.notes.map(note => {
+    ...col,
+    ...(col.chordSpec && col.chordName === formatChordSymbol(col.chordSpec)
+      ? { chordName: formatChordSymbol(transposeChordSpec(col.chordSpec, offset)) } : {}),
+    notes: col.notes.map(note => {
       const shift = common ?? shifts.find(n => note.fret + n >= 0 && note.fret + n <= last &&
         (note.trillFret === undefined || (note.trillFret + n >= 0 && note.trillFret + n <= last)))
         ?? shifts.find(n => note.fret + n >= 0 && note.fret + n <= last)!;
@@ -118,6 +122,12 @@ export function melodyPitch(s: Study, index: number, offset: number, scale: Retu
 function meterLength(m: Meter) { return ticks([m.beats, m.unit]); }
 
 export interface StudyRange { from: number; to: number }
+
+export interface StudyOccurrence {
+  index: number;
+  iteration: number;
+  chord: ReturnType<typeof studyChords>[number];
+}
 
 export function studyMeterAt(study: Study, index: number): Meter {
   const meter = study.meters[index % study.meters.length]!;
@@ -211,7 +221,12 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
       if (++i === durations.length) { i = 0; iteration++; }
     }
   }
-  cycle(harmony, round * length, (frame, i) => { frame.change = i; });
+  const occurrences: StudyOccurrence[] = [];
+  cycle(harmony, round * length, (frame, index, iteration) => {
+    frame.change = index;
+    frame.occurrence = occurrences.length;
+    occurrences.push({ index, iteration, chord: chords[index]! });
+  });
   const shift = steps.length ? total(rhythm.slice(0, mod(s.displacement, steps.length))) : 0;
   const attacks = steps.filter(step => step.action === 'play').length;
   const sequence = new Map<StudyFrame, number>();
@@ -258,7 +273,7 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
   }
   const written = s.tab ? s.tab.bars.map((_, i) => studyMeterAt(s, i)) : s.meters;
   const tickStride = meterTickStride(written);
-  return { duration, frames, offset, position, response, chords, scale, bars, tickStride, tab: transposeTab(s.tab, offset) };
+  return { duration, frames, offset, position, response, chords, occurrences, scale, bars, tickStride, tab: transposeTab(s.tab, offset) };
 }
 export type StudyTimeline = ReturnType<typeof resolveStudy>;
 

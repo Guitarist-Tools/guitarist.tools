@@ -1,3 +1,4 @@
+import type { ChordSpec } from './chordCatalog';
 import {
   DEFAULT_GUITAR_TUNING_CONFIG,
   getTuningStringLabels,
@@ -101,6 +102,8 @@ export interface TabColumn {
   brush?: BrushKind;
   /** Optional chord symbol printed above this beat (e.g. `Em`, `Asus2`, `G5`). */
   chordName?: string;
+  /** Generated symbol source for transposition, ignored once the text is edited. */
+  chordSpec?: ChordSpec;
   /** Optional free-text performance annotation above this beat (e.g. `"Clean"`, `"Neck PU"`). */
   annotation?: string;
   /** Optional syllable lyric aligned under this beat. */

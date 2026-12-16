@@ -29,6 +29,7 @@ import styles from './CompactTab.module.css';
 
 interface Props {
   tab: TabMaterial;
+  label?: string;
   headerTools?: ReactNode;
   bar: number;
   step: number;
@@ -42,6 +43,16 @@ const ROW = 24;
 const GUTTER = 36;
 const INSET = 12;
 const SCORE_SPACE_EPSILON_PX = 2;
+
+function formatChordColumnFrets(
+  column: TabMaterial['bars'][number]['columns'][number],
+  stringCount: number,
+): string {
+  return Array.from({ length: stringCount }, (_, string) => {
+    const note = column.notes.find(item => item.stringIndex === string);
+    return !note || note.dead ? '×' : String(note.fret);
+  }).reverse().join(' ');
+}
 
 function barHasWideNotation(measure: TabMaterial['bars'][number]): boolean {
   return measure.columns.some(column =>
@@ -156,6 +167,12 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
         )}
         {measure.section && ' · ' + measure.section}
       </span>
+      {measure.columns.map(column => column.chordName && (
+        <span key={column.id} className="sr-only">
+          {' · '}{column.chordName}
+          {column.notes.length > 0 && ' ' + formatChordColumnFrets(column, tab.tuning.midiNotes.length)}
+        </span>
+      ))}
       {center !== undefined && markWidth !== undefined && (
         <mark style={{ left: center, width: markWidth }} />
       )}
@@ -166,6 +183,7 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
 
 export const CompactTab = memo(function CompactTab({
   tab,
+  label,
   headerTools,
   bar,
   step,
@@ -409,6 +427,7 @@ export const CompactTab = memo(function CompactTab({
 
   const showMeasureFingering = hasFingers && showFingers;
   const lastBarIndex = tab.bars.length - 1;
+  const scoreLabel = label ?? t('study.bars');
 
   return <div className={styles.panel} ref={panelRef}>
     <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -429,14 +448,14 @@ export const CompactTab = memo(function CompactTab({
       ref={sheet}
       tabIndex={interactive ? undefined : 0}
       role={interactive ? undefined : 'region'}
-      aria-label={interactive ? undefined : t('study.bars')}
+      aria-label={interactive ? undefined : scoreLabel}
       {...containerProps}
     >
       <div
         className={styles.score}
         style={{ paddingInline: INSET }}
         role={interactive ? 'group' : undefined}
-        aria-label={interactive ? t('study.bars') : undefined}
+        aria-label={interactive ? scoreLabel : undefined}
       >
         {systems.map(system => <div className={styles.system} key={system.startOffset} data-headroom={system.headroom}>
           <span className={styles.labels} style={{ width: GUTTER }} aria-hidden>

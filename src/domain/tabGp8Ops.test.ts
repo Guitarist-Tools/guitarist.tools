@@ -10,6 +10,7 @@ import {
   scaleSelectionDurations,
   setColumnBrush,
   setColumnDynamic,
+  setColumnMeta,
   setNoteFade,
   setNoteSlideKind,
   setNoteTremoloPick,
@@ -215,5 +216,40 @@ describe('tabGp8Ops', () => {
       smartTransposeNotes(bars, cur, null, { mode: 'diatonic', amount: -1, keySignature: 'G' })[0]!
         .columns[0]!.notes[0]!.midiNote,
     ).toBe(64);
+  });
+
+  it('clears stale chordSpec in setColumnMeta when chordName changes or is cleared', () => {
+    const doc = createBlankTabDocument('ChordMeta', null, 120);
+    const cur = { barIndex: 0, stepInBar: 0, stringIndex: 0 };
+    const spec = { rootPc: 11, quality: 'maj7' as const, inversion: 0, spacing: 'any' as const };
+    const seeded = doc.bars.map((bar, barIdx) =>
+      barIdx === 0
+        ? {
+            ...bar,
+            columns: bar.columns.map((col, stepIdx) =>
+              stepIdx === 0 ? { ...col, chordName: 'Bmaj7', chordSpec: spec } : col,
+            ),
+          }
+        : bar,
+    );
+
+    // Unrelated metadata patch preserves chordSpec.
+    const annotated = setColumnMeta(seeded, cur, { annotation: 'Let ring' });
+    expect(annotated[0]!.columns[0]!.chordSpec).toEqual(spec);
+
+    // Same trimmed chordName preserves chordSpec.
+    const unchanged = setColumnMeta(seeded, cur, { chordName: '  Bmaj7  ' });
+    expect(unchanged[0]!.columns[0]!.chordName).toBe('Bmaj7');
+    expect(unchanged[0]!.columns[0]!.chordSpec).toEqual(spec);
+
+    // Editing chordName clears stale chordSpec.
+    const renamed = setColumnMeta(seeded, cur, { chordName: 'Solo' });
+    expect(renamed[0]!.columns[0]!.chordName).toBe('Solo');
+    expect(renamed[0]!.columns[0]!.chordSpec).toBeUndefined();
+
+    // Clearing chordName clears stale chordSpec.
+    const cleared = setColumnMeta(seeded, cur, { chordName: '   ' });
+    expect(cleared[0]!.columns[0]!.chordName).toBeUndefined();
+    expect(cleared[0]!.columns[0]!.chordSpec).toBeUndefined();
   });
 });

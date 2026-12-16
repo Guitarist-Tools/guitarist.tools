@@ -26,6 +26,7 @@ import {
   COMPACT_CLEF_WIDTH_PX,
   computeBarColumnGeometry,
   DEFAULT_SHEET_WIDTH_PX,
+  minimumChordMeasureWidth,
   packBarsIntoFixedSystems,
   type PackedTabSystem,
 } from '../../domain/tabSheetLayout';
@@ -132,8 +133,9 @@ function packStudyBars(bars: readonly TabBar[], width: number): PackedTabSystem[
     16,
   );
   const capacity = available < 600 ? 1 : Math.max(2, Math.floor(available / (widest * 24)));
-  const barsPerRow = Math.min(bars.length, capacity, 4);
-  const measureWidth = Math.floor(available / barsPerRow);
+  const minimum = minimumChordMeasureWidth(bars);
+  const barsPerRow = Math.min(bars.length, capacity, 4, Math.max(1, Math.floor(available / Math.max(1, minimum))));
+  const measureWidth = Math.max(minimum, Math.floor(available / barsPerRow));
   const systems: PackedTabSystem[] = [];
   for (let startOffset = 0; startOffset < bars.length; startOffset += barsPerRow) {
     const rowBars = bars.slice(startOffset, startOffset + barsPerRow);
@@ -145,7 +147,7 @@ function packStudyBars(bars: readonly TabBar[], width: number): PackedTabSystem[
       hasArticulations: rowBars.some((bar) =>
         bar.columns.some(
           (col) =>
-            Boolean(col.pickStroke) ||
+            Boolean(col.pickStroke || col.chordName) ||
             col.notes.some(
               (n) =>
                 n.technique === 'b' ||

@@ -377,6 +377,19 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
         <h2>{t(types[kind])}</h2>
         <div className={styles.row}>
           {(Object.keys(displays) as View[]).filter(v => viewOwner(study, v) === kind).map(viewSwitch)}
+          {m.kind === 'harmony' && <label>
+            <input type="checkbox" checked={!!m.showChordTab}
+              onChange={e => {
+                if (e.target.checked) {
+                  update({ harmony: { ...m, showChordTab: true } });
+                } else {
+                  const rest = { ...m };
+                  delete rest.showChordTab;
+                  update({ harmony: rest });
+                }
+              }} />
+            {t('study.chordTab')}
+          </label>}
         </div>
         <Button size="sm" variant="ghost" icon="close" aria-label={t('settings.models.remove') + ' · ' + t(types[kind])}
           onClick={() => detach(kind)} />
@@ -494,7 +507,7 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
       </div>
       <aside className={styles.stack + ' ' + styles.preview}>
         <h2>{t('ui.tonePreview')}</h2>
-        {valid && <StudyPlayer study={study} onMetronomeChange={attach} preview />}
+        {valid && <StudyPlayer study={study} onMetronomeChange={attach} preview editing />}
       </aside>
     </div>
     {pending && <ModalDialog open title={t('study.update')} onClose={() => setPending(undefined)}

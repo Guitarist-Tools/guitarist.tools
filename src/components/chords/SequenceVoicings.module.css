@@ -25,7 +25,11 @@
     font-size: var(--text-sm);
   }
   .actions, .strings, .rowHeader, .voices { flex-wrap: wrap; }
-  .actions label { flex: 1 1 15rem; }
+  .actions label {
+    flex: 1 1 max-content;
+    min-block-size: var(--target-size);
+    cursor: pointer;
+  }
   .strings { gap: var(--space-1); }
   .strings button {
     min-inline-size: 2rem;
@@ -104,7 +108,8 @@
   }
   .row:not([data-original="true"]) .cell { border-block-start: 2px solid var(--accent-primary); }
   .symbol { font-size: var(--text-sm); font-weight: var(--weight-semibold); }
-  .symbol small { color: var(--text-secondary); margin-inline-end: var(--space-1); }
+  .symbol small { color: var(--text-secondary); }
+  .symbol small:first-child { margin-inline-end: var(--space-1); }
   .voices, .locks label { font-size: var(--text-xs); color: var(--text-secondary); }
   .voices { justify-content: center; }
   .voices b { color: var(--text-primary); }

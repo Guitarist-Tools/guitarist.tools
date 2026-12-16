@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultTabLibrary, setFretAtCursor } from '../domain/tabBuilder';
 import { newTranscription } from '../domain/transcription';
 import { DEFAULT_GUITAR_TUNING_CONFIG } from '../domain/tuning';
-import { readDesktopDocument } from './desktopStorage';
+import { readDesktopDocument, writeDesktopDocument } from './desktopStorage';
 import {
   __resetTabLibraryCacheForTests,
   cancelPendingTabLibraryPersist,
+  flushTabLibraryToDisk,
   loadTabLibrary,
+  persistTabLibraryChange,
   reloadTabLibraryFromDisk,
   resetAndReloadTabLibraryFromDisk,
   saveTabLibrary,
@@ -43,6 +45,136 @@ describe('tabLibraryDb async sync ordering', () => {
     }
     __resetTabLibraryCacheForTests();
     vi.unstubAllGlobals();
+  });
+
+  it('publishes only confirmed desktop writes and allows a failed request to retry', async () => {
+    const base = await resetAndReloadTabLibraryFromDisk();
+    const update = (state: typeof base) => ({ ...state, tabs: state.tabs.slice(1) });
+    const event = vi.fn();
+    window.addEventListener('gt:tab-library-updated', event);
+    vi.mocked(writeDesktopDocument).mockRejectedValueOnce(new Error('disk full'));
+    await expect(persistTabLibraryChange(update)).rejects.toThrow('Failed to save');
+    expect(await loadTabLibrary()).toBe(base);
+    expect(event).not.toHaveBeenCalled();
+
+    const retry = persistTabLibraryChange(update);
+    const duplicate = persistTabLibraryChange(state => state);
+    await vi.waitFor(() => expect(writeCalls).toHaveLength(1));
+    expect(await loadTabLibrary()).toBe(base);
+    writeCalls.shift()!.resolve();
+    const saved = await retry;
+    expect(saved).toEqual(update(base));
+    expect(await duplicate).toBe(saved);
+    expect(await loadTabLibrary()).toBe(saved);
+    expect(event).toHaveBeenCalledTimes(1);
+    expect(writeCalls).toHaveLength(0);
+  });
+
+  it('rebases a pending external edit on a concurrent UI change without losing either', async () => {
+    const base = await resetAndReloadTabLibraryFromDisk();
+    const change = persistTabLibraryChange(state => ({ ...state, tabs: state.tabs.slice(1) }));
+    await vi.waitFor(() => expect(writeCalls).toHaveLength(1));
+    const ui = { ...base, folders: base.folders.slice(1) };
+    const save = saveTabLibrary(ui);
+    expect(writeCalls).toHaveLength(1);
+    writeCalls.shift()!.resolve();
+    await vi.waitFor(() => expect(writeCalls).toHaveLength(1));
+    const final = writeCalls.shift()!;
+    final.resolve();
+    const merged = { ...ui, tabs: base.tabs.slice(1) };
+    expect(JSON.parse(final.payload)).toEqual(merged);
+    await save;
+    expect(await change).toEqual(merged);
+    expect(await loadTabLibrary()).toEqual(merged);
+    expect(writeCalls).toHaveLength(0);
+  });
+
+  it('runs update once when memoryCache is unchanged while beforeCommit guards post-I/O races', async () => {
+    const base = await resetAndReloadTabLibraryFromDisk();
+    const update = vi.fn((state: typeof base) => ({ ...state, tabs: state.tabs.slice(1) }));
+    const beforeCommit = vi.fn();
+    const change = persistTabLibraryChange(update, beforeCommit);
+    await vi.waitFor(() => expect(writeCalls).toHaveLength(1));
+    writeCalls.shift()!.resolve();
+    const saved = await change;
+    expect(saved).toEqual({ ...base, tabs: base.tabs.slice(1) });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(beforeCommit).toHaveBeenCalledTimes(1);
+    expect(beforeCommit).toHaveBeenCalledWith(base);
+  });
+
+  it('restores the saved snapshot if a draft opens during the desktop write', async () => {
+    const base = await resetAndReloadTabLibraryFromDisk();
+    let editing = false;
+    const update = vi.fn((state: typeof base) => {
+      if (editing) throw new Error('draft opened');
+      return { ...state, tabs: state.tabs.slice(1) };
+    });
+    const beforeCommit = vi.fn(() => {
+      if (editing) throw new Error('draft opened');
+    });
+    const change = persistTabLibraryChange(update, beforeCommit);
+    await vi.waitFor(() => expect(writeCalls).toHaveLength(1));
+    editing = true;
+    writeCalls.shift()!.resolve();
+    await vi.waitFor(() => expect(writeCalls).toHaveLength(1));
+    const rollback = writeCalls.shift()!;
+    rollback.resolve();
+    await expect(change).rejects.toThrow('draft opened');
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(beforeCommit).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(rollback.payload)).toEqual(base);
+    expect(await loadTabLibrary()).toBe(base);
+  });
+
+  it.each([
+    '{"version":1,"folders":[],"tabs":[null]}',
+    '{"version":1,"folders":[],"tabs":[{"id":"x"}]}',
+    '{"version":1,"folders":[{"name":"f"}],"tabs":[]}',
+  ])('fails closed when tab-library.json contains corrupt entries (%s)', async (corruptJson) => {
+    const read = vi.mocked(readDesktopDocument);
+    read.mockResolvedValueOnce(corruptJson);
+    await expect(loadTabLibrary(true)).rejects.toThrow('Could not read');
+    read.mockResolvedValueOnce(corruptJson);
+    await resetAndReloadTabLibraryFromDisk();
+    await expect(loadTabLibrary(true)).rejects.toThrow('Could not read');
+    await expect(persistTabLibraryChange(state => ({ ...state, tabs: [] }))).rejects.toThrow('Could not read');
+    expect(writeCalls).toHaveLength(0);
+  });
+
+  it('never replaces an unreadable desktop library with defaults on an external write', async () => {
+    vi.mocked(readDesktopDocument).mockResolvedValueOnce('invalid');
+    await expect(persistTabLibraryChange(state => state)).rejects.toThrow('Could not read');
+    expect(writeCalls).toHaveLength(0);
+  });
+
+  it('keeps cached defaults read-only for tools after switching to a damaged library', async () => {
+    const read = vi.mocked(readDesktopDocument);
+    read.mockResolvedValueOnce('{"version":1,"tabs":{}}');
+    const fallback = await resetAndReloadTabLibraryFromDisk();
+    expect(await loadTabLibrary()).toBe(fallback);
+    await expect(loadTabLibrary(true)).rejects.toThrow('Could not read');
+    await expect(persistTabLibraryChange(state => ({ ...state, tabs: [] }))).rejects.toThrow('Could not read');
+    await flushTabLibraryToDisk();
+    expect(writeCalls).toHaveLength(0);
+
+    const recovered = { ...createDefaultTabLibrary(), tabs: [] };
+    read.mockResolvedValueOnce(JSON.stringify(recovered));
+    await reloadTabLibraryFromDisk();
+    expect(await persistTabLibraryChange(state => state)).toEqual(recovered);
+  });
+
+  it('does not promote a fallback on I/O failure and accepts a successful backup restore', async () => {
+    vi.mocked(readDesktopDocument).mockRejectedValueOnce(new Error('disk offline'));
+    await loadTabLibrary();
+    await expect(persistTabLibraryChange(state => ({ ...state, tabs: [] }))).rejects.toThrow('Could not read');
+    expect(writeCalls).toHaveLength(0);
+
+    const backup = createDefaultTabLibrary();
+    const saving = saveTabLibrary(backup);
+    writeCalls.shift()!.resolve();
+    await saving;
+    expect(await loadTabLibrary(true)).toBe(backup);
   });
 
   it('keeps a fret edit made during a sync reload even when the other device listened later', async () => {
@@ -238,6 +370,9 @@ describe('tabLibraryDb async sync ordering', () => {
 
     const p1 = saveTabLibrary(first);
     const p2 = saveTabLibrary(second);
+    const pendingEdit = vi.fn(() => first);
+    const edit = persistTabLibraryChange(pendingEdit);
+    await Promise.resolve();
     expect(writeCalls).toHaveLength(1);
 
     let cancelResolved = false;
@@ -251,6 +386,8 @@ describe('tabLibraryDb async sync ordering', () => {
     // Completing the first in-flight write unblocks cancel and must NOT start a second write!
     writeCalls.shift()!.resolve();
     await Promise.all([p1, p2, cancelPromise]);
+    await expect(edit).rejects.toThrow('Desktop storage changed');
+    expect(pendingEdit).not.toHaveBeenCalled();
     expect(cancelResolved).toBe(true);
     expect(writeCalls).toHaveLength(0);
   });

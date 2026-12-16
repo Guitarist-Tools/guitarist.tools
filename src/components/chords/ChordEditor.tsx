@@ -10,6 +10,8 @@ import {
   type ChordShape,
   type ChordSpec,
 } from '../../domain/chordVoicings';
+import { canOmitRoot } from '../../domain/chordCatalog';
+import { setRootless } from '../../domain/chordColors';
 import type { AccidentalStyle } from '../../domain/exercisePrefs';
 import type { FretCountOption } from '../../domain/modes/types';
 import type { GuitarTuningConfig } from '../../domain/tuning';
@@ -229,7 +231,7 @@ function BassAndSpacingControls({
         >
           {slash ? CHORD_NOTE_NAMES.map((_, pc) => (
             <option key={pc} value={pc}>{formatChordNote(pc, accidentalStyle, chord)}</option>
-          )) : bassIntervals.map((interval, index) => (
+          )) : bassIntervals.map((interval, index) => chord.rootless && index === 0 ? null : (
             <option key={index} value={index}>
               {t(index === 0 ? 'chords.editor.rootBass' : 'chords.editor.invertedBass', {
                 index,
@@ -249,6 +251,13 @@ function BassAndSpacingControls({
           onChange={(spacing) => onChange({ ...chord, spacing })}
         />
       </div>
+      {canOmitRoot(chord) && (
+        <label className={styles.rootless}>
+          <input type="checkbox" checked={!!chord.rootless}
+            onChange={event => onChange(setRootless(chord, event.target.checked))} />
+          {t('chords.editor.rootless')}
+        </label>
+      )}
     </div>
   );
 }
@@ -297,7 +306,7 @@ export function ChordEditor({
 
   const changeChord = (next: ChordSpec) => {
     const intervals = getChordQuality((next.lower ?? next).quality).intervals;
-    const resolved = next.inversion < intervals.length ? next : { ...next, inversion: 0 };
+    const resolved = next.inversion < intervals.length ? next : { ...next, inversion: next.rootless ? 1 : 0 };
     const matched = matchShapeChoices(resolved, tuning, numFrets, frets, choices);
     const context = chord.rootPc === resolved.rootPc && !chord.lower && !resolved.lower
       ? { source: selected?.parent, previousGroups: groups }
@@ -324,6 +333,7 @@ export function ChordEditor({
     changeChord({
       ...chord,
       inversion: 0,
+      rootless: undefined,
       bassPc: value === 'slash' ? lowerRoot : undefined,
       lower: value === 'poly' ? { rootPc: lowerRoot, quality: 'major' } : undefined,
     });
@@ -398,7 +408,7 @@ export function ChordEditor({
           <MobileDisclosure
             className={styles.voicingDisclosure}
             label={`${t(construction === 'slash' ? 'chords.editor.slashBass' : chord.lower ? 'chords.editor.lowerInversion' : 'chords.editor.inversion')} & ${t('chords.editor.spacing')}`}
-            summaryHint={t(`chords.editor.${chord.spacing}`)}
+            summaryHint={[t(`chords.editor.${chord.spacing}`), chord.rootless && t('chords.editor.rootless')].filter(Boolean).join(' · ')}
             icon="tune"
           >
             <BassAndSpacingControls

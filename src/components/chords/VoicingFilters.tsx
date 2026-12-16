@@ -35,7 +35,16 @@ function VoicingSelectFields({
         onChange={e => onChange({ bass: e.target.value as VoicingOptions['bass'] })}>
         <option value="free">{t('voicing.allow')}</option>
         <option value="keep">{t('voicing.preserve')}</option>
-        <option value="root">{t('voicing.root')}</option>
+        <option value="root" disabled={options.root === 'rootless'}>{t('voicing.root')}</option>
+      </select>
+    </label>
+    <label>{t('voicing.rootPolicy')}
+      <select value={options.root ?? ''}
+        onChange={e => onChange({ root: (e.target.value || undefined) as VoicingOptions['root'] })}>
+        <option value="">{t('voicing.written')}</option>
+        <option value="include">{t('voicing.include')}</option>
+        <option value="optional">{t('voicing.optional')}</option>
+        <option value="rootless" disabled={options.bass === 'root'}>{t('chords.editor.rootless')}</option>
       </select>
     </label>
     <label>{t('voicing.priority')}
@@ -77,6 +86,11 @@ export function VoicingFilters(props: VoicingFiltersProps) {
             onClick={() => onToggleString(n)}>{n}</button>
         ))}
       </div>
+      <label>
+        <input type="checkbox" checked={!!options.extensions}
+          onChange={e => onChange({ extensions: e.target.checked })} />
+        {t('voicing.extensions')}
+      </label>
       <label>
         <input type="checkbox" checked={options.loop ?? true}
           onChange={e => onChange({ loop: e.target.checked })} />

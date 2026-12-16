@@ -199,7 +199,7 @@ export function identifySourceChord(
   let best: ChordSpec | undefined;
   let fewestMembers = Infinity;
   for (const quality of CHORD_QUALITIES) {
-    if (!quality.required.every(member => retained.includes(member))
+    if (!quality.required.every(member => (chord.rootless && member === 0) || retained.includes(member))
       || !retained.every(member => quality.intervals.includes(member))) continue;
     const bassIndex = quality.intervals.findIndex(n => (chord.rootPc + n) % 12 === bass);
     if (bassIndex < 0 && !hasIndependentBass) continue;

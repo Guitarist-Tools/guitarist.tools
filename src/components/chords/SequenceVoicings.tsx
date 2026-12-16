@@ -50,7 +50,7 @@ function comparisonStudy(row: ChordSequence, options: VoicingOptions, study?: St
     };
   }
   const base = newStudy(inferTuningInstrument(row.tuning));
-  const harmony = fromSequence(base, row);
+  const harmony = { ...fromSequence(base, row), showChordTab: true };
   if (cleaned) harmony.voicingOptions = cleaned;
   return {
     ...base,

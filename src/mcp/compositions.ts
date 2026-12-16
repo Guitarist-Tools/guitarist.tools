@@ -12,7 +12,7 @@ import { inferTuningInstrument } from '../domain/tuning';
 import type { PracticeData } from '../domain/types';
 import { en } from '../i18n/locales/en';
 import type { TranslateFn } from '../i18n/useI18n';
-import { assertArgumentKeys, boundedInteger, McpToolError, optionalInteger, optionalString } from './arguments';
+import { assertArgumentKeys, boundedInteger, creationId, McpToolError, objectField, optionalInteger, optionalString } from './arguments';
 import { loadMcpLibrary, resolveTabExcerpt } from './library';
 import type { ToolContext, ToolRequest } from './tools';
 
@@ -29,11 +29,6 @@ const materialFields = {
 const kinds = Object.keys(materialFields) as Material['kind'][];
 const headerKeys = ['kind', 'version', 'instrument', 'title', 'revision', 'id', 'basedOnRevision'];
 const fallbackT: TranslateFn = (key) => en[key];
-
-function object(value: unknown, field: string): Fields {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new McpToolError(`${field} must be an object.`);
-  return value as Fields;
-}
 
 export function visibleStudies({ data, mode, t }: ToolContext) {
   const hidden = hiddenExerciseIds(data.exerciseVisibility);
@@ -69,7 +64,7 @@ function find(context: ToolContext, exercise: boolean, args: Fields): Draft {
 }
 
 async function importTab(context: ToolContext, input: unknown): Promise<TabMaterial> {
-  const fields = object(input, 'tabSource');
+  const fields = objectField(input, 'tabSource');
   assertArgumentKeys(fields, ['tabId', 'startBar', 'endBar', 'section']);
   const tabId = optionalString(fields.tabId, 'tabId');
   if (!tabId) throw new McpToolError('tabSource.tabId is required. Use search_library.');
@@ -119,7 +114,7 @@ function buildMaterial(context: ToolContext, input: Fields, base?: Material): Ma
   if (input.version !== undefined && input.version !== 1) throw new McpToolError('Unsupported material version.');
   if (name === 'scale' && fields.settings !== undefined) {
     const defaults = base?.kind === 'scale' ? base.settings : DEFAULT_ADVANCED_HEATMAP;
-    const settings = object(fields.settings, 'settings');
+    const settings = objectField(fields.settings, 'settings');
     assertArgumentKeys(settings, [...Object.keys(defaults), 'symmetricRootPc']);
     fields.settings = { ...defaults, ...settings };
   }
@@ -142,7 +137,7 @@ function buildMaterial(context: ToolContext, input: Fields, base?: Material): Ma
 function pinMaterials(data: PracticeData, study: Study, fields: Fields, refs: unknown) {
   if (!Array.isArray(refs) || refs.length > kinds.length) throw new McpToolError('Use at most one reference per material kind.');
   for (const ref of refs) {
-    const entry = object(ref, 'Material reference');
+    const entry = objectField(ref, 'Material reference');
     assertArgumentKeys(entry, ['id', 'revision']);
     const saved = data.studies?.find((row) => row.id === entry.id && row.revision === entry.revision)?.value;
     if (!saved || saved.kind === 'study' || saved.instrument !== study.instrument) {
@@ -172,7 +167,7 @@ function updatedViews(base: Study, study: Study): Study['views'] {
 async function draft(
   context: ToolContext, args: Fields, exercise: boolean, id: string, prior?: Draft,
 ): Promise<Draft> {
-  const fields = args.definition === undefined ? {} : { ...object(args.definition, 'definition') };
+  const fields = args.definition === undefined ? {} : { ...objectField(args.definition, 'definition') };
   const instrument = context.mode.instrument.id;
   if (fields.instrument !== undefined && fields.instrument !== instrument) throw new McpToolError('Use the active instrument.');
   if (fields.version !== undefined && fields.version !== 1) throw new McpToolError('Unsupported definition version.');
@@ -205,7 +200,7 @@ async function draft(
   for (const kind of inline) {
     if (fields[kind] === null) fields[kind] = undefined;
     else {
-      const patch = object(fields[kind], kind);
+      const patch = objectField(fields[kind], kind);
       if (patch.kind && patch.kind !== kind) throw new McpToolError(`Expected ${kind} material.`);
       // A validated draft may be submitted verbatim. Retain an unchanged pinned revision.
       const saved = typeof patch.id === 'string'
@@ -240,16 +235,6 @@ async function draft(
   return study;
 }
 
-// A retry produces the same legal ID without storing a second request log.
-async function creationId(requestId: unknown, exercise: boolean) {
-  if (typeof requestId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(requestId)) {
-    throw new McpToolError('Use a unique requestId of 1–128 letters, digits, dots, colons, underscores or hyphens.');
-  }
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(requestId));
-  const hex = Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('');
-  return `${exercise ? 'custom' : 'material'}-${hex}`;
-}
-
 export async function compositionTool({ tool, arguments: args }: Pick<ToolRequest, 'tool' | 'arguments'>, context: ToolContext) {
   const exercise = tool.endsWith('exercise') || tool.endsWith('exercises');
   const action = tool.split('_')[0];
@@ -262,7 +247,7 @@ export async function compositionTool({ tool, arguments: args }: Pick<ToolReques
   const creates = action === 'create' || action === 'duplicate';
   assertArgumentKeys(args, ['definition', 'tabSource', ...(exercise ? ['materials'] : []),
     ...(needsPrior ? ['id', 'expectedRevision'] : []), ...(creates ? ['requestId'] : [])]);
-  const id = creates ? await creationId(args.requestId, exercise) : String(args.id ?? 'custom-validation');
+  const id = creates ? await creationId(args.requestId, exercise ? 'custom' : 'material') : String(args.id ?? 'custom-validation');
   const existing = (state: PracticeData) => state.studies?.find((entry) => entry.id === id);
   const saved = (state: PracticeData) => {
     const value = existing(state)?.value;

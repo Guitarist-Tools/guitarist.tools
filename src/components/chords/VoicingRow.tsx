@@ -63,7 +63,10 @@ function VoicingCell({
   const fixedBass = spec.bassPc !== undefined || !!spec.lower;
 
   return <div className={styles.cell}>
-    <div className={styles.symbol}><small>{position}</small> {symbol}</div>
+    <div className={styles.symbol}>
+      <small>{position}</small> {symbol}
+      {spec.rootless && <small> · {t('chords.editor.rootless')}</small>}
+    </div>
     {frets && pitches?.length ? <>
       <ChordShapeThumbnail
         diagram={chordDiagram(frets, tuning, { chord: spec, accidentalStyle, leftHanded })}

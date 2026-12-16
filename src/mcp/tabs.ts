@@ -9,11 +9,12 @@ import { loadTabLibrary, persistTabLibraryChange } from '../state/tabLibraryDb';
 import { collectAvailableTabCandidates } from '../tracks/tabSyncMath';
 import { assertArgumentKeys, boundedInteger, creationId, McpToolError, optionalInteger, optionalString } from './arguments';
 import { describeTab } from './library';
-import { parseTabBars } from './tabBars';
+import { MAX_TAB_BARS, MAX_TAB_COLUMNS, parseTabBars } from './tabBars';
 import type { ToolContext } from './tools';
 
 type Args = Record<string, unknown>;
 const editFields = ['title', 'artist', 'folderId', 'bpm', 'capo', 'trackName', 'bars'];
+const UNSAVED_TAB_ERROR = 'Save or discard unsaved edits to this tab first.';
 
 function page(args: Args, count: number, size: number, max: number) {
   const offset = boundedInteger(optionalInteger(args.offset, 'offset') ?? 0, 'offset', 0);
@@ -112,7 +113,17 @@ function replaceBars(args: Args, { track, doc, tuning }: Selection) {
     const prior = track.bars[offset + i]!;
     return bar.beats !== (prior.beats ?? 4) || bar.beatType !== (prior.beatType ?? 4);
   })) throw new McpToolError('Keep the meter aligned across tracks.');
-  return start === undefined ? bars : [...track.bars.slice(0, offset), ...bars, ...track.bars.slice(offset + bars.length)];
+  const merged = start === undefined
+    ? bars
+    : [...track.bars.slice(0, offset), ...bars, ...track.bars.slice(offset + bars.length)];
+  if (merged.length > MAX_TAB_BARS) {
+    throw new McpToolError(`Tabs support at most ${MAX_TAB_BARS} bars.`);
+  }
+  const totalColumns = merged.reduce((sum, bar) => sum + bar.columns.length, 0);
+  if (totalColumns > MAX_TAB_COLUMNS) {
+    throw new McpToolError(`Tabs support at most ${MAX_TAB_COLUMNS} total steps across all bars.`);
+  }
+  return merged;
 }
 
 function editDocument(args: Args, selected: Selection, context: ToolContext, now: number, library: TabLibraryState) {
@@ -120,7 +131,7 @@ function editDocument(args: Args, selected: Selection, context: ToolContext, now
   if (typeof args.expectedUpdatedAt !== 'string' || args.expectedUpdatedAt !== doc.updatedAt) {
     throw new McpToolError('The tab changed. Call read_tab and retry with its updatedAt.');
   }
-  if (context.hasUnsavedTab?.(doc.id)) throw new McpToolError('Save or discard unsaved edits to this tab first.');
+  if (context.hasUnsavedTab?.(doc.id)) throw new McpToolError(UNSAVED_TAB_ERROR);
   if (!editFields.some(key => args[key] !== undefined)) throw new McpToolError('Supply at least one field to edit.');
   if (args.allowResize !== undefined && typeof args.allowResize !== 'boolean') throw new McpToolError('allowResize must be boolean.');
   if (args.bars === undefined && (args.startBar !== undefined || args.allowResize)) {
@@ -173,14 +184,21 @@ export async function tabTool(tool: string, args: Args, context: ToolContext) {
 
   assertArgumentKeys(args, ['tabId', 'expectedUpdatedAt', 'startBar', 'allowResize', ...editFields]);
   const now = Date.now();
+  let targetDocId: string | null = null;
+  const checkUnsaved = () => {
+    if (targetDocId && context.hasUnsavedTab?.(targetDocId)) {
+      throw new McpToolError(UNSAVED_TAB_ERROR);
+    }
+  };
   const saved = await persistTabLibraryChange(state => {
     const library = visible(state);
     const selected = locate(library, tabId);
+    targetDocId = selected.doc.id;
     // Advanced may display a tab at the root while its Classic folder is hidden.
     const tabs = state.tabs.map(doc => doc.id === selected.doc.id
       ? editDocument(args, { ...selected, doc }, context, now, library)
       : doc);
     return { ...state, tabs };
-  });
+  }, checkUnsaved);
   return summary(locate(visible(saved), tabId));
 }

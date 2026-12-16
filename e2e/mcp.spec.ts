@@ -84,6 +84,7 @@ test('MCP edits a saved tab in My Tabs and reuses the changed bar in an exercise
 });
 
 test('MCP follows an open saved score and leaves an unsaved tab alone', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
   await gotoAppRoute(page, '#/tabs');
   await page.getByRole('button', { name: /New Tab/i }).first().click();
   const title = page.getByRole('textbox', { name: 'Tab title' });
@@ -107,6 +108,7 @@ test('MCP follows an open saved score and leaves an unsaved tab alone', async ({
     .toMatchObject({ ok: false, error: /unsaved/ });
   await expect(title).toHaveValue('My draft');
   expect(await call(page, 'read_tab', { tabId })).toMatchObject({ data: { title: 'Edited riff' } });
+  errors.assertClean();
 });
 
 test('MCP saves a playable excerpt without interrupting a draft or an active session', async ({ page }) => {

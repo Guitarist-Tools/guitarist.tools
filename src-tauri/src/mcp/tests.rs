@@ -330,6 +330,7 @@ fn assert_tab_tools(tools: &[Value]) {
     assert_eq!(create["required"], json!(["requestId", "title", "bars"]));
     assert_eq!(edit["required"], json!(["tabId", "expectedUpdatedAt"]));
     let bars = &create["properties"]["bars"];
+    assert_eq!(bars["maxItems"], 1024);
     assert_eq!(bars["items"]["required"], json!(["columns"]));
     assert_eq!(edit["properties"]["bars"], *bars);
     assert_eq!(edit["properties"]["startBar"]["minimum"], 1);

@@ -5,6 +5,7 @@ import type { TabBar } from '../domain/tabModel';
 import { DEFAULT_GUITAR_TUNING_CONFIG, DEFAULT_BASS_TUNING_CONFIG } from '../domain/tuning';
 import { createInitialPracticeData } from '../state/storage';
 import { loadTabLibrary, persistTabLibraryChange } from '../state/tabLibraryDb';
+import { MAX_TAB_BARS, MAX_TAB_STEPS_PER_BAR } from './tabBars';
 import { handleTool, type ToolContext } from './tools';
 
 vi.mock('../state/tabLibraryDb', () => ({ loadTabLibrary: vi.fn(), persistTabLibraryChange: vi.fn() }));
@@ -35,7 +36,12 @@ async function run(tool: string, args: Record<string, unknown>) {
 beforeEach(() => {
   state = createDefaultTabLibrary();
   vi.mocked(loadTabLibrary).mockImplementation(async () => state);
-  vi.mocked(persistTabLibraryChange).mockImplementation(async apply => state = apply(state));
+  vi.mocked(persistTabLibraryChange).mockImplementation(async (apply, beforeCommit) => {
+    const next = apply(state);
+    if (next !== state) beforeCommit?.(state);
+    state = next;
+    return state;
+  });
 });
 
 describe('MCP My Tabs', () => {
@@ -157,5 +163,80 @@ describe('MCP My Tabs', () => {
     const prior = state;
     expect(await call('create_tab', { ...create, ...patch })).toMatchObject({ ok: false });
     expect(state).toBe(prior);
+  });
+
+  it('rejects unknown fields on chordSpec and chordSpec.lower and sanitizes valid specs', async () => {
+    const validSpec = { rootPc: 0, quality: 'major', inversion: 0, spacing: 'any' };
+    const prior = state;
+    expect(await call('create_tab', {
+      ...create,
+      requestId: 'bad-spec-key',
+      bars: [{ columns: [{ chordSpec: { ...validSpec, extra: 'injected' } }] }],
+    })).toMatchObject({ ok: false });
+    expect(await call('create_tab', {
+      ...create,
+      requestId: 'bad-lower-key',
+      bars: [{ columns: [{ chordSpec: { ...validSpec, lower: { rootPc: 7, quality: 'major', extra: true } } }] }],
+    })).toMatchObject({ ok: false });
+    expect(state).toBe(prior);
+
+    const { tabId } = await run('create_tab', {
+      ...create,
+      requestId: 'clean-spec',
+      bars: [{
+        columns: [{
+          chordSpec: { ...validSpec, rootless: false, lower: { rootPc: 7, quality: 'major' } },
+        }],
+      }],
+    });
+    const savedSpec = state.tabs.find(t => `builder:${t.id}` === tabId)!.bars[0]!.columns[0]!.chordSpec;
+    expect(savedSpec).toEqual({
+      rootPc: 0, quality: 'major', inversion: 0, spacing: 'any',
+      lower: { rootPc: 7, quality: 'major' },
+    });
+    expect('rootless' in (savedSpec as unknown as Record<string, unknown>)).toBe(false);
+  });
+
+  it('enforces max bar count and cumulative step budget across bars', async () => {
+    const prior = state;
+    const tooManyBars = Array.from({ length: MAX_TAB_BARS + 1 }, () => ({ columns: [{}] }));
+    expect(await call('create_tab', {
+      ...create,
+      requestId: 'too-many-bars',
+      bars: tooManyBars,
+    })).toMatchObject({ ok: false, error: /1024/ });
+
+    // 62 * 4096 = 253,952 > 250,000 cumulative columns while each bar is within per-bar limit
+    const denseBar = { columns: Array.from({ length: MAX_TAB_STEPS_PER_BAR }, () => ({})) };
+    const tooManySteps = Array.from({ length: 62 }, () => denseBar);
+    expect(await call('create_tab', {
+      ...create,
+      requestId: 'too-many-steps',
+      bars: tooManySteps,
+    })).toMatchObject({ ok: false, error: /250000/ });
+    expect(state).toBe(prior);
+  });
+
+  it('skips explicit undefined optional fields on bars, columns, and notes', async () => {
+    const { tabId } = await run('create_tab', {
+      ...create,
+      requestId: 'explicit-undefined',
+      bars: [{
+        section: undefined,
+        bpm: undefined,
+        columns: [{
+          annotation: undefined,
+          chordSpec: undefined,
+          notes: [{ stringIndex: 0, fret: 5, finger: undefined, technique: undefined }],
+        }],
+      }],
+    });
+    const savedBar = state.tabs.find(t => `builder:${t.id}` === tabId)!.bars[0]!;
+    expect('section' in savedBar).toBe(false);
+    expect('bpm' in savedBar).toBe(false);
+    expect('annotation' in savedBar.columns[0]!).toBe(false);
+    expect('chordSpec' in savedBar.columns[0]!).toBe(false);
+    expect('finger' in savedBar.columns[0]!.notes[0]!).toBe(false);
+    expect('technique' in savedBar.columns[0]!.notes[0]!).toBe(false);
   });
 });

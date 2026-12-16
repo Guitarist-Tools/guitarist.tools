@@ -303,7 +303,7 @@ fn tab_write_schema(for_edit: bool) -> Value {
         "capo": {"type": "integer", "minimum": 0, "maximum": 12},
         "trackName": {"type": "string", "minLength": 1, "maxLength": 100},
         "bars": {
-            "type": "array", "minItems": 1, "items": bar,
+            "type": "array", "minItems": 1, "maxItems": 1024, "items": bar,
             "description": "Native bars as returned by read_tab. Column IDs, indices, stepsPerBar and MIDI pitches are derived.",
             "examples": [[{"beats": 2, "beatType": 8, "columns": [
                 {"notes": [{"stringIndex": 0, "fret": 5, "durationSteps": 1}]}, {"restDurationSteps": 1}

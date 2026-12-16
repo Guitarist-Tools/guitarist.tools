@@ -89,13 +89,31 @@ describe('tabLibraryDb async sync ordering', () => {
     expect(writeCalls).toHaveLength(0);
   });
 
+  it('runs update once when memoryCache is unchanged while beforeCommit guards post-I/O races', async () => {
+    const base = await resetAndReloadTabLibraryFromDisk();
+    const update = vi.fn((state: typeof base) => ({ ...state, tabs: state.tabs.slice(1) }));
+    const beforeCommit = vi.fn();
+    const change = persistTabLibraryChange(update, beforeCommit);
+    await vi.waitFor(() => expect(writeCalls).toHaveLength(1));
+    writeCalls.shift()!.resolve();
+    const saved = await change;
+    expect(saved).toEqual({ ...base, tabs: base.tabs.slice(1) });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(beforeCommit).toHaveBeenCalledTimes(1);
+    expect(beforeCommit).toHaveBeenCalledWith(base);
+  });
+
   it('restores the saved snapshot if a draft opens during the desktop write', async () => {
     const base = await resetAndReloadTabLibraryFromDisk();
     let editing = false;
-    const change = persistTabLibraryChange(state => {
+    const update = vi.fn((state: typeof base) => {
       if (editing) throw new Error('draft opened');
       return { ...state, tabs: state.tabs.slice(1) };
     });
+    const beforeCommit = vi.fn(() => {
+      if (editing) throw new Error('draft opened');
+    });
+    const change = persistTabLibraryChange(update, beforeCommit);
     await vi.waitFor(() => expect(writeCalls).toHaveLength(1));
     editing = true;
     writeCalls.shift()!.resolve();
@@ -103,8 +121,25 @@ describe('tabLibraryDb async sync ordering', () => {
     const rollback = writeCalls.shift()!;
     rollback.resolve();
     await expect(change).rejects.toThrow('draft opened');
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(beforeCommit).toHaveBeenCalledTimes(1);
     expect(JSON.parse(rollback.payload)).toEqual(base);
     expect(await loadTabLibrary()).toBe(base);
+  });
+
+  it.each([
+    '{"version":1,"folders":[],"tabs":[null]}',
+    '{"version":1,"folders":[],"tabs":[{"id":"x"}]}',
+    '{"version":1,"folders":[{"name":"f"}],"tabs":[]}',
+  ])('fails closed when tab-library.json contains corrupt entries (%s)', async (corruptJson) => {
+    const read = vi.mocked(readDesktopDocument);
+    read.mockResolvedValueOnce(corruptJson);
+    await expect(loadTabLibrary(true)).rejects.toThrow('Could not read');
+    read.mockResolvedValueOnce(corruptJson);
+    await resetAndReloadTabLibraryFromDisk();
+    await expect(loadTabLibrary(true)).rejects.toThrow('Could not read');
+    await expect(persistTabLibraryChange(state => ({ ...state, tabs: [] }))).rejects.toThrow('Could not read');
+    expect(writeCalls).toHaveLength(0);
   });
 
   it('never replaces an unreadable desktop library with defaults on an external write', async () => {

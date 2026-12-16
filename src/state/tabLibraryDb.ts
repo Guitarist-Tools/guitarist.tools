@@ -39,10 +39,27 @@ let lastPersistedRevision = 0;
 let persistGeneration = 0;
 let persistedProjects: TabLibraryState['transcriptions'];
 
+function isRecord(val: unknown): val is Record<string, unknown> {
+  return val !== null && typeof val === 'object' && !Array.isArray(val);
+}
+
+function isValidFolderEntry(val: unknown): boolean {
+  return isRecord(val) && typeof val.id === 'string' && typeof val.name === 'string';
+}
+
+function isValidTabEntry(val: unknown): boolean {
+  return isRecord(val) && typeof val.id === 'string' && Array.isArray(val.bars);
+}
+
 function isValidLibraryState(val: unknown): val is TabLibraryState {
-  if (!val || typeof val !== 'object') return false;
-  const parsed = val as Partial<TabLibraryState>;
-  return parsed.version === 1 && Array.isArray(parsed.folders) && Array.isArray(parsed.tabs);
+  if (!isRecord(val)) return false;
+  return (
+    val.version === 1
+    && Array.isArray(val.folders)
+    && val.folders.every(isValidFolderEntry)
+    && Array.isArray(val.tabs)
+    && val.tabs.every(isValidTabEntry)
+  );
 }
 
 async function readDesktopLibrary(strict = false): Promise<TabLibraryState | null> {
@@ -51,7 +68,7 @@ async function readDesktopLibrary(strict = false): Promise<TabLibraryState | nul
     desktopReadFailed = false;
     if (raw === null) return null;
     const parsed: unknown = JSON.parse(raw);
-    if (!isValidLibraryState(parsed) || parsed.folders.some(folder => typeof folder?.name !== 'string')) {
+    if (!isValidLibraryState(parsed)) {
       throw new Error('Invalid tab library.');
     }
     return parsed;
@@ -469,9 +486,11 @@ export async function saveTabLibrary(state: TabLibraryState): Promise<void> {
 }
 
 /** A desktop tool must not publish a change until its write succeeds. The updater
- * may run again to check for a conflict or rebase onto intervening UI edits. */
+ * may run again to rebase onto intervening UI edits; `beforeCommit` re-checks
+ * external preconditions (such as unsaved editor drafts) right before committing. */
 export async function persistTabLibraryChange(
   update: (state: TabLibraryState) => TabLibraryState,
+  beforeCommit?: (snapshot: TabLibraryState) => void,
 ): Promise<TabLibraryState> {
   if (!isTauriRuntime()) throw new Error('Desktop storage is unavailable.');
   const generation = persistGeneration;
@@ -495,7 +514,7 @@ export async function persistTabLibraryChange(
       // Opening a draft during I/O can veto the change without touching the cache.
       latestRevision += 1;
       if (snapshot !== memoryCache) continue;
-      update(snapshot);
+      beforeCommit?.(snapshot);
       memoryCache = next;
       lastPersistedRevision = latestRevision;
       persistedProjects = next.transcriptions;

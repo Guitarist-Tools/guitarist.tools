@@ -22,6 +22,7 @@ import deck from '../metronome/MetronomeDeck.module.css';
 import { BarNumber } from './BarNumber';
 import { StudyTempo } from './StudyTempo';
 import { CompactTab } from './CompactTab';
+import { ChordTab } from './ChordTab';
 import styles from './Study.module.css';
 
 const EMPTY_MIDI_NOTES: readonly number[] = [];
@@ -41,6 +42,8 @@ interface Props {
   bpm?: number;
   workoutContext?: WorkoutContext;
   preview?: boolean;
+  /** The editor already has a persistent Chord TAB switch in its harmony module. */
+  editing?: boolean;
   showNotes?: boolean;
   shortcutScope?: 'study' | 'player';
   onEdit?: () => void;
@@ -97,7 +100,7 @@ export function StudyPlayer(props: Props) {
   return <StudyTransport key={props.study.id} {...props} />;
 }
 
-function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes, shortcutScope, onEdit, onPlayingChange, onMetronomeChange, onCreateExercise }: Props) {
+function StudyTransport({ study: source, bpm, workoutContext, preview, editing, showNotes, shortcutScope, onEdit, onPlayingChange, onMetronomeChange, onCreateExercise }: Props) {
   const { t } = useI18n();
   const { data } = usePractice();
   const metronomePanelId = useId();
@@ -108,6 +111,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes
   const [loop, setLoop] = useState<boolean>();
   const [range, setRange] = useState<StudyRange>();
   const [analysis, setAnalysis] = useState(false);
+  const [chordTabOverride, setChordTabOverride] = useState<boolean>();
   const [playing, setPlaying] = useState<Study>();
   const [error, setError] = useState(false);
   const [cursor, setCursor] = useState<Cursor>();
@@ -132,6 +136,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes
   const priorPass = useRef(0);
   const study = playing ?? source;
   const tab = study.tab;
+  const showChordTab = chordTabOverride ?? !!source.harmony?.showChordTab;
   const metronome = practicePattern ?? source.metronome;
   const click = clickOverride ?? source.click;
   const backing = backingOverride ?? source.backing;
@@ -212,6 +217,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes
             prev.beat === frame.beat &&
             prev.metronomeTick === frame.metronomeTick &&
             prev.chord === frame.chord &&
+            prev.occurrence === frame.occurrence &&
             prev.pass === frame.pass &&
             prev.count === frame.count &&
             prev.timeline.response === frame.timeline.response &&
@@ -389,6 +395,8 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes
             aria-label={t('common.reset') + ' · ' + t('tools.metronome')}
             onClick={handleResetMetronome}>{t('common.reset')}</Button>}
         </>}
+        {study.harmony && !editing && <label><input type="checkbox" checked={showChordTab}
+          onChange={e => setChordTabOverride(e.target.checked)} />{t('study.chordTab')}</label>}
         {study.harmony && !preview && <label><input type="checkbox" disabled={!!playing} checked={analysis}
           onChange={e => setAnalysis(e.target.checked)} />{t('study.heatmap')}</label>}
       </div>
@@ -401,6 +409,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes
       canSelectRange,
       changeRange,
       click,
+      editing,
       finish,
       from,
       handlePlayPause,
@@ -417,6 +426,7 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes
       practicePattern,
       preview,
       running,
+      showChordTab,
       source.metronome,
       speed,
       study.harmony,
@@ -540,6 +550,9 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, showNotes
         getNote={getFretboardNote}
       />
     </Card>}
+    {study.harmony && showChordTab && <ChordTab study={study} timeline={timeline}
+      playingBar={cursor?.bar} occurrence={cursor?.occurrence} countIn={!!cursor?.count}
+      selected={selected} tempo={tempo} />}
     {showTab && displayedTab && <CompactTab tab={displayedTab} headerTools={notes} bar={cursor?.bar ?? from} step={cursor?.step ?? -1}
       range={bounded} isPlaying={!!playing} onRange={canSelectRange ? changeRange : undefined} />}
     {!playing && summary && <HarmonicReview summary={summary} />}

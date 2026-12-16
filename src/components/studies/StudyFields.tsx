@@ -136,7 +136,10 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
       <label className={styles.field}>{t('chords.library')}
         <select value={source?.id ?? ''} onChange={e => {
           const next = saved.find(s => s.id === e.target.value);
-          if (next) { onChange(fromSequence(study, next)); setSelected(0); }
+          if (next) {
+            onChange({ ...fromSequence(study, next), showChordTab: value.showChordTab });
+            setSelected(0);
+          }
         }}>
           <option disabled value="">—</option>
           {saved.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}

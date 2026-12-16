@@ -512,11 +512,33 @@
       inset-block-start: calc(var(--landscape-safe-top, 0px) + var(--space-1));
     }
 
-    .toolbarCardMobile {
-      padding: 0.25rem 0.45rem;
+    .toolbarCard {
+      padding: 0.35rem 0.55rem;
+      gap: 0.35rem;
+    }
+
+    .mobileWrap {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .mobileBar {
+      flex: 0 0 auto;
+    }
+
+    .mobileExpandBtn {
+      margin-inline-start: 0;
+    }
+
+    .mobileSubRow {
+      flex: 1 1 auto;
+      gap: 0.35rem;
     }
 
     .mobileDrawer {
+      flex-basis: 100%;
       max-block-size: var(
         --mobile-drawer-max-block-size,
         calc(100dvh - 7rem - var(--landscape-safe-top, 0px) - var(--safe-bottom))

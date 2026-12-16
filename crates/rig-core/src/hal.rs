@@ -157,7 +157,24 @@ mod macos_hal {
         (status == 0 && rate > 0.0).then_some(rate)
     }
 
-    fn find_device_id_by_name(target_name: &str) -> Option<AudioDeviceID> {
+    fn device_has_streams_in_scope(
+        device_id: AudioDeviceID,
+        scope: AudioObjectPropertyScope,
+    ) -> bool {
+        let addr = AudioObjectPropertyAddress {
+            mSelector: kAudioDevicePropertyStreams,
+            mScope: scope,
+            mElement: kAudioObjectPropertyElementMaster,
+        };
+        let mut size: u32 = 0;
+        // SAFETY: `addr` and `size` are valid stack-allocated CoreAudio descriptors/outputs.
+        let status = unsafe {
+            AudioObjectGetPropertyDataSize(device_id, &raw const addr, 0, null(), &raw mut size)
+        };
+        status == 0 && size >= size_of::<AudioObjectID>() as u32
+    }
+
+    fn list_device_ids() -> Vec<AudioDeviceID> {
         let addr = AudioObjectPropertyAddress {
             mSelector: kAudioHardwarePropertyDevices,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -175,7 +192,7 @@ mod macos_hal {
             )
         };
         if status != 0 || size == 0 {
-            return None;
+            return Vec::new();
         }
         let count = (size as usize) / size_of::<AudioDeviceID>();
         let mut devices = vec![0u32; count];
@@ -191,11 +208,39 @@ mod macos_hal {
             )
         };
         if status != 0 {
-            return None;
+            return Vec::new();
         }
         devices
+    }
+
+    fn find_device_id_by_name(target_name: &str) -> Option<AudioDeviceID> {
+        list_device_ids()
             .into_iter()
             .find(|&id| get_device_name(id).as_deref() == Some(target_name))
+    }
+
+    /// Resolves a CoreAudio device matching `target_name` that actually exposes streams in the
+    /// requested direction (`is_input`). Needed for split-endpoint USB audio cables that register
+    /// separate input-only and output-only CoreAudio devices under the same display name.
+    fn find_device_id_for_direction(target_name: &str, is_input: bool) -> Option<AudioDeviceID> {
+        let scope = if is_input {
+            kAudioObjectPropertyScopeInput
+        } else {
+            kAudioObjectPropertyScopeOutput
+        };
+        let devices = list_device_ids();
+        devices
+            .iter()
+            .copied()
+            .find(|&id| {
+                get_device_name(id).as_deref() == Some(target_name)
+                    && device_has_streams_in_scope(id, scope)
+            })
+            .or_else(|| {
+                devices
+                    .into_iter()
+                    .find(|&id| get_device_name(id).as_deref() == Some(target_name))
+            })
     }
 
     fn get_first_stream_latency(device_id: AudioDeviceID, scope: AudioObjectPropertyScope) -> u32 {
@@ -236,7 +281,7 @@ mod macos_hal {
         is_input: bool,
         fallback_buffer: u32,
     ) -> (u32, u32, u32, u32) {
-        let Some(dev_id) = find_device_id_by_name(device_name) else {
+        let Some(dev_id) = find_device_id_for_direction(device_name, is_input) else {
             return (fallback_buffer, 0, 0, 0);
         };
         let scope = if is_input {

@@ -1118,7 +1118,7 @@ export const pt: TranslationDictionary = {
   'settings.sections.mcp': 'MCP',
   'settings.sections.data': 'Dados',
   'mcp.title': 'Servidor MCP local',
-  'mcp.access': 'Com o aplicativo aberto, assistentes conectados podem pesquisar na biblioteca, receber trechos de tablaturas, consultar escalas e acordes, ler, criar e editar rotinas e ajustar o metrônomo.',
+  'mcp.access': 'Com o aplicativo aberto, os assistentes podem pesquisar na biblioteca, listar pastas de tablaturas, ler, criar e editar tablaturas, exercícios, materiais e rotinas, consultar escalas e acordes e ajustar o metrônomo.',
   'mcp.token': 'Token de conexão',
   'mcp.copy': 'Copiar',
   'mcp.copied': 'Copiado.',

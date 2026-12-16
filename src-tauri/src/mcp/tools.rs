@@ -46,6 +46,8 @@ impl<R: Runtime> ServerHandler for Handler<R> {
             .with_instructions(concat!(
                 "Find arrangements with search_library, inspect passages with read_tab_excerpt, ",
                 "and use get_builder_catalog before choosing a generated exercise. ",
+                "For My Tabs, use list_tab_folders and create_tab. Before edit_tab, call ",
+                "read_tab for editable bars and updatedAt. Set startBar for partial edits. ",
                 "Use list_exercises and list_materials to find reusable definitions. ",
                 "To start from scratch call validate_exercise with definition.title, add musical ",
                 "fields to the returned draft and call create_exercise with a new requestId. ",
@@ -255,10 +257,127 @@ fn tool_definitions() -> Vec<Tool> {
             false,
         ),
     ];
+    tools.extend(tab_tools());
     tools.extend(composition_tools());
     tools.extend(theory_tools());
     tools.extend(metronome_tools());
     tools
+}
+
+fn tab_write_schema(for_edit: bool) -> Value {
+    let note = json!({
+        "type": "object", "required": ["stringIndex", "fret"],
+        "properties": {
+            "stringIndex": {"type": "integer", "minimum": 0, "maximum": 7, "description": "0 is the highest string."},
+            "fret": {"type": "integer", "minimum": 0, "maximum": 24},
+            "durationSteps": {"type": "integer", "minimum": 1},
+            "finger": {"enum": ["1", "2", "3", "4", "T"]},
+            "technique": {"enum": ["h", "p", "s", "b", "v", "pm"]}
+        }
+    });
+    let bar = json!({
+        "type": "object", "required": ["columns"],
+        "properties": {
+            "beats": {"type": "integer", "minimum": 1, "maximum": 128, "default": 4},
+            "beatType": {"enum": [1, 2, 4, 8, 16, 32], "default": 4},
+            "section": {"type": "string", "maxLength": 120},
+            "bpm": {"type": "integer", "minimum": 1, "maximum": 999},
+            "columns": {
+                "type": "array", "minItems": 1, "maxItems": 4096,
+                "description": "One column per equal time step. Use {} for a blank step and restDurationSteps for an explicit rest.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "notes": {"type": "array", "items": note},
+                        "restDurationSteps": {"type": "integer", "minimum": 1}
+                    }
+                }
+            }
+        }
+    });
+    let mut fields = json!({
+        "title": {"type": "string", "minLength": 1, "maxLength": 100},
+        "artist": {"type": "string", "maxLength": 200},
+        "folderId": {"type": ["string", "null"], "description": "Folder ID from list_tab_folders or null for the My Tabs root."},
+        "bpm": {"type": "integer", "minimum": 1, "maximum": 999},
+        "capo": {"type": "integer", "minimum": 0, "maximum": 12},
+        "trackName": {"type": "string", "minLength": 1, "maxLength": 100},
+        "bars": {
+            "type": "array", "minItems": 1, "items": bar,
+            "description": "Native bars as returned by read_tab. Column IDs, indices, stepsPerBar and MIDI pitches are derived.",
+            "examples": [[{"beats": 2, "beatType": 8, "columns": [
+                {"notes": [{"stringIndex": 0, "fret": 5, "durationSteps": 1}]}, {"restDurationSteps": 1}
+            ]}]]
+        }
+    });
+    let required = if for_edit {
+        fields["tabId"] = json!({"type": "string", "description": "Exact tabId from read_tab."});
+        fields["expectedUpdatedAt"] =
+            json!({"type": "string", "description": "Exact updatedAt from read_tab."});
+        fields["startBar"] = json!({
+            "type": "integer", "minimum": 1,
+            "description": "First bar to overwrite, counting from 1. Set this when editing a page of bars. Omitting it replaces the full track if bars are supplied."
+        });
+        fields["allowResize"] = json!({
+            "type": "boolean", "default": false,
+            "description": "Set true to change the total bar count when replacing a full single-track tab. Multitrack scores must keep their length."
+        });
+        vec!["tabId", "expectedUpdatedAt"]
+    } else {
+        fields["requestId"] =
+            json!({"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"});
+        fields["midiNotes"] = json!({
+            "type": "array", "minItems": 4, "maxItems": 8,
+            "description": "Open-string MIDI pitches from highest string to lowest. Defaults to the active tuning.",
+            "items": {"type": "integer", "minimum": 21, "maximum": 76}
+        });
+        vec!["requestId", "title", "bars"]
+    };
+    json!({
+        "type": "object", "additionalProperties": false, "properties": fields, "required": required, "minProperties": 3
+    })
+}
+
+fn tab_tools() -> [Tool; 4] {
+    [
+        tool(
+            "list_tab_folders",
+            "List visible My Tabs folders and their IDs. Follow nextOffset to browse more folders.",
+            json!({
+                "type": "object", "additionalProperties": false,
+                "properties": {
+                    "offset": {"type": "integer", "minimum": 0},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20}
+                }
+            }),
+            true,
+        ),
+        tool(
+            "read_tab",
+            "Read a My Tabs track with editable bars, metadata and updatedAt. Follow nextOffset for subsequent bars.",
+            json!({
+                "type": "object", "additionalProperties": false, "required": ["tabId"],
+                "properties": {
+                    "tabId": {"type": "string", "description": "Exact tabId beginning with builder: from search_library or create_tab."},
+                    "offset": {"type": "integer", "minimum": 0, "description": "Number of bars to skip."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 64, "default": 16}
+                }
+            }),
+            true,
+        ),
+        tool(
+            "create_tab",
+            "Save a new tab in My Tabs from structured bars. Reuse requestId to retry. Use the returned tabId with read_tab or tabSource.",
+            tab_write_schema(false),
+            false,
+        ),
+        tool(
+            "edit_tab",
+            "Update a saved My Tabs track. Omitted fields stay unchanged. Supply startBar with bars for a partial replacement.",
+            tab_write_schema(true),
+            false,
+        ),
+    ]
 }
 
 fn composition_definition(exercise: bool) -> Value {

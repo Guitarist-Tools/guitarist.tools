@@ -158,6 +158,11 @@ export default function TabBuilderPage() {
   const [viewedTrack, setViewedTrack] = useState<{ tabId: string; trackId: string } | null>(null);
   const [discardSeq, setDiscardSeq] = useState(0);
   const [excerpt, setExcerpt] = useState<{ tabId: string; study: Study; part: string }>();
+  // A saved local snapshot must not shadow a later library edit or let Undo restore its old score.
+  if (draftState && !draftState.dirty && draftState.tabId === activeTab?.id && draftState.doc.updatedAt !== activeTab.updatedAt) {
+    setDraftState(null);
+    setDiscardSeq(seq => seq + 1);
+  }
   if (excerpt && excerpt.tabId !== editingTabId) {
     setExcerpt(undefined);
   }
@@ -195,8 +200,8 @@ export default function TabBuilderPage() {
     const normalizedTitle = workingTab.title.trim() || t('tabs.newTab');
     const normalizedDoc =
       normalizedTitle === workingTab.title ? workingTab : { ...workingTab, title: normalizedTitle };
-    upsertTab(normalizedDoc);
-    setDraftState({ tabId: normalizedDoc.id, doc: normalizedDoc, dirty: false });
+    const saved = upsertTab(normalizedDoc);
+    setDraftState({ tabId: saved.id, doc: saved, dirty: false });
     showAppToast({ tone: 'info', message: t('tabs.saved', { name: normalizedTitle }) });
   }, [isDirty, t, upsertTab, workingTab]);
 

@@ -120,6 +120,38 @@ Standard notation approximates durations finer than a 128th note and tuplets out
 
 ## Desktop MCP
 
+### My Tabs
+
+Use `list_tab_folders` to find a folder by path. Pass its `id` as `folderId`, or use `null` for the root.
+`create_tab` saves a standalone score. Give each new tab a unique `requestId` and reuse it on retries.
+
+```json
+{
+  "requestId": "skips.1", "title": "Seven-string skips", "bpm": 60,
+  "midiNotes": [63, 58, 54, 49, 44, 39, 34],
+  "bars": [{
+    "beats": 7, "beatType": 8,
+    "columns": [
+      {"notes": [{"stringIndex": 6, "fret": 5}]},
+      {"notes": [{"stringIndex": 4, "fret": 5}]},
+      {"notes": [{"stringIndex": 2, "fret": 5}]},
+      {"notes": [{"stringIndex": 0, "fret": 5}]},
+      {"notes": [{"stringIndex": 2, "fret": 5}]},
+      {"notes": [{"stringIndex": 4, "fret": 5}]},
+      {"restDurationSteps": 1}
+    ]
+  }]
+}
+```
+
+Each column is one equal step. Use `{}` for an empty step, `durationSteps` for longer notes and multiple notes in a column for a chord. String 0 is the highest. Omit `midiNotes` to use the active tuning. The app derives pitches from string and fret.
+
+Use the returned `tabId` or a `builder:` ID from `search_library`. For bars 90–93, call `read_tab` with `offset: 89` and `limit: 4`. Send `edit_tab` the same `tabId`, the returned `updatedAt` as `expectedUpdatedAt`, `startBar: 90` and the four edited `bars`. Read again if the version has changed.
+
+Without `startBar`, `bars` replaces the entire track. Changing its length requires `allowResize: true`. Multi-track scores keep their bar counts and meters. Omit `bars` to edit only metadata. Use `tabSource` to copy a saved passage into an exercise.
+
+### Exercises and materials
+
 Use `list_materials` for saved modules and compatible sequences. Set `definition.metronome` to `{}` for meter beats and group accents, or `null` to remove it when editing. `list_exercises` and `read_exercise` expose the current collection. Both material and exercise tools support validation, creation, editing and duplication.
 
 The optional `icon` field takes a Material Symbols name from the picker, such as `graph_3`. Send `null` in an edit to restore **Automatic**.

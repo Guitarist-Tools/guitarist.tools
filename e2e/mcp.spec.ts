@@ -44,6 +44,71 @@ test('MCP opens and reopens the editor over a filtered switcher in a narrow wind
   errors.assertClean();
 });
 
+test('MCP edits a saved tab in My Tabs and reuses the changed bar in an exercise', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await gotoAppRoute(page, '#/tabs');
+  const { data } = await call(page, 'list_tab_folders') as { data: { folders: { id: string; name: string }[] } };
+  const folderId = data.folders.find(folder => folder.name === 'Songs')?.id;
+  expect(folderId).toBeTruthy();
+  const bar = (fret: number) => ({
+    beats: 7, beatType: 8,
+    columns: [6, 4, 2, 0, 2, 4, 6].map(stringIndex => ({ notes: [{ stringIndex, fret, durationSteps: 1 }] })),
+  });
+  const request = {
+    requestId: 'skips', title: 'Seven-string skips', folderId, bpm: 60,
+    midiNotes: [63, 58, 54, 49, 44, 39, 34], bars: [bar(5), bar(6)],
+  };
+  const created = await call(page, 'create_tab', request);
+  expect(created).toMatchObject({ ok: true, data: { tabId: expect.stringMatching(/^builder:/) } });
+  const { tabId } = (created as { data: { tabId: string } }).data;
+  const saved = await call(page, 'read_tab', { tabId });
+  expect(saved).toMatchObject({ ok: true, data: { folderId, bars: request.bars, updatedAt: expect.any(String) } });
+  const { updatedAt } = (saved as { data: { updatedAt: string } }).data;
+  const edit = { tabId, expectedUpdatedAt: updatedAt, folderId: null, startBar: 2, bars: [bar(8)] };
+  expect(await call(page, 'edit_tab', edit)).toMatchObject({ ok: true });
+  const card = page.getByRole('heading', { name: request.title, exact: true });
+  await expect(card).toBeVisible();
+  expect(await call(page, 'edit_tab', { ...edit, title: 'Stale edit' })).toMatchObject({ ok: false });
+
+  await page.reload();
+  await expect(card).toBeVisible();
+  expect(await call(page, 'create_tab', request)).toMatchObject({ ok: true, data: { tabId } });
+  expect(await call(page, 'search_library', { query: request.title }))
+    .toMatchObject({ ok: true, data: { total: 1, matches: [{ tabId, barCount: 2 }] } });
+  expect(await call(page, 'read_tab', { tabId }))
+    .toMatchObject({ ok: true, data: { folderId: null, bars: [bar(5), bar(8)] } });
+  expect(await call(page, 'create_exercise', {
+    requestId: 'skips-exercise', tabSource: { tabId, startBar: 2, endBar: 2 },
+  })).toMatchObject({ ok: true, data: { tab: { bars: [bar(8)], tuning: { midiNotes: request.midiNotes } } } });
+  errors.assertClean();
+});
+
+test('MCP follows an open saved score and leaves an unsaved tab alone', async ({ page }) => {
+  await gotoAppRoute(page, '#/tabs');
+  await page.getByRole('button', { name: /New Tab/i }).first().click();
+  const title = page.getByRole('textbox', { name: 'Tab title' });
+  await title.fill('New riff');
+  const note = page.getByRole('button', { name: /^Bar 1, step 1, string E,/ });
+  await note.click();
+  await page.keyboard.press('7');
+  await page.getByRole('button', { name: /^Save$/i }).click();
+  const { data } = await call(page, 'search_library', { query: 'New riff' }) as {
+    data: { matches: { tabId: string; updatedAt: string }[] };
+  };
+  const { tabId, updatedAt } = data.matches[0];
+  const edit = { tabId, expectedUpdatedAt: updatedAt, title: 'Edited riff', startBar: 1,
+    bars: [{ columns: [{ notes: [{ stringIndex: 5, fret: 5 }] }] }] };
+  const result = await call(page, 'edit_tab', edit) as { ok: boolean; data: { updatedAt: string } };
+  expect(result.ok).toBe(true);
+  await expect(title).toHaveValue('Edited riff');
+  await expect(note).toHaveAccessibleName(/fret 5/i);
+  await title.fill('My draft');
+  expect(await call(page, 'edit_tab', { ...edit, expectedUpdatedAt: result.data.updatedAt }))
+    .toMatchObject({ ok: false, error: /unsaved/ });
+  await expect(title).toHaveValue('My draft');
+  expect(await call(page, 'read_tab', { tabId })).toMatchObject({ data: { title: 'Edited riff' } });
+});
+
 test('MCP saves a playable excerpt without interrupting a draft or an active session', async ({ page }) => {
   await gotoAppRoute(page, '#/tabs');
   await page.getByRole('button', { name: /New Tab/i }).first().click();

@@ -261,9 +261,9 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
     let listed = list.bearer_auth("initial-token").send().await.unwrap();
     assert_eq!(listed.status(), StatusCode::OK);
     let listed: Value = serde_json::from_str(&listed.text().await.unwrap()).unwrap();
-    let create = listed["result"]["tools"]
-        .as_array()
-        .unwrap()
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert_tab_tools(tools);
+    let create = tools
         .iter()
         .find(|tool| tool["name"] == "create_exercise")
         .unwrap();
@@ -278,9 +278,7 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
             .unwrap()
             .contains("blank")
     );
-    let names = listed["result"]["tools"]
-        .as_array()
-        .unwrap()
+    let names = tools
         .iter()
         .filter_map(|tool| tool["name"].as_str())
         .collect::<Vec<_>>();
@@ -293,6 +291,10 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
             "create_routine",
             "get_routines",
             "edit_routine",
+            "list_tab_folders",
+            "read_tab",
+            "create_tab",
+            "edit_tab",
             "list_exercises",
             "read_exercise",
             "validate_exercise",
@@ -311,4 +313,26 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
             "set_metronome",
         ]
     );
+}
+
+fn assert_tab_tools(tools: &[Value]) {
+    let find = |name: &str| tools.iter().find(|tool| tool["name"] == name).unwrap();
+    for name in ["list_tab_folders", "read_tab"] {
+        assert_eq!(find(name)["annotations"]["readOnlyHint"], true);
+    }
+    for name in ["create_tab", "edit_tab"] {
+        let annotations = &find(name)["annotations"];
+        assert_eq!(annotations["readOnlyHint"], false);
+        assert_eq!(annotations["destructiveHint"], name == "edit_tab");
+    }
+    let create = &find("create_tab")["inputSchema"];
+    let edit = &find("edit_tab")["inputSchema"];
+    assert_eq!(create["required"], json!(["requestId", "title", "bars"]));
+    assert_eq!(edit["required"], json!(["tabId", "expectedUpdatedAt"]));
+    let bars = &create["properties"]["bars"];
+    assert_eq!(bars["items"]["required"], json!(["columns"]));
+    assert_eq!(edit["properties"]["bars"], *bars);
+    assert_eq!(edit["properties"]["startBar"]["minimum"], 1);
+    assert_eq!(edit["properties"]["allowResize"]["default"], false);
+    assert!(edit["properties"].get("midiNotes").is_none());
 }

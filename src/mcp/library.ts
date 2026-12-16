@@ -145,7 +145,7 @@ function rankMatch(query: string, title: string, artist: string | undefined): nu
   return query.split(' ').every((token) => combined.includes(token)) ? 1 : 0;
 }
 
-function describeTab(tab: SyncedTabCandidate) {
+export function describeTab(tab: SyncedTabCandidate) {
   return {
     kind: 'tab' as const,
     tabId: tab.key,

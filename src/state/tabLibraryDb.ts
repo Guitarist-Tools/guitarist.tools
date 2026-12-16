@@ -30,6 +30,8 @@ interface TabLibrarySyncDetail {
 }
 
 let memoryCache: TabLibraryState | null = null;
+// A failed desktop read can leave a usable fallback in memory. Never base an MCP write on it.
+let desktopReadFailed = false;
 let latestRevision = 0;
 let persistTimer: number | null = null;
 let persistInFlight: Promise<void> | null = null;
@@ -41,6 +43,23 @@ function isValidLibraryState(val: unknown): val is TabLibraryState {
   if (!val || typeof val !== 'object') return false;
   const parsed = val as Partial<TabLibraryState>;
   return parsed.version === 1 && Array.isArray(parsed.folders) && Array.isArray(parsed.tabs);
+}
+
+async function readDesktopLibrary(strict = false): Promise<TabLibraryState | null> {
+  try {
+    const raw = await readDesktopDocument('tab-library');
+    desktopReadFailed = false;
+    if (raw === null) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isValidLibraryState(parsed) || parsed.folders.some(folder => typeof folder?.name !== 'string')) {
+      throw new Error('Invalid tab library.');
+    }
+    return parsed;
+  } catch {
+    desktopReadFailed = true;
+    if (strict) throw new Error('Could not read the desktop tab library.');
+    return null;
+  }
 }
 
 function openLibraryDb(): Promise<IDBDatabase | null> {
@@ -94,9 +113,14 @@ async function persistSnapshotToStorage(state: TabLibraryState): Promise<void> {
   writeLocalFallback(serialized);
 
   if (isTauriRuntime()) {
-    await writeDesktopDocument('tab-library', serialized).catch(() => {});
+    await writeDesktopDocument('tab-library', serialized).then(() => {
+      desktopReadFailed = false;
+    }).catch(() => {});
   }
+  await writeIndexedDb(state);
+}
 
+async function writeIndexedDb(state: TabLibraryState) {
   const db = await openLibraryDb();
   if (!db) return;
   await new Promise<void>((resolve) => {
@@ -116,18 +140,21 @@ async function persistSnapshotToStorage(state: TabLibraryState): Promise<void> {
  * Serializes all async disk/IndexedDB writes so older keystrokes can never overwrite newer
  * edits, and always flushes the latest `memoryCache` if mutations arrived mid-write.
  */
-async function flushPersistQueue(): Promise<void> {
+async function flushPersistQueue(change?: () => Promise<TabLibraryState>) {
   if (persistTimer !== null && typeof window !== 'undefined') {
     window.clearTimeout(persistTimer);
     persistTimer = null;
   }
-  if (persistInFlight) {
+  const generationAtStart = persistGeneration;
+  while (persistInFlight) {
     await persistInFlight;
-    return;
+    if (!change || generationAtStart !== persistGeneration) return;
   }
 
-  const generationAtStart = persistGeneration;
+  const result = change?.();
   persistInFlight = (async () => {
+    // The external caller receives its own failure. Drain any queued UI edits either way.
+    if (result) await result.catch(() => {});
     while (
       memoryCache &&
       lastPersistedRevision < latestRevision &&
@@ -144,6 +171,7 @@ async function flushPersistQueue(): Promise<void> {
 
   try {
     await persistInFlight;
+    return result;
   } finally {
     persistInFlight = null;
   }
@@ -220,6 +248,7 @@ export function __resetTabLibraryCacheForTests(): void {
     persistTimer = null;
   }
   memoryCache = null;
+  desktopReadFailed = false;
   latestRevision = 0;
   lastPersistedRevision = 0;
   persistGeneration = 0;
@@ -271,17 +300,9 @@ export async function resetAndReloadTabLibraryFromDisk(): Promise<TabLibraryStat
   await cancelPendingTabLibraryPersist();
   let next: TabLibraryState = createDefaultTabLibrary();
   if (isTauriRuntime()) {
-    try {
-      const rawDisk = await readDesktopDocument('tab-library');
-      if (rawDisk) {
-        const parsed: unknown = JSON.parse(rawDisk);
-        if (isValidLibraryState(parsed)) {
-          next = ensureSongsFolder(parsed).library;
-        }
-      }
-    } catch {
-      // Keep clean default in memory without overwriting corrupt target disk file.
-    }
+    desktopReadFailed = true;
+    const parsed = await readDesktopLibrary();
+    if (parsed) next = ensureSongsFolder(parsed).library;
   }
   memoryCache = next;
   persistedProjects = next.transcriptions;
@@ -315,10 +336,8 @@ export async function reloadTabLibraryFromDisk(): Promise<TabLibraryState | null
     await persistInFlight;
   }
   try {
-    const rawDisk = await readDesktopDocument('tab-library');
-    if (!rawDisk) return null;
-    const parsed: unknown = JSON.parse(rawDisk);
-    if (!isValidLibraryState(parsed)) return null;
+    const parsed = await readDesktopLibrary();
+    if (!parsed) return null;
     const ensured = ensureSongsFolder(parsed);
     // An incoming sync can arrive during the debounce after a fret edit.
     if (memoryCache && latestRevision > persistedBeforeRead) {
@@ -380,29 +399,25 @@ function recoverProjects(library: TabLibraryState): TabLibraryState {
 }
 
 /** Loads the nested folder & tabs collection from Desktop disk (or IndexedDB + localStorage on web). */
-export async function loadTabLibrary(): Promise<TabLibraryState> {
-  if (memoryCache) return memoryCache;
+export async function loadTabLibrary(strict = false): Promise<TabLibraryState> {
+  if (memoryCache) {
+    if (strict && desktopReadFailed) throw new Error('Could not read the desktop tab library.');
+    return memoryCache;
+  }
 
   const revAtStart = latestRevision;
 
   if (isTauriRuntime()) {
-    try {
-      const rawDisk = await readDesktopDocument('tab-library');
-      if (rawDisk) {
-        const parsed: unknown = JSON.parse(rawDisk);
-        if (isValidLibraryState(parsed)) {
-          if (latestRevision !== revAtStart && memoryCache) return memoryCache;
-          const recovered = recoverProjects(parsed);
-          const ensured = ensureSongsFolder(recovered);
-          memoryCache = ensured.library;
-          if (ensured.changed || recovered !== parsed) {
-            await saveTabLibrary(ensured.library);
-          }
-          return memoryCache;
-        }
+    const parsed = await readDesktopLibrary(strict);
+    if (parsed) {
+      if (latestRevision !== revAtStart && memoryCache) return memoryCache;
+      const recovered = recoverProjects(parsed);
+      const ensured = ensureSongsFolder(recovered);
+      memoryCache = ensured.library;
+      if (ensured.changed || recovered !== parsed) {
+        await saveTabLibrary(ensured.library);
       }
-    } catch {
-      // Fall through to IndexedDB / localStorage migration
+      return memoryCache;
     }
   }
 
@@ -429,7 +444,7 @@ export async function loadTabLibrary(): Promise<TabLibraryState> {
       const recovered = recoverProjects(chosen);
       const ensured = ensureSongsFolder(recovered);
       memoryCache = ensured.library;
-      if (ensured.changed || recovered !== fromIdb || isTauriRuntime()) {
+      if (!desktopReadFailed && (ensured.changed || recovered !== fromIdb || isTauriRuntime())) {
         await saveTabLibrary(ensured.library);
       }
       return ensured.library;
@@ -440,7 +455,8 @@ export async function loadTabLibrary(): Promise<TabLibraryState> {
   const fromLocal = readLocalFallback();
   const base = fromLocal ?? createDefaultTabLibrary();
   const resolved = ensureSongsFolder(recoverProjects(base)).library;
-  await saveTabLibrary(resolved);
+  if (desktopReadFailed) memoryCache = resolved;
+  else await saveTabLibrary(resolved);
   return resolved;
 }
 
@@ -450,6 +466,48 @@ export async function saveTabLibrary(state: TabLibraryState): Promise<void> {
   memoryCache = state;
   broadcastSync(state, latestRevision);
   await flushPersistQueue();
+}
+
+/** A desktop tool must not publish a change until its write succeeds. The updater
+ * may run again to check for a conflict or rebase onto intervening UI edits. */
+export async function persistTabLibraryChange(
+  update: (state: TabLibraryState) => TabLibraryState,
+): Promise<TabLibraryState> {
+  if (!isTauriRuntime()) throw new Error('Desktop storage is unavailable.');
+  const generation = persistGeneration;
+  await loadTabLibrary(true);
+  if (generation !== persistGeneration) throw new Error('Desktop storage changed.');
+  const committed = await flushPersistQueue(async () => {
+    while (memoryCache && generation === persistGeneration) {
+      if (desktopReadFailed) throw new Error('Could not read the desktop tab library.');
+      const snapshot = memoryCache;
+      const next = update(snapshot);
+      if (next === snapshot) return snapshot;
+      const serialized = JSON.stringify(next);
+      try {
+        await writeDesktopDocument('tab-library', serialized);
+      } catch {
+        throw new Error('Failed to save the desktop tab library.');
+      }
+      if (generation !== persistGeneration) break;
+
+      // Mark the current snapshot pending so the queue restores it on conflict.
+      // Opening a draft during I/O can veto the change without touching the cache.
+      latestRevision += 1;
+      if (snapshot !== memoryCache) continue;
+      update(snapshot);
+      memoryCache = next;
+      lastPersistedRevision = latestRevision;
+      persistedProjects = next.transcriptions;
+      broadcastSync(next, latestRevision);
+      writeLocalFallback(serialized);
+      await writeIndexedDb(next);
+      return next;
+    }
+    throw new Error('Desktop storage changed. Read the tab library again.');
+  });
+  if (!committed) throw new Error('Desktop storage changed. Read the tab library again.');
+  return committed;
 }
 
 /** Verify a saved clip or deletion (null) and check both copies for remaining WAV references. */
@@ -485,13 +543,13 @@ export async function verifyTranscriptionAudio(projectId: string, recordingId: s
 
 /** Ensures the latest Tab Builder library (including custom tabs linked to routines) is flushed to native disk before sync. */
 export async function flushTabLibraryToDisk(): Promise<void> {
-  if (!isTauriRuntime()) return;
+  if (!isTauriRuntime() || desktopReadFailed) return;
   if (memoryCache) {
     await flushPersistQueue();
     await writeDesktopDocument('tab-library', JSON.stringify(memoryCache)).catch(() => {});
     return;
   }
-  const loaded = await loadTabLibrary().catch(() => null);
+  const loaded = await loadTabLibrary(true).catch(() => null);
   if (loaded) {
     await writeDesktopDocument('tab-library', JSON.stringify(loaded)).catch(() => {});
   }
@@ -562,6 +620,7 @@ export function useTabLibrary() {
             : [stamped, ...prev.tabs],
         };
       }, true);
+      return stamped;
     },
     [commit],
   );

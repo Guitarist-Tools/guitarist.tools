@@ -157,16 +157,23 @@
   }
 
   /* Engraved 6-line Guitar TAB Sheet for Legato Practice (scales cleanly with --tab-zoom) */
-  .tabSheetWrap {
+  .tabCard {
     --legato-row: calc(1.2rem * var(--tab-zoom, 1));
     --legato-inset: calc(var(--legato-row) / 2);
     display: flex;
     flex-direction: column;
-    gap: calc(var(--space-4) * var(--tab-zoom, 1));
+    gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
     border-radius: var(--radius-md);
     background: var(--tab-paper);
     border: 1px solid var(--border-subtle);
+  }
+
+  .tabSheetWrap {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--space-4) * var(--tab-zoom, 1));
+    background: var(--tab-paper);
     overflow-x: auto;
   }
 
@@ -675,7 +682,7 @@
   }
 
   @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
-    .tabSheetWrap {
+    .tabCard {
       padding: var(--space-2) var(--space-3);
     }
 

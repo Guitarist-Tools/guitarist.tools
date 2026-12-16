@@ -395,7 +395,9 @@ const TabMeasureView = memo(function TabMeasureView({
         <button
           type="button"
           className={`${styles.measureNumBtn} mono-tabular`}
+          data-measure-jump-btn="true"
           aria-label={barAriaLabel}
+          aria-current={activeStep >= 0 ? 'true' : undefined}
           onClick={(e) => {
             e.stopPropagation();
             onJumpToPos({ bar: bar.index, step: bar.columns[0]?.stepInBar ?? 0 });
@@ -1102,6 +1104,7 @@ export const TabSheetView = memo(function TabSheetView({
     let activeLanes: HTMLElement[] = [];
     let activeFrets: HTMLElement[] = [];
     let activeStaffs: HTMLElement[] = [];
+    let activeMeasureBtn: HTMLElement | null = null;
     let lastSysIdx = -1;
     const justPaused = prevIsPlayingRef.current && !isPlaying;
     prevIsPlayingRef.current = isPlaying;
@@ -1120,6 +1123,10 @@ export const TabSheetView = memo(function TabSheetView({
       }
       if (staffActiveClass) {
         for (const el of activeStaffs) el.classList.remove(staffActiveClass);
+      }
+      if (activeMeasureBtn) {
+        activeMeasureBtn.removeAttribute('aria-current');
+        activeMeasureBtn = null;
       }
       activeLanes = [];
       activeFrets = [];
@@ -1208,6 +1215,13 @@ export const TabSheetView = memo(function TabSheetView({
 
       const measureEl = measureElByBar.get(pos.bar);
       if (measureEl) {
+        const jumpBtn = measureEl
+          .closest('[data-bar-index]')
+          ?.querySelector<HTMLElement>('[data-measure-jump-btn="true"]');
+        if (jumpBtn) {
+          jumpBtn.setAttribute('aria-current', 'true');
+          activeMeasureBtn = jumpBtn;
+        }
         const lane = measureEl.querySelector<HTMLElement>(`[data-col-step="${pos.step}"]`);
         if (lane && laneActiveClass) {
           lane.classList.add(laneActiveClass);

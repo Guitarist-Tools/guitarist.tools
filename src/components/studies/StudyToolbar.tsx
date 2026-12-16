@@ -228,18 +228,15 @@ function DesktopStudyToolbar({
             </label>
           )}
           {showHeatmap && onHeatmapChange && (
-            <button
-              type="button"
-              className={styles.tbBtn}
-              aria-pressed={Boolean(heatmapEnabled)}
-              disabled={isPlaying}
-              onClick={() => onHeatmapChange(!heatmapEnabled)}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                graphic_eq
-              </span>
+            <label className={styles.tbToggleLabel}>
+              <input
+                type="checkbox"
+                checked={Boolean(heatmapEnabled)}
+                disabled={isPlaying}
+                onChange={(e) => onHeatmapChange(e.target.checked)}
+              />
               <span>{t('study.heatmap')}</span>
-            </button>
+            </label>
           )}
           {showCreateExercise && onCreateExerciseClick && (
             <button
@@ -387,8 +384,6 @@ function MobileStudyToolbar({
           <span>{speed}%</span>
         </button>
 
-        {metronomeExpanded && !controlsOpen && metronomeButton}
-
         <button
           ref={controlsBtnRef}
           type="button"
@@ -404,8 +399,10 @@ function MobileStudyToolbar({
         </button>
       </div>
 
-      {showChordTab && onChordTabChange && (
-        <div className={styles.mobileSubRow}>
+      <div className={styles.mobileSubRow}>
+        {!metronomeExpanded && tempoInput}
+        {metronomeButton}
+        {showChordTab && onChordTabChange && (
           <label className={styles.tbToggleLabel}>
             <input
               type="checkbox"
@@ -414,16 +411,22 @@ function MobileStudyToolbar({
             />
             <span>{t('study.chordTab')}</span>
           </label>
-        </div>
-      )}
+        )}
+        {showHeatmap && onHeatmapChange && (
+          <label className={styles.tbToggleLabel}>
+            <input
+              type="checkbox"
+              checked={Boolean(heatmapEnabled)}
+              disabled={isPlaying}
+              onChange={(e) => onHeatmapChange(e.target.checked)}
+            />
+            <span>{t('study.heatmap')}</span>
+          </label>
+        )}
+      </div>
 
       {controlsOpen && (
         <div ref={drawerRef} id={drawerId} className={styles.mobileDrawer}>
-          <div className={styles.mobileDrawerRow}>
-            {!metronomeExpanded && tempoInput}
-            {metronomeButton}
-          </div>
-
           <div className={styles.mobileSliderRow}>
             <label htmlFor={speedSliderId} className={styles.speedLabel}>
               {t('common.speed')}
@@ -467,17 +470,6 @@ function MobileStudyToolbar({
                 </button>
               ))}
             </div>
-            {showHeatmap && onHeatmapChange && (
-              <button
-                type="button"
-                className={styles.tbBtn}
-                aria-pressed={Boolean(heatmapEnabled)}
-                disabled={isPlaying}
-                onClick={() => onHeatmapChange(!heatmapEnabled)}
-              >
-                <span>{t('study.heatmap')}</span>
-              </button>
-            )}
             {showCreateExercise && onCreateExerciseClick && (
               <button
                 type="button"

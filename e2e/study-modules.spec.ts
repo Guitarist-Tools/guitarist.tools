@@ -267,5 +267,5 @@ test('restoring a paused TAB after lowering string count restores the TAB tuning
   await choose('Tabs');
   await expect(button('Tabs')).toHaveAttribute('aria-pressed', 'true');
   await expect(seven).toBeChecked();
-  await expect(page.getByRole('button', { name: /^Bar 1 ·/ })).toContainText('7');
+  await expect(page.locator('[data-bar-index="0"] [data-fret="7"]').first()).toBeVisible();
 });

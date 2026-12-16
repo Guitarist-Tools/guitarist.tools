@@ -186,15 +186,18 @@ export function LegatoTabSheet({
 
   return (
     <div
-      className={styles.tabSheetWrap}
+      className={styles.tabCard}
       style={{ '--string-count': tuning.stringCount, '--tab-zoom': zoom } as CSSProperties}
-      role="region"
-      aria-label={t('legato.tabAria', { count: tuning.stringCount })}
     >
       <div className={styles.tabSheetHeader}>
         <span className={styles.tabSheetTuning}>{formatTuningSummary(tuning, savedTunings)}</span>
         <TabZoomControl compact />
       </div>
+      <div
+        className={styles.tabSheetWrap}
+        role="region"
+        aria-label={t('legato.tabAria', { count: tuning.stringCount })}
+      >
       {systems.map((sys, sysIdx) => {
         const colCount = sys.steps.length;
         const gridCols = { gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))` };
@@ -365,6 +368,7 @@ export function LegatoTabSheet({
           </div>
         );
       })}
+      </div>
 
       <div className={styles.tabLegend} role="group" aria-label={t('legato.legendAria')}>
         <span>

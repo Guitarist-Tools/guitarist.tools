@@ -185,8 +185,8 @@ test('Mobile viewport TimeSignatureSelect inside MobileTabPlaybackPanel rebars a
   await page.keyboard.press('5');
   await expect(cell(1, 13)).toHaveAccessibleName(/fret 5/);
 
-  // Open MobileTabPlaybackPanel via the speed pill in MobileTabToolbar
-  await page.getByRole('button', { name: /^Speed 100%/i }).click();
+  // Open MobileTabPlaybackPanel via Controls in MobileTabToolbar (Playback opens by default)
+  await page.getByRole('button', { name: /Controls/i }).click();
   const meter = page.getByRole('combobox', { name: 'Measure time signature' });
   await expect(meter).toBeVisible();
   await expect(meter).toHaveValue('4/4');

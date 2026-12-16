@@ -193,8 +193,8 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
     <div className={styles.chart}>
       {chords.map((c,k) => <button type="button" key={c.id} onClick={() => setSelected(k)} aria-pressed={i===k}>
         <b>{formatChordSymbol(c.spec)}</b>
-        {c.spec.rootless && <small>{t('chords.editor.rootless')}</small>}
-        <small>{durations[k]!.join('/')}</small>
+        {c.spec.rootless && <>{' '}<small>{t('chords.editor.rootless')}</small></>}
+        {' '}<small>{durations[k]!.join('/')}</small>
       </button>)}
     </div>
     <div className={styles.fieldGrid}>

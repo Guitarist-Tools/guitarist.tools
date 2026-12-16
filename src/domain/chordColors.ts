@@ -35,7 +35,7 @@ export function colorVariants(
     const inversion = getChordQuality(quality).intervals.indexOf(bass);
     if (inversion < 0) continue;
     const chord = quality === spec.quality ? spec : { ...spec, quality, inversion };
-    if (root !== 'rootless') variants.push(setRootless(chord, false));
+    if (root !== 'rootless') variants.push(chord.rootless ? { ...chord, rootless: undefined } : chord);
     if (root === 'include') continue;
     if (chord.inversion > 0) {
       variants.push(setRootless(chord, true));

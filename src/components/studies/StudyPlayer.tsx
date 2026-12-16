@@ -548,8 +548,10 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
         : study.views.includes('chart') && study.harmony && <div className={styles.chart}>
         {chords.map(({ symbol, frets, chord }, i) =>
           <button type="button" key={i} aria-pressed={selected === i} onClick={() => setSelection(i)}>
-            <b>{symbol}</b>{chord.rootless && <small>{t('chords.editor.rootless')}</small>}<small>{study.harmony!.durations[i]!.join('/')}</small>
-            {frets && <small>{formatFretTab(frets)}</small>}
+            <b>{symbol}</b>
+            {chord.rootless && <>{' '}<small>{t('chords.editor.rootless')}</small></>}
+            {' '}<small>{study.harmony!.durations[i]!.join('/')}</small>
+            {frets && <>{' '}<small>{formatFretTab(frets)}</small></>}
           </button>)}
       </div>}
       {slots && Number.isInteger(perBeat) && perBeat > 0 ? (

@@ -73,6 +73,32 @@ describe('sequence colors', () => {
     expect(findChordVoicings({ ...spec, rootless: true }, guitar)).toEqual([]);
   });
 
+  it('preserves inversion symmetrically when colorVariants expands an already-rootless chord', () => {
+    const rootlessThirdInversion: ChordSpec = {
+      ...DEFAULT_CHORD_SPEC,
+      quality: 'm7',
+      rootless: true,
+      inversion: 3,
+      spacing: 'spread',
+    };
+    const included = colorVariants(rootlessThirdInversion, 'include', false);
+    expect(included).toEqual([{ ...rootlessThirdInversion, rootless: undefined }]);
+    expect(included[0]?.inversion).toBe(3);
+
+    const optional = colorVariants(rootlessThirdInversion, 'optional', false);
+    expect(optional).toEqual([
+      { ...rootlessThirdInversion, rootless: undefined },
+      rootlessThirdInversion,
+    ]);
+
+    // UI toggle helper still resets to root position when unchecking rootless.
+    expect(setRootless(rootlessThirdInversion, false)).toEqual({
+      ...rootlessThirdInversion,
+      rootless: undefined,
+      inversion: 0,
+    });
+  });
+
   it('finds the three spread shapes in the minor cadence with no root on any string', () => {
     for (const { spec, frets } of cadence.chords) {
       expect(colorVariants({ ...spec, rootless: false, inversion: 0 }, 'rootless', false)).toContainEqual(spec);

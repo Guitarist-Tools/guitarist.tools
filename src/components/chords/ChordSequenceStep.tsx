@@ -49,16 +49,16 @@ export function ChordSequenceStep({
         onClick={() => onSelect(chord.id)}
       >
         <span className={styles.stepHeading}>
-          <span>{index + 1}</span>
+          <span>{index + 1}</span>{' '}
           <strong>{symbol}</strong>
-        </span>
+        </span>{' '}
         <span className={styles.stepCaption}>
           {chord.frets
             ? <span className="sr-only">{formatFretTab(chord.frets)}</span>
             : <span>{t('chords.noShape')}</span>}
-          {chord.spec.rootless && <span>{t('chords.editor.rootless')}</span>}
+          {chord.spec.rootless && <>{' '}<span>{t('chords.editor.rootless')}</span></>}
           {chord.overlay && (
-            <span className={styles.scaleName}>{resolveHarmonicCollection(chord.overlay, accidentalStyle).displayTitle}</span>
+            <>{' '}<span className={styles.scaleName}>{resolveHarmonicCollection(chord.overlay, accidentalStyle).displayTitle}</span></>
           )}
         </span>
       </button>

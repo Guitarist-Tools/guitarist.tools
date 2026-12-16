@@ -130,11 +130,12 @@ test('the loop, chart, saved variation and TAB copy share the same rootless grip
   const row = panel.getByRole('region', { name: 'Variation 1' });
   await expect(row).toContainText('C♯7alt · Rootless');
   await expect(row).toContainText('F♯m11 · Rootless');
+  await expectAccessible(page);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const player = page.getByRole('dialog', { name: sequence.name });
   const action = (name: string) => player.getByRole('button', { name, exact: true });
-  await expect(player.getByLabel('Chord TAB')).toBeChecked();
+  await expect(player.getByRole('checkbox', { name: 'Chord TAB' })).toBeChecked();
   await player.getByLabel('Vary voicings').check();
   await player.getByLabel('Cycles per voicing').fill('1');
   await player.getByRole('spinbutton', { name: /BPM/ }).fill('300');

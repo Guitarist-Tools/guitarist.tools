@@ -34,6 +34,9 @@ export interface NativeRigStatus {
   /** Total: interface round trip + cushion + resampling. */
   latencyMs: number;
   hardwareLatencyMs: number;
+  inputHardwareLatencyMs?: number;
+  outputHardwareLatencyMs?: number;
+  outputStreamLatencyMs?: number;
   cushionMs: number;
   resampleMs: number;
   inputPeak: number;

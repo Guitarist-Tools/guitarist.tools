@@ -244,7 +244,16 @@ mod macos_hal {
         } else {
             kAudioObjectPropertyScopeOutput
         };
-        let buffer = get_u32_prop(dev_id, kAudioDevicePropertyBufferFrameSize, scope);
+        let scope_buf = get_u32_prop(dev_id, kAudioDevicePropertyBufferFrameSize, scope);
+        let buffer = if scope_buf > 0 {
+            scope_buf
+        } else {
+            get_u32_prop(
+                dev_id,
+                kAudioDevicePropertyBufferFrameSize,
+                kAudioObjectPropertyScopeGlobal,
+            )
+        };
         let dev_lat = get_u32_prop(dev_id, kAudioDevicePropertyLatency, scope);
         let stream_lat = get_first_stream_latency(dev_id, scope);
         let safety = get_u32_prop(dev_id, kAudioDevicePropertySafetyOffset, scope);

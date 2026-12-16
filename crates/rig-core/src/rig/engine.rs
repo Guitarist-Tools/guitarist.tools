@@ -22,6 +22,8 @@ use super::chain::{LoadedModel, MAX_BLOCK, RigChain, RigParams};
 use super::convolver::Convolver;
 #[cfg(target_os = "ios")]
 use super::ios_remoteio::{IosRemoteIoStream, try_open_ios_remoteio_stream};
+#[cfg(target_os = "macos")]
+use super::macos_coreaudio::{MacosCoreAudioStream, try_open_macos_coreaudio_stream};
 use super::pedals::{PedalChain, PedalSpec};
 use super::plugin_host::{
     ExternalPluginGuiHandle, ExternalPluginMeta, ExternalPluginSpec, HostedPlugin,
@@ -116,6 +118,12 @@ pub struct LiveRigStatus {
     pub latency_ms: f64,
     /// The interface's own round trip (buffers, converters, driver), in ms.
     pub hardware_latency_ms: f64,
+    /// Input side hardware round-trip share (buffer + ADC + driver), in ms.
+    pub input_hardware_latency_ms: f64,
+    /// Output side hardware round-trip share (buffer + DAC + speaker DSP + driver), in ms.
+    pub output_hardware_latency_ms: f64,
+    /// Output stream DSP latency (e.g., built-in `MacBook` Pro speaker crossover FIR), in ms.
+    pub output_stream_latency_ms: f64,
     /// Audio held between input and output to ride out callback timing, in ms.
     pub cushion_ms: f64,
     /// Added by resampling the amp model to its capture rate, in ms.
@@ -478,7 +486,14 @@ enum Running {
     Cpal { _input: Stream, _output: Stream },
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "ios")))]
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+enum Running {
+    MacosCoreAudio(MacosCoreAudioStream),
+    Cpal { _input: Stream, _output: Stream },
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "ios", target_os = "macos")))]
 struct Running {
     _input: Stream,
     _output: Stream,
@@ -689,6 +704,18 @@ impl EngineInner {
                     let delta_ms = (2.0 * delta_frames / f64::from(s.sample_rate)) * 1000.0;
                     s.hardware_latency_ms =
                         (((s.hardware_latency_ms + delta_ms).max(0.0)) * 100.0).round() / 100.0;
+                    let half_delta = delta_ms / 2.0;
+                    if s.input_hardware_latency_ms > 0.0 {
+                        s.input_hardware_latency_ms =
+                            (((s.input_hardware_latency_ms + half_delta).max(0.0)) * 100.0).round()
+                                / 100.0;
+                    }
+                    if s.output_hardware_latency_ms > 0.0 {
+                        s.output_hardware_latency_ms =
+                            (((s.output_hardware_latency_ms + half_delta).max(0.0)) * 100.0)
+                                .round()
+                                / 100.0;
+                    }
                 }
             }
             let cushion = f64::from(self.meters.cushion_frames.load(Ordering::Relaxed));
@@ -1756,6 +1783,18 @@ fn open_rig_streams(
         }
     }
 
+    #[cfg(target_os = "macos")]
+    match try_open_macos_coreaudio_stream(cfg, meters, garbage_tx.clone()) {
+        Ok((stream, status, rig_tx)) => {
+            return Ok((Running::MacosCoreAudio(stream), status, rig_tx));
+        }
+        Err(hal_err) => {
+            eprintln!(
+                "macOS full-duplex CoreAudio HAL unavailable ({hal_err}); falling back to cpal"
+            );
+        }
+    }
+
     let host = cpal::default_host();
     let input = select_device(
         host.input_devices().map_err(|e| e.to_string())?,
@@ -1932,6 +1971,10 @@ fn try_open_stream_pair(
         crate::device_catalog::device_selection_id(input).unwrap_or_else(|| in_name.to_string());
     let out_selection =
         crate::device_catalog::device_selection_id(output).unwrap_or_else(|| out_name.to_string());
+    let output_stream_latency_ms =
+        ((f64::from(hal.output_stream_latency_frames) / f64::from(sr.max(1))) * 1000.0 * 100.0)
+            .round()
+            / 100.0;
     let status = LiveRigStatus {
         running: true,
         driver_id: "native".into(),
@@ -1943,14 +1986,17 @@ fn try_open_stream_pair(
         input_channels: in_cfg.channels,
         output_channels: out_cfg.channels,
         hardware_latency_ms: hal.round_trip_hardware_ms,
+        input_hardware_latency_ms: hal.input_total_ms,
+        output_hardware_latency_ms: hal.output_total_ms,
+        output_stream_latency_ms,
         ..LiveRigStatus::default()
     };
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
     let running = Running::Cpal {
         _input: input_stream,
         _output: output_stream,
     };
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
     let running = Running {
         _input: input_stream,
         _output: output_stream,
@@ -1959,7 +2005,7 @@ fn try_open_stream_pair(
 }
 
 #[cfg(not(target_os = "windows"))]
-fn reset_meters_for_start(
+pub(super) fn reset_meters_for_start(
     meters: &Meters,
     buffer_frames: u32,
     cushion_target: u32,

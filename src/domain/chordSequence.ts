@@ -1,5 +1,5 @@
 import { CHORD_QUALITIES, type ChordShape, type ChordSpec } from './chordVoicings';
-import type { ChordLayer } from './chordCatalog';
+import { isChordShapeValid, validRootPolicy, type ChordLayer } from './chordCatalog';
 import { SCALE_FAMILIES, type HarmonicSelection } from './scaleCatalog';
 import {
   MAX_OPEN_STRING_MIDI,
@@ -65,14 +65,17 @@ export function parseChordSpec(value: unknown): ChordSpec | null {
   if (!isIntegerIn(value.inversion, 0, members.length - 1)) return null;
   if (value.spacing !== 'any' && value.spacing !== 'close' && value.spacing !== 'spread') return null;
   if (value.bassPc !== undefined && !isIntegerIn(value.bassPc, 0, 11)) return null;
-  return {
+  if (value.rootless !== undefined && typeof value.rootless !== 'boolean') return null;
+  const spec: ChordSpec = {
     rootPc: main.rootPc,
     quality: main.quality,
     inversion: value.inversion,
     spacing: value.spacing,
+    ...(value.rootless && { rootless: true }),
     ...(value.bassPc !== undefined ? { bassPc: value.bassPc } : {}),
     ...(lower ? { lower } : {}),
   };
+  return validRootPolicy(spec) ? spec : null;
 }
 
 function parseOverlay(value: unknown): ChordScaleSelection | null {
@@ -87,7 +90,8 @@ function parseOverlay(value: unknown): ChordScaleSelection | null {
   };
 }
 
-function parseChord(value: unknown, stringCount: number): SequenceChord | null {
+function parseChord(value: unknown, tuning: GuitarTuningConfig): SequenceChord | null {
+  const { stringCount } = tuning;
   if (!isObject(value) || typeof value.id !== 'string' || !value.id) return null;
   const spec = parseChordSpec(value.spec);
   if (!spec) return null;
@@ -96,7 +100,8 @@ function parseChord(value: unknown, stringCount: number): SequenceChord | null {
     && rawFrets.length === stringCount
     && rawFrets.some((fret) => fret !== null)
     && rawFrets.every((fret) => fret === null || isIntegerIn(fret, 0, 24));
-  const frets = usable ? (rawFrets.slice() as ChordShape['frets']) : null;
+  const frets = usable && (!spec.rootless || isChordShapeValid(spec, tuning, { frets: rawFrets }, 24))
+    ? (rawFrets.slice() as ChordShape['frets']) : null;
   const rawSource = value.sourceFrets;
   const hasSource = frets !== null
     && Array.isArray(rawSource)
@@ -132,9 +137,10 @@ function parseSequence(value: unknown): ChordSequence | null {
     || !tuning.midiNotes.every((midi) => isIntegerIn(midi, MIN_OPEN_STRING_MIDI, MAX_OPEN_STRING_MIDI))
   ) return null;
 
+  const normalizedTuning = normalizeGuitarTuning(tuning);
   const chords = new Map<string, SequenceChord>();
   for (const candidate of value.chords) {
-    const chord = parseChord(candidate, tuning.stringCount);
+    const chord = parseChord(candidate, normalizedTuning);
     if (chord && !chords.has(chord.id)) chords.set(chord.id, chord);
   }
   const updatedAt =
@@ -145,7 +151,7 @@ function parseSequence(value: unknown): ChordSequence | null {
     id: value.id,
     name: value.name,
     key: parseKey(value.key),
-    tuning: normalizeGuitarTuning(tuning),
+    tuning: normalizedTuning,
     chords: [...chords.values()],
     ...(updatedAt ? { updatedAt } : {}),
   };

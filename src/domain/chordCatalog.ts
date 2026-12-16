@@ -83,6 +83,8 @@ export interface ChordLayer {
 export interface ChordSpec extends ChordLayer {
   readonly inversion: number;
   readonly spacing: ChordSpacing;
+  /** Omit the harmonic root from the grip. Inversion then selects its lowest remaining tone. */
+  readonly rootless?: boolean;
   readonly bassPc?: number;
   /** When set, the main chord sounds entirely above this chord. */
   readonly lower?: ChordLayer;
@@ -114,11 +116,34 @@ export function getChordIntervalLabel(interval: number, quality: ChordQualityId)
   return interval === 9 && quality === 'dim7' ? '♭♭7' : DEGREE_BY_INTERVAL.get(interval);
 }
 
+export function canOmitRoot(spec: ChordSpec): boolean {
+  return spec.bassPc === undefined && !spec.lower;
+}
+
+export function validRootPolicy(spec: ChordSpec): boolean {
+  return !spec.rootless || (canOmitRoot(spec) && Number.isInteger(spec.inversion) && spec.inversion > 0
+    && spec.inversion < getChordQuality(spec.quality).intervals.length);
+}
+
+type VoicedLayer = ChordLayer & Pick<ChordSpec, 'rootless'>;
+
+/** Catalog order always starts with the root. Leave the harmonic definition intact. */
+export function voicedIntervals(layer: VoicedLayer): readonly number[] {
+  const intervals = getChordQuality(layer.quality).intervals;
+  return layer.rootless ? intervals.slice(1) : intervals;
+}
+
 /** Resolves the required lowest sounding pitch class for a chord specification. */
 export function bassPitchClass(spec: ChordSpec): number {
   const layer = spec.lower ?? spec;
   const member = getChordQuality(layer.quality).intervals[spec.inversion];
   return spec.bassPc ?? (layer.rootPc + (member ?? 0)) % 12;
+}
+
+/** Backing pitches when a study or guide-tone exercise has no explicit grip. */
+export function fallbackChordPitches(chord: ChordSpec): number[] {
+  return [36 + bassPitchClass(chord), ...[chord.lower, chord].flatMap(layer =>
+    layer ? voicedIntervals(layer).map(n => n + layer.rootPc + (layer === chord && chord.lower ? 60 : 48)) : [])];
 }
 
 /** Keep the Chords root picker’s mixed spelling in Auto. */
@@ -153,7 +178,7 @@ export function formatChordSymbol(spec: ChordSpec, style: AccidentalStyle = 'aut
   const symbol = (layer: ChordLayer) => formatChordRoot(layer.rootPc, style) + getChordQuality(layer.quality).symbol;
   const bass = bassPitchClass(spec);
   const bassLayer = spec.lower ?? spec;
-  const suffix = bass !== bassLayer.rootPc ? '/' + formatChordNote(bass, style, bassLayer) : '';
+  const suffix = !spec.rootless && bass !== bassLayer.rootPc ? '/' + formatChordNote(bass, style, bassLayer) : '';
   return spec.lower ? symbol(spec) + ' over ' + symbol(spec.lower) + suffix : symbol(spec) + suffix;
 }
 
@@ -175,12 +200,12 @@ export function computeFretWindow(frets: readonly Fret[]) {
 }
 
 /** Builds bitmasks of allowed, required, and alteration pitch classes for a chord layer. */
-export function layerTones(layer: ChordLayer): LayerTones {
+export function layerTones(layer: VoicedLayer): LayerTones {
   const q = getChordQuality(layer.quality);
   const mask = (intervals: readonly number[]) =>
     intervals.reduce((bits, n) => bits | (1 << ((n + layer.rootPc) % 12)), 0);
-  const allowed = mask(q.intervals);
-  const required = mask(q.required);
+  const allowed = mask(voicedIntervals(layer));
+  const required = mask(q.required) & allowed;
   return { allowed, required, alterations: q.id === '7alt' ? allowed & ~required : 0 };
 }
 
@@ -222,7 +247,7 @@ export function isChordShapeValid(
   shape: ChordShape,
   fretCount: FretCountOption = NUM_FRETS,
 ): boolean {
-  if (shape.frets.length !== tuning.midiNotes.length) return false;
+  if (!validRootPolicy(spec) || shape.frets.length !== tuning.midiNotes.length) return false;
   const notes: number[] = [];
   let minFret = Infinity;
   let maxFret = 0;

@@ -202,7 +202,84 @@ describe('sequence voicings', () => {
 
     expect(compactVoicingOptions({})).toBeUndefined();
     expect(compactVoicingOptions({ lockedBass: [], lockedGrips: [] })).toBeUndefined();
+    expect(compactVoicingOptions({ extensions: false, root: undefined })).toBeUndefined();
+    expect(compactVoicingOptions({ root: 'optional', extensions: true })).toEqual({ root: 'optional', extensions: true });
+    expect(compactVoicingOptions({ root: 'rootless', extensions: false })).toEqual({ root: 'rootless' });
     expect(pruneVoicingOptions({ lockedBass: ['ii', 'V'], lockedGrips: ['ii', 'V'] }, [cadence.chords[0]!], { unlockIds: ['ii'] }))
       .toEqual({ lockedBass: ['ii'] });
+  });
+
+  it('validates color settings and reports conflicting root and bass requirements', () => {
+    expect(validVoicingOptions({ root: 'include', extensions: false })).toBe(true);
+    expect(validVoicingOptions({ root: 'optional', extensions: true })).toBe(true);
+    expect(validVoicingOptions({ root: 'rootless' })).toBe(true);
+    expect(validVoicingOptions({ root: 'all' as never })).toBe(false);
+    expect(validVoicingOptions({ extensions: 1 as never })).toBe(false);
+    expect(solveVoicings(cadence, { root: 'rootless', bass: 'root' })).toEqual({
+      blocked: 0, best: undefined, proposals: [],
+    });
+    expect(solveVoicings(cadence, { root: 'rootless', lockedBass: ['V'] }).blocked).toBe(1);
+    expect(solveVoicings(cadence, { root: 'rootless', lockedGrips: ['i'] }).blocked).toBe(2);
+  });
+
+  it('finds the spread rootless line and keeps written root choices by default', () => {
+    const { best } = solveVoicings(cadence, {
+      root: 'rootless', spacing: 'spread', range: [1, 5], strings: [2, 4, 5],
+    });
+    expect(best!.chords.map(c => gripPitches(c.frets!, tuning))).toEqual([
+      [47, 54, 62], [47, 53, 62], [45, 52, 61],
+    ]);
+    const mixed = { ...cadence, chords: [cadence.chords[0]!, ...best!.chords.slice(1)] };
+    const saved = solveVoicings(mixed).best!;
+    expect(saved.chords.map(c => !!c.spec.rootless)).toEqual([false, true, true]);
+    expect(solveVoicings(mixed, { root: 'include', lockedGrips: ['V'] }).blocked).toBe(1);
+    const rooted = solveVoicings(mixed, { root: 'include', lockedBass: ['V'] }).best!;
+    expect(rooted.chords.some(c => c.spec.rootless)).toBe(false);
+    expect(bassPitchClass(rooted.chords[1]!.spec)).toBe(11);
+  });
+
+  it('offers optional root omissions and different compatible colors on the tonic', () => {
+    const options = { root: 'optional', extensions: true } as const;
+    const rows = proposeVoicings(cadence, options);
+    expect(rows).toEqual(proposeVoicings(cadence, options));
+    expect(rows.some(row => row.chords.some(c => c.spec.rootless))).toBe(true);
+    const qualities = new Set(rows.map(row => row.chords[2]!.spec.quality));
+    expect(qualities.size).toBeGreaterThan(1);
+    for (const row of rows) {
+      expect(row.chords.slice(0, 2).map(c => c.spec.quality)).toEqual(['m7b5', '7alt']);
+      expect(['m7', 'm9', 'm11', 'm13']).toContain(row.chords[2]!.spec.quality);
+      expect(row.chords.every(c => isChordShapeValid(c.spec, tuning, { frets: c.frets! }))).toBe(true);
+    }
+    const keep = proposeVoicings(cadence, { ...options, bass: 'keep', lockedGrips: ['ii'] });
+    expect(keep.some(row => row.chords[2]!.spec.quality !== 'm7')).toBe(true);
+    for (const row of keep) {
+      expect(row.chords[0]).toBe(cadence.chords[0]);
+      expect(row.chords.map(c => bassPitchClass(c.spec))).toEqual([8, 1, 6]);
+      expect(row.chords.some(c => c.spec.rootless)).toBe(false);
+    }
+  });
+
+  it('protects explicit basses and both layers of a polychord under color expansion', () => {
+    const base = cadence.chords[2]!;
+    const slash = { ...base, spec: { ...base.spec, bassPc: 9 } };
+    const poly = { ...base, id: 'poly', spec: { ...base.spec, rootPc: 2, quality: 'major' as const,
+      lower: { rootPc: 0, quality: 'major' as const } }, frets: null };
+    const sequence = { ...cadence, chords: [slash, poly] };
+    const { best } = solveVoicings(sequence, { root: 'optional', extensions: true });
+    expect(best?.chords.map(c => c.spec)).toEqual([slash.spec, poly.spec]);
+    expect(solveVoicings(sequence, { root: 'rootless' }).blocked).toBe(0);
+    expect(solveVoicings({ ...cadence, chords: [poly] }, { root: 'rootless' }).blocked).toBe(0);
+  });
+
+  it('shares search work across repeated changes while respecting per-step locks', () => {
+    const sequence = { ...cadence, chords: Array.from({ length: 48 }, (_, i) =>
+      ({ ...cadence.chords[i % 3]!, id: String(i) })) };
+    const rows = proposeVoicings(sequence, { root: 'optional', extensions: true, lockedGrips: ['3'] });
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.chords[3]).toBe(sequence.chords[3]);
+      expect(row.chords.map(c => c.id)).toEqual(sequence.chords.map(c => c.id));
+    }
+    expect(rows.some(row => row.chords[0]!.frets !== sequence.chords[0]!.frets)).toBe(true);
   });
 });

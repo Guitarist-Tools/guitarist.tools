@@ -1,5 +1,9 @@
 import { useId, useMemo, useState } from 'react';
-import { DEFAULT_CHORD_SPEC, CHORD_NOTE_NAMES, CHORD_QUALITIES, formatFretTab, getChordQuality, type ChordSpec } from '../../domain/chordCatalog';
+import {
+  DEFAULT_CHORD_SPEC, CHORD_NOTE_NAMES, CHORD_QUALITIES, canOmitRoot,
+  formatChordSymbol, formatFretTab, getChordQuality, type ChordSpec,
+} from '../../domain/chordCatalog';
+import { setRootless } from '../../domain/chordColors';
 import { findChordVoicings } from '../../domain/chordVoicings';
 import { pruneVoicingOptions, type VoicingOptions } from '../../domain/sequenceVoicings';
 import { fromSequence, newId, type Fraction, type HarmonyMaterial, type MelodyMaterial, type Pulse, type RhythmMaterial, type Study } from '../../domain/studies';
@@ -188,8 +192,9 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
     </div>
     <div className={styles.chart}>
       {chords.map((c,k) => <button type="button" key={c.id} onClick={() => setSelected(k)} aria-pressed={i===k}>
-        <b>{CHORD_NOTE_NAMES[c.spec.rootPc]}{getChordQuality(c.spec.quality).symbol}</b>
-        <small>{durations[k]!.join('/')}</small>
+        <b>{formatChordSymbol(c.spec)}</b>
+        {c.spec.rootless && <>{' '}<small>{t('chords.editor.rootless')}</small></>}
+        {' '}<small>{durations[k]!.join('/')}</small>
       </button>)}
     </div>
     <div className={styles.fieldGrid}>
@@ -201,14 +206,14 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
       </label>
       <label className={styles.field}>
         <span>{t('chords.editor.quality')}</span>
-        <select value={spec.quality} onChange={e => patchSpec({ quality: e.target.value as ChordSpec['quality'], inversion: 0 })}>
+        <select value={spec.quality} onChange={e => patchSpec({ quality: e.target.value as ChordSpec['quality'], inversion: spec.rootless ? 1 : 0 })}>
           {CHORD_QUALITIES.map(q => <option key={q.id} value={q.id}>{q.symbol || t('chords.major')}</option>)}
         </select>
       </label>
       <label className={styles.field}>
         <span>{t('chords.editor.inversion')}</span>
         <select value={spec.inversion} onChange={e => patchSpec({ inversion: Number(e.target.value), bassPc: undefined })}>
-          {getChordQuality(spec.lower?.quality ?? spec.quality).intervals.map((n,k) =>
+          {getChordQuality(spec.lower?.quality ?? spec.quality).intervals.map((n,k) => spec.rootless && k === 0 ? null :
             <option key={n} value={k}>{k} · {CHORD_NOTE_NAMES[((spec.lower ?? spec).rootPc+n)%12]}</option>)}
         </select>
       </label>
@@ -233,6 +238,16 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
         </select>
       </label>
     </div>
+    {canOmitRoot(spec) && (
+      <label>
+        <input type="checkbox" checked={!!spec.rootless} onChange={event => {
+          const next = setRootless(spec, event.target.checked);
+          const grip = findChordVoicings(next, tuning, 1, 24, current.frets)[0];
+          replace({ spec: next, frets: grip?.frets ?? null, sourceFrets: undefined }, true);
+        }} />
+        {t('chords.editor.rootless')}
+      </label>
+    )}
     <div className={styles.fieldActions}>
       <Button variant="danger" icon="delete" disabled={chords.length === 1} onClick={() => {
         const nextChords = chords.filter((_, k) => k !== i);

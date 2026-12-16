@@ -1,3 +1,4 @@
+import { useSavedTunings } from '../../state/practiceContext';
 import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { TabBar, TabColumn } from '../../domain/tabModel';
 import {
@@ -885,6 +886,7 @@ export const TabSheetView = memo(function TabSheetView({
       dragCleanupRef.current = null;
     };
   }, []);
+  const savedTunings = useSavedTunings();
   const [isDraggingLoop, setIsDraggingLoop] = useState(false);
   const [draftLoop, setDraftLoop] = useState<TabLoopRange | null>(null);
   const [containerWidthPx, setContainerWidthPx] = useState<number>(DEFAULT_SHEET_WIDTH_PX);
@@ -1596,7 +1598,7 @@ export const TabSheetView = memo(function TabSheetView({
       {showTopMeta && (
         <div className={styles.sheetTopMeta}>
           <span>
-            Tuning: <strong>{formatTuningSummary(tuning)}</strong>
+            Tuning: <strong>{formatTuningSummary(tuning, savedTunings)}</strong>
           </span>
           <span aria-hidden="true">·</span>
           <span className="mono-tabular">

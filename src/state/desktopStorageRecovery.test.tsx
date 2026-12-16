@@ -350,6 +350,30 @@ describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', ()
     vi.unstubAllGlobals();
   });
 
+  it('saves named tunings independently of the active tuning and removes them on reset', async () => {
+    renderComponent(PracticeProvider, { children: null });
+    await flushMicrotasks();
+    const ctx = currentPractice();
+    const tuning = { stringCount: 7, presetId: 'custom', midiNotes: [58, 54, 49, 44, 39, 34, 29] } as const;
+    const entry = { id: 'tuning-seven', name: 'Low F', tuning };
+    ctx.setSavedTunings([entry]);
+    const saved = currentPractice();
+    expect(saved.data.guitarTuning).toBe(ctx.data.guitarTuning);
+    expect(saved.data.savedTunings).toEqual([entry]);
+    await flushPracticeToDisk();
+    expect(loadPracticeData().savedTunings).toEqual([entry]);
+
+    saved.setGuitarTuning(tuning);
+    saved.setSavedTunings([]);
+    expect(currentPractice().data.guitarTuning).toEqual(tuning);
+    expect(currentPractice().data.savedTunings).toEqual([]);
+    ctx.setSavedTunings([entry]);
+    ctx.resetStatisticsOnly();
+    expect(currentPractice().data.savedTunings).toEqual([entry]);
+    ctx.resetAllData();
+    expect(currentPractice().data.savedTunings).toEqual([]);
+  });
+
   it('scrubs keys on desktop hydration, backup replacement, external edits and sync reload', async () => {
     const legacy = { ...createInitialPracticeData(), geminiApiKey: 'legacy', openaiApiKey: ['secret'] };
     desktopStorageMocks.readDesktopDocument.mockResolvedValueOnce(JSON.stringify(legacy));

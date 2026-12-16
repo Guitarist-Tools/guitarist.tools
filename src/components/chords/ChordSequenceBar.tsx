@@ -1,3 +1,4 @@
+import { useSavedTunings } from '../../state/practiceContext';
 import { useId } from 'react';
 import type { ChordSequence, SequenceChord } from '../../domain/chordSequence';
 import type { TransposeMode } from '../../domain/chordTranspose';
@@ -50,6 +51,7 @@ export function ChordSequenceBar({
   onMoveStep,
   onRemoveStep,
 }: ChordSequenceBarProps) {
+  const savedTunings = useSavedTunings();
   const { t } = useI18n();
   const nameId = useId();
 
@@ -57,7 +59,7 @@ export function ChordSequenceBar({
     <section className={styles.sequence} aria-label={t('chords.sequence')}>
       <MobileDisclosure
         label={t('chords.sequence')}
-        summaryHint={`${sequence.name.trim() || t('chords.untitled')} · ${formatTuningShortName(sequence.tuning)}`}
+        summaryHint={`${sequence.name.trim() || t('chords.untitled')} · ${formatTuningShortName(sequence.tuning, savedTunings)}`}
         icon="tune"
       >
         <div className={styles.settings}>

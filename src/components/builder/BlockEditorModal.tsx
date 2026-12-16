@@ -493,7 +493,7 @@ export function BlockEditorModal({
                   void exportTabDocumentToPdf({
                     title: title.trim() || block.title || t('builder.exerciseTab'),
                     subtitle: block.subtitle,
-                    tuning: formatTuningSummary(tabTuning),
+                    tuning: formatTuningSummary(tabTuning, data.savedTunings),
                     guitarTuning: tabTuning,
                     bpm: defaultBpm,
                     notes: cues,

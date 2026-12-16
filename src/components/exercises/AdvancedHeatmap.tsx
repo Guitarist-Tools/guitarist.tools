@@ -260,7 +260,7 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
       <div className={styles.header}>
         <div>
           <h2 className={explorer.explorerTitle}>{collection.displayTitle}</h2>
-          <p className={explorer.explorerSub}>{collection.formula} · {formatTuningSummary(tuning)}</p>
+          <p className={explorer.explorerSub}>{collection.formula} · {formatTuningSummary(tuning, data.savedTunings)}</p>
         </div>
         <div className={explorer.controlBar}>
           <BpmInput

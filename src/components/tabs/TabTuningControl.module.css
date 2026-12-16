@@ -78,6 +78,7 @@
 
   .popover {
     margin: auto;
+    inline-size: 32rem;
     padding: var(--space-3);
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
@@ -89,12 +90,18 @@
       34rem
     );
     max-block-size: min(
-      calc(84dvb - var(--safe-top) - var(--safe-bottom)),
+      var(--mobile-drawer-max-block-size, calc(100dvb - var(--safe-top) - var(--safe-bottom) - var(--nav-mobile-height) - var(--space-6))),
       32rem
     );
     overflow-y: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
+  }
+
+  @media (max-width: 900px) and (orientation: portrait) {
+    .popover {
+      inset-block-end: calc(var(--nav-mobile-height) + var(--safe-bottom));
+    }
   }
 
   .popover::backdrop {
@@ -121,7 +128,7 @@
 
   .stringsRow {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(3.8rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
     gap: var(--space-2);
   }
 
@@ -142,6 +149,11 @@
   }
 
   .stringPitch {
+    padding-inline: var(--space-1) 1.25rem;
+    background-position: right 0.2rem center;
+    min-inline-size: 0;
+    inline-size: 100%;
+    text-align: center;
     font-size: 0.78rem;
     font-weight: var(--weight-bold);
     color: var(--text-primary);

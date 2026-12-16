@@ -1149,7 +1149,7 @@ export const ko: TranslationDictionary = {
   'settings.sections.mcp': 'MCP',
   'settings.sections.data': '데이터',
   'mcp.title': '로컬 MCP 서버',
-  'mcp.access': '앱이 열려 있는 동안 연결된 어시스턴트는 라이브러리 검색, 타브 악보 일부 가져오기, 스케일 및 코드 조회, 루틴 확인과 생성 및 편집, 메트로놈 설정을 할 수 있습니다.',
+  'mcp.access': '앱이 열려 있는 동안 어시스턴트는 라이브러리 검색, 타브 악보 폴더 목록 조회, 타브 악보·연습곡·연습 자료·루틴 조회 및 생성·편집, 스케일과 코드 조회, 메트로놈 설정을 할 수 있습니다.',
   'mcp.token': '연결 토큰',
   'mcp.copy': '복사',
   'mcp.copied': '복사했습니다.',

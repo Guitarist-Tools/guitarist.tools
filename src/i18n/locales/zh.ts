@@ -1149,7 +1149,7 @@ export const zh: TranslationDictionary = {
   'settings.sections.mcp': 'MCP',
   'settings.sections.data': '数据',
   'mcp.title': '本地 MCP 服务器',
-  'mcp.access': '应用打开时，已连接的助手可以搜索曲库、获取指法谱片段、查询音阶和和弦、查看、创建和编辑练习计划，以及调整节拍器。',
+  'mcp.access': '应用打开时，助手可以搜索曲库、列出指法谱文件夹，查看、创建和编辑指法谱、练习、素材和练习计划，查询音阶和和弦，并调整节拍器。',
   'mcp.token': '连接令牌',
   'mcp.copy': '复制',
   'mcp.copied': '已复制。',

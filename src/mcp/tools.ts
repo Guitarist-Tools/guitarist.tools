@@ -10,6 +10,7 @@ import { assertArgumentKeys, boundedInteger, McpToolError, optionalInteger, opti
 import { getBuilderCatalog, loadMcpLibrary, readTabExcerpt, searchLibrary } from './library';
 import { getMetronome, setMetronome } from './metronome';
 import { getMcpRoutineId, prepareMcpRoutine, prepareMcpRoutineEdit } from './routine';
+import { tabTool } from './tabs';
 import { lookupChords, lookupScales } from './theory';
 
 type Arguments = Record<string, unknown>;
@@ -24,6 +25,7 @@ export interface ToolContext extends Pick<PracticeContextValue, 'data' | 'persis
   mode: ResolvedWorkspaceMode;
   t?: TranslateFn;
   openRoutine: (routine: Workout) => Promise<boolean>;
+  hasUnsavedTab?: (id: string) => boolean;
   editingBlock: (routineId: string) => string | undefined;
 }
 
@@ -173,6 +175,10 @@ async function runTool({ tool, arguments: args }: ToolRequest, context: ToolCont
     case 'lookup_chords': return lookupChords(mode, data, args);
     case 'get_metronome': return getMetronome(data);
     case 'set_metronome': return getMetronome(await persistPracticeChange((state) => setMetronome(state, args)));
+    case 'list_tab_folders':
+    case 'read_tab':
+    case 'create_tab':
+    case 'edit_tab': return tabTool(tool, args, context);
     case 'search_library': return searchLibrary(await loadMcpLibrary(data), args);
     case 'read_tab_excerpt': {
       const trimmedTabId = typeof args.tabId === 'string' ? args.tabId.trim() : '';

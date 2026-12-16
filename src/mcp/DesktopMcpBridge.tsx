@@ -36,7 +36,7 @@ export function DesktopMcpBridge() {
   const mode = useWorkspaceMode();
   const { t } = useI18n();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const { hasDirtyGuard, guardAction } = useNavigationGuard();
 
   const openRoutine = useEffectEvent(async (workout: Workout) => {
@@ -55,10 +55,14 @@ export function DesktopMcpBridge() {
     return false;
   });
 
+  const hasUnsavedTab = useEffectEvent((id: string) =>
+    hasDirtyGuard && pathname === '/tabs' && new URLSearchParams(search).get('tab') === id);
+
   const run = useEffectEvent(async (request: ToolRequest) => {
     const { handleTool } = await import('./tools');
     return handleTool(request, {
       data, mode, t, persistPracticeChange,
+      hasUnsavedTab: (id) => hasUnsavedTab(id),
       openRoutine: (workout) => openRoutine(workout),
       editingBlock: (id) => {
         const canvas = document.querySelector<HTMLElement>('[data-editing-block]');

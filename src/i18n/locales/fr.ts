@@ -1149,7 +1149,7 @@ export const fr: TranslationDictionary = {
   'settings.sections.mcp': 'MCP',
   'settings.sections.data': 'Données',
   'mcp.title': 'Serveur MCP local',
-  'mcp.access': 'Quand l’application est ouverte, les assistants connectés peuvent parcourir la bibliothèque, recevoir des extraits de tablatures, consulter les gammes et accords, lire, créer et modifier des routines et régler le métronome.',
+  'mcp.access': 'Quand l’application est ouverte, les assistants peuvent parcourir la bibliothèque, lister les dossiers de tablatures, lire, créer et modifier des tablatures, exercices, supports et routines, consulter les gammes et accords et régler le métronome.',
   'mcp.token': 'Jeton de connexion',
   'mcp.copy': 'Copier',
   'mcp.copied': 'Copié.',

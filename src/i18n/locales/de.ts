@@ -1149,7 +1149,7 @@ export const de: TranslationDictionary = {
   'settings.sections.mcp': 'MCP',
   'settings.sections.data': 'Daten',
   'mcp.title': 'Lokaler MCP-Server',
-  'mcp.access': 'Solange die App geöffnet ist, können verbundene Assistenten die Bibliothek durchsuchen, Tab-Ausschnitte abrufen, Skalen und Akkorde nachschlagen, Routinen lesen, erstellen und bearbeiten sowie das Metronom einstellen.',
+  'mcp.access': 'Bei geöffneter App können Assistenten die Bibliothek durchsuchen, Tab-Ordner auflisten, Tabs, Übungen, Materialien und Routinen lesen, erstellen und bearbeiten, Skalen und Akkorde nachschlagen und das Metronom einstellen.',
   'mcp.token': 'Verbindungstoken',
   'mcp.copy': 'Kopieren',
   'mcp.copied': 'Kopiert.',

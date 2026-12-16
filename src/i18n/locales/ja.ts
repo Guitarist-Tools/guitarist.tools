@@ -1149,7 +1149,7 @@ export const ja: TranslationDictionary = {
   'settings.sections.mcp': 'MCP',
   'settings.sections.data': 'データ',
   'mcp.title': 'ローカル MCP サーバー',
-  'mcp.access': 'アプリを開いている間、接続したアシスタントはライブラリの検索、タブ譜の抜粋の取得、スケールやコードの参照、練習メニューの閲覧・作成・編集、メトロノームの設定ができます。',
+  'mcp.access': 'アプリを開いている間、アシスタントはライブラリの検索、タブ譜フォルダの一覧表示、タブ譜・エクササイズ・練習素材・練習メニューの閲覧・作成・編集、スケールやコードの参照、メトロノームの設定ができます。',
   'mcp.token': '接続トークン',
   'mcp.copy': 'コピー',
   'mcp.copied': 'コピーしました。',

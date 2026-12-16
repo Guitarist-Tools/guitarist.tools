@@ -1171,7 +1171,7 @@ export const en = {
   'settings.sections.mcp': 'MCP',
   'settings.sections.data': 'Data',
   'mcp.title': 'Local MCP server',
-  'mcp.access': 'While the app is open, assistants can search the library, receive tab excerpts, look up scales and chords, read, create and edit routines, and change metronome settings.',
+  'mcp.access': 'While the app is open, assistants can search your library, list tab folders, read, create and edit tabs, exercises, materials and routines, look up scales and chords, and adjust the metronome.',
   'mcp.token': 'Connection token',
   'mcp.copy': 'Copy',
   'mcp.copied': 'Copied.',

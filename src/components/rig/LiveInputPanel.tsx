@@ -10,6 +10,7 @@ import {
 import {
   assessInputLevel,
   classifyMonitorLatency,
+  computeLearnedGateDb,
   EXPECTED_INPUT_METER_POS,
   gateThresholdToMeterPos,
   INPUT_GATE_MAX_DB,
@@ -47,15 +48,16 @@ import { useI18n, type TranslateFn } from '../../i18n/useI18n';
 import { AudioDeviceSelectOptions } from '../audio/AudioDeviceSelectOptions';
 import { Button, Card, ModalDialog } from '../ui/Primitives';
 import { showAppToast } from '../ui/AppToast';
+import { LiveInputCleanupRow } from './LiveInputCleanupRow';
 import styles from './LiveInputPanel.module.css';
 
 function describeAlert(
   snap: NativeLiveRigSnapshot,
   t: TranslateFn,
   lowerLatencyInterfaceOut: NativeAudioDeviceInfo | null,
-): { text: string; danger: boolean } | null {
+): { text: string; danger: boolean; lowerGainDb: number } | null {
   if (snap.status === 'error') {
-    return { text: snap.error ?? t('rig.live.startFailed'), danger: true };
+    return { text: snap.error ?? t('rig.live.startFailed'), danger: true, lowerGainDb: 0 };
   }
   if (snap.status !== 'live' || !snap.rig) return null;
 
@@ -98,12 +100,17 @@ function describeAlert(
   }
 
   const level = assessInputLevel(snap.heldPeak, snap.trimDb);
+  let lowerGainDb = 0;
   if (level.status === 'clipping') {
     warnings.push(t('rig.live.levelClipping', { db: Math.abs(level.adjustDb) }));
+    lowerGainDb = Math.abs(level.adjustDb);
   } else if (level.status === 'hot') {
     warnings.push(t('rig.live.levelHot', { db: Math.abs(level.adjustDb) }));
+    lowerGainDb = Math.abs(level.adjustDb);
   }
-  return warnings.length > 0 ? { text: warnings.join(' '), danger: level.status === 'clipping' } : null;
+  return warnings.length > 0
+    ? { text: warnings.join(' '), danger: level.status === 'clipping', lowerGainDb }
+    : null;
 }
 
 function describeLatencyTooltip(snap: NativeLiveRigSnapshot): string | undefined {
@@ -264,6 +271,8 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const [rig] = useState(() => getSharedNativeLiveRig());
   const [audioOpen, setAudioOpen] = useState(false);
   const [showAdvancedEndpoints, setShowAdvancedEndpoints] = useState(false);
+  const [isLearningGate, setIsLearningGate] = useState(false);
+  const learnTimerRef = useRef<number | null>(null);
   const [prefs, setPrefs] = useState<NativeAudioPreferences>(() => loadNativeAudioPrefs());
   const snap = useSyncExternalStore(rig.subscribe, rig.getSnapshot);
   const { asioDrivers, hasWasapi, osDevices, defaultAsioId } = useAudioInventory(rig, audioOpen);
@@ -274,6 +283,10 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   // keep playing seamlessly across all pages.
   useEffect(
     () => () => {
+      if (learnTimerRef.current !== null) {
+        window.clearInterval(learnTimerRef.current);
+        learnTimerRef.current = null;
+      }
       if (!globalRigEnabledRef.current) {
         void rig.stop();
       }
@@ -355,6 +368,60 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
 
   const osInObj = osDevices?.inputs.find((d) => d.name === selectedInDevice);
   const osOutObj = osDevices?.outputs.find((d) => d.name === selectedOutDevice);
+  const osInputGain = snap.osInputGain ?? snap.rig?.osInputGain ?? null;
+
+  useEffect(() => {
+    if (!audioOpen || !selectedInDevice) return;
+    void rig.refreshOsInputGain(selectedInDevice);
+  }, [audioOpen, rig, selectedInDevice]);
+
+  const handleLearnGate = useCallback(() => {
+    if (snap.status !== 'live' || isLearningGate) return;
+    if (learnTimerRef.current !== null) {
+      window.clearInterval(learnTimerRef.current);
+      learnTimerRef.current = null;
+    }
+    setIsLearningGate(true);
+    const samples: number[] = [];
+    const initialPeak = rig.getLiveInputPeak();
+    if (initialPeak > 0) samples.push(initialPeak);
+    let ticks = 0;
+    learnTimerRef.current = window.setInterval(() => {
+      ticks += 1;
+      samples.push(rig.getLiveInputPeak());
+      if (ticks < 8) return;
+      if (learnTimerRef.current !== null) {
+        window.clearInterval(learnTimerRef.current);
+        learnTimerRef.current = null;
+      }
+      setIsLearningGate(false);
+      const learned = computeLearnedGateDb(samples);
+      if (!learned) return;
+      rig.setInputGateDb(learned.gateDb);
+      showAppToast({
+        tone: 'success',
+        message: t('rig.live.learnGateDone', {
+          gateDb: learned.gateDb,
+          floorDb: learned.floorDb,
+        }),
+      });
+    }, 80);
+  }, [isLearningGate, rig, snap.status, t]);
+
+  const handleLowerOsGain = useCallback(async () => {
+    if (!alert || alert.lowerGainDb <= 0) return;
+    const updated = await rig.lowerOsInputGain(alert.lowerGainDb, selectedInDevice || null);
+    if (!updated) return;
+    const pct = Math.round(updated.scalar * 100);
+    showAppToast({
+      tone: 'success',
+      message: t('rig.live.osInputGainUpdated', { percent: pct }),
+    });
+  }, [alert, rig, selectedInDevice, t]);
+
+  const canLowerOsGain = Boolean(
+    alert && alert.lowerGainDb > 0 && osInputGain?.available && osInputGain.scalar > 0.02,
+  );
 
   const inChannelCount = Math.max(1, snap.rig?.inputChannels ?? osInObj?.channels ?? 2);
   const inNames = snap.rig?.inputChannelNames ?? [];
@@ -612,6 +679,16 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
                 ))}
               </select>
             </label>
+
+            <LiveInputCleanupRow
+              osInputGain={osInputGain}
+              inputHumFilter={snap.inputHumFilter}
+              isLive={snap.status === 'live'}
+              isLearningGate={isLearningGate}
+              onOsInputGainChange={(scalar) => void rig.setOsInputGain(scalar, selectedInDevice || null)}
+              onHumFilterChange={(mode) => rig.setInputHumFilter(mode)}
+              onLearnGate={handleLearnGate}
+            />
           </div>
         )}
 
@@ -619,11 +696,18 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
         {(isOn || alert) && (
           <div className={styles.alertSlot} aria-live="polite">
             {alert && (
-              <p
-                className={`${styles.alert} ${alert.danger ? styles.alertDanger : styles.alertWarn}`}
-              >
-                {alert.text}
-              </p>
+              <>
+                <p
+                  className={`${styles.alert} ${alert.danger ? styles.alertDanger : styles.alertWarn}`}
+                >
+                  {alert.text}
+                </p>
+                {canLowerOsGain && (
+                  <Button variant="secondary" size="sm" onClick={() => void handleLowerOsGain()}>
+                    {t('rig.live.lowerOsGainAction', { db: alert.lowerGainDb })}
+                  </Button>
+                )}
+              </>
             )}
           </div>
         )}

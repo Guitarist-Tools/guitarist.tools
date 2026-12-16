@@ -101,9 +101,53 @@
     white-space: nowrap;
   }
 
-  .drawer .field > span {
+  .drawer .field > span,
+  .drawer .field > label {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .cleanupRow {
+    grid-column: 1 / -1;
+    display: grid;
+    align-items: end;
+    gap: var(--space-2) var(--space-3);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px dashed var(--border-subtle);
+  }
+
+  .cleanupRowThree {
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .cleanupRowTwo {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .cleanupLabelRow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .cleanupReadout {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+  }
+
+  .cleanupSlider {
+    inline-size: 100%;
+    block-size: var(--target-size);
+    min-block-size: var(--target-size);
+    margin: 0;
+    accent-color: var(--accent-primary);
+    cursor: pointer;
+  }
+
+  .cleanupSlider:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
   }
 
   .drawer .field select,
@@ -208,7 +252,9 @@
   .alertSlot {
     min-block-size: 1.35rem;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    gap: var(--space-2);
   }
 
   .alert {
@@ -286,6 +332,11 @@
 
     .drawer .fieldWide {
       grid-column: 1 / -1;
+    }
+
+    .cleanupRowThree,
+    .cleanupRowTwo {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 

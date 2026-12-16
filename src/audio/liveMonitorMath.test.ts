@@ -4,9 +4,12 @@ import {
   clampInputGateDb,
   clampTrimDb,
   classifyMonitorLatency,
+  computeLearnedGateDb,
+  computeLoweredOsGainScalar,
   DEFAULT_INPUT_GATE_DB,
   gateThresholdToMeterPos,
   isInputGateEnabled,
+  normalizeInputHumFilter,
 } from './liveMonitorMath';
 
 describe('classifyMonitorLatency', () => {
@@ -81,5 +84,39 @@ describe('assessInputLevel', () => {
     const a = assessInputLevel(db(-0.1), -12);
     expect(a.status).toBe('clipping');
     expect(a.adjustDb).toBe(-12);
+  });
+});
+
+describe('input cleanup and OS gain helpers', () => {
+  const db = (v: number) => 10 ** (v / 20);
+
+  it('normalizes hum filter values safely', () => {
+    expect(normalizeInputHumFilter('60hz')).toBe('60hz');
+    expect(normalizeInputHumFilter('50hz')).toBe('50hz');
+    expect(normalizeInputHumFilter('off')).toBe('off');
+    expect(normalizeInputHumFilter('invalid')).toBe('off');
+    expect(normalizeInputHumFilter(null)).toBe('off');
+  });
+
+  it('computes lowered OS input gain scalar using driver dB range and fallback', () => {
+    const usbCable = { available: true, scalar: 1.0, db: 0, minDb: -24, maxDb: 0 };
+    expect(computeLoweredOsGainScalar(usbCable, 12)).toBeCloseTo(0.5, 5);
+    expect(computeLoweredOsGainScalar(usbCable, 18)).toBeCloseTo(0.25, 5);
+    expect(computeLoweredOsGainScalar(usbCable, 40)).toBe(0);
+
+    const noDbRange = { available: true, scalar: 0.9, db: null, minDb: null, maxDb: null };
+    expect(computeLoweredOsGainScalar(noDbRange, 12)).toBeCloseTo(0.4, 5);
+  });
+
+  it('computes learned gate threshold with safety margin above measured noise floor', () => {
+    expect(computeLearnedGateDb([])).toBeNull();
+    // Completely silent input falls back to sane default gate.
+    expect(computeLearnedGateDb([0, 0, 0])).toEqual({ gateDb: DEFAULT_INPUT_GATE_DB, floorDb: -90 });
+    // Noisy USB cable peaking around -41 dBFS → gate placed at -36 dB (+5 dB margin).
+    const noisy = computeLearnedGateDb([db(-45), db(-41), db(-43)]);
+    expect(noisy).toEqual({ gateDb: -36, floorDb: -41 });
+    // Very loud continuous noise clamps safely at INPUT_GATE_MAX_DB (-20 dB).
+    const extreme = computeLearnedGateDb([db(-10)]);
+    expect(extreme).toEqual({ gateDb: -20, floorDb: -10 });
   });
 });

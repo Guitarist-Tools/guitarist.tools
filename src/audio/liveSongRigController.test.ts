@@ -22,6 +22,8 @@ function createMockEngine() {
     loadError: null,
     trimDb: 0,
     inputGateDb: -56,
+    inputHumFilter: 'off',
+    osInputGain: null,
     inputChannel: 0,
     outputPair: 0,
     driver: null,

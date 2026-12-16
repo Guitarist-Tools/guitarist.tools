@@ -6,7 +6,15 @@ import {
   reconcileOutputDeviceSelection,
   type NativeAudioRouteChangeEvent,
 } from './audioRouteSync';
-import { clampInputGateDb, clampTrimDb, DEFAULT_INPUT_GATE_DB } from './liveMonitorMath';
+import {
+  clampInputGateDb,
+  clampTrimDb,
+  computeLoweredOsGainScalar,
+  DEFAULT_INPUT_GATE_DB,
+  normalizeInputHumFilter,
+  type InputHumFilterMode,
+  type OsInputGainInfo,
+} from './liveMonitorMath';
 import { loadCabinetIrBytes, loadNamModelJson } from './namLibraryDb';
 import {
   getDefaultNativeBufferFrames,
@@ -54,6 +62,7 @@ export interface NativeRigStatus {
   underruns: number;
   unsupportedPedals: string[];
   streamError?: string | null;
+  osInputGain?: OsInputGainInfo | null;
 }
 
 /** Mirrors `PedalSpec` in `crates/rig-core/src/rig/pedals.rs`. */
@@ -68,6 +77,7 @@ export interface NativePedalSpec {
 export interface NativeRigParams {
   trimDb: number;
   inputGateDb: number;
+  inputHumFilter?: InputHumFilterMode;
   namEnabled: boolean;
   inputDb: number;
   outputDb: number;
@@ -95,6 +105,8 @@ export interface NativeLiveRigSnapshot {
   loadError: string | null;
   trimDb: number;
   inputGateDb: number;
+  inputHumFilter: InputHumFilterMode;
+  osInputGain: OsInputGainInfo | null;
   inputChannel: number;
   outputPair: number;
   /** Selected driver id (`"asio:<DriverName>"` or `"wasapi"`), or `null` to auto-detect on start. */
@@ -120,6 +132,7 @@ export function getDefaultLiveVolume(ios: boolean = isIosPlatform()): number {
 const POLL_MS = 125;
 const STORAGE_TRIM_DB = 'gt_live_rig_trim_db';
 const STORAGE_INPUT_GATE_DB = 'gt_live_rig_input_gate_db';
+const STORAGE_INPUT_HUM_FILTER = 'gt_live_rig_input_hum_filter';
 const STORAGE_CHANNEL = 'gt_live_rig_input_channel';
 const STORAGE_OUTPUT_PAIR = 'gt_live_rig_output_pair';
 const STORAGE_BUFFER = 'gt_live_rig_buffer_frames';
@@ -163,11 +176,13 @@ export function buildRigParams(
   board: PedalboardConfig,
   trimDb: number,
   inputGateDb: number = DEFAULT_INPUT_GATE_DB,
+  inputHumFilter: InputHumFilterMode = 'off',
 ): NativeRigParams {
   const { nam } = board;
   return {
     trimDb: clampTrimDb(trimDb),
     inputGateDb: clampInputGateDb(inputGateDb),
+    inputHumFilter: normalizeInputHumFilter(inputHumFilter),
     namEnabled: nam.enabled,
     inputDb: nam.inputDb,
     outputDb: nam.outputDb,
@@ -276,6 +291,8 @@ export class NativeLiveRig {
     loadError: null,
     trimDb: clampTrimDb(readNumber(STORAGE_TRIM_DB, 0)),
     inputGateDb: clampInputGateDb(readNumber(STORAGE_INPUT_GATE_DB, DEFAULT_INPUT_GATE_DB)),
+    inputHumFilter: normalizeInputHumFilter(readOptionalString(STORAGE_INPUT_HUM_FILTER)),
+    osInputGain: null,
     inputChannel: Math.max(0, Math.round(readNumber(STORAGE_CHANNEL, 0))),
     outputPair: Math.max(0, Math.round(readNumber(STORAGE_OUTPUT_PAIR, 0))),
     driver: readOptionalString(STORAGE_DRIVER),
@@ -419,7 +436,12 @@ export class NativeLiveRig {
       try {
         const prefs = loadNativeAudioPrefs();
         await invoke('live_rig_set_params', {
-          params: buildRigParams(activeBoard, this.snapshot.trimDb, this.snapshot.inputGateDb),
+          params: buildRigParams(
+            activeBoard,
+            this.snapshot.trimDb,
+            this.snapshot.inputGateDb,
+            this.snapshot.inputHumFilter,
+          ),
         });
         const rig = await this.openStreams(
           this.snapshot.inputDevice ?? prefs.inputDevice,
@@ -439,6 +461,7 @@ export class NativeLiveRig {
         this.update({
           status: 'live',
           rig,
+          osInputGain: rig.osInputGain ?? this.snapshot.osInputGain,
           driver: activeDriver,
           outputDevice: iosSyncedOutput,
           awaitingHeadphones: !safe,
@@ -591,6 +614,7 @@ export class NativeLiveRig {
         const iosSyncedOutput = this.syncIosActiveOutput(rig);
         this.update({
           rig,
+          osInputGain: rig.osInputGain ?? this.snapshot.osInputGain,
           driver: rig.driverId || this.snapshot.driver,
           outputDevice: iosSyncedOutput,
           error: null,
@@ -646,7 +670,7 @@ export class NativeLiveRig {
     this.schedulePersistTrimGate();
     if (this.board && this.snapshot.status === 'live') {
       void invoke('live_rig_set_params', {
-        params: buildRigParams(this.board, trimDb, this.snapshot.inputGateDb),
+        params: buildRigParams(this.board, trimDb, this.snapshot.inputGateDb, this.snapshot.inputHumFilter),
       });
     }
   }
@@ -657,9 +681,55 @@ export class NativeLiveRig {
     this.schedulePersistTrimGate();
     if (this.board && this.snapshot.status === 'live') {
       void invoke('live_rig_set_params', {
-        params: buildRigParams(this.board, this.snapshot.trimDb, inputGateDb),
+        params: buildRigParams(this.board, this.snapshot.trimDb, inputGateDb, this.snapshot.inputHumFilter),
       });
     }
+  }
+
+  public setInputHumFilter(mode: InputHumFilterMode): void {
+    const inputHumFilter = normalizeInputHumFilter(mode);
+    writeString(STORAGE_INPUT_HUM_FILTER, inputHumFilter);
+    this.update({ inputHumFilter });
+    if (this.board && this.snapshot.status === 'live') {
+      void invoke('live_rig_set_params', {
+        params: buildRigParams(this.board, this.snapshot.trimDb, this.snapshot.inputGateDb, inputHumFilter),
+      });
+    }
+  }
+
+  public async refreshOsInputGain(deviceName?: string | null): Promise<OsInputGainInfo | null> {
+    try {
+      const target = deviceName?.trim() || this.snapshot.rig?.inputDevice || this.snapshot.inputDevice || null;
+      const info = await invoke<OsInputGainInfo>('live_rig_get_os_input_gain', { deviceName: target });
+      this.update({ osInputGain: info });
+      return info;
+    } catch {
+      return null;
+    }
+  }
+
+  public async setOsInputGain(scalar: number, deviceName?: string | null): Promise<OsInputGainInfo | null> {
+    if (!Number.isFinite(scalar)) return null;
+    const clamped = Math.min(1, Math.max(0, scalar));
+    try {
+      const target = deviceName?.trim() || this.snapshot.rig?.inputDevice || this.snapshot.inputDevice || null;
+      const info = await invoke<OsInputGainInfo>('live_rig_set_os_input_gain', {
+        deviceName: target,
+        scalar: clamped,
+      });
+      this.recentPeaks = [];
+      this.update({ osInputGain: info, heldPeak: 0 });
+      return info;
+    } catch {
+      return null;
+    }
+  }
+
+  public async lowerOsInputGain(reduceDb: number, deviceName?: string | null): Promise<OsInputGainInfo | null> {
+    const current = this.snapshot.osInputGain ?? this.snapshot.rig?.osInputGain ?? null;
+    if (!current?.available) return null;
+    const nextScalar = computeLoweredOsGainScalar(current, reduceDb);
+    return this.setOsInputGain(nextScalar, deviceName);
   }
 
   public setInputChannel(channel: number): void {
@@ -703,7 +773,12 @@ export class NativeLiveRig {
     const sampleRate = this.snapshot.rig.sampleRate;
     try {
       await invoke('live_rig_set_params', {
-        params: buildRigParams(board, this.snapshot.trimDb, this.snapshot.inputGateDb),
+        params: buildRigParams(
+          board,
+          this.snapshot.trimDb,
+          this.snapshot.inputGateDb,
+          this.snapshot.inputHumFilter,
+        ),
       });
       const pedals = buildPedalSpecs(board);
       const pedalsSig = JSON.stringify(pedals);
@@ -762,6 +837,7 @@ export class NativeLiveRig {
           const iosSyncedOutput = this.syncIosActiveOutput(rig);
           this.update({
             rig,
+            ...(rig.osInputGain ? { osInputGain: rig.osInputGain } : {}),
             heldPeak: Math.max(...this.recentPeaks),
             ...(iosSyncedOutput !== this.snapshot.outputDevice ? { outputDevice: iosSyncedOutput } : {}),
           });

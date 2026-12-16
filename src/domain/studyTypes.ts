@@ -1,6 +1,7 @@
 import type { AdvancedHeatmapSettings } from './advancedHeatmap';
 import type { ChordSequence } from './chordSequence';
 import type { InstrumentFamily } from './modes/types';
+import type { VoicingOptions } from './sequenceVoicings';
 import type { StudyIcon } from './studyIcons';
 import type { StudioAccent, StudioNote, StudioPulseState } from './studioMetronome';
 import type { TabBar } from './tabModel';
@@ -44,6 +45,7 @@ export interface RhythmMaterial extends MaterialHeader {
 export interface HarmonyMaterial extends MaterialHeader {
   kind: 'harmony';
   sequence: ChordSequence;
+  voicingOptions?: VoicingOptions;
   durations: Fraction[];
   /** Unmodified source at import, used to detect external changes in Chords. */
   source?: ChordSequence;

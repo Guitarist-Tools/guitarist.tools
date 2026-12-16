@@ -1,23 +1,33 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { PdfPageCanvas, serializePdfDocument } from '../src/domain/pdf/pdfWriter';
 import { generateTabPdf } from '../src/domain/pdf/tabPdfGenerator';
 import { displacedRiff } from '../src/domain/studyPatterns';
 import { getTuningConfigByPresetId } from '../src/domain/tuning';
-import { installDesktopHarness } from './desktop-harness';
+import { installDesktopHarness, type DesktopHarnessOptions } from './desktop-harness';
 import { gotoAppRoute, stubExternalNetwork } from './helpers';
 
 interface AiHarness {
   __TAURI_INTERNALS__: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
   __GT_TEST_TAURI__: { getDocs: () => Record<string, string> };
-  streams: { id: string; provider: string; kind: string; png: boolean; lowF: boolean }[];
+  streams: { id: string; provider: string; kind: string; png: boolean; lowF: boolean; strip?: number }[];
+  rejectStrip?: number;
   cancelled: string[];
   finishLate: () => void;
 }
 
 async function desktopImport(page: Page, consent: 'OpenAI' | 'Gemini', hold = false) {
-  await installDesktopHarness(page);
+  await installAiHarness(page);
+  return openDesktopImport(page, consent, hold);
+}
+
+async function installAiHarness(page: Page, options?: DesktopHarnessOptions) {
+  await installDesktopHarness(page, options);
   await stubExternalNetwork(page);
   await page.route(/api\.openai\.com|generativelanguage\.googleapis\.com/, route => route.abort());
+}
+
+async function openDesktopImport(page: Page, consent?: 'OpenAI' | 'Gemini', hold = false) {
   await gotoAppRoute(page, '#/settings#gemini');
   await page.evaluate(hold => {
     const harness = window as unknown as AiHarness;
@@ -67,13 +77,15 @@ async function desktopImport(page: Page, consent: 'OpenAI' | 'Gemini', hold = fa
       const body = JSON.stringify(args?.payload);
       const header = body.includes('Copy only explicitly printed');
       const openai = provider === 'openai';
+      const strip = Number(/STRIP (\d+) of /.exec(body)?.[1]) || undefined;
+      const reject = strip !== undefined && strip === harness.rejectStrip;
       harness.streams.push({
-        id, provider, kind: header ? 'header' : 'bars',
+        id, provider, strip, kind: header ? 'header' : 'bars',
         png: body.includes('iVBORw0KGgo'), lowF: body.includes('Line 8 = F1'),
       });
       const text = JSON.stringify(header
         ? { header: 'Tuning: F Standard', labels: [] }
-        : { bpm: 113, bars: [{ steps: 8, notes: [{ s: 8, f: 3, t: 2, d: 4 }] }] });
+        : { bpm: 113, bars: [{ steps: 8, notes: [{ s: 8, f: 2 + (strip ?? 1), t: 2, d: reject ? 7 : 4 }] }] });
       const events = openai
         ? [{ type: 'response.output_text.delta', delta: text }, { type: 'response.completed' }]
         : [{ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] }];
@@ -90,7 +102,7 @@ async function desktopImport(page: Page, consent: 'OpenAI' | 'Gemini', hold = fa
     };
   }, hold);
 
-  for (const name of ['Gemini', 'OpenAI']) {
+  for (const name of consent ? ['Gemini', 'OpenAI'] : ['OpenAI']) {
     const form = page.getByRole('form', { name: name + ' API key' });
     await form.locator('input[type=password]').fill('mock-' + name);
     await form.getByRole('button', { name: 'Use for this session' }).click();
@@ -124,12 +136,13 @@ async function scannedTab(page: Page) {
   return { name: 'scan.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(data, 'base64') };
 }
 
-async function scannedPdf(page: Page) {
+async function scannedPdf(page: Page, pages = 1) {
   const jpeg = await scannedTab(page);
   const print = await page.context().newPage();
   try {
-    await print.setContent('<style>body{margin:0} img{display:block}</style>' +
-      '<img src="data:image/jpeg;base64,' + jpeg.buffer.toString('base64') + '">');
+    const image = '<img src="data:image/jpeg;base64,' + jpeg.buffer.toString('base64') + '">';
+    await print.setContent('<style>body{margin:0} img{display:block} img+img{break-before:page}</style>' +
+      image.repeat(pages));
     const buffer = await print.pdf({ width: '720px', height: '420px' });
     return { name: 'scan.pdf', mimeType: 'application/pdf', buffer };
   } finally {
@@ -202,6 +215,92 @@ for (const force of [false, true]) {
     await expect.poll(async () => (await savedTabs(page))[0]?.bars.length).toBe(force ? 1 : 2);
   });
 }
+
+test.describe('PDF recovery', () => {
+  test.use({ hasTouch: true });
+
+  test('keeps the strips around a bad bar and retries only the gap after a reload', async ({ page }) => {
+    await installAiHarness(page, {
+      initialDocsByDir: {
+        '/Users/test/GuitaristTools': { practice: JSON.stringify({ version: 2, globalRigEnabled: true }) },
+      },
+    });
+    const modal = await openDesktopImport(page);
+    const pdf = await scannedPdf(page, 3);
+    await page.evaluate(() => { (window as unknown as AiHarness).rejectStrip = 2; });
+    await modal.locator('input[type=file]').setInputFiles(pdf);
+    await expect(modal.getByLabel('String count')).toHaveValue('8');
+    await modal.getByRole('button', { name: 'Import and edit' }).click();
+    await expect(modal.getByRole('button', { name: 'Retry missing strips' })).toBeEnabled();
+    await expect(modal).toContainText('Invalid duration in bar 1');
+    await expect(modal).not.toContainText('Verifying bars');
+    expect((await streams(page)).map(s => s.strip)).toEqual([1, 2, 3]);
+    expect(await savedTabs(page)).toEqual([]);
+
+    // Verify .caution warning color is not overridden by .evidence strong and audit WCAG 2.1 AA.
+    const cautionColors = await modal.locator('strong', { hasText: 'Strip 2' }).evaluate(el => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--status-warning)';
+      el.parentElement!.appendChild(probe);
+      const expected = getComputedStyle(probe).color;
+      probe.remove();
+      return { actual: getComputedStyle(el).color, expected };
+    });
+    expect(cautionColors.actual).toBe(cautionColors.expected);
+
+    const failedStateAxe = await new AxeBuilder({ page })
+      .include('dialog[open]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(failedStateAxe.violations).toEqual([]);
+
+    // Verify discard confirmation uses distinct accessible names, passes WCAG 2.1 AA, and restores focus.
+    const discardBtn = modal.getByRole('button', { name: 'Discard saved progress', exact: true });
+    await discardBtn.click();
+    await expect(modal.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(1);
+    const cancelDiscardBtn = modal.getByRole('button', { name: 'Cancel · Discard saved progress', exact: true });
+    const confirmDeleteBtn = modal.getByRole('button', { name: 'Delete · Discard saved progress', exact: true });
+    await expect(cancelDiscardBtn).toBeVisible();
+    await expect(confirmDeleteBtn).toBeVisible();
+    const confirmStateAxe = await new AxeBuilder({ page })
+      .include('dialog[open]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(confirmStateAxe.violations).toEqual([]);
+    await cancelDiscardBtn.click();
+    await expect(discardBtn).toBeFocused();
+
+    // Discard all in-memory state and reopen the same PDF with only OpenAI configured.
+    await page.goto('about:blank');
+    const reopened = await openDesktopImport(page);
+    await page.setViewportSize({ width: 393, height: 852 });
+    await reopened.locator('input[type=file]').setInputFiles(pdf);
+    const retry = reopened.getByRole('button', { name: 'Retry missing strips' });
+    await expect(retry).toBeEnabled();
+    expect(await streams(page)).toEqual([]);
+    await expect(page.locator('[aria-label="Active global rig"]')).toBeVisible();
+    await reopened.getByRole('link').last().scrollIntoViewIfNeeded();
+    await retry.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    const clearance = await retry.evaluate(button => {
+      const box = button.getBoundingClientRect();
+      const nav = document.querySelector('nav[data-mobile-nav="true"]')!;
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return { clickable: button.contains(hit), above: box.bottom < nav.getBoundingClientRect().top };
+    });
+    expect(clearance).toEqual({ clickable: true, above: true });
+    await retry.tap();
+    await expect(reopened).toHaveCount(0);
+    expect((await streams(page)).map(s => s.strip)).toEqual([2]);
+    await expect.poll(() => savedTabs(page)).toMatchObject([{
+      bars: [3, 4, 5].map(fret => ({
+        columns: expect.arrayContaining([expect.objectContaining({
+          notes: [expect.objectContaining({ stringIndex: 7, fret })],
+        })]),
+      })),
+    }]);
+  });
+});
 
 test('cancelling an import discards a late successful stream', async ({ page }) => {
   const modal = await desktopImport(page, 'Gemini', true);

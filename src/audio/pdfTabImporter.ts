@@ -1,3 +1,4 @@
+import { MAX_INLINE_PDF_BYTES, type StripCheckpoint } from './tabImport/stripCheckpoint';
 import { buildOpenAiRequest, streamTabAi, type TokenUsage } from './tabImport/tabAiProvider';
 import { OPENAI_TAB_MODEL, PROVIDER_NAME, type TabProvider } from './tabImport/tabAiTransport';
 import {
@@ -52,7 +53,6 @@ export const GEMINI_FALLBACK_MODELS = [
 export const DEFAULT_FALLBACK_BPM = 120;
 const MIN_BPM = 40;
 const MAX_BPM = 260;
-const MAX_INLINE_PDF_BYTES = 18 * 1024 * 1024;
 const GEMINI_MAX_OUTPUT_TOKENS = 65536;
 
 export interface PdfImportProgress {
@@ -81,6 +81,7 @@ export interface PdfTabParseResult {
     | 'gemini-ai';
   model?: string;
   vectorDiagnostics?: VectorPdfDiagnostics;
+  reviewJoins?: number[];
 }
 
 function transcriptionPrompt(tuning: GuitarTuningConfig) {
@@ -248,6 +249,7 @@ interface VisionContext {
   totalPages?: number;
   omrContext?: string;
   priorContext?: string;
+  retry?: boolean;
 }
 
 function visionPrompt(opts: VisionContext) {
@@ -264,7 +266,10 @@ function visionPrompt(opts: VisionContext) {
     ? `\n\nOPTIONAL LOCAL PIXEL-LEVEL OMR DRAFT (accurate on raw fret digits & string lines, but incomplete on rhythm, bends, legato, slides, vibrato, ties, and P.M. — use it as a cross-check to avoid shifting strings or misreading digits, and ALWAYS prefer the image if they conflict):\n${opts.omrContext}`
     : '';
 
-  return transcriptionPrompt(opts.tuning ?? DEFAULT_GUITAR_TUNING_CONFIG) + pageScopeHint + priorContextHint + omrContextHint;
+  const retryHint = opts.retry
+    ? '\nRecheck this strip carefully. The previous attempt failed validation. Use each string at most once per step, check all frets and keep durations within the bar. Split held notes across barlines with ties.'
+    : '';
+  return transcriptionPrompt(opts.tuning ?? DEFAULT_GUITAR_TUNING_CONFIG) + pageScopeHint + priorContextHint + omrContextHint + retryHint;
 }
 
 export function buildGeminiTabRequest(
@@ -411,6 +416,96 @@ interface ParsedTabPayload {
   ascii?: string;
 }
 
+/** A completed response contained unusable music. Only this strip needs another transcription. */
+export class StripValidationError extends Error {
+  override readonly name = 'StripValidationError';
+}
+
+const MIN_STEPS_PER_BAR = 4;
+const MAX_STEPS_PER_BAR = 64;
+const MAX_FRET = 24;
+
+function barValidationError(barIndex: number, what: string, detail?: string): StripValidationError {
+  return new StripValidationError(
+    `Invalid ${what} in bar ${barIndex + 1} of this strip.${detail ? ' ' + detail : ''}`,
+  );
+}
+
+function validateBarTiming(
+  barIndex: number,
+  grid: number,
+  event: string,
+  step: number,
+  duration?: number,
+): void {
+  // Model offsets are zero-based. Show the same one-based steps as the editor.
+  if (!Number.isInteger(step) || step < 0 || step >= grid) {
+    throw barValidationError(barIndex, 'start time', `The ${event} must start between steps 1 and ${grid}.`);
+  }
+  if (duration == null) return;
+  if (!Number.isInteger(duration) || duration < 1) {
+    throw barValidationError(barIndex, 'duration', `The ${event} at step ${step + 1} must last one or more whole steps.`);
+  }
+  if (step + duration > grid) {
+    throw barValidationError(barIndex, 'duration', `The ${event} at step ${step + 1} extends past the end of the bar.`);
+  }
+}
+
+function validateStructuredNote(
+  note: NonNullable<StructuredBarInput['notes']>[number],
+  barIndex: number,
+  grid: number,
+  stringCount: number,
+  positions: Set<string>,
+): void {
+  if (!note || typeof note !== 'object' || Array.isArray(note)) {
+    throw barValidationError(barIndex, 'note');
+  }
+  if (!Number.isInteger(note.s) || note.s < 1 || note.s > stringCount) {
+    const number = Number.isSafeInteger(note.s) ? ' ' + note.s : '';
+    throw barValidationError(barIndex, 'string' + number, `Check the tuning for this ${stringCount}-string tab.`);
+  }
+  validateBarTiming(barIndex, grid, 'note on string ' + note.s, note.t, note.d);
+  const position = `${note.s}/${note.t}`;
+  const location = `on string ${note.s} at step ${note.t + 1}`;
+  if (positions.has(position)) {
+    throw barValidationError(barIndex, 'note', `Two notes start ${location}.`);
+  }
+  if (!note.dead && (!Number.isInteger(note.f) || note.f < 0 || note.f > MAX_FRET)) {
+    throw barValidationError(barIndex, 'fret', `The note ${location} needs a fret from 0 to ${MAX_FRET}.`);
+  }
+  if ([note.k, note.bendStyle, note.harmonic].some(value => value != null && typeof value !== 'string')) {
+    throw barValidationError(barIndex, 'playing technique', `Check the note ${location}.`);
+  }
+  positions.add(position);
+}
+
+function validateStructuredBar(bar: StructuredBarInput, barIndex: number, stringCount: number): void {
+  if (!bar || typeof bar !== 'object' || Array.isArray(bar)) {
+    throw barValidationError(barIndex, 'bar structure');
+  }
+  if (bar.rests != null && !Array.isArray(bar.rests)) {
+    throw barValidationError(barIndex, 'rest list');
+  }
+  if (bar.notes != null && !Array.isArray(bar.notes)) {
+    throw barValidationError(barIndex, 'note list');
+  }
+  const grid = bar.steps ?? MAX_STEPS_PER_BAR;
+  if (!Number.isInteger(grid) || grid < MIN_STEPS_PER_BAR || grid > MAX_STEPS_PER_BAR) {
+    throw barValidationError(barIndex, 'bar length', `Expected ${MIN_STEPS_PER_BAR} to ${MAX_STEPS_PER_BAR} steps.`);
+  }
+  for (const rest of bar.rests ?? []) {
+    if (!rest || typeof rest !== 'object' || Array.isArray(rest)) {
+      throw barValidationError(barIndex, 'rest');
+    }
+    validateBarTiming(barIndex, grid, 'rest', rest.t, rest.d);
+  }
+  const positions = new Set<string>();
+  for (const note of bar.notes ?? []) {
+    validateStructuredNote(note, barIndex, grid, stringCount, positions);
+  }
+}
+
 /** Live imports must finish. Recovery is available only for previously captured Gemini responses. */
 export function parseTabResponse(
   rawText: string,
@@ -422,40 +517,7 @@ export function parseTabResponse(
 ): PdfTabParseResult {
   const method = provider === 'openai' ? 'openai' : 'gemini-ai';
   const convert = (bars: StructuredBarInput[]) => {
-    for (const bar of bars) {
-      if (!bar || typeof bar !== 'object' || Array.isArray(bar)) {
-        throw new Error('Invalid bar structure in the transcription.');
-      }
-      if (bar.rests != null && !Array.isArray(bar.rests)) {
-        throw new Error('Invalid bar length or rest in the transcription.');
-      }
-      if (bar.notes != null && !Array.isArray(bar.notes)) {
-        throw new Error('Invalid or overlapping note in the transcription.');
-      }
-      const positions = new Set<string>();
-      const grid = bar.steps;
-      const inBar = (step: number, duration?: number) =>
-        Number.isInteger(step) && step >= 0 && step < (grid ?? 64) &&
-        (duration == null || (Number.isInteger(duration) && duration > 0 && step + duration <= (grid ?? 64)));
-      if ((grid != null && (!Number.isInteger(grid) || grid < 4 || grid > 64)) ||
-          (bar.rests ?? []).some(rest => !rest || typeof rest !== 'object' || !inBar(rest.t, rest.d))) {
-        throw new Error('Invalid bar length or rest in the transcription.');
-      }
-      for (const note of bar.notes ?? []) {
-        if (!note || typeof note !== 'object') {
-          throw new Error('Invalid or overlapping note in the transcription.');
-        }
-        if (!Number.isInteger(note.s) || note.s < 1 || note.s > tuning.stringCount) {
-          throw new Error('Invalid string ' + note.s + ' for a ' + tuning.stringCount + '-string tab. Check the tuning.');
-        }
-        const position = note.s + '/' + note.t;
-        if (positions.has(position) || !inBar(note.t, note.d) ||
-            (!note.dead && (!Number.isInteger(note.f) || note.f < 0 || note.f > 24))) {
-          throw new Error('Invalid or overlapping note in the transcription.');
-        }
-        positions.add(position);
-      }
-    }
+    bars.forEach((bar, index) => validateStructuredBar(bar, index, tuning.stringCount));
     return structuredBarsToTabBars(bars, tuning, { preserveLeadingRests });
   };
   const cleaned = rawText
@@ -471,7 +533,7 @@ export function parseTabResponse(
   try {
     parsedObj = JSON.parse(cleaned) as ParsedTabPayload;
   } catch {
-    if (live) throw new Error(model + ' returned an incomplete score.');
+    if (live) throw new StripValidationError(model + ' returned an incomplete score.');
     const jsonSlice = cleaned.match(/\{[\s\S]*\}/);
     if (jsonSlice) {
       try {
@@ -483,7 +545,7 @@ export function parseTabResponse(
   }
 
   if (provider === 'openai' && !Array.isArray(parsedObj?.bars)) {
-    throw new Error('OpenAI returned an invalid score.');
+    throw new StripValidationError('OpenAI returned an invalid score.');
   }
   if (parsedObj && typeof parsedObj === 'object' && !Array.isArray(parsedObj)) {
     title = typeof parsedObj.title === 'string' ? parsedObj.title.trim() || undefined : undefined;
@@ -524,7 +586,7 @@ export function parseTabResponse(
     }
   }
 
-  if (live || provider === 'openai') throw new Error(model + ' returned no playable bars.');
+  if (live || provider === 'openai') throw new StripValidationError(model + ' returned no playable bars.');
   title = title ?? extractStringField(cleaned, 'title');
   artist = artist ?? extractStringField(cleaned, 'artist');
   bpm = bpm ?? sanitizeBpm(extractNumberField(cleaned, 'bpm'));
@@ -561,7 +623,7 @@ export function parseTabResponse(
     };
   }
 
-  throw new Error(model + ' returned no playable bars.');
+  throw new StripValidationError(model + ' returned no playable bars.');
 }
 
 function arrayBufferToBase64(buf: ArrayBuffer): string {
@@ -773,7 +835,7 @@ async function transcribeStrip(opts: VisionContext & {
       throw new Error(`${PROVIDER_NAME[provider]} (${status}). ${detail}`);
     }
     opts.emit('parsing', `${tag} · Verifying bars…`, { model, charsReceived: opts.priorChars + rawText.length });
-    const parsed = parseTabResponse(rawText, model, tuning, opts.priorBars > 0, provider, true);
+    const parsed = parseTabResponse(rawText, model, tuning, (opts.pageIndex ?? 0) > 0, provider, true);
     return { parsed, rawChars: rawText.length, usage };
   }
   throw new Error('No transcription model available.');
@@ -787,42 +849,182 @@ function inferTuningFromVisionChunks(chunks: readonly VisionStripChunk[]): Guita
   return getDefaultTuningForStringCount([...counts][0]!);
 }
 
-/** Only completed strips contribute to the score and subsequent context. */
+// After filling gaps, check the two sides of each join. Keep the notes intact
+// and refer the player to the editor if timing or a tie looks discontinuous.
+function reviewStripJoins(strips: readonly PdfTabParseResult[]): number[] {
+  const review: number[] = [];
+  let offset = 0;
+  for (let i = 1; i < strips.length; i++) {
+    const left = strips[i - 1]!.bars;
+    const last = left.at(-1)!;
+    const first = strips[i]!.bars[0]!;
+    offset += left.length;
+    const skipped = last.barNumber != null && first.barNumber != null && first.barNumber !== last.barNumber + 1;
+    const brokenTie = first.columns[0]?.notes.some(note => note.tied && !last.columns.some(col =>
+      col.notes.some(prev => prev.stringIndex === note.stringIndex && prev.fret === note.fret &&
+        !prev.dead && col.stepInBar + (prev.durationSteps ?? 1) >= last.stepsPerBar)));
+    if (skipped || brokenTie) review.push(offset + 1);
+  }
+  return review;
+}
+
+export interface StripRecovery {
+  previous?: StripCheckpoint;
+  /** Only retry this zero-based index. Leave other gaps alone. */
+  only?: number;
+  save: (snapshot: StripCheckpoint) => Promise<void>;
+}
+
+/** No incomplete score reaches the editor. The dialog lists the gaps from the checkpoint. */
+export class MissingStripsError extends Error {
+  constructor() {
+    super('Some strips still need transcription.');
+  }
+}
+
+type StripAttemptOutcome =
+  | { ok: true; parsed: PdfTabParseResult; rawChars: number; usage: TokenUsage }
+  | { ok: false; reason: string };
+
+function assertMatchingCheckpointLayout(
+  previous: StripCheckpoint | undefined,
+  labels: readonly string[],
+): void {
+  if (!previous) return;
+  const matches = previous.labels.length === labels.length &&
+    previous.labels.every((label, index) => label === labels[index]);
+  if (!matches) {
+    throw new Error('The strip layout has changed. Discard saved progress to start over.');
+  }
+}
+
+function resolveStripActiveBpm(parsed: PdfTabParseResult, currentBpm?: number): number | undefined {
+  let nextBpm = parsed.bpm ?? currentBpm;
+  for (const bar of parsed.bars) {
+    if (bar.bpm) nextBpm = bar.bpm;
+  }
+  return nextBpm;
+}
+
+async function attemptStripTranscription(opts: {
+  chunk: VisionStripChunk;
+  index: number;
+  totalChunks: number;
+  tuning: GuitarTuningConfig;
+  provider: TabProvider;
+  emit: ProgressEmitter;
+  priorContext?: string;
+  priorChars: number;
+  priorBars: number;
+  retry: boolean;
+  canSkipInvalid: boolean;
+  signal?: AbortSignal;
+}): Promise<StripAttemptOutcome> {
+  try {
+    const result = await transcribeStrip({
+      provider: opts.provider,
+      tuning: opts.tuning,
+      signal: opts.signal,
+      emit: opts.emit,
+      base64Data: opts.chunk.base64Png,
+      mimeType: 'image/png',
+      pageIndex: opts.index,
+      totalPages: opts.totalChunks,
+      omrContext: opts.chunk.omrContext,
+      priorContext: opts.priorContext,
+      priorChars: opts.priorChars,
+      priorBars: opts.priorBars,
+      retry: opts.retry,
+    });
+    return { ok: true, ...result };
+  } catch (error) {
+    opts.signal?.throwIfAborted();
+    // Only a completed but invalid transcription is safe to skip. Pause on
+    // transport errors, refusals, quota or cancellation, without more requests.
+    if (!opts.canSkipInvalid || !(error instanceof StripValidationError)) throw error;
+    const message = `Strip ${opts.index + 1}/${opts.totalChunks} · ${opts.chunk.label} · ${error.message}`;
+    opts.emit('parsing', message, {}, message);
+    return { ok: false, reason: error.message };
+  }
+}
+
+async function persistStripSnapshot(
+  recovery: StripRecovery | undefined,
+  labels: string[],
+  completed: Record<number, PdfTabParseResult>,
+  failures: Record<number, string>,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!recovery) return;
+  signal?.throwIfAborted();
+  await recovery.save({ labels, completed: { ...completed }, failures: { ...failures } });
+  signal?.throwIfAborted();
+}
+
 export async function transcribeVisionStripChunks(
   chunks: readonly VisionStripChunk[],
   tuning: GuitarTuningConfig,
   provider: TabProvider,
   emit: ProgressEmitter,
   signal?: AbortSignal,
+  recovery?: StripRecovery,
 ) {
+  const labels = chunks.map(chunk => chunk.label);
+  const previous = recovery?.previous;
+  assertMatchingCheckpointLayout(previous, labels);
+  const completed: Record<number, PdfTabParseResult> = { ...previous?.completed };
+  const failures: Record<number, string> = { ...previous?.failures };
+  const canPersistGaps = Boolean(recovery && chunks.length > 1);
   const results: PdfTabParseResult[] = [];
-  const bars: TabBar[] = [];
+  const context: TabBar[] = [];
   const usage = { input: 0, output: 0 };
   let activeBpm: number | undefined;
   let totalChars = 0;
+  let barCount = 0;
+
   for (const [index, chunk] of chunks.entries()) {
-    const result = await transcribeStrip({
-      provider, tuning, signal, emit,
-      base64Data: chunk.base64Png, mimeType: 'image/png',
-      pageIndex: index, totalPages: chunks.length,
-      omrContext: chunk.omrContext,
-      priorContext: formatPriorStripContext(bars, activeBpm),
-      priorChars: totalChars, priorBars: bars.length,
-    });
-    const { parsed } = result;
-    results.push(parsed);
-    bars.push(...parsed.bars);
-    if (parsed.bpm) activeBpm = parsed.bpm;
-    for (const bar of parsed.bars) {
-      if (bar.bpm) activeBpm = bar.bpm;
+    signal?.throwIfAborted();
+    const cached = completed[index];
+    const shouldRun = !cached && (recovery?.only === undefined || recovery.only === index);
+    if (shouldRun) {
+      const outcome = await attemptStripTranscription({
+        chunk, index, totalChunks: chunks.length, tuning, provider, emit,
+        priorContext: formatPriorStripContext(context, activeBpm),
+        priorChars: totalChars, priorBars: barCount,
+        retry: Boolean(failures[index]), canSkipInvalid: canPersistGaps, signal,
+      });
+      if (outcome.ok) {
+        completed[index] = outcome.parsed;
+        delete failures[index];
+        usage.input += outcome.usage.input;
+        usage.output += outcome.usage.output;
+        totalChars += outcome.rawChars;
+      } else {
+        failures[index] = outcome.reason;
+      }
+      if (canPersistGaps) await persistStripSnapshot(recovery, labels, completed, failures, signal);
     }
-    usage.input += result.usage.input;
-    usage.output += result.usage.output;
-    totalChars += result.rawChars;
-    const message = `Completed strip ${index + 1}/${chunks.length} · ${chunk.label} · ${bars.length} bars`;
-    emit('parsing', message, { model: parsed.model, charsReceived: totalChars, barsDetected: bars.length }, message);
+
+    const parsed = completed[index];
+    if (!parsed) {
+      // A tie, tempo or meter from before a gap may no longer apply.
+      context.length = 0;
+      activeBpm = undefined;
+      continue;
+    }
+    results.push(parsed);
+    context.push(...parsed.bars);
+    barCount += parsed.bars.length;
+    activeBpm = resolveStripActiveBpm(parsed, activeBpm);
+    if (!cached) {
+      const message = `Completed strip ${index + 1}/${chunks.length} · ${chunk.label} · ${barCount} bars`;
+      emit('parsing', message, { model: parsed.model, charsReceived: totalChars, barsDetected: barCount }, message);
+    }
   }
-  return { stitched: stitchParsedTabPages(results), totalChars, usage };
+  if (results.length !== chunks.length) throw new MissingStripsError();
+  const stitched = stitchParsedTabPages(results);
+  if (previous) stitched.reviewJoins = reviewStripJoins(results);
+  return { stitched, totalChars, usage };
 }
 
 export interface VectorPdfPreview {
@@ -832,6 +1034,7 @@ export interface VectorPdfPreview {
 }
 
 export interface VisualImportOptions {
+  recovery?: StripRecovery;
   vectorPreview?: VectorPdfPreview;
   provider?: TabProvider;
   forceAi?: boolean;
@@ -858,7 +1061,7 @@ async function transcribeFile(
   let parsed: PdfTabParseResult;
   let chars: number;
   if (chunks?.length) {
-    const result = await transcribeVisionStripChunks(chunks, tuning, provider, emit, signal);
+    const result = await transcribeVisionStripChunks(chunks, tuning, provider, emit, signal, options.recovery);
     parsed = result.stitched;
     chars = result.totalChars;
   } else {

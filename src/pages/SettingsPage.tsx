@@ -274,6 +274,8 @@ export default function SettingsPage() {
               variant="danger"
               onClick={() => {
                 resetAllData();
+                void import('../audio/tabImport/stripCheckpoint').then(m => m.clearAllStripCheckpoints())
+                  .catch(() => showAppToast({ tone: 'danger', message: t('transcription.storageError') }));
                 void saveTabLibrary(createDefaultTabLibrary());
                 void import('../tracks/transcriptionAudio').then(m => m.clearTranscriptionAudio())
                   .catch(() => showAppToast({ tone: 'danger', message: t('transcription.storageError') }));

@@ -6,6 +6,7 @@ import { studyChords, type StudyTimeline } from './studyTimeline';
 import type { HarmonyMaterial, Study } from './studyTypes';
 
 export const DEFAULT_VARIATION_CYCLES = 2;
+const MAX_VARIATION_CYCLES = 999;
 
 interface Change {
   at: number;
@@ -19,19 +20,42 @@ export interface VariationPlan {
   changes: readonly Change[];
 }
 
-/** Solve once per arrangement, outside the audio scheduler. */
-export function prepareVariations(harmony?: HarmonyMaterial, frets?: FretCountOption): VariationPlan | undefined {
-  if (!harmony?.variationCycles) return;
-  const { sequence, voicingOptions, variationCycles } = harmony;
+function isValidVariationCycles(cycles: unknown): cycles is number {
+  return typeof cycles === 'number' && Number.isInteger(cycles) && cycles >= 1 && cycles <= MAX_VARIATION_CYCLES;
+}
+
+/** Build ordered voicing rows (original followed by distinct proposals) outside the audio scheduler. */
+export function buildVariationRows(
+  sequence: ChordSequence,
+  voicingOptions?: HarmonyMaterial['voicingOptions'],
+  frets?: FretCountOption,
+): readonly ChordSequence[] | undefined {
   const proposals = proposeVoicings(sequence, voicingOptions, frets);
   if (!proposals.length) return;
+  return [sequence, ...proposals];
+}
+
+/** Construct a variation plan from pre-solved rows and a validated cycle count. */
+export function createVariationPlan(
+  rows: readonly ChordSequence[] | undefined,
+  cycles?: number,
+): VariationPlan | undefined {
+  if (!rows || rows.length < 2 || !isValidVariationCycles(cycles)) return;
   return {
-    rows: [sequence, ...proposals],
-    cycles: variationCycles,
+    rows,
+    cycles,
     changes: [{ at: 0, row: 0, hold: false }],
   };
 }
 
+/** Solve once per arrangement, outside the audio scheduler. */
+export function prepareVariations(harmony?: HarmonyMaterial, frets?: FretCountOption): VariationPlan | undefined {
+  if (!harmony || !isValidVariationCycles(harmony.variationCycles)) return;
+  const rows = buildVariationRows(harmony.sequence, harmony.voicingOptions, frets);
+  return createVariationPlan(rows, harmony.variationCycles);
+}
+
+/** Return the scheduled variation row index for the given progression cycle. */
 export function variationAt(plan: VariationPlan, iteration: number) {
   const { changes, cycles, rows } = plan;
   let i = changes.length - 1;
@@ -40,15 +64,25 @@ export function variationAt(plan: VariationPlan, iteration: number) {
   return (row + (hold ? 0 : Math.floor((iteration - at) / cycles))) % rows.length;
 }
 
+/** Resolve the variation index for `iteration`, falling back to `0` if unplayable at `offset`. */
+export function playableVariation(plan: VariationPlan, iteration: number, offset: number): number {
+  const candidate = variationAt(plan, iteration);
+  if (!candidate || !offset) return candidate;
+  const sequence = plan.rows[candidate];
+  return sequence && transposeSequence(sequence, offset, 'shape', 24) ? candidate : 0;
+}
+
 /** Keep the current listen/echo pair reproducible. A command at the same
  * boundary replaces the pending one without changing scheduled audio. */
 export function queueVariation(plan: VariationPlan, action: 'hold' | 'next', through: number, first: number): VariationPlan {
   const last = plan.changes.at(-1)!;
   const at = through + 1;
-  const current = last.at === at ? last.row : variationAt(plan, through);
+  const row = action === 'next'
+    ? (variationAt(plan, at) + 1) % plan.rows.length
+    : last.at === at ? last.row : variationAt(plan, through);
   const next = {
     at,
-    row: action === 'next' ? (current + 1) % plan.rows.length : current,
+    row,
     hold: action === 'hold' ? !last.hold : last.hold,
   };
   let i = 0;

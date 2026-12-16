@@ -40,7 +40,7 @@ function resolveEffectiveBounds(options: VoicingOptions, numFrets: number, strin
 function comparisonStudy(row: ChordSequence, options: VoicingOptions, study?: Study): Study {
   const cleaned = compactVoicingOptions(options);
   if (study?.harmony) {
-    const harmony = { ...study.harmony, sequence: row };
+    const harmony = { ...study.harmony, sequence: row, variationCycles: undefined };
     if (cleaned) harmony.voicingOptions = cleaned;
     else delete harmony.voicingOptions;
     return {

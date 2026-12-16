@@ -488,4 +488,12 @@
     .editor { grid-template-columns: minmax(0, 1fr); }
     .preview { position: static; max-block-size: none; }
   }
+  @media (forced-colors: active) {
+    .variationHold[aria-pressed='true'] {
+      forced-color-adjust: none;
+      background: Highlight;
+      border-color: Highlight;
+      color: HighlightText;
+    }
+  }
 }

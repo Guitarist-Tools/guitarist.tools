@@ -3,7 +3,7 @@ import { playStudy, type Cursor } from '../../audio/studyPlayer';
 import { resolveStudy, selectedTones, ticks, type StudyRange, type StudyTimeline } from '../../domain/studyTimeline';
 import { makeMetronome, type MetronomeMaterial, type Pulse, type Study } from '../../domain/studies';
 import { chordNeckFrets } from '../../domain/chordSequenceDraft';
-import { prepareVariations, withVariations, type VariationPlan } from '../../domain/studyVariations';
+import { buildVariationRows, createVariationPlan, withVariations, type VariationPlan } from '../../domain/studyVariations';
 import { formatChordNote, formatFretTab } from '../../domain/chordCatalog';
 import { formatTuningSummary } from '../../domain/tuning';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
@@ -154,10 +154,18 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const harmony = study.harmony;
   const cyclesPerRow = variationOverride?.revision === study.revision
     ? variationOverride.cycles : harmony?.variationCycles;
-  const neck = harmony && chordNeckFrets(data, harmony.sequence.tuning);
-  const prepared = useMemo(() => harmony && cyclesPerRow
-    ? prepareVariations({ ...harmony, variationCycles: cyclesPerRow }, neck) : undefined,
-  [harmony, cyclesPerRow, neck]);
+  const variationsEnabled = Boolean(cyclesPerRow);
+  const harmonySequence = harmony?.sequence;
+  const harmonyVoicingOptions = harmony?.voicingOptions;
+  const neck = harmonySequence && chordNeckFrets(data, harmonySequence.tuning);
+  const variationRows = useMemo(
+    () => (variationsEnabled && harmonySequence ? buildVariationRows(harmonySequence, harmonyVoicingOptions, neck) : undefined),
+    [variationsEnabled, harmonySequence, harmonyVoicingOptions, neck],
+  );
+  const prepared = useMemo(
+    () => createVariationPlan(variationRows, cyclesPerRow),
+    [variationRows, cyclesPerRow],
+  );
   const plan = playing ? livePlan : prepared;
   const metronome = practicePattern ?? source.metronome;
   const click = clickOverride ?? source.click;
@@ -190,6 +198,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     transport.current = undefined;
     setPaused(false);
     if (capture) stop(performance.now());
+    setLivePlan(undefined);
     setPlaying(undefined);
     onPlayingChange?.();
     setCursor(undefined);

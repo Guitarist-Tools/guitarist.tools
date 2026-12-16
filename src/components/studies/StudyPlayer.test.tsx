@@ -412,13 +412,31 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
     const controls = (value: Study) => findElement(renderTree(value, { preview: true }), el => el.type === VariationControls)!;
     expect(controls(study).props.plan).toBeUndefined();
     (controls(study).props.onChange as (cycles: number) => void)(2);
-    expect(controls(study).props.plan).toBeTruthy();
+    const firstPlan = controls(study).props.plan as ReturnType<typeof prepareVariations>;
+    expect(firstPlan).toBeTruthy();
+    // Changing cycle count reuses pre-solved rows without re-running the DP voicing solver.
+    (controls(study).props.onChange as (cycles: number) => void)(4);
+    const updatedPlan = controls(study).props.plan as ReturnType<typeof prepareVariations>;
+    expect(updatedPlan?.cycles).toBe(4);
+    expect(updatedPlan?.rows).toBe(firstPlan?.rows);
     expect(study.harmony.variationCycles).toBeUndefined();
     expect(controls({ ...study, revision: 'next' }).props.plan).toBeUndefined();
 
     const plan = prepareVariations({ ...study.harmony, variationCycles: 2 })!;
+    // Editor preview omits empty row when stopped with a valid plan.
+    expect(VariationControls({
+      editing: true, cycles: 2, disabled: false, plan, iteration: 0, row: 0, offset: 0,
+      onChange: vi.fn(), command: vi.fn(),
+    })).toBeNull();
+
     const buttons = VariationControls({ cycles: 2, disabled: true, plan, iteration: 2, row: 1,
       offset: 0, onChange: vi.fn(), command: vi.fn() });
+    const statusReadout = findElement(buttons, el => el.type === 'strong')!;
+    expect(statusReadout.props.role).toBe('status');
+    expect(statusReadout.props['aria-live']).toBe('polite');
+    expect(statusReadout.props['aria-atomic']).toBe('true');
+    const nextBtn = findElement(buttons, el => el.props.children === 'common.next')!;
+    expect(nextBtn.props['aria-label']).toBe('common.next · study.nextVariation');
     const save = findElement(buttons, el => el.props.children === 'study.saveVariation')!;
     expect(save.props.disabled).toBe(false);
     (save.props.onClick as () => void)();

@@ -3,6 +3,7 @@ import { TabPlaybackEngine } from './guitarSynth';
 import { triggerMetronomeClick } from './clickSynth';
 import { resolveStudy, studyBarFrames, ticks, type StudyFrame, type StudyRange, type StudyTimeline } from '../domain/studyTimeline';
 import type { Study } from '../domain/studyTypes';
+import { prepareVariations, queueVariation, withVariations, type VariationPlan } from '../domain/studyVariations';
 import type { TabBar, TabColumn } from '../domain/tabModel';
 import type { PracticeData } from '../domain/types';
 
@@ -14,6 +15,7 @@ export interface Cursor {
   pulse: number;
   beat: number;
   chord: number;
+  occurrence?: number;
   notes: number[];
   count?: number;
   metronomeTick?: number;
@@ -116,6 +118,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   { metronomeSound, pedalboard }: Pick<PracticeData, 'metronomeSound' | 'pedalboard'>,
   onFrame: (cursor: Cursor) => void, onEnd: () => void,
   onChord?: (index: number, symbol: string, atMs: number, root: number) => void,
+  initialPlan: VariationPlan | null = prepareVariations(study.harmony) ?? null,
 ) {
   const ctx = getSharedAudioContext();
   unlockAudioContextSynchronously(ctx);
@@ -124,7 +127,10 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   let syncedTab: StudyTimeline['tab'];
   let pass = 0, barIndex = 0, index = 0;
   let mix: StudyMix = study;
-  let timeline = resolveStudy(study, pass, range);
+  let plan = initialPlan ?? undefined;
+  let through = 0;
+  const compile = () => withVariations(study, resolveStudy(study, pass, range), plan);
+  let timeline = compile();
   let frames = studyBarFrames(timeline, barIndex, mix.metronome);
   function connectBuses() {
     bus.connect(ctx.destination);
@@ -189,7 +195,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   function schedule(item: QueuedFrame, late = false) {
     const { when, frame } = item;
     if (frame?.change !== undefined && onChord) {
-      const chord = item.cursor.timeline.chords[frame.change]!;
+      const chord = item.cursor.timeline.occurrences[frame.occurrence!]!.chord;
       const atMs = performance.now() + (when + (ctx.outputLatency || 0) - ctx.currentTime) * 1000;
       onChord(frame.change, chord.symbol, atMs, chord.chord.rootPc);
     }
@@ -201,7 +207,11 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   function enqueue(frame: StudyFrame, { timeline, pass, start }: ScheduledBar) {
     cursor = { timeline, pass, bar: frame.bar, beat: frame.beat ?? cursor.beat, pulse: frame.pulse ?? cursor.pulse,
       step: frame.column ?? cursor.step, chord: frame.change ?? cursor.chord, notes: frame.pitches ?? cursor.notes,
+      occurrence: frame.occurrence ?? cursor.occurrence,
       metronomeTick: frame.metronomeTick ?? cursor.metronomeTick };
+    if (plan && frame.occurrence !== undefined) {
+      through = Math.max(through, timeline.occurrences[frame.occurrence]!.iteration);
+    }
     const item = { when: start + frame.at, cursor, frame };
     pending.push(item);
     return item;
@@ -257,7 +267,8 @@ export function playStudy(study: Study, range: StudyRange | undefined,
             break;
           }
           start += timeline.duration;
-          timeline = resolveStudy(study, ++pass, range);
+          pass++;
+          timeline = compile();
           barIndex = 0;
         }
         index = 0;
@@ -303,6 +314,26 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       stopTimerAndBuses();
       tab?.dispose();
       tab = undefined;
+    },
+    changeVariation(action: 'hold' | 'next') {
+      if (stopped || !plan) return;
+      // The lookahead can already contain the next downbeat. Keep its audio,
+      // chart and attribution intact, and change only unscheduled cycles.
+      plan = queueVariation(plan, action, through, visible?.timeline.occurrences[0]?.iteration ?? 0);
+      if (timeline.occurrences.at(-1)!.iteration > through) {
+        timeline = withVariations(study, timeline, plan);
+        frames = studyBarFrames(timeline, barIndex, mix.metronome);
+        for (const bar of scheduledBars) if (bar.pass === pass) bar.timeline = timeline;
+        for (const item of pending) {
+          if (item.cursor.pass === pass) item.cursor = { ...item.cursor, timeline };
+        }
+        if (cursor.pass === pass) cursor = { ...cursor, timeline };
+        if (visible?.pass === pass) {
+          visible = { ...visible, timeline };
+          onFrame(visible);
+        }
+      }
+      return plan;
     },
     setMix(next: StudyMix) {
       if (stopped) return;
@@ -352,7 +383,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       horizon += delta;
       for (const bar of scheduledBars) bar.start += delta;
       end += delta;
-      const active = visible?.timeline.chords[visible.chord];
+      const active = visible?.timeline.occurrences[visible.occurrence ?? 0]?.chord;
       if (visible && !visible.count && active) onChord?.(visible.chord, active.symbol, performance.now(), active.chord.rootPc);
       for (const item of pending) {
         item.when += delta;

@@ -47,6 +47,8 @@ export interface HarmonyMaterial extends MaterialHeader {
   sequence: ChordSequence;
   voicingOptions?: VoicingOptions;
   durations: Fraction[];
+  /** Complete progressions per voicing. Omit to keep the written grips. */
+  variationCycles?: number;
   /** Unmodified source at import, used to detect external changes in Chords. */
   source?: ChordSequence;
 }

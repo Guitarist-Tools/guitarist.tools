@@ -99,6 +99,7 @@ export function validateMaterial(raw: unknown): raw is Material {
       return (v.voicingOptions === undefined || validVoicingOptions(v.voicingOptions))
         && !!seq && seq.chords.length > 0 && seq.chords.length === v.sequence.chords.length
         && tuning(v.sequence.tuning, v.instrument)
+        && (v.variationCycles === undefined || int(v.variationCycles, 1, 999))
         && (!v.source || !!normalizeChordSequences([v.source])[0])
         && seq.chords.every((c, i) => JSON.stringify(c.frets) === JSON.stringify(v.sequence.chords[i]?.frets))
         && Array.isArray(v.durations) && seq.chords.length === v.durations.length && v.durations.every(fraction);

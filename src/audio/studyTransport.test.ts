@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeMetronome, makeRhythm, newStudy } from '../domain/studies';
 import { createDefaultPedalboard } from '../domain/pedalboard';
 import { triggerMetronomeClick } from './clickSynth';
-import { playStudy } from './studyPlayer';
+import { playStudy, type Cursor } from './studyPlayer';
+import { startSequence } from '../domain/chordSequenceDraft';
+import { fromSequence } from '../domain/studies';
+import { prepareVariations } from '../domain/studyVariations';
 import { blankTab } from '../domain/studyTab';
 
 vi.mock('./audioContext', () => ({
@@ -202,6 +205,35 @@ describe('single study clock', () => {
     expect(done).toHaveBeenCalledOnce();
     expect(clicks().filter(call => call[4] === 'cowbell')).toHaveLength(8);
     expect(clicks().filter(call => call[4] === 'woodblock')).toHaveLength(4);
+  });
+
+  it('queues a variation only after a full progression, including the next echo', () => {
+    const sequence = startSequence('minor-ii-v', study.tuning, 'Cadence', 24);
+    const harmony = { ...fromSequence(study, sequence), variationCycles: 2 };
+    harmony.durations = [[1, 8], [1, 8]];
+    const plan = prepareVariations(harmony)!;
+    const score = { ...study, countIn: 0, backing: false, echo: true, harmony };
+    const frame = vi.fn<(cursor: Cursor) => void>();
+    const onChord = vi.fn();
+    const transport = playStudy(score, undefined, options, frame, vi.fn(), onChord, plan);
+    vi.advanceTimersByTime(110);
+    transport.changeVariation('next');
+    transport.changeVariation('hold');
+    const visible = () => frame.mock.calls.at(-1)![0];
+    const active = () => visible().timeline.occurrences[visible().occurrence!]!;
+    expect(active().variation).toBe(0);
+    expect(visible().timeline.occurrences[2]!.variation).toBe(1);
+    vi.advanceTimersByTime(500);
+    expect(active().variation).toBe(1);
+    expect(visible().notes).toEqual(active().chord.pitches);
+    expect(onChord.mock.calls.at(-1)![1]).toBe(active().chord.symbol);
+    transport.pause();
+    transport.resume();
+    expect(onChord.mock.calls.at(-1)![1]).toBe(active().chord.symbol);
+    vi.advanceTimersByTime(1600);
+    expect(visible().pass).toBe(1);
+    expect(visible().timeline.occurrences.map(c => c.variation)).toEqual([0, 0, 1, 1, 1, 1, 1, 1]);
+    transport.stop();
   });
 
   it('guards pause, resume, and setMix after stop and clears interval before invoking onEnd (M3)', () => {

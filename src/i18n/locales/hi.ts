@@ -817,6 +817,7 @@ export const hi: TranslationDictionary = {
   'tabs.folderActions': 'फ़ोल्डर की कार्रवाइयाँ',
   'tabs.titleInput': 'टैब का शीर्षक',
   'tabs.createExercise': 'अभ्यास बनाएँ',
+  'tabs.exerciseShort': 'अभ्यास',
   'tabs.exerciseCopy': 'चुना हुआ अंश एक स्वतंत्र प्रति के रूप में सहेजा जाएगा। हर बार में नोटों की जगह वही रहेगी।',
   'tabs.saved': '“{name}” सहेजा गया।',
   'tabs.saveBeforeLeaving': 'बाहर जाने से पहले “{name}” में बदलाव सहेजें?',

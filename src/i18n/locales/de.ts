@@ -817,6 +817,7 @@ export const de: TranslationDictionary = {
   'tabs.folderActions': 'Ordneraktionen',
   'tabs.titleInput': 'Titel der Tabulatur',
   'tabs.createExercise': 'Übung erstellen',
+  'tabs.exerciseShort': 'Übung',
   'tabs.exerciseCopy': 'Diese Auswahl wird als eigenständige Kopie gespeichert. Die Noten behalten ihre Position im Takt.',
   'tabs.saved': '„{name}“ gespeichert.',
   'tabs.saveBeforeLeaving': 'Änderungen an „{name}“ vor dem Verlassen speichern?',

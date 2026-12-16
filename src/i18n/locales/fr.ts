@@ -817,6 +817,7 @@ export const fr: TranslationDictionary = {
   'tabs.folderActions': 'Actions sur le dossier',
   'tabs.titleInput': 'Titre de la tablature',
   'tabs.createExercise': 'Créer un exercice',
+  'tabs.exerciseShort': 'Exercice',
   'tabs.exerciseCopy': 'La sélection sera enregistrée comme copie indépendante. Les notes garderont leur position dans chaque mesure.',
   'tabs.saved': '« {name} » enregistré.',
   'tabs.saveBeforeLeaving': 'Enregistrer les modifications de « {name} » avant de quitter ?',

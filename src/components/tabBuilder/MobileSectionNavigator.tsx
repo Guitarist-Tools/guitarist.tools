@@ -26,8 +26,9 @@ function resolveActiveSectionIndex(
 }
 
 /**
- * Sticky mobile section-navigation strip with previous/next steppers and a direct
- * jump dropdown. Renders only when the active tab defines at least one named section.
+ * Mobile section-navigation strip with previous/next steppers and a direct
+ * jump dropdown inside the Playback drawer. Renders only when the active tab
+ * defines at least one named section.
  */
 export function MobileSectionNavigator({
   sections,

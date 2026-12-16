@@ -79,7 +79,6 @@ export interface TabBuilderToolbarProps {
   onJumpToSection: (barIndex: number) => void;
   timeSignature: string;
   timeSignatureScope?: string;
-  onSelectAllBars: () => void;
   onChangeTimeSig: (beats: number, beatType: 4 | 8) => void;
   onOpenPedalboard: () => void;
   onSelectDuration: (dur: NoteDurationId) => void;
@@ -106,6 +105,7 @@ export interface TabBuilderToolbarProps {
   toolsMenuSlot?: ReactNode;
   validationSlot?: ReactNode;
   exerciseSlot?: ReactNode;
+  mobileExerciseSlot?: ReactNode;
 }
 
 const MIN_TAB_SPEED_PCT = 25;

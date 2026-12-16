@@ -817,6 +817,7 @@ export const ja: TranslationDictionary = {
   'tabs.folderActions': 'フォルダの操作',
   'tabs.titleInput': 'タブ譜のタイトル',
   'tabs.createExercise': '練習を作成',
+  'tabs.exerciseShort': '練習',
   'tabs.exerciseCopy': '選択範囲を独立したコピーとして保存します。各小節内の音符の位置は変わりません。',
   'tabs.saved': '「{name}」を保存しました。',
   'tabs.saveBeforeLeaving': '移動する前に「{name}」の変更を保存しますか？',

@@ -748,18 +748,38 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
       expect(metrics!.hitInsideTarget, `[${label}] bottom control hit-testable`).toBe(true);
     };
 
+    // Verify tab order is Playback (left), Edit (middle), More (right), with Playback opened by default
+    await expect(toolbarHost.getByRole('tab')).toHaveText([/Playback/i, /Edit/i, /More/i]);
+    await expect(toolbarHost.getByRole('tab', { name: /Playback/i })).toHaveAttribute('aria-selected', 'true');
+    await assertLastControlClearsBottomNav('Playback tab bottom control');
+
     // Edit tab: scroll to bottom and verify DYNAMICS (> Accent) is unobstructed & clickable
+    await toolbarHost.getByRole('tab', { name: /Edit/i }).click();
     await assertLastControlClearsBottomNav('Edit > Dynamics (> Accent)', 'button[aria-label="> Accent"]');
     const accentBtn = tabPanel.getByRole('button', { name: '> Accent' });
     await accentBtn.click();
     await expect(accentBtn).toHaveAttribute('aria-pressed', 'true');
 
-    // Playback tab: scroll to bottom and verify last control clears bottom nav
-    await toolbarHost.getByRole('tab', { name: /Playback/i }).click();
-    await assertLastControlClearsBottomNav('Playback tab bottom control');
+    // Duplicate desktop canvas header zoom pill stays hidden on phone viewports
+    await expect(page.locator('[data-tab-zoom-control="true"]')).toBeHidden();
 
-    // More tab: scroll to bottom and verify last control clears bottom nav
+    // More tab: scroll to bottom and verify last control clears bottom nav, and Zoom (- 100% +) works
     await toolbarHost.getByRole('tab', { name: /More/i }).click();
+    const mobileZoom = tabPanel.locator('[data-mobile-more-zoom="true"]');
+    await expect(mobileZoom).toBeVisible();
+    await expect(mobileZoom).toContainText('100%');
+    await mobileZoom.getByRole('button', { name: /Zoom in tabs/i }).click();
+    await expect(mobileZoom).toContainText('110%');
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const el = document.querySelector<HTMLElement>('[data-bar-staff="true"]');
+          return el ? getComputedStyle(el).getPropertyValue('--tab-zoom').trim() : '';
+        }),
+      )
+      .toBe('1.1');
+    await mobileZoom.getByRole('button', { name: /Zoom out tabs/i }).click();
+    await expect(mobileZoom).toContainText('100%');
     await assertLastControlClearsBottomNav('More tab bottom control');
 
     errors.assertClean();
@@ -968,6 +988,7 @@ test.describe('Mobile Landscape (844x390, hasTouch)', () => {
     await toolbarHost.getByRole('button', { name: /Controls/i }).click();
     const tabPanel = toolbarHost.locator('[role="tabpanel"]');
     await expect(tabPanel).toBeVisible();
+    await toolbarHost.getByRole('tab', { name: /Edit/i }).click();
 
     const landscapeMetrics = await page.evaluate(() => {
       const panel = document.querySelector<HTMLElement>(

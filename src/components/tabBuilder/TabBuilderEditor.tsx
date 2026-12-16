@@ -2347,7 +2347,6 @@ function TrackEditor({
         timeSignature={mixed ? '' : activeMeter}
         timeSignatureScope={timeSignatureScope}
         onChangeTimeSig={changeMeter}
-        onSelectAllBars={handleSelectAllBars}
         onOpenPedalboard={() => setPedalboardOpen(true)}
         onSelectDuration={handleSelectDuration}
         onToggleDotted={handleToggleDotted}
@@ -2435,6 +2434,22 @@ function TrackEditor({
             {t('tabs.createExercise')}
           </button>
         )}
+        mobileExerciseSlot={onCreateExercise && (
+          <button
+            type="button"
+            className={styles.tbBtn}
+            aria-haspopup="dialog"
+            aria-label={t('tabs.createExercise')}
+            title={t('tabs.createExercise')}
+            onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true });
+              onCreateExercise(safeSelection);
+            }}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">add</span>
+            <span>{t('tabs.exerciseShort')}</span>
+          </button>
+        )}
         validationSlot={
           <TabValidationPopover
             report={scoreValidation}
@@ -2459,7 +2474,9 @@ function TrackEditor({
             <span aria-hidden="true">·</span>
             <span className="mono-tabular">{t('syncedTab.barsCount', { count: bars.length })}</span>
           </span>
-          <TabZoomControl compact />
+          <span className={styles.canvasHeaderZoom}>
+            <TabZoomControl compact />
+          </span>
         </div>
         <TabBuilderCanvas
           studyLayout={compact === 'study'}

@@ -817,6 +817,7 @@ export const zh: TranslationDictionary = {
   'tabs.folderActions': '文件夹操作',
   'tabs.titleInput': '曲谱标题',
   'tabs.createExercise': '创建练习',
+  'tabs.exerciseShort': '练习',
   'tabs.exerciseCopy': '所选片段将保存为独立副本，音符在各小节中的位置保持不变。',
   'tabs.saved': '已保存“{name}”。',
   'tabs.saveBeforeLeaving': '离开前保存对“{name}”的更改？',

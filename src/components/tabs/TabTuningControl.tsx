@@ -51,6 +51,13 @@ export function TabTuningControl({
 
   useViewportClearanceMaxHeight({ active: isOpen, scrollContainerRef: popoverRef });
 
+  const openPopover = () => {
+    const el = popoverRef.current;
+    if (el && !el.matches(':popover-open')) {
+      el.showPopover?.();
+    }
+  };
+
   const togglePopover = () => {
     const el = popoverRef.current as
       | (HTMLDivElement & { togglePopover?: () => void })
@@ -100,7 +107,7 @@ export function TabTuningControl({
             value={value}
             ariaLabel={resolvedTuningLabel}
             onChange={onChange}
-            onCustom={() => popoverRef.current?.showPopover?.()}
+            onCustom={openPopover}
             instrument={activeInstrument}
             lockInstrument={lockInstrument}
             compact

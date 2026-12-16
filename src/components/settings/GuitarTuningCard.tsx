@@ -1,28 +1,50 @@
-import { useRef, useState } from 'react';
-import { MAX_SAVED_TUNING_NAME_LENGTH, savedTuningNameTaken } from '../../domain/savedTunings';
+import { useId, useRef, useState } from 'react';
+import {
+  MAX_SAVED_TUNING_NAME_LENGTH,
+  resizeDraftTuning,
+  savedTuningNameTaken,
+  type SavedTuning,
+} from '../../domain/savedTunings';
 import { createUid } from '../../domain/tabBuilder';
 import {
   changeTuningStringCount,
-  formatTuningNotesLowToHigh,
   formatTuningShortName,
   getDefaultTuningForInstrument,
-  getTuningStringsLowToHigh,
-  MAX_OPEN_STRING_MIDI,
-  MIN_OPEN_STRING_MIDI,
-  normalizeGuitarTuning,
   sameTuning,
   setTuningStringMidi,
   type GuitarStringCount,
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
-import { usePractice } from '../../state/store';
+import { useSavedTunings } from '../../state/practiceContext';
+import { usePractice, usePracticeActions } from '../../state/store';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
-import { StringPitchSelect, TuningPresetSelect } from '../tuning/TuningPresetSelect';
-import { Button, Card, ModalDialog, SegmentedControl } from '../ui/Primitives';
+import { TuningPresetSelect } from '../tuning/TuningPresetSelect';
+import { Card, SegmentedControl } from '../ui/Primitives';
+import {
+  TuningActiveSummary,
+  TuningDraftActions,
+  TuningPitchGrid,
+} from './GuitarTuningSubcomponents';
 import styles from './GuitarTuningCard.module.css';
 
 type StringCountKey = '4' | '5' | '6' | '7' | '8';
+
+interface TuningControlsProps {
+  tuning: GuitarTuningConfig;
+  onChange: (next: GuitarTuningConfig) => void;
+  defaultTuning: GuitarTuningConfig;
+  resetLabel: string;
+  description: string;
+  managePresets?: boolean;
+}
+
+interface TuningDraft {
+  readonly id?: string;
+  readonly name: string;
+  readonly tuning: GuitarTuningConfig;
+  readonly trimmedHighPitches: readonly number[];
+}
 
 /** Global Instrument Setup card in Settings for 4/5/6-string bass or 6/7/8-string guitar tuning. */
 export function GuitarTuningCard() {
@@ -44,41 +66,40 @@ export function GuitarTuningCard() {
   );
 }
 
-interface TuningControlsProps {
-  tuning: GuitarTuningConfig;
-  onChange: (next: GuitarTuningConfig) => void;
-  defaultTuning: GuitarTuningConfig;
-  resetLabel: string;
-  description: string;
-  managePresets?: boolean;
+function getDraftError(
+  name: string,
+  tuning: GuitarTuningConfig,
+  saved: readonly SavedTuning[],
+  draftId: string | undefined,
+  t: ReturnType<typeof useI18n>['t'],
+): string | undefined {
+  if (!name) return undefined;
+  if (savedTuningNameTaken(saved, name, tuning, draftId)) {
+    return t('settings.tuning.nameTaken');
+  }
+  if (tuning.presetId !== 'custom') {
+    return t('settings.tuning.samePitches', { name: formatTuningShortName(tuning) });
+  }
+  const duplicate = saved.find(entry => entry.id !== draftId && sameTuning(entry.tuning, tuning));
+  return duplicate ? t('settings.tuning.samePitches', { name: duplicate.name }) : undefined;
 }
 
-interface TuningDraft {
-  id?: string;
-  name: string;
-  tuning: GuitarTuningConfig;
-}
-
+/** Interactive instrument string-count, preset, saved-tuning draft, and per-string pitch editor. */
 export function TuningControls({
   tuning: active, onChange, defaultTuning, resetLabel, description, managePresets = false,
 }: TuningControlsProps) {
   const { t } = useI18n();
-  const { data, setSavedTunings } = usePractice();
+  const saved = useSavedTunings() ?? [];
+  const { setSavedTunings } = usePracticeActions();
   const { instrument } = useWorkspaceMode();
   const activeInstrument = instrument.id;
-  const saved = data.savedTunings ?? [];
   const current = saved.find(entry => sameTuning(entry.tuning, active));
   const [draft, setDraft] = useState<TuningDraft>();
-  const [deleting, setDeleting] = useState(false);
-  const pitches = useRef<HTMLDivElement>(null);
+  const pitchesRef = useRef<HTMLDivElement>(null);
+  const errorId = useId();
   const tuning = draft?.tuning ?? active;
   const name = draft?.name.trim() ?? '';
-  const duplicate = saved.find(entry => entry.id !== draft?.id && sameTuning(entry.tuning, tuning));
-  const error = !name ? undefined
-    : savedTuningNameTaken(saved, name, tuning, draft?.id) ? t('settings.tuning.nameTaken')
-    : duplicate ? t('settings.tuning.samePitches', { name: duplicate.name })
-    : undefined;
-  const stringsLowToHigh = getTuningStringsLowToHigh(tuning);
+  const error = getDraftError(name, tuning, saved, draft?.id, t);
   const stringCountOptions: readonly { value: StringCountKey; label: string }[] =
     instrument.allowedStringCounts.map((count) => ({
       value: String(count) as StringCountKey,
@@ -89,17 +110,9 @@ export function TuningControls({
 
   const handleStringCountChange = (nextKey: StringCountKey) => {
     const count = Number(nextKey) as GuitarStringCount;
-    const next = changeTuningStringCount(tuning, count, activeInstrument);
-    if (!draft) return onChange(next);
-    // A shorter custom set keeps the lowest strings, e.g. F standard without the high Eb.
-    let midiNotes = tuning.midiNotes.slice(-count);
-    if (count > tuning.stringCount) {
-      // Recover high strings removed earlier in this draft before adding new low ones.
-      const missing = active.stringCount - tuning.stringCount;
-      const high = missing > 0 ? active.midiNotes.slice(Math.max(0, active.stringCount - count), missing) : [];
-      midiNotes = [...high, ...tuning.midiNotes, ...next.midiNotes.slice(high.length + tuning.stringCount)];
-    }
-    setDraft({ ...draft, tuning: normalizeGuitarTuning({ ...next, midiNotes, instrument: activeInstrument }) });
+    if (!draft) return onChange(changeTuningStringCount(tuning, count, activeInstrument));
+    const resized = resizeDraftTuning(tuning, draft.trimmedHighPitches, count, activeInstrument);
+    setDraft({ ...draft, ...resized });
   };
 
   const changePitch = (index: number, midi: number) => {
@@ -109,8 +122,13 @@ export function TuningControls({
   };
 
   const customize = () => {
-    if (managePresets) setDraft({ name: '', tuning });
-    else pitches.current?.querySelector('select')?.focus();
+    if (managePresets) {
+      setDraft({ name: '', tuning, trimmedHighPitches: [] });
+      return;
+    }
+    if (!window.matchMedia?.('(pointer: coarse)').matches) {
+      pitchesRef.current?.querySelector('select')?.focus();
+    }
   };
 
   const save = () => {
@@ -130,7 +148,6 @@ export function TuningControls({
           <h3 className={styles.title}>{titleText}</h3>
           <p className={styles.subtitle}>{description}</p>
         </div>
-
         <SegmentedControl<StringCountKey>
           ariaLabel={titleText}
           value={String(tuning.stringCount) as StringCountKey}
@@ -157,100 +174,50 @@ export function TuningControls({
         </label>
 
         {!draft && (
-          <>
-            <div className={styles.summaryPill}>
-              <span>{t('common.active').trim()}:</span>
-              <strong className="mono-tabular">
-                {current?.name ?? formatTuningShortName(tuning)} ({formatTuningNotesLowToHigh(tuning)})
-              </strong>
-            </div>
-            {managePresets && (current || tuning.presetId === 'custom') && (
-              <Button size="sm" icon={current ? 'edit' : 'save'} onClick={() => setDraft(current ?? { name: '', tuning })}>
-                {current ? t('common.edit') : t('settings.tuning.save')}
-              </Button>
-            )}
-            <Button variant="ghost" size="sm" icon="restart_alt"
-              disabled={sameTuning(tuning, defaultTuning)} title={resetLabel} onClick={() => onChange(defaultTuning)}>
-              {resetLabel}
-            </Button>
-          </>
+          <TuningActiveSummary
+            tuning={tuning}
+            saved={saved}
+            current={current}
+            defaultTuning={defaultTuning}
+            resetLabel={resetLabel}
+            managePresets={managePresets}
+            onEdit={() => setDraft(current
+              ? { ...current, trimmedHighPitches: [] }
+              : { name: '', tuning, trimmedHighPitches: [] })}
+            onReset={() => onChange(defaultTuning)}
+          />
         )}
         {draft && (
           <label className={styles.presetField}>
             <span>{t('settings.tuning.name')}</span>
-            <input type="text" maxLength={MAX_SAVED_TUNING_NAME_LENGTH} value={draft.name}
-              aria-invalid={!!error} onChange={event => setDraft({ ...draft, name: event.target.value })} />
+            <input
+              type="text"
+              maxLength={MAX_SAVED_TUNING_NAME_LENGTH}
+              value={draft.name}
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? errorId : undefined}
+              onChange={event => setDraft({ ...draft, name: event.target.value })}
+            />
           </label>
         )}
       </div>
 
-      <div
-        ref={pitches}
-        className={styles.stringsGrid}
-        role="group"
-        aria-label={t('settings.tuning.adjust')}
-      >
-        {stringsLowToHigh.map((str) => (
-          <div key={`${tuning.stringCount}-${str.stringIndex}`} className={styles.stringTile}>
-            <span className={styles.stringOrd}>{str.stringIndex + 1}</span>
-            <StringPitchSelect
-              className={`${styles.stringNote} mono-tabular`}
-              stringIndex={str.stringIndex}
-              midi={str.midi}
-              onChange={pitch => changePitch(str.stringIndex, pitch)}
-            />
-            <div className={styles.stepper}>
-              <button
-                type="button"
-                className={styles.stepBtn}
-                disabled={str.midi <= MIN_OPEN_STRING_MIDI}
-                aria-label={t('settings.tuning.down', { string: str.stringIndex + 1 })}
-                onClick={() => changePitch(str.stringIndex, str.midi - 1)}
-              >
-                −
-              </button>
-              <button
-                type="button"
-                className={styles.stepBtn}
-                disabled={str.midi >= MAX_OPEN_STRING_MIDI}
-                aria-label={t('settings.tuning.up', { string: str.stringIndex + 1 })}
-                onClick={() => changePitch(str.stringIndex, str.midi + 1)}
-              >
-                +
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
+      <TuningPitchGrid gridRef={pitchesRef} tuning={tuning} onChangePitch={changePitch} />
+
       {draft && (
-        <>
-          {error && <p className={styles.subtitle} role="alert">{error}</p>}
-          <div className={styles.actions}>
-            {draft.id && (
-              <Button variant="ghost" icon="delete" onClick={() => setDeleting(true)}>
-                {t('common.delete')}
-              </Button>
-            )}
-            <Button variant="ghost" onClick={() => setDraft(undefined)}>{t('common.cancel')}</Button>
-            <Button variant="primary" icon="save" onClick={save} disabled={!name || !!error}>
-              {draft.id ? t('settings.tuning.update') : t('settings.tuning.saveApply')}
-            </Button>
-          </div>
-          {deleting && (
-            <ModalDialog open title={t('settings.tuning.remove', { name: current?.name ?? name })}
-              onClose={() => setDeleting(false)}
-              footer={<>
-                <Button onClick={() => setDeleting(false)}>{t('common.cancel')}</Button>
-                <Button variant="danger" onClick={() => {
-                  setSavedTunings(saved.filter(entry => entry.id !== draft.id));
-                  setDeleting(false);
-                  setDraft(undefined);
-                }}>{t('common.delete')}</Button>
-              </>}>
-              <p>{t('settings.tuning.keepPitches')}</p>
-            </ModalDialog>
-          )}
-        </>
+        <TuningDraftActions
+          draftId={draft.id}
+          name={name}
+          currentName={current?.name}
+          error={error}
+          errorId={errorId}
+          onConfirmDelete={() => {
+            setSavedTunings(saved.filter(entry => entry.id !== draft.id));
+            setDraft(undefined);
+          }}
+          onCancel={() => setDraft(undefined)}
+          onSave={save}
+        />
       )}
     </>
   );

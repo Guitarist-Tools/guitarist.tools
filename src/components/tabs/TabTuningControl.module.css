@@ -189,7 +189,7 @@
 
   @media (pointer: coarse) {
     .stringsRow {
-      grid-template-columns: repeat(auto-fit, minmax(6.2rem, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
     }
 
     .stepBtn {
@@ -198,6 +198,12 @@
       inline-size: var(--target-size);
       block-size: var(--target-size);
       font-size: var(--text-sm);
+    }
+  }
+
+  @supports (-webkit-touch-callout: none) {
+    .stringsRow {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
     }
   }
 }

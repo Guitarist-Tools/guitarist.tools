@@ -47,6 +47,7 @@ import type { TranslationKey } from '../../i18n/locales/en';
 import { useTauriFileDrop } from '../../hooks/useTauriFileDrop';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { useNavigationGuard } from '../../state/navigationGuard';
+import { useSavedTunings } from '../../state/practiceContext';
 import { usePractice } from '../../state/store';
 import { Button, ModalDialog, SegmentedControl } from '../ui/Primitives';
 import { TabImportPreview } from './TabImportPreview';
@@ -106,6 +107,7 @@ export function UploadTabModal({
   const navigate = useNavigate();
   const { guardAction } = useNavigationGuard();
   const { data } = usePractice();
+  const savedTunings = useSavedTunings();
   const mode = useWorkspaceMode();
   const idPrefix = useId();
 
@@ -445,7 +447,7 @@ export function UploadTabModal({
       const freshDoc: CustomTabDocument = {
         id: createUid('tabdoc'),
         title: finalTitle,
-        artist: songArtist.trim() || detectedArtist || formatTuningShortName(effectiveTuning),
+        artist: songArtist.trim() || detectedArtist || formatTuningShortName(effectiveTuning, savedTunings),
         folderId: targetFolderId || null,
         bpm: resolvedBpm.bpm,
         tuning: primaryMultiTrack?.tuning ?? effectiveTuning,

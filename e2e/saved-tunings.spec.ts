@@ -1,14 +1,30 @@
-import { expect, test, type Locator } from '@playwright/test';
-import { gotoAppRoute, stubExternalNetwork } from './helpers';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { attachErrorWatchers, gotoAppRoute, initTheme, stubExternalNetwork } from './helpers';
 
 const lowF = [29, 34, 39, 44, 49, 54, 58];
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 function selectedPitches(group: Locator) {
   return group.locator('select').evaluateAll(selects =>
     selects.map(select => Number((select as HTMLSelectElement).value)));
 }
 
+async function assertWcagClean(page: Page, includeSelector: string) {
+  const audit = await new AxeBuilder({ page })
+    .include(includeSelector)
+    .withTags(WCAG_TAGS)
+    .analyze();
+  const formatted = audit.violations.map(violation => ({
+    id: violation.id,
+    impact: violation.impact,
+    nodes: violation.nodes.map(node => node.target),
+  }));
+  expect(formatted).toEqual([]);
+}
+
 test('save the low seven strings of F standard and reuse the tuning in Import Tab', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/settings');
   const preset = page.getByRole('combobox', { name: 'Tuning preset' });
@@ -20,11 +36,13 @@ test('save the low seven strings of F standard and reuse the tuning in Import Ta
   await preset.selectOption('8-f-standard');
   await preset.selectOption('custom');
   await name.fill('Low F');
+  // Editing high string 1 and toggling 8 -> 7 -> 8 must preserve the edited high string.
+  await pitches.getByLabel('String 1 pitch').selectOption('64');
   await radio(7).click();
   await expect(name).toHaveValue('Low F');
   expect(await selectedPitches(pitches)).toEqual(lowF);
   await radio(8).click();
-  expect(await selectedPitches(pitches)).toEqual([...lowF, 63]);
+  expect(await selectedPitches(pitches)).toEqual([...lowF, 64]);
   await radio(7).click();
   const lowest = pitches.getByLabel('String 7 pitch');
   await lowest.selectOption({ label: 'E1' });
@@ -56,9 +74,11 @@ test('save the low seven strings of F standard and reuse the tuning in Import Ta
   const popover = modal.getByRole('dialog', { name: /Custom Per-String/ });
   await expect(popover).toBeVisible();
   expect(await selectedPitches(popover)).toEqual(lowF);
+  errors.assertClean();
 });
 
-test('editing and deleting a saved name keeps the selected pitches', async ({ page }) => {
+test('editing and deleting a saved name keeps the selected pitches and blocks built-in collisions', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/settings');
   const preset = page.getByRole('combobox', { name: 'Tuning preset' });
@@ -69,6 +89,16 @@ test('editing and deleting a saved name keeps the selected pitches', async ({ pa
   await preset.selectOption('custom');
   await name.fill('   ');
   await expect(button('Save and apply')).toBeDisabled();
+  // Built-in Standard E pitches must be rejected with an accessible alert.
+  await name.fill('My Standard E');
+  const alert = card.getByRole('alert');
+  await expect(alert).toContainText('Standard E');
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  const alertId = await alert.getAttribute('id');
+  expect(alertId).toBeTruthy();
+  await expect(name).toHaveAttribute('aria-describedby', alertId!);
+  await expect(button('Save and apply')).toBeDisabled();
+
   await lowest.selectOption('29');
   await name.fill('Low strings');
   await button('Save and apply').click();
@@ -90,12 +120,58 @@ test('editing and deleting a saved name keeps the selected pitches', async ({ pa
   await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(preset).not.toContainText('Low strings II');
   await expect(lowest).toHaveValue('30');
+  errors.assertClean();
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`WCAG 2.1 AA audit for saved tuning draft, error alert, delete modal, and tab popover (${theme})`, async ({ page }) => {
+    const errors = attachErrorWatchers(page);
+    await stubExternalNetwork(page);
+    await initTheme(page, theme);
+    await gotoAppRoute(page, '#/settings');
+
+    const preset = page.getByRole('combobox', { name: 'Tuning preset' });
+    const name = page.getByRole('textbox', { name: 'Tuning name' });
+    const card = page.locator('section').filter({ has: preset }).last();
+    const button = (label: string) => card.getByRole('button', { name: label, exact: true });
+
+    // 1. Draft form + built-in preset pitch collision validation error alert
+    await preset.selectOption('custom');
+    await name.fill('Duplicate Built-in');
+    const alert = card.getByRole('alert');
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText('Standard E');
+    await assertWcagClean(page, '#main-content');
+
+    // 2. Save custom tuning, reopen Edit, and audit Delete confirmation ModalDialog
+    await card.getByLabel('String 6 pitch').selectOption('29');
+    await name.fill('Audit Custom');
+    await button('Save and apply').click();
+    await button('Edit').click();
+    await button('Delete').click();
+    const deleteDialog = page.getByRole('dialog');
+    await expect(deleteDialog).toBeVisible();
+    await assertWcagClean(page, 'dialog[open]');
+    await deleteDialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(deleteDialog).toHaveCount(0);
+
+    // 3. Open TabTuningControl custom popover inside Import Tab and audit WCAG AA
+    await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Tabs', exact: true }).click();
+    await page.getByRole('button', { name: 'Import Tab', exact: true }).first().click();
+    const modal = page.getByRole('dialog', { name: 'Import Tab' });
+    await modal.getByRole('button', { name: 'Customize individual string pitches' }).click();
+    const popover = modal.getByRole('dialog', { name: /Custom Per-String/ });
+    await expect(popover).toBeVisible();
+    await assertWcagClean(page, 'dialog[open]');
+    errors.assertClean();
+  });
+}
 
 test.describe('portrait custom tuning', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 393, height: 852 } });
 
   test('the last string control stays above the bottom navigation', async ({ page }) => {
+    const errors = attachErrorWatchers(page);
     await stubExternalNetwork(page);
     await page.addInitScript(() => localStorage.setItem('guitarist_tools_v2_data',
       JSON.stringify({ version: 2, globalRigEnabled: true })));
@@ -118,5 +194,6 @@ test.describe('portrait custom tuning', () => {
     })).toBe(true);
     await last.tap();
     await expect(popover.getByLabel('String 1 pitch')).toHaveValue('65');
+    errors.assertClean();
   });
 });

@@ -396,8 +396,8 @@ export default function TabBuilderPage() {
 
   const handleExportPdf = useCallback(async (doc: CustomTabDocument) => {
     const { exportTabDocumentToPdf } = await import('../domain/pdf/exportTabPdf');
-    await exportTabDocumentToPdf(customTabToPdfDocument(doc));
-  }, []);
+    await exportTabDocumentToPdf(customTabToPdfDocument(doc, data.savedTunings));
+  }, [data.savedTunings]);
 
   const handleConfirmDelete = () => {
     if (!deleteTarget) return;

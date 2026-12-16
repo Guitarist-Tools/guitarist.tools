@@ -29,6 +29,13 @@
     margin-block-start: var(--space-1);
   }
 
+  .errorText {
+    font-size: var(--text-sm);
+    color: var(--status-danger);
+    overflow-wrap: anywhere;
+    margin-block-start: var(--space-1);
+  }
+
   .controlsRow {
     display: flex;
     flex-wrap: wrap;
@@ -102,6 +109,18 @@
   @media (max-width: 640px) {
     .stringsGrid {
       grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--tile-min), 45%)), 1fr));
+    }
+  }
+
+  @media (pointer: coarse) {
+    .stringsGrid {
+      --tile-min: max(7.5rem, calc(2 * var(--step-size) + 2 * var(--space-2) + 4px));
+    }
+  }
+
+  @supports (-webkit-touch-callout: none) {
+    .stringsGrid {
+      --tile-min: max(7.5rem, calc(2 * var(--step-size) + 2 * var(--space-2) + 4px));
     }
   }
 

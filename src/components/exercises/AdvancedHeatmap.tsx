@@ -207,7 +207,7 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
       ...advancedHeatmapMetrics(snapshot),
       ...clickMetrics.current,
       usedGuitarInput: snapshot.totalPlayed > 0 || pitch.isListening,
-      detail: `${collection.displayTitle} · ${position} · ${formatTuningSummary(tuning)}`,
+      detail: `${collection.displayTitle} · ${position} · ${formatTuningSummary(tuning, data.savedTunings)}`,
     }),
     onSessionReset: () => {
       session.current.reset();

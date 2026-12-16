@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
@@ -13,7 +14,7 @@ test('an exercise and its Tabs module can both apply a saved seven-string tuning
         { id: 'seven', name: 'Low F seven',
           tuning: { stringCount: 7, presetId: 'custom', midiNotes: [58, 54, 49, 44, 39, 34, 29] } },
         { id: 'bass', name: 'Low bass',
-          tuning: { instrument: 'bass', stringCount: 4, presetId: 'custom', midiNotes: [43, 38, 33, 26] } },
+          tuning: { instrument: 'bass', stringCount: 4, presetId: 'custom', midiNotes: [43, 38, 33, 24] } },
       ],
     }));
   });
@@ -38,6 +39,11 @@ test('an exercise and its Tabs module can both apply a saved seven-string tuning
   await expect(tabTuning).not.toContainText('Low bass');
   await tabTuning.selectOption({ label });
   await expect(dialog.getByLabel('String count', { exact: true })).toHaveValue('7');
+  const dialogAudit = await new AxeBuilder({ page })
+    .include('dialog[open]')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(dialogAudit.violations.filter(v => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
   const lowF = dialog.getByRole('button', { name: /^Bar 1, step 1, string F,/ });
   await lowF.click();
   await page.keyboard.press('5');

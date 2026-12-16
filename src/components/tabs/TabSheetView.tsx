@@ -361,8 +361,18 @@ const TabMeasureView = memo(function TabMeasureView({
     [bar.columns, barGeom.normalizedEdges],
   );
 
+  const barDisplayNum = bar.barNumber ?? bar.index + 1;
+  const barAriaLabel = [
+    `Bar ${barDisplayNum}`,
+    bar.section,
+    bar.bpm ? `${bar.bpm} BPM` : undefined,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <div
+      data-bar-index={bar.index}
       className={[
         styles.measure,
         hasLoopStartHandle || hasLoopEndHandle ? styles.measureHasLoopHandle : '',
@@ -378,24 +388,27 @@ const TabMeasureView = memo(function TabMeasureView({
         onClick={() => onJumpToPos({ bar: bar.index, step: bar.columns[0]?.stepInBar ?? 0 })}
         title={
           isPlaying
-            ? `Jump playback to measure ${bar.barNumber ?? bar.index + 1}`
-            : `Move cursor to measure ${bar.barNumber ?? bar.index + 1}`
+            ? `Jump playback to measure ${barDisplayNum}`
+            : `Move cursor to measure ${barDisplayNum}`
         }
       >
         <button
           type="button"
           className={`${styles.measureNumBtn} mono-tabular`}
+          data-measure-jump-btn="true"
+          aria-label={barAriaLabel}
+          aria-current={activeStep >= 0 ? 'true' : undefined}
           onClick={(e) => {
             e.stopPropagation();
             onJumpToPos({ bar: bar.index, step: bar.columns[0]?.stepInBar ?? 0 });
           }}
           title={
             isPlaying
-              ? `Jump playback to measure ${bar.barNumber ?? bar.index + 1}`
-              : `Move cursor to measure ${bar.barNumber ?? bar.index + 1}`
+              ? `Jump playback to measure ${barDisplayNum}`
+              : `Move cursor to measure ${barDisplayNum}`
           }
         >
-          {bar.barNumber ?? bar.index + 1}
+          {barDisplayNum}
         </button>
         {(bar.section || bar.bpm) && (
           <span className={styles.measureSectionTag}>
@@ -574,6 +587,7 @@ const TabMeasureView = memo(function TabMeasureView({
                     style={{ gridColumn: idx + 1 }}
                   >
                     <span
+                      data-fret={note.fret}
                       data-fret-step={col.stepInBar}
                       className={[
                         styles.engravedFret,
@@ -1090,6 +1104,7 @@ export const TabSheetView = memo(function TabSheetView({
     let activeLanes: HTMLElement[] = [];
     let activeFrets: HTMLElement[] = [];
     let activeStaffs: HTMLElement[] = [];
+    let activeMeasureBtn: HTMLElement | null = null;
     let lastSysIdx = -1;
     const justPaused = prevIsPlayingRef.current && !isPlaying;
     prevIsPlayingRef.current = isPlaying;
@@ -1108,6 +1123,10 @@ export const TabSheetView = memo(function TabSheetView({
       }
       if (staffActiveClass) {
         for (const el of activeStaffs) el.classList.remove(staffActiveClass);
+      }
+      if (activeMeasureBtn) {
+        activeMeasureBtn.removeAttribute('aria-current');
+        activeMeasureBtn = null;
       }
       activeLanes = [];
       activeFrets = [];
@@ -1196,6 +1215,13 @@ export const TabSheetView = memo(function TabSheetView({
 
       const measureEl = measureElByBar.get(pos.bar);
       if (measureEl) {
+        const jumpBtn = measureEl
+          .closest('[data-bar-index]')
+          ?.querySelector<HTMLElement>('[data-measure-jump-btn="true"]');
+        if (jumpBtn) {
+          jumpBtn.setAttribute('aria-current', 'true');
+          activeMeasureBtn = jumpBtn;
+        }
         const lane = measureEl.querySelector<HTMLElement>(`[data-col-step="${pos.step}"]`);
         if (lane && laneActiveClass) {
           lane.classList.add(laneActiveClass);

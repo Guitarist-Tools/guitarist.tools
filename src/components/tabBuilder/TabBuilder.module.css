@@ -650,17 +650,51 @@
     color: var(--text-primary);
   }
 
-  /* Compact Fixed-Size Engraved 6-Line Editable Canvas */
+  .canvasCard {
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--tab-paper);
+    overflow: hidden;
+  }
+
+  .canvasHeaderBar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: 0.35rem var(--space-3);
+    background: var(--surface-panel);
+    border-block-end: 1px solid var(--border-subtle);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .canvasHeaderMeta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 640px) {
+    .canvasHeaderBar {
+      padding: 0.3rem var(--space-2);
+    }
+  }
+
+  /* Compact Fixed-Size Engraved 6-Line Editable Canvas (scales cleanly with --tab-zoom) */
   .canvasSurface {
-    --ed-row: 0.84rem;
+    --ed-row: calc(0.84rem * var(--tab-zoom, 1));
     --ed-inset: calc(var(--ed-row) / 2);
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: calc(0.4rem * var(--tab-zoom, 1));
     padding: 0.65rem 0.75rem;
-    border-radius: var(--radius-md);
     background: var(--tab-paper);
-    border: 1px solid var(--border-subtle);
     overflow-x: auto;
     user-select: none;
   }
@@ -686,25 +720,25 @@
   .systemClef {
     display: flex;
     flex-direction: column;
-    inline-size: 2.875rem;
+    inline-size: calc(2.875rem * var(--tab-zoom, 1));
     flex-shrink: 0;
   }
 
   .systemClefFirst {
-    inline-size: 2.875rem;
+    inline-size: calc(2.875rem * var(--tab-zoom, 1));
   }
 
   .clefTopSpacer {
     box-sizing: border-box;
     flex-shrink: 0;
-    block-size: 1.05rem;
+    block-size: calc(1.05rem * var(--tab-zoom, 1));
   }
 
   .clefArtBand,
   .measureArtBand {
     box-sizing: border-box;
     flex-shrink: 0;
-    block-size: 1.85rem;
+    block-size: calc(1.85rem * var(--tab-zoom, 1));
   }
 
   .clefStaff {
@@ -768,7 +802,7 @@
     padding-inline: 0.06rem;
     background: var(--tab-paper);
     font-weight: var(--weight-bold);
-    font-size: 0.62rem;
+    font-size: calc(0.62rem * var(--tab-zoom, 1));
     line-height: 1.02;
     color: var(--tab-ink);
   }
@@ -781,7 +815,7 @@
     background: var(--tab-paper);
     font-family: Georgia, 'Times New Roman', serif;
     font-weight: 700;
-    font-size: 0.78rem;
+    font-size: calc(0.78rem * var(--tab-zoom, 1));
     line-height: 0.92;
     color: var(--tab-ink);
   }
@@ -799,7 +833,7 @@
     align-items: center;
     justify-content: center;
     block-size: var(--ed-row);
-    font-size: 0.52rem;
+    font-size: calc(0.52rem * var(--tab-zoom, 1));
     color: var(--tab-label);
     background: var(--tab-paper);
     inline-size: fit-content;
@@ -808,7 +842,7 @@
   }
 
   .clefFooterSpacer {
-    block-size: 20px;
+    block-size: calc(20px * var(--tab-zoom, 1));
   }
 
   .systemMeasures {
@@ -941,7 +975,7 @@
     gap: 0.18rem;
     min-inline-size: 0;
     overflow: visible;
-    block-size: 1.05rem;
+    block-size: calc(1.05rem * var(--tab-zoom, 1));
     padding-inline: 0.12rem;
     padding-block-end: 0.06rem;
   }
@@ -951,7 +985,7 @@
   }
 
   .measureNum {
-    font-size: 0.62rem;
+    font-size: calc(0.62rem * var(--tab-zoom, 1));
     font-style: italic;
     font-weight: var(--weight-semibold);
     color: var(--tab-label);
@@ -1510,7 +1544,7 @@
     border-radius: 2px;
     border: 1px solid transparent;
     color: var(--tab-ink);
-    font-size: 0.7rem;
+    font-size: calc(0.7rem * var(--tab-zoom, 1));
     font-weight: var(--weight-bold);
     line-height: 1;
     cursor: pointer;
@@ -1541,7 +1575,7 @@
   .cellGhost .fretGlyph {
     color: var(--tab-label);
     font-weight: var(--weight-medium);
-    font-size: 0.61rem;
+    font-size: calc(0.61rem * var(--tab-zoom, 1));
     letter-spacing: -0.05em;
     padding: 0 0.02rem;
   }
@@ -1584,12 +1618,12 @@
     flex-direction: column;
     gap: 0.06rem;
     padding-inline: 0.12rem;
-    min-block-size: 20px;
+    min-block-size: calc(20px * var(--tab-zoom, 1));
   }
 
   .rhythmSvg {
     inline-size: 100%;
-    block-size: 20px;
+    block-size: calc(20px * var(--tab-zoom, 1));
     color: var(--tab-label);
     display: block;
     overflow: visible;
@@ -1821,36 +1855,39 @@
     gap: var(--space-4);
 
     .systemClef { inline-size: var(--ed-clef); }
-    .tabWordClef, .clefStringLabel, .measureNum { font-size: 13px; }
-    .timeSigStack { font-size: 17px; }
-    .measureSectionBtn, .addBarLabelBtn, .measureTempoBtn { font-size: 12px; }
-    .clefTopSpacer, .measureMetaRow { block-size: max(24px, var(--target-size)); }
-    .clefArtBand, .measureArtBand { block-size: 48px; }
+    .tabWordClef, .clefStringLabel, .measureNum { font-size: calc(13px * var(--tab-zoom, 1)); }
+    .timeSigStack { font-size: calc(17px * var(--tab-zoom, 1)); }
+    .measureSectionBtn, .addBarLabelBtn, .measureTempoBtn { font-size: calc(12px * var(--tab-zoom, 1)); }
+    .clefTopSpacer, .measureMetaRow { block-size: max(calc(24px * var(--tab-zoom, 1)), var(--target-size)); }
+    .clefArtBand, .measureArtBand { block-size: calc(48px * var(--tab-zoom, 1)); }
 
     .pickGrid {
       display: grid;
       padding-inline: 2px;
       text-align: center;
       color: var(--tab-ink);
-      font: 600 14px/22px var(--font-mono);
+      font-family: var(--font-mono);
+      font-weight: 600;
+      font-size: calc(14px * var(--tab-zoom, 1));
+      line-height: calc(22px * var(--tab-zoom, 1));
     }
 
-    .cellBtn { font-size: 18px; }
+    .cellBtn { font-size: calc(18px * var(--tab-zoom, 1)); }
     .fretGlyph { position: relative; padding-inline: 1px; }
-    .cellTied .fretGlyph, .cellGhost .fretGlyph { font-size: 15px; }
+    .cellTied .fretGlyph, .cellGhost .fretGlyph { font-size: calc(15px * var(--tab-zoom, 1)); }
     .fingerSub {
       position: absolute;
       inset-inline-start: 100%;
-      inset-block-end: -3px;
+      inset-block-end: calc(-3px * var(--tab-zoom, 1));
       margin: 0;
-      font-size: 11px;
+      font-size: calc(11px * var(--tab-zoom, 1));
       line-height: 1;
       background: var(--tab-paper);
       color: var(--tab-label);
     }
 
-    .rhythmSvg { block-size: 24px; }
-    .pmRail { font-size: 11px; }
+    .rhythmSvg { block-size: calc(24px * var(--tab-zoom, 1)); }
+    .pmRail { font-size: calc(11px * var(--tab-zoom, 1)); }
   }
 
   .lyricGrid {

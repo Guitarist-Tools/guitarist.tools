@@ -112,12 +112,11 @@ test('Chord TAB with 1-bar authored TAB uses unique landmarks and Escape inside 
   await button('Save').first().click();
   await button('Range Escape').click();
 
-  const fromInput = page.getByLabel('Bars · From');
-  const toInput = page.getByLabel('Bars · To');
-  await fromInput.fill('2');
-  await fromInput.press('Enter');
-  await toInput.fill('3');
-  await toInput.press('Enter');
+  const loopBtn = page.getByRole('button', { name: /^Loop/ });
+  if ((await loopBtn.getAttribute('aria-pressed')) === 'true') {
+    await loopBtn.click();
+  }
+  await loopBtn.click();
   const clearRange = page.getByRole('button', { name: 'Clear selection' });
   await expect(clearRange).toBeVisible();
 
@@ -130,8 +129,7 @@ test('Chord TAB with 1-bar authored TAB uses unique landmarks and Escape inside 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(clearRange).toBeVisible();
-  await expect(fromInput).toHaveValue('2');
-  await expect(toInput).toHaveValue('3');
+  await expect(loopBtn).toHaveAttribute('aria-pressed', 'true');
 });
 
 test.describe('phone', () => {

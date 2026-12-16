@@ -821,6 +821,7 @@ export const ko: TranslationDictionary = {
   'tabs.folderActions': '폴더 작업',
   'tabs.titleInput': '타브 제목',
   'tabs.createExercise': '연습 만들기',
+  'tabs.exerciseShort': '연습',
   'tabs.exerciseCopy': '선택한 구간을 독립적인 사본으로 저장합니다. 각 마디 안의 음표 위치는 유지됩니다.',
   'tabs.saved': '‘{name}’을 저장했습니다.',
   'tabs.saveBeforeLeaving': '나가기 전에 ‘{name}’의 변경 사항을 저장할까요?',

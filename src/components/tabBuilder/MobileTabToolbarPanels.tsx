@@ -4,10 +4,12 @@ import { useI18n } from '../../i18n/useI18n';
 import { PRIMARY_DURATION_OPTIONS, type TabTechniqueId } from '../../domain/tabBuilder';
 import type { BendStyle } from '../../domain/tabModel';
 import { TAB_SPEED_RAMP_BOUNDS } from '../../domain/speedRamp';
+import { useGlobalTabZoom } from '../../hooks/useGlobalTabZoom';
 import { RigPresetPicker } from '../rig/RigPresetPicker';
 import { BpmInput } from '../tabs/BpmInput';
 import { MetronomePopoverControl } from '../tabs/MetronomePopoverControl';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
+import { MobileSectionNavigator } from './MobileSectionNavigator';
 import type { TabBuilderToolbarProps } from './TabBuilderToolbar';
 import { TimeSignatureSelect } from './TimeSignatureSelect';
 import styles from './TabBuilder.module.css';
@@ -65,6 +67,12 @@ export function MobileTabPlaybackPanel(
   return (
     <div className={styles.mobileLandscapeCols}>
       <div className={styles.mobilePanelStack}>
+        <MobileSectionNavigator
+          sections={props.sections}
+          activeBarIndex={props.activeBar?.index ?? 0}
+          onJumpToSection={props.onJumpToSection}
+        />
+
         <div className={styles.mobileSubCard}>
           <div className={styles.mobilePanelRow}>
             <label htmlFor={props.speedSliderId} className={styles.mobilePanelLabel}>
@@ -174,12 +182,6 @@ export function MobileTabPlaybackPanel(
               onChange={props.onChangeTimeSig}
             />
           </label>
-        </div>
-        <div className={styles.mobilePanelRow}>
-          <span className={styles.mobilePanelLabel}>{props.timeSignatureScope}</span>
-          <button type="button" className={styles.tbBtn} onClick={props.onSelectAllBars}>
-            {t('tabs.selectAllBars')}
-          </button>
         </div>
       </div>
 
@@ -488,25 +490,66 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
   );
 }
 
-/** Expandable Effects, Tools, Validation & Guitar-In panel for mobile Tab Authoring. */
+/** Expandable Effects, Tools, Validation, Zoom, Commands, Exercise & Guitar-In panel for mobile Tab Authoring. */
 export function MobileTabToolsPanel(props: TabBuilderToolbarProps) {
   const { t } = useI18n();
+  const { zoomPct, canZoomOut, canZoomIn, isDefault, zoomOut, zoomIn } = useGlobalTabZoom();
+  const exerciseAction = props.mobileExerciseSlot ?? props.exerciseSlot;
+
   return (
     <div className={styles.mobilePanelStack}>
       <div className={styles.mobileToolsGrid}>
+        {/* Row 1: Effects | Tools */}
         {props.effectsMenuSlot}
         {props.toolsMenuSlot}
+
+        {/* Row 2: OK | Zoom level (- 100% +) */}
         {props.validationSlot}
+        <div
+          className={styles.mobileZoomControl}
+          role="group"
+          aria-label={t('syncedTab.zoomControlsAria')}
+          data-mobile-more-zoom="true"
+        >
+          <button
+            type="button"
+            className={styles.mobileZoomStepBtn}
+            disabled={!canZoomOut}
+            aria-label={t('syncedTab.zoomOutAria')}
+            title={t('syncedTab.zoomOutGlobalTitle')}
+            onClick={zoomOut}
+          >
+            −
+          </button>
+          <span
+            className={`${styles.mobileZoomValue} ${!isDefault ? styles.mobileZoomValueModified : ''} mono-tabular`}
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            {zoomPct}%
+          </span>
+          <button
+            type="button"
+            className={styles.mobileZoomStepBtn}
+            disabled={!canZoomIn}
+            aria-label={t('syncedTab.zoomInAria')}
+            title={t('syncedTab.zoomInGlobalTitle')}
+            onClick={zoomIn}
+          >
+            +
+          </button>
+        </div>
+
+        {/* Row 3: Commands | + Exercise */}
         <button type="button" className={styles.tbBtn} onClick={props.onOpenCommandPalette}>
           <span className="material-symbols-outlined" aria-hidden="true">
             search
           </span>
           <span>{t('tabStrip.commandsBtn')}</span>
         </button>
-      </div>
-      {props.exerciseSlot}
+        {exerciseAction}
 
-      <div className={styles.mobileToolsGrid}>
+        {/* Row 4: Guitar in | Shortcuts */}
         <button
           type="button"
           className={`${styles.tbBtn} ${props.guitarInputEnabled ? styles.tbBtnListening : ''}`}

@@ -452,34 +452,29 @@ test.describe('Tab Editor smooth virtualized scrolling & loop stability', () => 
 
     try {
       await gotoAppRoute(page, `#/tabs?tab=${LONG_TAB_ID}`);
-      const sectionNav = page.locator('[data-mobile-section-nav="true"]');
+      // Emulate iPhone Dynamic Island top safe-area inset so sticky header clearance is tested at real height
+      await page.evaluate(() => {
+        document.documentElement.style.setProperty('--android-safe-top', '59px');
+      });
+      const toolbarHost = page.locator('[data-mobile-tab-toolbar="true"]');
+      const sectionNav = toolbarHost.locator('[data-mobile-section-nav="true"]');
       const sectionSelect = sectionNav.locator('select');
       const prevBtn = sectionNav.getByRole('button', { name: 'Previous section' });
       const nextBtn = sectionNav.getByRole('button', { name: 'Next section' });
 
+      // Section navigation lives inside the Playback tab under Controls, keeping the collapsed bar single-row
+      await expect(sectionNav).toHaveCount(0);
+      await toolbarHost.getByRole('button', { name: /Controls/i }).tap();
       await expect(sectionSelect).toBeVisible({ timeout: 10_000 });
       await expect(sectionSelect).toHaveValue('0');
       await expect(prevBtn).toBeDisabled();
       await expect(nextBtn).toBeEnabled();
 
-      // Jump directly to Solo (barIndex 88) via dropdown, confirm target bar clears the sticky section bar,
-      // then step backward & forward
+      // Jump directly to Solo (barIndex 88) via dropdown, step backward & forward, then close drawer
+      // and confirm the full jumped system row (including section/bar header) clears the sticky toolbar surface
       await sectionSelect.selectOption('88');
       await expect(sectionSelect).toHaveValue('88');
       await expect(prevBtn).toBeEnabled();
-
-      await page.waitForTimeout(150);
-      const jumpedClearance = await page.evaluate(() => {
-        const nav = document.querySelector<HTMLElement>('[data-mobile-section-nav="true"]');
-        const bar = document.querySelector<HTMLElement>('[data-bar-idx="88"]');
-        if (!nav || !bar) return null;
-        return {
-          navBottom: Math.round(nav.getBoundingClientRect().bottom),
-          barTop: Math.round(bar.getBoundingClientRect().top),
-        };
-      });
-      expect(jumpedClearance).not.toBeNull();
-      expect(jumpedClearance!.barTop).toBeGreaterThanOrEqual(jumpedClearance!.navBottom);
 
       const portraitTargets = await page.evaluate(() => {
         const nav = document.querySelector<HTMLElement>('[data-mobile-section-nav="true"]');
@@ -501,6 +496,22 @@ test.describe('Tab Editor smooth virtualized scrolling & loop stability', () => 
       await nextBtn.tap();
       await expect(sectionSelect).toHaveValue('88');
 
+      await toolbarHost.getByRole('button', { name: /Hide/i }).tap();
+      await page.waitForTimeout(150);
+      const jumpedClearance = await page.evaluate(() => {
+        const surface = document.querySelector<HTMLElement>('[data-mobile-tab-toolbar-surface="true"]');
+        const bar = document.querySelector<HTMLElement>('[data-bar-idx="88"]');
+        const system = bar?.closest<HTMLElement>('[data-system-index]') ?? bar;
+        if (!surface || !system) return null;
+        return {
+          surfaceBottom: Math.round(surface.getBoundingClientRect().bottom),
+          systemTop: Math.round(system.getBoundingClientRect().top),
+        };
+      });
+      expect(jumpedClearance).not.toBeNull();
+      expect(jumpedClearance!.surfaceBottom).toBeGreaterThanOrEqual(110);
+      expect(jumpedClearance!.systemTop).toBeGreaterThanOrEqual(jumpedClearance!.surfaceBottom);
+
       const portraitOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
@@ -508,8 +519,8 @@ test.describe('Tab Editor smooth virtualized scrolling & loop stability', () => 
 
       // Reset to scrollY = 0 and verify open Controls drawer keeps its last control above fixed bottom nav
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-      await page.locator('[data-mobile-tab-toolbar="true"]').getByRole('button', { name: /Controls/i }).tap();
-      const drawerPanel = page.locator('[data-mobile-tab-toolbar="true"] [role="tabpanel"]');
+      await toolbarHost.getByRole('button', { name: /Controls/i }).tap();
+      const drawerPanel = toolbarHost.locator('[role="tabpanel"]');
       await expect(drawerPanel).toBeVisible();
 
       const clearance = await page.evaluate(() => {
@@ -535,25 +546,24 @@ test.describe('Tab Editor smooth virtualized scrolling & loop stability', () => 
       expect(clearance!.lastBottom).toBeLessThanOrEqual(clearance!.navTop);
       expect(clearance!.hitInsideLast).toBe(true);
 
-      // Switch to mobile landscape (852x393) and confirm section dropdown merges onto Row 1 inline
-      await page.locator('[data-mobile-tab-toolbar="true"]').getByRole('button', { name: /Hide/i }).tap();
+      // Switch to mobile landscape (852x393) and confirm section navigator renders cleanly inside Playback with zero overflow
       await page.setViewportSize({ width: 852, height: 393 });
       await expect(sectionSelect).toBeVisible();
 
       const landscapeLayout = await page.evaluate(() => {
-        const toolbar = document.querySelector<HTMLElement>('[data-mobile-tab-toolbar="true"] [role="toolbar"]');
         const secBar = document.querySelector<HTMLElement>('[data-mobile-section-nav="true"]');
         const overflow = document.documentElement.scrollWidth - document.documentElement.clientWidth;
-        if (!toolbar || !secBar) return null;
-        const tRect = toolbar.getBoundingClientRect();
+        if (!secBar) return null;
         const sRect = secBar.getBoundingClientRect();
         return {
-          verticalDelta: Math.abs(Math.round(tRect.top - sRect.top)),
+          width: Math.round(sRect.width),
+          height: Math.round(sRect.height),
           overflow,
         };
       });
       expect(landscapeLayout).not.toBeNull();
-      expect(landscapeLayout!.verticalDelta).toBeLessThanOrEqual(6);
+      expect(landscapeLayout!.width).toBeGreaterThan(150);
+      expect(landscapeLayout!.height).toBeGreaterThanOrEqual(44);
       expect(landscapeLayout!.overflow).toBeLessThanOrEqual(1);
 
       expect(errors.consoleErrors).toEqual([]);

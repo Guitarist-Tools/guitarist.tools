@@ -80,21 +80,44 @@ export interface WindowClearance {
  */
 export function measureWindowTabReadingBand(surface: HTMLElement | null): WindowClearance {
   const vh = (typeof window !== 'undefined' ? window.innerHeight : 720) || 720;
-  const stickyParent = surface?.parentElement;
-  const stickyToolbar =
-    (stickyParent && typeof stickyParent.querySelector === 'function'
-      ? stickyParent.querySelector<HTMLElement>(
-          '[data-mobile-tab-toolbar="true"] [data-mobile-tab-toolbar-header="true"]',
-        ) ??
-        stickyParent.querySelector<HTMLElement>(
-          '[data-mobile-tab-toolbar="true"] [role="toolbar"], [role="toolbar"]',
-        )
-      : null) ??
-    (typeof document !== 'undefined' && typeof document.querySelector === 'function'
-      ? document.querySelector<HTMLElement>('[data-tab-player-controls="true"]')
-      : null);
+  // TabBuilderCanvas lives inside `.canvasCard`, while `[data-mobile-tab-toolbar="true"]` is a
+  // sibling of `.canvasCard` under `.editor`, so search parent, grandparent, then document.
+  const doc = typeof document !== 'undefined' ? document : null;
+  const searchRoots: (ParentNode | null | undefined)[] = [
+    surface?.parentElement,
+    surface?.parentElement?.parentElement,
+    doc,
+  ];
+  let mobileHost: HTMLElement | null = null;
+  let stickyToolbar: HTMLElement | null = null;
+  for (const root of searchRoots) {
+    if (!root || typeof root.querySelector !== 'function') continue;
+    mobileHost = root.querySelector<HTMLElement>('[data-mobile-tab-toolbar="true"]');
+    stickyToolbar =
+      mobileHost?.querySelector<HTMLElement>('[data-mobile-tab-toolbar-header="true"]') ??
+      mobileHost?.querySelector<HTMLElement>('[role="toolbar"]') ??
+      root.querySelector<HTMLElement>('[data-tab-player-controls="true"]') ??
+      (root !== doc ? root.querySelector<HTMLElement>('[role="toolbar"]') : null);
+    if (stickyToolbar) break;
+  }
+
   const stickyRect = stickyToolbar?.getBoundingClientRect();
-  const stickyBottom = stickyRect && stickyRect.height > 0 && stickyRect.bottom > 0 ? stickyRect.bottom : 0;
+  let stickyBottom =
+    stickyRect && stickyRect.height > 0 && stickyRect.bottom > 0 ? stickyRect.bottom : 0;
+  if (mobileHost && stickyBottom > 0) {
+    const surfaceEl = mobileHost.querySelector<HTMLElement>('[data-mobile-tab-toolbar-surface="true"]');
+    if (surfaceEl && typeof getComputedStyle === 'function') {
+      const cs = getComputedStyle(surfaceEl);
+      const padBottom = parseFloat(cs.paddingBottom) || 0;
+      const borderBottom = parseFloat(cs.borderBottomWidth) || 0;
+      stickyBottom += padBottom + borderBottom;
+    }
+    const statusRow = mobileHost.querySelector<HTMLElement>('[data-mobile-tab-toolbar-status="true"]');
+    const statusRect = statusRow?.getBoundingClientRect();
+    if (statusRect && statusRect.height > 0) {
+      stickyBottom += statusRect.height;
+    }
+  }
   const topClearance =
     stickyBottom > 0 ? Math.min(Math.ceil(stickyBottom) + 12, Math.floor(vh * 0.45)) : 110;
 

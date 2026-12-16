@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_LOCALE, type LocaleCode } from './catalog';
+import { DEFAULT_LOCALE, SUPPORTED_LANGUAGES, type LocaleCode } from './catalog';
 import { loadLocaleDictionary, translateFromDict, type InterpolationVars } from './loader';
 import type { I18nContextValue } from './useI18n';
 import type { TranslationKey } from './locales/en';
@@ -284,7 +284,6 @@ describe('MobileTabToolbarPanels WCAG 2.5.3 localized accessible names', () => {
       onChangeSpeedRamp: noop,
       onChangeMetronome: noop,
       onChangeTimeSig: noop,
-      onSelectAllBars: noop,
       onJumpToSection: noop,
       onOpenPedalboard: noop,
       onToggleMatch: noop,
@@ -356,6 +355,7 @@ describe('MobileTabToolbarPanels WCAG 2.5.3 localized accessible names', () => {
           { value: makeI18nValue('de', dict) },
           createElement(MobileTabPlaybackPanel, {
             ...(baseProps as unknown as Parameters<typeof MobileTabEditPanel>[0]),
+            activeBar: { index: 0 } as Parameters<typeof MobileTabEditPanel>[0]['activeBar'],
             speedPct: 100,
             speedSliderId: 'speed',
           }),
@@ -364,28 +364,22 @@ describe('MobileTabToolbarPanels WCAG 2.5.3 localized accessible names', () => {
     );
     expect(playbackHtml).toContain(`aria-label="${dict['tabs.measureTimeSignature']}"`);
     expect(playbackHtml).not.toContain('aria-label="Measure time signature"');
+    expect(playbackHtml).toContain(`aria-label="${dict['tabStrip.jumpSectionAria']}"`);
+    expect(playbackHtml).toContain(`aria-label="${dict['tabStrip.prevSectionAria']}"`);
+    expect(playbackHtml).toContain(`aria-label="${dict['tabStrip.nextSectionAria']}"`);
+    expect(playbackHtml).not.toContain('aria-label="Jump to section"');
 
-    const { MobileTabToolbar } = await import('../components/tabBuilder/MobileTabToolbar');
-    const mobileToolbarHtml = renderToStaticMarkup(
-      createElement(
-        PracticeContext.Provider,
-        { value: mockPractice as never },
-        createElement(
-          I18nContext.Provider,
-          { value: makeI18nValue('de', dict) },
-          createElement(MobileTabToolbar, {
-            ...(baseProps as unknown as Parameters<typeof MobileTabToolbar>[0]),
-            speedRatio: 1,
-            canStop: false,
-            activeBar: { index: 0 } as Parameters<typeof MobileTabToolbar>[0]['activeBar'],
-          }),
-        ),
-      ),
-    );
-    expect(mobileToolbarHtml).toContain(`aria-label="${dict['tabStrip.jumpSectionAria']}"`);
-    expect(mobileToolbarHtml).toContain(`aria-label="${dict['tabStrip.prevSectionAria']}"`);
-    expect(mobileToolbarHtml).toContain(`aria-label="${dict['tabStrip.nextSectionAria']}"`);
-    expect(mobileToolbarHtml).not.toContain('aria-label="Jump to section"');
+    // WCAG 2.5.3 Label-in-Name: mobile "+ Exercise" short label must be a case-insensitive
+    // substring of its accessible name (tabs.createExercise) across all 11 locales.
+    for (const meta of SUPPORTED_LANGUAGES) {
+      const localeDict = await loadLocaleDictionary(meta.code);
+      const accessibleName = localeDict['tabs.createExercise'].toLocaleLowerCase(meta.code);
+      const visibleShort = localeDict['tabs.exerciseShort'].toLocaleLowerCase(meta.code);
+      expect(
+        accessibleName,
+        `[${meta.code}] tabs.createExercise should contain tabs.exerciseShort`,
+      ).toContain(visibleShort);
+    }
   });
 });
 

@@ -11,6 +11,7 @@ import { I18nProvider } from '../../i18n/I18nProvider';
 import { PracticeContext, type PracticeContextValue } from '../../state/practiceContext';
 import { createInitialPracticeData } from '../../state/storage';
 import { MobileTabToolbar } from '../tabBuilder/MobileTabToolbar';
+import { MobileTabPlaybackPanel, MobileTabToolsPanel } from '../tabBuilder/MobileTabToolbarPanels';
 import type { TabBuilderToolbarProps } from '../tabBuilder/TabBuilderToolbar';
 import tabBuilderCss from '../tabBuilder/TabBuilder.module.css?raw';
 import { MobileTabPlayerBar } from './MobileTabPlayerBar';
@@ -73,7 +74,6 @@ function makeMobileTabToolbarProps(
     onJumpToSection: vi.fn(),
     timeSignature: '4/4',
     onChangeTimeSig: vi.fn(),
-    onSelectAllBars: vi.fn(),
     onOpenPedalboard: vi.fn(),
     onSelectDuration: vi.fn(),
     onToggleDotted: vi.fn(),
@@ -163,17 +163,53 @@ describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
     expect(html).toContain('>Pause<');
     expect(html).toContain('aria-label="Stop"');
     expect(html).toContain('aria-disabled="false"');
+    expect(html).not.toContain('aria-label="Speed 100%"');
     expect(html).not.toContain('data-mobile-section-nav="true"');
   });
 
-  it('MobileTabToolbar exposes the section jump dropdown and steppers directly on mobile when sections exist', () => {
+  it('MobileTabToolsPanel renders the exact 2-column pairs including zoom (- 100% +) and + Exercise', () => {
+    const html = renderWithI18n(
+      createElement(
+        MobileTabToolsPanel,
+        makeMobileTabToolbarProps({
+          effectsMenuSlot: createElement('button', { type: 'button' }, 'Effects'),
+          toolsMenuSlot: createElement('button', { type: 'button' }, 'Tools'),
+          validationSlot: createElement('button', { type: 'button' }, 'OK'),
+          mobileExerciseSlot: createElement('button', { type: 'button', 'aria-label': 'Create exercise' }, 'Exercise'),
+        }),
+      ),
+    );
+
+    const effectsIdx = html.indexOf('>Effects<');
+    const toolsIdx = html.indexOf('>Tools<');
+    const okIdx = html.indexOf('>OK<');
+    const zoomIdx = html.indexOf('data-mobile-more-zoom="true"');
+    const commandsIdx = html.indexOf('>Commands<');
+    const exerciseIdx = html.indexOf('>Exercise<');
+    const guitarInIdx = html.indexOf('>Guitar In<');
+    const shortcutsIdx = html.indexOf('>Shortcuts<');
+
+    expect(effectsIdx).toBeGreaterThan(-1);
+    expect(toolsIdx).toBeGreaterThan(effectsIdx);
+    expect(okIdx).toBeGreaterThan(toolsIdx);
+    expect(zoomIdx).toBeGreaterThan(okIdx);
+    expect(commandsIdx).toBeGreaterThan(zoomIdx);
+    expect(exerciseIdx).toBeGreaterThan(commandsIdx);
+    expect(guitarInIdx).toBeGreaterThan(exerciseIdx);
+    expect(shortcutsIdx).toBeGreaterThan(guitarInIdx);
+    expect(html).toContain('aria-label="Zoom out tabs"');
+    expect(html).toContain('>100%<');
+    expect(html).toContain('aria-label="Zoom in tabs"');
+  });
+
+  it('MobileTabToolbar stays single-row when collapsed and MobileTabPlaybackPanel hosts section nav without Select all bars', () => {
     const sections = [
       { barIndex: 0, barNumber: 1, label: 'Intro' },
       { barIndex: 8, barNumber: 9, label: 'Main Riff' },
       { barIndex: 16, barNumber: 17, label: 'Solo' },
     ] as const;
 
-    const firstSectionHtml = renderWithI18n(
+    const collapsedHtml = renderWithI18n(
       createElement(
         MobileTabToolbar,
         makeMobileTabToolbarProps({
@@ -181,6 +217,19 @@ describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
           activeBar: { index: 0 } as TabBuilderToolbarProps['activeBar'],
         }),
       ),
+    );
+    expect(collapsedHtml).not.toContain('data-mobile-section-nav="true"');
+
+    const firstSectionHtml = renderWithI18n(
+      createElement(MobileTabPlaybackPanel, {
+        ...makeMobileTabToolbarProps({
+          sections,
+          activeBar: { index: 0 } as TabBuilderToolbarProps['activeBar'],
+          timeSignatureScope: 'Bar 1',
+        }),
+        speedPct: 100,
+        speedSliderId: 'speed',
+      }),
     );
     expect(firstSectionHtml).toContain('data-mobile-section-nav="true"');
     expect(firstSectionHtml).toContain('aria-label="Jump to section"');
@@ -190,28 +239,31 @@ describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
     expect(firstSectionHtml).toContain('value="0" selected=""');
     expect(firstSectionHtml).toMatch(/disabled=""[^>]*aria-label="Previous section"/);
     expect(firstSectionHtml).not.toMatch(/disabled=""[^>]*aria-label="Next section"/);
+    expect(firstSectionHtml).not.toContain('Select all bars');
 
     const midSectionHtml = renderWithI18n(
-      createElement(
-        MobileTabToolbar,
-        makeMobileTabToolbarProps({
+      createElement(MobileTabPlaybackPanel, {
+        ...makeMobileTabToolbarProps({
           sections,
           activeBar: { index: 11 } as TabBuilderToolbarProps['activeBar'],
         }),
-      ),
+        speedPct: 100,
+        speedSliderId: 'speed',
+      }),
     );
     expect(midSectionHtml).toContain('value="8" selected=""');
     expect(midSectionHtml).not.toMatch(/disabled=""[^>]*aria-label="Previous section"/);
     expect(midSectionHtml).not.toMatch(/disabled=""[^>]*aria-label="Next section"/);
 
     const lastSectionHtml = renderWithI18n(
-      createElement(
-        MobileTabToolbar,
-        makeMobileTabToolbarProps({
+      createElement(MobileTabPlaybackPanel, {
+        ...makeMobileTabToolbarProps({
           sections,
           activeBar: { index: 20 } as TabBuilderToolbarProps['activeBar'],
         }),
-      ),
+        speedPct: 100,
+        speedSliderId: 'speed',
+      }),
     );
     expect(lastSectionHtml).toContain('value="16" selected=""');
     expect(lastSectionHtml).not.toMatch(/disabled=""[^>]*aria-label="Previous section"/);
@@ -219,13 +271,14 @@ describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
 
     // Single-section tab disables both steppers and falls back to first section when activeBar precedes it
     const singleOffsetHtml = renderWithI18n(
-      createElement(
-        MobileTabToolbar,
-        makeMobileTabToolbarProps({
+      createElement(MobileTabPlaybackPanel, {
+        ...makeMobileTabToolbarProps({
           sections: [{ barIndex: 4, barNumber: 5, label: 'Chorus' }],
           activeBar: { index: 0 } as TabBuilderToolbarProps['activeBar'],
         }),
-      ),
+        speedPct: 100,
+        speedSliderId: 'speed',
+      }),
     );
     expect(singleOffsetHtml).toContain('value="4" selected=""');
     expect(singleOffsetHtml).toMatch(/disabled=""[^>]*aria-label="Previous section"/);

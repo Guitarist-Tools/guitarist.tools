@@ -100,8 +100,11 @@ test.describe('phone exercise meter', () => {
 
   test('selects all bars by touch and carries eighth notes through a section in 7/4', async ({ page }) => {
     const { dialog, staffs, errors } = await editTab(page, 'articulation');
-    await dialog.getByRole('button', { name: 'Speed 100%' }).tap();
-    await dialog.getByRole('button', { name: 'Select all bars' }).tap();
+    await dialog.getByRole('button', { name: /Controls/i }).tap();
+    await dialog.getByRole('tab', { name: /More/i }).tap();
+    await dialog.getByRole('button', { name: /Commands/i }).tap();
+    await page.getByRole('option', { name: /Select all bars/i }).tap();
+    await dialog.getByRole('tab', { name: /Playback/i }).tap();
     const meter = dialog.getByRole('combobox', { name: 'Measure time signature' });
     await meter.selectOption('7/4');
     const choice = page.getByRole('dialog', { name: 'Change to 7/4 · Bars 1–2' });

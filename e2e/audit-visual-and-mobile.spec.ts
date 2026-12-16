@@ -447,7 +447,7 @@ test.describe('Batch 1 Visual, Theme & Mobile Regression Audit', () => {
         }
 
         await gotoAppRoute(page, '#/tabs?tab=starter-tab-blues');
-        await page.getByRole('button', { name: /Speed/i }).first().click();
+        await page.getByRole('button', { name: /Controls/i }).first().click();
         const appSliders = await page.evaluate(() =>
           Array.from(document.querySelectorAll<HTMLInputElement>('input[type="range"]'))
             .filter((el) => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0)

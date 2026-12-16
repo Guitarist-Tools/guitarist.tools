@@ -1,10 +1,11 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import { useStickyStuckState } from '../../utils/useStickyStuckState';
 import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
 import type { TabBuilderToolbarProps } from './TabBuilderToolbar';
-import { MobileSectionNavigator } from './MobileSectionNavigator';
 import {
   MobileTabEditPanel,
   MobileTabPlaybackPanel,
@@ -15,15 +16,15 @@ import styles from './TabBuilder.module.css';
 type MobileDrawerTab = 'playback' | 'edit' | 'tools';
 
 const DRAWER_TABS: readonly { id: MobileDrawerTab; labelKey: TranslationKey; icon: string }[] = [
-  { id: 'edit', labelKey: 'tabs.edit', icon: 'edit_note' },
   { id: 'playback', labelKey: 'tabStrip.playbackTab', icon: 'speed' },
+  { id: 'edit', labelKey: 'tabs.edit', icon: 'edit_note' },
   { id: 'tools', labelKey: 'common.more', icon: 'construction' },
 ];
 
 /**
- * Reader-first mobile Tab Authoring toolbar: collapses to a compact sticky bar
- * (Play, Stop, Loop, Speed, Controls, plus a section jump strip when named sections exist)
- * so tablature fills the screen, expanding into cleanly gridded Edit / Playback / More trays on demand.
+ * Reader-first mobile Tab Authoring toolbar: collapses to a compact single-row sticky bar
+ * (Play, Stop, Loop, Controls) so tablature fills the screen, expanding into cleanly gridded
+ * Playback / Edit / More trays on demand.
  */
 export function MobileTabToolbar(props: TabBuilderToolbarProps) {
   const { t } = useI18n();
@@ -33,7 +34,28 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
   const stickyHostRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const drawerBodyRef = useRef<HTMLDivElement | null>(null);
+  const pendingScrollHeightRef = useRef<number | null>(null);
   const isStuck = useStickyStuckState(stickyHostRef);
+
+  const updateOpenTab = (
+    next: MobileDrawerTab | null | ((prev: MobileDrawerTab | null) => MobileDrawerTab | null),
+  ) => {
+    const resolvedNext = typeof next === 'function' ? next(openTab) : next;
+    pendingScrollHeightRef.current = null;
+    if (resolvedNext === openTab) return;
+
+    if (typeof window !== 'undefined' && window.scrollY > 0) {
+      const host = stickyHostRef.current;
+      const surface = surfaceRef.current;
+      if (host && surface && host.closest('dialog') === null) {
+        const stickyTopPx = Math.max(0, parseFloat(getComputedStyle(host).top) || 0);
+        if (host.getBoundingClientRect().top <= stickyTopPx + 4) {
+          pendingScrollHeightRef.current = surface.getBoundingClientRect().height;
+        }
+      }
+    }
+    setOpenTab(resolvedNext);
+  };
 
   useViewportClearanceMaxHeight({
     active: openTab !== null,
@@ -42,17 +64,26 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
     stickyHostRef,
     dependencyKey: `${openTab ?? ''}:${props.matchEnabled ? '1' : '0'}:${props.sections.length > 0 ? '1' : '0'}`,
   });
-  const tabRefs = useRef<Partial<Record<MobileDrawerTab, HTMLButtonElement | null>>>({});
-  const speedBtnRef = useRef<HTMLButtonElement | null>(null);
-  const controlsBtnRef = useRef<HTMLButtonElement | null>(null);
-  const openedFromSpeedRef = useRef(false);
-  const speedPct = Math.max(25, Math.min(150, Math.round(props.speedRatio * 100)));
-  const isSpeedModified = Math.abs(props.speedRatio - 1) > 0.005;
 
-  const toggleTab = (tab: MobileDrawerTab) => {
-    openedFromSpeedRef.current = tab === 'playback';
-    setOpenTab((prev) => (prev === tab ? null : tab));
-  };
+  // When the sticky toolbar is pinned above the tab canvas, expanding/collapsing or switching
+  // tabs changes its in-flow height above the canvas; compensate window.scrollY before paint
+  // so the visible bar (e.g. after jumping to a section in Playback and tapping Hide) stays put.
+  useIsomorphicLayoutEffect(() => {
+    const prevHeight = pendingScrollHeightRef.current;
+    pendingScrollHeightRef.current = null;
+    if (prevHeight === null || typeof window === 'undefined' || window.scrollY <= 0) return;
+    const host = stickyHostRef.current;
+    const surface = surfaceRef.current;
+    if (!host || !surface || host.closest('dialog') !== null) return;
+    const nextHeight = surface.getBoundingClientRect().height;
+    const delta = Math.round(nextHeight - prevHeight);
+    if (Math.abs(delta) >= 4) {
+      window.scrollTo({ top: Math.max(0, window.scrollY + delta), behavior: 'instant' });
+    }
+  }, [openTab]);
+  const tabRefs = useRef<Partial<Record<MobileDrawerTab, HTMLButtonElement | null>>>({});
+  const controlsBtnRef = useRef<HTMLButtonElement | null>(null);
+  const speedPct = Math.max(25, Math.min(150, Math.round(props.speedRatio * 100)));
 
   const handleSurfaceKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -64,9 +95,8 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
     }
     e.preventDefault();
     e.stopPropagation();
-    setOpenTab(null);
-    const restoreBtn = openedFromSpeedRef.current ? speedBtnRef.current : controlsBtnRef.current;
-    restoreBtn?.focus({ preventScroll: true });
+    updateOpenTab(null);
+    controlsBtnRef.current?.focus({ preventScroll: true });
   };
 
   const handleTabListKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -84,7 +114,7 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
 
     e.preventDefault();
     const nextTab = DRAWER_TABS[nextIdx]!.id;
-    setOpenTab(nextTab);
+    updateOpenTab(nextTab);
     tabRefs.current[nextTab]?.focus();
   };
 
@@ -96,6 +126,7 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
     >
       <div
         ref={surfaceRef}
+        data-mobile-tab-toolbar-surface="true"
         className={styles.mobileToolbarSurface}
         onKeyDown={openTab !== null ? handleSurfaceKeyDown : undefined}
       >
@@ -148,26 +179,13 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
             </button>
 
             <button
-              ref={speedBtnRef}
-              type="button"
-              className={`${styles.tbBtn} ${styles.tbMono} ${styles.mobileCompactPill}`}
-              aria-expanded={openTab === 'playback'}
-              aria-pressed={openTab === 'playback' || isSpeedModified || props.metronome.enabled}
-              aria-label={`${t('common.speed')} ${speedPct}%`}
-              onClick={() => toggleTab('playback')}
-            >
-              <span>{speedPct}%</span>
-            </button>
-
-            <button
               ref={controlsBtnRef}
               type="button"
               className={`${styles.tbBtn} ${styles.mobileExpandBtn}`}
               aria-expanded={openTab !== null}
               aria-pressed={openTab !== null}
               onClick={() => {
-                openedFromSpeedRef.current = false;
-                setOpenTab((prev) => (prev === null ? 'edit' : null));
+                updateOpenTab((prev) => (prev === null ? 'playback' : null));
               }}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
@@ -176,12 +194,6 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
               <span>{openTab !== null ? t('tabStrip.hideBtn') : t('tabStrip.controlsBtn')}</span>
             </button>
           </div>
-
-          <MobileSectionNavigator
-            sections={props.sections}
-            activeBarIndex={props.activeBar?.index ?? 0}
-            onJumpToSection={props.onJumpToSection}
-          />
         </div>
 
         {openTab !== null && (
@@ -207,7 +219,7 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
                     aria-controls={`${tabsBaseId}-panel-${tab.id}`}
                     tabIndex={isSelected ? 0 : -1}
                     className={`${styles.mobileDrawerTab} ${isSelected ? styles.mobileDrawerTabActive : ''}`}
-                    onClick={() => setOpenTab(tab.id)}
+                    onClick={() => updateOpenTab(tab.id)}
                   >
                     <span className="material-symbols-outlined" aria-hidden="true">
                       {tab.icon}
@@ -239,7 +251,7 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
         )}
 
         {props.matchEnabled && (
-          <div className={styles.toolbarStatusRow}>
+          <div className={styles.toolbarStatusRow} data-mobile-tab-toolbar-status="true">
             <div className={styles.matchStatusGroup} role="status" aria-live="polite">
               <span
                 className={`${styles.matchPill} ${props.matchNoteLabel ? styles.matchPillNote : ''} mono-tabular`}

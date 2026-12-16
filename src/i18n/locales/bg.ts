@@ -832,6 +832,7 @@ export const bg: TranslationDictionary = {
   'tabs.folderActions': 'Действия с папката',
   'tabs.titleInput': 'Заглавие на табулатурата',
   'tabs.createExercise': 'Създай упражнение',
+  'tabs.exerciseShort': 'Упражнение',
   'tabs.exerciseCopy': 'Избраният откъс ще се запази като независимо копие. Нотите ще запазят позициите си във всеки такт.',
   'tabs.saved': '„{name}“ е запазена.',
   'tabs.saveBeforeLeaving': 'Да се запазят ли промените в „{name}“ преди излизане?',

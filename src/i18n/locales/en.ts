@@ -838,6 +838,7 @@ export const en = {
   'tabs.folderActions': 'Folder actions',
   'tabs.titleInput': 'Tab title',
   'tabs.createExercise': 'Create exercise',
+  'tabs.exerciseShort': 'Exercise',
   'tabs.exerciseCopy': 'This selection will be saved as an independent copy. Notes keep their positions within each bar.',
   'tabs.saved': 'Saved “{name}”.',
   'tabs.saveBeforeLeaving': 'Save changes to “{name}” before leaving?',

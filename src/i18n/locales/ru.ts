@@ -821,6 +821,7 @@ export const ru: TranslationDictionary = {
   'tabs.folderActions': 'Действия с папкой',
   'tabs.titleInput': 'Название табулатуры',
   'tabs.createExercise': 'Создать упражнение',
+  'tabs.exerciseShort': 'Упражнение',
   'tabs.exerciseCopy': 'Выделенный фрагмент сохранится как отдельная копия. Ноты сохранят свои позиции в каждом такте.',
   'tabs.saved': '«{name}» сохранено.',
   'tabs.saveBeforeLeaving': 'Сохранить изменения в «{name}» перед выходом?',

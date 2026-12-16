@@ -71,7 +71,9 @@ describe('chord TAB', () => {
     expect(b!.columns[2]!.chordName).toEqual('G7/B');
     expect(b!.columns[2]!.notes[0]!.durationSteps).toBe(8);
     copy.transpose = 2;
-    expect(resolveStudy(copy).tab!.bars[1]!.columns[2]!.chordName).toBe('A7/C♯');
+    expect(resolveStudy(copy).tab!.bars[1]!.columns[2]).toMatchObject({
+      chordName: 'A7/C♯', chordSpec: { rootPc: 9 },
+    });
     b!.columns[2]!.chordName = 'Solo';
     expect(resolveStudy(copy).tab!.bars[1]!.columns[2]!.chordName).toBe('Solo');
     expect(score.tab.bars[1]!.columns[2]!.chordName).toBe('G7/B');

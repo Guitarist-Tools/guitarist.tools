@@ -40,7 +40,7 @@ export const ProgressionChart = memo(function ProgressionChart({
     const makeCard = (item: StudyTimeline['chords'][number], index: number, bar?: number) => {
       const { chord, frets, symbol } = item;
       const diagram = frets && chordDiagram(frets, harmony.sequence.tuning, { leftHanded, chord });
-      return { index, bar, symbol, diagram, tab: frets && formatFretTab(frets) };
+      return { index, bar, symbol, diagram, rootless: chord.rootless, tab: frets && formatFretTab(frets) };
     };
     // Keep a single cycle visible even if a short progression repeats
     // many times inside this pass.
@@ -72,18 +72,19 @@ export const ProgressionChart = memo(function ProgressionChart({
 
   return <div className={styles.progression}>
     <div className={`${styles.chart} ${styles.strip}`} ref={row} role="group" aria-label={t('study.chart')}>
-      {cards.map(({ index, bar, symbol, diagram, tab }, i) => {
+      {cards.map(({ index, bar, symbol, diagram, tab, rootless }, i) => {
         const active = i === activeIndex;
         const showDiagram = diagram && diagram.rows <= 6;
         return <button key={i} type="button" aria-pressed={active} ref={active ? current : undefined}
           aria-disabled={pass !== undefined} tabIndex={pass === undefined ? 0 : -1}
-          aria-label={[symbol, tab, bar !== undefined && t('callResp.barLabel', { n: bar + 1 }), harmony.durations[index]!.join('/')].filter(Boolean).join(' · ')}
+          aria-label={[symbol, rootless && t('chords.editor.rootless'), tab, bar !== undefined && t('callResp.barLabel', { n: bar + 1 }), harmony.durations[index]!.join('/')].filter(Boolean).join(' · ')}
           onClick={() => { if (pass === undefined) onSelect(index); }}>
           <small className={styles.location}>
             <span>{bar === undefined ? index + 1 : t('callResp.barLabel', { n: bar + 1 })}</span>
             <span>{harmony.durations[index]!.join('/')}</span>
           </small>
           <b>{symbol}</b>
+          {rootless && <small>{t('chords.editor.rootless')}</small>}
           {showDiagram && <span className={styles.diagram}><ChordShapeThumbnail diagram={diagram} /></span>}
           {tab && <span className={showDiagram ? styles.compactTab : styles.gripTab}>{tab}</span>}
         </button>;

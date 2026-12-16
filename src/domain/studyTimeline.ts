@@ -1,5 +1,6 @@
+import type { TabColumn } from './tabModel';
 import { DEFAULT_ADVANCED_HEATMAP, resolveAdvancedHeatmap } from './advancedHeatmap';
-import { bassPitchClass, formatChordSymbol, getChordIntervalLabel, getChordQuality, type ChordSpec } from './chordCatalog';
+import { fallbackChordPitches, formatChordSymbol, getChordIntervalLabel, voicedIntervals, type ChordSpec } from './chordCatalog';
 import { shapeOffsets, transposeChordSpec } from './chordTranspose';
 import { build3NpsPositionCells, isCellInPositionMask } from './fretboardModel';
 import { WHOLE, type Fraction, type Meter, type MetronomeMaterial, type Pulse, type Study } from './studyTypes';
@@ -45,10 +46,16 @@ function transposeTab(tab: Study['tab'], offset: number) {
   const last = Math.max(24 - tab.capo, high);
   const shifts = shapeOffsets(offset, last);
   const common = shifts.find(n => low + n >= 0 && high + n <= last);
+  function chordLabel({ chordSpec, chordName }: TabColumn) {
+    if (!chordSpec) return {};
+    const shifted = transposeChordSpec(chordSpec, offset);
+    // A custom text label stays verbatim, even when its source grip moves.
+    return chordName === formatChordSymbol(chordSpec)
+      ? { chordSpec: shifted, chordName: formatChordSymbol(shifted) } : { chordSpec: shifted };
+  }
   return { ...tab, bars: tab.bars.map(bar => ({ ...bar, columns: bar.columns.map(col => ({
     ...col,
-    ...(col.chordSpec && col.chordName === formatChordSymbol(col.chordSpec)
-      ? { chordName: formatChordSymbol(transposeChordSpec(col.chordSpec, offset)) } : {}),
+    ...chordLabel(col),
     notes: col.notes.map(note => {
       const shift = common ?? shifts.find(n => note.fret + n >= 0 && note.fret + n <= last &&
         (note.trillFret === undefined || (note.trillFret + n >= 0 && note.trillFret + n <= last)))
@@ -71,15 +78,14 @@ export function studyChords(s: Study, offset: number, sequence = s.harmony?.sequ
     const frets = !offset ? grip : slide === undefined ? null : grip?.map(f => f === null ? null : f + slide);
     const voices = frets?.flatMap((fret, i) =>
       fret === null ? [] : [sequence!.tuning.midiNotes[i]! + fret]);
-    const intervals = getChordQuality(chord.quality).intervals;
-    const pitches = voices ?? [36 + bassPitchClass(chord), ...[chord.lower, chord].flatMap(layer =>
-      layer ? getChordQuality(layer.quality).intervals.map(n => n + layer.rootPc + (layer === chord && chord.lower ? 60 : 48)) : [])];
+    const intervals = voicedIntervals(chord);
+    const pitches = voices ?? fallbackChordPitches(chord);
     return { chord, pitches, symbol: formatChordSymbol(chord), intervals, frets };
   });
 }
 
 export function selectedTones(s: Study, chord: ChordSpec) {
-  return getChordQuality(chord.quality).intervals.filter(n => {
+  return voicedIntervals(chord).filter(n => {
     const label = getChordIntervalLabel(n, chord.quality) ?? '1';
     return !s.tones.length || s.tones.includes(Number(label.replace(/\D/g, '') || '1'));
   }).map(n => (n + chord.rootPc) % 12);

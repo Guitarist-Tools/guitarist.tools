@@ -268,7 +268,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     [study, bounded, prepared]);
   const timeline = cursor?.timeline ?? initial;
   const { scale, chords, tab: displayedTab } = timeline;
-  const longChart = study.views.includes('chart') && (chords.length > 6 || !!plan);
+  const longChart = !!study.harmony && study.views.includes('chart') && (chords.length > 6 || !!plan || showChordTab);
   const occurrence = cursor && timeline.occurrences[cursor.occurrence ?? 0];
   const selected = cursor?.chord ?? (!playing && selection < chords.length ? selection : 0);
   const activeChord = occurrence?.chord ?? chords[selected];
@@ -530,9 +530,9 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       {longChart ? <ProgressionChart plan={plan} occurrence={cursor?.occurrence} study={study} timeline={timeline} selected={selected} onSelect={setSelection}
         pass={playing ? cursor?.pass ?? 0 : undefined} range={bounded} looping={looping} leftHanded={!!data.leftHandedMode} />
         : study.views.includes('chart') && study.harmony && <div className={styles.chart}>
-        {chords.map(({ symbol, frets }, i) =>
+        {chords.map(({ symbol, frets, chord }, i) =>
           <button type="button" key={i} aria-pressed={selected === i} onClick={() => setSelection(i)}>
-            <b>{symbol}</b><small>{study.harmony!.durations[i]!.join('/')}</small>
+            <b>{symbol}</b>{chord.rootless && <small>{t('chords.editor.rootless')}</small>}<small>{study.harmony!.durations[i]!.join('/')}</small>
             {frets && <small>{formatFretTab(frets)}</small>}
           </button>)}
       </div>}

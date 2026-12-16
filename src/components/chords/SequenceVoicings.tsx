@@ -35,7 +35,7 @@ function comparisonStudy(row: ChordSequence, options: VoicingOptions, study?: St
   }
   const base = newStudy(inferTuningInstrument(row.tuning));
   return { ...base, title: row.name, tuning: row.tuning, strings: row.tuning.midiNotes.map((_, i) => i + 1),
-    harmony: { ...fromSequence(base, row), voicingOptions: options }, views: ['chart'],
+    harmony: { ...fromSequence(base, row), voicingOptions: options, showChordTab: true }, views: ['chart'],
     click: false, countIn: 0, loop: options.loop ?? true };
 }
 
@@ -114,7 +114,9 @@ export function SequenceVoicings({ sequence, onApply, study, onOptionsChange, on
           const gripLocked = !!options.lockedGrips?.includes(id);
           const fixedBass = spec.bassPc !== undefined || !!spec.lower;
           return <div className={styles.cell} key={id}>
-            <div className={styles.symbol}><small>{i + 1}</small> {symbol}</div>
+            <div className={styles.symbol}><small>{i + 1}</small> {symbol}
+              {spec.rootless && <small> · {t('chords.editor.rootless')}</small>}
+            </div>
             {frets && pitches?.length ? <>
               <ChordShapeThumbnail diagram={chordDiagram(frets, tuning,
                 { chord: spec, accidentalStyle, leftHanded: !!data.leftHandedMode })} symbol={symbol} />
@@ -162,7 +164,15 @@ export function SequenceVoicings({ sequence, onApply, study, onOptionsChange, on
           <select value={options.bass ?? 'free'} onChange={e => change({ bass: e.target.value as VoicingOptions['bass'] })}>
             <option value="free">{t('voicing.allow')}</option>
             <option value="keep">{t('voicing.preserve')}</option>
-            <option value="root">{t('voicing.root')}</option>
+            <option value="root" disabled={options.root === 'rootless'}>{t('voicing.root')}</option>
+          </select>
+        </label>
+        <label>{t('voicing.rootPolicy')}
+          <select value={options.root ?? ''} onChange={e => change({ root: (e.target.value || undefined) as VoicingOptions['root'] })}>
+            <option value="">{t('voicing.written')}</option>
+            <option value="include">{t('voicing.include')}</option>
+            <option value="optional">{t('voicing.optional')}</option>
+            <option value="rootless" disabled={options.bass === 'root'}>{t('chords.editor.rootless')}</option>
           </select>
         </label>
         <label>{t('voicing.priority')}
@@ -192,6 +202,8 @@ export function SequenceVoicings({ sequence, onApply, study, onOptionsChange, on
             aria-pressed={!options.strings || options.strings.includes(n)}
             onClick={() => change({ strings: toggle(options.strings ?? strings, n) })}>{n}</button>)}
         </div>
+        <label><input type="checkbox" checked={!!options.extensions}
+          onChange={e => change({ extensions: e.target.checked })}/>{t('voicing.extensions')}</label>
         <label><input type="checkbox" checked={options.loop ?? true}
           onChange={e => change({ loop: e.target.checked })}/>{t('voicing.loop')}</label>
         <Button size="sm" variant="ghost" onClick={() => change({}, true)}>{t('common.reset')}</Button>

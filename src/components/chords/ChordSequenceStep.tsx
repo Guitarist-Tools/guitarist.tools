@@ -56,6 +56,7 @@ export function ChordSequenceStep({
           {chord.frets
             ? <span className="sr-only">{formatFretTab(chord.frets)}</span>
             : <span>{t('chords.noShape')}</span>}
+          {chord.spec.rootless && <span>{t('chords.editor.rootless')}</span>}
           {chord.overlay && (
             <span className={styles.scaleName}>{resolveHarmonicCollection(chord.overlay, accidentalStyle).displayTitle}</span>
           )}

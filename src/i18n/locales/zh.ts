@@ -1446,6 +1446,8 @@ export const zh: TranslationDictionary = {
   'rig.live.unsupportedPedals': '暂不支持现场使用，已旁通：{pedals}。',
   'rig.live.dropoutOne': '出现 1 次音频中断。如有爆音，请增大缓冲区。',
   'rig.live.dropoutMany': '出现 {count} 次音频中断。如有爆音，请增大缓冲区。',
+  'rig.live.speakerDspHint':
+    '{device} 会增加 {ms} ms 扬声器 DSP 延迟 — 切换输出设备至 {interfaceName} 或有线耳机可大幅降低延迟。',
   'rig.live.headphonesTitle': '戴着耳机吗？',
   'rig.live.headphonesConfirm': '我戴着耳机',
   'rig.live.headphonesBody': '当前输入为 {device}。请使用耳机，避免扬声器产生刺耳的啸叫。',

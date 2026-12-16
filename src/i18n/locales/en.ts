@@ -1472,6 +1472,8 @@ export const en = {
   'rig.live.unsupportedPedals': 'Not available live yet, so bypassed: {pedals}.',
   'rig.live.dropoutOne': '1 dropout. Try a larger buffer if the audio clicks.',
   'rig.live.dropoutMany': '{count} dropouts. Try a larger buffer if the audio clicks.',
+  'rig.live.speakerDspHint':
+    '{device} adds {ms} ms built-in speaker DSP — switch Out Device to {interfaceName} or wired headphones for lower latency.',
   'rig.live.headphonesTitle': 'Wearing headphones?',
   'rig.live.headphonesConfirm': "I'm on headphones",
   'rig.live.headphonesBody': '{device} is the selected input. Use headphones to prevent loud feedback from speakers.',

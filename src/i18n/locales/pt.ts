@@ -1446,6 +1446,8 @@ export const pt: TranslationDictionary = {
   'rig.live.unsupportedPedals': 'Ainda indisponível ao vivo, então ignorado: {pedals}.',
   'rig.live.dropoutOne': '1 interrupção. Em caso de estalos, aumente o buffer.',
   'rig.live.dropoutMany': '{count} interrupções. Em caso de estalos, aumente o buffer.',
+  'rig.live.speakerDspHint':
+    '{device} adiciona {ms} ms de DSP dos alto-falantes — mude a saída para {interfaceName} ou fones com fio para menor latência.',
   'rig.live.headphonesTitle': 'Usando fones de ouvido?',
   'rig.live.headphonesConfirm': 'Estou de fones',
   'rig.live.headphonesBody': 'Entrada selecionada: {device}. Use fones para evitar microfonia alta nos alto-falantes.',

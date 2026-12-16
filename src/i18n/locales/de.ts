@@ -1446,6 +1446,8 @@ export const de: TranslationDictionary = {
   'rig.live.unsupportedPedals': 'Live noch nicht verfügbar, daher umgangen: {pedals}.',
   'rig.live.dropoutOne': '1 Aussetzer. Bei Knackgeräuschen Puffer vergrößern.',
   'rig.live.dropoutMany': '{count} Aussetzer. Bei Knackgeräuschen Puffer vergrößern.',
+  'rig.live.speakerDspHint':
+    '{device} fügt {ms} ms Lautsprecher-DSP hinzu — wähle {interfaceName} oder Kabelkopfhörer als Ausgang für geringere Latenz.',
   'rig.live.headphonesTitle': 'Trägst du Kopfhörer?',
   'rig.live.headphonesConfirm': 'Ich trage Kopfhörer',
   'rig.live.headphonesBody': 'Eingang: {device}. Kopfhörer verwenden, um laute Rückkopplungen über Lautsprecher zu vermeiden.',

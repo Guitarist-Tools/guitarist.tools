@@ -1446,6 +1446,8 @@ export const hi: TranslationDictionary = {
   'rig.live.unsupportedPedals': 'अभी लाइव उपलब्ध नहीं, इसलिए बायपास: {pedals}।',
   'rig.live.dropoutOne': '1 ड्रॉपआउट। क्लिक सुनाई दें तो बफ़र बढ़ाएँ।',
   'rig.live.dropoutMany': '{count} ड्रॉपआउट। क्लिक सुनाई दें तो बफ़र बढ़ाएँ।',
+  'rig.live.speakerDspHint':
+    '{device} में {ms} ms स्पीकर DSP जुड़ता है — कम लेटेंसी के लिए आउटपुट को {interfaceName} या वायर्ड हेडफ़ोन पर बदलें।',
   'rig.live.headphonesTitle': 'हेडफ़ोन पहने हैं?',
   'rig.live.headphonesConfirm': 'मैंने हेडफ़ोन पहने हैं',
   'rig.live.headphonesBody': 'चुना गया इनपुट: {device}। स्पीकर से तेज़ फ़ीडबैक रोकने के लिए हेडफ़ोन लगाएँ।',

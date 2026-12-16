@@ -137,7 +137,7 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
         <select value={source?.id ?? ''} onChange={e => {
           const next = saved.find(s => s.id === e.target.value);
           if (next) {
-            onChange({ ...fromSequence(study, next), showChordTab: value.showChordTab });
+            onChange({ ...fromSequence(study, next), ...(value.showChordTab ? { showChordTab: true } : {}) });
             setSelected(0);
           }
         }}>

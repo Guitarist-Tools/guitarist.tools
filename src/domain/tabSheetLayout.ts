@@ -90,10 +90,15 @@ export function computeBarColumnWeights(columns: readonly TabColumn[]): number[]
 
   const weights = new Array<number>(columns.length);
   for (let i = 0; i < columns.length; i += 1) {
-    if (lastEventIdx >= 0 && i > lastEventIdx) {
+    if (lastEventIdx >= 0 && i > lastEventIdx && !columns[i]!.chordName) {
       weights[i] = trailingEmptyWeight;
     } else {
-      weights[i] = getColumnWeight(columns[i]!, columns[i + 1]);
+      const col = columns[i]!;
+      const weight = getColumnWeight(col, columns[i + 1]);
+      // The chord label is centered over the same column as its fret numbers.
+      weights[i] = col.chordName
+        ? Math.max(weight, (col.chordName.length * 9 + 10) / BASE_COLUMN_UNIT_PX)
+        : weight;
     }
   }
   return weights;
@@ -169,10 +174,22 @@ export function computeCompactMeasureWidthPx(bar: TabBar, zoom = 1): number {
   return Math.round(baseWidth * safeZoom);
 }
 
+/** Reserve enough space for adjacent altered and slash symbols, including at barlines. */
+export function minimumChordMeasureWidth(bars: readonly TabBar[]): number {
+  let widest = 0;
+  for (const bar of bars) {
+    if (!bar.columns.some(col => col.chordName)) continue;
+    const weight = computeBarColumnWeights(bar.columns).reduce((a, b) => a + b, 0);
+    widest = Math.max(widest, Math.ceil(weight * BASE_COLUMN_UNIT_PX) + COMPACT_BAR_PADDING_PX);
+  }
+  return widest;
+}
+
 function systemHasArticulations(bars: readonly TabBar[]): boolean {
   for (let i = 0; i < bars.length; i += 1) {
     const cols = bars[i]!.columns;
     for (let j = 0; j < cols.length; j += 1) {
+      if (cols[j]!.chordName) return true;
       const notes = cols[j]!.notes;
       for (let k = 0; k < notes.length; k += 1) {
         const note = notes[k]!;
@@ -231,10 +248,12 @@ export function packBarsIntoFixedSystems(
       ? containerWidthPx
       : DEFAULT_SHEET_WIDTH_PX;
   const availableMeasuresWidth = Math.max(120, safeContainer - clefWidth);
-  const { barsPerSystem, measureWidthPx } = computeUniformSystemMeasureWidth(
-    availableMeasuresWidth,
-    safeZoom,
-  );
+  const standard = computeUniformSystemMeasureWidth(availableMeasuresWidth, safeZoom);
+  const minimum = minimumChordMeasureWidth(bars);
+  const barsPerSystem = minimum > standard.measureWidthPx
+    ? Math.max(1, Math.floor(availableMeasuresWidth / minimum))
+    : standard.barsPerSystem;
+  const measureWidthPx = Math.max(minimum, standard.measureWidthPx, Math.floor(availableMeasuresWidth / barsPerSystem));
 
   const systems: PackedTabSystem[] = [];
   for (let startOffset = 0; startOffset < bars.length; startOffset += barsPerSystem) {

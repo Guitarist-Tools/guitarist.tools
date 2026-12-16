@@ -1,5 +1,5 @@
 import { normalizeAdvancedHeatmapSettings } from './advancedHeatmap';
-import { normalizeChordSequences } from './chordSequence';
+import { normalizeChordSequences, parseChordSpec } from './chordSequence';
 import { inferTuningInstrument, type GuitarTuningConfig } from './tuning';
 import { isStudyIcon } from './studyIcons';
 import { STUDIO_ACCENT_INTERVALS, STUDIO_NOTES, STUDIO_TICKS_PER_WHOLE } from './studioMetronome';
@@ -59,6 +59,7 @@ function tab(v: TabMaterial) {
       && bar.columns.every((col, step) => col?.stepInBar === step
         && (col.restDurationSteps === undefined || int(col.restDurationSteps, 1, 4096))
         && optionalText(col.annotation, MAX_TAB_ANNOTATION_LENGTH) && optionalText(col.chordName, 64)
+        && (col.chordSpec === undefined || !!parseChordSpec(col.chordSpec))
         && optionalText(col.dynamic, 16)
         && Array.isArray(col.notes) && col.notes.length <= maxNotesPerCol
         && col.notes.every(note => int(note?.stringIndex, 0, v.tuning.stringCount - 1)
@@ -97,6 +98,7 @@ export function validateMaterial(raw: unknown): raw is Material {
       const seq = normalizeChordSequences([v.sequence])[0];
       return !!seq && seq.chords.length > 0 && seq.chords.length === v.sequence.chords.length
         && tuning(v.sequence.tuning, v.instrument)
+        && (v.showChordTab === undefined || typeof v.showChordTab === 'boolean')
         && (!v.source || !!normalizeChordSequences([v.source])[0])
         && seq.chords.every((c, i) => JSON.stringify(c.frets) === JSON.stringify(v.sequence.chords[i]?.frets))
         && Array.isArray(v.durations) && seq.chords.length === v.durations.length && v.durations.every(fraction);
@@ -109,6 +111,8 @@ export function validMeter(m: Meter) {
   return int(m?.beats, 1, 128) && TAB_BEAT_TYPES.some(unit => unit === m.unit) && Array.isArray(m.groups)
     && m.groups.every(n => int(n, 1, 128)) && m.groups.reduce((a,b) => a+b, 0) === m.beats;
 }
+
+export const MAX_STUDY_EVENTS = 250_000;
 
 // A tiny looping phrase underneath a long progression can expand into millions
 // of playback events. Bound the expansion before allocating the timeline.
@@ -124,7 +128,7 @@ function fitsTimeline(s: Study) {
   const beats = s.tab ? total(s.tab.bars.map(b => (b.beats ?? 4) + b.stepsPerBar))
     : cycles * total(s.meters.map(m => m.beats));
   const events = (ns: number[]) => ns.length ? ns.length * Math.ceil(length / total(ns)) : 0;
-  return beats + events(harmony) + events(rhythm.length || !s.melody ? rhythm : [1/8]) <= 250_000;
+  return beats + events(harmony) + events(rhythm.length || !s.melody ? rhythm : [1/8]) <= MAX_STUDY_EVENTS;
 }
 
 export function validateStudy(raw: unknown): raw is Study {

@@ -156,6 +156,12 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
         )}
         {measure.section && ' · ' + measure.section}
       </span>
+      {measure.columns.map(column => column.chordName && (
+        <span key={column.id} className="sr-only">
+          {column.chordName} {tab.tuning.midiNotes.map((_, string) =>
+            column.notes.find(note => note.stringIndex === string)?.fret ?? '×').reverse().join(' ')}
+        </span>
+      ))}
       {center !== undefined && markWidth !== undefined && (
         <mark style={{ left: center, width: markWidth }} />
       )}

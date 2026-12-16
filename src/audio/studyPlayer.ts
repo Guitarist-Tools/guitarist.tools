@@ -14,6 +14,7 @@ export interface Cursor {
   pulse: number;
   beat: number;
   chord: number;
+  occurrence?: number;
   notes: number[];
   count?: number;
   metronomeTick?: number;
@@ -201,6 +202,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   function enqueue(frame: StudyFrame, { timeline, pass, start }: ScheduledBar) {
     cursor = { timeline, pass, bar: frame.bar, beat: frame.beat ?? cursor.beat, pulse: frame.pulse ?? cursor.pulse,
       step: frame.column ?? cursor.step, chord: frame.change ?? cursor.chord, notes: frame.pitches ?? cursor.notes,
+      occurrence: frame.occurrence ?? cursor.occurrence,
       metronomeTick: frame.metronomeTick ?? cursor.metronomeTick };
     const item = { when: start + frame.at, cursor, frame };
     pending.push(item);

@@ -582,7 +582,10 @@ export function updateMeasureMeta(
       if (col.dynamic && !dest.dynamic) dest.dynamic = col.dynamic;
       if (col.pickStroke && !dest.pickStroke) dest.pickStroke = col.pickStroke;
       if (col.brush && !dest.brush) dest.brush = col.brush;
-      if (col.chordName && !dest.chordName) dest.chordName = col.chordName;
+      if (col.chordName && !dest.chordName) {
+        dest.chordName = col.chordName;
+        if (col.chordSpec) dest.chordSpec = col.chordSpec;
+      }
       if (col.annotation && !dest.annotation) dest.annotation = col.annotation;
       if (col.lyric && !dest.lyric) dest.lyric = col.lyric;
       if (col.hairpin && !dest.hairpin) dest.hairpin = col.hairpin;

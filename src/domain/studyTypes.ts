@@ -45,6 +45,8 @@ export interface HarmonyMaterial extends MaterialHeader {
   kind: 'harmony';
   sequence: ChordSequence;
   durations: Fraction[];
+  /** Live score of the resolved grips. Has no playback track of its own. */
+  showChordTab?: boolean;
   /** Unmodified source at import, used to detect external changes in Chords. */
   source?: ChordSequence;
 }

@@ -542,6 +542,8 @@ export const ru: TranslationDictionary = {
   'chords.examples': "Примеры",
   'chords.delete': "Удалить последовательность",
   'voicing.title': "Расположения",
+  'voicing.bass': "Бас",
+  'voicing.saveAsNew': "Сохранить как новую",
   'voicing.optimize': "Оптимизировать голосоведение",
   'voicing.suggest': "Предложить варианты",
   'voicing.written': "Как записано",

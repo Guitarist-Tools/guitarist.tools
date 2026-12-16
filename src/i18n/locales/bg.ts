@@ -544,6 +544,8 @@ export const bg: TranslationDictionary = {
   'chords.examples': "Примери",
   'chords.delete': "Изтрий поредицата",
   'voicing.title': "Разположения",
+  'voicing.bass': "Бас",
+  'voicing.saveAsNew': "Запази като нова",
   'voicing.optimize': "Оптимизирай гласоводенето",
   'voicing.suggest': "Предложи варианти",
   'voicing.written': "Както е записано",

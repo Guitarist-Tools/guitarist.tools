@@ -542,6 +542,8 @@ export const hi: TranslationDictionary = {
   'chords.examples': "उदाहरण",
   'chords.delete': "कॉर्ड क्रम हटाएँ",
   'voicing.title': "वॉइसिंग",
+  'voicing.bass': "बास",
+  'voicing.saveAsNew': "नए के रूप में सहेजें",
   'voicing.optimize': "वॉइस लीडिंग सुधारें",
   'voicing.suggest': "बदलाव सुझाएँ",
   'voicing.written': "जैसा लिखा है",

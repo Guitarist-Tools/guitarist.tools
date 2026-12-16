@@ -381,7 +381,15 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
           {(Object.keys(displays) as View[]).filter(v => viewOwner(study, v) === kind).map(viewSwitch)}
           {m.kind === 'harmony' && <label>
             <input type="checkbox" checked={!!m.showChordTab}
-              onChange={e => update({ harmony: { ...m, showChordTab: e.target.checked } })} />
+              onChange={e => {
+                if (e.target.checked) {
+                  update({ harmony: { ...m, showChordTab: true } });
+                } else {
+                  const rest = { ...m };
+                  delete rest.showChordTab;
+                  update({ harmony: rest });
+                }
+              }} />
             {t('study.chordTab')}
           </label>}
         </div>
@@ -391,7 +399,15 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
       {kind === 'harmony' && m.kind === 'harmony' && <div className={styles.row}>
         <SequenceVoicings key={m.sequence.id} sequence={m.sequence} study={study}
           onOpen={() => previewControls.current?.stop()}
-          onOptionsChange={voicingOptions => attach({ ...m, voicingOptions })}
+          onOptionsChange={voicingOptions => {
+            if (voicingOptions) {
+              attach({ ...m, voicingOptions });
+            } else {
+              const rest = { ...m };
+              delete rest.voicingOptions;
+              attach(rest);
+            }
+          }}
           onApply={sequence => attach({ ...m, sequence })} />
       </div>}
       {materialFields(m)}

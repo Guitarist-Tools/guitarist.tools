@@ -542,6 +542,8 @@ export const ko: TranslationDictionary = {
   'chords.examples': "예시",
   'chords.delete': "코드 진행 삭제",
   'voicing.title': "보이싱",
+  'voicing.bass': "베이스음",
+  'voicing.saveAsNew': "새로 저장",
   'voicing.optimize': "성부 진행 최적화",
   'voicing.suggest': "변형 제안",
   'voicing.written': "악보대로",

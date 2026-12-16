@@ -165,23 +165,37 @@ class FakeHTMLElement {
   tagName: string;
   type: string;
   isContentEditable = false;
-  constructor(tagName: string, type = '') {
+  dialogAncestor: FakeHTMLElement | null;
+  containedNodes: Set<FakeHTMLElement>;
+  constructor(tagName: string, type = '', dialogAncestor: FakeHTMLElement | null = null) {
     this.tagName = tagName;
     this.type = type;
+    this.dialogAncestor = dialogAncestor;
+    this.containedNodes = new Set([this]);
+  }
+  closest(selector: string): FakeHTMLElement | null {
+    if (selector !== 'dialog') return null;
+    return this.tagName === 'DIALOG' ? this : this.dialogAncestor;
+  }
+  contains(node: unknown): boolean {
+    return node instanceof FakeHTMLElement && this.containedNodes.has(node);
   }
 }
 
 describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
   const originalHTMLElement = globalThis.HTMLElement;
+  const originalElement = globalThis.Element;
 
   beforeEach(() => {
     resetRuntime();
     (globalThis as unknown as { HTMLElement: unknown }).HTMLElement = FakeHTMLElement;
+    (globalThis as unknown as { Element: unknown }).Element = FakeHTMLElement;
   });
 
   afterEach(() => {
     resetRuntime();
     (globalThis as unknown as { HTMLElement: unknown }).HTMLElement = originalHTMLElement;
+    (globalThis as unknown as { Element: unknown }).Element = originalElement;
   });
 
   it('commits multi-digit BarNumber drafts only on Enter/blur and avoids unintentional range on out-of-range blur', () => {
@@ -289,13 +303,36 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
     tree = renderTree(study);
     expect(findElement(tree, el => el.props['aria-label'] === 'study.clearRange')).not.toBeNull();
 
-    // 2. Escape on a bar button clears selection AND calls preventDefault + stopPropagation (so ModalDialog stays open)
+    // 1b. Escape inside a nested <dialog> (e.g. CreateTabExerciseDialog) must NOT clear selection or stop dismissal
+    const playerContainer = new FakeHTMLElement('DIV');
+    const nestedDialog = new FakeHTMLElement('DIALOG');
+    const dialogBtn = new FakeHTMLElement('BUTTON', '', nestedDialog);
+    const dialogEscPrevent = vi.fn();
+    const dialogEscStop = vi.fn();
+    (tree.props.onKeyDown as (e: unknown) => void)({
+      key: 'Escape',
+      defaultPrevented: false,
+      target: dialogBtn,
+      currentTarget: playerContainer,
+      preventDefault: dialogEscPrevent,
+      stopPropagation: dialogEscStop,
+    });
+    expect(dialogEscPrevent).not.toHaveBeenCalled();
+    expect(dialogEscStop).not.toHaveBeenCalled();
+    tree = renderTree(study);
+    expect(findElement(tree, el => el.props['aria-label'] === 'study.clearRange')).not.toBeNull();
+
+    // 2. Escape on a bar button (even inside an enclosing ModalDialog) clears selection AND calls preventDefault + stopPropagation
+    const enclosingDialog = new FakeHTMLElement('DIALOG');
+    enclosingDialog.containedNodes.add(playerContainer);
+    const barBtnInEnclosingDialog = new FakeHTMLElement('BUTTON', '', enclosingDialog);
     const escPrevent = vi.fn();
     const escStop = vi.fn();
     (tree.props.onKeyDown as (e: unknown) => void)({
       key: 'Escape',
       defaultPrevented: false,
-      target: new FakeHTMLElement('BUTTON'),
+      target: barBtnInEnclosingDialog,
+      currentTarget: playerContainer,
       preventDefault: escPrevent,
       stopPropagation: escStop,
     });

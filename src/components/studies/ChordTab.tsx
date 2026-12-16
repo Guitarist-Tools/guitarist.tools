@@ -28,10 +28,10 @@ export const ChordTab = memo(function ChordTab({
   const index = occurrence ?? timeline.occurrences.findIndex(item => item.index === selected);
   const position = score?.positions[index];
   const bar = playingBar === undefined ? position?.bar ?? 0 : playingBar - timeline.bars[0]!.index;
-  const step = countIn ? -1 : position?.bar === bar ? position.step : 0;
+  const step = countIn ? -1 : position?.bar === bar ? position.step : playingBar !== undefined ? 0 : -1;
 
   return <>
-    {score ? <CompactTab tab={score.tab} bar={bar} step={step} isPlaying={playingBar !== undefined} headerTools={<>
+    {score ? <CompactTab tab={score.tab} label={t('study.chordTab')} bar={bar} step={step} isPlaying={playingBar !== undefined} headerTools={<>
       <strong>{t('study.chordTab')}</strong>
       <Button size="sm" icon="content_copy" aria-haspopup="dialog" disabled={!!score.missing.length}
         onClick={event => {

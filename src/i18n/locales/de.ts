@@ -542,6 +542,8 @@ export const de: TranslationDictionary = {
   'chords.examples': "Beispiele",
   'chords.delete': "Akkordfolge löschen",
   'voicing.title': "Voicings",
+  'voicing.bass': "Bass",
+  'voicing.saveAsNew': "Als neu speichern",
   'voicing.optimize': "Stimmführung optimieren",
   'voicing.suggest': "Varianten vorschlagen",
   'voicing.written': "Wie notiert",

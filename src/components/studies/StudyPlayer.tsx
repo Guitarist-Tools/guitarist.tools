@@ -42,6 +42,12 @@ function isInteractiveFieldTarget(target: EventTarget | null): boolean {
 
 export interface StudyPlayerControls { play: () => void; stop: () => void }
 
+function isInsideNestedDialog(target: EventTarget | null, container: EventTarget | null): boolean {
+  if (typeof Element === 'undefined' || !(target instanceof Element)) return false;
+  const dialog = target.closest('dialog');
+  if (!dialog) return false;
+  return !(container instanceof Element && dialog.contains(container));
+}
 interface Props {
   controlsRef?: React.Ref<StudyPlayerControls>;
   study: Study;
@@ -495,7 +501,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       bounded &&
       event.key === 'Escape' &&
       !event.defaultPrevented &&
-      !isInteractiveFieldTarget(event.target)
+      !isInteractiveFieldTarget(event.target) &&
+      !isInsideNestedDialog(event.target, event.currentTarget)
     ) {
       event.preventDefault();
       event.stopPropagation();

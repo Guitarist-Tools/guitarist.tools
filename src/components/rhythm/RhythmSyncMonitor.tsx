@@ -931,7 +931,7 @@ export function RhythmSyncMonitor({
         </div>
       </Card>
 
-      {isPhone && timingCard}
+      {timingCard}
 
       <div className={styles.controlGrid}>
         {isPhone ? (
@@ -946,8 +946,6 @@ export function RhythmSyncMonitor({
           </>
         )}
       </div>
-
-      {!isPhone && timingCard}
     </div>
   );
 }

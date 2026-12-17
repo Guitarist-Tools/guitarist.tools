@@ -12,12 +12,19 @@ export interface ScreenShortcuts {
 export const ShortcutHelpContext = createContext<{
   open: () => void;
   register: (shortcuts: ScreenShortcuts) => () => void;
+  hasScope: (scope: ShortcutScope) => boolean;
 } | null>(null);
 
 export function useOpenShortcutHelp() {
   const context = useContext(ShortcutHelpContext);
   if (!context) throw new Error('Shortcut help requires ShortcutHelpProvider.');
   return context.open;
+}
+
+const NO_ACTIVE_SCOPE = () => false;
+
+export function useHasShortcutScope() {
+  return useContext(ShortcutHelpContext)?.hasScope ?? NO_ACTIVE_SCOPE;
 }
 
 /** Register help and the optional page playback action for the same lifetime. */

@@ -519,6 +519,7 @@ export const ko: TranslationDictionary = {
   'ui.tabReparse': '변경 사항을 적용하기 전에 튜닝을 확인하세요.',
 
   'nav.skipToContent': '본문으로 건너뛰기',
+  'nav.forward': '앞으로',
   'nav.quickJump': '빠른 이동…',
   'nav.collapseSidebar': '사이드바 접기',
   'nav.expandSidebar': '사이드바 펼치기',

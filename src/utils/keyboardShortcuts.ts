@@ -3,6 +3,42 @@ import type { MouseEvent } from 'react';
 export const isMacKeyboard =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
+const MAC_HISTORY = {
+  back: { key: '[', title: '⌘[' },
+  forward: { key: ']', title: '⌘]' },
+};
+const ALT_HISTORY = {
+  back: { key: 'ArrowLeft', title: 'Alt+←' },
+  forward: { key: 'ArrowRight', title: 'Alt+→' },
+};
+
+export function desktopHistoryShortcuts(isMixerActive = false, isMac = isMacKeyboard) {
+  if (isMac) return MAC_HISTORY;
+  // StemMixer uses Alt+Arrow to step between saved sections (both in Songs and Practice Sessions).
+  return isMixerActive ? null : ALT_HISTORY;
+}
+
+export function desktopHistoryDelta(
+  event: KeyboardEvent,
+  isMixerActive = false,
+  isMac = isMacKeyboard,
+): -1 | 0 | 1 {
+  const { key, altKey, metaKey, ctrlKey, shiftKey } = event;
+  if (ctrlKey || shiftKey) return 0;
+  if (!metaKey && !altKey) {
+    if (key === 'BrowserBack') return -1;
+    if (key === 'BrowserForward') return 1;
+    return 0;
+  }
+  const modifier = isMac ? metaKey && !altKey : altKey && !metaKey;
+  if (!modifier) return 0;
+  const keys = desktopHistoryShortcuts(isMixerActive, isMac);
+  if (!keys) return 0;
+  if (key === keys.back.key || (isMac && key === 'ArrowLeft')) return -1;
+  if (key === keys.forward.key || (isMac && key === 'ArrowRight')) return 1;
+  return 0;
+}
+
 export function hasOpenModalDialog(): boolean {
   return document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]') !== null;
 }

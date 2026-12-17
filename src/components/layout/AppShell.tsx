@@ -12,10 +12,11 @@ import {
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useNavigationGuard } from '../../state/navigationGuard';
+import { readHistoryIdx } from '../../state/navigationGuardUtils';
 import { usePractice } from '../../state/store';
 import { useAppUpdateScheduler } from '../../state/useAppUpdates';
 import { trackWebPageView } from '../../utils/analytics';
-import { blocksAppShortcut, hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
+import { blocksAppShortcut, desktopHistoryDelta, hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
 import { useIsPhone } from '../../hooks/useIsPhone';
@@ -24,7 +25,7 @@ import { showAppToast } from '../ui/AppToast';
 import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
 import { MobileImmersiveContext } from './mobileImmersiveContext';
-import { useOpenShortcutHelp } from './shortcutHelpContext';
+import { useHasShortcutScope, useOpenShortcutHelp } from './shortcutHelpContext';
 import { TabImportProvider } from '../tabs/TabImportProvider';
 import { UpdateBanner } from './UpdateBanner';
 import styles from './AppShell.module.css';
@@ -176,6 +177,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [mobileImmersive, setMobileImmersive] = useState(false);
   const isPhone = useIsPhone();
   const openShortcutHelp = useOpenShortcutHelp();
+  const hasShortcutScope = useHasShortcutScope();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const sidebarRef = useRef<HTMLElement>(null);
   useAppUpdateScheduler();
@@ -289,6 +291,22 @@ export function AppShell({ children }: { children: ReactNode }) {
       // Keep the selected layout for this session when storage is unavailable.
     }
   }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    if (!isDesktopApp || isMobileNativeApp) return;
+    const onHistoryKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.shiftKey) return;
+      const delta = desktopHistoryDelta(event, hasShortcutScope('mixer'));
+      if (!delta || blocksAppShortcut(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      // Stay within app history and let the popstate guard handle unsaved edits.
+      const index = readHistoryIdx(window.history.state);
+      if (!event.repeat && index !== null && index + delta >= 0) navigate(delta);
+    };
+    window.addEventListener('keydown', onHistoryKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', onHistoryKeyDown, { capture: true });
+  }, [hasShortcutScope, isDesktopApp, isMobileNativeApp, navigate]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

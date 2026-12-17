@@ -12,7 +12,7 @@ export type PopStateDecision =
       readonly targetState: unknown;
     };
 
-function readHistoryIdx(state: unknown): number | null {
+export function readHistoryIdx(state: unknown): number | null {
   if (!state || typeof state !== 'object') return null;
   const idx = (state as { idx?: unknown }).idx;
   return typeof idx === 'number' && Number.isFinite(idx) ? idx : null;

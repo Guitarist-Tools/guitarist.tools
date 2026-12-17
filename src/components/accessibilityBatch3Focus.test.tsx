@@ -159,7 +159,10 @@ vi.mock('../state/useWorkspaceMode', () => ({
 }));
 vi.mock('../state/useWakeLock', () => ({ useWakeLock: () => ({ isSupported: false, isActive: false, toggle: vi.fn() }) }));
 vi.mock('../hooks/useIsPhone', () => ({ useIsPhone: () => false }));
-vi.mock('../components/layout/shortcutHelpContext', () => ({ useOpenShortcutHelp: () => vi.fn() }));
+vi.mock('../components/layout/shortcutHelpContext', () => ({
+  useOpenShortcutHelp: () => vi.fn(),
+  useHasShortcutScope: () => () => false,
+}));
 
 import { AppShell } from './layout/AppShell';
 import { PracticeItemDrilldown } from './statistics/PracticeItemDrilldown';

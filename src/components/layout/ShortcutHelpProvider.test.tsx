@@ -52,8 +52,10 @@ vi.mock('react', async () => {
   };
 });
 
+let mockLocationKey = 'loc-1';
+
 vi.mock('react-router-dom', () => ({
-  useLocation: () => ({ key: 'loc-1', pathname: '/exercises', search: '?tab=call-response' }),
+  useLocation: () => ({ key: mockLocationKey, pathname: '/exercises', search: '?tab=call-response' }),
 }));
 
 import { ShortcutHelpProvider } from './ShortcutHelpProvider';
@@ -61,7 +63,11 @@ import { ShortcutHelpProvider } from './ShortcutHelpProvider';
 function renderProvider() {
   hookState.index = 0;
   return ShortcutHelpProvider({ children: null }) as ReactElement<{
-    value: { open: () => void; register: (shortcuts: ScreenShortcuts) => () => void };
+    value: {
+      open: () => void;
+      register: (shortcuts: ScreenShortcuts) => () => void;
+      hasScope: (scope: ShortcutScope) => boolean;
+    };
     children: [null, ReactElement<{ children: ReactElement<{ scopes: readonly ShortcutScope[] }> }> | null];
   }>;
 }
@@ -70,6 +76,7 @@ describe('ShortcutHelpProvider reactive lazy scope registration', () => {
   afterEach(() => {
     hookState.slots = [];
     hookState.index = 0;
+    mockLocationKey = 'loc-1';
   });
 
   it('syncs open dialog scopes when a lazy screen registers or unregisters while help is open', () => {
@@ -94,5 +101,31 @@ describe('ShortcutHelpProvider reactive lazy scope registration', () => {
     const afterUnmount = renderProvider();
     const dialogAfterUnmount = afterUnmount.props.children[1]?.props.children;
     expect(dialogAfterUnmount?.props.scopes).toEqual([]);
+  });
+
+  it('reports active scope membership via hasScope without requiring the help dialog to open', () => {
+    const provider = renderProvider();
+    expect(provider.props.value.hasScope('mixer')).toBe(false);
+
+    const unregister = provider.props.value.register({ scope: 'mixer' });
+    expect(provider.props.value.hasScope('mixer')).toBe(true);
+    expect(provider.props.value.hasScope('editor')).toBe(false);
+
+    unregister();
+    expect(provider.props.value.hasScope('mixer')).toBe(false);
+  });
+
+  it('clears open help state on navigation so Back/Forward never ghost-reopens the dialog', () => {
+    const initial = renderProvider();
+    initial.props.value.open();
+    expect(renderProvider().props.children[1]).not.toBeNull();
+
+    // Navigate away to a new history entry -> help closes and clears stored state.
+    mockLocationKey = 'loc-2';
+    expect(renderProvider().props.children[1]).toBeNull();
+
+    // Navigate back to the original history entry -> dialog stays closed.
+    mockLocationKey = 'loc-1';
+    expect(renderProvider().props.children[1]).toBeNull();
   });
 });

@@ -519,6 +519,7 @@ export const ru: TranslationDictionary = {
   'ui.tabReparse': 'Проверьте строй перед применением изменений.',
 
   'nav.skipToContent': 'Перейти к содержимому',
+  'nav.forward': 'Вперёд',
   'nav.quickJump': 'Быстрый переход…',
   'nav.collapseSidebar': 'Свернуть боковую панель',
   'nav.expandSidebar': 'Развернуть боковую панель',

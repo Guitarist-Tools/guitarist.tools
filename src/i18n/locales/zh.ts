@@ -519,6 +519,7 @@ export const zh: TranslationDictionary = {
   'ui.tabReparse': '应用更改前请检查调弦。',
 
   'nav.skipToContent': '跳转到正文',
+  'nav.forward': '前进',
   'nav.quickJump': '快速跳转…',
   'nav.collapseSidebar': '折叠侧边栏',
   'nav.expandSidebar': '展开侧边栏',

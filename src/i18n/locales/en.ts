@@ -527,6 +527,7 @@ export const en = {
 
   // Navigation & AppShell
   'nav.skipToContent': 'Skip to content',
+  'nav.forward': 'Forward',
   'nav.quickJump': 'Quick jump…',
   'nav.collapseSidebar': 'Collapse sidebar',
   'nav.expandSidebar': 'Expand sidebar',

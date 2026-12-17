@@ -519,6 +519,7 @@ export const es: TranslationDictionary = {
   'ui.tabReparse': 'Comprueba la afinación antes de aplicar los cambios.',
 
   'nav.skipToContent': 'Ir al contenido',
+  'nav.forward': 'Adelante',
   'nav.quickJump': 'Ir rápido…',
   'nav.collapseSidebar': 'Contraer barra lateral',
   'nav.expandSidebar': 'Expandir barra lateral',

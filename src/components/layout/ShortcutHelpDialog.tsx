@@ -1,7 +1,8 @@
 import { Fragment } from 'react';
+import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import { isUiScaleSupported } from '../../state/uiScale';
-import { isMacKeyboard } from '../../utils/keyboardShortcuts';
+import { desktopHistoryShortcuts, isMacKeyboard } from '../../utils/keyboardShortcuts';
 import { TAB_SHORTCUT_GROUPS } from '../tabBuilder/tabEditorShortcuts';
 import { ModalDialog } from '../ui/Primitives';
 import type { ShortcutScope } from './shortcutHelpContext';
@@ -31,6 +32,8 @@ export default function ShortcutHelpDialog({ scopes, onClose }: {
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
+  const history = isDesktopApp && !isMobileNativeApp ? desktopHistoryShortcuts(scopes.includes('mixer')) : null;
   const scaleSupported = isUiScaleSupported();
   const zoomKeys = isMacKeyboard ? '⌘+ / ⌘−' : 'Ctrl + / Ctrl −';
   const zoomWheelKeys = isMacKeyboard ? 'Ctrl + Scroll / ⌘ + Scroll' : 'Ctrl + Scroll';
@@ -40,6 +43,10 @@ export default function ShortcutHelpDialog({ scopes, onClose }: {
       { keys: '?', label: t('shortcuts.title') },
       { keys: '⌘K', label: t('nav.quickJump') },
       { keys: '⌘\\', label: t('shortcuts.sidebar'), desktopOnly: true },
+      ...(history ? [{
+        keys: `${history.back.title} / ${history.forward.title}`,
+        label: `${t('common.back')} / ${t('nav.forward')}`,
+      }] : []),
       ...(scaleSupported
         ? [
             { keys: zoomKeys, label: t('shortcuts.uiZoom') },

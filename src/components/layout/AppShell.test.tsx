@@ -72,7 +72,7 @@ function renderAppShellHtml(initialEntry: string): string {
             null,
             createElement(
               ShortcutHelpContext.Provider,
-              { value: { open: vi.fn(), register: () => () => {} } },
+              { value: { open: vi.fn(), register: () => () => {}, hasScope: () => false } },
               createElement(AppShell, { children: createElement('div', null, 'Body') }),
             ),
           ),

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { blocksAppShortcut, hasOpenModalDialog, isPlaybackSpace } from './keyboardShortcuts';
+import {
+  blocksAppShortcut,
+  desktopHistoryDelta,
+  desktopHistoryShortcuts,
+  hasOpenModalDialog,
+  isPlaybackSpace,
+} from './keyboardShortcuts';
 
 class FakeElement {
   private readonly selectorMatches: ReadonlySet<string>;
@@ -30,6 +36,7 @@ function stubDom(openModal: boolean) {
 }
 
 function makeKeyEvent(overrides: Partial<{
+  key: string;
   code: string;
   ctrlKey: boolean;
   altKey: boolean;
@@ -40,7 +47,12 @@ function makeKeyEvent(overrides: Partial<{
   target: unknown;
 }> = {}): KeyboardEvent {
   return {
+    key: ' ',
     code: 'Space',
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    metaKey: false,
     defaultPrevented: false,
     isComposing: false,
     target: new FakeHTMLElement(),
@@ -92,5 +104,45 @@ describe('keyboardShortcuts', () => {
     stubDom(true);
     expect(blocksAppShortcut(makeKeyEvent({ target: new FakeHTMLElement() }))).toBe(true);
     expect(blocksAppShortcut(makeKeyEvent({ target: null }))).toBe(true);
+  });
+
+  it('resolves desktop history shortcuts by platform and active mixer scope', () => {
+    expect(desktopHistoryShortcuts(false, true)).toEqual({
+      back: { key: '[', title: '⌘[' },
+      forward: { key: ']', title: '⌘]' },
+    });
+    expect(desktopHistoryShortcuts(true, true)).toEqual({
+      back: { key: '[', title: '⌘[' },
+      forward: { key: ']', title: '⌘]' },
+    });
+    expect(desktopHistoryShortcuts(false, false)).toEqual({
+      back: { key: 'ArrowLeft', title: 'Alt+←' },
+      forward: { key: 'ArrowRight', title: 'Alt+→' },
+    });
+    expect(desktopHistoryShortcuts(true, false)).toBeNull();
+  });
+
+  it('computes desktop history deltas across macOS, Windows/Linux, non-US layouts, and BrowserBack/Forward', () => {
+    // Dedicated browser hardware keys work on all platforms, even when StemMixer is active.
+    expect(desktopHistoryDelta(makeKeyEvent({ key: 'BrowserBack' }), true, false)).toBe(-1);
+    expect(desktopHistoryDelta(makeKeyEvent({ key: 'BrowserForward' }), true, true)).toBe(1);
+    expect(desktopHistoryDelta(makeKeyEvent({ key: 'BrowserBack', ctrlKey: true }), false, false)).toBe(0);
+    expect(desktopHistoryDelta(makeKeyEvent({ key: 'BrowserBack', shiftKey: true }), false, false)).toBe(0);
+
+    // macOS supports Cmd+[ / Cmd+] and Cmd+ArrowLeft / Cmd+ArrowRight (for non-US layouts).
+    expect(desktopHistoryDelta(makeKeyEvent({ key: '[', metaKey: true }), true, true)).toBe(-1);
+    expect(desktopHistoryDelta(makeKeyEvent({ key: ']', metaKey: true }), true, true)).toBe(1);
+    expect(desktopHistoryDelta(makeKeyEvent({ key: 'ArrowLeft', metaKey: true }), true, true)).toBe(-1);
+    expect(desktopHistoryDelta(makeKeyEvent({ key: 'ArrowRight', metaKey: true }), true, true)).toBe(1);
+    expect(desktopHistoryDelta(makeKeyEvent({ key: 'ArrowLeft', altKey: true }), false, true)).toBe(0);
+    expect(desktopHistoryDelta(makeKeyEvent({ key: '[', metaKey: true, altKey: true }), false, true)).toBe(0);
+
+    // Windows / Linux use Alt+ArrowLeft / Alt+ArrowRight unless StemMixer is active.
+    expect(desktopHistoryDelta(makeKeyEvent({ key: 'ArrowLeft', altKey: true }), false, false)).toBe(-1);
+    expect(desktopHistoryDelta(makeKeyEvent({ key: 'ArrowRight', altKey: true }), false, false)).toBe(1);
+    expect(desktopHistoryDelta(makeKeyEvent({ key: 'ArrowLeft', altKey: true }), true, false)).toBe(0);
+    expect(desktopHistoryDelta(makeKeyEvent({ key: 'ArrowRight', altKey: true }), true, false)).toBe(0);
+    expect(desktopHistoryDelta(makeKeyEvent({ key: '[', metaKey: true }), false, false)).toBe(0);
+    expect(desktopHistoryDelta(makeKeyEvent({ key: 'ArrowLeft', altKey: true, metaKey: true }), false, false)).toBe(0);
   });
 });

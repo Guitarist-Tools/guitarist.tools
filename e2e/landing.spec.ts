@@ -348,7 +348,7 @@ test.describe('Landing Page (Proposal B — Interactive Studio Showcase)', () =>
 test.describe('Coarse-pointer landing touch targets & font CLS hygiene (AUD-016)', () => {
   test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
 
-  test('bend slider, Scale Explorer mock controls meet >= 44px touch targets and app.html uses display=optional', async ({
+  test('bend slider, Scale Explorer mock controls meet >= 44px touch targets and landing page uses display=optional', async ({
     page,
   }) => {
     await page.goto('/guitar/');
@@ -371,7 +371,7 @@ test.describe('Coarse-pointer landing touch targets & font CLS hygiene (AUD-016)
       expect(h).toBeGreaterThanOrEqual(44);
     }
 
-    const fontLinks = await page.request.get('/app.html');
+    const fontLinks = await page.request.get('/');
     const html = await fontLinks.text();
     expect(html).toContain('display=optional');
     expect(html).not.toContain('display=swap');

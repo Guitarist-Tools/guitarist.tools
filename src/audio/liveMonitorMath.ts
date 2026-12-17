@@ -87,5 +87,73 @@ export function assessInputLevel(peakLinear: number, trimDb: number): InputLevel
   return { status: 'ok', peakDb, effectiveDb, adjustDb: 0 };
 }
 
+/** Front-of-chain mains hum & rumble cleanup mode (runs before input gate & pedals). */
+export type InputHumFilterMode = 'off' | '60hz' | '50hz';
+
+export function normalizeInputHumFilter(value: string | null | undefined): InputHumFilterMode {
+  if (value === '60hz' || value === '50hz') return value;
+  return 'off';
+}
+
+/** Snapshot of the active input device's OS-level hardware/driver volume control. */
+export interface OsInputGainInfo {
+  available: boolean;
+  /** Normalized OS input volume scalar (`0..1`). */
+  scalar: number;
+  db: number | null;
+  minDb: number | null;
+  maxDb: number | null;
+}
+
+/**
+ * Computes a lowered OS input gain scalar (`0..1`) after stepping down by `reduceDb`,
+ * using the driver's reported dB range when available or a 24 dB fallback range.
+ */
+export function computeLoweredOsGainScalar(info: OsInputGainInfo, reduceDb: number): number {
+  const cur = Number.isFinite(info.scalar) ? Math.min(1, Math.max(0, info.scalar)) : 1;
+  const step = Number.isFinite(reduceDb) ? Math.abs(reduceDb) : 0;
+  if (step <= 0) return cur;
+  if (
+    info.db !== null &&
+    info.minDb !== null &&
+    info.maxDb !== null &&
+    Number.isFinite(info.db) &&
+    Number.isFinite(info.minDb) &&
+    Number.isFinite(info.maxDb) &&
+    info.maxDb > info.minDb
+  ) {
+    const targetDb = Math.min(info.maxDb, Math.max(info.minDb, info.db - step));
+    return Math.min(1, Math.max(0, (targetDb - info.minDb) / (info.maxDb - info.minDb)));
+  }
+  return Math.min(1, Math.max(0, cur - step / 24));
+}
+
+export interface LearnedGateResult {
+  gateDb: number;
+  floorDb: number;
+}
+
+/**
+ * Derives an input noise gate threshold from idle linear peak readings collected while silent.
+ * Adds `marginDb` (default +5 dB) above the measured idle ceiling so broadband cable hiss and
+ * pickup hum clamp reliably without choking soft picking on quiet interfaces.
+ */
+export function computeLearnedGateDb(
+  samples: readonly number[],
+  marginDb = 5,
+): LearnedGateResult | null {
+  const valid = samples.filter((s) => Number.isFinite(s) && s >= 0);
+  if (valid.length === 0) return null;
+  const peak = Math.max(...valid);
+  const rawFloorDb = linearToDbfs(peak);
+  if (rawFloorDb === null) {
+    return { gateDb: DEFAULT_INPUT_GATE_DB, floorDb: -90 };
+  }
+  const floorDb = Math.max(-90, Math.round(rawFloorDb));
+  const safeMargin = Number.isFinite(marginDb) ? Math.max(1, marginDb) : 5;
+  const targetDb = Math.max(-72, Math.ceil(rawFloorDb + safeMargin));
+  return { gateDb: clampInputGateDb(targetDb), floorDb };
+}
+
 /** Meter position (0–1 over -60…0 dBFS) of the expected peak, for the target tick. */
 export const EXPECTED_INPUT_METER_POS = (EXPECTED_INPUT_PEAK_DBFS + 60) / 60;

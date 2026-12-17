@@ -88,6 +88,8 @@ fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRu
             live_rig::live_rig_set_output_open,
             live_rig::live_rig_status,
             live_rig::live_rig_list_drivers,
+            live_rig::live_rig_get_os_input_gain,
+            live_rig::live_rig_set_os_input_gain,
             get_desktop_storage_info,
             read_desktop_document,
             write_desktop_document,
@@ -380,6 +382,13 @@ fn live_rig_and_audio_engine_ipc_commands_handle_state_and_dsp_updates() {
         json!({ "open": false }),
     )
     .expect("live_rig_set_output_open should succeed");
+    let os_gain = invoke_ipc(
+        &webview,
+        "live_rig_get_os_input_gain",
+        json!({ "deviceName": "__nonexistent_test_device__" }),
+    )
+    .expect("live_rig_get_os_input_gain should succeed gracefully for missing device");
+    assert_eq!(os_gain["available"], json!(false));
     invoke_ipc(&webview, "live_rig_stop", json!({})).expect("live_rig_stop should be idempotent");
 
     // 4. Stopping tracks engine when not running is cleanly idempotent

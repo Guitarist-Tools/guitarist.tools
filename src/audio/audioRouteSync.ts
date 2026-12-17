@@ -2,8 +2,11 @@ import { resolveMatchingDeviceValue } from './audioDeviceFormatting';
 import { isIosPlatform } from './nativeBufferDefaults';
 import { isTauriRuntime, type NativeAudioDeviceList } from './nativeRhythmBridge';
 
-/** Canonical Tauri event emitted by the native layer when the OS audio route changes. */
+/** Canonical Tauri event emitted by the native layer when the OS audio route changes (iOS). */
 export const AUDIO_ROUTE_CHANGED_EVENT = 'audio:route-changed';
+
+/** Canonical Tauri event emitted on desktop whenever OS audio hardware is plugged or unplugged. */
+export const AUDIO_DEVICES_CHANGED_EVENT = 'audio:devices-changed';
 
 /** Mirrors `AudioRouteChangeEvent` in `crates/rig-core/src/mobile_audio_route.rs`. */
 export interface NativeAudioRouteChangeEvent {
@@ -17,6 +20,7 @@ export interface NativeAudioRouteChangeEvent {
 
 export interface AudioRouteChangeCallbacks {
   readonly onRouteEvent?: (event: NativeAudioRouteChangeEvent) => void;
+  readonly onDevicesChanged?: (catalog: NativeAudioDeviceList) => void;
   readonly onDevicesMayHaveChanged: () => void;
 }
 
@@ -126,7 +130,16 @@ export function subscribeAudioRouteChanges(callbacks: AudioRouteChangeCallbacks)
   }
 
   let disposed = false;
-  let unlistenNative: (() => void) | null = null;
+  const unlistenNativeFns: Array<() => void> = [];
+
+  const registerNativeUnlisten = (unlisten: (() => void) | null | undefined) => {
+    if (!unlisten) return;
+    if (disposed) {
+      void Promise.resolve(unlisten()).catch(() => {});
+    } else {
+      unlistenNativeFns.push(unlisten);
+    }
+  };
 
   const handleVisibilityChange = () => {
     if (!disposed && document.visibilityState === 'visible') {
@@ -155,23 +168,28 @@ export function subscribeAudioRouteChanges(callbacks: AudioRouteChangeCallbacks)
   if (isTauriRuntime()) {
     void import('@tauri-apps/api/event')
       .then(({ listen }) => {
-        if (disposed) return null;
-        return listen<NativeAudioRouteChangeEvent>(AUDIO_ROUTE_CHANGED_EVENT, (ev) => {
+        if (disposed) return;
+        void listen<NativeAudioRouteChangeEvent>(AUDIO_ROUTE_CHANGED_EVENT, (ev) => {
           if (disposed) return;
           if (callbacks.onRouteEvent && ev.payload) {
             callbacks.onRouteEvent(ev.payload);
           } else {
             callbacks.onDevicesMayHaveChanged();
           }
-        });
-      })
-      .then((unlisten) => {
-        if (!unlisten) return;
-        if (disposed) {
-          void Promise.resolve(unlisten()).catch(() => {});
-        } else {
-          unlistenNative = unlisten;
-        }
+        })
+          .then(registerNativeUnlisten)
+          .catch(() => {});
+
+        void listen<NativeAudioDeviceList>(AUDIO_DEVICES_CHANGED_EVENT, (ev) => {
+          if (disposed) return;
+          if (callbacks.onDevicesChanged && ev.payload) {
+            callbacks.onDevicesChanged(ev.payload);
+          } else {
+            callbacks.onDevicesMayHaveChanged();
+          }
+        })
+          .then(registerNativeUnlisten)
+          .catch(() => {});
       })
       .catch(() => {
         // Non-critical if event plugin is unavailable in a stripped harness.
@@ -185,9 +203,8 @@ export function subscribeAudioRouteChanges(callbacks: AudioRouteChangeCallbacks)
     if (mediaDevices && typeof mediaDevices.removeEventListener === 'function') {
       mediaDevices.removeEventListener('devicechange', handleDeviceChange);
     }
-    if (unlistenNative) {
-      const fn = unlistenNative;
-      unlistenNative = null;
+    while (unlistenNativeFns.length > 0) {
+      const fn = unlistenNativeFns.pop()!;
       void Promise.resolve(fn()).catch(() => {});
     }
   };

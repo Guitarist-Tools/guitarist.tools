@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use super::asio::{AsioStream, try_open_asio_rig_stream};
 use super::chain::{LoadedModel, MAX_BLOCK, RigChain, RigParams};
 use super::convolver::Convolver;
+use super::input_gain::{OsInputGainInfo, query_os_input_gain, set_os_input_gain};
 #[cfg(target_os = "ios")]
 use super::ios_remoteio::{IosRemoteIoStream, try_open_ios_remoteio_stream};
 #[cfg(target_os = "macos")]
@@ -159,6 +160,8 @@ pub struct LiveRigStatus {
     pub metronome: MetronomeStatus,
     /// Latest detected raw-DI guitar pitch when tuner tracking is active.
     pub pitch: Option<NativePitchEvent>,
+    /// OS-level hardware/driver input gain telemetry for the active input device, when available.
+    pub os_input_gain: Option<OsInputGainInfo>,
 }
 
 /// Hardware telemetry provided by an external audio host (such as the exercise rhythm/pitch
@@ -550,7 +553,7 @@ struct EngineInner {
 
 impl EngineInner {
     fn build_hosted_status(info: &ExternalHostInfo, running: bool) -> LiveRigStatus {
-        LiveRigStatus {
+        let mut hosted = LiveRigStatus {
             running,
             driver_id: "native".into(),
             input_device: info.input_device.clone(),
@@ -562,7 +565,9 @@ impl EngineInner {
             input_channels: info.input_channels,
             output_channels: info.output_channels,
             ..LiveRigStatus::default()
-        }
+        };
+        hosted.os_input_gain = Some(query_os_input_gain(hosted.input_device.as_deref()));
+        hosted
     }
 
     fn start_locked(&self, cfg: LiveRigStartConfig) -> Result<LiveRigStatus, String> {
@@ -604,11 +609,12 @@ impl EngineInner {
                 reply: reply_tx,
             })
             .map_err(|_| "Live rig audio thread is unavailable.".to_string())?;
-        let (status, rig_tx) = match reply_rx.recv() {
+        let (mut status, rig_tx) = match reply_rx.recv() {
             Ok(Ok(pair)) => pair,
             Ok(Err(e)) => return Err(e),
             Err(_) => return Err("Live rig audio thread did not reply.".into()),
         };
+        status.os_input_gain = Some(query_os_input_gain(status.input_device.as_deref()));
         if let Ok(mut saved) = self.last_start_cfg.lock() {
             *saved = Some(LiveRigStartConfig {
                 buffer_frames: status.buffer_frames,
@@ -1230,6 +1236,55 @@ impl LiveRigEngine {
     /// Switches the stereo output pair (`0` = Out 1–2, `1` = Out 3–4, ...) without restarting.
     pub fn set_output_pair(&self, pair: u32) {
         self.inner.meters.output_pair.store(pair, Ordering::Relaxed);
+    }
+
+    /// Queries the OS-level hardware/driver input gain for `device_name` (or the active live input).
+    #[must_use]
+    pub fn get_os_input_gain(&self, device_name: Option<&str>) -> OsInputGainInfo {
+        let active_device = self
+            .inner
+            .status
+            .lock()
+            .ok()
+            .and_then(|s| s.input_device.clone());
+        let target = device_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or(active_device.as_deref());
+        let info = query_os_input_gain(target);
+        if let Ok(mut status) = self.inner.status.lock()
+            && status.running
+            && (device_name.is_none() || status.input_device.as_deref() == target)
+        {
+            status.os_input_gain = Some(info);
+        }
+        info
+    }
+
+    /// Updates the OS-level hardware/driver input gain (`0.0..=1.0`) for `device_name` (or active input).
+    pub fn set_os_input_gain(
+        &self,
+        device_name: Option<&str>,
+        scalar: f32,
+    ) -> Result<OsInputGainInfo, String> {
+        let active_device = self
+            .inner
+            .status
+            .lock()
+            .ok()
+            .and_then(|s| s.input_device.clone());
+        let target = device_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or(active_device.as_deref());
+        let updated = set_os_input_gain(target, scalar)?;
+        if let Ok(mut status) = self.inner.status.lock()
+            && status.running
+            && (device_name.is_none() || status.input_device.as_deref() == target)
+        {
+            status.os_input_gain = Some(updated);
+        }
+        Ok(updated)
     }
 
     /// Builds the pedal chain on the calling (command) thread, then hands it to audio.

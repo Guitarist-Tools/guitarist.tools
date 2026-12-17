@@ -101,9 +101,53 @@
     white-space: nowrap;
   }
 
-  .drawer .field > span {
+  .drawer .field > span,
+  .drawer .field > label {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .cleanupRow {
+    grid-column: 1 / -1;
+    display: grid;
+    align-items: end;
+    gap: var(--space-2) var(--space-3);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px dashed var(--border-subtle);
+  }
+
+  .cleanupRowThree {
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .cleanupRowTwo {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .cleanupLabelRow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .cleanupReadout {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+  }
+
+  .cleanupSlider {
+    inline-size: 100%;
+    block-size: var(--target-size);
+    min-block-size: var(--target-size);
+    margin: 0;
+    accent-color: var(--accent-primary);
+    cursor: pointer;
+  }
+
+  .cleanupSlider:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
   }
 
   .drawer .field select,
@@ -206,9 +250,13 @@
   }
 
   .alertSlot {
-    min-block-size: 1.35rem;
+    block-size: 1.75rem;
+    min-block-size: 1.75rem;
     display: flex;
+    flex-wrap: nowrap;
     align-items: center;
+    gap: var(--space-2);
+    overflow: hidden;
   }
 
   .alert {
@@ -218,12 +266,34 @@
     color: var(--text-secondary);
   }
 
-  .alertWarn {
+  .alertSlot .alert {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    font-size: var(--text-xs);
+    line-height: 1.35;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .alertWarn,
+  .alertSlot .alertWarn {
     color: var(--status-warning);
   }
 
-  .alertDanger {
+  .alertDanger,
+  .alertSlot .alertDanger {
     color: var(--status-danger);
+  }
+
+  .alertActionBtn {
+    flex-shrink: 0;
+    min-block-size: 1.5rem;
+    block-size: 1.5rem;
+    padding-block: 0;
+    padding-inline: var(--space-2);
+    font-size: var(--text-xs);
   }
 
   /* Prominent zero-CLS latency readout pill in the control bar. */
@@ -287,6 +357,11 @@
     .drawer .fieldWide {
       grid-column: 1 / -1;
     }
+
+    .cleanupRowThree,
+    .cleanupRowTwo {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   @media (max-width: 640px) {
@@ -341,6 +416,24 @@
     .drawer .field button {
       min-block-size: var(--target-size);
       font-size: var(--text-sm);
+    }
+
+    .alertSlot {
+      block-size: auto;
+      min-block-size: 2.5rem;
+      flex-wrap: wrap;
+      overflow: visible;
+    }
+
+    .alertSlot .alert {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+    }
+
+    .alertActionBtn {
+      block-size: auto;
+      min-block-size: var(--target-size);
     }
   }
 

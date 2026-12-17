@@ -306,3 +306,119 @@ describe('getBackingColumnsForStep & multi-grid TabPlaybackEngine scheduling (AU
     });
   });
 });
+
+describe('TabPlaybackEngine count-in on loop wrap', () => {
+  function runLoopSchedule({
+    countInOnLoop,
+    loopRange,
+  }: {
+    countInOnLoop: boolean;
+    loopRange: { startBar: number; startStep: number; endBar: number; endStep: number } | null;
+  }) {
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    try {
+      const bars = [createEmptyBar(0, 4, 4), createEmptyBar(1, 4, 4)];
+      bars.forEach((b) => {
+        b.columns[0]!.notes = [{ stringIndex: 5, fret: 0, midiNote: 40, durationSteps: 1 }];
+      });
+
+      const engine = new TabPlaybackEngine();
+      engine.configure({
+        bars,
+        baseBpm: 120,
+        speedRatio: 1,
+        pedalboard: createDefaultPedalboard(),
+        volume: 0.8,
+        loopEnabled: true,
+        loopRange,
+        metronome: {
+          enabled: false,
+          beatsPerBar: 4,
+          countInBeats: 4,
+          countInWithoutClick: true,
+          countInOnLoop,
+        },
+      });
+
+      const clicks: Array<{ time: number; accent: boolean }> = [];
+      const internal = engine as unknown as {
+        ctx: { currentTime: number };
+        isPlaying: boolean;
+        curBar: number;
+        curStep: number;
+        curOrderIdx: number;
+        loopIteration: number;
+        nextStepTime: number;
+        triggerClick: (time: number, accent: boolean) => void;
+        scheduleColumn: () => void;
+        scheduleLoop: () => void;
+        timerId: number | null;
+      };
+
+      const clock = { currentTime: 0 };
+      internal.ctx = clock;
+      internal.isPlaying = true;
+      internal.curBar = loopRange ? loopRange.startBar : 0;
+      internal.curStep = loopRange ? loopRange.startStep : 0;
+      internal.curOrderIdx = 0;
+      internal.loopIteration = 0;
+      internal.nextStepTime = 0;
+      internal.triggerClick = vi.fn((time: number, accent: boolean) => {
+        clicks.push({ time, accent });
+      });
+      internal.scheduleColumn = vi.fn();
+
+      const scheduledSteps = loopRange ? loopRange.endStep - loopRange.startStep + 1 : 8;
+      // Advance clock through the full first pass (each step is 0.5s at 120 BPM with 4 steps/bar)
+      for (let s = 0; s < scheduledSteps; s += 1) {
+        clock.currentTime = s * 0.5;
+        internal.scheduleLoop();
+        if (internal.timerId !== null) {
+          window.clearTimeout(internal.timerId);
+          internal.timerId = null;
+        }
+      }
+
+      const result = {
+        clicks,
+        nextStepTime: internal.nextStepTime,
+        loopIteration: internal.loopIteration,
+      };
+      engine.stop();
+      return result;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it('replays count-in clicks and delays the next pass on exact loop-range wrap when countInOnLoop is true', () => {
+    const res = runLoopSchedule({
+      countInOnLoop: true,
+      loopRange: { startBar: 0, startStep: 0, endBar: 0, endStep: 3 },
+    });
+
+    expect(res.loopIteration).toBe(1);
+    // Pass 1 is 2.0s (4 steps * 0.5s), followed by a 4-beat count-in at 2.0, 2.5, 3.0, 3.5s
+    expect(res.clicks).toEqual([
+      { time: 2.0, accent: true },
+      { time: 2.5, accent: false },
+      { time: 3.0, accent: false },
+      { time: 3.5, accent: false },
+    ]);
+    // Next pass starts cleanly at 4.0s right after the 4-beat count-in
+    expect(res.nextStepTime).toBeCloseTo(4.0, 6);
+  });
+
+  it('replays count-in on full-song loop wrap when countInOnLoop is true and skips it when false', () => {
+    const withLoopCountIn = runLoopSchedule({ countInOnLoop: true, loopRange: null });
+    expect(withLoopCountIn.loopIteration).toBe(1);
+    expect(withLoopCountIn.clicks).toHaveLength(4);
+    expect(withLoopCountIn.clicks[0]!.time).toBeCloseTo(4.0, 6);
+    expect(withLoopCountIn.nextStepTime).toBeCloseTo(6.0, 6);
+
+    const withoutLoopCountIn = runLoopSchedule({ countInOnLoop: false, loopRange: null });
+    expect(withoutLoopCountIn.loopIteration).toBe(1);
+    expect(withoutLoopCountIn.clicks).toHaveLength(0);
+    expect(withoutLoopCountIn.nextStepTime).toBeCloseTo(4.0, 6);
+  });
+});

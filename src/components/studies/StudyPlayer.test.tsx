@@ -444,6 +444,39 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
     (addBtn!.props.onClick as () => void)();
     expect(onEdit).toHaveBeenCalledTimes(1);
   });
+
+  it('toggles session count-in bars in StudyToolbar, preserves multi-bar saved count-in, and syncs editor changes', () => {
+    const tabStudy = { ...makeTabbedStudy(2), countIn: 0 };
+    let tree = renderTree(tabStudy);
+    let toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.countInBars).toBe(0);
+
+    // Turning count-in on when saved countIn is 0 enables 1 bar.
+    (toolbar.props.onToggleCountIn as () => void)();
+    tree = renderTree(tabStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.countInBars).toBe(1);
+
+    // Turning it back off returns to 0.
+    (toolbar.props.onToggleCountIn as () => void)();
+    tree = renderTree(tabStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.countInBars).toBe(0);
+
+    // Changing source.countIn in editor overrides stale session toggle and preserves multi-bar value on re-enable.
+    const twoBarStudy = { ...tabStudy, countIn: 2 };
+    tree = renderTree(twoBarStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.countInBars).toBe(2);
+    (toolbar.props.onToggleCountIn as () => void)();
+    tree = renderTree(twoBarStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.countInBars).toBe(0);
+    (toolbar.props.onToggleCountIn as () => void)();
+    tree = renderTree(twoBarStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.countInBars).toBe(2);
+  });
 });
 
 describe('StudyTempo accessibility, draft-commit semantics, and cross-platform SVG icons', () => {

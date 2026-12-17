@@ -145,6 +145,7 @@ export function useStudyTabPlayback({
   const cursorPosRef = useRef<TabPos | null>(null);
   const cursorListenersRef = useRef(new Set<(pos: TabPos | null) => void>());
   const lastIterationRef = useRef(0);
+  const countingInRef = useRef(false);
   const barsRef = useRef(bars);
   const callbacksRef = useRef({
     onPassIncrement,
@@ -194,6 +195,7 @@ export function useStudyTabPlayback({
     }
     const engine = new TabPlaybackEngine();
     engine.onCursor = (bar, step, _column, iteration) => {
+      countingInRef.current = false;
       publishCursor({ bar, step });
       const pass = Math.max(0, iteration);
       if (pass > lastIterationRef.current) {
@@ -209,7 +211,11 @@ export function useStudyTabPlayback({
       });
     };
     engine.onCountInBeat = (beat, total) => {
-      if (beat === null) return;
+      if (beat === null) {
+        countingInRef.current = false;
+        return;
+      }
+      countingInRef.current = true;
       const curBar = cursorPosRef.current?.bar ?? 0;
       callbacksRef.current.onCursorUpdate({
         bar: curBar,
@@ -220,6 +226,7 @@ export function useStudyTabPlayback({
       });
     };
     engine.onEnded = () => {
+      countingInRef.current = false;
       callbacksRef.current.onPassIncrement(1);
       setIsPlaying(false);
       publishCursor(null);
@@ -227,6 +234,7 @@ export function useStudyTabPlayback({
       callbacksRef.current.onEnded();
     };
     engine.onError = (message) => {
+      countingInRef.current = false;
       setIsPlaying(false);
       callbacksRef.current.onError(message);
     };
@@ -243,6 +251,8 @@ export function useStudyTabPlayback({
       enabled: clickEnabled,
       beatsPerBar: firstBeats,
       countInBeats: countInBars > 0 ? countInBars * firstBeats : 0,
+      countInWithoutClick: true,
+      countInOnLoop: true,
     }),
     [clickEnabled, countInBars, firstBeats],
   );
@@ -289,12 +299,28 @@ export function useStudyTabPlayback({
   }, [bars.length, loopEnabled, loopRange, publishCursor]);
 
   const pause = useCallback(() => {
+    const wasCountingIn = countingInRef.current;
     engineRef.current?.stop();
     setIsPlaying(false);
+    if (!wasCountingIn) return;
+    countingInRef.current = false;
+    const curPos = cursorPosRef.current;
+    if (!curPos) {
+      callbacksRef.current.onCursorUpdate(null);
+      return;
+    }
+    const barObj = barsRef.current.find((b) => b.index === curPos.bar) ?? barsRef.current[curPos.bar];
+    callbacksRef.current.onCursorUpdate({
+      bar: curPos.bar,
+      step: curPos.step,
+      beat: deriveBeatFromStep(barObj, curPos.step),
+      pass: lastIterationRef.current,
+    });
   }, []);
 
   const stop = useCallback(() => {
     engineRef.current?.stop();
+    countingInRef.current = false;
     setIsPlaying(false);
     lastIterationRef.current = 0;
     publishCursor(null);

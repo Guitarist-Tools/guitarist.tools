@@ -158,6 +158,15 @@ class JobWorker:
         """Queue an uploaded media file for asynchronous stem separation."""
         self._queue.put((job_id, uploaded_path))
 
+    def delete_stem(self, job_id: str, stem_id: str) -> JobRecord:
+        """Serialize stem removal with re-separation and cancellation."""
+        with self._cancel_lock:
+            if self._active_job_id == job_id or job_id in self._cancelled_jobs:
+                raise JobBusyError(f"Job '{job_id}' is currently processing.")
+            updated = self._store.delete_stem(job_id, stem_id)
+        self._broker.publish(updated)
+        return updated
+
     def reseparate_job(
         self,
         job_id: str,
@@ -169,6 +178,8 @@ class JobWorker:
         """Re-queue an existing completed/failed track for in-place re-separation."""
         with self._cancel_lock:
             job = self._store.get_job(job_id)
+            if self._store.is_exporting(job_id):
+                raise JobBusyError("Wait for the ZIP export to finish before re-separating this song.")
             is_active = (
                 self._active_job_id == job_id
                 or job.status not in (JobStatus.COMPLETED, JobStatus.FAILED)

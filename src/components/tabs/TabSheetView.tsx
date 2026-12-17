@@ -1,5 +1,5 @@
 import { useSavedTunings } from '../../state/practiceContext';
-import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { TabBar, TabColumn } from '../../domain/tabModel';
 import {
   computeBarColumnGeometry,
@@ -988,6 +988,7 @@ export const TabSheetView = memo(function TabSheetView({
     endIdx: 12,
   });
   const lastCursorPosRef = useRef<TabPos | null>(activeCursor);
+  const applyCursorHighlightRef = useRef<((pos: TabPos | null) => void) | null>(null);
 
   const renderStart = shouldVirtualize
     ? Math.max(0, Math.min(virtualRange.startIdx, Math.max(0, systems.length - 1)))
@@ -1116,13 +1117,31 @@ export const TabSheetView = memo(function TabSheetView({
 
     const clearHighlight = () => {
       if (laneActiveClass) {
-        for (const el of activeLanes) el.classList.remove(laneActiveClass);
+        for (const el of activeLanes) {
+          el.classList.remove(laneActiveClass);
+          el.removeAttribute('data-playhead');
+        }
       }
       if (fretActiveClass) {
-        for (const el of activeFrets) el.classList.remove(fretActiveClass);
+        for (const el of activeFrets) {
+          el.classList.remove(fretActiveClass);
+          el.removeAttribute('data-playhead');
+        }
       }
       if (staffActiveClass) {
-        for (const el of activeStaffs) el.classList.remove(staffActiveClass);
+        for (const el of activeStaffs) {
+          el.classList.remove(staffActiveClass);
+          el.removeAttribute('data-playhead');
+        }
+      }
+      // Defensively sweep any residual playhead nodes if a measure re-rendered mid-loop drag.
+      const residual = root.querySelectorAll<HTMLElement>('[data-playhead="true"]');
+      for (let i = 0; i < residual.length; i += 1) {
+        const el = residual[i]!;
+        if (laneActiveClass) el.classList.remove(laneActiveClass);
+        if (fretActiveClass) el.classList.remove(fretActiveClass);
+        if (staffActiveClass) el.classList.remove(staffActiveClass);
+        el.removeAttribute('data-playhead');
       }
       if (activeMeasureBtn) {
         activeMeasureBtn.removeAttribute('aria-current');
@@ -1133,10 +1152,45 @@ export const TabSheetView = memo(function TabSheetView({
       activeStaffs = [];
     };
 
+    const applyHighlightOnly = (pos: TabPos | null) => {
+      clearHighlight();
+      if (!pos) return;
+      const measureEl = measureElByBar.get(pos.bar);
+      if (!measureEl) return;
+      const jumpBtn = measureEl
+        .closest('[data-bar-index]')
+        ?.querySelector<HTMLElement>('[data-measure-jump-btn="true"]');
+      if (jumpBtn) {
+        jumpBtn.setAttribute('aria-current', 'true');
+        activeMeasureBtn = jumpBtn;
+      }
+      const lane = measureEl.querySelector<HTMLElement>(`[data-col-step="${pos.step}"]`);
+      if (lane && laneActiveClass) {
+        lane.classList.add(laneActiveClass);
+        lane.setAttribute('data-playhead', 'true');
+        activeLanes.push(lane);
+      } else if (staffActiveClass) {
+        // Empty/rest bar (or bar without a matching column lane): highlight the measure staff cleanly
+        measureEl.classList.add(staffActiveClass);
+        measureEl.setAttribute('data-playhead', 'true');
+        activeStaffs.push(measureEl);
+      }
+      if (fretActiveClass) {
+        const frets = measureEl.querySelectorAll<HTMLElement>(`[data-fret-step="${pos.step}"]`);
+        for (let i = 0; i < frets.length; i += 1) {
+          const fret = frets[i]!;
+          fret.classList.add(fretActiveClass);
+          fret.setAttribute('data-playhead', 'true');
+          activeFrets.push(fret);
+        }
+      }
+    };
+    applyCursorHighlightRef.current = applyHighlightOnly;
+
     const unsub = subscribeCursor((pos) => {
       lastCursorPosRef.current = pos;
-      clearHighlight();
       if (!pos) {
+        clearHighlight();
         lastSysIdx = -1;
         return;
       }
@@ -1152,6 +1206,7 @@ export const TabSheetView = memo(function TabSheetView({
         nextSysIdx >= 0 &&
         (nextSysIdx < renderStart || nextSysIdx > renderEnd)
       ) {
+        clearHighlight();
         const targetTop = Math.max(0, (virtualLayout.offsets[nextSysIdx] ?? 0) - 8);
         if (autoScrollMode === 'container-top' && scroller && activePlaying) {
           if (Math.abs(scroller.scrollTop - targetTop) >= 4) {
@@ -1213,33 +1268,7 @@ export const TabSheetView = memo(function TabSheetView({
         }
       }
 
-      const measureEl = measureElByBar.get(pos.bar);
-      if (measureEl) {
-        const jumpBtn = measureEl
-          .closest('[data-bar-index]')
-          ?.querySelector<HTMLElement>('[data-measure-jump-btn="true"]');
-        if (jumpBtn) {
-          jumpBtn.setAttribute('aria-current', 'true');
-          activeMeasureBtn = jumpBtn;
-        }
-        const lane = measureEl.querySelector<HTMLElement>(`[data-col-step="${pos.step}"]`);
-        if (lane && laneActiveClass) {
-          lane.classList.add(laneActiveClass);
-          activeLanes.push(lane);
-        } else if (staffActiveClass) {
-          // Empty/rest bar (or bar without a matching column lane): highlight the measure staff cleanly
-          measureEl.classList.add(staffActiveClass);
-          activeStaffs.push(measureEl);
-        }
-        if (fretActiveClass) {
-          const frets = measureEl.querySelectorAll<HTMLElement>(`[data-fret-step="${pos.step}"]`);
-          for (let i = 0; i < frets.length; i += 1) {
-            const fret = frets[i]!;
-            fret.classList.add(fretActiveClass);
-            activeFrets.push(fret);
-          }
-        }
-      }
+      applyHighlightOnly(pos);
 
       if (pendingScrollTarget !== null && scroller) {
         scroller.scrollTop = pendingScrollTarget;
@@ -1255,6 +1284,7 @@ export const TabSheetView = memo(function TabSheetView({
     });
 
     return () => {
+      applyCursorHighlightRef.current = null;
       unsub();
       clearHighlight();
     };
@@ -1269,6 +1299,12 @@ export const TabSheetView = memo(function TabSheetView({
     renderEnd,
     isPlaying,
   ]);
+
+  // Re-sync imperative playhead after React updates loop/match classNames without scrolling or re-subscribing.
+  useLayoutEffect(() => {
+    if (!subscribeCursor) return;
+    applyCursorHighlightRef.current?.(lastCursorPosRef.current);
+  }, [subscribeCursor, loopEnabled, visibleLoop, matchMap]);
 
   useEffect(() => {
     if (subscribeCursor || autoScrollMode === 'none' || activeSystemIdx < 0 || !activeSystemRef.current) return;

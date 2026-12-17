@@ -1,5 +1,6 @@
+import { isStemActiveForGuitarMode } from './guitarMix';
 import { stemAudioUrl } from './tracksApi';
-import type { GuitarMixMode, StemMetadata, TrackMixState } from './types';
+import type { GuitarMixMode, StemMetadata, TrackJobRecord, TrackMixState } from './types';
 
 /** High-resolution peak count per stem so up to 16x zoomed waveform sections stay crisp. */
 export const DEFAULT_PEAK_BARS = 2400;
@@ -8,6 +9,55 @@ export interface DecodedStemSet {
   readonly buffers: Record<string, AudioBuffer>;
   readonly waveforms: Record<string, Float32Array>;
   readonly duration: number;
+}
+
+/** Stable identity token for a single separation run; unchanged by stem deletion or metadata edits. */
+export function buildSeparationToken(
+  job: Pick<TrackJobRecord, 'separation_started_at' | 'mode' | 'output_format' | 'split_guitar'>,
+): string {
+  return `${job.separation_started_at ?? ''}|${job.mode}|${job.output_format}|${job.split_guitar ? '1' : '0'}`;
+}
+
+/** Returns true iff `next` is a non-empty strict subset of `previous` from the same separation run. */
+export function isPureStemSubsetDeletion(
+  previous: readonly StemMetadata[],
+  next: readonly StemMetadata[],
+  previousSeparationToken?: string,
+  nextSeparationToken?: string,
+): boolean {
+  if (previousSeparationToken !== nextSeparationToken) return false;
+  if (next.length === 0 || next.length >= previous.length) return false;
+  for (const stem of next) {
+    const old = previous.find((s) => s.id === stem.id);
+    if (!old || old.filename !== stem.filename || old.size_bytes !== stem.size_bytes) return false;
+  }
+  return true;
+}
+
+/** Reuse decoded audio only when the new files are a strict subset of the same separation run. */
+export function remainingDecodedStems(
+  decoded: DecodedStemSet,
+  previous: readonly StemMetadata[],
+  remaining: readonly StemMetadata[],
+  previousSeparationToken?: string,
+  nextSeparationToken?: string,
+): DecodedStemSet | null {
+  if (previousSeparationToken !== nextSeparationToken) return null;
+  if (remaining.length >= previous.length) return null;
+  const buffers: Record<string, AudioBuffer> = {};
+  const waveforms: Record<string, Float32Array> = {};
+  let duration = 0;
+  for (const stem of remaining) {
+    const old = previous.find((s) => s.id === stem.id);
+    const buffer = decoded.buffers[stem.id];
+    const peaks = decoded.waveforms[stem.id];
+    if (!old || !buffer || !peaks) return null;
+    if (old.filename !== stem.filename || old.size_bytes !== stem.size_bytes) return null;
+    buffers[stem.id] = buffer;
+    waveforms[stem.id] = peaks;
+    duration = Math.max(duration, buffer.duration);
+  }
+  return { buffers, waveforms, duration };
 }
 
 /** Fetches and decodes extracted audio stems with bounded concurrency to cap peak decode memory. */
@@ -89,16 +139,12 @@ export function computeMasterWaveformPeaks(
   mixState?: Readonly<Record<string, TrackMixState>>,
 ): Float32Array | undefined {
   const included: { peaks: Float32Array; weight: number }[] = [];
-  const hasAnySolo = mixState ? stems.some((s) => mixState[s.id]?.isSolo) : false;
+  const activeStems = stems.filter((s) => isStemActiveForGuitarMode(s, hasSplitGuitar, guitarMode));
+  const hasAnySolo = activeStems.some((s) => mixState?.[s.id]?.isSolo);
 
-  for (const stem of stems) {
+  for (const stem of activeStems) {
     const peaks = waveforms[stem.id];
     if (!peaks || peaks.length === 0) continue;
-    const excludedByGuitar =
-      hasSplitGuitar &&
-      ((guitarMode === 'split' && stem.id === 'guitar') ||
-        (guitarMode === 'combined' && stem.is_sub_stem));
-    if (excludedByGuitar) continue;
 
     let weight = 1;
     if (mixState) {
@@ -166,7 +212,8 @@ export function formatTrackTime(seconds: number, options?: FormatTrackTimeOption
 }
 
 export function formatTrackFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
   const kb = bytes / 1024;
   if (kb < 1024) return `${kb.toFixed(1)} KB`;
   return `${(kb / 1024).toFixed(1)} MB`;

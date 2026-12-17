@@ -19,25 +19,54 @@ test('Tabs Exercise uses engraved TabSheetView sizing, Tabs-UI looping handles, 
   const errors = attachErrorWatchers(page);
   await page.setViewportSize({ width: 1280, height: 820 });
 
-  // Ordered toolbar controls: Play, Stop (always mounted), Loop toggle, Tempo, Speed
+  // Ordered toolbar controls: Play, Stop (always mounted), Loop toggle, Count-In toggle, Tempo, Speed
   const toolbar = page.getByRole('toolbar', { name: 'Tab player controls' });
   await expect(toolbar).toBeVisible();
   const playBtn = toolbar.getByRole('button', { name: 'Play', exact: true });
   const stopBtn = toolbar.getByRole('button', { name: 'Stop', exact: true });
   const loopBtn = toolbar.getByRole('button', { name: /Loop/i });
+  const countInBtn = toolbar.getByRole('button', { name: /Count-In/i });
   await expect(playBtn).toBeVisible();
   await expect(stopBtn).toBeVisible();
   await expect(stopBtn).toHaveAttribute('aria-disabled', 'true');
   await expect(loopBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(countInBtn).toBeVisible();
+  await expect(countInBtn).toHaveAttribute('aria-pressed', 'true');
 
-  // Verify visual ordering left-to-right: Play -> Stop -> Loop
-  const [playBox, stopBox, loopBox] = await Promise.all([
+  // Verify visual ordering left-to-right: Play -> Stop -> Loop -> Count-In
+  const [playBox, stopBox, loopBox, countInBox] = await Promise.all([
     playBtn.boundingBox(),
     stopBtn.boundingBox(),
     loopBtn.boundingBox(),
+    countInBtn.boundingBox(),
   ]);
   expect(playBox!.x).toBeLessThan(stopBox!.x);
   expect(stopBox!.x).toBeLessThan(loopBox!.x);
+  expect(loopBox!.x).toBeLessThan(countInBox!.x);
+
+  // Toggling Count-In off and back on updates pressed state cleanly.
+  await countInBtn.click();
+  await expect(countInBtn).toHaveAttribute('aria-pressed', 'false');
+  await countInBtn.click();
+  await expect(countInBtn).toHaveAttribute('aria-pressed', 'true');
+
+  // Playing with Count-In enabled shows live countdown in the status strip, then Stop clears it.
+  await playBtn.click();
+  await expect(page.getByText(/Count-In · \d+/)).toBeVisible();
+  await stopBtn.click();
+  await expect(page.getByText(/Count-In · \d+/)).toHaveCount(0);
+
+  // Moving the cursor across multiple looped columns leaves strictly one active playhead (no ghost cursors).
+  const lanes = page.locator('[data-measure-bar="0"] [data-col-step]');
+  const laneCount = await lanes.count();
+  expect(laneCount).toBeGreaterThanOrEqual(3);
+  for (let i = 0; i < Math.min(4, laneCount); i += 1) {
+    await lanes.nth(i).hover();
+    await lanes.nth(i).click();
+    await expect(page.locator('[data-col-step][data-playhead="true"]')).toHaveCount(1);
+  }
+  await stopBtn.click();
+  await expect(page.locator('[data-playhead="true"]')).toHaveCount(0);
 
   // Tempo input exposes BPM in accessible name and renders inline SVG (no SMP tofu characters).
   const tempoInput = page.getByRole('spinbutton', { name: /Tempo \(BPM\)/ });
@@ -224,6 +253,17 @@ test.describe('mobile portrait UX, compact zoom footprint, drawer clearance & WC
       const zoomBox = await zoomCapsule.boundingBox();
       expect(zoomBox!.width).toBeLessThanOrEqual(120);
       expect(zoomBox!.height).toBeLessThanOrEqual(38);
+
+      // Count-In toggle is directly accessible on mobile with a >=44px touch target.
+      const mobileCountInBtn = page.getByRole('button', { name: /Count-In/i });
+      await expect(mobileCountInBtn).toBeVisible();
+      await expect(mobileCountInBtn).toHaveAttribute('aria-pressed', 'true');
+      const countInRect = await mobileCountInBtn.boundingBox();
+      expect(countInRect!.height).toBeGreaterThanOrEqual(44);
+      await mobileCountInBtn.tap();
+      await expect(mobileCountInBtn).toHaveAttribute('aria-pressed', 'false');
+      await mobileCountInBtn.tap();
+      await expect(mobileCountInBtn).toHaveAttribute('aria-pressed', 'true');
 
       // Zero page horizontal overflow on 393px phone.
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);

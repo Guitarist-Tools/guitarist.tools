@@ -1,4 +1,5 @@
 import type { TranslationKey } from '../i18n/locales/en';
+import { isStemActiveForGuitarMode } from './guitarMix';
 import type { GuitarMixMode, StemMetadata, TrackMixState } from './types';
 
 export type MobileMixPresetId = 'full' | 'no-guitar' | 'guitar-only' | 'drums-bass';
@@ -163,14 +164,9 @@ export function getVisibleMobileStems(
   hasSplitGuitar: boolean,
   guitarMode: GuitarMixMode,
 ): StemMetadata[] {
-  const filtered = stems.filter((stem) => {
-    if (!hasSplitGuitar) return true;
-    if (guitarMode === 'split') return stem.id !== 'guitar';
-    return !stem.is_sub_stem;
-  });
-  return [...filtered].sort(
-    (a, b) => getStemVisualMeta(a).order - getStemVisualMeta(b).order,
-  );
+  return stems
+    .filter((stem) => isStemActiveForGuitarMode(stem, hasSplitGuitar, guitarMode))
+    .sort((a, b) => getStemVisualMeta(a).order - getStemVisualMeta(b).order);
 }
 
 export interface StemPresetTarget {

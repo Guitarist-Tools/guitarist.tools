@@ -26,6 +26,7 @@ import {
 import { useMobileLoopController } from '../../tracks/useMobileLoopController';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { GuitarMixMode, SmartMetronomeSettings, TrackJobRecord } from '../../tracks/types';
+import { buildSeparationToken } from '../../tracks/audioWaveforms';
 import { useMultiTrackAudio } from '../../tracks/useMultiTrackAudio';
 import { useSongAutoBalance } from '../../tracks/useSongAutoBalance';
 import { useTrackBeatMap } from '../../tracks/useTrackBeatMap';
@@ -186,6 +187,7 @@ export function MobileStemMixer({
     job.median_bpm,
     job.dominant_beats_per_bar,
     savedMixPreset,
+    buildSeparationToken(job),
   );
 
   const {

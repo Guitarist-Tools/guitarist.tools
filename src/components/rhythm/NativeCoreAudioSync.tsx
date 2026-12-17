@@ -1402,7 +1402,7 @@ export function NativeCoreAudioSync({
         </div>
       </Card>
 
-      {isPhone && timingCard}
+      {timingCard}
 
       <div className={styles.controlGrid}>
         {isPhone ? (
@@ -1417,8 +1417,6 @@ export function NativeCoreAudioSync({
           </>
         )}
       </div>
-
-      {!isPhone && timingCard}
 
       <LatencyTestBench
         hal={hal}

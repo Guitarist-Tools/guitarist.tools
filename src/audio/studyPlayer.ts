@@ -110,7 +110,7 @@ function sound(ctx: AudioContext, bus: GainNode, frame: StudyFrame, time: number
   });
 }
 
-type StudyMix = Pick<Study, 'click' | 'metronome' | 'backing'>;
+type StudyMix = Pick<Study, 'click' | 'metronome' | 'backing'> & { readonly countIn?: number };
 interface QueuedFrame { when: number; cursor: Cursor; frame?: StudyFrame }
 interface ScheduledBar { timeline: StudyTimeline; pass: number; barIndex: number; start: number }
 
@@ -147,8 +147,9 @@ export function playStudy(study: Study, range: StudyRange | undefined,
     tab.startStudyPlayback(bars, study.bpm, study.tab.bpm);
   }
   const { meter, rate } = timeline.bars[0]!;
-  const spacing = ticks([1,meter.unit]) * rate;
-  let count = study.countIn * meter.beats;
+  let spacing = ticks([1, meter.unit]) * rate;
+  let countBeatsPerBar = meter.beats;
+  let count = study.countIn * countBeatsPerBar;
   let start = ctx.currentTime + .08 + count * spacing;
   const initial: Cursor = { timeline, pass, bar: range?.from ?? 0, beat: 0, pulse: -1, chord: 0, step: -1, notes: [] };
   let cursor = initial;
@@ -167,7 +168,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   function scheduleClick({ when, cursor, frame }: QueuedFrame) {
     const voice = mix.metronome?.sound ?? metronomeSound;
     if (!frame) {
-      triggerMetronomeClick(ctx, bus, when, .44, voice, cursor.count! % meter.beats === 0, true);
+      triggerMetronomeClick(ctx, bus, when, .44, voice, cursor.count! % countBeatsPerBar === 0, true);
     } else if (frame.click && mix.click) {
       triggerMetronomeClick(ctx, bus, when, frame.click === 2 ? .4 : .19, voice, frame.click === 2, true);
     }
@@ -219,7 +220,12 @@ export function playStudy(study: Study, range: StudyRange | undefined,
 
   function rebuildPulses(now: number) {
     const first = pending.findIndex(item => item.frame && item.when > now);
-    if (first !== -1) pending.splice(first);
+    const futureCountIns: QueuedFrame[] = [];
+    if (first !== -1) {
+      for (const removed of pending.splice(first)) {
+        if (!removed.frame && removed.when > now) futureCountIns.push(removed);
+      }
+    }
     cursor = pending.at(-1)?.cursor ?? visible ?? initial;
     for (const bar of scheduledBars) {
       frames = studyBarFrames(bar.timeline, bar.barIndex, mix.metronome);
@@ -228,6 +234,10 @@ export function playStudy(study: Study, range: StudyRange | undefined,
         const frame = frames[index++]!;
         if (bar.start + frame.at > now) enqueue(frame, bar);
       }
+    }
+    if (futureCountIns.length) {
+      pending.push(...futureCountIns);
+      pending.sort((a, b) => a.when - b.when);
     }
   }
 
@@ -266,10 +276,21 @@ export function playStudy(study: Study, range: StudyRange | undefined,
             end = start + timeline.duration;
             break;
           }
-          start += timeline.duration;
+          const loopEnd = start + timeline.duration;
           pass++;
           timeline = compile();
           barIndex = 0;
+          const nextFirstBar = timeline.bars[0]!;
+          const loopCountInBars = mix.countIn ?? study.countIn;
+          if (study.loop && !timeline.response && loopCountInBars > 0) {
+            spacing = ticks([1, nextFirstBar.meter.unit]) * nextFirstBar.rate;
+            countBeatsPerBar = nextFirstBar.meter.beats;
+            count = loopCountInBars * countBeatsPerBar;
+            start = loopEnd + count * spacing;
+            cursor = { ...initial, timeline, pass, bar: range?.from ?? nextFirstBar.index };
+          } else {
+            start = loopEnd;
+          }
         }
         index = 0;
         scheduledBars.push({ timeline, pass, barIndex, start });
@@ -340,7 +361,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       if (stopped) return;
       const now = pausedAt ?? ctx.currentTime;
       const previous = mix;
-      mix = next;
+      mix = { ...next, countIn: next.countIn ?? previous.countIn };
       const changedPattern = previous.metronome !== next.metronome;
       const changedClick = changedPattern || previous.click !== next.click;
       if (pausedAt === undefined && changedClick && pending.some(item =>

@@ -112,7 +112,9 @@ vi.mock('../../audio/guitarSynth', async () => {
     configure = vi.fn();
     setLoop = vi.fn();
     start = vi.fn();
-    stop = vi.fn();
+    stop = vi.fn(() => {
+      this.onCountInBeat?.(null, 0);
+    });
     dispose = vi.fn();
     constructor() {
       mockEngines.push(this);
@@ -297,5 +299,39 @@ describe('useStudyTabPlayback hook lifecycle', () => {
     const api = RunStudyTabPlayback(opts);
     const loopFromBar2 = api.createDefaultLoop(2);
     expect(loopFromBar2?.startBar).toBe(2);
+  });
+
+  it('configures independent count-in clicks when clickEnabled is false and clears count on pause', () => {
+    const onCursorUpdate = vi.fn();
+    const opts = makeOptions({
+      clickEnabled: false,
+      countInBars: 1,
+      onCursorUpdate,
+    });
+
+    const api = RunStudyTabPlayback(opts);
+    const engine = mockEngines[0]!;
+    expect(engine.configure).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        metronome: {
+          enabled: false,
+          beatsPerBar: 4,
+          countInBeats: 4,
+          countInWithoutClick: true,
+          countInOnLoop: true,
+        },
+      }),
+    );
+
+    api.startOrResume();
+    engine.onCountInBeat?.(1, 4);
+    expect(onCursorUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ count: 4, step: -1 }),
+    );
+
+    api.pause();
+    expect(onCursorUpdate).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ count: expect.any(Number) }),
+    );
   });
 });

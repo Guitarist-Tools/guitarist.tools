@@ -76,12 +76,14 @@ let mockLiveRigState = {
   isConnecting: false,
   awaitingHeadphones: false,
   latencyMs: 4.2 as number | null,
+  outputVolumePct: 100,
   error: null as string | null,
   loadError: null as string | null,
   isNativeAvailable: true,
   selectBypass: vi.fn(),
   selectRig: vi.fn(),
   confirmHeadphones: vi.fn(),
+  setOutputVolumePct: vi.fn(),
 };
 
 vi.mock('../../audio/liveSongRigController', () => ({
@@ -161,12 +163,14 @@ describe('GlobalRigBridge', () => {
       isConnecting: false,
       awaitingHeadphones: false,
       latencyMs: 4.2,
+      outputVolumePct: 100,
       error: null,
       loadError: null,
       isNativeAvailable: true,
       selectBypass: vi.fn(),
       selectRig: vi.fn(),
       confirmHeadphones: vi.fn(),
+      setOutputVolumePct: vi.fn(),
     };
   });
 
@@ -262,5 +266,44 @@ describe('GlobalRigBridge', () => {
     expect(activateGlobalLiveRigMock).toHaveBeenCalledWith(british.id, board, {
       retryIfError: false,
     });
+  });
+
+  it('renders the 0-100% live output volume slider in the global rig bar and forwards updates', () => {
+    const setOutputVolumePct = vi.fn();
+    mockLiveRigState = {
+      ...mockLiveRigState,
+      isLive: true,
+      outputVolumePct: 60,
+      setOutputVolumePct,
+    };
+
+    const tree = renderBridge({
+      activeRigId: british.id,
+      pedalboard: british.board,
+      savedRigs,
+      showStatusBar: true,
+      skipBoardSync: false,
+      onBypass: vi.fn(),
+      onExternalStop: vi.fn(),
+      onOpenRigBuilder: vi.fn(),
+    });
+
+    const elements = collectElements(tree);
+    const slider = elements.find(
+      (el) =>
+        el.type === 'input' &&
+        (el.props as { type?: string; 'aria-label'?: string }).type === 'range' &&
+        (el.props as { 'aria-label'?: string })['aria-label'] === 'rig.live.volumeAria',
+    );
+    expect(slider).toBeDefined();
+    expect((slider!.props as { min?: number; max?: number; value?: number })).toMatchObject({
+      min: 0,
+      max: 100,
+      value: 60,
+    });
+    (slider!.props as { onChange: (e: { target: { value: string } }) => void }).onChange({
+      target: { value: '35' },
+    });
+    expect(setOutputVolumePct).toHaveBeenCalledWith(35);
   });
 });

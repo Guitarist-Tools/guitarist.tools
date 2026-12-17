@@ -40,9 +40,11 @@ export interface StudyToolbarProps {
 function CountInToggleButton({
   countInBars,
   onToggleCountIn,
+  compact = false,
 }: {
   readonly countInBars: number;
   readonly onToggleCountIn: () => void;
+  readonly compact?: boolean;
 }) {
   const { t } = useI18n();
   const enabled = countInBars > 0;
@@ -50,18 +52,20 @@ function CountInToggleButton({
     ? t(countInBars === 1 ? 'songs.countInSingular' : 'songs.countInPlural', { bars: countInBars })
     : undefined;
   const label = countInBars > 1 ? `${t('songs.countIn')} · ${countInBars}` : t('songs.countIn');
+  const title = barSummary ? `${t('songs.countIn')} (${barSummary})` : t('songs.countIn');
   return (
     <button
       type="button"
-      className={styles.tbBtn}
+      className={compact ? `${styles.tbBtn} ${styles.mobileIconBtn}` : styles.tbBtn}
       aria-pressed={enabled}
-      title={barSummary ? `${t('songs.countIn')} (${barSummary})` : t('songs.countIn')}
+      aria-label={compact ? title : undefined}
+      title={title}
       onClick={onToggleCountIn}
     >
       <span className="material-symbols-outlined" aria-hidden="true">
         timer
       </span>
-      <span>{label}</span>
+      {!compact && <span>{label}</span>}
     </button>
   );
 }
@@ -409,6 +413,8 @@ function MobileStudyToolbar({
           </span>
         </button>
 
+        <CountInToggleButton countInBars={countInBars} onToggleCountIn={onToggleCountIn} compact />
+
         <button
           type="button"
           className={`${styles.tbBtn} ${styles.mobileSpeedPill}`}
@@ -438,7 +444,6 @@ function MobileStudyToolbar({
 
       <div className={styles.mobileSubRow}>
         {!metronomeExpanded && tempoInput}
-        <CountInToggleButton countInBars={countInBars} onToggleCountIn={onToggleCountIn} />
         {metronomeButton}
         {showChordTab && onChordTabChange && (
           <label className={styles.tbToggleLabel}>

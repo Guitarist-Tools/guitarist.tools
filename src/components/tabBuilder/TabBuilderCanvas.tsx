@@ -18,6 +18,7 @@ import {
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import type { TabBar } from '../../domain/tabModel';
+import { resolveTabBarNumber } from '../../domain/tabBars';
 import type { NoteMatchStatus } from '../../domain/tabMatcher';
 import type { BarValidationResult } from '../../domain/tabValidation';
 import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
@@ -835,10 +836,16 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   const loopStartValue = loopMetrics?.startIdx ?? 0;
   const loopEndValue = loopMetrics?.endIdx ?? 0;
   const loopStartText = selection
-    ? t('tabs.barStepLabel', { bar: selection.startBar + 1, step: selection.startStep + 1 })
+    ? t('tabs.barStepLabel', {
+        bar: resolveTabBarNumber(bars, selection.startBar),
+        step: selection.startStep + 1,
+      })
     : '';
   const loopEndText = selection
-    ? t('tabs.barStepLabel', { bar: selection.endBar + 1, step: selection.endStep + 1 })
+    ? t('tabs.barStepLabel', {
+        bar: resolveTabBarNumber(bars, selection.endBar),
+        step: selection.endStep + 1,
+      })
     : '';
 
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;

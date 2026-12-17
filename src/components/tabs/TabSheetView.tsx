@@ -2,6 +2,7 @@ import { useSavedTunings } from '../../state/practiceContext';
 import { useI18n } from '../../i18n/useI18n';
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { TabBar, TabColumn } from '../../domain/tabModel';
+import { resolveTabBarNumber } from '../../domain/tabBars';
 import {
   computeBarColumnGeometry,
   DEFAULT_SHEET_WIDTH_PX,
@@ -538,7 +539,7 @@ const TabMeasureView = memo(function TabMeasureView({
                       : isPlaying
                         ? 'tabSheet.colPlayingTitle'
                         : 'tabSheet.colCursorTitle',
-                    { bar: bar.index + 1, step: col.stepInBar + 1 },
+                    { bar: barDisplayNum, step: col.stepInBar + 1 },
                   )}
                   onPointerDown={(e) => {
                     if (e.pointerType === 'touch' || e.button !== 0 || !loopEnabled) return;
@@ -1665,10 +1666,16 @@ export const TabSheetView = memo(function TabSheetView({
   const loopStartValue = loopMetrics?.startIdx ?? 0;
   const loopEndValue = loopMetrics?.endIdx ?? 0;
   const loopStartText = visibleLoop
-    ? t('tabs.barStepLabel', { bar: visibleLoop.startBar + 1, step: visibleLoop.startStep + 1 })
+    ? t('tabs.barStepLabel', {
+        bar: resolveTabBarNumber(bars, visibleLoop.startBar),
+        step: visibleLoop.startStep + 1,
+      })
     : '';
   const loopEndText = visibleLoop
-    ? t('tabs.barStepLabel', { bar: visibleLoop.endBar + 1, step: visibleLoop.endStep + 1 })
+    ? t('tabs.barStepLabel', {
+        bar: resolveTabBarNumber(bars, visibleLoop.endBar),
+        step: visibleLoop.endStep + 1,
+      })
     : '';
 
   const hasMatchEntries = useMemo(() => Object.keys(matchMap).length > 0, [matchMap]);

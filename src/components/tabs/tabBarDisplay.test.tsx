@@ -1,0 +1,178 @@
+import { createElement, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+import { blankTab } from '../../domain/studyTab';
+import { newStudy } from '../../domain/studies';
+import { createEmptyBar } from '../../domain/tabBars';
+import { DEFAULT_GUITAR_TUNING_CONFIG } from '../../domain/tuning';
+import { translateFromDict, type InterpolationVars } from '../../i18n/loader';
+import { en, type TranslationKey } from '../../i18n/locales/en';
+import { I18nContext, type I18nContextValue } from '../../i18n/useI18n';
+import { PracticeContext, type PracticeContextValue } from '../../state/practiceContext';
+import { createInitialPracticeData } from '../../state/storage';
+import { CompactTab } from '../studies/CompactTab';
+import { TabBuilderCanvas } from '../tabBuilder/TabBuilderCanvas';
+import { TabPlayer } from './TabPlayer';
+import { TabSheetView } from './TabSheetView';
+
+function wrapEn(children: ReactNode) {
+  const i18nValue: I18nContextValue = {
+    locale: 'en',
+    isLoadingLocale: false,
+    setLocale: () => undefined,
+    t: (key: TranslationKey, vars?: InterpolationVars) => translateFromDict(en, key, vars),
+  };
+  const baseData = createInitialPracticeData();
+  const data = {
+    ...baseData,
+    exercisePrefs: {
+      ...baseData.exercisePrefs,
+      tabPlayer: {
+        ...baseData.exercisePrefs.tabPlayer,
+        loopEnabled: true,
+      },
+    },
+  };
+  const practiceValue = {
+    data,
+    setPedalboard: vi.fn(),
+    setCountInEnabled: vi.fn(),
+    updateExercisePrefs: vi.fn(),
+  } as unknown as PracticeContextValue;
+
+  return createElement(
+    I18nContext.Provider,
+    { value: i18nValue },
+    createElement(PracticeContext.Provider, { value: practiceValue }, children),
+  );
+}
+
+function makeOffsetBars(startBarNumber: number, count: number) {
+  return Array.from({ length: count }, (_, index) => {
+    const bar = createEmptyBar(index, 4, 16);
+    bar.barNumber = startBarNumber + index;
+    bar.columns[0]!.notes = [{ stringIndex: 0, fret: 12, midiNote: 76, durationSteps: 2 }];
+    return bar;
+  });
+}
+
+describe('offset barNumber consistency across tab sheet, loop handles, player, and editor canvas', () => {
+  it('renders printed bar numbers in TabSheetView column tooltips and loop slider aria-valuetext', () => {
+    const bars = makeOffsetBars(57, 16);
+    const html = renderToStaticMarkup(
+      wrapEn(
+        createElement(TabSheetView, {
+          bars,
+          bpm: 163,
+          tuning: DEFAULT_GUITAR_TUNING_CONFIG,
+          activeCursor: { bar: 15, step: 14 },
+          matchMap: {},
+          loopEnabled: true,
+          loopRange: { startBar: 0, startStep: 0, endBar: 15, endStep: 14 },
+          isPlaying: false,
+          onLoopRangeChange: () => undefined,
+          onJumpToPos: () => undefined,
+        }),
+      ),
+    );
+
+    expect(html).toContain('aria-label="Bar 57"');
+    expect(html).toContain('aria-label="Bar 72"');
+    expect(html).toContain('Bar 57.1 — click to move cursor, drag to set loop');
+    expect(html).toContain('Bar 72.15 — click to move cursor, drag to set loop');
+    expect(html).not.toContain('Bar 1.1 —');
+    expect(html).not.toContain('Bar 16.15 —');
+    expect(html).toContain('aria-valuetext="Bar 57, step 1"');
+    expect(html).toContain('aria-valuetext="Bar 72, step 15"');
+    expect(html).not.toContain('aria-valuetext="Bar 1, step 1"');
+    expect(html).not.toContain('aria-valuetext="Bar 16, step 15"');
+  });
+
+  it('renders printed bar numbers in TabBuilderCanvas loop handle aria-valuetext', () => {
+    const bars = makeOffsetBars(57, 4);
+    const html = renderToStaticMarkup(
+      wrapEn(
+        createElement(TabBuilderCanvas, {
+          id: 'offset-canvas',
+          bars,
+          baseBpm: 163,
+          tuning: DEFAULT_GUITAR_TUNING_CONFIG,
+          cursor: { barIndex: 0, stepInBar: 0, stringIndex: 0 },
+          selection: { startBar: 0, startStep: 0, endBar: 3, endStep: 15 },
+          loopEnabled: true,
+          playCursor: null,
+          isPlaying: false,
+          barValidations: [],
+          editingLabelBarIndex: null,
+          editingTempoBarIndex: null,
+          onSelectCell: () => undefined,
+          onSelectionChange: () => undefined,
+          onSeekPlayCursor: () => undefined,
+          onEditBarLabel: () => undefined,
+          onCommitBarLabel: () => undefined,
+          onCancelBarLabel: () => undefined,
+          onEditBarTempo: () => undefined,
+          onCommitBarTempo: () => undefined,
+          onCancelBarTempo: () => undefined,
+          onBarContextMenu: () => undefined,
+          onInspectBarValidation: () => undefined,
+          onKeyDown: () => undefined,
+        }),
+      ),
+    );
+
+    expect(html).toContain('aria-valuetext="Bar 57, step 1"');
+    expect(html).toContain('aria-valuetext="Bar 60, step 16"');
+    expect(html).not.toContain('aria-valuetext="Bar 1, step 1"');
+  });
+
+  it('formats TabPlayer loop hint using printed bar numbers on offset tracks', () => {
+    const bars = makeOffsetBars(57, 4);
+    const html = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        wrapEn(
+          createElement(TabPlayer, {
+            track: {
+              id: 'trk-offset',
+              name: 'Guitar Solo',
+              role: 'lead',
+              bpm: 163,
+              tuning: DEFAULT_GUITAR_TUNING_CONFIG,
+              rawAscii: '',
+              bars,
+            },
+            onUpdateTrack: () => undefined,
+          }),
+        ),
+      ),
+    );
+
+    expect(html).toContain('Loop 57.1–57.16.');
+    expect(html).not.toContain('Loop 1.1–1.16.');
+  });
+
+  it('renders printed bar headings in CompactTab for offset excerpts', () => {
+    const study = newStudy('guitar', 'compact-offset');
+    const bars = makeOffsetBars(57, 4);
+    const tab = { ...blankTab(study, 'Solo'), bars };
+    const html = renderToStaticMarkup(
+      wrapEn(
+        createElement(CompactTab, {
+          tab,
+          bar: 0,
+          step: 0,
+          range: { from: 0, to: 3 },
+          onRange: () => undefined,
+        }),
+      ),
+    );
+
+    expect(html).toContain('<b>Bar 57</b>');
+    expect(html).toContain('<b>Bar 60</b>');
+    expect(html).not.toContain('<b>Bar 1</b>');
+    expect(html).not.toContain('<b>Bar 4</b>');
+  });
+});

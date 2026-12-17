@@ -88,7 +88,7 @@ vi.mock('react', async () => {
 
 interface MockEngineInstance {
   onCursor: ((bar: number, step: number, column: unknown, iteration: number) => void) | null;
-  onCountInBeat: ((beat: number | null, total: number) => void) | null;
+  onCountInBeat: ((beat: number | null, total: number, targetBar?: number) => void) | null;
   onEnded: (() => void) | null;
   onError: ((message: string) => void) | null;
   configure: ReturnType<typeof vi.fn>;
@@ -106,7 +106,7 @@ vi.mock('../../audio/guitarSynth', async () => {
   );
   class MockTabPlaybackEngine implements MockEngineInstance {
     onCursor: ((bar: number, step: number, column: unknown, iteration: number) => void) | null = null;
-    onCountInBeat: ((beat: number | null, total: number) => void) | null = null;
+    onCountInBeat: ((beat: number | null, total: number, targetBar?: number) => void) | null = null;
     onEnded: (() => void) | null = null;
     onError: ((message: string) => void) | null = null;
     configure = vi.fn();
@@ -332,6 +332,37 @@ describe('useStudyTabPlayback hook lifecycle', () => {
     api.pause();
     expect(onCursorUpdate).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ count: expect.any(Number) }),
+    );
+  });
+
+  it('syncs cursor readout to loop start when applying a loop while stopped and uses targetBar on loop-wrap count-in', () => {
+    const onCursorUpdate = vi.fn();
+    const opts = makeOptions({
+      countInBars: 1,
+      loopEnabled: false,
+      loopRange: null,
+      onCursorUpdate,
+    });
+
+    const api = RunStudyTabPlayback(opts);
+    const engine = mockEngines[0]!;
+
+    // User previously jumped to the final bar (bar 3), then applies a loop starting at bar 0 while stopped
+    api.jumpToPos({ bar: 3, step: 8 });
+    expect(onCursorUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ bar: 3, step: 8 }),
+    );
+
+    api.applyLoopChange(true, { startBar: 0, startStep: 0, endBar: 3, endStep: 14 });
+    expect(onCursorUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ bar: 0, step: 0, beat: 0 }),
+    );
+
+    // During a loop-wrap count-in, targetBar overrides stale cursorPosRef bar 3
+    api.jumpToPos({ bar: 3, step: 14 });
+    engine.onCountInBeat?.(1, 4, 0);
+    expect(onCursorUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ bar: 0, step: -1, count: 4 }),
     );
   });
 });

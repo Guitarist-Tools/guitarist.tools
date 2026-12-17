@@ -1,6 +1,43 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { newStudy, reviseStudy, type Study } from '../src/domain/studies';
+import { blankTab } from '../src/domain/studyTab';
+import { createEmptyBar } from '../src/domain/tabBars';
 import { attachErrorWatchers, gotoAppRoute, initTheme, stubExternalNetwork } from './helpers';
+
+function makeOffsetExcerptStudy(): Study {
+  const study = newStudy('guitar', 'custom-paranoid-solo');
+  study.title = 'Paranoid · Guitar Solo · Bars 57–72';
+  study.views = ['tab'];
+  study.bpm = 163;
+  study.countIn = 0;
+  study.meters = Array.from({ length: 16 }, () => study.meters[0]!);
+  const tab = blankTab(study, study.title);
+  tab.bars = Array.from({ length: 16 }, (_, index) => {
+    const bar = createEmptyBar(index, 4, 16);
+    bar.barNumber = 57 + index;
+    bar.columns[0]!.notes.push({ stringIndex: 0, fret: 12, midiNote: 76, durationSteps: 2 });
+    if (index === 15) {
+      bar.columns[14]!.notes.push({ stringIndex: 0, fret: 15, midiNote: 79, durationSteps: 2 });
+    }
+    return bar;
+  });
+  return { ...study, tab };
+}
+
+async function openSeededStudy(page: Page, study: Study) {
+  await page.addInitScript(row => {
+    localStorage.setItem(
+      'guitarist_tools_v2_data',
+      JSON.stringify({ version: 2, workspaceMode: { instrument: 'guitar', profile: 'advanced' } }),
+    );
+    localStorage.setItem(
+      'guitarist_tools_studies_fallback_v1',
+      JSON.stringify({ studies: [row], replace: true }),
+    );
+  }, reviseStudy(study));
+  await gotoAppRoute(page, '#/exercises?tab=' + study.id, 'excerpt=1');
+}
 
 test.beforeEach(async ({ page }) => {
   await stubExternalNetwork(page);
@@ -302,4 +339,43 @@ test.describe('mobile portrait UX, compact zoom footprint, drawer clearance & WC
       errors.assertClean();
     });
   }
+});
+
+test('offset excerpt study (Bars 57–72) renders matching bar counter and loop numbering', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await openSeededStudy(page, makeOffsetExcerptStudy());
+
+  await expect(page.getByText('Bar 57 / 72')).toBeVisible();
+  await expect(page.getByText('Bar 57 / 16')).toHaveCount(0);
+
+  // Drag a loop across Bar 57 step 1 through Bar 72 step 15
+  const startLane = page.locator('[data-measure-bar="0"] [data-col-step="0"]');
+  const endLane = page.locator('[data-measure-bar="15"] [data-col-step="14"]');
+  await startLane.dragTo(endLane);
+
+  await expect(page.getByText('Loop 57.1 – 72.15')).toBeVisible();
+  await expect(page.locator('[data-loop-handle="start"]')).toHaveAttribute(
+    'aria-valuetext',
+    'Bar 57, step 1',
+  );
+  await expect(page.locator('[data-loop-handle="end"]')).toHaveAttribute(
+    'aria-valuetext',
+    'Bar 72, step 15',
+  );
+
+  // Seek to Bar 72 beat 1 inside the active loop: transport must show Bar 72 / 72 (never Bar 72 / 16)
+  await page.locator('[data-measure-bar="15"] [data-col-step="0"]').click();
+  await expect(page.getByText('Bar 72 / 72')).toBeVisible();
+  await expect(page.getByText('Bar 72 / 16')).toHaveCount(0);
+
+  // Play and stop cleanly without any invalid Bar X / 16 readout
+  const toolbar = page.getByRole('toolbar', { name: 'Tab player controls' });
+  await toolbar.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(toolbar.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await expect(page.getByText(/Bar \d+ \/ 16/)).toHaveCount(0);
+  await toolbar.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByText('Bar 57 / 72')).toBeVisible();
+
+  errors.assertClean();
 });

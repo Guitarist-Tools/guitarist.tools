@@ -79,7 +79,12 @@ pub fn query_os_input_gain(device_name: Option<&str>) -> OsInputGainInfo {
     {
         macos::query_os_input_gain(device_name)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "ios")]
+    {
+        let _ = device_name;
+        ios::query_os_input_gain()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     {
         let _ = device_name;
         OsInputGainInfo::unavailable()
@@ -99,10 +104,62 @@ pub fn set_os_input_gain(
     {
         macos::set_os_input_gain(device_name, clamped)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "ios")]
+    {
+        let _ = device_name;
+        ios::set_os_input_gain(clamped)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     {
         let _ = (device_name, clamped);
         Err("OS input gain control is not supported on this platform.".into())
+    }
+}
+
+#[cfg(target_os = "ios")]
+mod ios {
+    use objc2_avf_audio::AVAudioSession;
+
+    use super::OsInputGainInfo;
+
+    pub fn query_os_input_gain() -> OsInputGainInfo {
+        // SAFETY: `AVAudioSession::sharedInstance`, `isInputGainSettable`, and `inputGain`
+        // are thread-safe AVFAudio session queries returning plain scalar values.
+        unsafe {
+            let session = AVAudioSession::sharedInstance();
+            if !session.isInputGainSettable() {
+                return OsInputGainInfo::unavailable();
+            }
+            let gain = session.inputGain();
+            OsInputGainInfo {
+                available: true,
+                scalar: if gain.is_finite() {
+                    gain.clamp(0.0, 1.0)
+                } else {
+                    1.0
+                },
+                db: None,
+                min_db: None,
+                max_db: None,
+            }
+        }
+    }
+
+    pub fn set_os_input_gain(scalar: f32) -> Result<OsInputGainInfo, String> {
+        // SAFETY: `AVAudioSession::sharedInstance` and `setInputGain_error` are standard
+        // thread-safe AVFAudio APIs returning a typed `Result<(), Retained<NSError>>`.
+        unsafe {
+            let session = AVAudioSession::sharedInstance();
+            if !session.isInputGainSettable() {
+                return Err(
+                    "This iOS audio input does not support adjustable OS input gain.".into(),
+                );
+            }
+            session
+                .setInputGain_error(scalar)
+                .map_err(|e| format!("iOS failed to set AVAudioSession input gain: {e}"))?;
+            Ok(query_os_input_gain())
+        }
     }
 }
 

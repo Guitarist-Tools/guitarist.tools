@@ -230,6 +230,18 @@ export async function deleteTrackJob(apiBaseUrl: string, jobId: string): Promise
   }
 }
 
+export async function deleteTrackStem(
+  apiBaseUrl: string,
+  jobId: string,
+  stemId: string,
+): Promise<TrackJobRecord> {
+  // Browsers resolve "/stems/.." to the whole-song DELETE route.
+  if (!stemId || stemId === '.' || stemId === '..') throw new Error('Invalid stem ID');
+  const response = await fetchWithTimeout(stemAudioUrl(apiBaseUrl, jobId, stemId), { method: 'DELETE' });
+  if (!response.ok) throw new Error(await parseErrorMessage(response));
+  return (await response.json()) as TrackJobRecord;
+}
+
 /** Persists user-edited song title, artist, and album metadata on an extracted track job. */
 export async function updateTrackJobMetadata(
   apiBaseUrl: string,

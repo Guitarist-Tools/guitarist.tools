@@ -53,6 +53,7 @@ export interface DesktopHarnessOptions {
   readonly updater?: DesktopUpdaterMockConfig;
   readonly audioDevices?: DesktopAudioDevicesMockConfig;
   readonly extraJobCount?: number;
+  readonly initialStemIds?: readonly string[];
   readonly initialDocsByDir?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly corruptDocKeys?: readonly string[];
   readonly tabAiKeyStoreAvailable?: boolean;
@@ -189,7 +190,9 @@ export async function installDesktopHarness(
       created_at: '2026-12-01T12:00:00Z',
       updated_at: '2026-12-01T12:00:00Z',
       error_message: null,
-      stems: DEFAULT_STEMS,
+      stems: options.initialStemIds
+        ? DEFAULT_STEMS.filter((stem) => options.initialStemIds?.includes(stem.id))
+        : DEFAULT_STEMS,
       beat_map_status: 'ready',
       median_bpm: 120,
       dominant_beats_per_bar: 4,
@@ -314,9 +317,35 @@ export async function installDesktopHarness(
       return;
     }
 
+    const reseparateMatch = /^\/jobs\/([^/]+)\/reseparate$/.exec(path);
+    if (reseparateMatch && method === 'POST') {
+      const jobId = decodeURIComponent(reseparateMatch[1]!);
+      const job = jobs.find((j) => j.id === jobId);
+      if (!job) {
+        await route.fulfill({ status: 404, json: { detail: 'Job not found' } });
+        return;
+      }
+      // Complete immediately, using the source song to regenerate the full set.
+      job.stems = DEFAULT_STEMS;
+      job.mode = (route.request().postDataJSON() as { mode: string }).mode;
+      await route.fulfill({ json: job });
+      return;
+    }
+
     const stemMatch = /^\/jobs\/([^/]+)\/stems\/([^/]+)$/.exec(path);
     if (stemMatch) {
       const stemId = decodeURIComponent(stemMatch[2]!);
+      if (method === 'DELETE') {
+        const jobId = decodeURIComponent(stemMatch[1]!);
+        const job = jobs.find((j) => j.id === jobId);
+        if (!job?.stems.some((stem) => stem.id === stemId)) {
+          await route.fulfill({ status: 404, json: { detail: 'Stem not found' } });
+          return;
+        }
+        job.stems = job.stems.filter((stem) => stem.id !== stemId);
+        await route.fulfill({ json: job });
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'audio/wav',

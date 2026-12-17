@@ -27,6 +27,8 @@ interface StemTrackRowProps {
   readonly onVolumeChange: (stemId: string, volume: number) => void;
   readonly onToggleMute: (stemId: string) => void;
   readonly onToggleSolo: (stemId: string) => void;
+  readonly onRequestDelete?: (target: { stem: StemMetadata; label: string }) => void;
+  readonly deleteDisabled?: boolean;
   readonly onResetStem: (stemId: string) => void;
   readonly onSeekRatio: (ratio: number, snapToBar: boolean) => void;
   readonly onWheelNavigate?: (
@@ -55,6 +57,8 @@ export const StemTrackRow = memo(function StemTrackRow({
   onToggleMute,
   onToggleSolo,
   onResetStem,
+  onRequestDelete,
+  deleteDisabled,
   onSeekRatio,
   onWheelNavigate,
 }: StemTrackRowProps) {
@@ -158,17 +162,38 @@ export const StemTrackRow = memo(function StemTrackRow({
         />
       </div>
 
-      <a
-        href={stemAudioUrl(apiBaseUrl, jobId, stem.id, true)}
-        download
-        className={styles.stemDownloadLink}
-        aria-label={t('songs.downloadStemAria', { stem: stemLabel })}
-        title={t('songs.downloadStemTitle', { stem: stemLabel })}
-      >
-        <span className="material-symbols-outlined" aria-hidden="true">
+      <div className={styles.stemActions}>
+        <a
+          href={stemAudioUrl(apiBaseUrl, jobId, stem.id, true)}
           download
-        </span>
-      </a>
+          className={styles.stemDownloadLink}
+          aria-label={t('songs.downloadStemAria', { stem: stemLabel })}
+          title={t('songs.downloadStemTitle', { stem: stemLabel })}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            download
+          </span>
+        </a>
+        {onRequestDelete && (
+          <button
+            type="button"
+            className={styles.stemDeleteButton}
+            disabled={deleteDisabled}
+            aria-haspopup="dialog"
+            aria-label={t('songs.deleteStemAria', { stem: stemLabel })}
+            title={t('songs.deleteStemAria', { stem: stemLabel })}
+            onClick={(event) => {
+              // WebKit doesn't focus clicked buttons. Give the dialog a return target.
+              event.currentTarget.focus({ preventScroll: true });
+              onRequestDelete({ stem, label: stemLabel });
+            }}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              delete
+            </span>
+          </button>
+        )}
+      </div>
     </li>
   );
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { computeMasterWaveformPeaks, formatTrackTime } from './audioWaveforms';
+import { computeMasterWaveformPeaks, formatTrackTime, remainingDecodedStems } from './audioWaveforms';
+import { hasGuitarMixModes } from './guitarMix';
 import type { StemMetadata } from './types';
 
 function makeStem(id: string, isSub = false): StemMetadata {
@@ -16,7 +17,55 @@ function makeStem(id: string, isSub = false): StemMetadata {
   };
 }
 
+describe('remainingDecodedStems', () => {
+  const drums = makeStem('drums');
+  const piano = makeStem('piano');
+  const decoded = {
+    buffers: { drums: { duration: 2 } as AudioBuffer, piano: { duration: 3 } as AudioBuffer },
+    waveforms: { drums: new Float32Array([1]), piano: new Float32Array([0]) },
+    duration: 3,
+  };
+
+  it('reuses the surviving buffers and peaks and drops the deleted stem', () => {
+    const kept = remainingDecodedStems(decoded, [drums, piano], [drums]);
+    expect(Object.keys(kept!.buffers)).toEqual(['drums']);
+    expect(Object.keys(kept!.waveforms)).toEqual(['drums']);
+    expect(kept!.buffers.drums).toBe(decoded.buffers.drums);
+    expect(kept!.waveforms.drums).toBe(decoded.waveforms.drums);
+    expect(kept!.duration).toBe(2);
+  });
+
+  it('forces a fresh decode for changed or regenerated files', () => {
+    expect(remainingDecodedStems(decoded, [drums, piano], [{ ...drums, size_bytes: 12 }])).toBeNull();
+    expect(remainingDecodedStems(decoded, [drums, piano], [{ ...drums, filename: 'new.mp3' }])).toBeNull();
+    expect(remainingDecodedStems(decoded, [drums], [drums, piano])).toBeNull();
+  });
+});
+
 describe('computeMasterWaveformPeaks', () => {
+  it('keeps Rhythm separate from Full Guitar after deleting Lead and ignores hidden solos', () => {
+    const guitar = makeStem('guitar');
+    const rhythm = makeStem('rhythm_guitar', true);
+    const stems = [guitar, rhythm, makeStem('drums')];
+    const waveforms = {
+      guitar: new Float32Array([0, 0, 1]),
+      rhythm_guitar: new Float32Array([1, 0, 0]),
+      drums: new Float32Array([0, 1, 0]),
+    };
+    const mix = {
+      guitar: { volume: 1, isMuted: false, isSolo: true },
+      rhythm_guitar: { volume: 0.5, isMuted: false, isSolo: false },
+      drums: { volume: 1, isMuted: false, isSolo: false },
+    };
+
+    const hasSplit = hasGuitarMixModes(stems);
+    expect(hasSplit).toBe(true);
+    expect(computeMasterWaveformPeaks(waveforms, stems, 'split', hasSplit, mix))
+      .toEqual(new Float32Array([0.5, 1, 0]));
+    expect(hasGuitarMixModes([guitar])).toBe(false);
+    expect(hasGuitarMixModes([rhythm])).toBe(false);
+  });
+
   it('blends active stems into a normalized full-song waveform without double-counting split guitar', () => {
     const stems = [
       makeStem('drums'),

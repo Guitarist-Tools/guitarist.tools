@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import shutil
 import subprocess
 import time
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -277,6 +279,22 @@ def test_reseparate_upgrades_job_in_place_and_preserves_metadata_and_beat_map(
         assert stem_res.status_code == 200
         assert stem_res.headers.get("cache-control") == "no-store"
 
+        piano_url = f"/api/jobs/{job_id}/stems/piano"
+        deleted = client.delete(piano_url)
+        assert deleted.status_code == 200
+        assert deleted.json()["stems"] == [
+            stem for stem in done_initial["stems"] if stem["id"] != "piano"
+        ]
+        assert client.get(f"/api/jobs/{job_id}").json() == deleted.json()
+        assert client.get(piano_url).status_code == 404
+        assert client.delete(piano_url).status_code == 404
+        assert not (settings.storage_dir / job_id / "stems" / "piano.wav").exists()
+        assert (settings.storage_dir / job_id / "source.wav").read_bytes() == sample_wav.read_bytes()
+        assert not cached_zips[0].exists()
+        rebuilt = client.get(f"/api/jobs/{job_id}/download")
+        with zipfile.ZipFile(io.BytesIO(rebuilt.content)) as archive:
+            assert set(archive.namelist()) == {s["filename"] for s in deleted.json()["stems"]}
+
         health_res = client.get("/api/health")
         assert health_res.status_code == 200
         assert isinstance(health_res.json()["roformer_six_stem_supported"], bool)
@@ -308,6 +326,8 @@ def test_reseparate_upgrades_job_in_place_and_preserves_metadata_and_beat_map(
 
         # Old WAV stems and stale stems ZIP cache must be cleaned up after format change
         stems_files = {p.name for p in (settings.storage_dir / job_id / "stems").iterdir()}
+        assert "piano.mp3" in stems_files
+        assert client.get(piano_url).status_code == 200
         assert all(name.endswith(".mp3") for name in stems_files)
         assert list((settings.storage_dir / job_id).glob("*_stems.zip")) == []
 
@@ -334,6 +354,7 @@ def test_reseparate_rejects_busy_job_with_409(tmp_path: Path) -> None:
             json={"mode": "ultra_roformer_6s"},
         )
         assert res.status_code == 409
+        assert client.delete("/api/jobs/busy-job/stems/piano").status_code == 409
 
 
 def test_reseparate_rejects_missing_source_audio_with_422(tmp_path: Path) -> None:

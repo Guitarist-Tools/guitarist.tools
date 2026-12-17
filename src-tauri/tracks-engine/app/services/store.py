@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sqlite3
 import threading
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,9 +17,11 @@ from app.errors import (
     ArtworkNotFoundError,
     BeatMapNotFoundError,
     FileTooLargeError,
+    JobBusyError,
     JobNotFoundError,
     SourceAudioUnavailableError,
     StemNotFoundError,
+    TracksError,
     UnsupportedMediaError,
 )
 from app.models import (
@@ -107,6 +112,17 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _is_generated_stem(directory: Path, stem: StemMetadata) -> bool:
+    """Only accept the flat output filenames written by the encoder."""
+    path = directory / stem.filename
+    return (
+        re.fullmatch(r"[a-z0-9_-]+", stem.id) is not None
+        and stem.filename == f"{stem.id}.{stem.format.value}"
+        and not path.is_symlink()
+        and path.is_file()
+    )
+
+
 class JobStore:
     """Thread-safe SQLite store and per-job artifact directory manager."""
 
@@ -114,6 +130,7 @@ class JobStore:
         self._database_path = database_path
         self._storage_dir = storage_dir
         self._lock = threading.RLock()
+        self._active_exports: set[str] = set()
         self._storage_dir.mkdir(parents=True, exist_ok=True)
         self._database_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
@@ -378,6 +395,57 @@ class JobStore:
             raise StemNotFoundError(f"Stem file '{stem.filename}' is missing on disk.")
         return stem, stem_path
 
+    def delete_stem(self, job_id: str, stem_id: str) -> JobRecord:
+        """Remove one encoded stem, retaining the source and re-separation settings."""
+        with self._lock:
+            job = self.get_job(job_id)
+            if job.status != JobStatus.COMPLETED or job.beat_map_status == BeatMapStatus.ANALYZING:
+                raise JobBusyError("Stems can only be deleted from a completed song.")
+
+            if job_id in self._active_exports:
+                raise JobBusyError("Wait for the ZIP export to finish before deleting a stem.")
+
+            directory = self.stems_dir(job_id)
+            target = next((stem for stem in job.stems if stem.id == stem_id), None)
+            if (
+                target is None
+                or not re.fullmatch(r"[A-Za-z0-9_-]+", job_id)
+                or directory.resolve() != self._storage_dir.resolve() / job_id / "stems"
+                or not _is_generated_stem(directory, target)
+            ):
+                raise StemNotFoundError("No matching generated stem file was found.")
+
+            remaining = tuple(
+                stem.model_copy(update={"is_sub_stem": False, "parent_stem": None})
+                if stem.parent_stem == stem_id
+                else stem
+                for stem in job.stems
+                if stem.id != stem_id
+            )
+            if not any(
+                _is_generated_stem(directory, stem)
+                and (directory / stem.filename).stat().st_size > 0
+                for stem in remaining
+            ):
+                raise TracksError("Keep at least one playable stem in the song.", status_code=409)
+
+            path = directory / target.filename
+            if self.resolve_reseparation_source(job_id).resolve() == path.resolve():
+                raise SourceAudioUnavailableError("Cannot delete the song’s source audio.")
+
+            # Commit first so a failed SQLite write never costs the user audio.
+            try:
+                self.invalidate_stems_zip(job_id)
+                updated = self.update_job(job_id, stems=remaining)
+            except (OSError, sqlite3.Error) as exc:
+                raise TracksError("Could not update the song. The stem file was kept.") from exc
+            try:
+                path.unlink()
+            except OSError as exc:
+                self._save_record(job)
+                raise TracksError("Could not delete the stem file. Close it and try again.") from exc
+            return updated
+
     def resolve_reseparation_source(self, job_id: str) -> Path:
         """Return reusable source.* or normalized.wav audio path for in-place re-separation."""
         self.get_job(job_id)
@@ -396,6 +464,19 @@ class JobStore:
         """Delete cached stem ZIP archives so future exports reflect newly separated stems."""
         for archive in self.job_dir(job_id).glob("*_stems.zip"):
             archive.unlink(missing_ok=True)
+
+    @contextmanager
+    def exporting_stems(self, job_id: str) -> Iterator[None]:
+        """Reserve this song's ZIP path without blocking unrelated jobs."""
+        with self._lock:
+            if job_id in self._active_exports:
+                raise JobBusyError("A ZIP export is already in progress for this song.")
+            self._active_exports.add(job_id)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._active_exports.remove(job_id)
 
     def build_stems_zip(self, job_id: str) -> Path:
         """Package all completed stems for a job into a cached ZIP archive."""

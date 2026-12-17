@@ -1,3 +1,4 @@
+import { isStemActiveForGuitarMode } from './guitarMix';
 import { stemAudioUrl } from './tracksApi';
 import type { GuitarMixMode, StemMetadata, TrackMixState } from './types';
 
@@ -8,6 +9,29 @@ export interface DecodedStemSet {
   readonly buffers: Record<string, AudioBuffer>;
   readonly waveforms: Record<string, Float32Array>;
   readonly duration: number;
+}
+
+/** Reuse decoded audio only when the new files are a strict subset of the old ones. */
+export function remainingDecodedStems(
+  decoded: DecodedStemSet,
+  previous: readonly StemMetadata[],
+  remaining: readonly StemMetadata[],
+): DecodedStemSet | null {
+  if (remaining.length >= previous.length) return null;
+  const buffers: Record<string, AudioBuffer> = {};
+  const waveforms: Record<string, Float32Array> = {};
+  let duration = 0;
+  for (const stem of remaining) {
+    const old = previous.find((s) => s.id === stem.id);
+    const buffer = decoded.buffers[stem.id];
+    const peaks = decoded.waveforms[stem.id];
+    if (!old || !buffer || !peaks) return null;
+    if (old.filename !== stem.filename || old.size_bytes !== stem.size_bytes) return null;
+    buffers[stem.id] = buffer;
+    waveforms[stem.id] = peaks;
+    duration = Math.max(duration, buffer.duration);
+  }
+  return { buffers, waveforms, duration };
 }
 
 /** Fetches and decodes extracted audio stems with bounded concurrency to cap peak decode memory. */
@@ -89,16 +113,12 @@ export function computeMasterWaveformPeaks(
   mixState?: Readonly<Record<string, TrackMixState>>,
 ): Float32Array | undefined {
   const included: { peaks: Float32Array; weight: number }[] = [];
-  const hasAnySolo = mixState ? stems.some((s) => mixState[s.id]?.isSolo) : false;
+  const activeStems = stems.filter((s) => isStemActiveForGuitarMode(s, hasSplitGuitar, guitarMode));
+  const hasAnySolo = activeStems.some((s) => mixState?.[s.id]?.isSolo);
 
-  for (const stem of stems) {
+  for (const stem of activeStems) {
     const peaks = waveforms[stem.id];
     if (!peaks || peaks.length === 0) continue;
-    const excludedByGuitar =
-      hasSplitGuitar &&
-      ((guitarMode === 'split' && stem.id === 'guitar') ||
-        (guitarMode === 'combined' && stem.is_sub_stem));
-    if (excludedByGuitar) continue;
 
     let weight = 1;
     if (mixState) {

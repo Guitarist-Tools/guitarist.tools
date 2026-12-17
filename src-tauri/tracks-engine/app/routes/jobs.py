@@ -10,8 +10,10 @@ from pathlib import Path
 from typing import AsyncIterator, Literal
 
 from fastapi import APIRouter, File, Form, Query, Request, UploadFile, status
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
+from starlette.types import Receive, Scope, Send
 
 from app.config import AppSettings, supports_roformer_six_stem
 from app.engines.beat_tracker import BeatTracker
@@ -44,6 +46,21 @@ MEDIA_TYPE_BY_FORMAT = {
     OutputFormat.WAV: "audio/wav",
     OutputFormat.MP3: "audio/mpeg",
 }
+
+
+class _StemExportResponse(Response):
+    """Reserve the archive through compression and the final response byte or disconnect."""
+
+    def __init__(self, store: JobStore, job_id: str) -> None:
+        super().__init__()
+        self._store = store
+        self._job_id = job_id
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        with self._store.exporting_stems(self._job_id):
+            path = await run_in_threadpool(self._store.build_stems_zip, self._job_id)
+            response = FileResponse(path, media_type="application/zip", filename=path.name)
+            await response(scope, receive, send)
 
 
 def build_jobs_router(
@@ -155,6 +172,11 @@ def build_jobs_router(
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
+    @router.delete("/jobs/{job_id}/stems/{stem_id}", response_model=JobRecord)
+    def delete_stem(job_id: str, stem_id: str) -> JobRecord:
+        """Remove one generated stem while retaining the song for re-separation."""
+        return worker.delete_stem(job_id, stem_id)
+
     @router.get("/jobs/{job_id}/stems/{stem_id}")
     def download_stem(job_id: str, stem_id: str, download: bool = False) -> FileResponse:
         """Stream or download an individual extracted audio stem with Range support."""
@@ -169,14 +191,9 @@ def build_jobs_router(
         )
 
     @router.get("/jobs/{job_id}/download")
-    def download_all_stems(job_id: str) -> FileResponse:
+    def download_all_stems(job_id: str) -> Response:
         """Download a ZIP archive containing all extracted stems for a job."""
-        zip_path = store.build_stems_zip(job_id)
-        return FileResponse(
-            path=zip_path,
-            media_type="application/zip",
-            filename=zip_path.name,
-        )
+        return _StemExportResponse(store, job_id)
 
     @router.get("/jobs/{job_id}/artwork")
     def get_job_artwork(job_id: str) -> FileResponse:

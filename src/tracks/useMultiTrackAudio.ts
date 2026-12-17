@@ -6,6 +6,7 @@ import {
   type TrackMixPreset,
 } from '../domain/trackStudioPrefs';
 import type { EffectiveBeat } from './beatMapMath';
+import { hasGuitarMixModes, isStemActiveForGuitarMode } from './guitarMix';
 import {
   computePitchRestorerLatencySec,
   createPitchPreservingNode,
@@ -31,7 +32,7 @@ import type {
   StemMetadata,
   TrackMixState,
 } from './types';
-import { loadAndDecodeStems } from './audioWaveforms';
+import { loadAndDecodeStems, remainingDecodedStems, type DecodedStemSet } from './audioWaveforms';
 import { isAudioContextInterrupted } from './recordingUtils';
 
 const ATOMIC_START_LEAD_SEC = 0.03;
@@ -109,16 +110,6 @@ function buildInitialMixState(
     initial[stem.id] = { volume, isMuted, isSolo };
   }
   return initial;
-}
-
-function isStemActiveForGuitarMode(
-  stem: StemMetadata,
-  hasSplitGuitar: boolean,
-  guitarMode: GuitarMixMode,
-): boolean {
-  if (!hasSplitGuitar) return true;
-  if (guitarMode === 'split') return stem.id !== 'guitar';
-  return !stem.is_sub_stem;
 }
 
 function computeEffectiveGain(
@@ -317,8 +308,7 @@ export function useMultiTrackAudio(
   fallbackBeatsPerBar?: number | null,
   initialMixPreset?: TrackMixPreset,
 ): MultiTrackAudioController {
-  const hasSplitGuitar =
-    stems.some((s) => s.id === 'lead_guitar') && stems.some((s) => s.id === 'guitar');
+  const hasSplitGuitar = hasGuitarMixModes(stems);
 
   const initialMasterVol =
     typeof initialMixPreset?.masterVolume === 'number' &&
@@ -360,7 +350,10 @@ export function useMultiTrackAudio(
   const activePlaybackRateRef = useRef(initialPlaybackRate);
   const mixStateRef = useRef(mixState);
   const guitarModeRef = useRef(guitarMode);
-  const buffersRef = useRef<Record<string, AudioBuffer>>({});
+  const decodedRef = useRef<{
+    stems: readonly StemMetadata[];
+    audio: DecodedStemSet;
+  } | null>(null);
   const activeNodesRef = useRef<ActiveNodes | null>(null);
   const countInGainRef = useRef<GainNode | null>(null);
   const beatSchedulerRef = useRef<TrackBeatScheduler | null>(null);
@@ -646,9 +639,36 @@ export function useMultiTrackAudio(
   const stemsKey = stems
     .map((s) => `${s.id}:${s.filename ?? ''}:${s.size_bytes ?? 0}`)
     .join('|');
+  // A stem can disappear while the mixer stays mounted. Keep the other faders in place.
+  const [previousStemsKey, setPreviousStemsKey] = useState(stemsKey);
+  if (previousStemsKey !== stemsKey) {
+    setPreviousStemsKey(stemsKey);
+    setIsLoading(stems.length > 0);
+    setLoadError(null);
+    setIsPlaying(false);
+    setCountInState(null);
+    setLoopPass(1);
+    setWaveforms({});
+    setDuration(0);
+    const nextMix = buildInitialMixState(stems, initialMixPreset);
+    for (const { id } of stems) {
+      if (mixState[id]) nextMix[id] = mixState[id];
+    }
+    setMixState(nextMix);
+  }
+
+  // Decoded audio can survive a deletion, but never a change of song or engine.
+  useEffect(() => () => {
+    decodedRef.current = null;
+  }, [apiBaseUrl, jobId]);
 
   useEffect(() => {
     const currentStems = stemsRef.current;
+    const previous = decodedRef.current;
+    const retained = previous
+      ? remainingDecodedStems(previous.audio, previous.stems, currentStems)
+      : null;
+    decodedRef.current = null;
     const abortController = new AbortController();
     let isCancelled = false;
 
@@ -659,17 +679,15 @@ export function useMultiTrackAudio(
         (window.matchMedia?.('(pointer: coarse)')?.matches || window.innerWidth <= 640);
       const decodeConcurrency = isCompactTouch ? 1 : 2;
 
-      void loadAndDecodeStems(
-        ctx,
-        apiBaseUrl,
-        jobId,
-        currentStems,
-        abortController.signal,
-        decodeConcurrency,
-      )
+      const loading = retained
+        ? Promise.resolve(retained)
+        : loadAndDecodeStems(
+            ctx, apiBaseUrl, jobId, currentStems, abortController.signal, decodeConcurrency,
+          );
+      void loading
         .then((decoded) => {
           if (isCancelled) return;
-          buffersRef.current = decoded.buffers;
+          decodedRef.current = { stems: currentStems, audio: decoded };
           durationRef.current = decoded.duration;
           setWaveforms(decoded.waveforms);
           setDuration(decoded.duration);
@@ -704,8 +722,13 @@ export function useMultiTrackAudio(
       playSessionIdRef.current += 1;
       const wasPlaying = isPlayingRef.current;
       isPlayingRef.current = false;
+      if (wasPlaying || currentTimeRef.current > 0) {
+        pendingSeekRef.current = currentTimeRef.current;
+        offsetSecondsRef.current = currentTimeRef.current;
+      }
+      pendingCountInRestartRef.current = null;
+      durationRef.current = 0;
       stopActiveSources();
-      buffersRef.current = {};
       const busToDisconnect = mixOutputBusRef.current;
       mixOutputBusRef.current = null;
       const analyserToDisconnect = masterAnalyserRef.current;
@@ -771,6 +794,8 @@ export function useMultiTrackAudio(
       const launch = () => {
         if (sessionId !== playSessionIdRef.current || audioContextRef.current !== ctx) return;
 
+        const buffers = decodedRef.current?.audio.buffers;
+        if (!buffers) return;
         const stemDestination = stemInputBusRef.current ?? mixOutputBus;
         const rate = playbackRateRef.current;
         activePlaybackRateRef.current = rate;
@@ -814,7 +839,7 @@ export function useMultiTrackAudio(
               ctx,
               stemDestination,
               stems,
-              buffersRef.current,
+              buffers,
               latestMixState,
               hasSplitGuitar,
               latestGuitarMode,
@@ -863,7 +888,7 @@ export function useMultiTrackAudio(
               scheduleStemPassSources(
                 ctx,
                 stems,
-                buffersRef.current,
+                buffers,
                 gains,
                 sources,
                 stemStartAt,
@@ -1041,7 +1066,7 @@ export function useMultiTrackAudio(
           ctx,
           stemDestination,
           stems,
-          buffersRef.current,
+          buffers,
           latestMixState,
           hasSplitGuitar,
           latestGuitarMode,
@@ -1504,10 +1529,10 @@ export function useMultiTrackAudio(
   }, []);
 
   const resetStem = useCallback((stemId: string) => {
-    setMixState((prev) => ({
-      ...prev,
-      [stemId]: { volume: 1, isMuted: false, isSolo: false },
-    }));
+    setMixState((prev) => {
+      if (!prev[stemId]) return prev;
+      return { ...prev, [stemId]: { volume: 1, isMuted: false, isSolo: false } };
+    });
   }, []);
 
   const resetMix = useCallback(() => {

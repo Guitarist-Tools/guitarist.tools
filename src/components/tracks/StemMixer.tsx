@@ -82,12 +82,15 @@ import {
   resolveTrackSeekWithLoop,
   type TrackLoopRange,
 } from '../../tracks/trackLoopMath';
+import { getStemVisualMeta } from '../../tracks/mobileMixPresets';
+import { isStemActiveForGuitarMode } from '../../tracks/guitarMix';
 import { downloadAllStemsUrl } from '../../tracks/tracksApi';
 import { formatSeparationPipelineBadge } from '../../tracks/separationModes';
 import type {
   BeatMap,
   GuitarMixMode,
   SmartMetronomeSettings,
+  StemMetadata,
   TrackJobRecord,
 } from '../../tracks/types';
 import { CrossoverHintBanner } from './CrossoverHintBanner';
@@ -111,6 +114,7 @@ import { SpeedRampControl } from '../ui/SpeedRampControl';
 import { PercentLevelInput } from './PercentLevelInput';
 import { SmartMetronomeBar } from './SmartMetronomeBar';
 import { SongMarkersPanel } from './SongMarkersPanel';
+import { DeleteStemDialog } from './DeleteStemDialog';
 import { StemTrackRow } from './StemTrackRow';
 import { SyncedTabPreview } from './SyncedTabPreview';
 import { TrackArtwork } from './TrackArtwork';
@@ -130,6 +134,7 @@ interface StemMixerProps {
   readonly onOpenRigPicker?: () => void;
   readonly onBackToLibrary?: () => void;
   readonly onEditMetadata?: (job: TrackJobRecord) => void;
+  readonly onDeleteStem?: (jobId: string, stemId: string) => Promise<void>;
   readonly onReseparateTrack?: (job: TrackJobRecord) => void;
   readonly onQuickUpgradeToUltra?: (job: TrackJobRecord) => void;
   readonly supportsSixStemRoformer?: boolean;
@@ -164,6 +169,7 @@ export function StemMixer({
   onOpenRigPicker,
   onBackToLibrary,
   onEditMetadata,
+  onDeleteStem,
   onReseparateTrack,
   onQuickUpgradeToUltra,
   supportsSixStemRoformer = true,
@@ -175,6 +181,8 @@ export function StemMixer({
   const { t } = useI18n();
   const { setGuard, guardAction } = useNavigationGuard();
   const isPhone = useIsPhone();
+  const [pendingStem, setPendingStem] = useState<{ stem: StemMetadata; label: string } | null>(null);
+  const stemListRef = useRef<HTMLUListElement>(null);
   const [crossoverHintDismissed, setCrossoverHintDismissed] = useState(false);
   const {
     data: practiceData,
@@ -1039,7 +1047,6 @@ export function StemMixer({
     [effectiveVideoSplitRatio, updateTrackStudioPrefs],
   );
 
-  const hasAnySolo = job.stems.some((stem) => audio.mixState[stem.id]?.isSolo);
 
   const masterPeaks = useMemo(
     () =>
@@ -1469,7 +1476,8 @@ export function StemMixer({
     if (initialSectionRange || !initialSectionQuery || initialAutoLoop === false) return;
     if (sectionAppliedSourceRef.current !== 'none') return;
     if (audio.duration <= 0) return;
-    const leadPeaks = audio.waveforms['lead_guitar'] ?? audio.waveforms['guitar'];
+    const leadPeaks =
+      audio.waveforms['lead_guitar'] ?? audio.waveforms['guitar'] ?? audio.waveforms['rhythm_guitar'];
     if (autoTabMatch && !leadPeaks) return;
     const estimated = estimateSongSectionFallback(
       initialSectionQuery,
@@ -2049,11 +2057,9 @@ export function StemMixer({
   ]);
 
   const visibleStems = useMemo(() => {
-    const filtered = job.stems.filter((stem) => {
-      if (!audio.hasSplitGuitar) return true;
-      if (audio.guitarMode === 'split') return stem.id !== 'guitar';
-      return !stem.is_sub_stem;
-    });
+    const filtered = job.stems.filter((stem) =>
+      isStemActiveForGuitarMode(stem, audio.hasSplitGuitar, audio.guitarMode),
+    );
     if (workspaceMode.instrument.preferredStemName === 'bass') {
       return [...filtered].sort((a, b) => {
         if (a.id === 'bass') return -1;
@@ -2069,6 +2075,7 @@ export function StemMixer({
     workspaceMode.instrument.preferredStemName,
   ]);
 
+  const hasAnySolo = visibleStems.some((stem) => audio.mixState[stem.id]?.isSolo);
   const artistAlbumLine = [displayMeta.artist, displayMeta.album].filter(Boolean).join(' · ');
 
   const songPanePct = Math.round((1 - effectiveVideoSplitRatio) * 100);
@@ -2085,13 +2092,14 @@ export function StemMixer({
   const isRecorderRecording = recorder.status === 'recording';
   const isRecorderBusy = isRecorderRecording || recorder.status === 'saving';
 
-  const guitarModeOptions = useMemo(
-    () => [
-      { value: 'split' as const, label: t('songs.guitarModeSplit') },
+  const guitarModeOptions = useMemo(() => {
+    const parts = job.stems.filter((stem) => stem.is_sub_stem);
+    const partKey = parts.length === 1 ? getStemVisualMeta(parts[0]!).fullNameKey : undefined;
+    return [
+      { value: 'split' as const, label: t(partKey ?? 'songs.guitarModeSplit') },
       { value: 'combined' as const, label: t('songs.guitarModeCombined') },
-    ],
-    [t],
-  );
+    ];
+  }, [job.stems, t]);
 
   const speedPct = Math.round(audio.playbackRate * 100);
   const defaultSpeedPct = Math.round(DEFAULT_SONG_PLAYBACK_RATE * 100);
@@ -2307,7 +2315,13 @@ export function StemMixer({
           {t('songs.resetMix')}
         </Button>
       </div>
-      <ul className={styles.stemList} role="list" aria-label={t('songs.separatedTracksAria')}>
+      <ul
+        ref={stemListRef}
+        tabIndex={-1}
+        className={styles.stemList}
+        role="list"
+        aria-label={t('songs.separatedTracksAria')}
+      >
         {visibleStems.map((stem) => {
           const state = audio.mixState[stem.id] ?? DEFAULT_STEM_MIX_STATE;
           const isDimmed = state.isMuted || (hasAnySolo && !state.isSolo);
@@ -2331,6 +2345,8 @@ export function StemMixer({
               onToggleMute={handleToggleStemMute}
               onToggleSolo={handleToggleStemSolo}
               onResetStem={handleResetStem}
+              onRequestDelete={onDeleteStem && job.stems.length > 1 ? setPendingStem : undefined}
+              deleteDisabled={isRecorderOpen || isRecorderBusy}
               onSeekRatio={handleWaveformSeek}
               onWheelNavigate={handleStemWheelNavigate}
             />
@@ -2952,6 +2968,21 @@ export function StemMixer({
               : undefined
           }
           onDismiss={() => setCrossoverHintDismissed(true)}
+        />
+      )}
+
+      {pendingStem && onDeleteStem && (
+        <DeleteStemDialog
+          label={pendingStem.label}
+          sizeBytes={pendingStem.stem.size_bytes}
+          onCancel={() => setPendingStem(null)}
+          onConfirm={async () => {
+            if (audio.isPlaying || audio.countInState) stopAudio(getAudioCurrentTime());
+            await onDeleteStem(job.id, pendingStem.stem.id);
+            handleResetStem(pendingStem.stem.id);
+            setPendingStem(null);
+            requestAnimationFrame(() => stemListRef.current?.focus({ preventScroll: true }));
+          }}
         />
       )}
 

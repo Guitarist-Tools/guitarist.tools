@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   deleteTrackJobArtwork,
+  deleteTrackStem,
   isValidNativeWavBuffer,
   listAllTrackJobs,
   listTrackJobs,
@@ -41,6 +42,17 @@ describe('isValidNativeWavBuffer', () => {
     Object.setPrototypeOf(fakeLarge, ArrayBuffer.prototype);
     expect(isValidNativeWavBuffer(fakeLarge)).toBe(false);
   });
+});
+
+it('never resolves a stem deletion to the whole song', async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    await expect(deleteTrackStem('http://localhost/api', 'song', '..')).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 describe('syncTrackTab', () => {

@@ -6,6 +6,7 @@ import { useLiveSongRig } from '../../audio/liveSongRigController';
 import type { SavedRigPreset } from '../../domain/pedalboard';
 import { filterAndSortRigs, matchesBypassQuery, summarizeRigTone } from '../../domain/rigSearch';
 import { useIsPhone } from '../../hooks/useIsPhone';
+import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import { MobileActionSheet } from '../ui/MobileActionSheet';
 import { Badge, Button, ModalDialog } from '../ui/Primitives';
@@ -25,6 +26,7 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
   const { t } = useI18n();
   const isPhone = useIsPhone();
   const navigate = useNavigate();
+  const { guardAction } = useNavigationGuard();
   const { data, selectRigPreset, setGlobalRigEnabled } = usePractice();
   const liveRig = useLiveSongRig(data.savedRigs);
   const [query, setQuery] = useState('');
@@ -113,7 +115,9 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
 
   const handleOpenRigBuilder = () => {
     handleClose();
-    void navigate('/rig-builder');
+    guardAction(() => {
+      void navigate('/rig-builder');
+    });
   };
 
   const pickerBody = (

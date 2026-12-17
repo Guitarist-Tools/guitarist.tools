@@ -418,6 +418,13 @@
     }
   }
 
+  @media (pointer: coarse) {
+    .handle {
+      min-inline-size: max(2.75rem, var(--target-size));
+      margin-inline-start: calc(max(2.75rem, var(--target-size)) / -2);
+    }
+  }
+
   /* Song-level loop toolbar row */
   .loopBar {
     display: flex;
@@ -604,6 +611,17 @@
     inset-block-start: 2px;
     inset-inline-start: 0;
     display: inline-flex;
+    align-items: flex-start;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    cursor: grab;
+    pointer-events: auto;
+  }
+
+  .markerPinBadge {
+    display: inline-flex;
     align-items: center;
     gap: 0.25rem;
     min-block-size: 1.15rem;
@@ -616,29 +634,45 @@
     font-size: 0.65rem;
     font-weight: var(--weight-semibold);
     line-height: 1.1;
-    cursor: grab;
-    pointer-events: auto;
     white-space: nowrap;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
   }
 
   .markerPinFlipLeft {
     transform: translateX(-100%);
+    justify-content: flex-end;
+  }
+
+  .markerPinFlipLeft .markerPinBadge {
     border-radius: var(--radius-xs) 0 0 var(--radius-xs);
   }
 
   .markerAnchorDragging .markerPin {
     cursor: grabbing;
+  }
+
+  .markerAnchorDragging .markerPinBadge {
     filter: brightness(1.12);
   }
 
-  .markerPin:hover:not(:disabled) {
+  .markerPin:hover:not(:disabled) .markerPinBadge {
     background: color-mix(in oklab, var(--marker-color) 32%, var(--surface-panel));
   }
 
   .markerPin:focus-visible {
+    outline: none;
+  }
+
+  .markerPin:focus-visible .markerPinBadge {
     outline: 2px solid var(--marker-color);
     outline-offset: 1px;
+  }
+
+  @media (pointer: coarse) {
+    .markerPin {
+      min-inline-size: max(2.75rem, var(--target-size));
+      min-block-size: max(2.75rem, var(--target-size));
+    }
   }
 
   .markerPinLabel {

@@ -297,6 +297,16 @@
     background: var(--status-danger-soft);
   }
 
+  @media (pointer: coarse) {
+    .jobDeleteBtn {
+      inline-size: max(2.75rem, var(--target-size));
+      block-size: max(2.75rem, var(--target-size));
+      min-inline-size: max(2.75rem, var(--target-size));
+      min-block-size: max(2.75rem, var(--target-size));
+      margin-inline-end: 0;
+    }
+  }
+
   .statusDot {
     inline-size: 0.42rem;
     block-size: 0.42rem;

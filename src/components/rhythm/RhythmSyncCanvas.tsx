@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef } from 'react';
 import { isTargetSlot, TIGHT_WINDOW_MS, type HitJudgment, type RhythmPattern } from '../../domain/rhythm';
+import { useI18n } from '../../i18n/useI18n';
 import { resolveCanvasTokens } from '../../utils/canvasColors';
 import styles from './RhythmSyncMonitor.module.css';
 
@@ -72,6 +73,8 @@ function readCanvasPalette(el: HTMLElement): CanvasPalette {
 
 /** High-DPI 60fps oscilloscope showing live guitar audio envelope overlaid on the metronome beat grid. */
 export const RhythmSyncCanvas = memo(function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmSyncCanvasProps) {
+  const { t } = useI18n();
+  const restBarBanner = t('rhythm.restBarCanvasBanner');
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -177,7 +180,7 @@ export const RhythmSyncCanvas = memo(function RhythmSyncCanvas({ pattern, stateR
         ctx.font = '700 13px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = info;
-        ctx.fillText('REST BAR — RELAX WRIST · ACCURACY PAUSED', width / 2, plotTop + 20);
+        ctx.fillText(restBarBanner, width / 2, plotTop + 20);
       }
 
       // Centerline & Gate Threshold guide lines
@@ -387,7 +390,7 @@ export const RhythmSyncCanvas = memo(function RhythmSyncCanvas({ pattern, stateR
       wrap.removeEventListener('contentvisibilityautostatechange', onVisibilityState);
       observer?.disconnect();
     };
-  }, [isActive, pattern, stateRef]);
+  }, [isActive, pattern, restBarBanner, stateRef]);
 
   return (
     <div ref={wrapRef} className={styles.canvasWrap}>
@@ -395,7 +398,7 @@ export const RhythmSyncCanvas = memo(function RhythmSyncCanvas({ pattern, stateR
         ref={canvasRef}
         className={styles.canvas}
         role="img"
-        aria-label={`${pattern.title} real-time guitar waveform and metronome synchronization display`}
+        aria-label={t('rhythm.canvasAria', { title: t(`builder.rhythm.${pattern.id}`) })}
       />
     </div>
   );

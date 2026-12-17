@@ -16,12 +16,14 @@ export interface DiagnosticsPanelLabels {
   readonly timingLate: string;
   readonly timingSpread: string;
   readonly timingTightHits: string;
+  readonly timingTrackAria: (ms: string) => string;
   readonly improvedBy: (delta: string) => string;
   readonly pitchHeading: string;
   readonly pitchFlat: string;
   readonly pitchCentered: string;
   readonly pitchSharp: string;
   readonly pitchAbsError: string;
+  readonly pitchTrackAria: (cents: string) => string;
   readonly legatoHeading: string;
   readonly legatoPurity: string;
   readonly legatoPeakSpeed: string;
@@ -105,7 +107,7 @@ export function TimingPitchDiagnosticsPanel({
                 <div
                   className={styles.biTrack}
                   role="img"
-                  aria-label={`${labels.timingHeading}: ${timing.avgOffsetMs.toFixed(1)} milliseconds`}
+                  aria-label={labels.timingTrackAria(timing.avgOffsetMs.toFixed(1))}
                 >
                   <div className={styles.centerZone} />
                   <div className={styles.centerTick} />
@@ -166,7 +168,7 @@ export function TimingPitchDiagnosticsPanel({
                 <div
                   className={styles.biTrack}
                   role="img"
-                  aria-label={`${labels.pitchHeading}: average error ${pitch.avgAbsCents.toFixed(1)} cents`}
+                  aria-label={labels.pitchTrackAria(pitch.avgAbsCents.toFixed(1))}
                 >
                   <div className={styles.centerZone} />
                   <div className={styles.centerTick} />

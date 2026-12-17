@@ -290,7 +290,14 @@ export function MobileRecordingsLibrary({
         })}
       </div>
 
-      {!loading && filteredTakes.length === 0 ? (
+      {loading && takes.length === 0 ? (
+        <div className={styles.loadingState} role="status" aria-live="polite" aria-busy="true">
+          <span className={`material-symbols-outlined ${styles.loadingIcon}`} aria-hidden="true">
+            progress_activity
+          </span>
+          <p className={styles.loadingTitle}>{t('recordings.loading')}</p>
+        </div>
+      ) : !loading && filteredTakes.length === 0 ? (
         <div className={styles.emptyState}>
           <span className={`material-symbols-outlined ${styles.emptyIcon}`} aria-hidden="true">
             mic

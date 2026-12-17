@@ -82,8 +82,15 @@ export function SpeedRampControl({
         disabled={disabled}
         title={
           config.enabled
-            ? `Auto-Speed Ramp active (${formatSpeedRampValue(state.currentValue, bounds.unit)} → ${formatSpeedRampValue(config.targetValue, bounds.unit)}, +${config.stepValue}${unitSuffix} every ${config.passesPerStep} ${passNoun})`
-            : 'Configure Auto-Speed Ramp skill ladder'
+            ? t('ramp.activeTriggerTitle', {
+                current: formatSpeedRampValue(state.currentValue, bounds.unit),
+                target: formatSpeedRampValue(config.targetValue, bounds.unit),
+                step: config.stepValue,
+                unit: unitSuffix,
+                every: config.passesPerStep,
+                noun: config.passesPerStep === 1 ? singularNoun : pluralNoun,
+              })
+            : t('ramp.configureTitle')
         }
       >
         <span className="material-symbols-outlined" aria-hidden="true">
@@ -104,7 +111,7 @@ export function SpeedRampControl({
         role={isOpen ? 'dialog' : undefined}
         popover="auto"
         className={styles.popoverPanel}
-        aria-label={isOpen ? 'Auto-Speed Ramp settings' : undefined}
+        aria-label={isOpen ? t('ramp.settingsAria') : undefined}
       >
         <div className={styles.panelHeader}>
           <div className={styles.panelTitleGroup}>

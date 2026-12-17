@@ -222,12 +222,16 @@ export function buildExerciseAnalyticsLabelSets(
       timingLate: t('stats.direction.late'),
       timingSpread: t('stats.metric.timingSpread'),
       timingTightHits: t('stats.metric.tightHits'),
+      timingTrackAria: (ms) =>
+        t('stats.diag.timingTrackAria', { heading: t('stats.diag.timingHeading'), ms }),
       improvedBy: (delta) => t('stats.diag.improvedBy', { delta }),
       pitchHeading: t('stats.diag.pitchHeading'),
       pitchFlat: t('stats.direction.flat'),
       pitchCentered: t('stats.diag.pitchCentered'),
       pitchSharp: t('stats.direction.sharp'),
       pitchAbsError: t('stats.diag.pitchAbsError'),
+      pitchTrackAria: (cents) =>
+        t('stats.diag.pitchTrackAria', { heading: t('stats.diag.pitchHeading'), cents }),
       legatoHeading: t('stats.diag.legatoHeading'),
       legatoPurity: t('stats.metric.legatoPurity'),
       legatoPeakSpeed: t('stats.peakNps'),

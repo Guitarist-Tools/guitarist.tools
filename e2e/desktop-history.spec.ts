@@ -45,6 +45,7 @@ for (const platform of ['MacIntel', 'Win32']) {
     await expect(help.getByText(mac ? '⌘[' : 'Alt+←', { exact: true })).toBeVisible();
     await expect(help.getByText(mac ? '⌘]' : 'Alt+→', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(help).toBeHidden();
 
     const primary = page.getByRole('navigation', { name: 'Primary', exact: true });
     await primary.getByRole('link', { name: 'Settings' }).click();
@@ -122,6 +123,7 @@ test('Win32 Alt+Arrows work on Songs library and yield to StemMixer when a song 
   const libraryHelp = page.getByRole('dialog');
   await expect(libraryHelp).toContainText('Back / Forward');
   await page.keyboard.press('Escape');
+  await expect(libraryHelp).toBeHidden();
 
   await page.keyboard.press('Alt+ArrowLeft');
   await expect(page).toHaveURL(/#\/settings$/);
@@ -136,6 +138,7 @@ test('Win32 Alt+Arrows work on Songs library and yield to StemMixer when a song 
   await expect(mixerHelp).not.toContainText('Back / Forward');
   await expect(mixerHelp.getByText('Alt+←', { exact: true })).toHaveCount(1);
   await page.keyboard.press('Escape');
+  await expect(mixerHelp).toBeHidden();
 
   await page.keyboard.press('Alt+ArrowLeft');
   await expect(page).toHaveURL(/#\/track-extraction\?song=job-e2e-neon-riff$/);

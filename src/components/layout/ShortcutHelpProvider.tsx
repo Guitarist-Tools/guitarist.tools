@@ -9,6 +9,11 @@ export function ShortcutHelpProvider({ children }: { children: ReactNode }) {
   const { key: locationKey } = useLocation();
   const registrations = useRef(new Set<ScreenShortcuts>());
   const [help, setHelp] = useState<{ locationKey: string; scopes: ShortcutScope[] } | null>(null);
+  const [prevLocationKey, setPrevLocationKey] = useState(locationKey);
+  if (prevLocationKey !== locationKey) {
+    setPrevLocationKey(locationKey);
+    if (help !== null) setHelp(null);
+  }
   const activeHelp = help && help.locationKey === locationKey ? help : null;
 
   const syncOpenScopes = useCallback(() => {

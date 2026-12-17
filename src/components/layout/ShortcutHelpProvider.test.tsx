@@ -52,8 +52,10 @@ vi.mock('react', async () => {
   };
 });
 
+let mockLocationKey = 'loc-1';
+
 vi.mock('react-router-dom', () => ({
-  useLocation: () => ({ key: 'loc-1', pathname: '/exercises', search: '?tab=call-response' }),
+  useLocation: () => ({ key: mockLocationKey, pathname: '/exercises', search: '?tab=call-response' }),
 }));
 
 import { ShortcutHelpProvider } from './ShortcutHelpProvider';
@@ -74,6 +76,7 @@ describe('ShortcutHelpProvider reactive lazy scope registration', () => {
   afterEach(() => {
     hookState.slots = [];
     hookState.index = 0;
+    mockLocationKey = 'loc-1';
   });
 
   it('syncs open dialog scopes when a lazy screen registers or unregisters while help is open', () => {
@@ -110,5 +113,19 @@ describe('ShortcutHelpProvider reactive lazy scope registration', () => {
 
     unregister();
     expect(provider.props.value.hasScope('mixer')).toBe(false);
+  });
+
+  it('clears open help state on navigation so Back/Forward never ghost-reopens the dialog', () => {
+    const initial = renderProvider();
+    initial.props.value.open();
+    expect(renderProvider().props.children[1]).not.toBeNull();
+
+    // Navigate away to a new history entry -> help closes and clears stored state.
+    mockLocationKey = 'loc-2';
+    expect(renderProvider().props.children[1]).toBeNull();
+
+    // Navigate back to the original history entry -> dialog stays closed.
+    mockLocationKey = 'loc-1';
+    expect(renderProvider().props.children[1]).toBeNull();
   });
 });

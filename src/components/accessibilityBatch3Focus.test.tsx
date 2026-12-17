@@ -132,7 +132,10 @@ vi.mock('react-router-dom', () => ({
   useParams: () => ({ workoutId: 'daily' }),
   useSearchParams: () => [new URLSearchParams(), vi.fn()],
 }));
-vi.mock('../i18n/useI18n', () => ({ useI18n: () => ({ locale: 'en-US', t: (key: string) => key }) }));
+vi.mock('../i18n/useI18n', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../i18n/useI18n')>(),
+  useI18n: () => ({ locale: 'en-US', t: (key: string) => key }),
+}));
 vi.mock('../state/store', () => ({
   usePractice: () => ({
     data: mockPracticeData,

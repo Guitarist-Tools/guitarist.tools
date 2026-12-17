@@ -3,7 +3,7 @@ import { structuredBarsToTabBars } from '../../domain/tabModel';
 import { DEFAULT_GUITAR_TUNING_CONFIG as tuning } from '../../domain/tuning';
 import {
   clearAllStripCheckpoints, clearStripCheckpoint, isStripCheckpointPersistent, loadStripCheckpoint,
-  MAX_INLINE_PDF_BYTES, saveStripCheckpoint,
+  lookupStripRecovery, MAX_INLINE_PDF_BYTES, saveStripCheckpoint,
   stripCheckpointKey, type StripCheckpoint,
 } from './stripCheckpoint';
 
@@ -19,7 +19,11 @@ function progress(): StripCheckpoint {
 function installMockIndexedDb(rows: Map<string, { savedAt: unknown; data: unknown }>) {
   const store = {
     put: (row: { savedAt: unknown; data: unknown }, key: string) => { rows.set(key, row); return { result: key }; },
-    get: (key: string) => ({ result: rows.get(key) }),
+    get: vi.fn((key: string) => {
+      const request = { result: rows.get(key), onsuccess: () => {} };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    }),
     delete: (key: string) => { rows.delete(key); return {}; },
     clear: () => { rows.clear(); return {}; },
     index: () => ({
@@ -49,6 +53,7 @@ function installMockIndexedDb(rows: Map<string, { savedAt: unknown; data: unknow
   };
   const db = {
     close: vi.fn(),
+    get: store.get,
     transaction() {
       const tx = { objectStore: () => store, oncomplete: () => {} };
       queueMicrotask(() => queueMicrotask(() => tx.oncomplete()));
@@ -75,12 +80,85 @@ describe('AI tab import checkpoints', () => {
   it('matches renamed PDFs but separates different contents, pitches and starting pages', async () => {
     const file = new File(['score'], 'original.pdf');
     const key = await stripCheckpointKey(file, tuning);
-    expect(key).toMatch(/^[a-f0-9]{64}$/);
+    // The 2.32 digest must keep working for jobs started before this update.
+    expect(key).toBe('3c8cd171fba5414ba36fcc50b65e8db84e322007c3208ab6db203fc2609c0d12');
     expect(await stripCheckpointKey(new File(['score'], 'copy.pdf'), tuning, 1)).toBe(key);
     expect(await stripCheckpointKey(new File(['other'], 'original.pdf'), tuning)).not.toBe(key);
     expect(await stripCheckpointKey(file, { ...tuning, midiNotes: [64, 59, 55, 50, 45, 38] })).not.toBe(key);
     expect(await stripCheckpointKey(file, tuning, 2)).not.toBe(key);
     await expect(stripCheckpointKey({ size: MAX_INLINE_PDF_BYTES + 1 } as File, tuning)).rejects.toThrow(RangeError);
+  });
+
+  it('suggests a previous tuning only for identical bytes and starting page, without restoring bars', async () => {
+    const file = new File(['score'], 'scan.pdf');
+    const lowF = { stringCount: 7, presetId: 'custom', midiNotes: [58, 54, 49, 44, 39, 34, 29] } as const;
+    const old = progress();
+    old.completed[2] = { ...old.completed[0]!, tuning: lowF };
+    delete old.completed[0];
+    const key = await stripCheckpointKey(file, lowF, 2);
+    installMockIndexedDb(new Map([[key, { savedAt: Date.now(), data: JSON.stringify(old) }]]));
+
+    const found = await lookupStripRecovery(new File(['score'], 'renamed.pdf'), tuning, 2);
+    expect(found.lookupFailed).toBe(false);
+    expect(found.key).toBe(await stripCheckpointKey(file, tuning, 2));
+    expect(found.differentTuning).toEqual({ tuning: lowF, done: 1, total: 3 });
+    expect(found.checkpoint).toBeUndefined();
+    expect((await lookupStripRecovery(file, tuning, 1)).differentTuning).toBeUndefined();
+    expect((await lookupStripRecovery(new File(['other'], 'scan.pdf'), tuning, 2)).differentTuning).toBeUndefined();
+    expect((await lookupStripRecovery(file, lowF, 2)).checkpoint).toEqual(old);
+  });
+
+  it('reads only the exact job when this file has multiple saved tunings', async () => {
+    const db = installMockIndexedDb(new Map());
+    const file = new File(['score'], 'scan.pdf');
+    const exact = await stripCheckpointKey(file, tuning);
+    await saveStripCheckpoint(exact, progress());
+    const alternate = progress();
+    const drop = { ...tuning, presetId: '6-drop-d', midiNotes: [64, 59, 55, 50, 45, 38] };
+    alternate.completed[0] = { ...alternate.completed[0]!, tuning: drop };
+    await saveStripCheckpoint(await stripCheckpointKey(file, drop), alternate);
+    const result = await lookupStripRecovery(file, tuning);
+    expect(result).toMatchObject({ key: exact, persistent: true, lookupFailed: false, checkpoint: progress() });
+    expect(result.differentTuning).toBeUndefined();
+    expect(db.get).toHaveBeenCalledExactlyOnceWith(exact);
+  });
+
+  it('skips expired and unidentifiable tuning hints and prefers the newest verified match', async () => {
+    const file = new File(['score'], 'scan.pdf');
+    const drop = { ...tuning, presetId: '6-drop-d', midiNotes: [64, 59, 55, 50, 45, 38] };
+    const other = { ...tuning, midiNotes: [64, 59, 55, 50, 45, 36] };
+    const rows = new Map<string, { savedAt: number; data: string }>();
+    installMockIndexedDb(rows);
+    const normalKey = await stripCheckpointKey(file, tuning);
+    const dropKey = await stripCheckpointKey(file, drop);
+    const alternate = progress();
+    alternate.completed[0] = { ...alternate.completed[0]!, tuning: drop };
+    rows.set(normalKey, { savedAt: Date.now() - 100, data: JSON.stringify(progress()) });
+    rows.set(dropKey, { savedAt: Date.now(), data: JSON.stringify(alternate) });
+    rows.set(await stripCheckpointKey(file, other), { savedAt: 0, data: JSON.stringify(progress()) });
+    expect((await lookupStripRecovery(file, other)).differentTuning?.tuning).toEqual(drop);
+
+    rows.set(dropKey, { savedAt: 0, data: JSON.stringify(alternate) });
+    rows.set(normalKey, { savedAt: Date.now(), data: JSON.stringify({ ...progress(), completed: {} }) });
+    expect((await lookupStripRecovery(file, other)).differentTuning).toBeUndefined();
+  });
+
+  it('distinguishes lookup failure from a fresh job and still recovers session-only progress', async () => {
+    const file = new File(['score'], 'scan.pdf');
+    const key = await stripCheckpointKey(file, tuning);
+    installMockIndexedDb(new Map());
+    expect(await lookupStripRecovery(file, tuning)).toMatchObject({ key, lookupFailed: false });
+
+    vi.stubGlobal('indexedDB', undefined);
+    expect(await lookupStripRecovery(file, tuning)).toMatchObject({ key, lookupFailed: true, persistent: false });
+    await saveStripCheckpoint(key, progress());
+    const other = { ...tuning, midiNotes: [64, 59, 55, 50, 45, 38] };
+    expect((await lookupStripRecovery(file, other)).differentTuning).toEqual({ tuning, done: 1, total: 3 });
+    expect(await lookupStripRecovery(file, tuning)).toMatchObject({
+      key, checkpoint: progress(), persistent: false, lookupFailed: false,
+    });
+    vi.stubGlobal('crypto', {});
+    expect(await lookupStripRecovery(file, tuning)).toEqual({ lookupFailed: true, persistent: false });
   });
 
   it('keeps a separate copy in memory if persistence fails and supports discard', async () => {

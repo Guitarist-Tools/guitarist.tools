@@ -20,6 +20,7 @@ import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionShe
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
 import { MobileImmersiveContext } from './mobileImmersiveContext';
 import { useOpenShortcutHelp } from './shortcutHelpContext';
+import { TabImportProvider } from '../tabs/TabImportProvider';
 import { UpdateBanner } from './UpdateBanner';
 import styles from './AppShell.module.css';
 
@@ -544,15 +545,17 @@ export function AppShell({ children }: { children: ReactNode }) {
           );
         })()}
 
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className={`${styles.main} ${isFullWidthStudio ? styles.mainFluid : ''} ${location.pathname === '/chords' ? styles.mainChords : ''}`}
-        >
-          <div className={`${styles.container} ${isFullWidthStudio ? styles.containerFluid : ''} ${isFretboardScreen ? styles.fretboardScreen : ''}`}>
-            {children}
-          </div>
-        </main>
+        <TabImportProvider>
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className={`${styles.main} ${isFullWidthStudio ? styles.mainFluid : ''} ${location.pathname === '/chords' ? styles.mainChords : ''}`}
+          >
+            <div className={`${styles.container} ${isFullWidthStudio ? styles.containerFluid : ''} ${isFretboardScreen ? styles.fretboardScreen : ''}`}>
+              {children}
+            </div>
+          </main>
+        </TabImportProvider>
       </div>
 
       <nav className={styles.mobileBar} data-mobile-nav="true" aria-label={t('nav.mobileNav')}>

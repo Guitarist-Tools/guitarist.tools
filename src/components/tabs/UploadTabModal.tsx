@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { InstrumentFamily } from '../../domain/modes/types';
 import {
@@ -15,6 +15,7 @@ import {
 } from '../../domain/tabBuilder';
 import {
   formatTuningShortName,
+  getTuningStringsLowToHigh,
   getDefaultTuningForStringCount,
   sameTuning,
   inferTuningInstrument,
@@ -51,7 +52,9 @@ import { useNavigationGuard } from '../../state/navigationGuard';
 import { useSavedTunings } from '../../state/practiceContext';
 import { usePractice } from '../../state/store';
 import { Button, ModalDialog, SegmentedControl } from '../ui/Primitives';
+import { UpdateProgressBar } from '../ui/UpdateProgressBar';
 import { showAppToast } from '../ui/AppToast';
+import { TabImportStatus } from './TabImportStatus';
 import { StripRecoveryPanel } from './StripRecoveryPanel';
 import { useStripRecovery } from './useStripRecovery';
 import { TabImportPreview } from './TabImportPreview';
@@ -93,6 +96,9 @@ function formatFolderOptionPath(root: string, folders: readonly TabFolder[], fol
 
 export interface UploadTabModalProps {
   open: boolean;
+  hidden?: boolean;
+  onHide?: () => void;
+  onRestore?: () => void;
   defaultFolderId: string | null;
   folders: readonly TabFolder[];
   onClose: () => void;
@@ -102,6 +108,9 @@ export interface UploadTabModalProps {
 /** Modal to upload & parse a tab PDF or paste ASCII into an editable tab inside any library folder. */
 export function UploadTabModal({
   open,
+  hidden = false,
+  onHide,
+  onRestore,
   defaultFolderId,
   folders,
   onClose,
@@ -113,7 +122,12 @@ export function UploadTabModal({
   const { data } = usePractice();
   const savedTunings = useSavedTunings();
   const mode = useWorkspaceMode();
+  // Changes to the workspace while a PDF is running must not switch its checkpoint.
+  const [instrument] = useState(mode.instrument.id);
+  const [workspaceTuning] = useState(() => normalizeGuitarTuning(data.guitarTuning, instrument));
   const idPrefix = useId();
+  const imported = useRef(onImported);
+  useLayoutEffect(() => { imported.current = onImported; }, [onImported]);
 
   const [targetFolderId, setTargetFolderId] = useState<string>(defaultFolderId ?? '');
   const [songTitle, setSongTitle] = useState('');
@@ -136,6 +150,7 @@ export function UploadTabModal({
     ? undefined
     : (choice && providers.includes(choice) ? choice : providers[0]);
   const importController = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => importController.current?.abort(), []);
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -173,7 +188,7 @@ export function UploadTabModal({
   // Keep an existing suggestion when the user adjusts a string. A manual choice
   // on a new file must not start a paid header read.
   const currentPreview = preview?.file === visualFile ? preview : undefined;
-  const readWith = provider && canReadHeader(provider) && (!manualTuning || currentPreview?.attempted === provider)
+  const readWith = provider && (!manualTuning || currentPreview?.attempted === provider)
     ? provider : undefined;
   const detection = currentPreview?.attempted === readWith ? currentPreview?.result : undefined;
   const pdf = visualFile && isTabPdf(visualFile);
@@ -183,11 +198,11 @@ export function UploadTabModal({
   const tabTuning = useMemo(() => {
     if (manualTuning) return manualTuning;
     if (detected) return detected;
-    const workspace = normalizeGuitarTuning(data.guitarTuning, mode.instrument.id);
+    const workspace = workspaceTuning;
     return count && count !== workspace.stringCount
-      ? getDefaultTuningForStringCount(count, count === 6 ? mode.instrument.id : undefined)
+      ? getDefaultTuningForStringCount(count, count === 6 ? instrument : undefined)
       : workspace;
-  }, [manualTuning, detected, count, data.guitarTuning, mode.instrument.id]);
+  }, [manualTuning, detected, count, workspaceTuning, instrument]);
   const vectorFile = detection?.vector && !forceAi ? visualFile : null;
   const [score, setScore] = useState<VectorPdfPreview>();
   if (prevOpen !== open) {
@@ -209,7 +224,7 @@ export function UploadTabModal({
   }, [vectorFile, score, tabTuning]);
   const checkingScore = Boolean(vectorFile && !vector);
   const recovery = useStripRecovery(provider && detection ? visualFile : null, tabTuning, detection?.staffPage);
-  const { checkpoint } = recovery;
+  const { checkpoint, differentTuning, lookupFailed } = recovery;
   const inspecting = Boolean(visualFile && (!available || !detection || checkingScore || recovery.loading));
   const resumeLabel = checkpoint && (Object.keys(checkpoint.failures).length
     ? t('tabs.retryGaps') : t('tabs.resumeAi'));
@@ -246,10 +261,11 @@ export function UploadTabModal({
     const { signal } = controller;
     const file = visualFile;
     async function inspect() {
-      const local = await detectTabTuning(file, mode.instrument.id, signal);
+      const local = await detectTabTuning(file, instrument, signal);
       if (signal.aborted) return;
-      if (readWith && !local.conflict && !local.tuning && !local.vector) {
-        const result = await readTabHeader(readWith, file, local, mode.instrument.id, signal).catch(() => local);
+      // Changing Settings while an import runs must not trigger a second header scan.
+      if (readWith && canReadHeader(readWith) && !local.conflict && !local.tuning && !local.vector) {
+        const result = await readTabHeader(readWith, file, local, instrument, signal).catch(() => local);
         if (!signal.aborted) setPreview({ file, result, attempted: readWith, readBy: result.tuning || result.candidate ? readWith : undefined });
       } else {
         setPreview({ file, result: local, attempted: readWith });
@@ -259,7 +275,7 @@ export function UploadTabModal({
       if (!signal.aborted) setPreview({ file, result: {}, attempted: readWith });
     });
     return () => controller.abort();
-  }, [visualFile, mode.instrument.id, readWith, available]);
+  }, [visualFile, instrument, readWith, available]);
 
   const selectTuning = (next: GuitarTuningConfig, useDetected = false) => {
     if (inferTuningInstrument(next) !== inferTuningInstrument(tabTuning)) {
@@ -271,6 +287,7 @@ export function UploadTabModal({
 
   const [isParsing, setIsParsing] = useState(false);
   const [progress, setProgress] = useState<PdfImportProgress | null>(null);
+  const [reused, setReused] = useState(0);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -280,7 +297,7 @@ export function UploadTabModal({
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView({ block: 'nearest' });
     else if (isParsing) statusRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [isParsing, error]);
+  }, [isParsing, error, hidden]);
 
   useEffect(() => {
     if (!isParsing) return;
@@ -321,7 +338,7 @@ export function UploadTabModal({
   };
 
   useTauriFileDrop({
-    enabled: open && sourceMode === 'pdf' && !isParsing,
+    enabled: open && !hidden && sourceMode === 'pdf' && !isParsing,
     acceptedExtensions: ACCEPTED_TAB_EXTENSIONS,
     onFileDrop: (file) => acceptTabFile(file),
     onRejectedFile: () => setError(t('ui.tabFiles')),
@@ -333,7 +350,7 @@ export function UploadTabModal({
     setTrackRole(role);
     const matched = TRACK_ROLE_OPTIONS.find((opt) => opt.value === role);
     if (matched) setTrackName(matched.defaultName);
-    const nextTuning = resolveTuningForTabRole(role, tabTuning, data.guitarTuning);
+    const nextTuning = resolveTuningForTabRole(role, tabTuning, workspaceTuning);
     if (nextTuning !== tabTuning) setTabTuning(nextTuning);
   };
 
@@ -365,6 +382,8 @@ export function UploadTabModal({
     try {
       setIsParsing(true);
       setElapsedSec(0);
+      setReused(checkpoint && (resumeInFooter || retryWithAi || forceAi)
+        ? Object.keys(checkpoint.completed).length : 0);
       setProgress({ phase: 'encoding', message: t('ui.importing'), logs: [] });
 
       if (sourceMode === 'pdf') {
@@ -487,9 +506,8 @@ export function UploadTabModal({
         updatedAt: now,
       };
 
-      onImported(freshDoc);
+      imported.current(freshDoc);
       if (usedAi) recovery.clear();
-      onClose();
       if (reviewJoins?.length) {
         showAppToast({ tone: 'info', message: t('tabs.reviewJoin', { bars: reviewJoins.join(', ') }) });
       }
@@ -509,6 +527,19 @@ export function UploadTabModal({
     }
   };
 
+  const done = checkpoint ? Object.keys(checkpoint.completed).length : 0;
+  const total = checkpoint?.labels.length ?? progress?.totalStrips;
+  if (hidden && onRestore) {
+    return <TabImportStatus
+      state={isParsing ? 'running' : 'attention'}
+      name={selectedFile?.name ?? songTitle}
+      current={progress?.currentStrip}
+      done={done}
+      total={total}
+      onOpen={onRestore}
+    />;
+  }
+
   const bpmHelpId = `${idPrefix}-bpm-help`;
   const folderSelectId = `${idPrefix}-folder-select`;
 
@@ -516,24 +547,26 @@ export function UploadTabModal({
     <ModalDialog
       open={open}
       title={t('tabs.uploadTab')}
-      onClose={close}
+      onClose={isParsing && onHide ? onHide : close}
       footer={
         <>
           <Button variant="ghost" onClick={close}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" icon={resumeInFooter ? 'refresh' : 'upload_file'}
-            disabled={isParsing || inspecting || Boolean(offlineImage)} onClick={() => void handleImport(Boolean(resumeInFooter))}>
-            {isParsing
-              ? progress?.phase === 'streaming'
-                ? t('ui.receiving')
-                : t('ui.importing')
-              : resumeInFooter ? resumeLabel : t('ui.importTab')}
-          </Button>
+          {isParsing && onHide ? (
+            <Button variant="primary" icon="expand_more" onClick={onHide}>
+              {t('tabs.importBackground')}
+            </Button>
+          ) : (
+            <Button variant="primary" icon={resumeInFooter ? 'refresh' : 'upload_file'}
+              disabled={isParsing || inspecting || Boolean(offlineImage)} onClick={() => void handleImport(Boolean(resumeInFooter))}>
+              {resumeInFooter ? resumeLabel : t('ui.importTab')}
+            </Button>
+          )}
         </>
       }
     >
-      <div inert={isParsing} className={styles.fields}>
+      <div hidden={isParsing} className={styles.fields}>
         <div ref={tuningRow} className={styles.row}>
           <SegmentedControl<'pdf' | 'ascii'>
             ariaLabel={t('ui.tabSource')}
@@ -569,6 +602,23 @@ export function UploadTabModal({
               void handleImport(true);
             }}
           />
+        )}
+
+        {!isParsing && !inspecting && differentTuning && (
+          <div className={styles.preview} role="status">
+            <div className={styles.evidence}>
+              <p><strong>{t('tabs.stripsComplete', { done: differentTuning.done, total: differentTuning.total })}</strong></p>
+              <p>{t('tabs.importOtherTuning')}</p>
+              <p>{formatTuningShortName(differentTuning.tuning, savedTunings)} · {' '}
+                {getTuningStringsLowToHigh(differentTuning.tuning).map(s => s.label).join(' ')}</p>
+            </div>
+            <Button size="sm" onClick={() => selectTuning(differentTuning.tuning)}>
+              {t('tabs.importUseTuning')}
+            </Button>
+          </div>
+        )}
+        {!isParsing && !inspecting && lookupFailed && (
+          <div className={styles.errorBox} role="alert">{t('tabs.importLookupFailed')}</div>
         )}
 
         <div className={styles.field}>
@@ -803,28 +853,23 @@ export function UploadTabModal({
           </label>
         )}
       </div>
-      {checkpoint && provider && (
-        <StripRecoveryPanel
-          checkpoint={checkpoint}
-          persistent={recovery.persistent}
-          provider={provider}
-          busy={isParsing || inspecting}
-          inlineAction={resumeInFooter ? undefined : resumeLabel}
-          retry={index => void handleImport(true, index)}
-          discard={() => {
-            recovery.clear();
-            setError(null);
-          }}
-        />
-      )}
       {progress && isParsing && (
         <div
           ref={statusRef}
-          className={styles.statusPanel}
+          className={styles.running}
           role="status"
           aria-live="polite"
           aria-label={t('ui.progress')}
         >
+          <div className={styles.evidence}>
+            <strong>{selectedFile?.name ?? songTitle}</strong>
+            {visualFile && (
+              <span>{formatTuningShortName(tabTuning, savedTunings)} · {getTuningStringsLowToHigh(tabTuning).map(s => s.label).join(' ')}</span>
+            )}
+          </div>
+          {total !== undefined && total > 1 && (
+            <UpdateProgressBar value={100 * done / total} ariaLabel={t('ui.progress')} />
+          )}
           <div className={styles.statusTop}>
             <div className={styles.statusLeft}>
               <span
@@ -845,6 +890,11 @@ export function UploadTabModal({
             </div>
           </div>
 
+          {reused > 0 && (
+            <strong className={styles.statusMessage}>
+              {reused === 1 ? t('tabs.importReusingOne') : t('tabs.importReusing', { count: reused })}
+            </strong>
+          )}
           {progress.logs.length > 0 && (
             <ul className={`${styles.statusLog} mono-tabular`}>
               {progress.logs.slice(-4).map((line, idx) => (
@@ -855,6 +905,20 @@ export function UploadTabModal({
         </div>
       )}
 
+      {checkpoint && provider && (
+        <StripRecoveryPanel
+          checkpoint={checkpoint}
+          persistent={recovery.persistent}
+          provider={provider}
+          busy={isParsing || inspecting}
+          inlineAction={resumeInFooter ? undefined : resumeLabel}
+          retry={index => void handleImport(true, index)}
+          discard={() => {
+            recovery.clear();
+            setError(null);
+          }}
+        />
+      )}
       {error && (
         <div ref={errorRef} className={styles.errorBox} role="alert">
           {error}

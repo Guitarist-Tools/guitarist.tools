@@ -6,6 +6,19 @@
     min-inline-size: 0;
   }
 
+  .fields[hidden] {
+    display: none;
+  }
+
+  .running {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .running .evidence strong {
+    font-size: var(--text-sm);
+  }
+
   .aiOverride {
     display: flex;
     align-items: center;

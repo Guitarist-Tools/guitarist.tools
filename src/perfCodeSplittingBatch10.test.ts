@@ -5,6 +5,7 @@ import exercisesPageSource from './pages/ExercisesPage.tsx?raw';
 import exerciseTrainerSource from './components/exercises/ExerciseTrainer.tsx?raw';
 import rigBuilderPageSource from './pages/RigBuilderPage.tsx?raw';
 import rigDesktopRecorderHostSource from './components/rig/RigDesktopRecorderHost.tsx?raw';
+import tabImportProviderSource from './components/tabs/TabImportProvider.tsx?raw';
 import tabBuilderPageSource from './pages/TabBuilderPage.tsx?raw';
 
 /**
@@ -121,7 +122,7 @@ describe('Batch 10 Code-Splitting & Platform Bundle Boundaries (AUD-056 – AUD-
     expect(rigDesktopRecorderHostSource).toContain('onRecordingActiveChange?.(false)');
   });
 
-  it('AUD-059: TabBuilderPage lazy-splits TabBuilderEditor and UploadTabModal', () => {
+  it('AUD-059: TabBuilderEditor and the shared tab import host load on demand', () => {
     const tabStatic = extractStaticRuntimeImports(tabBuilderPageSource);
     const tabDynamic = extractDynamicImports(tabBuilderPageSource);
 
@@ -129,7 +130,8 @@ describe('Batch 10 Code-Splitting & Platform Bundle Boundaries (AUD-056 – AUD-
     expect(tabStatic.some((s) => s.includes('UploadTabModal'))).toBe(false);
 
     expect(tabDynamic.some((s) => s.includes('TabBuilderEditor'))).toBe(true);
-    expect(tabDynamic.some((s) => s.includes('UploadTabModal'))).toBe(true);
-    expect(tabBuilderPageSource).toMatch(/\{uploadModalOpen\s*&&\s*\(\s*<Suspense/);
+    expect(extractStaticRuntimeImports(tabImportProviderSource).some(s => /TabImportHost|UploadTabModal/.test(s))).toBe(false);
+    expect(extractDynamicImports(tabImportProviderSource).some(s => s.includes('TabImportHost'))).toBe(true);
+    expect(tabImportProviderSource).toMatch(/\{session\s*&&[\s\S]*<Suspense[\s\S]*<TabImportHost/);
   });
 });

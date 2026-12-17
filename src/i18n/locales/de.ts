@@ -3627,4 +3627,6 @@ export const de: TranslationDictionary = {
   'songs.songTimelineAria': "Song-Timeline",
   'songs.loopStartAAria': "Loop-Start A",
   'songs.loopEndBAria': "Loop-Ende B",
+  'exercises.otherWorkspaceNotice': "„{name}“ gehört zum Arbeitsbereich {workspace}. Wechsle dorthin, um sie zu öffnen.",
+  'exercises.invalidStudyNotice': "Diese Übung wurde nicht gefunden.",
 };

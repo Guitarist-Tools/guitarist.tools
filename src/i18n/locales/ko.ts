@@ -3627,4 +3627,6 @@ export const ko: TranslationDictionary = {
   "songs.songTimelineAria": "곡 타임라인",
   "songs.loopStartAAria": "루프 시작 A",
   "songs.loopEndBAria": "루프 끝 B",
+  'exercises.otherWorkspaceNotice': "“{name}”은(는) {workspace} 작업 공간에 있습니다. 열려면 작업 공간을 전환하세요.",
+  'exercises.invalidStudyNotice': "해당 연습을 찾을 수 없습니다.",
 };

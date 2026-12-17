@@ -3627,4 +3627,6 @@ export const es: TranslationDictionary = {
   'songs.songTimelineAria': "Línea de tiempo de la canción",
   'songs.loopStartAAria': "Inicio del bucle A",
   'songs.loopEndBAria': "Fin del bucle B",
+  'exercises.otherWorkspaceNotice': "«{name}» pertenece al espacio {workspace}. Cambia de espacio para abrirlo.",
+  'exercises.invalidStudyNotice': "No se encontró ese ejercicio.",
 };

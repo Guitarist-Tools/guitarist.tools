@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { RHYTHM_BUFFER_OPTIONS } from '../../audio/nativeBufferDefaults';
 import type { HalLatencyReport, LoopbackTestResult } from '../../audio/nativeRhythmBridge';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
@@ -30,7 +30,7 @@ function medianOf(values: readonly number[]): number {
 }
 
 /** Deterministic CoreAudio HAL latency inspector, 5-ping impulse loopback test, and click-lock bench. */
-export function LatencyTestBench({
+export const LatencyTestBench = memo(function LatencyTestBench({
   hal,
   bufferFrames,
   fineTrimMs,
@@ -294,4 +294,4 @@ export function LatencyTestBench({
       )}
     </Card>
   );
-}
+});

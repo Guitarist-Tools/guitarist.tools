@@ -324,7 +324,8 @@
   }
 
   /* Style toggled state directly from ARIA attribute so visual & accessible state stay synced */
-  .tbBtn[aria-pressed='true'] {
+  .tbBtn[aria-pressed='true'],
+  .tbBtnActive {
     background: var(--accent-soft);
     border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--border-subtle));
     color: var(--accent-primary);
@@ -1705,13 +1706,18 @@
   }
 
   .barContextMenuPopover {
+    box-sizing: border-box;
     margin: 0;
     inset: auto;
     position-area: block-end span-inline-end;
     position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
     padding: 0.28rem;
     min-inline-size: 11.75rem;
-    max-block-size: min(76dvh, calc(100dvb - 1rem));
+    max-inline-size: calc(100vi - 1rem - var(--safe-left) - var(--safe-right));
+    max-block-size: min(
+      76dvh,
+      calc(100dvb - 1rem - var(--landscape-safe-top) - var(--safe-bottom) - var(--gp-popover-nav-clearance, 0px))
+    );
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
     background: var(--surface-panel);
@@ -1719,6 +1725,17 @@
     color: var(--text-primary);
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  @supports (position-area: block-end) {
+    .barContextMenuPopover {
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline, --bar-menu-fit;
+      max-inline-size: calc(100vi - 1rem - var(--safe-left) - var(--safe-right));
+      max-block-size: min(
+        76dvh,
+        calc(100dvb - 1rem - var(--landscape-safe-top) - var(--safe-bottom) - var(--gp-popover-nav-clearance, 0px))
+      );
+    }
   }
 
   .barContextMenuGroup {
@@ -1810,9 +1827,10 @@
     .volumeMuteBtn,
     .speedIconBtn,
     .speedPctBtn,
-    .bendPitchBtn {
-      min-inline-size: var(--target-size);
-      min-block-size: var(--target-size);
+    .bendPitchBtn,
+    .gpChip {
+      min-inline-size: max(1.35rem, var(--target-size));
+      min-block-size: max(1.5rem, var(--target-size));
     }
   }
 
@@ -1822,7 +1840,8 @@
       forced-color-adjust: none;
     }
 
-    .tbBtn[aria-pressed='true'] {
+    .tbBtn[aria-pressed='true'],
+    .tbBtnActive {
       border-color: Highlight;
       outline: 2px solid Highlight;
     }
@@ -1969,14 +1988,16 @@
   }
 
   .gpPopoverPanel {
+    box-sizing: border-box;
     margin: 0;
     padding: var(--space-3);
     inline-size: min(
       26rem,
       calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right))
     );
+    max-inline-size: calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right));
     max-block-size: min(
-      calc(76dvb - var(--safe-top) - var(--safe-bottom)),
+      calc(76dvb - var(--landscape-safe-top) - var(--safe-bottom) - var(--gp-popover-nav-clearance, 0px)),
       36rem
     );
     overflow-y: auto;
@@ -1987,6 +2008,20 @@
     color: var(--text-primary);
     box-shadow: var(--surface-highlight), var(--shadow-lg);
     z-index: 60;
+  }
+
+  @media (max-width: 900px) {
+    .gpPopoverPanel,
+    .barContextMenuPopover {
+      --gp-popover-nav-clearance: var(--nav-mobile-height);
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .gpPopoverPanel,
+    .barContextMenuPopover {
+      --gp-popover-nav-clearance: 0px;
+    }
   }
 
   .gpPopoverPanelWide {
@@ -2008,9 +2043,18 @@
       position: fixed;
       inset: auto;
       position-area: block-end span-inline-end;
-      position-try-fallbacks: flip-inline, flip-block, flip-inline flip-block;
-      max-block-size: min(calc(100% - 0.75rem), 36rem);
-      margin-top: 0.35rem;
+      position-try-fallbacks:
+        flip-inline,
+        flip-block,
+        --gp-below-span-all,
+        --gp-above-span-all,
+        --gp-below-fit;
+      max-inline-size: calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right));
+      max-block-size: min(
+        calc(100dvb - 0.75rem - var(--landscape-safe-top) - var(--safe-bottom) - var(--gp-popover-nav-clearance, 0px)),
+        36rem
+      );
+      margin-block: 0.35rem;
     }
   }
 
@@ -3071,4 +3115,43 @@
       block-size: var(--target-size);
     }
   }
+}
+
+/* @position-try rules must sit at top level (outside @layer) per CSS Anchor Positioning spec. */
+@position-try --bar-menu-fit {
+  position-area: span-all;
+  align-self: safe center;
+  justify-self: safe center;
+  max-inline-size: min(
+    calc(100% - 0.5rem - var(--safe-left) - var(--safe-right)),
+    calc(100vi - 1rem - var(--safe-left) - var(--safe-right))
+  );
+  max-block-size: min(
+    76dvh,
+    calc(100% - 0.75rem - var(--landscape-safe-top) - var(--safe-bottom) - var(--gp-popover-nav-clearance, 0px)),
+    calc(100dvb - 1rem - var(--landscape-safe-top) - var(--safe-bottom) - var(--gp-popover-nav-clearance, 0px))
+  );
+}
+
+@position-try --gp-below-span-all {
+  position-area: block-end span-all;
+  justify-self: safe center;
+}
+
+@position-try --gp-above-span-all {
+  position-area: block-start span-all;
+  justify-self: safe center;
+}
+
+@position-try --gp-below-fit {
+  position-area: block-end span-inline-end;
+  max-inline-size: min(
+    calc(100% - 0.75rem - var(--safe-left) - var(--safe-right)),
+    calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right))
+  );
+  max-block-size: min(
+    calc(100% - 0.75rem - var(--landscape-safe-top) - var(--safe-bottom) - var(--gp-popover-nav-clearance, 0px)),
+    calc(100dvb - 0.75rem - var(--landscape-safe-top) - var(--safe-bottom) - var(--gp-popover-nav-clearance, 0px)),
+    36rem
+  );
 }

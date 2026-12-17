@@ -50,7 +50,9 @@ const SetupInputMeterDisplay = memo(function SetupInputMeterDisplay({
   readonly peak: number;
 }) {
   const { t } = useI18n();
-  const peakPct = Math.round(Math.min(1, Math.max(0, peak)) * 100);
+  const clamped = Math.min(1, Math.max(0, peak));
+  const peakPct = Math.round(clamped * 100);
+  const scale = Math.max(0.04, clamped);
   return (
     <div
       className={styles.meterRow}
@@ -65,7 +67,7 @@ const SetupInputMeterDisplay = memo(function SetupInputMeterDisplay({
       <div className={styles.meterTrack}>
         <div
           className={`${styles.meterFill} ${peakPct >= 92 ? styles.meterHot : ''}`}
-          style={{ width: `${Math.max(4, peakPct)}%` }}
+          style={{ transform: `scaleX(${scale.toFixed(3)})` }}
         />
       </div>
       <span className={`${styles.meterVal} mono-tabular`}>{peakPct}%</span>

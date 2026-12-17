@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import { getTuningStringLabels } from '../../domain/tuning';
@@ -18,6 +18,7 @@ import { synthesizeGuitarPluckBuffer } from '../../audio/pedalboardGraph';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import type { InstrumentFamily } from '../../domain/modes/types';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { LivePitchReadoutLeaf } from '../exercises/LivePitchReadout';
 import { usePractice } from '../../state/store';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
@@ -205,7 +206,7 @@ export interface LegatoDrillProps {
  * tracks hammer-ons, pull-offs, trills, and 3NPS climbs at 100 Hz pitch resolution
  * while auditing pick-discipline via sub-ms CoreAudio pick onset detection.
  */
-export function LegatoDrill({
+export const LegatoDrill = memo(function LegatoDrill({
   initialDrillId,
   initialBaseFret,
   initialStringIndex,
@@ -277,6 +278,7 @@ export function LegatoDrill({
   };
 
   const pitch = useLivePitch(listenEnabled, {
+    subscribeOnly: true,
     onPickOnset: (compensatedAtMs, peak) => {
       trackerRef.current.recordPickOnset(compensatedAtMs, peak);
     },
@@ -295,7 +297,14 @@ export function LegatoDrill({
 
   const { inputShortLabel } = getRuntimeCapabilities();
   const activeStep = steps[progress.cursor] ?? steps[0];
-  const repickedSet = new Set(progress.repickedStepIndices);
+  const repickedSet = useMemo(
+    () => new Set(progress.repickedStepIndices),
+    [progress.repickedStepIndices],
+  );
+  const handlePreviewStep = useCallback(
+    (step: LegatoStep) => void playLegatoStepNote(step, activeInstrument, beginPreview?.()),
+    [activeInstrument, beginPreview],
+  );
 
   const legatoSpec = useMemo(
     () => ({
@@ -443,14 +452,22 @@ export function LegatoDrill({
           {listenEnabled && (
             <div className={styles.driverBadges}>
               {pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
-              <Badge
-                tone={pitch.noteName ? 'info' : 'neutral'}
-                className={`${styles.livePitchBadge} mono-tabular`}
-              >
-                {pitch.noteName
-                  ? t('drill.liveFreq', { note: pitch.noteName, freq: pitch.frequency.toFixed(1) })
-                  : t('drill.playFirstNote')}
-              </Badge>
+              <LivePitchReadoutLeaf
+                subscribeReadout={pitch.subscribeReadout}
+                getReadout={pitch.getReadout}
+                fallbackNoteName={pitch.noteName}
+                fallbackFrequency={pitch.frequency}
+                render={(readout) => (
+                  <Badge
+                    tone={readout.noteName ? 'info' : 'neutral'}
+                    className={`${styles.livePitchBadge} mono-tabular`}
+                  >
+                    {readout.noteName
+                      ? t('drill.liveFreq', { note: readout.noteName, freq: readout.frequency.toFixed(1) })
+                      : t('drill.playFirstNote')}
+                  </Badge>
+                )}
+              />
               {pitch.error && (
                 <span role="alert">
                   <Badge tone="danger">{pitch.error}</Badge>
@@ -494,7 +511,7 @@ export function LegatoDrill({
           cursor={progress.cursor}
           repickedIndices={repickedSet}
           tuning={guitarTuning}
-          onPreviewStep={(step) => void playLegatoStepNote(step, activeInstrument, beginPreview?.())}
+          onPreviewStep={handlePreviewStep}
         />
 
         <p className={styles.tipText}>{spec.tip}</p>
@@ -539,4 +556,4 @@ export function LegatoDrill({
       </Card>
     </div>
   );
-}
+});

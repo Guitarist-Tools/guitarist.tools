@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   DEFAULT_GUITAR_TUNING_CONFIG,
   getTuningStringLabels,
@@ -21,7 +22,7 @@ interface BendFretboardSvgProps {
  * Crisp 6-, 7-, or 8-string fretboard window showing the exact starting fret, bend arrow,
  * and (in Unison mode) stationary anchor fret for the current bend prompt.
  */
-export function BendFretboardSvg({
+export const BendFretboardSvg = memo(function BendFretboardSvg({
   prompt,
   zone,
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
@@ -248,4 +249,4 @@ export function BendFretboardSvg({
       </g>
     </svg>
   );
-}
+});

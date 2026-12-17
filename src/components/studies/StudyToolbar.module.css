@@ -62,8 +62,8 @@
     align-items: center;
     justify-content: center;
     gap: 0.3rem;
-    min-block-size: 1.9rem;
-    min-inline-size: 1.9rem;
+    min-block-size: max(1.9rem, var(--target-size));
+    min-inline-size: max(1.9rem, var(--target-size));
     padding: 0.24rem 0.62rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
@@ -115,7 +115,8 @@
     }
   }
 
-  .tbBtn[aria-pressed='true'] {
+  .tbBtn[aria-pressed='true'],
+  .tbBtnActive {
     background: var(--accent-soft);
     border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--border-subtle));
     color: var(--accent-primary);
@@ -546,8 +547,26 @@
     }
   }
 
+  @media (pointer: coarse) {
+    .speedReadout {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
+    }
+
+    .speedPill {
+      min-inline-size: max(1.95rem, var(--target-size));
+      min-block-size: max(1.4rem, var(--target-size));
+    }
+
+    .loopClearBtn {
+      min-inline-size: max(1.5rem, var(--target-size));
+      min-block-size: max(1.5rem, var(--target-size));
+    }
+  }
+
   @media (forced-colors: active) {
     .tbBtn[aria-pressed='true'],
+    .tbBtnActive,
     .loopPill {
       border-color: Highlight;
       color: Highlight;

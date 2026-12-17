@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import type { Meter, MetronomeMaterial, Study } from '../../domain/studyTypes';
 import { studyPulses } from '../../domain/studyTimeline';
 import { meterKey, studyTickStride, withStudyAccent, withStudyPulseState, writtenMeters } from '../../domain/studyMetronome';
@@ -20,7 +20,7 @@ interface Props {
 
 const sounds = { woodblock: 'metronome.wood', synth: 'metronome.click', cowbell: 'metronome.bell' } as const;
 
-export function StudyMetronome({ value, meter, study, elapsedTicks, elapsedGroups, activeTick, expanded, onChange, disabled }: Props) {
+export const StudyMetronome = memo(function StudyMetronome({ value, meter, study, elapsedTicks, elapsedGroups, activeTick, expanded, onChange, disabled }: Props) {
   const { t } = useI18n();
   const tickStride = useMemo(() => studyTickStride(study, meter), [study, meter]);
   const pulses = useMemo(() => studyPulses(value, meter, elapsedTicks, elapsedGroups, tickStride),
@@ -40,7 +40,7 @@ export function StudyMetronome({ value, meter, study, elapsedTicks, elapsedGroup
         </select>
       </label>} />
   </div>;
-}
+});
 
 /** Editing a pulse never changes the score's time signature. */
 export function StudyMetronomeEditor({ study, value, onChange }: Pick<Props, 'value' | 'onChange'> & { study: Study }) {

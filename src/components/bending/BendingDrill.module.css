@@ -238,9 +238,13 @@
   }
 
   .signalFill {
+    inline-size: 100%;
     block-size: 100%;
     background: var(--status-success);
-    transition: inline-size 70ms linear;
+    transform-origin: left center;
+    transform: scaleX(0);
+    will-change: transform;
+    transition: transform 70ms linear;
   }
 
   .arenaGrid {
@@ -581,9 +585,13 @@
   }
 
   .holdFill {
+    inline-size: 100%;
     block-size: 100%;
     background: var(--accent-primary);
-    transition: width 40ms linear, background-color 120ms ease;
+    transform-origin: left center;
+    transform: scaleX(0);
+    will-change: transform;
+    transition: transform 40ms linear, background-color 120ms ease;
   }
 
   .holdFillLocked {

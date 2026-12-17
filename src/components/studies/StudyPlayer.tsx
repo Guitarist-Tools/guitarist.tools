@@ -460,6 +460,18 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     setPracticePattern(undefined);
   }, [setPracticePattern]);
 
+  const handleVariationCyclesChange = useCallback(
+    (cycles?: number) => setVariationOverride({ revision: study.revision, cycles }),
+    [study.revision],
+  );
+
+  const handleVariationCommand = useCallback(
+    (action: 'hold' | 'next') => setLivePlan(transport.current?.changeVariation(action)),
+    [],
+  );
+
+  const handleMetronomePatternChange = onMetronomeChange ?? setPracticePattern;
+
   const initial = useMemo(() => withVariations(study, resolveStudy(study, 0, bounded), prepared),
     [study, bounded, prepared]);
   const timeline = cursor?.timeline ?? initial;
@@ -532,9 +544,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       <button
         ref={metronomeButtonRef}
         type="button"
-        className={`${toolbarStyles.tbBtn} ${metronomeExpanded ? '' : toolbarStyles.tbBtnGhost}`}
+        className={`${toolbarStyles.tbBtn} ${metronomeExpanded ? (metronome ? toolbarStyles.tbBtnActive : '') : toolbarStyles.tbBtnGhost}`}
         aria-expanded={metronomeExpanded}
-        aria-pressed={Boolean(metronome) && metronomeExpanded}
         aria-controls={metronome ? metronomePanelId : undefined}
         onClick={toggleMetronome}
       >
@@ -673,11 +684,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
               cycles={cyclesPerRow}
               disabled={isPlaying}
               plan={plan}
-              onChange={cycles => setVariationOverride({ revision: study.revision, cycles })}
+              onChange={handleVariationCyclesChange}
               iteration={occurrence?.iteration ?? 0}
               row={occurrence?.variation ?? 0}
               offset={timeline.offset}
-              command={action => setLivePlan(transport.current?.changeVariation(action))}
+              command={handleVariationCommand}
             />
           )}
 
@@ -710,7 +721,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
               )}
               <StudyMetronome study={study} value={metronome} meter={meter} activeTick={cursor?.metronomeTick}
                 elapsedTicks={currentBar?.elapsedTicks} elapsedGroups={currentBar?.elapsedGroups}
-                expanded={metronomeExpanded} onChange={onMetronomeChange ?? setPracticePattern} />
+                expanded={metronomeExpanded} onChange={handleMetronomePatternChange} />
             </div>
           )}
 

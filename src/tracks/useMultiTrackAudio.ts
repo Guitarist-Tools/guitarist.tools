@@ -387,6 +387,7 @@ export function useMultiTrackAudio(
   const playSessionIdRef = useRef(0);
   const isPlayingRef = useRef(false);
   const rafIdRef = useRef<number | null>(null);
+  const visibilityCleanupRef = useRef<(() => void) | null>(null);
 
   const getStemPipelineLatencySec = useCallback((ctx: AudioContext, rate: number): number => {
     return pitchRestorerRef.current ? computePitchRestorerLatencySec(rate, ctx.sampleRate) : 0;
@@ -431,6 +432,8 @@ export function useMultiTrackAudio(
   }, [metronomeSettings]);
 
   const stopActiveSources = useCallback(() => {
+    visibilityCleanupRef.current?.();
+    visibilityCleanupRef.current = null;
     if (rafIdRef.current !== null) {
       cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
@@ -1107,7 +1110,19 @@ export function useMultiTrackAudio(
             let lastPassNum = startingPass;
             let lastBeatKey = withCountIn ? `${startingPass}:1` : 'none';
 
+            const scheduleLoopFrame = (fn: () => void) => {
+              if (typeof document !== 'undefined' && document.hidden) {
+                rafIdRef.current = null;
+                return;
+              }
+              rafIdRef.current = requestAnimationFrame(fn);
+            };
+
             const tickLoop = () => {
+              if (playSessionIdRef.current !== sessionId || !isPlayingRef.current) {
+                rafIdRef.current = null;
+                return;
+              }
               maintainPasses();
               const display = resolveLoopPassDisplay(
                 ctx.currentTime,
@@ -1116,7 +1131,7 @@ export function useMultiTrackAudio(
                 activePlaybackRateRef.current,
               );
               if (!display) {
-                rafIdRef.current = requestAnimationFrame(tickLoop);
+                scheduleLoopFrame(tickLoop);
                 return;
               }
               if (display.passNumber !== lastPassNum) {
@@ -1136,9 +1151,24 @@ export function useMultiTrackAudio(
                 setCountInState(effectiveCountIn);
               }
               emitPlaybackTime(display.songTime);
-              rafIdRef.current = requestAnimationFrame(tickLoop);
+              scheduleLoopFrame(tickLoop);
             };
-            rafIdRef.current = requestAnimationFrame(tickLoop);
+            if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+              const onVis = () => {
+                if (playSessionIdRef.current !== sessionId || !isPlayingRef.current) return;
+                if (document.hidden) {
+                  if (rafIdRef.current !== null) {
+                    cancelAnimationFrame(rafIdRef.current);
+                    rafIdRef.current = null;
+                  }
+                } else if (rafIdRef.current === null) {
+                  tickLoop();
+                }
+              };
+              document.addEventListener('visibilitychange', onVis);
+              visibilityCleanupRef.current = () => document.removeEventListener('visibilitychange', onVis);
+            }
+            scheduleLoopFrame(tickLoop);
             return;
           }
         }
@@ -1210,7 +1240,19 @@ export function useMultiTrackAudio(
         let lastReportedBeat = countInPlan ? 1 : -1;
         let lastReportedPass = startingPass;
 
+        const scheduleTickFrame = (fn: () => void) => {
+          if (typeof document !== 'undefined' && document.hidden) {
+            rafIdRef.current = null;
+            return;
+          }
+          rafIdRef.current = requestAnimationFrame(fn);
+        };
+
         const tick = () => {
+          if (playSessionIdRef.current !== sessionId || !isPlayingRef.current) {
+            rafIdRef.current = null;
+            return;
+          }
           if (countInPlan) {
             const liveCountIn = getCountInLiveState(ctx.currentTime, baseStartAt, countInPlan);
             if (liveCountIn) {
@@ -1221,7 +1263,7 @@ export function useMultiTrackAudio(
               // Keep playhead parked before audio starts, then advance smoothly through any pickup lead-in
               if (ctx.currentTime < songStartAt) {
                 emitPlaybackTime(clampedOffset);
-                rafIdRef.current = requestAnimationFrame(tick);
+                scheduleTickFrame(tick);
                 return;
               }
             } else if (lastReportedBeat !== 0) {
@@ -1253,9 +1295,24 @@ export function useMultiTrackAudio(
             lastReportedPass = passNumber;
             setLoopPass(passNumber);
           }
-          rafIdRef.current = requestAnimationFrame(tick);
+          scheduleTickFrame(tick);
         };
-        rafIdRef.current = requestAnimationFrame(tick);
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          const onVis = () => {
+            if (playSessionIdRef.current !== sessionId || !isPlayingRef.current) return;
+            if (document.hidden) {
+              if (rafIdRef.current !== null) {
+                cancelAnimationFrame(rafIdRef.current);
+                rafIdRef.current = null;
+              }
+            } else if (rafIdRef.current === null) {
+              tick();
+            }
+          };
+          document.addEventListener('visibilitychange', onVis);
+          visibilityCleanupRef.current = () => document.removeEventListener('visibilitychange', onVis);
+        }
+        scheduleTickFrame(tick);
       };
 
       // Await AudioContext wake-up (suspended or WebKit interrupted) before computing hardware clock timestamps

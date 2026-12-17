@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { BendPrompt } from '../../domain/bending';
 import {
   BEND_CURVE_SHAPES,
@@ -47,7 +47,7 @@ const DURATION_OPTIONS: readonly { label: string; ms: number }[] = [
  * (bend-hold, bend-release, pre-bend-release, or vibrato), sweeping playhead,
  * color-coded live guitar pitch trace, and continuous curve accuracy score.
  */
-export function BendCurveCard({
+export const BendCurveCard = memo(function BendCurveCard({
   prompt,
   shapeId,
   durationMs,
@@ -287,4 +287,4 @@ export function BendCurveCard({
       </div>
     </div>
   );
-}
+});

@@ -372,4 +372,35 @@ describe('useLivePitch performance optimizations (AUD-PERF-005)', () => {
     vi.advanceTimersByTime(80);
     expect(runLivePitchHarness(true).noteName).toBeNull();
   });
+
+  it('AUD-024: subscribeOnly delivers 20 Hz readout broadcasts via subscribeReadout with 0 parent state commits', () => {
+    const first = runLivePitchHarness(true, { subscribeOnly: true });
+    const received: Array<{ noteName: string | null; frequency: number; inputLevel: number }> = [];
+    const unsub = first.subscribeReadout((r) => received.push(r));
+    const baselineCommits = hookState.setStateCount;
+
+    vi.advanceTimersByTime(60);
+    currentSnapshot = {
+      ...currentSnapshot,
+      inputLevel: 0.42,
+      pitch: { midiNote: 69, frequency: 440.1, cents: 0.4 },
+    };
+    mockPitchListeners.forEach((fn) => fn());
+
+    vi.advanceTimersByTime(60);
+    currentSnapshot = {
+      ...currentSnapshot,
+      inputLevel: 0.55,
+      pitch: { midiNote: 69, frequency: 440.6, cents: 2.1 },
+    };
+    mockPitchListeners.forEach((fn) => fn());
+
+    expect(hookState.setStateCount).toBe(baselineCommits);
+    expect(received.length).toBeGreaterThanOrEqual(2);
+    expect(first.getReadout().noteName).toBe('A4');
+    expect(first.getReadout().frequency).toBeCloseTo(440.6, 1);
+    expect(first.getReadout().inputLevel).toBeCloseTo(0.55, 2);
+
+    unsub();
+  });
 });

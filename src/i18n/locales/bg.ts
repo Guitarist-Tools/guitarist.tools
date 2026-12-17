@@ -3643,4 +3643,6 @@ export const bg: TranslationDictionary = {
   "songs.songTimelineAria": "Времева линия на песента",
   "songs.loopStartAAria": "Начало на цикъл A",
   "songs.loopEndBAria": "Край на цикъл B",
+  'exercises.otherWorkspaceNotice': "„{name}“ принадлежи към работно пространство {workspace}. Превключете, за да го отворите.",
+  'exercises.invalidStudyNotice': "Това упражнение не беше намерено.",
 };

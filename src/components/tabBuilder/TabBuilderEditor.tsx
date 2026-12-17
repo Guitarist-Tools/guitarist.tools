@@ -425,6 +425,9 @@ function TrackEditor({
   const openShortcutHelp = useOpenShortcutHelp();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [validationOpenSignal, setValidationOpenSignal] = useState(0);
+  const handleInspectBarValidation = useCallback(() => {
+    setValidationOpenSignal((n) => n + 1);
+  }, []);
   const [namStatus, setNamStatus] = useState<{
     state: 'idle' | 'loading' | 'ready' | 'error';
     message?: string;
@@ -512,12 +515,12 @@ function TrackEditor({
       }
       if (e.key === 'F4' && !inTextField && !hasOpenModalDialog()) {
         e.preventDefault();
-        setValidationOpenSignal((n) => n + 1);
+        handleInspectBarValidation();
       }
     };
     window.addEventListener('keydown', onGlobalKey);
     return () => window.removeEventListener('keydown', onGlobalKey);
-  }, [commandPaletteOpen]);
+  }, [commandPaletteOpen, handleInspectBarValidation]);
 
   const sections = useMemo<TabSectionAnchor[]>(() => {
     const out: TabSectionAnchor[] = [];
@@ -1652,7 +1655,7 @@ function TrackEditor({
 
   const paletteCommands = useMemo<TabPaletteCommand[]>(
     () => [
-      { id: 'check-f4', category: t('tabCmd.cat.validation'), label: t('tabShortcuts.tools.check'), keywords: 'check score bar durations inspector validate errors warnings f4', shortcut: 'F4', run: () => setValidationOpenSignal((n) => n + 1) },
+      { id: 'check-f4', category: t('tabCmd.cat.validation'), label: t('tabShortcuts.tools.check'), keywords: 'check score bar durations inspector validate errors warnings f4', shortcut: 'F4', run: handleInspectBarValidation },
       { id: 'fix-all', category: t('tabCmd.cat.validation'), label: t('tabCmd.fixAll'), keywords: 'fix all safe validation issues repair trim overlaps auto fix', run: handleFixAllSafe },
       { id: 'select-all-bars', category: t('tabCmd.cat.barTools'), label: t('tabs.selectAllBars'), keywords: 'select all bars measures', shortcut: isMacKeyboard ? '⌘A' : 'Ctrl+A', run: handleSelectAllBars },
       { id: 'bar-arranger', category: t('tabCmd.cat.barTools'), label: t('tabCmd.barArranger'), keywords: 'bar arranger reflow across barlines rebeam pack bars', run: handleBarArranger },
@@ -1726,6 +1729,7 @@ function TrackEditor({
       handleEditBarLabel,
       handleEditBarTempo,
       handleFixAllSafe,
+      handleInspectBarValidation,
       handlePasteEffectsOnly,
       handlePatchActiveBarMeta,
       handlePromptBeatAnnotation,
@@ -2505,7 +2509,7 @@ function TrackEditor({
           onCommitBarTempo={handleCommitBarTempo}
           onCancelBarTempo={handleCancelBarTempo}
           onBarContextMenu={handleOpenBarContextMenu}
-          onInspectBarValidation={() => setValidationOpenSignal((n) => n + 1)}
+          onInspectBarValidation={handleInspectBarValidation}
           onKeyDown={handleCanvasKeyDown}
         />
       </div>

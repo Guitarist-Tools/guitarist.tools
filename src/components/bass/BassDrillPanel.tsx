@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { synthesizeBassPluckBuffer } from '../../audio/bassSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
@@ -21,6 +21,7 @@ import { BassExerciseControls } from '../exercises/BassExerciseFields';
 import { FretMarker } from '../fretboard/FretMarker';
 import { useBassExerciseOptions } from './useBassExerciseOptions';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { LivePitchReadoutLeaf } from '../exercises/LivePitchReadout';
 import { Badge, Card } from '../ui/Primitives';
 import styles from './BassDrillPanel.module.css';
 
@@ -93,7 +94,7 @@ function buildCueWindowIndices(total: number, focusIndex: number): number[] {
  * Features live 20 Hz-capable pitch tracking, Karplus-Strong bass pluck previews, focused
  * position overlays, a compact teleprompter cue strip for long neck drills, and full Statistics telemetry.
  */
-export function BassDrillPanel({
+export const BassDrillPanel = memo(function BassDrillPanel({
   mode,
   settings,
   bpm,
@@ -367,6 +368,7 @@ export function BassDrillPanel({
   }, []);
 
   const pitch = useLivePitch(listenEnabled, {
+    subscribeOnly: true,
     onPitchSample: handlePitchSample,
   });
 
@@ -548,11 +550,19 @@ export function BassDrillPanel({
           status={listenEnabled && (
             <div className={styles.driverBadges}>
               {pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
-              <Badge tone={pitch.noteName ? 'info' : 'neutral'}>
-                {pitch.noteName
-                  ? t('drill.liveFreq', { note: pitch.noteName, freq: pitch.frequency.toFixed(1) })
-                  : t('bass.drill.playNote')}
-              </Badge>
+              <LivePitchReadoutLeaf
+                subscribeReadout={pitch.subscribeReadout}
+                getReadout={pitch.getReadout}
+                fallbackNoteName={pitch.noteName}
+                fallbackFrequency={pitch.frequency}
+                render={(readout) => (
+                  <Badge tone={readout.noteName ? 'info' : 'neutral'}>
+                    {readout.noteName
+                      ? t('drill.liveFreq', { note: readout.noteName, freq: readout.frequency.toFixed(1) })
+                      : t('bass.drill.playNote')}
+                  </Badge>
+                )}
+              />
               {pitch.error && (
                 <span role="alert">
                   <Badge tone="danger">{pitch.error}</Badge>
@@ -1045,4 +1055,4 @@ export function BassDrillPanel({
       </Card>
     </div>
   );
-}
+});

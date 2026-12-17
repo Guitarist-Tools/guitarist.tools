@@ -1,6 +1,8 @@
-import { useId } from 'react';
+import { useId, useRef, type CSSProperties } from 'react';
 import type { TabMetronomeConfig } from '../../audio/guitarSynth';
+import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import { useI18n } from '../../i18n/useI18n';
+import { positionFloatingPopoverFallback } from '../tabBuilder/positionPopoverFallback';
 import styles from './MetronomePopoverControl.module.css';
 
 const BEAT_PRESETS = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
@@ -23,7 +25,22 @@ export function MetronomePopoverControl({
   onChange,
 }: MetronomePopoverControlProps) {
   const { t } = useI18n();
-  const popoverId = useId();
+  const rawId = useId();
+  const popoverId = `tab-met-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const anchorName = `--${popoverId}-anchor`;
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const popRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = usePopoverDisclosure({ popoverRef: popRef, triggerRef, kind: 'dialog' });
+
+  const toggleOpen = () => {
+    const pop = popRef.current as (HTMLDivElement & { togglePopover?: () => void }) | null;
+    const btn = triggerRef.current;
+    if (!pop || !btn) return;
+    if (typeof pop.togglePopover === 'function') {
+      pop.togglePopover();
+    }
+    positionFloatingPopoverFallback(btn, pop);
+  };
 
   const toggleEnabled = () => onChange({ ...value, enabled: !value.enabled });
 
@@ -63,9 +80,14 @@ export function MetronomePopoverControl({
         </button>
 
         <button
+          ref={triggerRef}
           type="button"
           className={`${styles.configBtn} mono-tabular`}
-          popoverTarget={popoverId}
+          style={{ anchorName } as CSSProperties}
+          aria-haspopup="dialog"
+          aria-controls={popoverId}
+          aria-expanded={isOpen}
+          onClick={toggleOpen}
           aria-label={t(
             value.countInBeats > 0 ? 'tabMet.configCountInAria' : 'tabMet.configAria',
             { label: visibleConfigLabel },
@@ -81,10 +103,13 @@ export function MetronomePopoverControl({
 
         {/* Native Popover settings panel (viewport-aware-dropdowns pattern: button-revealing-panel) */}
         <div
+          ref={popRef}
           id={popoverId}
+          role={isOpen ? 'dialog' : undefined}
           popover="auto"
           className={styles.popoverPanel}
-          aria-label={t('tabMet.settingsAria')}
+          style={{ positionAnchor: anchorName } as CSSProperties}
+          aria-label={isOpen ? t('tabMet.settingsAria') : undefined}
         >
           <div className={styles.panelHeader}>
             <span className={styles.panelTitle}>{t('tabMet.panelTitle')}</span>

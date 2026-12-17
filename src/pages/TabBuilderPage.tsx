@@ -906,6 +906,8 @@ export default function TabBuilderPage() {
                 size="sm"
                 icon="more_horiz"
                 aria-label={t('tabs.libraryActions')}
+                aria-haspopup="dialog"
+                aria-expanded={driveSheetOpen}
                 onClick={() => setDriveSheetOpen(true)}
               />
             </>

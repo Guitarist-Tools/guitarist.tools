@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { getStudies, studyAlias, studyCollection, type Study } from '../domain/studies';
+import { getStudies, studyAlias, type Study } from '../domain/studies';
+import { resolveWorkspaceMode } from '../domain/modes/specs';
+import type { InstrumentFamily, PracticeProfileId } from '../domain/modes/types';
 import { moduleKinds } from '../domain/studyModules';
 import { studyIcon } from '../domain/studyIcons';
 import { resolveAdvancedHeatmap } from '../domain/advancedHeatmap';
@@ -238,9 +240,30 @@ function ChangeExercise({ rows, activeId, onClose, onSelect }: {
   );
 }
 
+interface DeepLinkNotice {
+  targetInstrument?: InstrumentFamily;
+  targetProfile?: PracticeProfileId;
+  clearParams: readonly ('tab' | 'pattern' | 'edit' | 'duplicate')[];
+  message: string;
+  actionLabel?: string;
+}
+
+function formatWorkspaceLabel(
+  t: (key: TranslationKey, vars?: Record<string, string | number>) => string,
+  instrument: InstrumentFamily,
+  profile?: PracticeProfileId,
+): string {
+  return [
+    t(instrument === 'bass' ? 'settings.workspace.bass' : 'settings.workspace.guitar'),
+    profile ? t(profile === 'advanced' ? 'settings.workspace.advanced' : 'settings.workspace.classic') : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 export default function ExercisesPage() {
   const { t } = useI18n();
-  const { data, setPracticeProfile, setWorkspaceInstrument } = usePractice();
+  const { data, desktopReady, setPracticeProfile, setWorkspaceInstrument } = usePractice();
   const mode = useWorkspaceMode();
   const navigate = useNavigate();
   const location = useLocation();
@@ -269,7 +292,16 @@ export default function ExercisesPage() {
 
   const hiddenIds = useMemo(() => hiddenExerciseIds(data.exerciseVisibility), [data.exerciseVisibility]);
   const advanced = mode.profile.id === 'advanced';
+  const otherInstrument: InstrumentFamily = mode.instrument.id === 'guitar' ? 'bass' : 'guitar';
   const studies = useMemo(() => getStudies(data.studies ?? [], mode, t), [data.studies, mode, t]);
+  const currentAdvancedStudies = useMemo(
+    () => (advanced ? studies : getStudies(data.studies ?? [], resolveWorkspaceMode({ instrument: mode.instrument.id, profile: 'advanced' }), t)),
+    [advanced, data.studies, mode.instrument.id, studies, t],
+  );
+  const otherAdvancedStudies = useMemo(
+    () => getStudies(data.studies ?? [], resolveWorkspaceMode({ instrument: otherInstrument, profile: 'advanced' }), t),
+    [data.studies, otherInstrument, t],
+  );
   const rows = useMemo<LibraryRow[]>(() => [
     ...getLibraryDefinitions(data.exerciseLibrary, mode, t).map((definition) => {
       const tab = exerciseTab(definition.trainer);
@@ -303,59 +335,201 @@ export default function ExercisesPage() {
   const rawTab = params.get('tab') ?? (params.has('pattern') ? 'gallop-sync' : null);
   const personal = rawTab?.startsWith('custom-') && !data.studies?.some(row => row.id === rawTab)
     ? resolveExerciseDefinition(data.exerciseLibrary, rawTab, t) : undefined;
+  const personalTab = personal ? exerciseTab(personal.trainer) : undefined;
+  const personalSpec = personalTab ? INTERACTIVE_EXERCISES.find((item) => item.id === personalTab) : undefined;
+  const personalSupportsCurrentInstrument =
+    !personalSpec?.requirement?.instruments ||
+    personalSpec.requirement.instruments.includes(mode.instrument.id);
   const { tab: activeTab, outsideCurrentMode } = resolveExerciseTabForMode(
     mode, personal ? exerciseTab(personal.trainer) : rawTab, data.exercisePrefs.exercisesNav.lastTab,
   );
-  const requested = advanced && rawTab ? studyAlias(knownExerciseTab(rawTab) ?? rawTab, mode.instrument.id) : rawTab;
   const knownTab = rawTab ? knownExerciseTab(rawTab) : undefined;
   const knownSpec = knownTab ? INTERACTIVE_EXERCISES.find((item) => item.id === knownTab) : undefined;
+  const knownTabSupportsCurrentInstrument =
+    !knownSpec?.requirement?.instruments ||
+    knownSpec.requirement.instruments.includes(mode.instrument.id);
+  const requested =
+    advanced && rawTab && knownTabSupportsCurrentInstrument
+      ? studyAlias(knownTab ?? rawTab, mode.instrument.id)
+      : rawTab;
   const [playing, setPlaying] = useState<Study>();
   const pinned = playing && playing.id === requested && playing.instrument === mode.instrument.id
     && (advanced || playing.id.startsWith('custom-'));
   if (playing && !pinned) setPlaying(undefined);
   const study = pinned ? playing : studies.find(s => s.id === requested);
-  const activeId = study?.id ?? (!rawTab || advanced || rawTab.startsWith('study-') ||
-    (rawTab.startsWith('custom-') && !personal) || ['guide-tones','rhythmic-displacement'].includes(rawTab)
-    ? null : personal?.id ?? activeTab);
+  const activeId = study?.id ?? (
+    !rawTab ||
+    advanced ||
+    rawTab.startsWith('study-') ||
+    (rawTab.startsWith('custom-') && !personal) ||
+    !knownTabSupportsCurrentInstrument ||
+    !personalSupportsCurrentInstrument ||
+    ['guide-tones', 'rhythmic-displacement'].includes(rawTab)
+      ? null
+      : personal?.id ?? activeTab
+  );
   const definition = !study && activeId ? personal ?? rows.find((row) => row.id === activeId)?.definition ??
     resolveExerciseDefinition(data.exerciseLibrary, trainerForMode(activeTab, mode), t) : undefined;
 
-  const outOfModeNotice = useMemo(() => {
+  const hasEditParam = params.has('edit') || params.has('duplicate');
+  const editId = params.get('edit') ?? params.get('duplicate');
+  const editSource = editId && editId !== 'new' ? studies.find((s) => s.id === editId) : undefined;
+  const editCurrentAdvancedStudy = useMemo(
+    () => (hasEditParam && editId && editId !== 'new' && !editSource && !advanced
+      ? currentAdvancedStudies.find((s) => s.id === editId)
+      : undefined),
+    [advanced, currentAdvancedStudies, editId, editSource, hasEditParam],
+  );
+  const editOtherStudy = useMemo(
+    () => (hasEditParam && editId && editId !== 'new' && !editSource && !editCurrentAdvancedStudy
+      ? otherAdvancedStudies.find((s) => s.id === editId)
+      : undefined),
+    [editCurrentAdvancedStudy, editId, editSource, hasEditParam, otherAdvancedStudies],
+  );
+  const hasInvalidEditParam =
+    hasEditParam &&
+    editId !== 'new' &&
+    !editSource &&
+    !editCurrentAdvancedStudy &&
+    !editOtherStudy;
+
+  const outOfModeNotice = useMemo<DeepLinkNotice | null>(() => {
+    if (editCurrentAdvancedStudy) {
+      return {
+        targetProfile: 'advanced',
+        clearParams: ['edit', 'duplicate'],
+        message: t('exercises.advancedOnlyNotice', { name: editCurrentAdvancedStudy.title }),
+        actionLabel: t('palette.switchAdvanced'),
+      };
+    }
+    if (editOtherStudy) {
+      const needsAdvanced = !advanced && !editOtherStudy.id.startsWith('custom-');
+      const targetProfile: PracticeProfileId | undefined = needsAdvanced ? 'advanced' : undefined;
+      return {
+        targetInstrument: otherInstrument,
+        targetProfile,
+        clearParams: ['edit', 'duplicate'],
+        message: t('exercises.otherWorkspaceNotice', {
+          name: editOtherStudy.title,
+          workspace: formatWorkspaceLabel(t, otherInstrument, targetProfile),
+        }),
+        actionLabel: t(otherInstrument === 'bass' ? 'palette.switchBass' : 'palette.switchGuitar'),
+      };
+    }
     if (activeId || !rawTab) return null;
+
+    const otherStudy = otherAdvancedStudies.find((s) => s.id === rawTab);
+    if (otherStudy) {
+      const needsAdvanced = !advanced && !otherStudy.id.startsWith('custom-');
+      const targetProfile: PracticeProfileId | undefined = needsAdvanced ? 'advanced' : undefined;
+      return {
+        targetInstrument: otherInstrument,
+        targetProfile,
+        clearParams: ['tab', 'pattern'],
+        message: t('exercises.otherWorkspaceNotice', {
+          name: otherStudy.title,
+          workspace: formatWorkspaceLabel(t, otherInstrument, targetProfile),
+        }),
+        actionLabel: t(otherInstrument === 'bass' ? 'palette.switchBass' : 'palette.switchGuitar'),
+      };
+    }
+
+    if (personal && !personalSupportsCurrentInstrument) {
+      const targetInstrument = personalSpec?.requirement?.instruments?.[0] ?? otherInstrument;
+      const targetProfile: PracticeProfileId | undefined = advanced ? 'classic' : undefined;
+      return {
+        targetInstrument,
+        targetProfile,
+        clearParams: ['tab', 'pattern'],
+        message: t('exercises.otherWorkspaceNotice', {
+          name: personal.title,
+          workspace: formatWorkspaceLabel(t, targetInstrument, targetProfile),
+        }),
+        actionLabel: t(targetInstrument === 'bass' ? 'palette.switchBass' : 'palette.switchGuitar'),
+      };
+    }
+
+    if (knownTab && !knownTabSupportsCurrentInstrument) {
+      const targetInstrument = knownSpec?.requirement?.instruments?.[0] ?? otherInstrument;
+      const requiresAdvanced = knownSpec?.requirement?.profile === 'advanced';
+      const hasAdvancedStudyAlias = studyAlias(knownTab, targetInstrument) !== knownTab;
+      const targetProfile: PracticeProfileId | undefined = requiresAdvanced
+        ? (!advanced ? 'advanced' : undefined)
+        : (advanced && !hasAdvancedStudyAlias ? 'classic' : undefined);
+      return {
+        targetInstrument,
+        targetProfile,
+        clearParams: ['tab', 'pattern'],
+        message: t('exercises.otherWorkspaceNotice', {
+          name: t(EXERCISE_LABEL_KEYS[knownTab]),
+          workspace: formatWorkspaceLabel(t, targetInstrument, targetProfile),
+        }),
+        actionLabel: t(targetInstrument === 'bass' ? 'palette.switchBass' : 'palette.switchGuitar'),
+      };
+    }
+
     if (advanced && knownTab) {
       return {
-        targetProfile: 'classic' as const,
-        targetInstrument:
-          knownSpec?.requirement?.instruments &&
-          !knownSpec.requirement.instruments.includes(mode.instrument.id)
-            ? knownSpec.requirement.instruments[0]
-            : undefined,
+        targetProfile: 'classic',
+        clearParams: ['tab', 'pattern'],
         message: t('exercises.classicOnlyNotice', { name: t(EXERCISE_LABEL_KEYS[knownTab]) }),
         actionLabel: t('palette.switchClassic'),
       };
     }
-    if (!advanced && rawTab.startsWith('study-')) {
-      const targetStudy = studyCollection(mode.instrument.id, t).find((s) => s.id === rawTab);
-      if (targetStudy) {
+
+    if (!advanced && (rawTab.startsWith('study-') || knownSpec?.requirement?.profile === 'advanced')) {
+      const targetStudy = currentAdvancedStudies.find((s) => s.id === rawTab);
+      const targetName = targetStudy?.title ?? (knownTab ? t(EXERCISE_LABEL_KEYS[knownTab]) : null);
+      if (targetName) {
         return {
-          targetProfile: 'advanced' as const,
-          targetInstrument: undefined,
-          message: t('exercises.advancedOnlyNotice', { name: targetStudy.title }),
+          targetProfile: 'advanced',
+          clearParams: ['tab', 'pattern'],
+          message: t('exercises.advancedOnlyNotice', { name: targetName }),
           actionLabel: t('palette.switchAdvanced'),
         };
       }
     }
     return null;
-  }, [activeId, advanced, knownSpec, knownTab, mode.instrument.id, rawTab, t]);
+  }, [
+    activeId,
+    advanced,
+    currentAdvancedStudies,
+    editCurrentAdvancedStudy,
+    editOtherStudy,
+    knownSpec,
+    knownTab,
+    knownTabSupportsCurrentInstrument,
+    otherAdvancedStudies,
+    otherInstrument,
+    personal,
+    personalSpec,
+    personalSupportsCurrentInstrument,
+    rawTab,
+    t,
+  ]);
+
+  const waitingInstrumentSync =
+    (instrument === 'guitar' || instrument === 'bass') && instrument !== mode.instrument.id;
 
   useEffect(() => {
-    if (activeId || !rawTab || outOfModeNotice) return;
-    if ((instrument === 'guitar' || instrument === 'bass') && instrument !== mode.instrument.id) return;
+    if (desktopReady === false || waitingInstrumentSync) return;
+    if (activeId || !rawTab || outOfModeNotice || hasEditParam) return;
     const next = new URLSearchParams(params);
     next.delete('tab');
     next.delete('pattern');
     setParams(next, { replace: true });
-  }, [activeId, instrument, mode.instrument.id, outOfModeNotice, params, rawTab, setParams]);
+  }, [activeId, desktopReady, hasEditParam, outOfModeNotice, params, rawTab, setParams, waitingInstrumentSync]);
+
+  useEffect(() => {
+    if (desktopReady === false || waitingInstrumentSync || !hasInvalidEditParam) return;
+    const next = new URLSearchParams(params);
+    next.delete('edit');
+    next.delete('duplicate');
+    setParams(next, {
+      replace: true,
+      state: { ...(location.state ?? {}), invalidStudyNotice: true },
+    });
+  }, [desktopReady, hasInvalidEditParam, location.state, params, setParams, waitingInstrumentSync]);
 
   // The picker owns one history entry. Pop it before replacing the drill so Back
   // always returns to the original library, even after several quick switches.
@@ -383,7 +557,7 @@ export default function ExercisesPage() {
     }
   }, [activeId]);
 
-  if ((instrument === 'guitar' || instrument === 'bass') && instrument !== mode.instrument.id) {
+  if (waitingInstrumentSync) {
     return <div aria-busy="true">{t('common.loading')}</div>;
   }
   if (params.has('transcription')) {
@@ -391,14 +565,14 @@ export default function ExercisesPage() {
       <Transcription key={mode.instrument.id} id={params.get('transcription')!} />
     </Suspense>;
   }
-  const editId = params.get('edit') ?? params.get('duplicate');
-  const source = studies.find(s => s.id === editId);
-  if (editId === 'new' || source) {
+  if (editId === 'new' || editSource) {
     return <Suspense fallback={<p>{t('common.loading')}</p>}>
-      <StudyEditor key={mode.instrument.id + editId} source={source} duplicate={params.has('duplicate')} studies={studies} />
+      <StudyEditor key={mode.instrument.id + editId} source={editSource} duplicate={params.has('duplicate')} studies={studies} />
     </Suspense>;
   }
-  if (!activeId || (!definition && !study)) {
+  const showInvalidStudyNotice =
+    !outOfModeNotice && (hasInvalidEditParam || location.state?.invalidStudyNotice === true);
+  if (!activeId || (!definition && !study) || outOfModeNotice) {
     return (
       <>
         <PageHeader
@@ -424,33 +598,43 @@ export default function ExercisesPage() {
           }
           stackActionsOnPhone
         />
-        {outOfModeNotice && (
+        {(outOfModeNotice || showInvalidStudyNotice) && (
           <Card>
             <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
               <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-sm)' }}>
-                {outOfModeNotice.message}
+                {outOfModeNotice ? outOfModeNotice.message : t('exercises.invalidStudyNotice')}
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    if (outOfModeNotice.targetInstrument) {
-                      setWorkspaceInstrument(outOfModeNotice.targetInstrument);
-                    }
-                    setPracticeProfile(outOfModeNotice.targetProfile);
-                  }}
-                >
-                  {outOfModeNotice.actionLabel}
-                </Button>
+                {outOfModeNotice?.actionLabel && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      if (outOfModeNotice.targetInstrument) {
+                        setWorkspaceInstrument(outOfModeNotice.targetInstrument);
+                      }
+                      if (outOfModeNotice.targetProfile) {
+                        setPracticeProfile(outOfModeNotice.targetProfile);
+                      }
+                    }}
+                  >
+                    {outOfModeNotice.actionLabel}
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => {
-                    const next = new URLSearchParams(params);
-                    next.delete('tab');
-                    next.delete('pattern');
-                    setParams(next, { replace: true });
+                    if (outOfModeNotice) {
+                      const next = new URLSearchParams(params);
+                      for (const key of outOfModeNotice.clearParams) next.delete(key);
+                      setParams(next, { replace: true });
+                      return;
+                    }
+                    void navigate(location.pathname + location.search, {
+                      replace: true,
+                      state: { ...(location.state ?? {}), invalidStudyNotice: false },
+                    });
                   }}
                 >
                   {t('common.close')}

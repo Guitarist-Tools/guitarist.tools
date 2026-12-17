@@ -84,6 +84,7 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, sav
     let frame = 0;
     let source: AudioBufferSourceNode | undefined;
     let pitch: AudioWorkletNode | null = null;
+    let cleanupVisibility: (() => void) | null = null;
 
     const begin = async (audio: AudioBuffer) => {
       const ctx = getSharedAudioContext();
@@ -123,6 +124,7 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, sav
       const origin = ctx.currentTime;
       source.start(origin, offset);
       const latency = computePitchRestorerLatencySec(rate, ctx.sampleRate, 'transcription');
+      const isHidden = () => typeof document !== 'undefined' && document.hidden;
       const tick = () => {
         if (cancelled) return;
         const elapsed = Math.max(0, ctx.currentTime - origin - latency) * rate;
@@ -131,13 +133,33 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, sav
         positionRef.current = next;
         notifyListeners(next);
         if (songTime >= last) {
+          frame = 0;
           setPosition(last);
           setPlaying(false);
+        } else if (isHidden()) {
+          frame = 0;
         } else {
           frame = requestAnimationFrame(tick);
         }
       };
-      frame = requestAnimationFrame(tick);
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        const onVis = () => {
+          if (cancelled) return;
+          if (document.hidden) {
+            if (frame) {
+              cancelAnimationFrame(frame);
+              frame = 0;
+            }
+          } else if (!frame) {
+            tick();
+          }
+        };
+        document.addEventListener('visibilitychange', onVis);
+        cleanupVisibility = () => document.removeEventListener('visibilitychange', onVis);
+      }
+      if (!isHidden()) {
+        frame = requestAnimationFrame(tick);
+      }
     };
 
     void begin(buffer).catch(() => {
@@ -148,6 +170,8 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, sav
     });
     return () => {
       cancelled = true;
+      cleanupVisibility?.();
+      cleanupVisibility = null;
       cancelAnimationFrame(frame);
       try {
         source?.stop();

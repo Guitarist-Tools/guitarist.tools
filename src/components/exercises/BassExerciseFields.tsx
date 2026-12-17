@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import {
   BASS_SCALE_OPTIONS,
   type BassExerciseSettings,
@@ -44,7 +44,7 @@ function choices<T extends string | number | null>(
   );
 }
 
-export function BassExerciseControls({
+export const BassExerciseControls = memo(function BassExerciseControls({
   trainer, value, onChange, options, children, status,
 }: BassExerciseFieldsProps & {
   readonly options: ReturnType<typeof useBassExerciseOptions>;
@@ -159,4 +159,4 @@ export function BassExerciseControls({
       </div>
     </>
   );
-}
+});

@@ -133,9 +133,13 @@
   }
 
   .signalFill {
+    inline-size: 100%;
     block-size: 100%;
     background: var(--status-success);
-    transition: inline-size 65ms linear;
+    transform-origin: left center;
+    transform: scaleX(0);
+    will-change: transform;
+    transition: transform 65ms linear;
   }
 
   .compactSelect {

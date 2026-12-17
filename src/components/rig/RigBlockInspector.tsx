@@ -216,9 +216,6 @@ export function RigBlockInspector({
       <div className={styles.knobInspectorGrid}>
         {catalog.knobs.map((knob) => {
           const val = pedal.params[knob.key] ?? knob.defaultValue;
-          const isLightBody =
-            spec.bodyBg === '#eef1f6' || spec.bodyBg === '#e7e1d1' || spec.bodyBg === '#c8cdd5';
-          const accentColor = isLightBody ? 'var(--accent-primary)' : spec.bodyBg;
 
           return (
             <RotaryKnob
@@ -230,7 +227,7 @@ export function RigBlockInspector({
               step={knob.step}
               defaultValue={knob.defaultValue}
               unit={knob.unit}
-              accentColor={accentColor}
+              accentColor={{ light: spec.knobAccentLight, dark: spec.knobAccentDark }}
               bipolar={knob.min < 0 && knob.max > 0}
               size={catalog.knobs.length > 5 ? 'sm' : 'md'}
               onChange={(nextVal) =>

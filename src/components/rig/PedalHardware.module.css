@@ -161,13 +161,23 @@
         transparent 1px,
         transparent 3px
       ),
-      linear-gradient(170deg, #e5e9f0 0%, #c6ccd5 52%, #a5adb9 100%);
+      linear-gradient(
+        170deg,
+        var(--p-hi) 0%,
+        var(--p-bg) 52%,
+        color-mix(in oklab, var(--p-bg) 88%, #000) 100%
+      );
     border-radius: 0.28rem;
   }
 
   .chassis_klon {
     background:
-      linear-gradient(155deg, #ecd07e 0%, #cea245 48%, #a67d2a 100%);
+      linear-gradient(
+        155deg,
+        var(--p-hi) 0%,
+        var(--p-bg) 48%,
+        color-mix(in oklab, var(--p-bg) 82%, #000) 100%
+      );
     border-radius: 0.42rem;
   }
 
@@ -443,7 +453,7 @@
     inline-size: 100%;
     padding: 0.18rem 0.2rem;
     border-block: 1.5px solid #18181b;
-    background: linear-gradient(180deg, rgb(200 30 30 / 0.12), rgb(24 24 27 / 0.08));
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.28), rgb(200 30 30 / 0.08));
   }
 
   .ratWordmark {

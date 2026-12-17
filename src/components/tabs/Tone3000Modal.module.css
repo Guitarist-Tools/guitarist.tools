@@ -1799,8 +1799,8 @@
   /* Wide Phone Landscape (e.g. 852x393, 874x402): compact 2-column split using full horizontal width */
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) and (min-width: 600px) {
     .t3kDialog {
-      block-size: calc(96dvb - var(--safe-top) - var(--safe-bottom));
-      max-block-size: calc(96dvb - var(--safe-top) - var(--safe-bottom));
+      block-size: calc(96dvb - var(--landscape-safe-top) - var(--safe-bottom));
+      max-block-size: calc(96dvb - var(--landscape-safe-top) - var(--safe-bottom));
       max-inline-size: calc(100vi - var(--space-2) - var(--safe-left) - var(--safe-right));
     }
 
@@ -1814,10 +1814,10 @@
     }
 
     .t3kDialog > :first-child > button {
-      min-block-size: 2rem;
-      min-inline-size: 2rem;
-      inline-size: 2rem;
-      block-size: 2rem;
+      min-block-size: max(2rem, var(--target-size));
+      min-inline-size: max(2rem, var(--target-size));
+      inline-size: max(2rem, var(--target-size));
+      block-size: max(2rem, var(--target-size));
     }
 
     .t3kDialog > :nth-child(2) {
@@ -1851,7 +1851,7 @@
     }
 
     .headerBarLandscape .tabBtn {
-      min-block-size: 2.25rem;
+      min-block-size: max(2.25rem, var(--target-size));
       padding: 0.3rem 0.5rem;
     }
 
@@ -1864,9 +1864,9 @@
     }
 
     .headerBarLandscape .searchInput {
-      min-block-size: 2.15rem;
+      min-block-size: max(2.15rem, var(--target-size));
       font-size: var(--text-xs);
-      padding-inline: 1.9rem 1.8rem;
+      padding-inline: 1.9rem max(1.8rem, var(--target-size));
     }
 
     .headerBarLandscape .searchIcon {
@@ -1875,12 +1875,12 @@
     }
 
     .headerBarLandscape .clearSearchBtn {
-      inline-size: 1.75rem;
-      block-size: 1.75rem;
+      inline-size: max(1.75rem, var(--target-size));
+      block-size: max(1.75rem, var(--target-size));
     }
 
     .headerBarLandscape .mobileFiltersToggle {
-      min-block-size: 2.15rem;
+      min-block-size: max(2.15rem, var(--target-size));
       padding: 0.2rem 0.5rem;
     }
 
@@ -1889,7 +1889,7 @@
     }
 
     .headerBarLandscape .accountMenuTrigger {
-      min-block-size: 2.15rem;
+      min-block-size: max(2.15rem, var(--target-size));
       max-inline-size: 7.5rem;
       padding: 0.15rem 0.45rem;
     }
@@ -1911,7 +1911,7 @@
     }
 
     .filterChip {
-      min-block-size: 1.85rem;
+      min-block-size: max(1.85rem, var(--target-size));
       padding: 0.12rem 0.5rem;
     }
 
@@ -2018,7 +2018,7 @@
 
     .metaChipBtn,
     .tagChipBtn {
-      min-block-size: 1.55rem;
+      min-block-size: max(1.55rem, var(--target-size));
       flex-shrink: 0;
       white-space: nowrap;
     }

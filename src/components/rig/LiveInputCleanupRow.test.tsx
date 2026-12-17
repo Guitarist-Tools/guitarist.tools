@@ -52,6 +52,16 @@ describe('LiveInputCleanupRow', () => {
     expect(range).toBeDefined();
     expect(range!.props.value).toBe(50);
     expect(range!.props['aria-valuetext']).toBe('50% (-12.0 dB)');
+    const label = elements.find((el) => el.type === 'label' && el.props.htmlFor === range!.props.id);
+    expect(label).toBeDefined();
+    expect(label!.props.children).toBe('rig.live.osInputGain');
+    const readout = elements.find(
+      (el) =>
+        el.type === 'span' &&
+        typeof el.props.className === 'string' &&
+        el.props.className.includes('cleanupReadout'),
+    );
+    expect(readout?.props['aria-hidden']).toBe('true');
     (range!.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: '35' } });
     expect(onOsInputGainChange).toHaveBeenCalledWith(0.35);
 

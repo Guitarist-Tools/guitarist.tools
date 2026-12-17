@@ -1021,9 +1021,8 @@ function Tone3000NativeModal({
   const auditionBannerNode = auditionLabels.length > 0 && (
     <div
       className={`${styles.auditionBanner}${isMobilePortrait ? ` ${styles.auditionDockMobile}` : ''}`}
-      role="status"
     >
-      <div className={styles.auditionCopy}>
+      <div className={styles.auditionCopy} role="status" aria-live="polite">
         <span className={`material-symbols-outlined ${styles.auditionIcon}`} aria-hidden="true">
           hearing
         </span>

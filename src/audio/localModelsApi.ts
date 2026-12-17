@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { isTauriRuntime } from './nativeRhythmBridge';
 
 export type LocalModelCategory = 'core-separation' | 'ultra-separation' | 'ai-jam';
@@ -65,16 +66,48 @@ export async function listLocalModels(): Promise<StandaloneEnvironmentSummary | 
   return invoke<StandaloneEnvironmentSummary>('list_local_models');
 }
 
+// Native downloads continue when Settings or AI Jam unmounts. Rejoin an
+// existing operation on return, then read the inventory again on completion.
+type ModelOperation = { readonly kind: 'download' | 'remove'; readonly result: Promise<LocalModelStatus> };
+let operations = new Map<string, ModelOperation>();
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function useModelOperations(): ReadonlyMap<string, ModelOperation> {
+  return useSyncExternalStore(subscribe, () => operations);
+}
+
+function updateOperation(modelId: string, operation?: ModelOperation) {
+  operations = new Map(operations);
+  if (operation) operations.set(modelId, operation);
+  else operations.delete(modelId);
+  listeners.forEach(listener => listener());
+}
+
+function changeModel(modelId: string, kind: ModelOperation['kind']): Promise<LocalModelStatus> {
+  const active = operations.get(modelId);
+  if (active?.kind === kind) return active.result;
+  if (active) return Promise.reject(new Error('Another operation is in progress for this model.'));
+  const command = kind === 'download' ? 'download_local_model' : 'delete_local_model';
+  const result = getInvoke()
+    .then(invoke => invoke<LocalModelStatus>(command, { modelId }))
+    .finally(() => updateOperation(modelId));
+  updateOperation(modelId, { kind, result });
+  return result;
+}
+
 /** Downloads a curated model directly into `<app_data_dir>/models_cache/` with live progress events. */
 export async function downloadLocalModel(modelId: string): Promise<LocalModelStatus> {
-  const invoke = await getInvoke();
-  return invoke<LocalModelStatus>('download_local_model', { modelId });
+  return changeModel(modelId, 'download');
 }
 
 /** Removes a downloaded local model's weight files from disk to reclaim space. */
 export async function deleteLocalModel(modelId: string): Promise<LocalModelStatus> {
-  const invoke = await getInvoke();
-  return invoke<LocalModelStatus>('delete_local_model', { modelId });
+  return changeModel(modelId, 'remove');
 }
 
 /** Subscribes to live `models:download-progress` Tauri events for model and runtime pack downloads. */

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useReducer, useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import {
   deleteLocalModel,
   downloadLocalModel,
   listLocalModels,
   subscribeModelDownloadProgress,
+  useModelOperations,
   type LocalModelCategory,
   type LocalModelStatus,
   type ModelDownloadProgress,
@@ -38,19 +39,20 @@ function formatBytesMb(bytes: number, fallbackMb: number): string {
 
 function ModelRow({
   model,
-  busyModelId,
+  busy,
+  isDownloading,
   progress,
   onDownload,
   onDelete,
 }: {
   readonly model: LocalModelStatus;
-  readonly busyModelId: string | null;
+  readonly busy: boolean;
+  readonly isDownloading: boolean;
   readonly progress: ModelDownloadProgress | null;
   readonly onDownload: (id: string) => void;
   readonly onDelete: (id: string) => void;
 }) {
   const { t } = useI18n();
-  const isDownloading = busyModelId === model.id;
   const activeProgress = isDownloading && progress?.id === model.id ? progress : null;
   const sizeText = formatBytesMb(model.installedBytes, model.approxSizeMb);
 
@@ -85,7 +87,7 @@ function ModelRow({
             variant="ghost"
             size="sm"
             icon="delete"
-            disabled={busyModelId !== null}
+            disabled={busy}
             onClick={() => onDelete(model.id)}
           >
             {t('settings.models.remove')}
@@ -95,7 +97,7 @@ function ModelRow({
             variant={model.recommended ? 'primary' : 'secondary'}
             size="sm"
             icon="download"
-            disabled={busyModelId !== null || model.supported === false}
+            disabled={busy || model.supported === false}
             title={model.supported === false ? (model.platformNote ?? undefined) : undefined}
             onClick={() => onDownload(model.id)}
           >
@@ -133,40 +135,45 @@ export function ModelManagerCard() {
   const { t } = useI18n();
   const { data } = usePractice();
   const experimentalAiJam = data.experimentalAiJam === true;
-  const [summary, setSummary] = useState<StandaloneEnvironmentSummary | null>(null);
-  const [engineStatus, setEngineStatus] = useState<TracksEngineStatus | null>(null);
-  const [jamStatus, setJamStatus] = useState<JamEngineStatus | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const operations = useModelOperations();
+  const [revision, refresh] = useReducer(n => n + 1, 0);
+  const [summary, setSummary] = useState<StandaloneEnvironmentSummary | null>();
+  const [lastRead, setLastRead] = useState(operations);
+  const [engineStatus, setEngineStatus] = useState<TracksEngineStatus | null>();
+  const [jamStatus, setJamStatus] = useState<JamEngineStatus | null>();
+  const [setupId, setSetupId] = useState<string | null>(null);
   const [progress, setProgress] = useState<ModelDownloadProgress | null>(null);
   const [jamSetupLog, setJamSetupLog] = useState<string | null>(null);
+  const hasInstalledJamModel = summary?.models.some((m) => m.category === 'ai-jam' && m.installed);
+  const showJamSection = experimentalAiJam || Boolean(hasInstalledJamModel);
 
-  const refresh = useCallback(async () => {
-    const [modelsSnap, engineSnap, jamSnap] = await Promise.all([
-      listLocalModels(),
-      getTracksEngineStatus(),
-      getJamEngineStatus(),
-    ]);
-    setSummary(modelsSnap);
-    setEngineStatus(engineSnap);
-    setJamStatus(jamSnap);
-  }, []);
+  // The local file list is independent of the slower Python environment checks.
+  useEffect(() => {
+    let active = true;
+    void listLocalModels().catch(() => null).then(next => {
+      if (!active) return;
+      setSummary(next);
+      setLastRead(operations);
+    });
+    return () => { active = false; };
+  }, [revision, operations]);
 
   useEffect(() => {
     let active = true;
-    void Promise.all([listLocalModels(), getTracksEngineStatus(), getJamEngineStatus()])
-      .then(([m, e, j]) => {
-        if (!active) return;
-        setSummary(m);
-        setEngineStatus(e);
-        setJamStatus(j);
-      })
-      .catch(() => {
-        // Non-fatal if settings unmounts before desktop status resolves.
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    void getTracksEngineStatus().catch(() => null).then(next => {
+      if (active) setEngineStatus(next);
+    });
+    return () => { active = false; };
+  }, [revision]);
+
+  useEffect(() => {
+    if (!showJamSection) return;
+    let active = true;
+    void getJamEngineStatus().catch(() => null).then(next => {
+      if (active) setJamStatus(next);
+    });
+    return () => { active = false; };
+  }, [revision, showJamSection]);
 
   useEffect(() => {
     let disposed = false;
@@ -190,7 +197,7 @@ export function ModelManagerCard() {
   }, []);
 
   const handleInstallRuntimePack = async () => {
-    setBusyId('studio-runtime-pack');
+    setSetupId('studio-runtime-pack');
     setProgress(null);
     try {
       const next = await setupTracksEngine();
@@ -202,13 +209,13 @@ export function ModelManagerCard() {
         message: err instanceof Error ? err.message : t('settings.models.failed'),
       });
     } finally {
-      setBusyId(null);
+      setSetupId(null);
       setProgress(null);
     }
   };
 
   const handleInstallJamRuntime = async () => {
-    setBusyId('jam-runtime');
+    setSetupId('jam-runtime');
     setJamSetupLog(t('settings.models.installingJam'));
     try {
       const next = await setupJamEngine();
@@ -220,25 +227,15 @@ export function ModelManagerCard() {
         message: err instanceof Error ? err.message : t('settings.models.jamFailed'),
       });
     } finally {
-      setBusyId(null);
+      setSetupId(null);
       setJamSetupLog(null);
     }
   };
 
   const handleDownloadModel = async (modelId: string) => {
-    setBusyId(modelId);
     setProgress(null);
     try {
       const updated = await downloadLocalModel(modelId);
-      setSummary((prev) =>
-        prev
-          ? {
-              ...prev,
-              models: prev.models.map((m) => (m.id === updated.id ? updated : m)),
-            }
-          : prev,
-      );
-      await refresh();
       showAppToast({ tone: 'success', message: t('settings.models.downloaded', { name: updated.name }) });
     } catch (err) {
       showAppToast({
@@ -246,34 +243,51 @@ export function ModelManagerCard() {
         message: err instanceof Error ? err.message : t('settings.models.downloadFailed'),
       });
     } finally {
-      setBusyId(null);
       setProgress(null);
     }
   };
 
   const handleDeleteModel = async (modelId: string) => {
-    setBusyId(modelId);
     try {
       const updated = await deleteLocalModel(modelId);
-      await refresh();
       showAppToast({ tone: 'info', message: t('settings.models.removed', { name: updated.name }) });
     } catch (err) {
       showAppToast({
         tone: 'danger',
         message: err instanceof Error ? err.message : t('settings.models.removeFailed'),
       });
-    } finally {
-      setBusyId(null);
     }
   };
 
-  if (!summary) return null;
+  const handleRefresh = () => {
+    if (summary === null) setSummary(undefined);
+    setEngineStatus(undefined);
+    setJamStatus(undefined);
+    refresh();
+  };
 
-  const isInstallingRuntime = busyId === 'studio-runtime-pack';
-  const isInstallingJam = busyId === 'jam-runtime';
+  const checking = t('settings.updates.checking');
+  if (!summary) {
+    return (
+      <Card className={settingsStyles.section}>
+        <h3 className={settingsStyles.sectionTitle}>{t('settings.models.title')}</h3>
+        {summary === undefined ? <span role="status">{checking}</span> : (
+          <Button variant="ghost" size="sm" icon="refresh" onClick={handleRefresh}>{t('common.retry')}</Button>
+        )}
+      </Card>
+    );
+  }
+
+  // Keep the row busy until a fresh inventory confirms the completed operation.
+  const busy = setupId !== null || operations.size > 0 || lastRead !== operations;
+  const isInstallingRuntime = setupId === 'studio-runtime-pack';
+  const isInstallingJam = setupId === 'jam-runtime';
   const runtimeProgress = isInstallingRuntime && progress?.id === 'studio-runtime-pack' ? progress : null;
-  const hasInstalledJamModel = summary.models.some((m) => m.category === 'ai-jam' && m.installed);
-  const showJamSection = experimentalAiJam || hasInstalledJamModel;
+  const engineLabel = (status: TracksEngineStatus | JamEngineStatus | null | undefined) => {
+    if (status === undefined) return checking;
+    if (!status) return t('ui.error');
+    return status.pythonReady ? t('jam.statusReady') : t('jam.statusNotInstalled');
+  };
 
   return (
     <Card className={settingsStyles.section}>
@@ -284,25 +298,27 @@ export function ModelManagerCard() {
         </div>
 
         <div className={settingsStyles.btnGroup}>
-          <Button
-            variant={engineStatus?.pythonReady ? 'secondary' : 'primary'}
-            size="sm"
-            icon={engineStatus?.pythonReady ? 'refresh' : 'download'}
-            disabled={busyId !== null}
-            onClick={() => void handleInstallRuntimePack()}
-          >
-            {isInstallingRuntime
-              ? t('jam.installing')
-              : engineStatus?.pythonReady
-                ? t('settings.models.reinstall')
-                : t('settings.models.install')}
-          </Button>
+          {engineStatus && (
+            <Button
+              variant={engineStatus.pythonReady ? 'secondary' : 'primary'}
+              size="sm"
+              icon={engineStatus.pythonReady ? 'refresh' : 'download'}
+              disabled={busy}
+              onClick={() => void handleInstallRuntimePack()}
+            >
+              {isInstallingRuntime
+                ? t('jam.installing')
+                : engineStatus.pythonReady
+                  ? t('settings.models.reinstall')
+                  : t('settings.models.install')}
+            </Button>
+          )}
           {experimentalAiJam && jamStatus?.supported && (
             <Button
               variant="secondary"
               size="sm"
               icon={jamStatus.pythonReady ? 'refresh' : 'auto_awesome'}
-              disabled={busyId !== null}
+              disabled={busy}
               onClick={() => void handleInstallJamRuntime()}
             >
               {isInstallingJam
@@ -312,7 +328,7 @@ export function ModelManagerCard() {
                   : t('settings.models.installJam')}
             </Button>
           )}
-          <Button variant="ghost" size="sm" icon="refresh" onClick={() => void refresh()}>
+          <Button variant="ghost" size="sm" icon="refresh" disabled={busy} onClick={handleRefresh}>
             {t('settings.refresh')}
           </Button>
         </div>
@@ -322,16 +338,15 @@ export function ModelManagerCard() {
         <Badge tone={summary.ffmpegBundled || engineStatus?.ffmpegReady ? 'success' : 'neutral'}>
           FFmpeg · {summary.ffmpegBundled
             ? t('settings.models.bundled')
-            : engineStatus?.ffmpegReady ? t('settings.models.system') : t('settings.models.notBundled')}
+            : !engineStatus ? engineLabel(engineStatus)
+            : engineStatus.ffmpegReady ? t('settings.models.system') : t('settings.models.notBundled')}
         </Badge>
         <Badge tone={engineStatus?.pythonReady ? 'success' : 'neutral'}>
-          {t('settings.models.separation')} · {engineStatus?.pythonReady ? t('jam.statusReady') : t('jam.statusNotInstalled')}
+          {t('settings.models.separation')} · {engineLabel(engineStatus)}
         </Badge>
-        {showJamSection && jamStatus && (
-          <Badge tone={jamStatus.pythonReady ? 'success' : 'neutral'}>
-            {t('jam.title')} · {!jamStatus.supported
-              ? t('settings.models.silicon')
-              : jamStatus.pythonReady ? t('jam.statusReady') : t('jam.statusNotInstalled')}
+        {showJamSection && (
+          <Badge tone={jamStatus?.pythonReady ? 'success' : 'neutral'}>
+            {t('jam.title')} · {jamStatus?.supported === false ? t('settings.models.silicon') : engineLabel(jamStatus)}
           </Badge>
         )}
         <Badge tone="neutral">
@@ -382,7 +397,8 @@ export function ModelManagerCard() {
                 <ModelRow
                   key={model.id}
                   model={model}
-                  busyModelId={busyId}
+                  busy={busy}
+                  isDownloading={operations.get(model.id)?.kind === 'download'}
                   progress={progress}
                   onDownload={(id) => void handleDownloadModel(id)}
                   onDelete={(id) => void handleDeleteModel(id)}

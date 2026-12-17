@@ -486,6 +486,7 @@ export class NativeLiveRig {
     this.session++;
     this.meterOnly = false;
     this.meterPeak = 0;
+    this.micOutputAllowed = false;
     this.stopPolling();
     // Enqueue `live_rig_stop` BEFORE notifying subscribers so any subscriber that reacts to
     // `status: 'idle'` (e.g. Song Auto-Balance starting silent metering) always chains AFTER stop.
@@ -603,7 +604,6 @@ export class NativeLiveRig {
   private reopenStreamsLive(): Promise<boolean> {
     return this.enqueueOp(async () => {
       const session = this.session;
-      const wasOpen = !this.snapshot.awaitingHeadphones;
       try {
         const prefs = loadNativeAudioPrefs();
         const rig = await this.openStreams(
@@ -617,13 +617,15 @@ export class NativeLiveRig {
           }
           return false;
         }
-        if (wasOpen) await invoke('live_rig_set_output_open', { open: true });
+        const safe = rig.inputIsInterface || this.micOutputAllowed;
+        await invoke('live_rig_set_output_open', { open: safe });
         const iosSyncedOutput = this.syncIosActiveOutput(rig);
         this.update({
           rig,
           osInputGain: rig.osInputGain ?? this.snapshot.osInputGain,
           driver: rig.driverId || this.snapshot.driver,
           outputDevice: iosSyncedOutput,
+          awaitingHeadphones: !safe,
           error: null,
         });
         return true;
@@ -889,11 +891,13 @@ export class NativeLiveRig {
           // slice (e.g. iOS screen-dim or WKWebView mixing): keep the user's low-latency target
           // intact while `rig.bufferFrames` reflects the live running frame count.
           const iosSyncedOutput = this.syncIosActiveOutput(rig);
+          const safe = rig.inputIsInterface || this.micOutputAllowed || rig.outputOpen;
           this.update({
             rig,
             ...(rig.osInputGain && !this.osGainWriteInFlight ? { osInputGain: rig.osInputGain } : {}),
             heldPeak: Math.max(...this.recentPeaks),
             ...(iosSyncedOutput !== this.snapshot.outputDevice ? { outputDevice: iosSyncedOutput } : {}),
+            ...(!safe && !this.snapshot.awaitingHeadphones ? { awaitingHeadphones: true } : {}),
           });
           if (rig.sampleRate > 0 && prevRate > 0 && rig.sampleRate !== prevRate && this.board) {
             void this.syncBoard(this.board);

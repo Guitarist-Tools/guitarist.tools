@@ -1040,6 +1040,30 @@ fn resolve_device_label(raw_name: String, mobile_active: String) -> String {
     }
 }
 
+#[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
+fn validate_desktop_sample_rates(
+    in_name: &str,
+    in_rate: u32,
+    out_name: &str,
+    out_rate: u32,
+) -> Result<(), String> {
+    if in_rate == out_rate {
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    let hint = " (Audio MIDI Setup on macOS)";
+    #[cfg(target_os = "windows")]
+    let hint = " (Windows Sound Settings → More sound settings → Advanced)";
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let hint = "";
+    Err(format!(
+        "{in_name} runs at {:.1} kHz but {out_name} runs at {:.1} kHz. Set both to the same \
+         rate{hint}, or use the same device for input and output.",
+        f64::from(in_rate) / 1000.0,
+        f64::from(out_rate) / 1000.0
+    ))
+}
+
 #[expect(
     clippy::too_many_arguments,
     clippy::too_many_lines,
@@ -1105,6 +1129,14 @@ fn open_streams(
         in_spec.config.sample_rate = mobile_session.sample_rate;
         out_spec.config.sample_rate = mobile_session.sample_rate;
     }
+
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    validate_desktop_sample_rates(
+        &in_name,
+        in_spec.config.sample_rate,
+        &out_name,
+        out_spec.config.sample_rate,
+    )?;
 
     let sample_rate = in_spec.config.sample_rate.max(out_spec.config.sample_rate);
     let (initial_buf_size, initial_frames) = if cfg!(target_os = "ios") {
@@ -2297,5 +2329,26 @@ mod tests {
         params.apply_start_config(&neg_extreme_cfg);
         assert_eq!(params.threshold_milli.load(Ordering::Relaxed), 120);
         assert_eq!(params.fine_trim_micros.load(Ordering::Relaxed), -100_000);
+    }
+
+    #[test]
+    fn validate_desktop_sample_rates_allows_matching_and_rejects_mismatched_devices() {
+        assert!(
+            validate_desktop_sample_rates("Scarlett 2i2", 48_000, "Scarlett 2i2", 48_000).is_ok()
+        );
+        assert!(validate_desktop_sample_rates("USB Mic", 44_100, "Speakers", 44_100).is_ok());
+
+        let err = validate_desktop_sample_rates(
+            "USB Guitar Interface",
+            44_100,
+            "Studio Monitors",
+            48_000,
+        )
+        .expect_err("mismatched desktop sample rates must return an error");
+        assert!(err.contains("USB Guitar Interface"));
+        assert!(err.contains("44.1 kHz"));
+        assert!(err.contains("Studio Monitors"));
+        assert!(err.contains("48.0 kHz"));
+        assert!(err.contains("Set both to the same rate"));
     }
 }

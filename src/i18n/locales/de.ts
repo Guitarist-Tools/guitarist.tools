@@ -1301,6 +1301,8 @@ export const de: TranslationDictionary = {
   'settings.models.bundled': 'Mitgeliefert',
   'settings.models.system': 'System',
   'settings.models.notBundled': 'Nicht mitgeliefert',
+  'settings.models.loadFailed': 'Lokale Modelle konnten nicht geladen werden.',
+  'settings.models.operationInProgress': 'Für dieses Modell läuft bereits ein anderer Vorgang.',
   'settings.audio.title': 'Audiointerface',
   'settings.audio.sub': 'Interface oder Amp-Modeler für Übungen und Tab-Abgleich auswählen.',
   'settings.audio.scanning': 'Suche…',

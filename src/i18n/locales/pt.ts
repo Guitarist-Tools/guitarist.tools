@@ -1301,6 +1301,8 @@ export const pt: TranslationDictionary = {
   'settings.models.bundled': 'Incluído',
   'settings.models.system': 'Sistema',
   'settings.models.notBundled': 'Não incluído',
+  'settings.models.loadFailed': 'Não foi possível carregar os modelos locais.',
+  'settings.models.operationInProgress': 'Outra operação já está em andamento para este modelo.',
   'settings.audio.title': 'Interface de áudio',
   'settings.audio.sub': 'Selecione uma interface ou um modelador de amplificador para exercícios e comparação com tablaturas.',
   'settings.audio.scanning': 'Procurando…',

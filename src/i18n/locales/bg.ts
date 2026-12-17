@@ -1317,6 +1317,8 @@ export const bg: TranslationDictionary = {
   'settings.models.bundled': 'Включен',
   'settings.models.system': 'Системен',
   'settings.models.notBundled': 'Не е включен',
+  'settings.models.loadFailed': 'Локалните модели не можаха да бъдат заредени.',
+  'settings.models.operationInProgress': 'В момента вече се изпълнява друга операция за този модел.',
   'settings.audio.title': 'Аудиоинтерфейс',
   'settings.audio.sub': 'Изберете интерфейс или моделатор за упражнения и сверяване с табулатура.',
   'settings.audio.scanning': 'Сканиране…',

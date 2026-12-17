@@ -1323,6 +1323,8 @@ export const en = {
   'settings.models.bundled': 'Bundled',
   'settings.models.system': 'System',
   'settings.models.notBundled': 'Not bundled',
+  'settings.models.loadFailed': 'Could not load local models.',
+  'settings.models.operationInProgress': 'Another operation is already in progress for this model.',
   'settings.audio.title': 'Audio interface',
   'settings.audio.sub': 'Select an interface or amp modeler for exercises and tab matching.',
   'settings.audio.scanning': 'Scanning…',

@@ -1301,6 +1301,8 @@ export const ko: TranslationDictionary = {
   'settings.models.bundled': '포함됨',
   'settings.models.system': '시스템',
   'settings.models.notBundled': '미포함',
+  'settings.models.loadFailed': '로컬 모델을 불러올 수 없습니다.',
+  'settings.models.operationInProgress': '이 모델에 대해 다른 작업이 이미 진행 중입니다.',
   'settings.audio.title': '오디오 인터페이스',
   'settings.audio.sub': '연습과 타브 악보 대조에 사용할 인터페이스나 앰프 모델러를 선택하세요.',
   'settings.audio.scanning': '검색 중…',

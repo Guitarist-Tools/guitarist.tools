@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import {
   downloadLocalModel,
   isJamModelId,
+  isModelOperationInProgressError,
   MAGENTA_MRT3_MODEL_ID,
   subscribeModelDownloadProgress,
   type ModelDownloadProgress,
@@ -206,14 +207,14 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
     }).then((fn) => {
       if (disposed) fn();
       else unlisteners.push(fn);
-    });
+    }).catch(() => {});
 
     void subscribeJamSetupLogs((line) => {
       if (!disposed) setSetupLog(line);
     }).then((fn) => {
       if (disposed) fn();
       else unlisteners.push(fn);
-    });
+    }).catch(() => {});
 
     void subscribeModelDownloadProgress((ev) => {
       if (!disposed && isJamModelId(ev.id)) {
@@ -222,7 +223,7 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
     }).then((fn) => {
       if (disposed) fn();
       else unlisteners.push(fn);
-    });
+    }).catch(() => {});
 
     return () => {
       mountedRef.current = false;
@@ -258,6 +259,13 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
   const selectedModelId = resolveSelectedJamModel(data.experimentalAiJamModel, status);
   const isSelectedModelInstalled = Boolean(status?.installedModels.includes(selectedModelId));
 
+  const formatModelError = (err: unknown): string => {
+    if (isModelOperationInProgressError(err)) {
+      return t('settings.models.operationInProgress');
+    }
+    return err instanceof Error ? err.message : String(err);
+  };
+
   const handleDownloadModel = async () => {
     setBusyStep('model');
     setError(null);
@@ -267,7 +275,7 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
       await refreshStatus();
       showAppToast({ tone: 'success', message: t('jam.modelDownloadedToast') });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatModelError(err));
     } finally {
       setBusyStep(null);
       setDownloadProgress(null);
@@ -291,7 +299,7 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
       await refreshStatus();
       showAppToast({ tone: 'success', message: t('jam.readyToast') });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatModelError(err));
     } finally {
       setBusyStep(null);
       setSetupLog(null);

@@ -86,6 +86,11 @@ export function MobileTakesSheet({
   const takeTitleKey = take ? `${take.id}:${take.title}` : null;
   const [trackedAudioKey, setTrackedAudioKey] = useState<string | null>(null);
   const [trackedTitleKey, setTrackedTitleKey] = useState<string | null>(null);
+  const [trackedOpen, setTrackedOpen] = useState(open);
+  if (trackedOpen !== open) {
+    setTrackedOpen(open);
+    setConfirmDelete(false);
+  }
   if (take && trackedTitleKey !== takeTitleKey) {
     setTrackedTitleKey(takeTitleKey);
     setTitleDraft(take.title);
@@ -293,6 +298,7 @@ export function MobileTakesSheet({
     });
 
   const handleCloseSheet = () => {
+    setConfirmDelete(false);
     void handleSaveTitle();
     onClose();
   };
@@ -383,6 +389,7 @@ export function MobileTakesSheet({
     setBusyAction('delete');
     try {
       await deleteMobileRecording(take.id);
+      setConfirmDelete(false);
       onTakeDeleted?.(take.id);
       onClose();
       showAppToast({ tone: 'info', message: t('recordings.deletedToast') });

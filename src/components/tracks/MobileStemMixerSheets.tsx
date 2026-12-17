@@ -152,11 +152,12 @@ export function MobileClickSheet({
 
         <div className={styles.sheetToggleRow}>
           <span className={styles.sheetLabel}>{t('songs.countInLabel')}</span>
-          <div className={styles.countInGroup}>
+          <div className={styles.countInGroup} role="group" aria-label={t('songs.countInLabel')}>
             {COUNT_IN_OPTIONS.map((bars) => (
               <button
                 key={bars}
                 type="button"
+                aria-pressed={countInBars === bars}
                 className={`${styles.sheetPill} ${countInBars === bars ? styles.sheetPillActive : ''}`}
                 onClick={() => onChangeCountIn(bars)}
               >

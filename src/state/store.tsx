@@ -702,6 +702,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const setCountInEnabled = useCallback((countInEnabled: boolean) => {
     setData((prev) => {
       if (prev.trackStudio.countInEnabled === countInEnabled) return prev;
+      flushImmediatelyRef.current = true;
       return {
         ...prev,
         trackStudio: { ...prev.trackStudio, countInEnabled },

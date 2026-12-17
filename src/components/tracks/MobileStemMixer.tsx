@@ -79,7 +79,7 @@ export function MobileStemMixer({
   const { t } = useI18n();
   const { setGuard, guardAction } = useNavigationGuard();
 
-  const { data: practiceData, saveTrackMixPreset } = usePractice();
+  const { data: practiceData, saveTrackMixPreset, setCountInEnabled } = usePractice();
   const savedMixPreset = practiceData.trackStudio.trackMixByJobId[job.id];
   const liveRig = useLiveSongRig(practiceData.savedRigs);
   const mobileRecordingEnabled = isMobileRecordingEnabled(getRuntimeCapabilities(), true);
@@ -154,7 +154,19 @@ export function MobileStemMixer({
     subdivision: 1,
     accentDownbeat: true,
   }));
-  const [countInBars, setCountInBars] = useState(0);
+  const [preferredCountInBars, setPreferredCountInBars] = useState<1 | 2>(1);
+  const countInBars = practiceData.trackStudio.countInEnabled ? preferredCountInBars : 0;
+  const handleChangeCountIn = useCallback(
+    (bars: number) => {
+      if (bars <= 0) {
+        setCountInEnabled?.(false);
+        return;
+      }
+      setPreferredCountInBars(bars >= 2 ? 2 : 1);
+      setCountInEnabled?.(true);
+    },
+    [setCountInEnabled],
+  );
   const [activeSheet, setActiveSheet] = useState<
     'speed' | 'click' | 'loop' | 'more' | 'rig' | 'record-setup' | null
   >(null);
@@ -956,7 +968,7 @@ export function MobileStemMixer({
         countInBars={countInBars}
         onToggleClick={() => setMetronome((prev) => ({ ...prev, enabled: !prev.enabled }))}
         onChangeVolume={(volume) => setMetronome((prev) => ({ ...prev, volume }))}
-        onChangeCountIn={setCountInBars}
+        onChangeCountIn={handleChangeCountIn}
         onClose={() => setActiveSheet(null)}
       />
 

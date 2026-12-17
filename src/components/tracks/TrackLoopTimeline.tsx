@@ -996,10 +996,12 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
                         }
                       }}
                     >
-                      <span className="mono-tabular">{marker.number}</span>
-                      {marker.label.trim() && (
-                        <span className={styles.markerPinLabel}>{marker.label.trim()}</span>
-                      )}
+                      <span className={styles.markerPinBadge}>
+                        <span className="mono-tabular">{marker.number}</span>
+                        {marker.label.trim() && (
+                          <span className={styles.markerPinLabel}>{marker.label.trim()}</span>
+                        )}
+                      </span>
                     </button>
                   </div>
                 );

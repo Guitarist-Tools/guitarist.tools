@@ -1,5 +1,6 @@
 import type { CSSProperties, DragEvent } from 'react';
 import { getPedalCatalogItem, type PedalInstance } from '../../domain/pedalboard';
+import { useI18n } from '../../i18n/useI18n';
 import { PEDAL_HARDWARE, valueToKnobDegrees, type PedalHardwareSpec } from './pedalVisuals';
 import { useBlockContextTrigger } from './useBlockContextTrigger';
 import hw from './PedalHardware.module.css';
@@ -170,6 +171,7 @@ export function StompboxPedal({
   onDragOver,
   onDrop,
 }: StompboxPedalProps) {
+  const { t } = useI18n();
   const spec = PEDAL_HARDWARE[pedal.type];
   const vars = {
     '--p-bg': spec.bodyBg,
@@ -215,7 +217,11 @@ export function StompboxPedal({
           type="button"
           className={hw.blockSelectOverlay}
           aria-pressed={selected}
-          aria-label={`${spec.brand} ${spec.title} (${pedal.enabled ? 'engaged' : 'bypassed'}) — click to configure`}
+          aria-label={t('rig.stompboxAria', {
+            brand: spec.brand,
+            title: spec.title,
+            state: t(pedal.enabled ? 'rig.stateEngagedLower' : 'rig.stateBypassed'),
+          })}
           onClick={() => {
             if (!ctx.consumeLongPressClick()) onSelect?.();
           }}
@@ -225,7 +231,7 @@ export function StompboxPedal({
         <div className={hw.bossTopBay}>
           <div className={hw.ledIndicatorRow}>
             <span className={`${hw.ledBulb} ${pedal.enabled ? hw.ledBulbOn : ''}`} aria-hidden="true" />
-            <span className={hw.microLabel}>CHECK</span>
+            <span className={hw.microLabel} aria-hidden="true">CHECK</span>
           </div>
           {renderControlFace(pedal, spec)}
         </div>
@@ -245,7 +251,7 @@ export function StompboxPedal({
       {preview ? (
         spec.chassis === 'boss' ? (
           <span className={hw.bossTread} aria-hidden="true">
-            {pedal.enabled ? 'ON' : 'BYPASS'}
+            {pedal.enabled ? t('rig.ampOn') : t('rig.pedalBypassBadge')}
           </span>
         ) : spec.chassis === 'ibanez' ? (
           <span className={hw.stompSwitchArea} aria-hidden="true">
@@ -262,13 +268,15 @@ export function StompboxPedal({
           data-block-switch="true"
           className={hw.bossTread}
           aria-pressed={pedal.enabled}
-          aria-label={`${pedal.enabled ? 'ON — Bypass' : 'BYPASS — Engage'} ${spec.title}`}
+          aria-label={t(pedal.enabled ? 'rig.pedalPowerOnAria' : 'rig.pedalPowerBypassAria', {
+            title: spec.title,
+          })}
           onClick={(e) => {
             e.stopPropagation();
             onToggleBypass?.();
           }}
         >
-          {pedal.enabled ? 'ON' : 'BYPASS'}
+          {pedal.enabled ? t('rig.ampOn') : t('rig.pedalBypassBadge')}
         </button>
       ) : spec.chassis === 'ibanez' ? (
         <button
@@ -276,7 +284,9 @@ export function StompboxPedal({
           data-block-switch="true"
           className={hw.stompSwitchArea}
           aria-pressed={pedal.enabled}
-          aria-label={`${pedal.enabled ? 'ON — Bypass' : 'BYPASS — Engage'} ${spec.title}`}
+          aria-label={t(pedal.enabled ? 'rig.pedalPowerOnAria' : 'rig.pedalPowerBypassAria', {
+            title: spec.title,
+          })}
           onClick={(e) => {
             e.stopPropagation();
             onToggleBypass?.();
@@ -290,7 +300,9 @@ export function StompboxPedal({
           data-block-switch="true"
           className={hw.stompSwitchArea}
           aria-pressed={pedal.enabled}
-          aria-label={`${pedal.enabled ? 'ON — Bypass' : 'BYPASS — Engage'} ${spec.title}`}
+          aria-label={t(pedal.enabled ? 'rig.pedalPowerOnAria' : 'rig.pedalPowerBypassAria', {
+            title: spec.title,
+          })}
           onClick={(e) => {
             e.stopPropagation();
             onToggleBypass?.();

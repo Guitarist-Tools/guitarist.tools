@@ -2,6 +2,11 @@ import type { TabBar, TabColumn, TabNote } from './tabModel';
 import type { TabSelectionRange } from './tabBuilder';
 import { previousNonBlankBar, reindexBars, splitRestSteps } from './tabBars';
 import { rebarScore } from './tabMeter';
+import { translateFromDict } from '../i18n/loader';
+import { en } from '../i18n/locales/en';
+import type { TranslateFn } from '../i18n/useI18n';
+
+const defaultTranslate: TranslateFn = (key, vars) => translateFromDict(en, key, vars);
 
 export interface BarValidationResult {
   readonly barIndex: number;
@@ -141,7 +146,11 @@ function isBarSumOverflow(rhythm: ReturnType<typeof analyzeBarRhythm>): boolean 
   return rhythm.usedSteps > rhythm.capacitySteps && !(rhythm.hasRests && rhythm.overflow);
 }
 
-function validateBarRhythm(bar: TabBar, rhythm: ReturnType<typeof analyzeBarRhythm>): BarValidationResult {
+function validateBarRhythm(
+  bar: TabBar,
+  rhythm: ReturnType<typeof analyzeBarRhythm>,
+  t: TranslateFn = defaultTranslate,
+): BarValidationResult {
   const { capacitySteps, hasRests, overflow, usedSteps } = rhythm;
   const capacityBeats = Math.max(1, bar.beats ?? 4);
   const beatType = bar.beatType ?? 4;
@@ -174,7 +183,12 @@ function validateBarRhythm(bar: TabBar, rhythm: ReturnType<typeof analyzeBarRhyt
       usedBeats,
       capacityBeats,
       badgeLabel: `${usedText}/${capacityBeats}`,
-      message: `Bar ${barNum} exceeds ${capacityBeats}/${beatType} (${usedText}/${capacityBeats} beats — shorten ${hasRests ? 'note or rest' : 'note'} durations)`,
+      message: t(hasRests ? 'tabVal.barExceedsNotesOrRests' : 'tabVal.barExceedsNotes', {
+        bar: barNum,
+        beats: capacityBeats,
+        beatType,
+        used: usedText,
+      }),
     };
   }
 
@@ -186,7 +200,12 @@ function validateBarRhythm(bar: TabBar, rhythm: ReturnType<typeof analyzeBarRhyt
       usedBeats,
       capacityBeats,
       badgeLabel: `>${capacityBeats}/${beatType}`,
-      message: `Bar ${barNum} ${overflow.kind} at step ${overflow.step} extends past the end of the ${capacityBeats}/${beatType} measure`,
+      message: t(overflow.kind === 'rest' ? 'tabVal.overflowRest' : 'tabVal.overflowNote', {
+        bar: barNum,
+        step: overflow.step,
+        beats: capacityBeats,
+        beatType,
+      }),
     };
   }
 
@@ -202,16 +221,19 @@ function validateBarRhythm(bar: TabBar, rhythm: ReturnType<typeof analyzeBarRhyt
 }
 
 /** Checks rhythmic coverage and barline overflow in metered bars. */
-export function validateTabBar(bar: TabBar): BarValidationResult {
-  return validateBarRhythm(bar, analyzeBarRhythm(bar));
+export function validateTabBar(bar: TabBar, t: TranslateFn = defaultTranslate): BarValidationResult {
+  return validateBarRhythm(bar, analyzeBarRhythm(bar), t);
 }
 
 /** Validates every measure in a tab sheet and returns a barIndex-indexed map plus invalid count. */
-export function validateTabBars(bars: readonly TabBar[]): {
+export function validateTabBars(
+  bars: readonly TabBar[],
+  t: TranslateFn = defaultTranslate,
+): {
   readonly byIndex: readonly BarValidationResult[];
   readonly invalidBars: readonly BarValidationResult[];
 } {
-  const byIndex = bars.map((bar) => validateTabBar(bar));
+  const byIndex = bars.map((bar) => validateTabBar(bar, t));
   const invalidBars = byIndex.filter((res) => !res.isValid);
   return { byIndex, invalidBars };
 }
@@ -273,10 +295,12 @@ export function validateTabScore(
   opts?: {
     readonly tracks?: readonly { readonly name: string; readonly bars: readonly TabBar[] }[];
     readonly checkPlayability?: boolean;
+    readonly t?: TranslateFn;
   },
 ): TabScoreValidationReport {
   const issues: TabScoreIssue[] = [];
   const checkPlayability = opts?.checkPlayability ?? true;
+  const t = opts?.t ?? defaultTranslate;
 
   let openRepeatBar: number | null = null;
   let seenVolta1 = false;
@@ -292,7 +316,7 @@ export function validateTabScore(
     const beatType = bar.beatType ?? 4;
 
     // 1. Rhythmic bar capacity check
-    const basic = validateBarRhythm(bar, rhythm);
+    const basic = validateBarRhythm(bar, rhythm, t);
     if (!basic.isValid && basic.message) {
       const isSumOverflow = isBarSumOverflow(rhythm);
       issues.push({
@@ -302,7 +326,7 @@ export function validateTabScore(
         barIndex: bIdx,
         message: basic.message,
         fixable: true,
-        fixLabel: 'Trim durations',
+        fixLabel: t('tabVal.fixTrimDurations'),
       });
     }
 
@@ -324,9 +348,14 @@ export function validateTabScore(
         code: 'bar-underfilled',
         severity: 'warning',
         barIndex: bIdx,
-        message: `Bar ${barNum} is incomplete (${formatBeatsCompact(basic.usedBeats)}/${capacityBeats} beats in ${capacityBeats}/${beatType}) — mark as Pickup/Anacrusis or fill remaining beats`,
+        message: t('tabVal.barIncomplete', {
+          bar: barNum,
+          used: formatBeatsCompact(basic.usedBeats),
+          beats: capacityBeats,
+          beatType,
+        }),
         fixable: canFill,
-        ...(canFill ? { fixLabel: 'Fill with rests' } : {}),
+        ...(canFill ? { fixLabel: t('tabVal.fixFillRests') } : {}),
       });
     }
 
@@ -352,7 +381,13 @@ export function validateTabScore(
               barIndex: bIdx,
               stepInBar: sIdx,
               stringIndex: fretted[0]!.stringIndex,
-              message: `Bar ${barNum}, step ${sIdx + 1}: ${span}-fret stretch (frets ${minFret}–${maxFret}) may be unplayable`,
+              message: t('tabVal.fretStretch', {
+                bar: barNum,
+                step: sIdx + 1,
+                span,
+                min: minFret,
+                max: maxFret,
+              }),
               fixable: false,
             });
           } else {
@@ -368,7 +403,11 @@ export function validateTabScore(
                 barIndex: bIdx,
                 stepInBar: sIdx,
                 stringIndex: fretted[0]!.stringIndex,
-                message: `Bar ${barNum}, step ${sIdx + 1}: chord requires ${fingersNeeded} left-hand fingers`,
+                message: t('tabVal.chordFingers', {
+                  bar: barNum,
+                  step: sIdx + 1,
+                  fingers: fingersNeeded,
+                }),
                 fixable: false,
               });
             }
@@ -386,9 +425,13 @@ export function validateTabScore(
             barIndex: bIdx,
             stepInBar: sIdx,
             stringIndex: note.stringIndex,
-            message: `Bar ${barNum}, step ${sIdx + 1}: fret ${note.fret} is outside standard 0–24 fretboard range`,
+            message: t('tabVal.fretOutOfRange', {
+              bar: barNum,
+              step: sIdx + 1,
+              fret: note.fret,
+            }),
             fixable: true,
-            fixLabel: 'Clamp fret',
+            fixLabel: t('tabVal.fixClampFret'),
           });
         }
 
@@ -403,9 +446,14 @@ export function validateTabScore(
             barIndex: bIdx,
             stepInBar: sIdx,
             stringIndex: note.stringIndex,
-            message: `Bar ${barNum}, step ${sIdx + 1}: note on string ${note.stringIndex + 1} overlaps the next onset at step ${nextInBar.stepInBar + 1}`,
+            message: t('tabVal.noteOverlap', {
+              bar: barNum,
+              step: sIdx + 1,
+              string: note.stringIndex + 1,
+              nextStep: nextInBar.stepInBar + 1,
+            }),
             fixable: true,
-            fixLabel: 'Trim overlap',
+            fixLabel: t('tabVal.fixTrimOverlap'),
           });
         }
 
@@ -420,9 +468,14 @@ export function validateTabScore(
               barIndex: bIdx,
               stepInBar: sIdx,
               stringIndex: note.stringIndex,
-              message: `Bar ${barNum}, step ${sIdx + 1}: tied fret ${note.fret} has no matching preceding note on string ${note.stringIndex + 1}`,
+              message: t('tabVal.danglingTie', {
+                bar: barNum,
+                step: sIdx + 1,
+                fret: note.fret,
+                string: note.stringIndex + 1,
+              }),
               fixable: true,
-              fixLabel: 'Clear tie',
+              fixLabel: t('tabVal.fixClearTie'),
             });
           }
         }
@@ -438,9 +491,13 @@ export function validateTabScore(
               barIndex: bIdx,
               stepInBar: sIdx,
               stringIndex: note.stringIndex,
-              message: `Bar ${barNum}, step ${sIdx + 1}: ${note.technique === 'h' ? 'hammer-on' : 'pull-off'} has no target note on string ${note.stringIndex + 1}`,
+              message: t(note.technique === 'h' ? 'tabVal.danglingHammer' : 'tabVal.danglingPull', {
+                bar: barNum,
+                step: sIdx + 1,
+                string: note.stringIndex + 1,
+              }),
               fixable: true,
-              fixLabel: 'Clear H/P',
+              fixLabel: t('tabVal.fixClearHp'),
             });
           } else if (note.technique === 'h' && next.note.fret <= note.fret) {
             issues.push({
@@ -450,9 +507,17 @@ export function validateTabScore(
               barIndex: bIdx,
               stepInBar: sIdx,
               stringIndex: note.stringIndex,
-              message: `Bar ${barNum}, step ${sIdx + 1}: hammer-on from fret ${note.fret} to ${next.note.fret} should ascend${next.note.fret < note.fret ? ' (use Pull-Off)' : ''}`,
+              message: t(
+                next.note.fret < note.fret ? 'tabVal.badHammerUsePull' : 'tabVal.badHammerAscend',
+                {
+                  bar: barNum,
+                  step: sIdx + 1,
+                  from: note.fret,
+                  to: next.note.fret,
+                },
+              ),
               fixable: true,
-              fixLabel: next.note.fret < note.fret ? 'Flip to P' : 'Clear H',
+              fixLabel: t(next.note.fret < note.fret ? 'tabVal.fixFlipP' : 'tabVal.fixClearH'),
             });
           } else if (note.technique === 'p' && next.note.fret >= note.fret) {
             issues.push({
@@ -462,9 +527,17 @@ export function validateTabScore(
               barIndex: bIdx,
               stepInBar: sIdx,
               stringIndex: note.stringIndex,
-              message: `Bar ${barNum}, step ${sIdx + 1}: pull-off from fret ${note.fret} to ${next.note.fret} should descend${next.note.fret > note.fret ? ' (use Hammer-On)' : ''}`,
+              message: t(
+                next.note.fret > note.fret ? 'tabVal.badPullUseHammer' : 'tabVal.badPullDescend',
+                {
+                  bar: barNum,
+                  step: sIdx + 1,
+                  from: note.fret,
+                  to: next.note.fret,
+                },
+              ),
               fixable: true,
-              fixLabel: next.note.fret > note.fret ? 'Flip to H' : 'Clear P',
+              fixLabel: t(next.note.fret > note.fret ? 'tabVal.fixFlipH' : 'tabVal.fixClearP'),
             });
           }
         }
@@ -479,7 +552,10 @@ export function validateTabScore(
           code: 'unmatched-repeat',
           severity: 'error',
           barIndex: bIdx,
-          message: `Bar ${barNum}: nested repeat start while bar ${openRepeatBar + 1} repeat is still open`,
+          message: t('tabVal.nestedRepeat', {
+            bar: barNum,
+            openBar: openRepeatBar + 1,
+          }),
           fixable: false,
         });
       }
@@ -494,7 +570,10 @@ export function validateTabScore(
         code: 'invalid-volta',
         severity: 'error',
         barIndex: bIdx,
-        message: `Bar ${barNum}: ${bar.volta}. ending has no preceding 1. ending`,
+        message: t('tabVal.voltaNoFirst', {
+          bar: barNum,
+          volta: bar.volta,
+        }),
         fixable: false,
       });
     }
@@ -511,7 +590,10 @@ export function validateTabScore(
         code: 'invalid-roadmap',
         severity: 'error',
         barIndex: bIdx,
-        message: `Bar ${barNum}: "${bar.roadmap.toUpperCase()}" requires a Segno (𝄋) marker earlier in the score`,
+        message: t('tabVal.roadmapSegno', {
+          bar: barNum,
+          roadmap: bar.roadmap.toUpperCase(),
+        }),
         fixable: false,
       });
     }
@@ -521,7 +603,10 @@ export function validateTabScore(
         code: 'invalid-roadmap',
         severity: 'error',
         barIndex: bIdx,
-        message: `Bar ${barNum}: "${bar.roadmap.toUpperCase()}" requires a Coda (⊕) marker in the score`,
+        message: t('tabVal.roadmapCoda', {
+          bar: barNum,
+          roadmap: bar.roadmap.toUpperCase(),
+        }),
         fixable: false,
       });
     }
@@ -533,7 +618,9 @@ export function validateTabScore(
       code: 'unmatched-repeat',
       severity: 'error',
       barIndex: openRepeatBar,
-      message: `Bar ${openRepeatBar + 1}: repeat start "|:" has no matching repeat end ":|"`,
+      message: t('tabVal.unclosedRepeat', {
+        bar: openRepeatBar + 1,
+      }),
       fixable: false,
     });
   }
@@ -548,7 +635,11 @@ export function validateTabScore(
           code: 'track-bar-count-mismatch',
           severity: 'warning',
           barIndex: Math.min(expectedLen - 1, Math.max(0, track.bars.length - 1)),
-          message: `Track "${track.name}" has ${track.bars.length} bars (active track has ${expectedLen})`,
+          message: t('tabVal.trackBarMismatch', {
+            name: track.name,
+            trackBars: track.bars.length,
+            expectedBars: expectedLen,
+          }),
           fixable: false,
         });
       }

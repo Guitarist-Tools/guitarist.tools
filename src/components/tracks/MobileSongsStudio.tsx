@@ -390,6 +390,13 @@ export function MobileSongsStudio({
           onOpenSyncSheet={() => setSyncSheetOpen(true)}
           onSyncStatusChanged={(nextStatus) => setSyncStatus(nextStatus)}
         />
+      ) : loading && jobs.length === 0 ? (
+        <div className={styles.loadingState} role="status" aria-live="polite" aria-busy="true">
+          <span className={`material-symbols-outlined ${styles.loadingIcon}`} aria-hidden="true">
+            progress_activity
+          </span>
+          <p className={styles.loadingTitle}>{t('songs.loadingLibrary')}</p>
+        </div>
       ) : !loading && jobs.length === 0 ? (
         <div className={styles.emptyState}>
           <span className={`material-symbols-outlined ${styles.emptyIcon}`} aria-hidden="true">

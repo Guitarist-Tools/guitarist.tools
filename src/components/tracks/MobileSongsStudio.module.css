@@ -192,7 +192,8 @@
     flex-shrink: 0;
   }
 
-  .emptyState {
+  .emptyState,
+  .loadingState {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -202,6 +203,34 @@
     border-radius: var(--radius-lg);
     border: 1px dashed var(--border-subtle);
     background: var(--surface-panel);
+  }
+
+  .loadingIcon {
+    --icon-size: 2.25rem;
+    color: var(--accent-primary);
+    animation: songStudioSpin 1s linear infinite;
+  }
+
+  .loadingTitle {
+    margin: 0;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    color: var(--text-secondary);
+  }
+
+  @keyframes songStudioSpin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .loadingIcon {
+      animation: none;
+    }
   }
 
   .emptyIcon {

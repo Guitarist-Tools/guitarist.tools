@@ -41,7 +41,7 @@ import {
 import {
   formatRecordingSize,
   formatTakeDuration,
-  getCaptureModeLabel,
+  getCaptureModeLabelKey,
 } from '../../recordings/mobileRecordingMath';
 import type { RecordingTake } from '../../recordings/mobileRecordingTypes';
 import type { TrackJobRecord } from '../../tracks/types';
@@ -669,7 +669,7 @@ export function DeviceSyncCard({
                     <div className={styles.songInfo}>
                       <span className={styles.songTitleRow}>
                         <span className={styles.songTitle}>{take.title}</span>
-                        <Badge tone="neutral">{getCaptureModeLabel(take.captureMode)}</Badge>
+                        <Badge tone="neutral">{t(getCaptureModeLabelKey(take.captureMode))}</Badge>
                       </span>
                       <span className={styles.songMeta}>
                         {take.source === 'song_take'

@@ -21,6 +21,7 @@ import type { TabBar } from '../../domain/tabModel';
 import type { NoteMatchStatus } from '../../domain/tabMatcher';
 import type { BarValidationResult } from '../../domain/tabValidation';
 import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
+import { useI18n } from '../../i18n/useI18n';
 import { scrollTabSystemWithLookahead } from '../../utils/tabScrollFollow';
 import {
   COMPACT_CLEF_WIDTH_PX,
@@ -357,6 +358,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   onInspectBarValidation,
   onKeyDown,
 }: TabBuilderCanvasProps) {
+  const { t } = useI18n();
   const tuningKey = `${tuning.stringCount}:${tuning.midiNotes.join(',')}`;
   const stringLabels = useMemo(() => getTuningStringLabels(tuning), [tuningKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -832,8 +834,12 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   const loopSliderMax = loopMetrics ? Math.max(0, loopMetrics.positions.length - 1) : 0;
   const loopStartValue = loopMetrics?.startIdx ?? 0;
   const loopEndValue = loopMetrics?.endIdx ?? 0;
-  const loopStartText = selection ? `Bar ${selection.startBar + 1}, step ${selection.startStep + 1}` : '';
-  const loopEndText = selection ? `Bar ${selection.endBar + 1}, step ${selection.endStep + 1}` : '';
+  const loopStartText = selection
+    ? t('tabs.barStepLabel', { bar: selection.startBar + 1, step: selection.startStep + 1 })
+    : '';
+  const loopEndText = selection
+    ? t('tabs.barStepLabel', { bar: selection.endBar + 1, step: selection.endStep + 1 })
+    : '';
 
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const systems = useMemo(
@@ -1444,7 +1450,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       tabIndex={0}
       role="application"
       aria-activedescendant={activeCellId}
-      aria-label={`Interactive ${tuning.stringCount}-string guitar tablature editor. Click or drag across steps to select a group of notes; use arrow keys to move, Enter to seek playhead, and type 0 to 24 for frets.`}
+      aria-label={t('tabs.canvasAria', { strings: tuning.stringCount })}
       onKeyDown={onKeyDown}
     >
       {virtualTopSpacerPx > 0 && (

@@ -1,4 +1,5 @@
 import { useSavedTunings } from '../../state/practiceContext';
+import { useI18n } from '../../i18n/useI18n';
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { TabBar, TabColumn } from '../../domain/tabModel';
 import {
@@ -226,9 +227,10 @@ function LoopHandleButton({
   onStartResizeDrag,
   onAdjustLoopHandle,
 }: LoopHandleButtonProps) {
+  const { t } = useI18n();
   const isStart = edge === 'start';
-  const label = isStart ? 'Loop start position' : 'Loop end position';
-  const hint = isStart ? 'Drag or use Arrow keys to adjust loop start' : 'Drag or use Arrow keys to adjust loop end';
+  const label = t(isStart ? 'tabMeasure.loopStartAria' : 'tabMeasure.loopEndAria');
+  const hint = t(isStart ? 'tabMeasure.loopStartTitle' : 'tabMeasure.loopEndTitle');
   return (
     <button
       type="button"
@@ -331,6 +333,7 @@ const TabMeasureView = memo(function TabMeasureView({
     if (spanStart >= 0) spans.push({ start: spanStart, end: spanEnd });
     return spans;
   }, [bar.columns]);
+  const { t } = useI18n();
   const barGeom = useMemo(
     () =>
       computeBarColumnGeometry(
@@ -363,9 +366,9 @@ const TabMeasureView = memo(function TabMeasureView({
 
   const barDisplayNum = bar.barNumber ?? bar.index + 1;
   const barAriaLabel = [
-    `Bar ${barDisplayNum}`,
+    t('tabSheet.barAria', { bar: barDisplayNum }),
     bar.section,
-    bar.bpm ? `${bar.bpm} BPM` : undefined,
+    bar.bpm ? t('songs.bpmValue', { bpm: bar.bpm }) : undefined,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -386,11 +389,9 @@ const TabMeasureView = memo(function TabMeasureView({
       <div
         className={styles.measureMetaRow}
         onClick={() => onJumpToPos({ bar: bar.index, step: bar.columns[0]?.stepInBar ?? 0 })}
-        title={
-          isPlaying
-            ? `Jump playback to measure ${barDisplayNum}`
-            : `Move cursor to measure ${barDisplayNum}`
-        }
+        title={t(isPlaying ? 'tabSheet.jumpPlaybackBarTitle' : 'tabSheet.moveCursorBarTitle', {
+          bar: barDisplayNum,
+        })}
       >
         <button
           type="button"
@@ -402,11 +403,9 @@ const TabMeasureView = memo(function TabMeasureView({
             e.stopPropagation();
             onJumpToPos({ bar: bar.index, step: bar.columns[0]?.stepInBar ?? 0 });
           }}
-          title={
-            isPlaying
-              ? `Jump playback to measure ${barDisplayNum}`
-              : `Move cursor to measure ${barDisplayNum}`
-          }
+          title={t(isPlaying ? 'tabSheet.jumpPlaybackBarTitle' : 'tabSheet.moveCursorBarTitle', {
+            bar: barDisplayNum,
+          })}
         >
           {barDisplayNum}
         </button>
@@ -418,12 +417,18 @@ const TabMeasureView = memo(function TabMeasureView({
           </span>
         )}
         {bar.volta && (
-          <span className={`${styles.measureVoltaBracket} mono-tabular`} title={`Alternate ending ${bar.volta}`}>
+          <span
+            className={`${styles.measureVoltaBracket} mono-tabular`}
+            title={t('tabMeasure.voltaTitle', { volta: bar.volta })}
+          >
             {bar.volta}.
           </span>
         )}
         {bar.repeatEnd && (
-          <span className={`${styles.measureRepeatBadge} mono-tabular`} title={`Repeat ${bar.repeatEnd}×`}>
+          <span
+            className={`${styles.measureRepeatBadge} mono-tabular`}
+            title={t('tabMeasure.repeatTitle', { count: bar.repeatEnd })}
+          >
             {bar.repeatEnd}×
           </span>
         )}
@@ -525,11 +530,16 @@ const TabMeasureView = memo(function TabMeasureView({
                   ]
                     .filter(Boolean)
                     .join(' ')}
-                  title={
+                  title={t(
                     loopEnabled
-                      ? `Bar ${bar.index + 1}.${col.stepInBar + 1} — ${isPlaying ? 'click to jump playback' : 'click to move cursor'}, drag to set loop`
-                      : `Bar ${bar.index + 1}.${col.stepInBar + 1} — ${isPlaying ? 'click to jump playback here' : 'click to move cursor here'}`
-                  }
+                      ? isPlaying
+                        ? 'tabSheet.colLoopPlayingTitle'
+                        : 'tabSheet.colLoopCursorTitle'
+                      : isPlaying
+                        ? 'tabSheet.colPlayingTitle'
+                        : 'tabSheet.colCursorTitle',
+                    { bar: bar.index + 1, step: col.stepInBar + 1 },
+                  )}
                   onPointerDown={(e) => {
                     if (e.pointerType === 'touch' || e.button !== 0 || !loopEnabled) return;
                     e.preventDefault();
@@ -634,7 +644,7 @@ const TabMeasureView = memo(function TabMeasureView({
           className={styles.rhythmSvg}
         />
         {pmSpans.length > 0 && (
-          <div className={styles.pmGrid} style={colGridStyle} role="group" aria-label="Palm muted spans">
+          <div className={styles.pmGrid} style={colGridStyle} role="group" aria-label={t('tabSheet.palmMutedSpansAria')}>
             {pmSpans.map((span) => (
               <div
                 key={`${span.start}-${span.end}`}
@@ -648,7 +658,7 @@ const TabMeasureView = memo(function TabMeasureView({
           </div>
         )}
         {letRingSpans.length > 0 && (
-          <div className={styles.pmGrid} style={colGridStyle} role="group" aria-label="Let ring spans">
+          <div className={styles.pmGrid} style={colGridStyle} role="group" aria-label={t('tabSheet.letRingSpansAria')}>
             {letRingSpans.map((span) => (
               <div
                 key={`lr-${span.start}-${span.end}`}
@@ -856,6 +866,7 @@ export const TabSheetView = memo(function TabSheetView({
   onLoopRangeChange,
   onJumpToPos,
 }: TabSheetViewProps) {
+  const { t } = useI18n();
   const stringLabels = useMemo(() => getTuningStringLabels(tuning), [tuning]);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const activeSystemRef = useRef<HTMLDivElement | null>(null);
@@ -1654,10 +1665,10 @@ export const TabSheetView = memo(function TabSheetView({
   const loopStartValue = loopMetrics?.startIdx ?? 0;
   const loopEndValue = loopMetrics?.endIdx ?? 0;
   const loopStartText = visibleLoop
-    ? `Bar ${visibleLoop.startBar + 1}, step ${visibleLoop.startStep + 1}`
+    ? t('tabs.barStepLabel', { bar: visibleLoop.startBar + 1, step: visibleLoop.startStep + 1 })
     : '';
   const loopEndText = visibleLoop
-    ? `Bar ${visibleLoop.endBar + 1}, step ${visibleLoop.endStep + 1}`
+    ? t('tabs.barStepLabel', { bar: visibleLoop.endBar + 1, step: visibleLoop.endStep + 1 })
     : '';
 
   const hasMatchEntries = useMemo(() => Object.keys(matchMap).length > 0, [matchMap]);
@@ -1665,7 +1676,7 @@ export const TabSheetView = memo(function TabSheetView({
   if (bars.length === 0) {
     return (
       <p className={styles.emptyMsg}>
-        No playable {tuning.stringCount}-string bars parsed yet. Click &quot;Edit Tab&quot; or upload a tab PDF.
+        {t('tabSheet.emptyNoPlayable', { strings: tuning.stringCount })}
       </p>
     );
   }
@@ -1682,19 +1693,19 @@ export const TabSheetView = memo(function TabSheetView({
         .join(' ')}
       style={{ '--string-count': tuning.stringCount, '--tab-zoom': safeZoom } as CSSProperties}
       role="region"
-      aria-label={`Continuous ${tuning.stringCount}-string guitar tablature`}
+      aria-label={t('tabSheet.continuousAria', { strings: tuning.stringCount })}
     >
       {showTopMeta && (
         <div className={styles.sheetTopMeta}>
           <span>
-            Tuning: <strong>{formatTuningSummary(tuning, savedTunings)}</strong>
+            {t('tabSheet.tuningPrefix')} <strong>{formatTuningSummary(tuning, savedTunings)}</strong>
           </span>
           <span aria-hidden="true">·</span>
           <span className="mono-tabular">
             <strong>♩ = {bpm}</strong>
           </span>
           <span aria-hidden="true">·</span>
-          <span>{bars.length} measures</span>
+          <span>{t('tabSheet.measuresCount', { count: bars.length })}</span>
         </div>
       )}
 

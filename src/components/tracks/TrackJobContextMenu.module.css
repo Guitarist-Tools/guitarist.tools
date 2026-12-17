@@ -213,6 +213,12 @@
     font-size: var(--text-sm);
   }
 
+  @media (pointer: coarse) {
+    .metaInput {
+      min-block-size: max(2.75rem, var(--target-size));
+    }
+  }
+
   .metaInput:focus-visible {
     outline: 2px solid var(--accent-primary);
     outline-offset: 1px;

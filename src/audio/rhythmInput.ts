@@ -1,12 +1,16 @@
 import { getSharedAudioContext } from './audioContext';
-import {
-  findBetterGuitarInterfaceId,
-  isValidWebChannelMode,
-  resolvePreferredInputDeviceId,
-  selectChannelBuffer,
-  type WebInputChannelMode,
-} from './channelSelection';
+import { selectChannelBuffer, type WebInputChannelMode } from './channelSelection';
 import { ONSET_WORKLET_SOURCE } from './onsetWorkletSource';
+import {
+  acquirePreferredAudioStream,
+  disconnectAudioNode,
+  mapMediaInputError,
+  readClampedStoredNumber,
+  readStoredChannelMode,
+  startVisibilityAwareRafLoop,
+  stopMediaStream,
+  writeStoredString,
+} from './webAudioInputHelpers';
 
 export type InputChannelMode = WebInputChannelMode;
 
@@ -30,47 +34,47 @@ export type RhythmAttackListener = (compensatedAudioTime: number, strength: numb
 const STORAGE_THRESHOLD = 'gt_rhythm_threshold';
 const STORAGE_LATENCY = 'gt_rhythm_latency_ms';
 const STORAGE_CHANNEL_MODE = 'gt_rhythm_channel_mode';
+const THRESHOLD_MIN = 0.01;
+const THRESHOLD_MAX = 0.25;
+const DEFAULT_THRESHOLD = 0.045;
+const LATENCY_MS_MIN = -80;
+const LATENCY_MS_MAX = 180;
+const DEFAULT_LATENCY_MS = 25;
+const IDEAL_CHANNELS = 4;
 
-function readNumber(key: string, fallback: number): number {
-  try {
-    const raw = window.localStorage.getItem(key);
-    const val = raw !== null ? Number(raw) : NaN;
-    return Number.isFinite(val) ? val : fallback;
-  } catch {
-    return fallback;
-  }
+/** Clamps and rounds onset detection threshold into `[0.01, 0.25]`. */
+export function clampRhythmThreshold(value: number, fallback = DEFAULT_THRESHOLD): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.max(THRESHOLD_MIN, Math.min(THRESHOLD_MAX, Math.round(value * 1000) / 1000));
 }
 
-function readChannelMode(): InputChannelMode {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_CHANNEL_MODE);
-    if (isValidWebChannelMode(raw)) return raw;
-  } catch {
-    // Ignore storage read errors.
-  }
-  return 'auto';
+/** Clamps and rounds input latency offset in ms into `[-80, 180]`. */
+export function clampRhythmLatencyMs(ms: number, fallback = DEFAULT_LATENCY_MS): number {
+  if (!Number.isFinite(ms)) return fallback;
+  return Math.max(LATENCY_MS_MIN, Math.min(LATENCY_MS_MAX, Math.round(ms) || 0));
 }
 
-function writeString(key: string, value: string): void {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // Storage failures fail gracefully.
+function disposeWorkletNode(
+  node: AudioWorkletNode | null,
+  silentGain: GainNode | null,
+): void {
+  if (node) {
+    try {
+      node.port.postMessage({ type: 'dispose' });
+    } catch {
+      // Ignore port dispose errors during failed worklet setup.
+    }
+    try {
+      node.port.onmessage = null;
+      if (typeof node.port.close === 'function') {
+        node.port.close();
+      }
+    } catch {
+      // Ignore port close errors during failed worklet setup.
+    }
+    disconnectAudioNode(node);
   }
-}
-
-function mapInputError(err: unknown): string {
-  if (!navigator.mediaDevices?.getUserMedia) {
-    return 'Audio input is not supported in this browser.';
-  }
-  const name = err instanceof Error ? err.name : '';
-  if (name === 'NotAllowedError' || name === 'SecurityError') {
-    return 'Microphone permission was blocked. Allow microphone access in browser settings.';
-  }
-  if (name === 'NotFoundError' || name === 'OverconstrainedError') {
-    return 'No microphone or audio interface detected.';
-  }
-  return 'Could not connect to the audio input.';
+  disconnectAudioNode(silentGain);
 }
 
 /**
@@ -83,10 +87,10 @@ export class RhythmInputEngine {
     error: null,
     devices: [],
     selectedDeviceId: '',
-    threshold: readNumber(STORAGE_THRESHOLD, 0.045),
-    latencyMs: readNumber(STORAGE_LATENCY, 25),
+    threshold: readClampedStoredNumber(STORAGE_THRESHOLD, DEFAULT_THRESHOLD, clampRhythmThreshold),
+    latencyMs: readClampedStoredNumber(STORAGE_LATENCY, DEFAULT_LATENCY_MS, clampRhythmLatencyMs),
     detectedChannelCount: 1,
-    channelMode: readChannelMode(),
+    channelMode: readStoredChannelMode(STORAGE_CHANNEL_MODE),
     engineMode: 'idle',
     hardwareLatencyMs: 0,
     sampleRate: 48000,
@@ -102,7 +106,6 @@ export class RhythmInputEngine {
   private silentGain: GainNode | null = null;
   private fallbackSplitter: ChannelSplitterNode | null = null;
   private fallbackAnalysers: AnalyserNode[] = [];
-  private rafId: number | null = null;
   private cleanupLoop: (() => void) | null = null;
   private workletLoadedCtx: WeakSet<AudioContext> = new WeakSet();
   private minDebounceSec = 0.045;
@@ -137,26 +140,25 @@ export class RhythmInputEngine {
   }
 
   public setThreshold(value: number): void {
-    const clamped = Math.max(0.01, Math.min(0.25, Math.round(value * 1000) / 1000));
-    writeString(STORAGE_THRESHOLD, String(clamped));
+    const clamped = clampRhythmThreshold(value, this.snapshot.threshold);
+    writeStoredString(STORAGE_THRESHOLD, String(clamped));
     this.workletNode?.port.postMessage({ threshold: clamped });
     this.update({ threshold: clamped });
   }
 
   public setLatencyMs(ms: number): void {
-    const clamped = Math.max(-80, Math.min(180, Math.round(ms)));
-    writeString(STORAGE_LATENCY, String(clamped));
+    const clamped = clampRhythmLatencyMs(ms, this.snapshot.latencyMs);
+    writeStoredString(STORAGE_LATENCY, String(clamped));
     this.update({ latencyMs: clamped });
   }
 
   public setChannelMode(mode: InputChannelMode): void {
-    writeString(STORAGE_CHANNEL_MODE, mode);
+    writeStoredString(STORAGE_CHANNEL_MODE, mode);
     this.workletNode?.port.postMessage({ channelMode: mode });
     this.update({ channelMode: mode });
   }
 
   public async connect(deviceId = this.snapshot.selectedDeviceId): Promise<void> {
-    if (this.snapshot.status === 'connecting') return;
     const epoch = ++this.connectEpoch;
     const ctx = getSharedAudioContext();
     if (ctx.state === 'suspended') void ctx.resume();
@@ -166,71 +168,29 @@ export class RhythmInputEngine {
 
     let activeStream: MediaStream | null = null;
     let localSource: MediaStreamAudioSourceNode | null = null;
-    const stopStream = (stream: MediaStream | null) => {
-      stream?.getTracks().forEach((t) => t.stop());
-    };
-    const disconnectSource = (source: MediaStreamAudioSourceNode | null) => {
-      try {
-        source?.disconnect();
-      } catch {
-        // Ignore stale source disconnect errors.
-      }
-    };
 
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error('unsupported');
-      const targetDeviceId = await resolvePreferredInputDeviceId(deviceId);
-      if (epoch !== this.connectEpoch) return;
-
-      const openStream = (id: string) =>
-        navigator.mediaDevices.getUserMedia({
-          audio: {
-            ...(id ? { deviceId: { ideal: id } } : {}),
-            channelCount: { ideal: 4 },
-            echoCancellation: false,
-            autoGainControl: false,
-            noiseSuppression: false,
-          },
-        });
-
-      // Request up to 4 channels so USB interfaces (Focusrite Scarlett, Fractal AM4, etc.) expose all inputs.
-      activeStream = await openStream(targetDeviceId);
-      if (epoch !== this.connectEpoch) {
-        stopStream(activeStream);
+      const acquired = await acquirePreferredAudioStream({
+        requestedDeviceId: deviceId,
+        idealChannelCount: IDEAL_CHANNELS,
+        isStale: () => epoch !== this.connectEpoch,
+      });
+      if (!acquired || epoch !== this.connectEpoch) {
+        stopMediaStream(acquired?.stream ?? null);
         return;
       }
 
-      const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
-      if (epoch !== this.connectEpoch) {
-        stopStream(activeStream);
-        return;
-      }
-      let trackSettings = activeStream.getAudioTracks()[0]?.getSettings();
-      let activeId = trackSettings?.deviceId ?? targetDeviceId;
-
-      if (!deviceId) {
-        const betterId = findBetterGuitarInterfaceId(devices, activeId);
-        if (betterId) {
-          stopStream(activeStream);
-          activeStream = null;
-          const upgradedStream = await openStream(betterId);
-          if (epoch !== this.connectEpoch) {
-            stopStream(upgradedStream);
-            return;
-          }
-          activeStream = upgradedStream;
-          trackSettings = activeStream.getAudioTracks()[0]?.getSettings();
-          activeId = trackSettings?.deviceId ?? betterId;
-        }
-      }
-
+      activeStream = acquired.stream;
       localSource = ctx.createMediaStreamSource(activeStream);
-      const detectedChannels = Math.max(1, trackSettings?.channelCount ?? localSource.channelCount ?? 1);
+      const detectedChannels = Math.max(
+        1,
+        acquired.trackChannelCount ?? localSource.channelCount ?? 1,
+      );
       const hwLatencyMs = Math.round(((ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0)) * 1000);
       const usedWorklet = await this.attachWorklet(ctx, localSource, detectedChannels, epoch);
       if (epoch !== this.connectEpoch) {
-        disconnectSource(localSource);
-        stopStream(activeStream);
+        disconnectAudioNode(localSource);
+        stopMediaStream(activeStream);
         return;
       }
 
@@ -242,19 +202,23 @@ export class RhythmInputEngine {
 
       this.update({
         status: 'connected',
-        devices,
-        selectedDeviceId: activeId,
+        devices: acquired.devices,
+        selectedDeviceId: acquired.activeId,
         detectedChannelCount: detectedChannels,
         engineMode: usedWorklet ? 'worklet' : 'analyser',
         hardwareLatencyMs: hwLatencyMs,
         sampleRate: ctx.sampleRate,
       });
     } catch (err) {
-      disconnectSource(localSource);
-      stopStream(activeStream);
+      disconnectAudioNode(localSource);
+      stopMediaStream(activeStream);
       if (epoch !== this.connectEpoch) return;
       this.teardown();
-      this.update({ status: 'error', error: mapInputError(err), engineMode: 'idle' });
+      this.update({
+        status: 'error',
+        error: mapMediaInputError(err, 'No microphone or audio interface detected.'),
+        engineMode: 'idle',
+      });
     }
   }
 
@@ -266,8 +230,24 @@ export class RhythmInputEngine {
 
   public selectDevice(deviceId: string): void {
     this.update({ selectedDeviceId: deviceId });
-    if (this.snapshot.status === 'connected') {
+    if (
+      this.snapshot.status === 'connected' ||
+      this.snapshot.status === 'connecting' ||
+      this.snapshot.status === 'error'
+    ) {
       void this.connect(deviceId);
+    }
+  }
+
+  private async ensureWorkletModuleLoaded(ctx: AudioContext): Promise<void> {
+    if (this.workletLoadedCtx.has(ctx)) return;
+    const blob = new Blob([ONSET_WORKLET_SOURCE], { type: 'application/javascript' });
+    const url = URL.createObjectURL(blob);
+    try {
+      await ctx.audioWorklet.addModule(url);
+      this.workletLoadedCtx.add(ctx);
+    } finally {
+      URL.revokeObjectURL(url);
     }
   }
 
@@ -281,17 +261,7 @@ export class RhythmInputEngine {
     let node: AudioWorkletNode | null = null;
     let silentGain: GainNode | null = null;
     try {
-      if (!this.workletLoadedCtx.has(ctx)) {
-        const blob = new Blob([ONSET_WORKLET_SOURCE], { type: 'application/javascript' });
-        const url = URL.createObjectURL(blob);
-        try {
-          await ctx.audioWorklet.addModule(url);
-          this.workletLoadedCtx.add(ctx);
-        } finally {
-          URL.revokeObjectURL(url);
-        }
-      }
-
+      await this.ensureWorkletModuleLoaded(ctx);
       if (epoch !== this.connectEpoch) return false;
       node = new AudioWorkletNode(ctx, 'guitar-onset-processor', {
         numberOfInputs: 1,
@@ -300,28 +270,9 @@ export class RhythmInputEngine {
         channelCountMode: 'explicit',
         channelInterpretation: 'discrete',
       });
+      this.configureWorkletNode(node);
 
-      node.port.postMessage({
-        threshold: this.snapshot.threshold,
-        minDebounceSec: this.minDebounceSec,
-        channelMode: this.snapshot.channelMode,
-        onsetProfile: this.onsetProfile,
-      });
-
-      node.port.onmessage = (event: MessageEvent) => {
-        const msg = event.data as
-          | { type: 'frame'; rms: number; peak: number; audioTime: number }
-          | { type: 'attack'; audioTime: number; strength: number };
-        if (!msg) return;
-        if (msg.type === 'frame') {
-          this.frameListeners.forEach((fn) => fn(msg.rms, msg.peak, msg.audioTime));
-        } else if (msg.type === 'attack') {
-          const compensated = msg.audioTime - this.snapshot.latencyMs / 1000;
-          this.attackListeners.forEach((fn) => fn(compensated, msg.strength, msg.audioTime));
-        }
-      };
-
-      // Connect through a zero-gain sink so Web Audio keeps pulling the worklet graph without monitoring feedback.
+      // Zero-gain sink keeps Web Audio pulling the worklet graph without monitoring feedback.
       silentGain = ctx.createGain();
       silentGain.gain.value = 0;
       source.connect(node);
@@ -331,40 +282,37 @@ export class RhythmInputEngine {
       this.workletNode = node;
       return true;
     } catch {
-      if (node) {
-        try {
-          node.port.postMessage({ type: 'dispose' });
-        } catch {
-          // Ignore port dispose errors during failed worklet setup.
-        }
-        try {
-          node.port.onmessage = null;
-          if (typeof node.port.close === 'function') {
-            node.port.close();
-          }
-        } catch {
-          // Ignore port close errors during failed worklet setup.
-        }
-        try {
-          node.disconnect();
-        } catch {
-          // Ignore disconnect errors during failed worklet setup.
-        }
-      }
-      try {
-        silentGain?.disconnect();
-      } catch {
-        // Ignore disconnect errors during failed worklet setup.
-      }
+      disposeWorkletNode(node, silentGain);
       return false;
     }
+  }
+
+  private configureWorkletNode(node: AudioWorkletNode): void {
+    node.port.postMessage({
+      threshold: this.snapshot.threshold,
+      minDebounceSec: this.minDebounceSec,
+      channelMode: this.snapshot.channelMode,
+      onsetProfile: this.onsetProfile,
+    });
+    node.port.onmessage = (event: MessageEvent) => {
+      const msg = event.data as
+        | { type: 'frame'; rms: number; peak: number; audioTime: number }
+        | { type: 'attack'; audioTime: number; strength: number };
+      if (!msg) return;
+      if (msg.type === 'frame') {
+        this.frameListeners.forEach((fn) => fn(msg.rms, msg.peak, msg.audioTime));
+      } else if (msg.type === 'attack') {
+        const compensated = msg.audioTime - this.snapshot.latencyMs / 1000;
+        this.attackListeners.forEach((fn) => fn(compensated, msg.strength, msg.audioTime));
+      }
+    };
   }
 
   private attachFallbackAnalyser(ctx: AudioContext, channelCount: number): void {
     this.cleanupLoop?.();
     this.cleanupLoop = null;
     if (!this.source) return;
-    const chCount = Math.min(4, Math.max(1, channelCount));
+    const chCount = Math.min(IDEAL_CHANNELS, Math.max(1, channelCount));
     const splitter = ctx.createChannelSplitter(chCount);
     splitter.channelCount = chCount;
     splitter.channelCountMode = 'explicit';
@@ -385,93 +333,39 @@ export class RhythmInputEngine {
 
     let prevRms = 0;
     let lastAttack = -Infinity;
-
-    const scheduleTick = () => {
-      if (this.rafId !== null || this.fallbackAnalysers.length === 0) return;
-      if (typeof document !== 'undefined' && document.hidden) return;
-      this.rafId = window.requestAnimationFrame(tick);
-    };
-
-    const tick = () => {
-      this.rafId = null;
-      if (this.fallbackAnalysers.length === 0) return;
-      if (typeof document !== 'undefined' && document.hidden) return;
-      for (let ch = 0; ch < this.fallbackAnalysers.length; ch++) {
-        this.fallbackAnalysers[ch]!.getFloatTimeDomainData(buffers[ch]!);
-      }
-      const buf = selectChannelBuffer(buffers, this.snapshot.channelMode);
-      let sumSq = 0;
-      let peak = 0;
-      for (let i = 0; i < buf.length; i++) {
-        const s = buf[i] ?? 0;
-        if (Math.abs(s) > peak) peak = Math.abs(s);
-        sumSq += s * s;
-      }
-      const rms = Math.sqrt(sumSq / Math.max(1, buf.length));
-      const now = ctx.currentTime;
-      this.frameListeners.forEach((fn) => fn(rms, peak, now));
-      if (rms >= this.snapshot.threshold && rms > prevRms * 1.35 && now - lastAttack >= this.minDebounceSec) {
-        lastAttack = now;
-        const compensated = now - this.snapshot.latencyMs / 1000;
-        this.attackListeners.forEach((fn) => fn(compensated, Math.min(1, rms * 4), now));
-      }
-      prevRms = rms;
-      scheduleTick();
-    };
-
-    const hasDoc = typeof document !== 'undefined' && typeof document.addEventListener === 'function';
-    const onVisibilityChange = () => {
-      if (document.hidden) {
-        if (this.rafId !== null) {
-          window.cancelAnimationFrame(this.rafId);
-          this.rafId = null;
+    this.cleanupLoop = startVisibilityAwareRafLoop(
+      () => this.fallbackAnalysers.length > 0,
+      () => {
+        for (let ch = 0; ch < this.fallbackAnalysers.length; ch++) {
+          this.fallbackAnalysers[ch]!.getFloatTimeDomainData(buffers[ch]!);
         }
-      } else {
-        scheduleTick();
-      }
-    };
-    if (hasDoc) {
-      document.addEventListener('visibilitychange', onVisibilityChange);
-    }
-    this.cleanupLoop = () => {
-      if (hasDoc) {
-        document.removeEventListener('visibilitychange', onVisibilityChange);
-      }
-      if (this.rafId !== null) {
-        window.cancelAnimationFrame(this.rafId);
-        this.rafId = null;
-      }
-    };
-    scheduleTick();
+        const buf = selectChannelBuffer(buffers, this.snapshot.channelMode);
+        const { rms, peak } = computeFrameRmsAndPeak(buf);
+        const now = ctx.currentTime;
+        this.frameListeners.forEach((fn) => fn(rms, peak, now));
+        if (rms >= this.snapshot.threshold && rms > prevRms * 1.35 && now - lastAttack >= this.minDebounceSec) {
+          lastAttack = now;
+          const compensated = now - this.snapshot.latencyMs / 1000;
+          this.attackListeners.forEach((fn) => fn(compensated, Math.min(1, rms * 4), now));
+        }
+        prevRms = rms;
+      },
+    );
   }
 
   private teardown(): void {
     this.cleanupLoop?.();
     this.cleanupLoop = null;
-    if (this.rafId !== null) {
-      window.cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
-    if (this.workletNode) {
-      try {
-        this.workletNode.port.postMessage({ type: 'dispose' });
-        this.workletNode.port.onmessage = null;
-        this.workletNode.port.close();
-        this.workletNode.disconnect();
-      } catch {
-        // Ignore teardown errors
-      }
-      this.workletNode = null;
-    }
-    this.silentGain?.disconnect();
+    disposeWorkletNode(this.workletNode, this.silentGain);
+    this.workletNode = null;
     this.silentGain = null;
-    this.fallbackSplitter?.disconnect();
+    disconnectAudioNode(this.fallbackSplitter);
     this.fallbackSplitter = null;
-    this.fallbackAnalysers.forEach((a) => a.disconnect());
+    this.fallbackAnalysers.forEach((a) => disconnectAudioNode(a));
     this.fallbackAnalysers = [];
-    this.source?.disconnect();
+    disconnectAudioNode(this.source);
     this.source = null;
-    this.stream?.getTracks().forEach((t) => t.stop());
+    stopMediaStream(this.stream);
     this.stream = null;
   }
 
@@ -479,6 +373,18 @@ export class RhythmInputEngine {
     this.snapshot = { ...this.snapshot, ...patch };
     this.stateListeners.forEach((l) => l());
   }
+}
+
+function computeFrameRmsAndPeak(buf: Float32Array): { rms: number; peak: number } {
+  let sumSq = 0;
+  let peak = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const s = buf[i] ?? 0;
+    const abs = Math.abs(s);
+    if (abs > peak) peak = abs;
+    sumSq += s * s;
+  }
+  return { rms: Math.sqrt(sumSq / Math.max(1, buf.length)), peak };
 }
 
 export const rhythmInput = new RhythmInputEngine();

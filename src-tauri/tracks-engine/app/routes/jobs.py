@@ -19,7 +19,7 @@ from app.config import AppSettings, supports_roformer_six_stem
 from app.engines.beat_tracker import BeatTracker
 from app.engines.tab_extractor.types import ExtractionStrategy, InstrumentKind
 from app.engines.torch_runtime import detect_accelerator_label
-from app.errors import FileTooLargeError, JobBusyError, StemNotFoundError
+from app.errors import FileTooLargeError, JobBusyError, JobNotFoundError, StemNotFoundError
 from app.models import (
     BeatMap,
     BeatMapOverridesPatch,
@@ -172,9 +172,9 @@ def build_jobs_router(
     @router.get("/jobs/{job_id}/events")
     async def stream_job_events(job_id: str, request: Request) -> StreamingResponse:
         """Stream real-time Server-Sent Events for job progress updates."""
-        initial = store.get_job(job_id)
+        store.get_job(job_id)
         return StreamingResponse(
-            _job_event_stream(initial, broker, request),
+            _job_event_stream(job_id, store, broker, request),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
@@ -339,14 +339,21 @@ async def _save_upload_with_limit(
 
 
 async def _job_event_stream(
-    initial: JobRecord, broker: EventBroker, request: Request
+    job_id: str, store: JobStore, broker: EventBroker, request: Request
 ) -> AsyncIterator[str]:
-    yield _format_sse(initial)
-    if initial.status in TERMINAL_STATUSES:
-        return
-
-    subscriber_queue = broker.subscribe(initial.id)
+    # Subscribe before reading the snapshot so a terminal transition right after
+    # stream setup is either captured in `initial` or queued in `subscriber_queue`.
+    subscriber_queue = broker.subscribe(job_id)
     try:
+        try:
+            initial = store.get_job(job_id)
+        except JobNotFoundError:
+            return
+        yield _format_sse(initial)
+        if initial.status in TERMINAL_STATUSES:
+            return
+
+        last_snapshot = initial
         while not await request.is_disconnected():
             try:
                 update = await asyncio.wait_for(
@@ -357,11 +364,14 @@ async def _job_event_stream(
                 continue
             if update is None:
                 return
+            if update == last_snapshot:
+                continue
+            last_snapshot = update
             yield _format_sse(update)
             if update.status in TERMINAL_STATUSES:
                 return
     finally:
-        broker.unsubscribe(initial.id, subscriber_queue)
+        broker.unsubscribe(job_id, subscriber_queue)
 
 
 def _format_sse(record: JobRecord) -> str:

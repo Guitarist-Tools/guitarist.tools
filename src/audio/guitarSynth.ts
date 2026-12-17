@@ -289,6 +289,72 @@ function fadeOutGainSmoothly(param: AudioParam, now: number, fadeSec: number): v
   param.linearRampToValueAtTime(0, now + Math.max(0.003, fadeSec));
 }
 
+export interface NoteGainEnvelopeOptions {
+  readonly gainParam: AudioParam;
+  readonly currentTime: number;
+  readonly startTime: number;
+  readonly holdDur: number;
+  readonly releaseStart: number;
+  readonly gainLevel: number;
+  readonly isLegato: boolean;
+  readonly fade?: TabNote['fade'];
+}
+
+/**
+ * Schedules a strictly chronological Web Audio gain envelope clamped within
+ * `[startTime, startTime + holdDur + 0.026]` so short notes never schedule out-of-order ramps.
+ */
+export function scheduleNoteGainEnvelope({
+  gainParam,
+  currentTime,
+  startTime,
+  holdDur,
+  releaseStart,
+  gainLevel,
+  isLegato,
+  fade,
+}: NoteGainEnvelopeOptions): void {
+  const safeHoldDur = Math.max(0.01, holdDur);
+  const expReleaseEnd = startTime + safeHoldDur + 0.018;
+  const noteEnd = startTime + safeHoldDur + 0.026;
+  const safeReleaseStart = Math.max(
+    startTime + 0.004,
+    Math.min(releaseStart, expReleaseEnd - 0.002),
+  );
+  const fadeWindow = safeReleaseStart - startTime;
+
+  if (currentTime < startTime) {
+    gainParam.setValueAtTime(0, currentTime);
+  }
+  gainParam.setValueAtTime(0, startTime);
+
+  if (fade === 'in') {
+    const fadeInEnd = Math.min(safeReleaseStart, startTime + Math.max(0.08, safeHoldDur * 0.78));
+    gainParam.linearRampToValueAtTime(gainLevel, fadeInEnd);
+    if (fadeInEnd < safeReleaseStart) {
+      gainParam.setValueAtTime(gainLevel, safeReleaseStart);
+    }
+  } else if (fade === 'out') {
+    const attackEnd = startTime + Math.min(0.004, fadeWindow * 0.5);
+    gainParam.linearRampToValueAtTime(gainLevel, attackEnd);
+    gainParam.linearRampToValueAtTime(0.01, safeReleaseStart);
+  } else if (fade === 'swell') {
+    const desiredPeakOffset = Math.max(0.06, safeHoldDur * 0.5);
+    const peakOffset = desiredPeakOffset < fadeWindow * 0.85 ? desiredPeakOffset : fadeWindow * 0.55;
+    gainParam.linearRampToValueAtTime(gainLevel, startTime + peakOffset);
+    gainParam.linearRampToValueAtTime(0.01, safeReleaseStart);
+  } else {
+    const attackEnd = startTime + Math.min(isLegato ? 0.008 : 0.002, fadeWindow * 0.5);
+    gainParam.linearRampToValueAtTime(gainLevel, attackEnd);
+    if (attackEnd < safeReleaseStart) {
+      gainParam.setValueAtTime(gainLevel, safeReleaseStart);
+    }
+  }
+
+  gainParam.exponentialRampToValueAtTime(0.0005, expReleaseEnd);
+  gainParam.linearRampToValueAtTime(0, noteEnd);
+}
+
 /** Each continuation uses its own bar's clock. A missing time marks the end
  * of the selected study range or a jump in the score's playback order. */
 export function tiedDurationSec(
@@ -1703,24 +1769,16 @@ export class TabPlaybackEngine {
     const releaseStart = Math.max(time + 0.025, time + holdDur - releaseDur);
 
     const env = this.ctx.createGain();
-    env.gain.setValueAtTime(0, this.ctx.currentTime);
-    env.gain.setValueAtTime(0, time);
-    if (extras?.fade === 'in') {
-      env.gain.linearRampToValueAtTime(gainLevel, time + Math.max(0.08, holdDur * 0.78));
-      env.gain.setValueAtTime(gainLevel, releaseStart);
-    } else if (extras?.fade === 'out') {
-      env.gain.linearRampToValueAtTime(gainLevel, time + 0.004);
-      env.gain.linearRampToValueAtTime(0.01, releaseStart);
-    } else if (extras?.fade === 'swell') {
-      const peakT = time + Math.max(0.06, holdDur * 0.5);
-      env.gain.linearRampToValueAtTime(gainLevel, peakT);
-      env.gain.linearRampToValueAtTime(0.01, releaseStart);
-    } else {
-      env.gain.linearRampToValueAtTime(gainLevel, time + (isLegato ? 0.008 : 0.002));
-      env.gain.setValueAtTime(gainLevel, releaseStart);
-    }
-    env.gain.exponentialRampToValueAtTime(0.0005, time + holdDur + 0.018);
-    env.gain.linearRampToValueAtTime(0, time + holdDur + 0.026);
+    scheduleNoteGainEnvelope({
+      gainParam: env.gain,
+      currentTime: this.ctx.currentTime,
+      startTime: time,
+      holdDur,
+      releaseStart,
+      gainLevel,
+      isLegato,
+      fade: extras?.fade,
+    });
 
     const extraNodes: AudioNode[] = [];
     let tail: AudioNode = src;

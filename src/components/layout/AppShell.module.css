@@ -463,6 +463,12 @@
       padding-block-start: 0.2rem;
     }
 
+    .recoveryNotice ~ [data-tab-import],
+    [data-update-banner] ~ [data-tab-import],
+    .globalRigBar ~ [data-tab-import] {
+      padding-block-start: 0;
+    }
+
     .globalRigInfo,
     .globalRigVolumeSlider,
     .globalRigConfirmBtn,
@@ -680,13 +686,15 @@
       padding-inline: var(--space-3);
     }
 
-    /* Avoid stacking top safe-area inset twice when RecoveryNotice, UpdateBanner or GlobalRigBar already occupies the top edge */
+    /* Avoid stacking top safe-area inset twice when RecoveryNotice, UpdateBanner, GlobalRigBar or TabImportStatus already occupies the top edge */
     .recoveryNotice ~ .main,
     .recoveryNotice ~ .mainFluid,
     .globalRigBar ~ .main,
     .globalRigBar ~ .mainFluid,
     [data-update-banner] ~ .main,
-    [data-update-banner] ~ .mainFluid {
+    [data-update-banner] ~ .mainFluid,
+    [data-tab-import] ~ .main,
+    [data-tab-import] ~ .mainFluid {
       padding-block-start: var(--space-2);
     }
 

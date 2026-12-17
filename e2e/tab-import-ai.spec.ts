@@ -27,7 +27,7 @@ async function installAiHarness(page: Page, options?: DesktopHarnessOptions) {
   await page.route(/api\.openai\.com|generativelanguage\.googleapis\.com/, route => route.abort());
 }
 
-async function openDesktopImport(page: Page, consent?: 'OpenAI' | 'Gemini', hold = false) {
+async function openDesktopImport(page: Page, consent?: 'OpenAI' | 'Gemini', hold: boolean | number = false) {
   await gotoAppRoute(page, '#/settings#gemini');
   await page.evaluate(hold => {
     const harness = window as unknown as AiHarness;
@@ -93,7 +93,7 @@ async function openDesktopImport(page: Page, consent?: 'OpenAI' | 'Gemini', hold
       // Finish the SSE frame after the command returns, as Tauri can do.
       channel.onmessage(sse.slice(0, 33));
       const finish = () => channel.onmessage(sse.slice(33));
-      if (hold && !header) {
+      if (!header && (hold === true || hold === strip)) {
         await new Promise<void>(resolve => { harness.finishLate = () => { finish(); resolve(); }; });
       } else {
         requestAnimationFrame(finish);
@@ -299,6 +299,213 @@ test.describe('PDF recovery', () => {
         })]),
       })),
     }]);
+  });
+});
+
+async function startHeldPdf(page: Page, { failSecond = false, useDetected = false } = {}) {
+  await installAiHarness(page, {
+    initialDocsByDir: {
+      '/Users/test/GuitaristTools': { practice: JSON.stringify({ version: 2, globalRigEnabled: true }) },
+    },
+  });
+  const modal = await openDesktopImport(page, undefined, 2);
+  const pdf = await scannedPdf(page, 3);
+  if (failSecond) await page.evaluate(() => { (window as unknown as AiHarness).rejectStrip = 2; });
+  await modal.locator('input[type=file]').setInputFiles(pdf);
+  await expect(modal.getByLabel('String count')).toHaveValue('8');
+  if (!useDetected) await modal.getByLabel('Tab tuning').selectOption('8-f-standard');
+  await modal.getByRole('button', { name: 'Import and edit' }).click();
+  await expect.poll(async () => (await streams(page)).map(s => s.strip)).toEqual([1, 2]);
+  await expect(modal).toContainText('1 of 3 strips complete');
+  const status = page.getByRole('button', { name: /^Tab import\b/i });
+  return { modal, status, pdf };
+}
+
+test('dismissing a running PDF import keeps it alive across routes until Open tab', async ({ page }) => {
+  const { modal, status } = await startHeldPdf(page, { useDetected: true });
+
+  // A real backdrop click covers both native light-dismiss and the pointer fallback.
+  await page.mouse.click(5, 5);
+  await expect(modal).toBeHidden();
+  await expect(status).toBeFocused();
+  await expect(status).toHaveAccessibleName(/scan\.pdf.*Strip 2.*1 of 3 strips complete/i);
+  await status.click();
+  await expect(modal).toContainText('1 of 3 strips complete');
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await expect(status).toBeFocused();
+  await status.click();
+  await modal.getByRole('button', { name: 'Close dialog' }).click();
+  await expect(modal).toBeHidden();
+  await expect(status).toBeFocused();
+  await expect(status).toBeVisible();
+
+  await page.getByRole('navigation', { name: 'Primary', exact: true })
+    .getByRole('link', { name: 'Settings', exact: true }).click();
+  await expect(page).toHaveURL(/#\/settings/);
+  await expect(status).toBeVisible();
+  // Granting header consent here applies to future scans only.
+  await page.getByRole('form', { name: 'OpenAI API key' })
+    .getByRole('checkbox', { name: /Read tuning automatically/i }).check();
+  expect(await page.evaluate(() => (window as unknown as AiHarness).cancelled)).toEqual([]);
+  await page.evaluate(() => (window as unknown as AiHarness).finishLate());
+  await expect(status).toHaveAccessibleName(/Open tab/i);
+  await expect.poll(() => savedTabs(page)).toHaveLength(1);
+  expect((await streams(page)).map(s => s.strip)).toEqual([1, 2, 3]);
+  await expect(page).toHaveURL(/#\/settings/);
+  const [doc] = await savedTabs(page);
+  expect(doc.bars).toHaveLength(3);
+  await status.click();
+  await expect(page).toHaveURL(url => url.hash === '#/tabs?tab=' + doc.id);
+  await expect(page.getByRole('textbox', { name: 'Tab title' })).toHaveValue('scan');
+  await expect(status).toBeHidden();
+});
+
+test('restoring a job avoids a duplicate request and protects an unsaved tab', async ({ page }) => {
+  const { modal, status } = await startHeldPdf(page);
+  await modal.getByRole('button', { name: 'Run in background' }).click();
+  await page.getByRole('button', { name: 'Import Tab', exact: true }).first().click();
+  await expect(modal).toContainText('1 of 3 strips complete');
+  await page.keyboard.press('Escape');
+  await expect(status).toBeVisible();
+  await page.getByRole('button', { name: 'New Tab', exact: true }).first().click();
+  const title = page.getByRole('textbox', { name: 'Tab title' });
+  await title.fill('Still editing');
+  await page.evaluate(() => (window as unknown as AiHarness).finishLate());
+  await expect(status).toHaveAccessibleName(/Open tab/);
+  expect((await streams(page)).map(s => s.strip)).toEqual([1, 2, 3]);
+  await expect(title).toHaveValue('Still editing');
+  await status.click();
+  const guard = page.getByRole('dialog', { name: 'Unsaved tab changes' });
+  await guard.getByRole('button', { name: 'Keep Editing' }).click();
+  await expect(title).toHaveValue('Still editing');
+  await expect(status).toBeVisible();
+});
+
+test('resetting the library cancels hidden work and ignores its late response', async ({ page }) => {
+  const { modal, status } = await startHeldPdf(page);
+  const pending = (await streams(page))[1]!;
+  await modal.getByRole('button', { name: 'Run in background' }).click();
+  await page.getByRole('navigation', { name: 'Primary', exact: true })
+    .getByRole('link', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Reset everything', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Reset everything', exact: true }).click();
+  await expect(status).toBeHidden();
+  await expect.poll(() => page.evaluate(() => (window as unknown as AiHarness).cancelled)).toEqual([pending.id]);
+  await page.evaluate(() => (window as unknown as AiHarness).finishLate());
+  expect((await streams(page)).map(s => s.strip)).toEqual([1, 2]);
+  expect(await savedTabs(page)).toEqual([]);
+});
+
+test('explicit cancellation keeps validated strips and offers the saved tuning on reopen', async ({ page }) => {
+  const { modal, status, pdf } = await startHeldPdf(page);
+  const pending = (await streams(page))[1]!;
+  await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as AiHarness).cancelled)).toEqual([pending.id]);
+  await page.evaluate(() => (window as unknown as AiHarness).finishLate());
+  await expect(modal).toBeHidden();
+  await expect(status).toBeHidden();
+  expect(await savedTabs(page)).toEqual([]);
+
+  await page.goto('about:blank');
+  const reopened = await openDesktopImport(page, undefined, 2);
+  await reopened.locator('input[type=file]').setInputFiles(pdf);
+  await expect(reopened.getByLabel('String count')).toHaveValue('8');
+  const tuning = reopened.getByLabel('Tab tuning');
+  await tuning.selectOption('8-drop-e');
+  await expect(reopened).toContainText('Saved progress uses a different tuning');
+  await expect(tuning).toHaveValue('8-drop-e');
+  await reopened.getByRole('button', { name: 'Use saved tuning' }).click();
+  await expect(tuning).toHaveValue('8-f-standard');
+  const resume = reopened.getByRole('button', { name: 'Resume import' });
+  await expect(resume).toBeEnabled();
+  expect(await streams(page)).toEqual([]);
+  await resume.click();
+  await expect.poll(async () => (await streams(page)).map(s => s.strip)).toEqual([2]);
+  await expect(reopened).toContainText(/Reusing 1 saved strip/i);
+  await page.evaluate(() => (window as unknown as AiHarness).finishLate());
+  await expect(reopened).toBeHidden();
+  expect((await streams(page)).map(s => s.strip)).toEqual([2, 3]);
+  await expect.poll(() => savedTabs(page)).toMatchObject([{
+    tuning: { presetId: '8-f-standard' },
+    bars: [3, 4, 5].map(fret => ({
+      columns: expect.arrayContaining([expect.objectContaining({
+        notes: [expect.objectContaining({ stringIndex: 7, fret, midiNote: 29 + fret })],
+      })]),
+    })),
+  }]);
+});
+
+test.describe('Background PDF import on phones', () => {
+  test.use({ hasTouch: true });
+
+  test('the status stays reachable above navigation and opens a failed strip for review', async ({ page }) => {
+    const { modal, status } = await startHeldPdf(page, { failSecond: true });
+    await page.setViewportSize({ width: 393, height: 852 });
+    await modal.getByRole('button', { name: 'Run in background' }).tap();
+    await expect(modal).toBeHidden();
+    await expect(status).toHaveAccessibleName(/scan\.pdf.*Strip 2.*1 of 3 strips complete/i);
+    await page.evaluate(() => (window as unknown as AiHarness).finishLate());
+    await expect(status).toHaveAccessibleName(/Needs attention/i);
+    await expect(page.locator('[aria-label="Active global rig"]')).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    expect(await status.evaluate(button => {
+      const box = button.getBoundingClientRect();
+      const nav = document.querySelector('nav[data-mobile-nav="true"]')!;
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return button.contains(hit) && box.bottom < nav.getBoundingClientRect().top;
+    })).toBe(true);
+    await status.tap();
+    await expect(modal).toContainText('2 of 3 strips complete');
+    await expect(modal).toContainText('Invalid duration in bar 1');
+    await expect(modal.getByRole('button', { name: 'Retry missing strips' })).toBeEnabled();
+    expect((await streams(page)).map(s => s.strip)).toEqual([1, 2, 3]);
+    expect(await savedTabs(page)).toEqual([]);
+  });
+
+  test('phone landscape deduplicates safe-area padding across GlobalRigBar, TabImportStatus, and main', async ({ page }) => {
+    const { modal, status } = await startHeldPdf(page, { failSecond: true });
+    await page.setViewportSize({ width: 852, height: 393 });
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--safe-top', '20px');
+    });
+    await modal.getByRole('button', { name: 'Run in background' }).tap();
+    await expect(modal).toBeHidden();
+    await expect(status).toBeVisible();
+
+    const landscapeMetrics = await page.evaluate(() => {
+      const rig = document.querySelector('[aria-label="Active global rig"]');
+      const banner = document.querySelector('[data-tab-import]');
+      const main = document.getElementById('main-content');
+      const rail = document.querySelector('nav[data-mobile-nav="true"]');
+      if (!rig || !banner || !main || !rail) return null;
+      const rigRect = rig.getBoundingClientRect();
+      const bannerRect = banner.getBoundingClientRect();
+      const mainRect = main.getBoundingClientRect();
+      const railRect = rail.getBoundingClientRect();
+      return {
+        bannerPaddingTop: parseFloat(getComputedStyle(banner).paddingTop),
+        mainPaddingTop: parseFloat(getComputedStyle(main).paddingTop),
+        bannerBelowRig: bannerRect.top >= rigRect.bottom - 1,
+        mainBelowBanner: mainRect.top >= bannerRect.bottom - 1,
+        bannerClearOfRail: bannerRect.left >= railRect.right - 1,
+      };
+    });
+    expect(landscapeMetrics).not.toBeNull();
+    expect(landscapeMetrics!.bannerPaddingTop).toBe(0);
+    expect(landscapeMetrics!.mainPaddingTop).toBeLessThanOrEqual(10);
+    expect(landscapeMetrics!.bannerBelowRig).toBe(true);
+    expect(landscapeMetrics!.mainBelowBanner).toBe(true);
+    expect(landscapeMetrics!.bannerClearOfRail).toBe(true);
+
+    // Transition to attention and verify WCAG 2.1 AA on the status banner
+    await page.evaluate(() => (window as unknown as AiHarness).finishLate());
+    await expect(status).toHaveAccessibleName(/Needs attention/i);
+    const bannerAxe = await new AxeBuilder({ page })
+      .include('[data-tab-import]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(bannerAxe.violations).toEqual([]);
   });
 });
 

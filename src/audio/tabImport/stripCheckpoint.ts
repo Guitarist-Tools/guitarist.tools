@@ -1,10 +1,24 @@
-import { inferTuningInstrument, type GuitarTuningConfig } from '../../domain/tuning';
+import { inferTuningInstrument, normalizeGuitarTuning, sameTuning, type GuitarTuningConfig } from '../../domain/tuning';
 import type { PdfTabParseResult } from '../pdfTabImporter';
 
 export interface StripCheckpoint {
   labels: string[];
   completed: Record<number, PdfTabParseResult>;
   failures: Record<number, string>;
+}
+
+interface TuningProgress {
+  tuning: GuitarTuningConfig;
+  done: number;
+  total: number;
+}
+
+export interface StripRecoveryLookup {
+  key?: string;
+  checkpoint?: StripCheckpoint;
+  differentTuning?: TuningProgress;
+  lookupFailed: boolean;
+  persistent: boolean;
 }
 
 export const MAX_INLINE_PDF_BYTES = 18 * 1024 * 1024;
@@ -19,13 +33,37 @@ const MAX_FRET = 24;
 interface Snapshot { savedAt: number; data: string }
 const fallback = new Map<string, Snapshot>();
 
+const UTF8_ENCODER = new TextEncoder();
+
+async function readCheckedFileBytes(file: File): Promise<Uint8Array> {
+  if (file.size > MAX_INLINE_PDF_BYTES) throw new RangeError('PDF exceeds the AI import limit.');
+  return new Uint8Array(await file.arrayBuffer());
+}
+
+async function hashCheckpointBytes(
+  fileBytes: Uint8Array,
+  tuning: GuitarTuningConfig,
+  staffPage = 1,
+): Promise<string> {
+  const context = JSON.stringify([
+    SCHEMA_VERSION,
+    tuning.stringCount,
+    tuning.midiNotes,
+    inferTuningInstrument(tuning),
+    staffPage,
+  ]);
+  const prefix = UTF8_ENCODER.encode(context);
+  const combined = new Uint8Array(prefix.byteLength + fileBytes.byteLength);
+  combined.set(prefix, 0);
+  combined.set(fileBytes, prefix.byteLength);
+  const digest = await crypto.subtle.digest('SHA-256', combined);
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+
 /** Version the strip layout and parsing contract. Provider changes are valid retries. */
 export async function stripCheckpointKey(file: File, tuning: GuitarTuningConfig, staffPage = 1): Promise<string> {
-  if (file.size > MAX_INLINE_PDF_BYTES) throw new RangeError('PDF exceeds the AI import limit.');
-  const context = JSON.stringify([SCHEMA_VERSION, tuning.stringCount, tuning.midiNotes, inferTuningInstrument(tuning), staffPage]);
-  const bytes = await new Blob([context, file]).arrayBuffer();
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+  const fileBytes = await readCheckedFileBytes(file);
+  return hashCheckpointBytes(fileBytes, tuning, staffPage);
 }
 
 function validNote(note: PdfTabParseResult['bars'][number]['columns'][number]['notes'][number], maxStrings: number): boolean {
@@ -90,8 +128,12 @@ function pruneFallback(now: number, keepKey?: string): void {
   }
 }
 
-// Prune by timestamp without loading other scores into memory. Wait for commit, including quota checks.
-async function withStore<T>(operation: (store: IDBObjectStore) => IDBRequest<T>, keepKey?: string): Promise<T> {
+// Prune by timestamp. The optional visitor runs only for retained entries, after the primary request.
+async function withStore<T>(
+  operation: (store: IDBObjectStore) => IDBRequest<T>,
+  keepKey?: string,
+  visit?: (store: IDBObjectStore, key: string) => void,
+): Promise<T> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const open = indexedDB.open('guitarist_tools_tab_imports', 1);
     open.onupgradeneeded = () => open.result.createObjectStore(STORE).createIndex('savedAt', 'savedAt');
@@ -118,7 +160,12 @@ async function withStore<T>(operation: (store: IDBObjectStore) => IDBRequest<T>,
           return;
         }
         const ts = typeof item.key === 'number' ? item.key : Number.NaN;
-        if (!Number.isFinite(ts) || ts <= now - WEEK || ++kept > LIMIT) store.delete(item.primaryKey);
+        const key = item.primaryKey;
+        if (!Number.isFinite(ts) || ts <= now - WEEK || ++kept > LIMIT) {
+          store.delete(key);
+        } else if (typeof key === 'string') {
+          visit?.(store, key);
+        }
         item.continue();
       };
       tx.oncomplete = () => resolve(request.result);
@@ -142,16 +189,82 @@ export function isStripCheckpointPersistent(key: string): boolean {
   return !fallback.has(key);
 }
 
-export async function loadStripCheckpoint(key: string): Promise<StripCheckpoint | undefined> {
-  return inOrder(async () => {
-    const row = fallback.get(key) ?? await withStore<Snapshot | undefined>(store => store.get(key)).catch(() => undefined);
-    const checkpoint = decode(row);
-    if (row && !checkpoint) {
-      fallback.delete(key);
-      await withStore(store => store.delete(key)).catch(() => undefined);
-    }
-    return checkpoint;
+async function readCheckpoint(key: string, onMiss?: (key: string, row: Snapshot) => void) {
+  const memory = decode(fallback.get(key));
+  if (memory) return memory;
+  fallback.delete(key);
+
+  let checkpoint: StripCheckpoint | undefined;
+  await withStore(store => {
+    const read = store.get(key);
+    read.onsuccess = () => {
+      checkpoint = decode(read.result);
+      if (read.result && !checkpoint) store.delete(key);
+    };
+    return read;
+  }, undefined, (store, id) => {
+    // On a miss, inspect other entries one at a time. Never collect full scores.
+    if (!onMiss || checkpoint || id === key || fallback.has(id)) return;
+    const read = store.get(id);
+    read.onsuccess = () => onMiss(id, read.result);
   });
+  return checkpoint;
+}
+
+export async function loadStripCheckpoint(key: string): Promise<StripCheckpoint | undefined> {
+  return inOrder(() => readCheckpoint(key)).catch(() => undefined);
+}
+
+/** Suggest another tuning only when hashing this exact file with its pitches reproduces a saved key. */
+export async function lookupStripRecovery(
+  file: File, tuning: GuitarTuningConfig, staffPage?: number, signal?: AbortSignal,
+): Promise<StripRecoveryLookup> {
+  const result: StripRecoveryLookup = { persistent: false, lookupFailed: false };
+  const candidates: (TuningProgress & { key: string; savedAt: number })[] = [];
+  function consider(key: string, row: Snapshot) {
+    if (signal?.aborted || !/^[a-f0-9]{64}$/.test(key)) return;
+    const saved = decode(row);
+    if (!saved) return;
+    const strips = Object.values(saved.completed);
+    const raw = strips.find(strip => strip.tuning)?.tuning;
+    if (!raw || sameTuning(raw, tuning)) return;
+    const candidate = normalizeGuitarTuning(raw);
+    if (!sameTuning(raw, candidate) || strips.some(strip => strip.tuning && !sameTuning(strip.tuning, candidate))) return;
+    candidates.push({ key, savedAt: row.savedAt, tuning: candidate, done: strips.length, total: saved.labels.length });
+  }
+
+  try {
+    const fileBytes = await readCheckedFileBytes(file);
+    if (signal?.aborted) return result;
+    const key = await hashCheckpointBytes(fileBytes, tuning, staffPage);
+    if (signal?.aborted) return result;
+    result.key = key;
+    result.checkpoint = await inOrder(() => readCheckpoint(key, consider)).catch(() => {
+      result.lookupFailed = true;
+      return undefined;
+    });
+    result.persistent = !result.lookupFailed && isStripCheckpointPersistent(key);
+    if (result.checkpoint || signal?.aborted) return result;
+    fallback.forEach((row, id) => consider(id, row));
+
+    // A different PDF may use the same tuning. Hash once per set of pitches using the single read buffer.
+    const keys = new Map<string, string>();
+    for (const candidate of candidates.sort((a, b) => b.savedAt - a.savedAt)) {
+      if (signal?.aborted) break;
+      const { tuning: other, done, total } = candidate;
+      const signature = JSON.stringify([inferTuningInstrument(other), other.midiNotes]);
+      const digest = keys.get(signature) ?? await hashCheckpointBytes(fileBytes, other, staffPage);
+      keys.set(signature, digest);
+      if (candidate.key === digest) {
+        result.differentTuning = { tuning: other, done, total };
+        result.lookupFailed = false;
+        break;
+      }
+    }
+  } catch {
+    result.lookupFailed = true;
+  }
+  return result;
 }
 
 export async function saveStripCheckpoint(key: string, checkpoint: StripCheckpoint): Promise<boolean> {

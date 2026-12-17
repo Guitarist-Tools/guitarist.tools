@@ -990,10 +990,25 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     const cellPlayingClass = styles.cellPlaying ?? '';
     const { lanes, cells } = activePlayElsRef.current;
     if (colPlayingClass) {
-      for (const el of lanes) el.classList.remove(colPlayingClass);
+      for (const el of lanes) {
+        el.classList.remove(colPlayingClass);
+        el.removeAttribute('data-playhead');
+      }
     }
     if (cellPlayingClass) {
-      for (const el of cells) el.classList.remove(cellPlayingClass);
+      for (const el of cells) {
+        el.classList.remove(cellPlayingClass);
+        el.removeAttribute('data-playhead');
+      }
+    }
+    const residual = surfaceRef.current?.querySelectorAll<HTMLElement>('[data-playhead="true"]');
+    if (residual) {
+      for (let i = 0; i < residual.length; i += 1) {
+        const el = residual[i]!;
+        if (colPlayingClass) el.classList.remove(colPlayingClass);
+        if (cellPlayingClass) el.classList.remove(cellPlayingClass);
+        el.removeAttribute('data-playhead');
+      }
     }
     activePlayElsRef.current.lanes = [];
     activePlayElsRef.current.cells = [];
@@ -1011,6 +1026,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
         const lane = measureEl.querySelector<HTMLElement>(`[data-play-lane="${pos.step}"]`);
         if (lane) {
           lane.classList.add(colPlayingClass);
+          lane.setAttribute('data-playhead', 'true');
           activePlayElsRef.current.lanes.push(lane);
         }
       }
@@ -1019,6 +1035,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
         for (let i = 0; i < cells.length; i += 1) {
           const cell = cells[i]!;
           cell.classList.add(cellPlayingClass);
+          cell.setAttribute('data-playhead', 'true');
           activePlayElsRef.current.cells.push(cell);
         }
       }
@@ -1131,7 +1148,24 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     }
     measureElByBarRef.current = nextMap;
     applyPlayHighlight(lastPlayPosRef.current);
-  }, [subscribePlayCursor, systems, renderStart, renderEnd, bars, applyPlayHighlight]);
+  }, [subscribePlayCursor, systems, renderStart, renderEnd, bars, selection, loopEnabled, applyPlayHighlight]);
+
+  // Re-sync imperative playhead after React updates cell/measure classNames (e.g. matchMap or edit cursor moves).
+  useLayoutEffect(() => {
+    if (!subscribePlayCursor) return;
+    applyPlayHighlight(lastPlayPosRef.current);
+  }, [
+    subscribePlayCursor,
+    matchMap,
+    cursor.barIndex,
+    cursor.stepInBar,
+    cursor.stringIndex,
+    baseBpm,
+    editingLabelBarIndex,
+    editingTempoBarIndex,
+    barValidations,
+    applyPlayHighlight,
+  ]);
 
   // Window systems for large scores (> 12 systems) while keeping scroll geometry accurate
   useEffect(() => {

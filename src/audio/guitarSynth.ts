@@ -93,8 +93,12 @@ export interface TabMetronomeConfig {
    * `1..16` = explicit beat clicks per bar, e.g. 2, 3, 4, 6, 8).
    */
   beatsPerBar: number;
-  /** Optional count-in clicks before playback enters the tab (`0` = off, or `1..16`). */
+  /** Optional count-in clicks before playback enters the tab (`0` = off, or `1..32`). */
   countInBeats: number;
+  /** When true, count-in clicks still play before bar 1 even if in-playback click is off. */
+  countInWithoutClick?: boolean;
+  /** When true, replay the count-in before every loop wrap in addition to the initial start. */
+  countInOnLoop?: boolean;
 }
 
 export const DEFAULT_TAB_METRONOME: TabMetronomeConfig = {
@@ -424,7 +428,9 @@ export class TabPlaybackEngine {
       this.metronome = {
         enabled: opts.metronome.enabled,
         beatsPerBar: Math.max(0, Math.min(16, Math.round(opts.metronome.beatsPerBar))),
-        countInBeats: Math.max(0, Math.min(16, Math.round(opts.metronome.countInBeats))),
+        countInBeats: Math.max(0, Math.min(32, Math.round(opts.metronome.countInBeats))),
+        countInWithoutClick: Boolean(opts.metronome.countInWithoutClick),
+        countInOnLoop: Boolean(opts.metronome.countInOnLoop),
       };
     } else if (opts.clickEnabled !== undefined) {
       this.metronome = { enabled: opts.clickEnabled, beatsPerBar: 0, countInBeats: 0 };
@@ -530,39 +536,10 @@ export class TabPlaybackEngine {
         clickBus.connect(this.ctx.destination);
         this.clickBus = clickBus;
         const t0 = this.ctx.currentTime + 0.06;
-        const countInTotal =
-          !opts?.skipCountIn && this.metronome.enabled ? this.metronome.countInBeats : 0;
+        const countInTotal = !opts?.skipCountIn ? this.getActiveCountInBeats() : 0;
 
         if (countInTotal > 0) {
-          const startBar = this.bars[clampedBar];
-          const barBeats = startBar?.beats ?? 4;
-          const effectiveBpm = this.getEffectiveBpmAtBar(clampedBar);
-          const clicksPerBar = this.metronome.beatsPerBar > 0 ? this.metronome.beatsPerBar : barBeats;
-          const clickIntervalSec = ((60 / effectiveBpm) * barBeats) / Math.max(1, clicksPerBar);
-
-          for (let i = 0; i < countInTotal; i++) {
-            const clickTime = t0 + i * clickIntervalSec;
-            this.triggerClick(clickTime, i % clicksPerBar === 0);
-            if (this.onCountInBeat) {
-              const beatNum = i + 1;
-              const delayMs = Math.max(0, (clickTime - this.ctx.currentTime) * 1000);
-              const id = window.setTimeout(() => {
-                this.uiTimers.delete(id);
-                if (this.isPlaying) this.onCountInBeat?.(beatNum, countInTotal);
-              }, delayMs);
-              this.uiTimers.add(id);
-            }
-          }
-          const entryTime = t0 + countInTotal * clickIntervalSec;
-          if (this.onCountInBeat) {
-            const clearDelayMs = Math.max(0, (entryTime - this.ctx.currentTime) * 1000);
-            const clearId = window.setTimeout(() => {
-              this.uiTimers.delete(clearId);
-              this.onCountInBeat?.(null, 0);
-            }, clearDelayMs);
-            this.uiTimers.add(clearId);
-          }
-          this.nextStepTime = entryTime;
+          this.nextStepTime = this.scheduleCountInAt(t0, clampedBar);
         } else {
           this.onCountInBeat?.(null, 0);
           this.nextStepTime = t0;
@@ -1052,6 +1029,49 @@ export class TabPlaybackEngine {
     return 1.0;
   }
 
+  private getActiveCountInBeats(): number {
+    const countInActive = this.metronome.enabled || Boolean(this.metronome.countInWithoutClick);
+    return countInActive ? this.metronome.countInBeats : 0;
+  }
+
+  private scheduleCountInAt(startTime: number, targetBarIndex: number): number {
+    const countInTotal = this.getActiveCountInBeats();
+    if (!this.ctx || countInTotal <= 0) return startTime;
+
+    const targetBar = this.bars[targetBarIndex];
+    const barBeats = targetBar?.beats ?? 4;
+    const beatType = targetBar?.beatType ?? 4;
+    const effectiveBpm = this.getEffectiveBpmAtBar(targetBarIndex);
+    const clicksPerBar = this.metronome.beatsPerBar > 0 ? this.metronome.beatsPerBar : barBeats;
+    const barSec = (60 / effectiveBpm) * (barBeats * (4 / beatType));
+    const clickIntervalSec = barSec / Math.max(1, clicksPerBar);
+
+    for (let i = 0; i < countInTotal; i++) {
+      const clickTime = startTime + i * clickIntervalSec;
+      this.triggerClick(clickTime, i % clicksPerBar === 0);
+      if (this.onCountInBeat) {
+        const beatNum = i + 1;
+        const delayMs = Math.max(0, (clickTime - this.ctx.currentTime) * 1000);
+        const id = window.setTimeout(() => {
+          this.uiTimers.delete(id);
+          if (this.isPlaying) this.onCountInBeat?.(beatNum, countInTotal);
+        }, delayMs);
+        this.uiTimers.add(id);
+      }
+    }
+
+    const entryTime = startTime + countInTotal * clickIntervalSec;
+    if (this.onCountInBeat) {
+      const clearDelayMs = Math.max(0, (entryTime - this.ctx.currentTime) * 1000);
+      const clearId = window.setTimeout(() => {
+        this.uiTimers.delete(clearId);
+        if (this.isPlaying) this.onCountInBeat?.(null, 0);
+      }, clearDelayMs);
+      this.uiTimers.add(clearId);
+    }
+    return entryTime;
+  }
+
   private scheduleLoop(): void {
     if (!this.isPlaying || !this.ctx) return;
     while (this.nextStepTime < this.ctx.currentTime + 0.12) {
@@ -1107,6 +1127,9 @@ export class TabPlaybackEngine {
         if (foundIdx >= 0) this.curOrderIdx = foundIdx;
         this.loopIteration++;
         this.attackAtStart = true;
+        if (this.metronome.countInOnLoop && this.getActiveCountInBeats() > 0) {
+          this.nextStepTime = this.scheduleCountInAt(this.nextStepTime, this.curBar);
+        }
         continue;
       }
 
@@ -1125,6 +1148,9 @@ export class TabPlaybackEngine {
             this.curBar = this.playbackOrder[0] ?? 0;
             this.loopIteration++;
             this.attackAtStart = true;
+            if (this.metronome.countInOnLoop && this.getActiveCountInBeats() > 0) {
+              this.nextStepTime = this.scheduleCountInAt(this.nextStepTime, this.curBar);
+            }
             continue;
           }
           const remainingMs = Math.max(20, (this.nextStepTime - this.ctx.currentTime) * 1000);
@@ -1144,6 +1170,9 @@ export class TabPlaybackEngine {
             this.curStep = 0;
             this.loopIteration++;
             this.attackAtStart = true;
+            if (this.metronome.countInOnLoop && this.getActiveCountInBeats() > 0) {
+              this.nextStepTime = this.scheduleCountInAt(this.nextStepTime, this.curBar);
+            }
             continue;
           }
           const remainingMs = Math.max(20, (this.nextStepTime - this.ctx.currentTime) * 1000);

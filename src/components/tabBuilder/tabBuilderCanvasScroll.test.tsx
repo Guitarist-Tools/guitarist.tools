@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import tabBuilderCss from './TabBuilder.module.css?raw';
+import tabPlayerCss from '../tabs/TabPlayer.module.css?raw';
 import {
   buildVirtualLayoutCacheKey,
   computeMountedScrollCompensationPx,
@@ -141,5 +142,11 @@ describe('TabBuilderCanvas scroll & pointer guards', () => {
     expect(block).toContain('contain: layout style');
     expect(block).not.toContain('content-visibility: auto');
     expect(block).not.toContain('contain-intrinsic-block-size');
+  });
+
+  it('draws tab playhead indicators via ::after pseudo-elements and avoids WebKit :where(:hover) ghosting', () => {
+    expect(tabPlayerCss).not.toContain(':where(:hover)');
+    expect(tabPlayerCss).toContain('.colLaneActive::after');
+    expect(tabBuilderCss).toContain('.colPlaying::after');
   });
 });

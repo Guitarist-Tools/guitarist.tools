@@ -4,18 +4,34 @@ export const isMacKeyboard =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
 const MAC_HISTORY = {
-  back: { key: '[', title: '⌘[', aria: 'Meta+[' },
-  forward: { key: ']', title: '⌘]', aria: 'Meta+]' },
+  back: { key: '[', title: '⌘[' },
+  forward: { key: ']', title: '⌘]' },
 };
 const ALT_HISTORY = {
-  back: { key: 'ArrowLeft', title: 'Alt+←', aria: 'Alt+ArrowLeft' },
-  forward: { key: 'ArrowRight', title: 'Alt+→', aria: 'Alt+ArrowRight' },
+  back: { key: 'ArrowLeft', title: 'Alt+←' },
+  forward: { key: 'ArrowRight', title: 'Alt+→' },
 };
 
 export function desktopHistoryShortcuts(pathname: string) {
   if (isMacKeyboard) return MAC_HISTORY;
   // Songs Studio uses Alt+Arrow to move between saved sections.
   return pathname === '/track-extraction' ? null : ALT_HISTORY;
+}
+
+export function desktopHistoryDelta(event: KeyboardEvent, pathname: string): -1 | 0 | 1 {
+  const { key, altKey, metaKey, ctrlKey, shiftKey } = event;
+  if (ctrlKey || shiftKey) return 0;
+  if (!metaKey && !altKey) {
+    if (key === 'BrowserBack') return -1;
+    if (key === 'BrowserForward') return 1;
+    return 0;
+  }
+  const modifier = isMacKeyboard ? metaKey && !altKey : altKey && !metaKey;
+  if (!modifier) return 0;
+  const keys = desktopHistoryShortcuts(pathname);
+  if (key === keys?.back.key) return -1;
+  if (key === keys?.forward.key) return 1;
+  return 0;
 }
 
 export function hasOpenModalDialog(): boolean {

@@ -129,7 +129,6 @@ vi.mock('react-router-dom', () => ({
   NavLink: (props: Record<string, unknown>) => ({ type: 'a', props }),
   useLocation: () => mockLocation,
   useNavigate: () => mockNavigate,
-  useNavigationType: () => 'POP',
   useParams: () => ({ workoutId: 'daily' }),
   useSearchParams: () => [new URLSearchParams(), vi.fn()],
 }));

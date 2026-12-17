@@ -7,14 +7,14 @@ import { SCALE_EXPLORER_NAV_TO, isSameNavTarget } from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useNavigationGuard } from '../../state/navigationGuard';
+import { readHistoryIdx } from '../../state/navigationGuardUtils';
 import { usePractice } from '../../state/store';
 import { useAppUpdateScheduler } from '../../state/useAppUpdates';
 import { trackWebPageView } from '../../utils/analytics';
-import { blocksAppShortcut, hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
+import { blocksAppShortcut, desktopHistoryDelta, hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
 import { useIsPhone } from '../../hooks/useIsPhone';
-import { useDesktopHistory } from './useDesktopHistory';
 import { AppToastHost } from '../ui/AppToastHost';
 import { showAppToast } from '../ui/AppToast';
 import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
@@ -172,7 +172,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { hasDirtyGuard, guardAction } = useNavigationGuard();
-  const historyButtons = useDesktopHistory(isDesktopApp && !isMobileNativeApp);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [studioSheetOpen, setStudioSheetOpen] = useState(false);
   const [mobileImmersive, setMobileImmersive] = useState(false);
@@ -270,7 +269,18 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey) return;
+      if (event.defaultPrevented || event.isComposing || event.shiftKey) return;
+      if (isDesktopApp && !isMobileNativeApp) {
+        const delta = desktopHistoryDelta(event, location.pathname);
+        if (delta && !blocksAppShortcut(event)) {
+          event.preventDefault();
+          // Stay within app history and let the popstate guard handle unsaved edits.
+          const index = readHistoryIdx(window.history.state);
+          if (!event.repeat && index !== null && index + delta >= 0) navigate(delta);
+          return;
+        }
+      }
+      if (event.repeat || event.altKey) return;
       if (!event.metaKey && !event.ctrlKey) return;
       if (event.key === '\\' && sidebarRef.current?.offsetWidth && !blocksAppShortcut(event)) {
         event.preventDefault();
@@ -283,7 +293,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [paletteOpen]);
+  }, [isDesktopApp, isMobileNativeApp, location.pathname, navigate, paletteOpen]);
 
   const handleGuardedNavClick = (event: ReactMouseEvent<HTMLAnchorElement>, targetTo: string) => {
     if (!hasDirtyGuard) return;
@@ -379,25 +389,22 @@ export function AppShell({ children }: { children: ReactNode }) {
           </a>
         )}
 
-        <div className={styles.quickActions}>
-          {historyButtons}
-          <button
-            type="button"
-            className={styles.quickJumpBtn}
-            onClick={() => setPaletteOpen(true)}
-            aria-label={sidebarCollapsed ? t('nav.quickJump') : undefined}
-            title={`${t('nav.quickJump')} (${QUICK_JUMP_SHORTCUT.accessibleLabel})`}
-          >
-            <span className="material-symbols-outlined" aria-hidden="true">
-              search
-            </span>
-            <span className={styles.quickJumpLabel}>{t('nav.quickJump')}</span>
-            <span className="sr-only"> ({QUICK_JUMP_SHORTCUT.accessibleLabel})</span>
-            <kbd className={styles.quickJumpKbd} aria-hidden="true">
-              {QUICK_JUMP_SHORTCUT.label}
-            </kbd>
-          </button>
-        </div>
+        <button
+          type="button"
+          className={styles.quickJumpBtn}
+          onClick={() => setPaletteOpen(true)}
+          aria-label={sidebarCollapsed ? t('nav.quickJump') : undefined}
+          title={`${t('nav.quickJump')} (${QUICK_JUMP_SHORTCUT.accessibleLabel})`}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            search
+          </span>
+          <span className={styles.quickJumpLabel}>{t('nav.quickJump')}</span>
+          <span className="sr-only"> ({QUICK_JUMP_SHORTCUT.accessibleLabel})</span>
+          <kbd className={styles.quickJumpKbd} aria-hidden="true">
+            {QUICK_JUMP_SHORTCUT.label}
+          </kbd>
+        </button>
 
         <nav id="primary-sidebar-nav" className={styles.sideNav} aria-label={t('nav.primaryNav')}>
           {visibleNavGroups.map((group) => (
@@ -467,7 +474,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className={styles.mobileWordmark}><BrandWordmark /></span>
           </div>
           <div className={styles.mobileHeaderActions}>
-            {historyButtons}
             <button
               type="button"
               className={styles.mobileSettingsBtn}

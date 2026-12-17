@@ -16,6 +16,48 @@
     overflow: hidden;
   }
 
+  .popover {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    inline-size: min(24rem, calc(100vi - var(--safe-left) - var(--safe-right) - 1rem));
+    max-block-size: min(var(--mobile-drawer-max-block-size, 100dvh),
+      calc(100dvh - var(--safe-top) - var(--safe-bottom) - 1rem));
+    overflow: auto;
+    overscroll-behavior: contain;
+    color: var(--text-primary);
+    background: var(--surface-panel);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
+    padding: var(--space-3);
+    font-size: var(--text-sm);
+  }
+
+  .popover:popover-open {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .popover .meter {
+    border-block-start: 1px solid var(--border-subtle);
+    padding-block-start: var(--space-2);
+    gap: var(--space-2);
+  }
+
+  .popover .fields { align-items: center; }
+  .popover .fields .fine { flex: 1 1 8rem; }
+  .popover .row { gap: var(--space-1); }
+  .popover .row:has(.stamp) button { padding-inline: var(--space-2); }
+  .editor .popover .stamp { inline-size: 6.25rem; }
+
+  @media (max-width: 900px) and (orientation: portrait) {
+    .popover {
+      max-block-size: min(var(--mobile-drawer-max-block-size, 100dvh),
+        calc(100dvh - var(--nav-mobile-height) - var(--safe-bottom) - var(--safe-top) - 1rem));
+    }
+  }
+
   .header,
   .row,
   .transport,

@@ -15,6 +15,25 @@ export function zoomWaveWindow(duration: number, view: WaveWindow, factor: numbe
   return waveWindow(duration, view.start + ratio * (view.span - span), span);
 }
 
+type WheelDelta = Pick<WheelEvent, 'deltaMode' | 'deltaX' | 'deltaY' | 'ctrlKey' | 'metaKey' | 'shiftKey'>;
+
+export function waveWheel(event: WheelDelta, width: number): { pan: number } | { factor: number } | null {
+  const { deltaMode, deltaX, deltaY, ctrlKey, metaKey, shiftKey } = event;
+  if (width <= 0 || (!deltaX && !deltaY)) return null;
+  // Browser wheel units are pixels, lines or pages. Pan a page by one viewport.
+  const unit = deltaMode === 1 ? 16 : deltaMode === 2 ? width : 1;
+  const pinch = ctrlKey || metaKey;
+  const horizontal = Math.abs(deltaX) > Math.abs(deltaY);
+  if (!pinch && (shiftKey || horizontal)) {
+    return { pan: (horizontal ? deltaX : deltaY) * unit };
+  }
+  if (!deltaY) return null;
+  // Roughly 1.32× per 100 px wheel notch, with finer steps for a trackpad.
+  const amount = deltaY * unit * (pinch ? 0.01 : 0.0028);
+  const limit = pinch ? 1 : 0.35;
+  return { factor: Math.exp(-Math.max(-limit, Math.min(limit, amount))) };
+}
+
 export function waveTicks({ start, span }: WaveWindow, width: number) {
   if (width <= 0 || span <= 0) return [];
   const target = span / Math.max(1, Math.floor(width / 82));

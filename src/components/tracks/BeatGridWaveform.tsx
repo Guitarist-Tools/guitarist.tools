@@ -1,15 +1,16 @@
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { useTheme } from '../../state/useTheme';
 import { nearestPulse } from '../../tracks/beatGridEdits';
 import { formatTrackTime } from '../../tracks/audioWaveforms';
 import {
-  waveEnvelope, waveTicks, waveWindow, zoomWaveWindow, type WaveWindow,
+  waveEnvelope, waveTicks, waveWheel, waveWindow, zoomWaveWindow, type WaveWindow,
 } from '../../tracks/beatGridWaveformMath';
 import { normalizeTrackLoopRange } from '../../tracks/trackLoopMath';
 import type { BeatMarker, GridPulse } from '../../tracks/types';
 import { buildMinimapStaticLayer, compositeMinimapFrame, readTimelinePalette } from './timelineCanvasRenderer';
 import timeline from './TrackLoopTimeline.module.css';
+import type { BeatGridTarget } from './BeatGridPopover';
 import styles from './BeatGridWaveform.module.css';
 
 interface Props {
@@ -25,6 +26,7 @@ interface Props {
   onSelect: (index: number) => void;
   onMove: (index: number, time: number) => void;
   onMoveBar: (fromIndex: number, toIndex: number) => void;
+  onContext?: (target: BeatGridTarget) => void;
   onSeek: (time: number) => void;
   loop: { start: number; end: number } | null;
   onLoop: (start: number, end: number) => void;
@@ -196,7 +198,7 @@ const Markers = memo(function Markers({ pulses, beats, changes, selected, onSele
 
 export function BeatGridWaveform({
   duration, subscribeTime, getCurrentTime, buffers, overview, pulses, beats, previous, selected, onSelect,
-  onMove, onMoveBar, onSeek, loop, onLoop, guides, boundaries, playing,
+  onMove, onMoveBar, onContext, onSeek, loop, onLoop, guides, boundaries, playing,
 }: Props) {
   const { t } = useI18n();
   const currentTime = useSyncExternalStore(subscribeTime, getCurrentTime);
@@ -231,15 +233,15 @@ export function BeatGridWaveform({
     function wheel(event: WheelEvent) {
       if (!el || drag.current) return;
       const { left, width } = el.getBoundingClientRect();
-      if (event.ctrlKey || event.metaKey) {
-        event.preventDefault();
-        const factor = Math.exp(-Math.max(-1, Math.min(1, event.deltaY * 0.01)));
-        setWindow((w) => zoomWaveWindow(length, w, factor, ratio(event.clientX - left, width)));
-      } else if (event.deltaX || event.shiftKey) {
-        event.preventDefault();
-        const dx = event.deltaX || event.deltaY;
+      const gesture = waveWheel(event, width);
+      if (!gesture) return;
+      event.preventDefault();
+      if ('pan' in gesture) {
         setFollow(false);
-        setWindow((w) => waveWindow(length, w.start + dx * w.span / width, w.span));
+        setWindow((w) => waveWindow(length, w.start + gesture.pan * w.span / width, w.span));
+      } else {
+        const anchor = ratio(event.clientX - left, width);
+        setWindow((w) => zoomWaveWindow(length, w, gesture.factor, anchor));
       }
     }
     el.addEventListener('wheel', wheel, { passive: false });
@@ -288,8 +290,25 @@ export function BeatGridWaveform({
     setWindow(waveWindow(length, time - miniOffset.current, view.span));
   };
 
+  const openContext = (e: MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (!onContext || !width) return;
+    const button = (e.target as HTMLElement).closest<HTMLElement>('[data-beat], [data-bar]');
+    const index = button?.dataset.beat ?? button?.dataset.bar;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const keyboard = !e.clientX && !e.clientY;
+    const anchor = button?.getBoundingClientRect() ?? rect;
+    const x = keyboard ? anchor.left + anchor.width / 2 : e.clientX;
+    const y = keyboard ? anchor.bottom : e.clientY;
+    const time = view.start + ratio(x - rect.left, rect.width) * view.span;
+    const nearest = nearestPulse(pulses, time);
+    // The vertical rule is also a target, even when its number is hidden at low zoom.
+    const nearLine = Math.abs(pulses[nearest]!.time - time) * rect.width / view.span <= 5;
+    onContext({ x, y, time, index: index != null ? Number(index) : nearLine ? nearest : null });
+  };
+
   const begin = (e: PointerEvent<HTMLDivElement>) => {
-    if (!e.isPrimary || e.button !== 0 || !width) return;
+    if (!e.isPrimary || e.button !== 0 || e.ctrlKey || !width) return;
     const button = (e.target as Element).closest('button');
     const mode = e.shiftKey ? 'loop' : button?.dataset.bar ? 'bar' : button?.dataset.beat ? 'beat' : 'pan';
     const index = Number(button?.dataset.bar ?? button?.dataset.beat);
@@ -367,7 +386,24 @@ export function BeatGridWaveform({
             onSeek(time);
           }} />
         <div className={styles.track} data-guides={!!guides.length}
-          onPointerDown={begin} onPointerMove={move} onPointerUp={end}
+          onContextMenu={e => {
+            // A press can dismiss its own popover on release. Also handle keyboard menus.
+            if (e.buttons) e.preventDefault();
+            else openContext(e);
+          }}
+          onKeyDown={e => {
+            if (!onContext || !(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) return;
+            const button = (e.target as HTMLElement).closest<HTMLElement>('[data-beat], [data-bar]');
+            if (!button) return;
+            e.preventDefault();
+            const rect = button.getBoundingClientRect();
+            const index = Number(button.dataset.beat ?? button.dataset.bar);
+            onContext({ x: rect.left, y: rect.bottom, index, time: pulses[index]!.time });
+          }}
+          onPointerDown={begin} onPointerMove={move} onPointerUp={e => {
+            if (e.button === 2 || (e.button === 0 && e.ctrlKey && !drag.current)) openContext(e);
+            else end(e);
+          }}
           onLostPointerCapture={(e) => {
             if (e.target === e.currentTarget) { drag.current = null; setPreview(null); }
           }}>

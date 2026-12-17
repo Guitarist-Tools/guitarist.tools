@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { waveEnvelope, waveTicks, waveWindow, zoomWaveWindow } from './beatGridWaveformMath';
+import { waveEnvelope, waveTicks, waveWheel, waveWindow, zoomWaveWindow } from './beatGridWaveformMath';
 
 it('keeps the point under the cursor fixed through zoom, including at the one-second limit', () => {
   const view = waveWindow(214, 12, 20);
@@ -9,6 +9,31 @@ it('keeps the point under the cursor fixed through zoom, including at the one-se
   expect(zoomWaveWindow(214, zoom, 1 / 300, 0)).toEqual({ start: 0, span: 214 });
   expect(waveWindow(214, 220, 5)).toEqual({ start: 209, span: 5 });
   expect(waveWindow(0.5, -8, 0.2)).toEqual({ start: 0, span: 0.5 });
+});
+
+const wheel = { deltaMode: 0, deltaX: 0, deltaY: 0, ctrlKey: false, metaKey: false, shiftKey: false };
+
+it('zooms in on wheel up and out on wheel down, preserving small trackpad deltas', () => {
+  const factor = (deltaY: number, deltaMode = 0) => {
+    const gesture = waveWheel({ ...wheel, deltaMode, deltaX: 0.1, deltaY }, 800);
+    if (!gesture || !('factor' in gesture)) throw new Error('Expected zoom');
+    return gesture.factor;
+  };
+  expect(factor(-100)).toBeCloseTo(1.32);
+  expect(factor(-100) * factor(100)).toBeCloseTo(1);
+  expect(factor(-1)).toBeGreaterThan(1);
+  expect(factor(-1)).toBeLessThan(1.01);
+  expect(factor(-3, 1)).toBe(factor(-48));
+  expect(factor(-1, 2)).toBeCloseTo(1.42);
+  expect(waveWheel(wheel, 800)).toBeNull();
+});
+
+it('pans on the dominant horizontal axis or Shift, and keeps pinch gestures for zoom', () => {
+  expect(waveWheel({ ...wheel, deltaX: -45, deltaY: 3 }, 800)).toEqual({ pan: -45 });
+  expect(waveWheel({ ...wheel, shiftKey: true, deltaY: 3, deltaMode: 1 }, 800)).toEqual({ pan: 48 });
+  expect(waveWheel({ ...wheel, shiftKey: true, deltaX: 1, deltaMode: 2 }, 800)).toEqual({ pan: 800 });
+  expect(waveWheel({ ...wheel, ctrlKey: true, deltaY: -5, deltaX: 6 }, 800)).toEqual({ factor: Math.exp(0.05) });
+  expect(waveWheel({ ...wheel, metaKey: true, deltaY: 5 }, 800)).toEqual({ factor: Math.exp(-0.05) });
 });
 
 it('places precise time marks on narrow windows without flooding long recordings', () => {

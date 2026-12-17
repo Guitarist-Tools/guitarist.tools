@@ -132,3 +132,60 @@ test('precise edits, loop and stem audition are disposable', async ({ page }) =>
   expect(saves).toHaveLength(0);
   expect(errors).toEqual([]);
 });
+
+test('zooms about the pointer and inserts at the clicked time without moving the playhead', async ({ page }) => {
+  const { editor, button, errors, saves } = await openEditor(page);
+  const center = (n: number) => editor.locator('[data-beat="' + n + '"]').evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.bottom + 40 };
+  });
+  const anchor = await center(8);
+  const next = await center(9);
+  await page.mouse.move(anchor.x, anchor.y);
+  await page.mouse.wheel(0, -100);
+  await expect.poll(async () => (await center(9)).x).toBeGreaterThan(next.x + 5);
+  expect(Math.abs((await center(8)).x - anchor.x)).toBeLessThan(2);
+  await page.mouse.wheel(0, 100);
+  await expect.poll(async () => Math.abs((await center(9)).x - next.x)).toBeLessThan(2);
+
+  await page.mouse.click((anchor.x + next.x) / 2, anchor.y, { button: 'right' });
+  await button('Add beat here').click();
+  const time = editor.getByRole('textbox', { name: 'Time', exact: true });
+  await expect(time).toHaveValue(/0:04\.2[45]\d/);
+  await editor.locator('[data-beat="9"]').click({ button: 'right' });
+  await editor.getByRole('dialog').getByRole('button', { name: 'Remove beat', exact: true }).click();
+  await expect(editor.getByRole('dialog')).toBeHidden();
+  await expect(time).toHaveValue('0:04.500');
+  expect(saves).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
+test('right-click edits the targeted beat and meter, with undo and keyboard access', async ({ page }) => {
+  const { editor, button, errors, saves } = await openEditor(page);
+  const beat = editor.locator('[data-beat="13"]');
+  await beat.click({ button: 'right' });
+  const popup = editor.getByRole('dialog');
+  await expect(popup).toHaveAccessibleName('Bar 4 · Beat 2');
+  await expect(beat).toHaveAttribute('aria-pressed', 'true');
+  await popup.getByRole('button', { name: '+1 ms', exact: true }).click();
+  await expect(popup.getByRole('textbox', { name: 'Time' })).toHaveValue('0:06.501');
+  await popup.getByRole('button', { name: 'Make beat 1' }).click();
+  await popup.getByRole('combobox', { name: 'Time signature' }).selectOption('7');
+  await popup.getByRole('combobox', { name: 'Note value' }).selectOption('8');
+  await page.keyboard.press('Escape');
+  await expect(popup).toBeHidden();
+  await expect(editor.getByRole('textbox', { name: 'Accent groups' })).toHaveValue('2+2+3');
+  await button('Undo').click();
+  await expect(editor.getByRole('combobox', { name: 'Note value' })).toHaveValue('4');
+  await beat.press('Shift+F10');
+  await expect(popup).toBeVisible();
+  await expect(popup.getByRole('button', { name: 'Unpin' })).toBeVisible();
+  await popup.getByRole('combobox', { name: 'Note value' }).selectOption('8');
+  await editor.getByRole('heading', { name: 'Edit beat grid' }).click();
+  await expect(popup).toBeHidden();
+  await button('Apply').click();
+  await expect(editor).toBeHidden();
+  expect(saves[0]!.meters[0]).toMatchObject({ time: 6.501, beats: 7, unit: 8 });
+  expect(saves[0]!.pulses[13]).toMatchObject({ time: 6.501, pinned: true, downbeat: true });
+  expect(errors).toEqual([]);
+});

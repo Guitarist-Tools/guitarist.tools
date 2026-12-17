@@ -13,6 +13,7 @@ interface Props {
   meter?: GridMeter;
   change: (meter?: GridMeter) => void;
   active?: number;
+  compact?: boolean;
 }
 
 function Grouping({ meter, onChange }: { meter: GridMeter; onChange: (meter: GridMeter) => void }) {
@@ -40,7 +41,7 @@ function Grouping({ meter, onChange }: { meter: GridMeter; onChange: (meter: Gri
   );
 }
 
-export function BeatGridMeter({ time, beat, meter, change, active }: Props) {
+export function BeatGridMeter({ time, beat, meter, change, active, compact }: Props) {
   const { t } = useI18n();
   const numerator = Math.max(1, Math.min(32, beat?.beats_per_bar ?? 4));
   const unit = beat?.beat_unit ?? 4;
@@ -63,7 +64,7 @@ export function BeatGridMeter({ time, beat, meter, change, active }: Props) {
     <div className={styles.meter}>
       <div className={styles.row}>
         <strong>{t('metronome.meter')}</strong>
-        <span className={styles.fine}>{t('songs.gridUntil')}</span>
+        {!compact && <span className={styles.fine}>{t('songs.gridUntil')}</span>}
         <Button size="sm" className={styles.end} icon={here ? 'close' : 'add'}
           onClick={() => change(here ? undefined : value)}>
           {t(here ? 'songs.gridClear' : 'songs.gridSet')}
@@ -81,30 +82,32 @@ export function BeatGridMeter({ time, beat, meter, change, active }: Props) {
             {TAB_BEAT_TYPES.map(unit => <option key={unit}>{unit}</option>)}
           </select>
         </div>
-        <Grouping key={[time, value.beats, value.unit, value.groups.join('+')].join('/')}
-          meter={value} onChange={change} />
-        <label>
-          {t('songs.gridPulse')}
-          <select value={value.pulse}
-            onChange={e => change({ ...value, pulse: e.target.value === 'unit' ? 'unit' : 'group' })}>
-            <option value="unit">{t('songs.gridUnit')}</option>
-            <option value="group">{t('songs.gridGroup')}</option>
-          </select>
-        </label>
-        <label>
-          {t('songs.clickShort')}
-          <select value={value.clicks}
-            onChange={e => change({ ...value, clicks: e.target.value === 'all' ? 'all' : 'groups' })}>
-            <option value="all">{t('songs.gridAll')}</option>
-            <option value="groups">{t('songs.groupStarts')}</option>
-          </select>
-        </label>
+        {compact ? <span className={styles.fine}>{t('songs.gridUntil')}</span> : <>
+          <Grouping key={[time, value.beats, value.unit, value.groups.join('+')].join('/')}
+            meter={value} onChange={change} />
+          <label>
+            {t('songs.gridPulse')}
+            <select value={value.pulse}
+              onChange={e => change({ ...value, pulse: e.target.value === 'unit' ? 'unit' : 'group' })}>
+              <option value="unit">{t('songs.gridUnit')}</option>
+              <option value="group">{t('songs.gridGroup')}</option>
+            </select>
+          </label>
+          <label>
+            {t('songs.clickShort')}
+            <select value={value.clicks}
+              onChange={e => change({ ...value, clicks: e.target.value === 'all' ? 'all' : 'groups' })}>
+              <option value="all">{t('songs.gridAll')}</option>
+              <option value="groups">{t('songs.groupStarts')}</option>
+            </select>
+          </label>
+        </>}
       </div>
-      <PulseControls compact pulses={pulses} activeTick={active} note="beat" accent="group"
+      {!compact && <PulseControls compact pulses={pulses} activeTick={active} note="beat" accent="group"
         settings={null} onNote={() => {}} onAccent={() => {}}
         onPulse={(tick, state) => change({ ...value, accents: value.accents.map((a, i) => i === tick ? state : a) })}
         meta={<span className={styles.fine}>{value.groups.join(' + ')}</span>}
-      />
+      />}
     </div>
   );
 }

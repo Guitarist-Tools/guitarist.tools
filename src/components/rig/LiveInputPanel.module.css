@@ -261,6 +261,12 @@
 
   .alert {
     margin: 0;
+    font-size: var(--text-sm);
+    line-height: 1.4;
+    color: var(--text-secondary);
+  }
+
+  .alertSlot .alert {
     flex: 1 1 auto;
     min-inline-size: 0;
     font-size: var(--text-xs);
@@ -271,11 +277,13 @@
     text-overflow: ellipsis;
   }
 
-  .alertWarn {
+  .alertWarn,
+  .alertSlot .alertWarn {
     color: var(--status-warning);
   }
 
-  .alertDanger {
+  .alertDanger,
+  .alertSlot .alertDanger {
     color: var(--status-danger);
   }
 
@@ -417,10 +425,15 @@
       overflow: visible;
     }
 
-    .alert {
+    .alertSlot .alert {
       white-space: normal;
       overflow: visible;
       text-overflow: clip;
+    }
+
+    .alertActionBtn {
+      block-size: auto;
+      min-block-size: var(--target-size);
     }
   }
 

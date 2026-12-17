@@ -311,6 +311,8 @@ export class NativeLiveRig {
   private persistPrefsTimerId: number | null = null;
   private syncInFlight = false;
   private pendingSyncBoard: PedalboardConfig | null = null;
+  private osGainWriteInFlight = false;
+  private pendingOsGainWrite: { scalar: number; deviceName?: string | null } | null = null;
   private micOutputAllowed = false;
   private recentPeaks: number[] = [];
   private session = 0;
@@ -711,17 +713,47 @@ export class NativeLiveRig {
   public async setOsInputGain(scalar: number, deviceName?: string | null): Promise<OsInputGainInfo | null> {
     if (!Number.isFinite(scalar)) return null;
     const clamped = Math.min(1, Math.max(0, scalar));
-    try {
-      const target = deviceName?.trim() || this.snapshot.rig?.inputDevice || this.snapshot.inputDevice || null;
-      const info = await invoke<OsInputGainInfo>('live_rig_set_os_input_gain', {
-        deviceName: target,
-        scalar: clamped,
-      });
+    const current = this.snapshot.osInputGain ?? this.snapshot.rig?.osInputGain ?? null;
+    if (current?.available) {
+      const estimatedDb =
+        current.minDb !== null && current.maxDb !== null && current.maxDb > current.minDb
+          ? current.minDb + clamped * (current.maxDb - current.minDb)
+          : current.db;
       this.recentPeaks = [];
-      this.update({ osInputGain: info, heldPeak: 0 });
-      return info;
-    } catch {
-      return null;
+      this.update({
+        osInputGain: { ...current, scalar: clamped, db: estimatedDb },
+        heldPeak: 0,
+      });
+    }
+    if (this.osGainWriteInFlight) {
+      this.pendingOsGainWrite = { scalar: clamped, deviceName };
+      return this.snapshot.osInputGain;
+    }
+    this.osGainWriteInFlight = true;
+    let lastInfo: OsInputGainInfo | null = null;
+    let next: { scalar: number; deviceName?: string | null } | null = { scalar: clamped, deviceName };
+    try {
+      while (next) {
+        this.pendingOsGainWrite = null;
+        const target =
+          next.deviceName?.trim() || this.snapshot.rig?.inputDevice || this.snapshot.inputDevice || null;
+        try {
+          lastInfo = await invoke<OsInputGainInfo>('live_rig_set_os_input_gain', {
+            deviceName: target,
+            scalar: next.scalar,
+          });
+        } catch {
+          lastInfo = null;
+        }
+        next = this.pendingOsGainWrite;
+      }
+      if (lastInfo) {
+        this.recentPeaks = [];
+        this.update({ osInputGain: lastInfo, heldPeak: 0 });
+      }
+      return lastInfo;
+    } finally {
+      this.osGainWriteInFlight = false;
     }
   }
 
@@ -837,7 +869,7 @@ export class NativeLiveRig {
           const iosSyncedOutput = this.syncIosActiveOutput(rig);
           this.update({
             rig,
-            ...(rig.osInputGain ? { osInputGain: rig.osInputGain } : {}),
+            ...(rig.osInputGain && !this.osGainWriteInFlight ? { osInputGain: rig.osInputGain } : {}),
             heldPeak: Math.max(...this.recentPeaks),
             ...(iosSyncedOutput !== this.snapshot.outputDevice ? { outputDevice: iosSyncedOutput } : {}),
           });

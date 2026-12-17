@@ -364,12 +364,18 @@ describe('LiveInputPanel iOS audio output route synchronization', () => {
     });
     await flushMicrotasks();
     let tree = renderPanel();
+    const callsBeforeOpen = listNativeAudioDevicesMock.mock.calls.length;
     const audioBtn = findAudioToggleButton(tree);
     expect(audioBtn).toBeDefined();
     (audioBtn!.props.onClick as () => void)();
     renderPanel();
     await flushMicrotasks();
+    // Re-render multiple times after `setOsDevices` receives fresh object identities: must NOT
+    // re-trigger `listNativeAudioDevices` in a loop.
+    renderPanel();
+    await flushMicrotasks();
     tree = renderPanel();
+    expect(listNativeAudioDevicesMock.mock.calls.length).toBe(callsBeforeOpen + 1);
 
     // Initially showing iRig USB as the selected output
     const initialSelect = findOutDeviceSelect(tree);

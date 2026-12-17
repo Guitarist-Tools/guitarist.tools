@@ -74,6 +74,13 @@ pub fn compute_lowered_scalar(info: &OsInputGainInfo, reduce_db: f32) -> f32 {
 
 /// Queries OS-level input gain for `device_name` (or the default input device when `None`).
 #[must_use]
+#[cfg_attr(
+    not(any(target_os = "macos", target_os = "ios")),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "Queries CoreAudio HAL / AVAudioSession FFI on macOS and iOS"
+    )
+)]
 pub fn query_os_input_gain(device_name: Option<&str>) -> OsInputGainInfo {
     #[cfg(target_os = "macos")]
     {

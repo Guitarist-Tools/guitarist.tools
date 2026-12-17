@@ -236,11 +236,18 @@ function useAudioInventory(rig: NativeLiveRig, audioOpen: boolean): AudioInvento
     };
   }, [refreshDevices, rig]);
 
+  const isIosDevices = isIosAudioCatalog(osDevices);
+
   useEffect(() => {
-    if (!audioOpen) return;
-    void refreshDevices();
+    if (audioOpen) {
+      void refreshDevices();
+    }
+  }, [audioOpen, refreshDevices]);
+
+  useEffect(() => {
     if (
-      isIosAudioCatalog(osDevices) ||
+      !audioOpen ||
+      isIosDevices ||
       typeof window === 'undefined' ||
       typeof window.setInterval !== 'function'
     ) {
@@ -252,7 +259,7 @@ function useAudioInventory(rig: NativeLiveRig, audioOpen: boolean): AudioInvento
     return () => {
       window.clearInterval(timerId);
     };
-  }, [audioOpen, osDevices, refreshDevices]);
+  }, [audioOpen, isIosDevices, refreshDevices]);
 
   const preferredInput = loadNativeAudioPrefs().inputDevice ?? osDevices?.recommendedInput ?? null;
   return {
@@ -391,10 +398,12 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const osOutObj = osDevices?.outputs.find((d) => d.name === selectedOutDevice);
   const osInputGain = snap.osInputGain ?? snap.rig?.osInputGain ?? null;
 
+  const inputDeviceCatalogKey = osDevices?.inputs.map((d) => d.name).join('\0') ?? '';
+
   useEffect(() => {
     if (!audioOpen || !selectedInDevice) return;
     void rig.refreshOsInputGain(selectedInDevice);
-  }, [audioOpen, osDevices, rig, selectedInDevice]);
+  }, [audioOpen, inputDeviceCatalogKey, rig, selectedInDevice]);
 
   const handleLearnGate = useCallback(() => {
     if (snap.status !== 'live' || isLearningGate) return;

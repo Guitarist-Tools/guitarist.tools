@@ -10,7 +10,6 @@ use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use serde::{Deserialize, Serialize};
 
-use super::filters::DcBlocker;
 use super::pedals::RigVoicing;
 
 /// Selectable front-of-chain mains hum & rumble cleanup mode.
@@ -133,11 +132,14 @@ impl Biquad64 {
 }
 
 /// Real-time, zero-allocation input hum & rumble filter bank.
+///
+/// The 2nd-order `f64` Butterworth high-pass filter already places a double zero at DC (`z = 1`),
+/// rejecting DC offset and sub-bass rumble consistently across 44.1–192 kHz without an extra
+/// fixed-pole DC blocker whose cutoff would drift upward at high sample rates.
 pub struct InputCleanup {
     sample_rate: f64,
     mode: InputHumFilterMode,
     voicing: RigVoicing,
-    dc: DcBlocker,
     hpf: Biquad64,
     notches: [Biquad64; 3],
 }
@@ -149,7 +151,6 @@ impl InputCleanup {
             sample_rate: f64::from(sample_rate.max(8_000.0)),
             mode: InputHumFilterMode::Off,
             voicing: RigVoicing::Guitar,
-            dc: DcBlocker::default(),
             hpf: Biquad64::identity(),
             notches: [Biquad64::identity(); 3],
         };
@@ -166,15 +167,11 @@ impl InputCleanup {
         self.voicing = voicing;
 
         let Some(base_hz) = mode.fundamental_hz() else {
-            self.dc.reset();
             self.hpf = Biquad64::identity();
             self.notches = [Biquad64::identity(); 3];
             return;
         };
 
-        if was_off {
-            self.dc.reset();
-        }
         let hpf_hz = match voicing {
             RigVoicing::Bass => BASS_HPF_HZ,
             RigVoicing::Guitar => GUITAR_HPF_HZ,
@@ -202,7 +199,7 @@ impl InputCleanup {
         if self.mode == InputHumFilterMode::Off {
             return x;
         }
-        let mut y = self.hpf.process(f64::from(self.dc.process(x)));
+        let mut y = self.hpf.process(f64::from(x));
         for notch in &mut self.notches {
             y = notch.process(y);
         }
@@ -279,18 +276,32 @@ mod tests {
             );
         }
 
-        // Bass voicing uses 32 Hz HPF so low E1 (41.2 Hz) remains strong.
-        let mut bass = InputCleanup::new(SR);
-        bass.configure(InputHumFilterMode::Hz60, RigVoicing::Bass);
-        let low_e_rms = sine_rms_after_settle(&mut bass, SR, 41.2);
-        let low_e_db = 20.0
-            * (low_e_rms / std::f32::consts::FRAC_1_SQRT_2)
-                .max(1e-7)
-                .log10();
-        assert!(
-            low_e_db > -3.5,
-            "expected bass low E (41.2 Hz) to stay above -3.5 dB, got {low_e_db:.2} dB"
-        );
+        // Bass voicing uses 32 Hz HPF so low E1 (41.2 Hz) remains strong across 48/96/192 kHz,
+        // while DC offset is completely rejected by the HPF's double zero at DC.
+        for sr in [48_000.0_f32, 96_000.0, 192_000.0] {
+            let mut bass = InputCleanup::new(sr);
+            bass.configure(InputHumFilterMode::Hz60, RigVoicing::Bass);
+            let low_e_rms = sine_rms_after_settle(&mut bass, sr, 41.2);
+            let low_e_db = 20.0
+                * (low_e_rms / std::f32::consts::FRAC_1_SQRT_2)
+                    .max(1e-7)
+                    .log10();
+            assert!(
+                low_e_db > -2.5,
+                "expected bass low E (41.2 Hz) at {sr} Hz to stay above -2.5 dB, got {low_e_db:.2} dB"
+            );
+
+            let mut dc_test = InputCleanup::new(sr);
+            dc_test.configure(InputHumFilterMode::Hz60, RigVoicing::Bass);
+            let mut y = 0.0_f32;
+            for _ in 0..(sr as usize) {
+                y = dc_test.process(0.5);
+            }
+            assert!(
+                y.abs() < 1e-4,
+                "expected HPF to reject DC at {sr} Hz, got {y}"
+            );
+        }
     }
 
     #[test]

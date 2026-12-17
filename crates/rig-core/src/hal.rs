@@ -210,6 +210,8 @@ mod macos_hal {
         if status != 0 {
             return Vec::new();
         }
+        let actual_count = ((size as usize) / size_of::<AudioDeviceID>()).min(devices.len());
+        devices.truncate(actual_count);
         devices
     }
 

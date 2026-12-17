@@ -2051,7 +2051,7 @@
         --gp-below-fit;
       max-inline-size: calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right));
       max-block-size: min(
-        calc(100dvb - 0.75rem - var(--landscape-safe-top) - var(--safe-bottom) - var(--gp-popover-nav-clearance, 0px)),
+        calc(100% - 0.75rem - var(--landscape-safe-top) - var(--safe-bottom) - var(--gp-popover-nav-clearance, 0px)),
         36rem
       );
       margin-block: 0.35rem;
@@ -3144,7 +3144,9 @@
 }
 
 @position-try --gp-below-fit {
-  position-area: block-end span-inline-end;
+  position-area: span-all;
+  align-self: safe center;
+  justify-self: safe center;
   max-inline-size: min(
     calc(100% - 0.75rem - var(--safe-left) - var(--safe-right)),
     calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right))

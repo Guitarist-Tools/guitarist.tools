@@ -1,5 +1,6 @@
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatTabLoopSpan } from '../../domain/tabBars';
 import {
   barsToAsciiTab,
   parseAsciiTabToBars,
@@ -640,10 +641,7 @@ export function TabPlayer({
         >
           {loopEnabled
             ? effectiveLoopRange
-              ? t('ui.loopRange', {
-                  from: `${effectiveLoopRange.startBar + 1}.${effectiveLoopRange.startStep + 1}`,
-                  to: `${effectiveLoopRange.endBar + 1}.${effectiveLoopRange.endStep + 1}`,
-                })
+              ? t('ui.loopRange', formatTabLoopSpan(track.bars, effectiveLoopRange))
               : t('ui.dragLoop')
             : t('ui.seek')}
         </p>

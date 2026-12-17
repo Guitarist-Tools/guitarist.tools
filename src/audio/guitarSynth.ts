@@ -453,7 +453,7 @@ export class TabPlaybackEngine {
   public onColumnScheduled:
     | ((column: TabColumn, expectedOutputAtMs: number, iteration: number) => void)
     | null = null;
-  public onCountInBeat: ((beat: number | null, total: number) => void) | null = null;
+  public onCountInBeat: ((beat: number | null, total: number, targetBar?: number) => void) | null = null;
   public onEnded: (() => void) | null = null;
   public onError: ((message: string) => void) | null = null;
   public onNamStatus: ((status: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string }) => void) | null = null;
@@ -1120,7 +1120,7 @@ export class TabPlaybackEngine {
         const delayMs = Math.max(0, (clickTime - this.ctx.currentTime) * 1000);
         const id = window.setTimeout(() => {
           this.uiTimers.delete(id);
-          if (this.isPlaying) this.onCountInBeat?.(beatNum, countInTotal);
+          if (this.isPlaying) this.onCountInBeat?.(beatNum, countInTotal, targetBarIndex);
         }, delayMs);
         this.uiTimers.add(id);
       }

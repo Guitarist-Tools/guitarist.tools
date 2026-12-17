@@ -26,6 +26,7 @@ import {
   type SpeedRampState,
 } from '../../domain/speedRamp';
 import { TabMatchSession, type NoteMatchStatus } from '../../domain/tabMatcher';
+import { resolveTabBarNumber } from '../../domain/tabBars';
 import {
   autoFixArticulations,
   completeAndReduceBars,
@@ -521,7 +522,7 @@ function TrackEditor({
 
   const [undoStack, setUndoStack] = history.undo;
   const [redoStack, setRedoStack] = history.redo;
-  const deletion = useRef<{ bars: TabBar[]; index: number } | null>(null);
+  const deletion = useRef<{ bars: TabBar[]; barNumber: number } | null>(null);
   const digitBufRef = useRef<{ digit: number; atMs: number; key: string } | null>(null);
 
   const safeBarIdx = Math.max(0, Math.min(bars.length - 1, cursor.barIndex));
@@ -838,7 +839,7 @@ function TrackEditor({
 
   // Expire the action when its revision is superseded, including a meter change.
   const undoDeletion = useEffectEvent(handleUndo);
-  const deletedBarLabel = useEffectEvent((index: number) => t('tabs.deletedBar', { bar: index + 1 }));
+  const deletedBarLabel = useEffectEvent((barNumber: number) => t('tabs.deletedBar', { bar: barNumber }));
   const undoActionLabel = useEffectEvent(() => t('common.undo'));
   useEffect(() => {
     const pending = deletion.current;
@@ -846,7 +847,7 @@ function TrackEditor({
     deletion.current = null;
     const id = showAppToast({
       tone: 'info',
-      message: deletedBarLabel(pending.index),
+      message: deletedBarLabel(pending.barNumber),
       action: { label: undoActionLabel(), onClick: () => undoDeletion() },
     });
     return () => dismissAppToast(id);
@@ -916,8 +917,9 @@ function TrackEditor({
 
   const handleDuplicateBarAt = useCallback(
     (barIndex: number) => {
+      const barNumber = resolveTabBarNumber(bars, barIndex);
       const next = duplicateMeasure(bars, barIndex);
-      commitBars(next, t('tabs.duplicatedBarStatus', { bar: barIndex + 1 }), { at: barIndex + 1 });
+      commitBars(next, t('tabs.duplicatedBarStatus', { bar: barNumber }), { at: barIndex + 1 });
       clearSelection();
       setCursor({
         barIndex: Math.min(next.length - 1, barIndex + 1),
@@ -930,9 +932,10 @@ function TrackEditor({
 
   const handleDeleteBarAt = useCallback(
     (barIndex: number) => {
+      const barNumber = resolveTabBarNumber(bars, barIndex);
       const next = deleteMeasure(bars, barIndex);
-      deletion.current = { bars: next, index: barIndex };
-      commitBars(next, t('tabs.deletedBar', { bar: barIndex + 1 }), { at: barIndex });
+      deletion.current = { bars: next, barNumber };
+      commitBars(next, t('tabs.deletedBar', { bar: barNumber }), { at: barIndex });
       clearSelection();
       setCursor((c) => ({
         ...c,
@@ -947,9 +950,10 @@ function TrackEditor({
     (barIndex: number) => {
       const target = bars[barIndex];
       if (!target) return;
+      const barNumber = resolveTabBarNumber(bars, barIndex);
       setCopiedBar(cloneMeasure(target, false));
-      setStatusMessage(t('tabs.toastCopiedBar', { bar: barIndex + 1 }));
-      showAppToast({ tone: 'info', message: t('tabs.toastCopiedBar', { bar: barIndex + 1 }) });
+      setStatusMessage(t('tabs.toastCopiedBar', { bar: barNumber }));
+      showAppToast({ tone: 'info', message: t('tabs.toastCopiedBar', { bar: barNumber }) });
     },
     [bars, t],
   );
@@ -957,8 +961,9 @@ function TrackEditor({
   const handlePasteBarAfter = useCallback(
     (barIndex: number) => {
       if (!copiedBar) return;
+      const barNumber = resolveTabBarNumber(bars, barIndex);
       const next = pasteMeasureAfter(bars, barIndex, copiedBar);
-      commitBars(next, t('tabs.pastedBarAfterStatus', { bar: barIndex + 1 }), { at: barIndex + 1 });
+      commitBars(next, t('tabs.pastedBarAfterStatus', { bar: barNumber }), { at: barIndex + 1 });
       clearSelection();
       setCursor({
         barIndex: Math.min(next.length - 1, barIndex + 1),
@@ -972,8 +977,9 @@ function TrackEditor({
   const handleReplaceBarWithCopy = useCallback(
     (barIndex: number) => {
       if (!copiedBar) return;
+      const barNumber = resolveTabBarNumber(bars, barIndex);
       const next = replaceMeasureWithCopy(bars, barIndex, copiedBar);
-      commitBars(next, t('tabs.replacedBarCopyStatus', { bar: barIndex + 1 }));
+      commitBars(next, t('tabs.replacedBarCopyStatus', { bar: barNumber }));
       clearSelection();
     },
     [bars, clearSelection, commitBars, copiedBar, t],
@@ -982,7 +988,8 @@ function TrackEditor({
   const handleInsertBarAfter = useCallback(
     (barIndex: number) => {
       const next = insertMeasureAfter(bars, barIndex);
-      commitBars(next, t('tabs.addedBarStatus', { bar: barIndex + 2 }), { at: barIndex + 1 });
+      const insertedNumber = resolveTabBarNumber(next, barIndex + 1);
+      commitBars(next, t('tabs.addedBarStatus', { bar: insertedNumber }), { at: barIndex + 1 });
       clearSelection();
       setCursor({
         barIndex: Math.min(next.length - 1, barIndex + 1),
@@ -1005,7 +1012,7 @@ function TrackEditor({
       });
       loopEnabledRef.current = true;
       setLoopEnabled(true);
-      setStatusMessage(t('tabs.loopingBarStatus', { bar: barIndex + 1 }));
+      setStatusMessage(t('tabs.loopingBarStatus', { bar: resolveTabBarNumber(bars, barIndex) }));
     },
     [bars, t],
   );
@@ -1038,7 +1045,7 @@ function TrackEditor({
       const strLabel = getTuningStringLabels(tuning)[safeCursor.stringIndex] ?? String(safeCursor.stringIndex + 1);
       commitBars(
         next,
-        t('tabs.setFretStatus', { fret, bar: safeCursor.barIndex + 1, string: strLabel }),
+        t('tabs.setFretStatus', { fret, bar: resolveTabBarNumber(bars, safeCursor.barIndex), string: strLabel }),
       );
       const placed = next[safeCursor.barIndex]?.columns[safeCursor.stepInBar]?.notes.find(
         (n) => n.stringIndex === safeCursor.stringIndex,
@@ -1293,7 +1300,7 @@ function TrackEditor({
     (barIndex: number) => {
       commitBars(
         toggleBarRepeat(bars, barIndex, 'start'),
-        t('tabs.toggledRepeatStartStatus', { bar: barIndex + 1 }),
+        t('tabs.toggledRepeatStartStatus', { bar: resolveTabBarNumber(bars, barIndex) }),
       );
     },
     [bars, commitBars, t],
@@ -1303,7 +1310,7 @@ function TrackEditor({
     (barIndex: number) => {
       commitBars(
         toggleBarRepeat(bars, barIndex, 'end'),
-        t('tabs.updatedRepeatEndStatus', { bar: barIndex + 1 }),
+        t('tabs.updatedRepeatEndStatus', { bar: resolveTabBarNumber(bars, barIndex) }),
       );
     },
     [bars, commitBars, t],
@@ -1362,7 +1369,7 @@ function TrackEditor({
       if ((bars[barIndex]?.section ?? '') !== section) {
         commitBars(
           updateMeasureMeta(bars, barIndex, { section }),
-          t('tabs.updatedBarLabelStatus', { bar: barIndex + 1 }),
+          t('tabs.updatedBarLabelStatus', { bar: resolveTabBarNumber(bars, barIndex) }),
         );
       }
     },
@@ -1387,8 +1394,8 @@ function TrackEditor({
         commitBars(
           updateMeasureMeta(bars, barIndex, { bpm: nextBpm }),
           nextBpm
-            ? t('tabs.setBarTempoStatus', { bar: barIndex + 1, bpm: nextBpm })
-            : t('tabs.clearedBarTempoStatus', { bar: barIndex + 1 }),
+            ? t('tabs.setBarTempoStatus', { bar: resolveTabBarNumber(bars, barIndex), bpm: nextBpm })
+            : t('tabs.clearedBarTempoStatus', { bar: resolveTabBarNumber(bars, barIndex) }),
         );
       }
     },
@@ -1443,7 +1450,7 @@ function TrackEditor({
 
   const handleCycleVolta = useCallback(
     (barIndex: number) => {
-      commitBars(cycleBarVolta(bars, barIndex), t('tabs.updatedVoltaStatus', { bar: barIndex + 1 }));
+      commitBars(cycleBarVolta(bars, barIndex), t('tabs.updatedVoltaStatus', { bar: resolveTabBarNumber(bars, barIndex) }));
     },
     [bars, commitBars, t],
   );
@@ -1462,11 +1469,11 @@ function TrackEditor({
     const lastIdx = bars.length - 1;
     const lastStep = Math.max(0, (bars[lastIdx]?.stepsPerBar ?? 16) - 1);
     setSelection({ startBar: 0, startStep: 0, endBar: lastIdx, endStep: lastStep });
-    const firstNum = bars[0]!.barNumber ?? 1;
+    const firstNum = resolveTabBarNumber(bars, 0);
     setStatusMessage(
       bars.length === 1
         ? t('tabs.barScopeSingle', { bar: firstNum })
-        : t('study.rangeSelected', { from: firstNum, to: bars[lastIdx]!.barNumber ?? bars.length }),
+        : t('study.rangeSelected', { from: firstNum, to: resolveTabBarNumber(bars, lastIdx) }),
     );
   }, [bars, t]);
 
@@ -1670,7 +1677,7 @@ function TrackEditor({
     }) => {
       commitBars(
         updateMeasureMeta(bars, safeCursor.barIndex, patch),
-        t('tabs.updatedBarPropsStatus', { bar: safeCursor.barIndex + 1 }),
+        t('tabs.updatedBarPropsStatus', { bar: resolveTabBarNumber(bars, safeCursor.barIndex) }),
       );
     },
     [bars, commitBars, safeCursor.barIndex, t],
@@ -1889,7 +1896,7 @@ function TrackEditor({
       { id: 'beat-ann', category: t('tabCmd.cat.chordText'), label: t('tabCmd.beatAnn'), keywords: 'edit beat annotation text', shortcut: '⇧T', run: handlePromptBeatAnnotation },
       { id: 'bar-label', category: t('tabCmd.cat.barStructure'), label: t('tabCmd.barLabel'), keywords: 'edit bar section label', shortcut: '⇧M', run: () => handleEditBarLabel(safeCursor.barIndex) },
       { id: 'bar-tempo', category: t('tabCmd.cat.barStructure'), label: t('tabCmd.barTempo'), keywords: 'edit bar tempo bpm', run: () => handleEditBarTempo(safeCursor.barIndex) },
-      { id: 'seek-cursor', category: t('tabStrip.playbackTab'), label: t('tabCmd.seekCursor'), keywords: 'move playhead cursor', shortcut: 'Enter', run: () => { handleSeekPlayCursor({ bar: safeCursor.barIndex, step: safeCursor.stepInBar }); setStatusMessage(t('tabs.statusPlayheadMoved', { bar: safeCursor.barIndex + 1, step: safeCursor.stepInBar + 1 })); } },
+      { id: 'seek-cursor', category: t('tabStrip.playbackTab'), label: t('tabCmd.seekCursor'), keywords: 'move playhead cursor', shortcut: 'Enter', run: () => { handleSeekPlayCursor({ bar: safeCursor.barIndex, step: safeCursor.stepInBar }); setStatusMessage(t('tabs.statusPlayheadMoved', { bar: safeBar?.barNumber ?? safeCursor.barIndex + 1, step: safeCursor.stepInBar + 1 })); } },
       { id: 'pickup', category: t('tabCmd.cat.barStructure'), label: t('tabCmd.pickup'), keywords: 'pickup bar anacrusis', run: () => handlePatchActiveBarMeta({ anacrusis: !safeBar?.anacrusis }) },
       { id: 'free-time', category: t('tabCmd.cat.barStructure'), label: t('tabCmd.freeTime'), keywords: 'free time measure', run: () => handlePatchActiveBarMeta({ freeTime: !safeBar?.freeTime }) },
       { id: 'dbl-bar', category: t('tabCmd.cat.barStructure'), label: t('tabCmd.dblBar'), keywords: 'double barline', run: () => handlePatchActiveBarMeta({ doubleBarline: !safeBar?.doubleBarline }) },
@@ -1940,6 +1947,7 @@ function TrackEditor({
       handleToggleTechnique,
       handleToggleTrill,
       safeBar?.anacrusis,
+      safeBar?.barNumber,
       safeBar?.doubleBarline,
       safeBar?.fermata,
       safeCursor.barIndex,
@@ -2051,7 +2059,7 @@ function TrackEditor({
         handleSeekPlayCursor({ bar: safeCursor.barIndex, step: safeCursor.stepInBar });
         setStatusMessage(
           t('tabs.statusPlayheadMoved', {
-            bar: safeCursor.barIndex + 1,
+            bar: resolveTabBarNumber(bars, safeCursor.barIndex),
             step: safeCursor.stepInBar + 1,
           }),
         );
@@ -2187,7 +2195,7 @@ function TrackEditor({
         e.preventDefault();
         commitBars(
           toggleBarRepeat(bars, safeCursor.barIndex, 'start'),
-          t('tabs.toggledRepeatStartStatus', { bar: safeCursor.barIndex + 1 }),
+          t('tabs.toggledRepeatStartStatus', { bar: resolveTabBarNumber(bars, safeCursor.barIndex) }),
         );
         return;
       }
@@ -2196,7 +2204,7 @@ function TrackEditor({
         e.preventDefault();
         commitBars(
           toggleBarRepeat(bars, safeCursor.barIndex, 'end'),
-          t('tabs.updatedRepeatEndStatus', { bar: safeCursor.barIndex + 1 }),
+          t('tabs.updatedRepeatEndStatus', { bar: resolveTabBarNumber(bars, safeCursor.barIndex) }),
         );
         return;
       }
@@ -2380,9 +2388,9 @@ function TrackEditor({
       }
       setStatusMessage(
         t('tabs.loopEnabledRangeStatus', {
-          startBar: nextRange.startBar + 1,
+          startBar: resolveTabBarNumber(bars, nextRange.startBar),
           startStep: nextRange.startStep + 1,
-          endBar: nextRange.endBar + 1,
+          endBar: resolveTabBarNumber(bars, nextRange.endBar),
           endStep: nextRange.endStep + 1,
         }),
       );
@@ -2741,19 +2749,19 @@ function TrackEditor({
         onToggleAnacrusis={(idx) =>
           commitBars(
             updateMeasureMeta(bars, idx, { anacrusis: !bars[idx]?.anacrusis }),
-            t('tabs.toggledAnacrusisStatus', { bar: idx + 1 }),
+            t('tabs.toggledAnacrusisStatus', { bar: resolveTabBarNumber(bars, idx) }),
           )
         }
         onToggleFreeTime={(idx) =>
           commitBars(
             updateMeasureMeta(bars, idx, { freeTime: !bars[idx]?.freeTime }),
-            t('tabs.toggledFreeTimeStatus', { bar: idx + 1 }),
+            t('tabs.toggledFreeTimeStatus', { bar: resolveTabBarNumber(bars, idx) }),
           )
         }
         onToggleDoubleBarline={(idx) =>
           commitBars(
             updateMeasureMeta(bars, idx, { doubleBarline: !bars[idx]?.doubleBarline }),
-            t('tabs.toggledDoubleBarlineStatus', { bar: idx + 1 }),
+            t('tabs.toggledDoubleBarlineStatus', { bar: resolveTabBarNumber(bars, idx) }),
           )
         }
         onTrimBarOverlaps={(idx) => handleTrimOverlaps(idx)}

@@ -311,9 +311,11 @@ describe('TabPlaybackEngine count-in on loop wrap', () => {
   function runLoopSchedule({
     countInOnLoop,
     loopRange,
+    onBeforeStop,
   }: {
     countInOnLoop: boolean;
     loopRange: { startBar: number; startStep: number; endBar: number; endStep: number } | null;
+    onBeforeStop?: () => void;
   }) {
     vi.stubGlobal('window', { setTimeout, clearTimeout });
     try {
@@ -341,6 +343,10 @@ describe('TabPlaybackEngine count-in on loop wrap', () => {
       });
 
       const clicks: Array<{ time: number; accent: boolean }> = [];
+      const countInTargets: Array<{ beat: number | null; total: number; targetBar?: number }> = [];
+      engine.onCountInBeat = (beat, total, targetBar) => {
+        countInTargets.push({ beat, total, targetBar });
+      };
       const internal = engine as unknown as {
         ctx: { currentTime: number };
         isPlaying: boolean;
@@ -379,13 +385,15 @@ describe('TabPlaybackEngine count-in on loop wrap', () => {
         }
       }
 
-      const result = {
+      onBeforeStop?.();
+      const capturedCountInTargets = [...countInTargets];
+      engine.stop();
+      return {
         clicks,
+        countInTargets: capturedCountInTargets,
         nextStepTime: internal.nextStepTime,
         loopIteration: internal.loopIteration,
       };
-      engine.stop();
-      return result;
     } finally {
       vi.unstubAllGlobals();
     }
@@ -407,6 +415,28 @@ describe('TabPlaybackEngine count-in on loop wrap', () => {
     ]);
     // Next pass starts cleanly at 4.0s right after the 4-beat count-in
     expect(res.nextStepTime).toBeCloseTo(4.0, 6);
+  });
+
+  it('passes loopRange.startBar as targetBar to onCountInBeat when wrapping across bars', () => {
+    vi.useFakeTimers();
+    try {
+      const res = runLoopSchedule({
+        countInOnLoop: true,
+        loopRange: { startBar: 1, startStep: 0, endBar: 1, endStep: 3 },
+        onBeforeStop: () => {
+          vi.advanceTimersByTime(4500);
+        },
+      });
+      expect(res.countInTargets).toEqual([
+        { beat: 1, total: 4, targetBar: 1 },
+        { beat: 2, total: 4, targetBar: 1 },
+        { beat: 3, total: 4, targetBar: 1 },
+        { beat: 4, total: 4, targetBar: 1 },
+        { beat: null, total: 0, targetBar: undefined },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('replays count-in on full-song loop wrap when countInOnLoop is true and skips it when false', () => {

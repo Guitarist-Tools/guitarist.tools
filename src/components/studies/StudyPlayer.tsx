@@ -6,7 +6,8 @@ import { buildVariationRows, createVariationPlan, withVariations, type Variation
 import { formatChordNote, formatFretTab } from '../../domain/chordCatalog';
 import { makeMetronome, type MetronomeMaterial, type Pulse, type Study } from '../../domain/studies';
 import { isBlankStudy } from '../../domain/studyModules';
-import { resolveStudy, selectedTones, ticks, type StudyRange, type StudyTimeline } from '../../domain/studyTimeline';
+import { resolveStudy, selectedTones, studyMeterAt, ticks, type StudyRange, type StudyTimeline } from '../../domain/studyTimeline';
+import { resolveStudyBarCounter } from '../../domain/tabBars';
 import type { TabBar } from '../../domain/tabModel';
 import { formatTuningSummary } from '../../domain/tuning';
 import { useHarmonicAnalysis } from '../../hooks/useHarmonicAnalysis';
@@ -520,9 +521,15 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const activeBarIndex = useDirectEngine
     ? (directCursor?.bar ?? from)
     : (cursor?.bar ?? hybridSeekPos?.bar ?? from);
-  const currentBar = timeline.bars[Math.max(0, activeBarIndex - from)];
-  const activeTabBar = displayedTab?.bars.find((b) => b.index === activeBarIndex) ?? displayedTab?.bars[activeBarIndex];
-  const meter = currentBar?.meter ?? study.meters[0]!;
+  const currentBar =
+    timeline.bars.find((b) => b.index === activeBarIndex) ??
+    timeline.bars[Math.max(0, activeBarIndex - from)];
+  const meter =
+    currentBar && currentBar.index === activeBarIndex
+      ? currentBar.meter
+      : displayedTab
+        ? studyMeterAt(study, activeBarIndex)
+        : (currentBar?.meter ?? study.meters[0]!);
   const beat = useDirectEngine ? (directCursor ? directCursor.beat : -1) : (cursor?.beat ?? -1);
   const countIn = useDirectEngine ? directCursor?.count : cursor?.count;
   const passCount = useDirectEngine ? (directCursor?.pass ?? 0) : (cursor?.pass ?? 0);
@@ -629,8 +636,10 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     [displayedTab, effectiveLoopRange],
   );
 
-  const totalBarsCount = displayedTab?.bars.length ?? timeline.bars.length;
-  const activeBarDisplay = (activeTabBar?.barNumber ?? activeBarIndex + 1);
+  const barCounter = useMemo(
+    () => resolveStudyBarCounter(displayedTab?.bars, timeline.bars, activeBarIndex),
+    [activeBarIndex, displayedTab?.bars, timeline.bars],
+  );
   const hybridActiveCursor = !useDirectEngine
     ? (cursor && cursor.step >= 0 ? { bar: cursor.bar, step: cursor.step } : hybridSeekPos)
     : null;
@@ -732,8 +741,10 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
             <div className={toolbarStyles.statusLeft}>
               <strong className={toolbarStyles.meterBadge}>{meter.beats}/{meter.unit}</strong>
               {meter.groups.length > 1 && <span className={styles.note}>{meter.groups.join('+')}</span>}
-              {totalBarsCount > 1 && (
-                <span className="mono-tabular">{t('callResp.barLabel', { n: activeBarDisplay })} / {totalBarsCount}</span>
+              {barCounter.barCount > 1 && (
+                <span className="mono-tabular">
+                  {t('syncedTab.barCounter', { bar: barCounter.current, total: barCounter.total })}
+                </span>
               )}
               {countIn ? (
                 <b>{t('songs.countIn')} · {countIn}</b>

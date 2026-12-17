@@ -216,6 +216,15 @@ function useAudioInventory(rig: NativeLiveRig, audioOpen: boolean): AudioInvento
           void refreshDevices();
         }
       },
+      onDevicesChanged: (catalog: NativeAudioDeviceList) => {
+        if (!mountedRef.current) return;
+        if (catalog.inputs.length > 0 || catalog.outputs.length > 0) {
+          setOsDevices(catalog);
+          rig.reconcileAudioCatalog(catalog);
+        } else {
+          void refreshDevices();
+        }
+      },
       onDevicesMayHaveChanged: () => {
         void refreshDevices();
       },
@@ -228,10 +237,22 @@ function useAudioInventory(rig: NativeLiveRig, audioOpen: boolean): AudioInvento
   }, [refreshDevices, rig]);
 
   useEffect(() => {
-    if (audioOpen) {
-      void refreshDevices();
+    if (!audioOpen) return;
+    void refreshDevices();
+    if (
+      isIosAudioCatalog(osDevices) ||
+      typeof window === 'undefined' ||
+      typeof window.setInterval !== 'function'
+    ) {
+      return;
     }
-  }, [audioOpen, refreshDevices]);
+    const timerId = window.setInterval(() => {
+      void refreshDevices();
+    }, 3000);
+    return () => {
+      window.clearInterval(timerId);
+    };
+  }, [audioOpen, osDevices, refreshDevices]);
 
   const preferredInput = loadNativeAudioPrefs().inputDevice ?? osDevices?.recommendedInput ?? null;
   return {
@@ -373,7 +394,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   useEffect(() => {
     if (!audioOpen || !selectedInDevice) return;
     void rig.refreshOsInputGain(selectedInDevice);
-  }, [audioOpen, rig, selectedInDevice]);
+  }, [audioOpen, osDevices, rig, selectedInDevice]);
 
   const handleLearnGate = useCallback(() => {
     if (snap.status !== 'live' || isLearningGate) return;
@@ -692,25 +713,38 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
           </div>
         )}
 
-        {/* Reserve stable alert slot while live monitoring is active so clipping/hot warnings never bounce the pedalboard */}
-        {(isOn || alert) && (
-          <div className={styles.alertSlot} aria-live="polite">
-            {alert && (
-              <>
-                <p
-                  className={`${styles.alert} ${alert.danger ? styles.alertDanger : styles.alertWarn}`}
+        {/* Permanently reserve a fixed-height status/alert slot so Play Live, speaker DSP hints,
+            and clipping warnings never cause layout shift on the pedalboard below. */}
+        <div className={styles.alertSlot} aria-live="polite">
+          {alert ? (
+            <>
+              <p
+                className={`${styles.alert} ${alert.danger ? styles.alertDanger : styles.alertWarn}`}
+                title={alert.text}
+              >
+                {alert.text}
+              </p>
+              {canLowerOsGain && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className={styles.alertActionBtn}
+                  onClick={() => void handleLowerOsGain()}
                 >
-                  {alert.text}
-                </p>
-                {canLowerOsGain && (
-                  <Button variant="secondary" size="sm" onClick={() => void handleLowerOsGain()}>
-                    {t('rig.live.lowerOsGainAction', { db: alert.lowerGainDb })}
-                  </Button>
-                )}
-              </>
-            )}
-          </div>
-        )}
+                  {t('rig.live.lowerOsGainAction', { db: alert.lowerGainDb })}
+                </Button>
+              )}
+            </>
+          ) : (
+            <p className={styles.alert}>
+              {snap.status === 'connecting'
+                ? t('rig.live.connecting')
+                : !isOn
+                  ? t('rig.live.off')
+                  : ''}
+            </p>
+          )}
+        </div>
       </div>
 
       <ModalDialog

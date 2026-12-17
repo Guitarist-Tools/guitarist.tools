@@ -250,18 +250,25 @@
   }
 
   .alertSlot {
-    min-block-size: 1.35rem;
+    block-size: 1.75rem;
+    min-block-size: 1.75rem;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: var(--space-2);
+    overflow: hidden;
   }
 
   .alert {
     margin: 0;
-    font-size: var(--text-sm);
-    line-height: 1.4;
-    color: var(--text-secondary);
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    font-size: var(--text-xs);
+    line-height: 1.35;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .alertWarn {
@@ -270,6 +277,15 @@
 
   .alertDanger {
     color: var(--status-danger);
+  }
+
+  .alertActionBtn {
+    flex-shrink: 0;
+    min-block-size: 1.5rem;
+    block-size: 1.5rem;
+    padding-block: 0;
+    padding-inline: var(--space-2);
+    font-size: var(--text-xs);
   }
 
   /* Prominent zero-CLS latency readout pill in the control bar. */
@@ -392,6 +408,19 @@
     .drawer .field button {
       min-block-size: var(--target-size);
       font-size: var(--text-sm);
+    }
+
+    .alertSlot {
+      block-size: auto;
+      min-block-size: 2.5rem;
+      flex-wrap: wrap;
+      overflow: visible;
+    }
+
+    .alert {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
     }
   }
 

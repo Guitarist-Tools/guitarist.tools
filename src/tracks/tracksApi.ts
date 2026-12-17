@@ -230,13 +230,17 @@ export async function deleteTrackJob(apiBaseUrl: string, jobId: string): Promise
   }
 }
 
+const VALID_JOB_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+const VALID_STEM_ID_PATTERN = /^[a-z0-9_-]+$/;
+
 export async function deleteTrackStem(
   apiBaseUrl: string,
   jobId: string,
   stemId: string,
 ): Promise<TrackJobRecord> {
-  // Browsers resolve "/stems/.." to the whole-song DELETE route.
-  if (!stemId || stemId === '.' || stemId === '..') throw new Error('Invalid stem ID');
+  // Defense-in-depth: prevent path traversal or route resolution to whole-song DELETE.
+  if (!VALID_JOB_ID_PATTERN.test(jobId)) throw new Error('Invalid job ID');
+  if (!VALID_STEM_ID_PATTERN.test(stemId)) throw new Error('Invalid stem ID');
   const response = await fetchWithTimeout(stemAudioUrl(apiBaseUrl, jobId, stemId), { method: 'DELETE' });
   if (!response.ok) throw new Error(await parseErrorMessage(response));
   return (await response.json()) as TrackJobRecord;

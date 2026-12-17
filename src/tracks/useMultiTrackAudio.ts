@@ -32,7 +32,12 @@ import type {
   StemMetadata,
   TrackMixState,
 } from './types';
-import { loadAndDecodeStems, remainingDecodedStems, type DecodedStemSet } from './audioWaveforms';
+import {
+  isPureStemSubsetDeletion,
+  loadAndDecodeStems,
+  remainingDecodedStems,
+  type DecodedStemSet,
+} from './audioWaveforms';
 import { isAudioContextInterrupted } from './recordingUtils';
 
 const ATOMIC_START_LEAD_SEC = 0.03;
@@ -307,6 +312,7 @@ export function useMultiTrackAudio(
   fallbackBpm?: number | null,
   fallbackBeatsPerBar?: number | null,
   initialMixPreset?: TrackMixPreset,
+  separationToken = '',
 ): MultiTrackAudioController {
   const hasSplitGuitar = hasGuitarMixModes(stems);
 
@@ -351,8 +357,11 @@ export function useMultiTrackAudio(
   const mixStateRef = useRef(mixState);
   const guitarModeRef = useRef(guitarMode);
   const decodedRef = useRef<{
-    stems: readonly StemMetadata[];
-    audio: DecodedStemSet;
+    readonly apiBaseUrl: string;
+    readonly jobId: string;
+    readonly separationToken: string;
+    readonly stems: readonly StemMetadata[];
+    readonly audio: DecodedStemSet;
   } | null>(null);
   const activeNodesRef = useRef<ActiveNodes | null>(null);
   const countInGainRef = useRef<GainNode | null>(null);
@@ -632,6 +641,65 @@ export function useMultiTrackAudio(
     }
   }, []);
 
+  const teardownAudioContext = useCallback(() => {
+    playSessionIdRef.current += 1;
+    const wasPlaying = isPlayingRef.current;
+    isPlayingRef.current = false;
+    if (wasPlaying || currentTimeRef.current > 0) {
+      pendingSeekRef.current = currentTimeRef.current;
+      offsetSecondsRef.current = currentTimeRef.current;
+    }
+    pendingCountInRestartRef.current = null;
+    durationRef.current = 0;
+    stopActiveSources();
+    const busToDisconnect = mixOutputBusRef.current;
+    mixOutputBusRef.current = null;
+    const analyserToDisconnect = masterAnalyserRef.current;
+    masterAnalyserRef.current = null;
+    masterAnalyserBufRef.current = null;
+    const stemBusToDisconnect = stemInputBusRef.current;
+    stemInputBusRef.current = null;
+    const pitchNodeToDisconnect = pitchRestorerRef.current;
+    pitchRestorerRef.current = null;
+    pitchInitCtxRef.current = null;
+    const ctxToClose = audioContextRef.current;
+    audioContextRef.current = null;
+    ctxRecoveryCleanupRef.current?.();
+    ctxRecoveryCleanupRef.current = null;
+    const closeContext = () => {
+      try {
+        stemBusToDisconnect?.disconnect();
+      } catch {
+        // Already disconnected.
+      }
+      try {
+        pitchNodeToDisconnect?.port.postMessage({ type: 'dispose' });
+        pitchNodeToDisconnect?.disconnect();
+      } catch {
+        // Already disconnected.
+      }
+      try {
+        analyserToDisconnect?.disconnect();
+      } catch {
+        // Already disconnected.
+      }
+      try {
+        busToDisconnect?.disconnect();
+      } catch {
+        // Already disconnected.
+      }
+      if (ctxToClose) {
+        void ctxToClose.close().catch(() => {});
+      }
+    };
+    if (wasPlaying && ctxToClose && ctxToClose.state === 'running') {
+      // Allow the 16ms fade-out to flush pure silence through CoreAudio before closing the device
+      window.setTimeout(closeContext, 48);
+    } else {
+      closeContext();
+    }
+  }, [stopActiveSources]);
+
   const stemsRef = useRef(stems);
   useEffect(() => {
     stemsRef.current = stems;
@@ -639,144 +707,193 @@ export function useMultiTrackAudio(
   const stemsKey = stems
     .map((s) => `${s.id}:${s.filename ?? ''}:${s.size_bytes ?? 0}`)
     .join('|');
-  // A stem can disappear while the mixer stays mounted. Keep the other faders in place.
-  const [previousStemsKey, setPreviousStemsKey] = useState(stemsKey);
-  if (previousStemsKey !== stemsKey) {
-    setPreviousStemsKey(stemsKey);
-    setIsLoading(stems.length > 0);
+  // A stem can disappear while the mixer stays mounted. Keep the other faders & waveforms in place.
+  const [previousLoadState, setPreviousLoadState] = useState<{
+    readonly apiBaseUrl: string;
+    readonly jobId: string;
+    readonly separationToken: string;
+    readonly stems: readonly StemMetadata[];
+    readonly stemsKey: string;
+  }>(() => ({ apiBaseUrl, jobId, separationToken, stems, stemsKey }));
+  if (
+    previousLoadState.apiBaseUrl !== apiBaseUrl ||
+    previousLoadState.jobId !== jobId ||
+    previousLoadState.separationToken !== separationToken ||
+    previousLoadState.stemsKey !== stemsKey
+  ) {
+    const isSubsetDeletion =
+      previousLoadState.apiBaseUrl === apiBaseUrl &&
+      previousLoadState.jobId === jobId &&
+      !isLoading &&
+      isPureStemSubsetDeletion(
+        previousLoadState.stems,
+        stems,
+        previousLoadState.separationToken,
+        separationToken,
+      );
+    setPreviousLoadState({ apiBaseUrl, jobId, separationToken, stems, stemsKey });
     setLoadError(null);
     setIsPlaying(false);
     setCountInState(null);
     setLoopPass(1);
-    setWaveforms({});
-    setDuration(0);
     const nextMix = buildInitialMixState(stems, initialMixPreset);
     for (const { id } of stems) {
       if (mixState[id]) nextMix[id] = mixState[id];
     }
     setMixState(nextMix);
+    if (isSubsetDeletion) {
+      const prunedWaveforms: Record<string, Float32Array> = {};
+      for (const stem of stems) {
+        const peaks = waveforms[stem.id];
+        if (peaks) prunedWaveforms[stem.id] = peaks;
+      }
+      setWaveforms(prunedWaveforms);
+    } else {
+      setIsLoading(stems.length > 0);
+      setWaveforms({});
+      setDuration(0);
+    }
   }
 
-  // Decoded audio can survive a deletion, but never a change of song or engine.
-  useEffect(() => () => {
-    decodedRef.current = null;
-  }, [apiBaseUrl, jobId]);
+  // Tear down AudioContext and decoded audio only on unmount or when switching song/engine.
+  useEffect(
+    () => () => {
+      decodedRef.current = null;
+      teardownAudioContext();
+    },
+    [apiBaseUrl, jobId, teardownAudioContext],
+  );
 
   useEffect(() => {
     const currentStems = stemsRef.current;
     const previous = decodedRef.current;
-    const retained = previous
-      ? remainingDecodedStems(previous.audio, previous.stems, currentStems)
+    const isSameSession =
+      previous !== null && previous.apiBaseUrl === apiBaseUrl && previous.jobId === jobId;
+    const retained = isSameSession
+      ? remainingDecodedStems(
+          previous.audio,
+          previous.stems,
+          currentStems,
+          previous.separationToken,
+          separationToken,
+        )
       : null;
+
+    // Stop active playback cleanly while keeping AudioContext & AudioWorklet alive.
+    playSessionIdRef.current += 1;
+    const wasPlaying = isPlayingRef.current;
+    isPlayingRef.current = false;
+    if (wasPlaying || currentTimeRef.current > 0) {
+      pendingSeekRef.current = currentTimeRef.current;
+      offsetSecondsRef.current = currentTimeRef.current;
+    }
+    pendingCountInRestartRef.current = null;
+    stopActiveSources();
+
+    if (currentStems.length === 0) {
+      decodedRef.current = null;
+      durationRef.current = 0;
+      return;
+    }
+
+    // Pure subset deletion on the same separation run: prune buffers in place without reloading.
+    if (retained) {
+      let isCancelled = false;
+      decodedRef.current = {
+        apiBaseUrl,
+        jobId,
+        separationToken,
+        stems: currentStems,
+        audio: retained,
+      };
+      durationRef.current = retained.duration;
+      const clampedPos =
+        retained.duration > 0
+          ? Math.max(0, Math.min(offsetSecondsRef.current, retained.duration))
+          : 0;
+      offsetSecondsRef.current = clampedPos;
+      pendingSeekRef.current = null;
+      window.queueMicrotask(() => {
+        if (isCancelled) return;
+        setWaveforms(retained.waveforms);
+        setDuration(retained.duration);
+        setLoadError(null);
+        setIsLoading(false);
+        emitPlaybackTime(clampedPos, true);
+      });
+      return () => {
+        isCancelled = true;
+      };
+    }
+
     decodedRef.current = null;
+    durationRef.current = 0;
     const abortController = new AbortController();
     let isCancelled = false;
 
-    if (currentStems.length > 0) {
-      const { ctx } = ensureAudioOutputBus();
-      const isCompactTouch =
-        typeof window !== 'undefined' &&
-        (window.matchMedia?.('(pointer: coarse)')?.matches || window.innerWidth <= 640);
-      const decodeConcurrency = isCompactTouch ? 1 : 2;
+    const { ctx } = ensureAudioOutputBus();
+    const isCompactTouch =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)')?.matches || window.innerWidth <= 640);
+    const decodeConcurrency = isCompactTouch ? 1 : 2;
 
-      const loading = retained
-        ? Promise.resolve(retained)
-        : loadAndDecodeStems(
-            ctx, apiBaseUrl, jobId, currentStems, abortController.signal, decodeConcurrency,
-          );
-      void loading
-        .then((decoded) => {
-          if (isCancelled) return;
-          decodedRef.current = { stems: currentStems, audio: decoded };
-          durationRef.current = decoded.duration;
-          setWaveforms(decoded.waveforms);
-          setDuration(decoded.duration);
-          setLoadError(null);
-          setIsLoading(false);
+    void loadAndDecodeStems(
+      ctx,
+      apiBaseUrl,
+      jobId,
+      currentStems,
+      abortController.signal,
+      decodeConcurrency,
+    )
+      .then((decoded) => {
+        if (isCancelled) return;
+        decodedRef.current = {
+          apiBaseUrl,
+          jobId,
+          separationToken,
+          stems: currentStems,
+          audio: decoded,
+        };
+        durationRef.current = decoded.duration;
+        setWaveforms(decoded.waveforms);
+        setDuration(decoded.duration);
+        setLoadError(null);
+        setIsLoading(false);
 
-          const targetInitialPos =
-            pendingSeekRef.current !== null
-              ? pendingSeekRef.current
-              : offsetSecondsRef.current <= 0.01 &&
-                  activeLoopRef.current &&
-                  activeLoopRef.current.startTime > 0.05
-                ? activeLoopRef.current.startTime
-                : null;
-          pendingSeekRef.current = null;
-          if (targetInitialPos !== null && decoded.duration > 0) {
-            const clamped = Math.max(0, Math.min(targetInitialPos, decoded.duration));
-            offsetSecondsRef.current = clamped;
-            emitPlaybackTime(clamped, true);
-          }
-        })
-        .catch((error: unknown) => {
-          if (isCancelled || abortController.signal.aborted) return;
-          setLoadError(error instanceof Error ? error.message : 'Failed to decode audio stems.');
-          setIsLoading(false);
-        });
-    }
+        const targetInitialPos =
+          pendingSeekRef.current !== null
+            ? pendingSeekRef.current
+            : offsetSecondsRef.current <= 0.01 &&
+                activeLoopRef.current &&
+                activeLoopRef.current.startTime > 0.05
+              ? activeLoopRef.current.startTime
+              : null;
+        pendingSeekRef.current = null;
+        if (targetInitialPos !== null && decoded.duration > 0) {
+          const clamped = Math.max(0, Math.min(targetInitialPos, decoded.duration));
+          offsetSecondsRef.current = clamped;
+          emitPlaybackTime(clamped, true);
+        }
+      })
+      .catch((error: unknown) => {
+        if (isCancelled || abortController.signal.aborted) return;
+        setLoadError(error instanceof Error ? error.message : 'Failed to decode audio stems.');
+        setIsLoading(false);
+      });
 
     return () => {
       isCancelled = true;
       abortController.abort();
-      playSessionIdRef.current += 1;
-      const wasPlaying = isPlayingRef.current;
-      isPlayingRef.current = false;
-      if (wasPlaying || currentTimeRef.current > 0) {
-        pendingSeekRef.current = currentTimeRef.current;
-        offsetSecondsRef.current = currentTimeRef.current;
-      }
-      pendingCountInRestartRef.current = null;
-      durationRef.current = 0;
-      stopActiveSources();
-      const busToDisconnect = mixOutputBusRef.current;
-      mixOutputBusRef.current = null;
-      const analyserToDisconnect = masterAnalyserRef.current;
-      masterAnalyserRef.current = null;
-      masterAnalyserBufRef.current = null;
-      const stemBusToDisconnect = stemInputBusRef.current;
-      stemInputBusRef.current = null;
-      const pitchNodeToDisconnect = pitchRestorerRef.current;
-      pitchRestorerRef.current = null;
-      pitchInitCtxRef.current = null;
-      const ctxToClose = audioContextRef.current;
-      audioContextRef.current = null;
-      ctxRecoveryCleanupRef.current?.();
-      ctxRecoveryCleanupRef.current = null;
-      const closeContext = () => {
-        try {
-          stemBusToDisconnect?.disconnect();
-        } catch {
-          // Already disconnected.
-        }
-        try {
-          pitchNodeToDisconnect?.port.postMessage({ type: 'dispose' });
-          pitchNodeToDisconnect?.disconnect();
-        } catch {
-          // Already disconnected.
-        }
-        try {
-          analyserToDisconnect?.disconnect();
-        } catch {
-          // Already disconnected.
-        }
-        try {
-          busToDisconnect?.disconnect();
-        } catch {
-          // Already disconnected.
-        }
-        if (ctxToClose) {
-          void ctxToClose.close().catch(() => {});
-        }
-      };
-      if (wasPlaying && ctxToClose && ctxToClose.state === 'running') {
-        // Allow the 16ms fade-out to flush pure silence through CoreAudio before closing the device
-        window.setTimeout(closeContext, 48);
-      } else {
-        closeContext();
-      }
     };
-  }, [apiBaseUrl, jobId, stemsKey, stopActiveSources, ensureAudioOutputBus, emitPlaybackTime]);
+  }, [
+    apiBaseUrl,
+    jobId,
+    separationToken,
+    stemsKey,
+    stopActiveSources,
+    ensureAudioOutputBus,
+    emitPlaybackTime,
+  ]);
 
   const startPlaybackFrom = useCallback(
     (

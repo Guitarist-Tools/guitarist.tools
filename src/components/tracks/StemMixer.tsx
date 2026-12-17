@@ -30,7 +30,11 @@ import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import { useTabLibrary } from '../../state/tabLibraryDb';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
-import { computeMasterWaveformPeaks, formatTrackTime } from '../../tracks/audioWaveforms';
+import {
+  buildSeparationToken,
+  computeMasterWaveformPeaks,
+  formatTrackTime,
+} from '../../tracks/audioWaveforms';
 import { findNearestDownbeatTime } from '../../tracks/beatMapMath';
 import {
   collectAvailableTabCandidates,
@@ -108,6 +112,7 @@ import {
   type SpeedRampConfig,
   type SpeedRampState,
 } from '../../domain/speedRamp';
+import { showAppToast } from '../ui/AppToast';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
@@ -181,7 +186,26 @@ export function StemMixer({
   const { t } = useI18n();
   const { setGuard, guardAction } = useNavigationGuard();
   const isPhone = useIsPhone();
-  const [pendingStem, setPendingStem] = useState<{ stem: StemMetadata; label: string } | null>(null);
+  const [pendingStemId, setPendingStemId] = useState<string | null>(null);
+  const pendingStem = useMemo(
+    () => (pendingStemId ? job.stems.find((s) => s.id === pendingStemId) ?? null : null),
+    [job.stems, pendingStemId],
+  );
+  const canDeleteStems = Boolean(onDeleteStem && job.stems.length > 1);
+  if (pendingStemId !== null && (!canDeleteStems || !pendingStem)) {
+    setPendingStemId(null);
+  }
+  const pendingStemLabel = useMemo(() => {
+    if (!pendingStem) return '';
+    const visualMeta = getStemVisualMeta(pendingStem);
+    return visualMeta.fullNameKey ? t(visualMeta.fullNameKey) : pendingStem.label;
+  }, [pendingStem, t]);
+  const handleRequestDeleteStem = useCallback(
+    (target: { stem: StemMetadata; label: string }) => {
+      setPendingStemId(target.stem.id);
+    },
+    [],
+  );
   const stemListRef = useRef<HTMLUListElement>(null);
   const [crossoverHintDismissed, setCrossoverHintDismissed] = useState(false);
   const {
@@ -500,6 +524,7 @@ export function StemMixer({
   const effectiveLoopRange = loopRange ?? chapterDrivenLoopRange ?? markerDrivenLoopRange;
   const activeLoopRange = loopEnabled ? effectiveLoopRange : null;
 
+  const separationToken = buildSeparationToken(job);
   const audio = useMultiTrackAudio(
     apiBaseUrl,
     job.id,
@@ -511,6 +536,7 @@ export function StemMixer({
     beatState.beatMap?.median_bpm ?? job.median_bpm,
     beatState.beatMap?.dominant_beats_per_bar ?? job.dominant_beats_per_bar,
     savedMixPreset,
+    separationToken,
   );
 
   const {
@@ -2345,7 +2371,7 @@ export function StemMixer({
               onToggleMute={handleToggleStemMute}
               onToggleSolo={handleToggleStemSolo}
               onResetStem={handleResetStem}
-              onRequestDelete={onDeleteStem && job.stems.length > 1 ? setPendingStem : undefined}
+              onRequestDelete={canDeleteStems ? handleRequestDeleteStem : undefined}
               deleteDisabled={isRecorderOpen || isRecorderBusy}
               onSeekRatio={handleWaveformSeek}
               onWheelNavigate={handleStemWheelNavigate}
@@ -2952,7 +2978,12 @@ export function StemMixer({
         </div>
       )}
 
-      {!getRuntimeCapabilities().isMobileNativeApp && (
+      {!getRuntimeCapabilities().isMobileNativeApp &&
+        job.stems.some((stem) => stem.id === 'bass') &&
+        job.stems.some(
+          (stem) =>
+            stem.id === 'guitar' || stem.group === 'guitar' || stem.parent_stem === 'guitar',
+        ) && (
         <CrossoverHintBanner
           mode={job.mode}
           diagnostics={job.diagnostics}
@@ -2973,14 +3004,20 @@ export function StemMixer({
 
       {pendingStem && onDeleteStem && (
         <DeleteStemDialog
-          label={pendingStem.label}
-          sizeBytes={pendingStem.stem.size_bytes}
-          onCancel={() => setPendingStem(null)}
+          label={pendingStemLabel}
+          sizeBytes={pendingStem.size_bytes}
+          onCancel={() => setPendingStemId(null)}
           onConfirm={async () => {
+            const deletedId = pendingStem.id;
+            const deletedLabel = pendingStemLabel;
             if (audio.isPlaying || audio.countInState) stopAudio(getAudioCurrentTime());
-            await onDeleteStem(job.id, pendingStem.stem.id);
-            handleResetStem(pendingStem.stem.id);
-            setPendingStem(null);
+            await onDeleteStem(job.id, deletedId);
+            handleResetStem(deletedId);
+            setPendingStemId(null);
+            showAppToast({
+              tone: 'success',
+              message: t('songs.deleteStemDeletedToast', { stem: deletedLabel }),
+            });
             requestAnimationFrame(() => stemListRef.current?.focus({ preventScroll: true }));
           }}
         />

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { computeMasterWaveformPeaks, formatTrackTime, remainingDecodedStems } from './audioWaveforms';
+import {
+  buildSeparationToken,
+  computeMasterWaveformPeaks,
+  formatTrackFileSize,
+  formatTrackTime,
+  isPureStemSubsetDeletion,
+  remainingDecodedStems,
+} from './audioWaveforms';
 import { hasGuitarMixModes } from './guitarMix';
 import type { StemMetadata } from './types';
 
@@ -39,6 +46,42 @@ describe('remainingDecodedStems', () => {
     expect(remainingDecodedStems(decoded, [drums, piano], [{ ...drums, size_bytes: 12 }])).toBeNull();
     expect(remainingDecodedStems(decoded, [drums, piano], [{ ...drums, filename: 'new.mp3' }])).toBeNull();
     expect(remainingDecodedStems(decoded, [drums], [drums, piano])).toBeNull();
+  });
+
+  it('prevents WAV false-positive reuse when separationToken changes despite identical size_bytes', () => {
+    const wavDrums: StemMetadata = { ...drums, filename: 'drums.wav', format: 'wav', size_bytes: 264_644 };
+    const wavPiano: StemMetadata = { ...piano, filename: 'piano.wav', format: 'wav', size_bytes: 264_644 };
+    const tokenA = buildSeparationToken({
+      separation_started_at: '2026-12-01T12:00:00Z',
+      mode: 'ensemble',
+      output_format: 'wav',
+      split_guitar: true,
+    });
+    const tokenB = buildSeparationToken({
+      separation_started_at: '2026-12-01T12:05:00Z',
+      mode: 'ensemble',
+      output_format: 'wav',
+      split_guitar: false,
+    });
+
+    expect(remainingDecodedStems(decoded, [wavDrums, wavPiano], [wavDrums], tokenA, tokenA)).not.toBeNull();
+    expect(remainingDecodedStems(decoded, [wavDrums, wavPiano], [wavDrums], tokenA, tokenB)).toBeNull();
+    expect(isPureStemSubsetDeletion([wavDrums, wavPiano], [wavDrums], tokenA, tokenA)).toBe(true);
+    expect(isPureStemSubsetDeletion([wavDrums, wavPiano], [wavDrums], tokenA, tokenB)).toBe(false);
+  });
+});
+
+describe('formatTrackFileSize', () => {
+  it('handles negative, NaN, and infinite values safely and formats B, KB, and MB', () => {
+    expect(formatTrackFileSize(-1)).toBe('0 B');
+    expect(formatTrackFileSize(-1024)).toBe('0 B');
+    expect(formatTrackFileSize(Number.NaN)).toBe('0 B');
+    expect(formatTrackFileSize(Number.POSITIVE_INFINITY)).toBe('0 B');
+    expect(formatTrackFileSize(Number.NEGATIVE_INFINITY)).toBe('0 B');
+    expect(formatTrackFileSize(0)).toBe('0 B');
+    expect(formatTrackFileSize(512)).toBe('512 B');
+    expect(formatTrackFileSize(1024)).toBe('1.0 KB');
+    expect(formatTrackFileSize(2.5 * 1024 * 1024)).toBe('2.5 MB');
   });
 });
 

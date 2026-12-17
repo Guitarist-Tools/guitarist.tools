@@ -39,8 +39,13 @@ export function DeleteStemDialog({ label, sizeBytes, onCancel, onConfirm }: Dele
           <Button variant="secondary" autoFocus disabled={busy} onClick={onCancel}>
             {t('common.cancel')}
           </Button>
-          <Button variant="danger" disabled={busy} onClick={() => void confirm()}>
-            {t('songs.deleteStem')}
+          <Button
+            variant="danger"
+            disabled={busy}
+            aria-busy={busy}
+            onClick={() => void confirm()}
+          >
+            {busy ? t('songs.deletingStem') : t('songs.deleteStem')}
           </Button>
         </>
       }

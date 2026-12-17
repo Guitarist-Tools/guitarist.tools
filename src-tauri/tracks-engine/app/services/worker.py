@@ -178,6 +178,8 @@ class JobWorker:
         """Re-queue an existing completed/failed track for in-place re-separation."""
         with self._cancel_lock:
             job = self._store.get_job(job_id)
+            if self._store.is_exporting(job_id):
+                raise JobBusyError("Wait for the ZIP export to finish before re-separating this song.")
             is_active = (
                 self._active_job_id == job_id
                 or job.status not in (JobStatus.COMPLETED, JobStatus.FAILED)

@@ -187,6 +187,7 @@ export async function installDesktopHarness(
       progress: 100,
       stage_message: 'Completed',
       duration_seconds: 8.0,
+      separation_started_at: '2026-12-01T12:00:00Z',
       created_at: '2026-12-01T12:00:00Z',
       updated_at: '2026-12-01T12:00:00Z',
       error_message: null,
@@ -328,6 +329,7 @@ export async function installDesktopHarness(
       // Complete immediately, using the source song to regenerate the full set.
       job.stems = DEFAULT_STEMS;
       job.mode = (route.request().postDataJSON() as { mode: string }).mode;
+      job.separation_started_at = new Date().toISOString();
       await route.fulfill({ json: job });
       return;
     }
@@ -342,7 +344,20 @@ export async function installDesktopHarness(
           await route.fulfill({ status: 404, json: { detail: 'Stem not found' } });
           return;
         }
-        job.stems = job.stems.filter((stem) => stem.id !== stemId);
+        if (job.stems.length <= 1) {
+          await route.fulfill({
+            status: 409,
+            json: { detail: 'Keep at least one playable stem in the song.' },
+          });
+          return;
+        }
+        job.stems = job.stems
+          .filter((stem) => stem.id !== stemId)
+          .map((stem) =>
+            stem.parent_stem === stemId
+              ? { ...stem, is_sub_stem: false, parent_stem: null }
+              : stem,
+          );
         await route.fulfill({ json: job });
         return;
       }

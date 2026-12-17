@@ -1,6 +1,6 @@
 import { isStemActiveForGuitarMode } from './guitarMix';
 import { stemAudioUrl } from './tracksApi';
-import type { GuitarMixMode, StemMetadata, TrackMixState } from './types';
+import type { GuitarMixMode, StemMetadata, TrackJobRecord, TrackMixState } from './types';
 
 /** High-resolution peak count per stem so up to 16x zoomed waveform sections stay crisp. */
 export const DEFAULT_PEAK_BARS = 2400;
@@ -11,12 +11,38 @@ export interface DecodedStemSet {
   readonly duration: number;
 }
 
-/** Reuse decoded audio only when the new files are a strict subset of the old ones. */
+/** Stable identity token for a single separation run; unchanged by stem deletion or metadata edits. */
+export function buildSeparationToken(
+  job: Pick<TrackJobRecord, 'separation_started_at' | 'mode' | 'output_format' | 'split_guitar'>,
+): string {
+  return `${job.separation_started_at ?? ''}|${job.mode}|${job.output_format}|${job.split_guitar ? '1' : '0'}`;
+}
+
+/** Returns true iff `next` is a non-empty strict subset of `previous` from the same separation run. */
+export function isPureStemSubsetDeletion(
+  previous: readonly StemMetadata[],
+  next: readonly StemMetadata[],
+  previousSeparationToken?: string,
+  nextSeparationToken?: string,
+): boolean {
+  if (previousSeparationToken !== nextSeparationToken) return false;
+  if (next.length === 0 || next.length >= previous.length) return false;
+  for (const stem of next) {
+    const old = previous.find((s) => s.id === stem.id);
+    if (!old || old.filename !== stem.filename || old.size_bytes !== stem.size_bytes) return false;
+  }
+  return true;
+}
+
+/** Reuse decoded audio only when the new files are a strict subset of the same separation run. */
 export function remainingDecodedStems(
   decoded: DecodedStemSet,
   previous: readonly StemMetadata[],
   remaining: readonly StemMetadata[],
+  previousSeparationToken?: string,
+  nextSeparationToken?: string,
 ): DecodedStemSet | null {
+  if (previousSeparationToken !== nextSeparationToken) return null;
   if (remaining.length >= previous.length) return null;
   const buffers: Record<string, AudioBuffer> = {};
   const waveforms: Record<string, Float32Array> = {};
@@ -186,7 +212,8 @@ export function formatTrackTime(seconds: number, options?: FormatTrackTimeOption
 }
 
 export function formatTrackFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
   const kb = bytes / 1024;
   if (kb < 1024) return `${kb.toFixed(1)} KB`;
   return `${(kb / 1024).toFixed(1)} MB`;

@@ -19,7 +19,7 @@ from app.config import AppSettings, supports_roformer_six_stem
 from app.engines.beat_tracker import BeatTracker
 from app.engines.tab_extractor.types import ExtractionStrategy, InstrumentKind
 from app.engines.torch_runtime import detect_accelerator_label
-from app.errors import FileTooLargeError, StemNotFoundError
+from app.errors import FileTooLargeError, JobBusyError, StemNotFoundError
 from app.models import (
     BeatMap,
     BeatMapOverridesPatch,
@@ -59,7 +59,12 @@ class _StemExportResponse(Response):
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         with self._store.exporting_stems(self._job_id):
             path = await run_in_threadpool(self._store.build_stems_zip, self._job_id)
-            response = FileResponse(path, media_type="application/zip", filename=path.name)
+            response = FileResponse(
+                path,
+                media_type="application/zip",
+                filename=path.name,
+                headers={"Cache-Control": "no-store"},
+            )
             await response(scope, receive, send)
 
 
@@ -159,6 +164,8 @@ def build_jobs_router(
     @router.delete("/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
     def delete_job(job_id: str) -> None:
         """Stop active or queued processing for a job, then delete its record and audio files."""
+        if store.is_exporting(job_id):
+            raise JobBusyError("Wait for the ZIP export to finish before deleting this song.")
         worker.cancel_job(job_id)
         store.delete_job(job_id)
 

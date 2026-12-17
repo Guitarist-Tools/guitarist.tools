@@ -1289,6 +1289,8 @@ export const ja: TranslationDictionary = {
   'settings.models.bundled': '同梱',
   'settings.models.system': 'システム',
   'settings.models.notBundled': '未同梱',
+  'settings.models.loadFailed': 'ローカルモデルを読み込めませんでした。',
+  'settings.models.operationInProgress': 'このモデルに対して別の操作がすでに進行中です。',
   'settings.audio.title': 'オーディオインターフェース',
   'settings.audio.sub': '練習とタブ譜の照合に使うインターフェースまたはアンプモデラーを選びます。',
   'settings.audio.scanning': '検索中…',

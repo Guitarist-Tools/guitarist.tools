@@ -1289,6 +1289,8 @@ export const ru: TranslationDictionary = {
   'settings.models.bundled': 'Встроен',
   'settings.models.system': 'Системный',
   'settings.models.notBundled': 'Не встроен',
+  'settings.models.loadFailed': 'Не удалось загрузить локальные модели.',
+  'settings.models.operationInProgress': 'Для этой модели уже выполняется другая операция.',
   'settings.audio.title': 'Аудиоинтерфейс',
   'settings.audio.sub': 'Выберите интерфейс или моделирующий процессор для упражнений и сверки с табулатурой.',
   'settings.audio.scanning': 'Поиск…',

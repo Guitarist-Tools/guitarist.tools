@@ -1289,6 +1289,8 @@ export const hi: TranslationDictionary = {
   'settings.models.bundled': 'शामिल',
   'settings.models.system': 'सिस्टम',
   'settings.models.notBundled': 'शामिल नहीं',
+  'settings.models.loadFailed': 'स्थानीय मॉडल लोड नहीं किए जा सके।',
+  'settings.models.operationInProgress': 'इस मॉडल के लिए एक अन्य प्रक्रिया पहले से चल रही है।',
   'settings.audio.title': 'ऑडियो इंटरफ़ेस',
   'settings.audio.sub': 'अभ्यास और टैब मिलान के लिए इंटरफ़ेस या ऐम्प मॉडलर चुनें।',
   'settings.audio.scanning': 'स्कैन जारी है…',

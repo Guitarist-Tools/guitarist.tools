@@ -1,9 +1,36 @@
 @layer components {
+  .headerBlock {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .headerActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--control-gap);
+    min-block-size: var(--control-height-sm, 2rem);
+    max-inline-size: 100%;
+  }
+
+  .errorState {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
   .badgeStrip {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+  }
+
+  .statusBadge {
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .modelGroup {
@@ -89,6 +116,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: var(--space-2);
     font-size: var(--text-xs);
     color: var(--text-secondary);
   }

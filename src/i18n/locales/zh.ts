@@ -1289,6 +1289,8 @@ export const zh: TranslationDictionary = {
   'settings.models.bundled': '内置',
   'settings.models.system': '系统',
   'settings.models.notBundled': '未内置',
+  'settings.models.loadFailed': '无法加载本地模型。',
+  'settings.models.operationInProgress': '此模型已有另一项操作正在进行中。',
   'settings.audio.title': '音频接口',
   'settings.audio.sub': '选择用于练习和跟谱比对的音频接口或音箱模拟器。',
   'settings.audio.scanning': '正在扫描…',

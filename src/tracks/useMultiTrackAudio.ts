@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { triggerMetronomeClick } from '../audio/clickSynth';
 import {
   clampSongPlaybackRate,
@@ -59,6 +59,7 @@ export interface MultiTrackAudioController {
   readonly loopPass: number;
   readonly waveforms: Readonly<Record<string, Float32Array>>;
   readonly mixState: Readonly<Record<string, TrackMixState>>;
+  readonly getDecodedBuffers: () => Readonly<Record<string, AudioBuffer>>;
   readonly masterVolume: number;
   readonly playbackRate: number;
   readonly guitarMode: GuitarMixMode;
@@ -313,6 +314,7 @@ export function useMultiTrackAudio(
   fallbackBeatsPerBar?: number | null,
   initialMixPreset?: TrackMixPreset,
   separationToken = '',
+  auditionStem?: string,
 ): MultiTrackAudioController {
   const hasSplitGuitar = hasGuitarMixModes(stems);
 
@@ -334,15 +336,23 @@ export function useMultiTrackAudio(
   const [duration, setDuration] = useState(0);
   const [loopPass, setLoopPass] = useState(1);
   const [waveforms, setWaveforms] = useState<Record<string, Float32Array>>({});
-  const [mixState, setMixState] = useState<Record<string, TrackMixState>>(() =>
+  const [savedMix, setMixState] = useState<Record<string, TrackMixState>>(() =>
     buildInitialMixState(stems, initialMixPreset),
   );
   const [masterVolume, setMasterVolumeState] = useState(initialMasterVol);
   const [playbackRate, setPlaybackRateState] = useState(initialPlaybackRate);
-  const [guitarMode, setGuitarMode] = useState<GuitarMixMode>(
+  const [savedMode, setGuitarMode] = useState<GuitarMixMode>(
     initialMixPreset?.guitarMode ?? 'split',
   );
 
+  // Temporary solo for the beat editor. The mixer preset remains untouched.
+  const mixState = useMemo(() => {
+    if (auditionStem === undefined) return savedMix;
+    return Object.fromEntries(stems.map(stem => [stem.id, {
+      volume: 1, isMuted: false, isSolo: stem.id === auditionStem,
+    }]));
+  }, [savedMix, stems, auditionStem]);
+  const guitarMode = !auditionStem ? savedMode : auditionStem === 'guitar' ? 'combined' : 'split';
   const audioContextRef = useRef<AudioContext | null>(null);
   const ctxRecoveryCleanupRef = useRef<(() => void) | null>(null);
   const mixOutputBusRef = useRef<GainNode | null>(null);
@@ -741,7 +751,7 @@ export function useMultiTrackAudio(
     setLoopPass(1);
     const nextMix = buildInitialMixState(stems, initialMixPreset);
     for (const { id } of stems) {
-      if (mixState[id]) nextMix[id] = mixState[id];
+      if (savedMix[id]) nextMix[id] = savedMix[id];
     }
     setMixState(nextMix);
     if (isSubsetDeletion) {
@@ -1738,7 +1748,10 @@ export function useMultiTrackAudio(
     return Math.sqrt(sumSq / buf.length);
   }, []);
 
+  const getDecodedBuffers = useCallback(() => decodedRef.current?.audio.buffers ?? {}, []);
+
   return {
+    getDecodedBuffers,
     isLoading,
     loadError,
     isPlaying,

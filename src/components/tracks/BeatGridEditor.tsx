@@ -1,0 +1,359 @@
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useI18n } from '../../i18n/useI18n';
+import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
+import { useNavigationGuard } from '../../state/navigationGuard';
+import { computeMasterWaveformPeaks, formatTrackTime } from '../../tracks/audioWaveforms';
+import {
+  changeMeter, insertPulse, meterAt, moveBarline, movePulse, nearestPulse,
+  parseBeatTime, removePulse, setBarline,
+} from '../../tracks/beatGridEdits';
+import { buildEffectiveBeats, findBeatStateAtTime } from '../../tracks/beatMapMath';
+import { isStemActiveForGuitarMode } from '../../tracks/guitarMix';
+import type { SongPracticeMap } from '../../tracks/songMarkersMath';
+import type { SongChapter } from '../../tracks/songSectionMath';
+import { normalizeTrackLoopRange, type TrackLoopRange } from '../../tracks/trackLoopMath';
+import type { BeatMap, TrackJobRecord } from '../../tracks/types';
+import { useBeatGridDraft } from '../../tracks/useBeatGridDraft';
+import type { MultiTrackAudioController } from '../../tracks/useMultiTrackAudio';
+import { Badge, Button, SegmentedControl } from '../ui/Primitives';
+import { BeatGridMeter } from './BeatGridMeter';
+import { BeatGridWaveform } from './BeatGridWaveform';
+import styles from './BeatGridEditor.module.css';
+
+interface Props {
+  title: string;
+  job: TrackJobRecord;
+  apiBaseUrl: string;
+  audio: MultiTrackAudioController;
+  original: BeatMap;
+  practice: SongPracticeMap;
+  chapters: readonly SongChapter[];
+  start: number;
+  onAudition: (settings: {
+    map: BeatMap; loop: TrackLoopRange | null; stem: string; click: boolean;
+  }) => void;
+  onClose: (saved?: BeatMap) => void;
+}
+
+const precise = (seconds: number) => formatTrackTime(seconds, { showMilliseconds: true });
+
+function TransportTime({ audio }: { audio: MultiTrackAudioController }) {
+  const time = useSyncExternalStore(audio.subscribeTime, audio.getCurrentTime);
+  return <span className={styles.timestamp}>{precise(time)}
+    <span> / {formatTrackTime(audio.duration)}</span></span>;
+}
+
+const milliseconds = (seconds: number) => Math.round(seconds * 1000) / 1000;
+
+export function BeatGridEditor({
+  title, job, apiBaseUrl, audio, original, practice, chapters, start, onAudition, onClose,
+}: Props) {
+  const { t } = useI18n();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLElement>(null);
+  useViewportClearanceMaxHeight({ active: true, scrollContainerRef: body, gapPx: 0 });
+  const { setGuard, guardAction } = useNavigationGuard();
+  const draft = useBeatGridDraft(apiBaseUrl, job.id, original, practice, start, onClose);
+  const { map, grid, selected, reanalyze, saving, dirty, edit, select } = draft;
+  const pulse = grid.pulses[selected]!;
+  const time = pulse.time;
+  const marker = useMemo(() => map.beats.find(b => b.time === time), [map, time]);
+  const review = useMemo(() => {
+    if (!reanalyze || !draft.before || !draft.after) return [];
+    const before = new Map(draft.before.beats.map(b => [b.time, b]));
+    const after = new Map(draft.after.beats.map(b => [b.time, b]));
+    return draft.changes.map(index => {
+      const at = draft.previous[index]!.time;
+      return { index, at, from: before.get(at), to: after.get(at) };
+    });
+  }, [reanalyze, draft.before, draft.after, draft.changes, draft.previous]);
+  const pattern = meterAt(grid, time);
+  const hasBoundary = grid.boundaries.includes(time);
+  const [click, setClick] = useState(true);
+  const [stem, setStem] = useState('');
+  const [loop, setLoop] = useState<TrackLoopRange | null>(null);
+  const [showGuides, setShowGuides] = useState(false);
+  const locked = reanalyze || saving;
+  const playingBeats = useMemo(() => buildEffectiveBeats(map), [map]);
+  const live = useSyncExternalStore(audio.subscribeTime,
+    () => findBeatStateAtTime(playingBeats, audio.getCurrentTime()));
+  const { hasSplitGuitar, guitarMode, getDecodedBuffers, waveforms } = audio;
+  const buffers = useMemo(() => {
+    const decoded = getDecodedBuffers();
+    return job.stems.filter(s => stem ? s.id === stem : isStemActiveForGuitarMode(s, hasSplitGuitar, guitarMode))
+      .map(s => decoded[s.id]).filter((buffer): buffer is AudioBuffer => !!buffer);
+  }, [getDecodedBuffers, job.stems, stem, hasSplitGuitar, guitarMode]);
+  const overview = useMemo(() => stem ? waveforms[stem] :
+    computeMasterWaveformPeaks(waveforms, job.stems, guitarMode, hasSplitGuitar),
+  [waveforms, job.stems, guitarMode, hasSplitGuitar, stem]);
+  const guides = useMemo(() => {
+    const labels = practice.sections.flatMap(section => {
+      const start = practice.markers.find(m => m.id === section.startMarkerId);
+      return start ? [{ time: start.time, label: section.name }] : [];
+    });
+    if (showGuides) labels.push(...chapters.map(c => ({ time: c.startTime, label: c.label })));
+    return labels.sort((a, b) => a.time - b.time);
+  }, [practice, chapters, showGuides]);
+  const boundaries = useMemo(() => Array.from(new Set([...grid.boundaries, ...grid.section_edges])), [grid]);
+
+  useEffect(() => {
+    const element = dialog.current!;
+    const previous = document.activeElement;
+    element.showModal();
+    return () => {
+      element.close();
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!dirty && !reanalyze) return;
+    const key = 'beat-grid-editor';
+    setGuard({
+      isDirty: true, title: t('guard.title'), message: t('guard.message'),
+      onDiscard: () => {},
+    }, key);
+    return () => setGuard(null, key);
+  }, [dirty, reanalyze, setGuard, t]);
+
+  useEffect(() => {
+    onAudition({ map, click, loop, stem });
+  }, [map, click, loop, stem, onAudition]);
+
+  function close() {
+    if (saving) return;
+    if (reanalyze) draft.cancelProposal();
+    else guardAction(() => onClose());
+  }
+
+  function seek(at: number) {
+    if (loop && (at < loop.startTime || at >= loop.endTime)) setLoop(null);
+    audio.seek(at);
+  }
+
+  function move(index: number, target: number) {
+    if (locked) return;
+    const at = milliseconds(target);
+    if (at === milliseconds(grid.pulses[index]!.time)) return;
+    const next = movePulse(grid, index, at, Math.min(audio.duration, original.duration_seconds));
+    if (next === grid) draft.setMessage(t('songs.gridInvalid'));
+    else edit(next, index);
+  }
+
+  function add() {
+    const at = Math.min(milliseconds(audio.getCurrentTime()), original.duration_seconds);
+    const next = insertPulse(grid, at);
+    if (next === grid) draft.setMessage(t('songs.gridInvalid'));
+    else edit(next, nearestPulse(next.pulses, at));
+  }
+
+  function remove() {
+    edit(removePulse(grid, selected), Math.min(selected, grid.pulses.length - 2));
+  }
+
+  function jump(step: number) {
+    const next = selected + step;
+    if (!grid.pulses[next]) return;
+    select(next);
+    seek(grid.pulses[next].time);
+  }
+
+  function jumpChange(forward: boolean) {
+    const order = forward ? draft.changes : [...draft.changes].reverse();
+    const index = order.find(i => forward ? i > selected : i < selected) ?? order[0];
+    if (index != null) jump(index - selected);
+  }
+
+  function toggleLoop() {
+    if (loop) { setLoop(null); return; }
+    const from = grid.pulses.slice(0, selected + 1).reverse().find(p => p.downbeat)?.time ?? time;
+    const to = grid.pulses.find(p => p.time > time && p.downbeat)?.time ?? audio.duration;
+    setLoop(normalizeTrackLoopRange(from, to, audio.duration));
+    audio.seek(from);
+  }
+
+  function shortcuts(e: KeyboardEvent<HTMLDialogElement>) {
+    if (e.defaultPrevented || e.nativeEvent.isComposing ||
+      (e.target instanceof Element && e.target.closest('input, select, textarea, [role="radio"]'))) return;
+    const key = e.key.toLowerCase();
+    if (e.ctrlKey || e.metaKey) {
+      if (key !== 'z') return;
+      draft.step(e.shiftKey ? 1 : -1);
+    } else if (key === ' ' && !(e.target instanceof HTMLButtonElement)) audio.togglePlay();
+    else if (key === 'l') toggleLoop();
+    else if (key === 'arrowright' || key === 'arrowleft') {
+      const delta = key === 'arrowright' ? 1 : -1;
+      if (e.altKey) jump(delta);
+      else move(selected, time + delta * (e.shiftKey ? 0.01 : 0.001));
+    } else if (key === 'delete' || key === 'backspace') remove();
+    else return;
+    e.preventDefault();
+  }
+
+  const status = draft.message || draft.error || draft.conflicts.join(' ');
+  const timeTitle = pulse.source_time == null ? undefined
+    : t('songs.gridDetected') + ' · ' + precise(pulse.source_time);
+  return (
+    <dialog ref={dialog} className={styles.editor} aria-labelledby="beat-grid-title"
+      onCancel={e => { e.preventDefault(); close(); }} onKeyDown={shortcuts}>
+      <header className={styles.header}>
+        <div className={styles.title}>
+          <h2 id="beat-grid-title">{t('songs.editBeatGrid')}</h2>
+          <span title={title}>{title}</span>
+        </div>
+        <div className={styles.row}>
+          <Button size="sm" icon="undo" aria-label={t('common.undo')} title={t('common.undo')}
+            disabled={locked || !draft.canUndo} onClick={() => draft.step(-1)} />
+          <Button size="sm" icon="redo" aria-label={t('common.redo')} title={t('common.redo')}
+            disabled={locked || !draft.canRedo} onClick={() => draft.step(1)} />
+          <Button size="sm" variant="ghost" onClick={close} disabled={saving}>
+            {t(reanalyze ? 'recordings.discard' : 'common.cancel')}
+          </Button>
+          {reanalyze ? (
+            <Button size="sm" variant="primary" icon="check"
+              disabled={!draft.ready || draft.compare || !draft.changes.length} onClick={draft.keepProposal}>
+              {t('songs.gridKeep')}
+            </Button>
+          ) : (
+            <Button size="sm" variant="primary" icon="check"
+              disabled={!dirty || !draft.ready} onClick={() => void draft.save()}>
+              {t(saving ? 'songs.gridSaving' : 'tabs.applyMeter')}
+            </Button>
+          )}
+        </div>
+      </header>
+      <main className={styles.body} ref={body}>
+        <div className={styles.transport}>
+          <Button size="sm" variant="primary" icon={audio.isPlaying ? 'pause' : 'play_arrow'}
+            onClick={audio.togglePlay}>{t(audio.isPlaying ? 'common.pause' : 'common.play')}</Button>
+          <Button size="sm" icon="stop" aria-label={t('common.stop')} onClick={() => audio.stop()} />
+          <Button size="sm" icon="repeat" aria-pressed={!!loop} onClick={toggleLoop}>
+            {t('common.loop')}
+          </Button>
+          <TransportTime audio={audio} />
+          {live && <Badge tone="accent">{t('songs.barMeter', {
+            bar: live.barIndex + 1, meter: live.beatsPerBar, unit: live.beatUnit ?? 4,
+          })}</Badge>}
+          <div className={styles.end} />
+          <label>{t('common.speed')}
+            <select value={Math.round(audio.playbackRate * 100)}
+              onChange={e => audio.setPlaybackRate(Number(e.target.value) / 100)}>
+              {Array.from(new Set([50, 65, 75, 85, 100, 110, 125, Math.round(audio.playbackRate * 100)]))
+                .sort((a, b) => a - b).map(n => <option key={n} value={n}>{n}%</option>)}
+            </select>
+          </label>
+          <select aria-label={t('songs.stemsHeading')} value={stem} onChange={e => setStem(e.target.value)}>
+            <option value="">{t('songs.gridFullMix')}</option>
+            {job.stems.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+          <Button size="sm" icon="timer" aria-pressed={click} onClick={() => setClick(!click)}>
+            {t('songs.clickShort')}
+          </Button>
+          {!!chapters.length && <Button size="sm" aria-pressed={showGuides} onClick={() => setShowGuides(!showGuides)}>
+            {t('songs.gridGuides')}
+          </Button>}
+        </div>
+        <BeatGridWaveform duration={audio.duration} getCurrentTime={audio.getCurrentTime} subscribeTime={audio.subscribeTime}
+          buffers={buffers} overview={overview} pulses={grid.pulses} beats={map.beats}
+          previous={reanalyze && !draft.compare ? draft.previous : undefined}
+          selected={selected} onSelect={select} onMove={move}
+          onMoveBar={(from, to) => edit(moveBarline(grid, from, to), to)}
+          onSeek={seek} loop={loop ? { start: loop.startTime, end: loop.endTime } : null}
+          onLoop={(a, b) => { setLoop(normalizeTrackLoopRange(a, b, audio.duration)); audio.seek(a); }}
+          guides={guides} boundaries={boundaries} playing={audio.isPlaying} />
+        <div className={styles.analysis} data-preview={reanalyze}>
+          {reanalyze ? <>
+            <span className={styles.proposed} role="status">◇ {t('songs.gridChanges', { count: draft.changes.length })}</span>
+            <Button size="sm" icon="chevron_left" aria-label={t('session.prevBlock')}
+              disabled={!draft.changes.length} onClick={() => jumpChange(false)} />
+            <Button size="sm" icon="chevron_right" aria-label={t('common.next')}
+              disabled={!draft.changes.length} onClick={() => jumpChange(true)} />
+            <SegmentedControl ariaLabel={t('ui.tonePreview')} value={draft.compare ? 'current' : 'proposed'}
+              options={[
+                { value: 'current', label: t('songs.currentModelBadge') },
+                { value: 'proposed', label: t('songs.gridProposed') },
+              ]}
+              onChange={v => draft.setCompare(v === 'current')} />
+          </> : <>
+            <span className={styles.legend}>◆ {t('songs.gridYes')}</span>
+            <span className={styles.fine}>{t('songs.gridHint')}</span>
+            <Button size="sm" className={styles.end} icon="auto_awesome"
+              disabled={!!draft.error || draft.pending || saving} onClick={draft.analyze}>
+              {t('songs.reanalyze')}
+            </Button>
+          </>}
+          {reanalyze && draft.pending && <span role="status">{t('common.loading')}</span>}
+        </div>
+        {status && <div className={styles.error} role="alert">
+          {status}
+          {draft.error && <Button size="sm" onClick={draft.retry}>{t('common.retry')}</Button>}
+        </div>}
+        {reanalyze ? (
+          <div className={styles.review}>
+            {review.map(({ index, at, from, to }) => (
+              <Button key={index} size="sm" aria-pressed={selected === index} onClick={() => jump(index - selected)}>
+                <span className={styles.timestamp}>{precise(at)}</span>
+                {from && t('songs.gridBarBeat', { bar: from.bar_index + 1, beat: from.beat_in_bar })}
+                <span className={styles.fine}>→</span>
+                {to && t('songs.gridBarBeat', { bar: to.bar_index + 1, beat: to.beat_in_bar })}
+              </Button>
+            ))}
+          </div>
+        ) : <div className={styles.inspectors}>
+          <fieldset disabled={saving}>
+            <div className={styles.row}>
+              <strong>{t('songs.gridSelected')}</strong>
+              {marker && <Badge>{t('songs.gridBarBeat', { bar: marker.bar_index + 1, beat: marker.beat_in_bar })}</Badge>}
+              <Button size="sm" className={styles.end} icon="chevron_left" aria-label={t('session.prevBlock')}
+                disabled={!selected} onClick={() => jump(-1)} />
+              <Button size="sm" icon="chevron_right" aria-label={t('common.next')}
+                disabled={selected === grid.pulses.length - 1} onClick={() => jump(1)} />
+            </div>
+            <div className={styles.row}>
+              <input className={styles.stamp} title={timeTitle} aria-label={t('tabs.time')} key={time} defaultValue={precise(time)}
+                onBlur={e => {
+                  if (e.target.value === precise(time)) return;
+                  const at = parseBeatTime(e.target.value);
+                  e.target.value = precise(time);
+                  if (at == null) draft.setMessage(t('songs.gridInvalid'));
+                  else move(selected, at);
+                }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                  if (e.key === 'Escape') { e.preventDefault(); e.currentTarget.value = precise(time); e.currentTarget.blur(); }
+                }} />
+              {[-10, -1, 1, 10].map(ms => <Button size="sm" key={ms}
+                onClick={() => move(selected, time + ms / 1000)}>
+                {ms > 0 ? '+' : '−'}{Math.abs(ms)} ms
+              </Button>)}
+            </div>
+            <div className={styles.row}>
+              <Button size="sm" icon="first_page" onClick={() => edit(setBarline(grid, selected, !pulse.downbeat))}>
+                {t(pulse.downbeat ? 'songs.gridRemoveOne' : 'songs.gridMakeOne')}
+              </Button>
+              <Button size="sm" aria-pressed={pulse.pinned}
+                onClick={() => edit(setBarline(grid, selected, pulse.downbeat, !pulse.pinned))}>
+                <span aria-hidden="true">◆</span>{t(pulse.pinned ? 'songs.gridUnpin' : 'songs.gridPin')}
+              </Button>
+              <Button size="sm" icon="bookmark_add" aria-pressed={hasBoundary}
+                onClick={() => edit({ ...grid, boundaries: hasBoundary ? grid.boundaries.filter(t => t !== time)
+                  : [...grid.boundaries, time].sort((a, b) => a - b) })}>
+                {t(hasBoundary ? 'songs.gridNoBoundary' : 'songs.gridBoundary')}
+              </Button>
+            </div>
+            <div className={styles.row}>
+              <Button size="sm" icon="add" onClick={add}>{t('songs.gridAdd')}</Button>
+              <Button size="sm" variant="ghost" icon="remove" disabled={grid.pulses.length <= 2}
+                onClick={remove}>{t('songs.gridRemove')}</Button>
+            </div>
+          </fieldset>
+          <fieldset disabled={saving}>
+            <BeatGridMeter meter={pattern} time={time} beat={marker}
+              active={audio.isPlaying && live?.barIndex === marker?.bar_index && live ? live.beatInBar - 1 : undefined}
+              change={meter => edit(changeMeter(grid, time, meter))} />
+          </fieldset>
+        </div>}
+      </main>
+    </dialog>
+  );
+}

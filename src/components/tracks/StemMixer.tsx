@@ -35,7 +35,8 @@ import {
   computeMasterWaveformPeaks,
   formatTrackTime,
 } from '../../tracks/audioWaveforms';
-import { findNearestDownbeatTime } from '../../tracks/beatMapMath';
+import { BeatGridEditor } from './BeatGridEditor';
+import { buildEffectiveBeats, findNearestDownbeatTime } from '../../tracks/beatMapMath';
 import {
   collectAvailableTabCandidates,
   findBestMatchingTabCandidate,
@@ -378,7 +379,7 @@ export function StemMixer({
     const bm = beatState.beatMap;
     if (!bm) return 'none';
     const ov = bm.overrides;
-    return `${bm.beats.length}:${ov.tempo_multiplier}:${ov.downbeat_shift}:${ov.offset_ms}`;
+    return `${bm.revision ?? 0}:${bm.beats.length}:${ov.tempo_multiplier}:${ov.downbeat_shift}:${ov.offset_ms}`;
   }, [beatState.beatMap]);
 
   const onSyncCompleteRef = useRef<(sync: TabSyncResult, tab: SyncedTabCandidate) => void>(() => {});
@@ -524,19 +525,29 @@ export function StemMixer({
   const effectiveLoopRange = loopRange ?? chapterDrivenLoopRange ?? markerDrivenLoopRange;
   const activeLoopRange = loopEnabled ? effectiveLoopRange : null;
 
+  const [gridSession, setGridSession] = useState<{ start: number; rate: number } | null>(null);
+  const [audition, setAudition] = useState<{
+    map: BeatMap; loop: TrackLoopRange | null; stem: string; click: boolean;
+  } | null>(null);
+  const listeningGrid = useMemo(() => audition ? buildEffectiveBeats(audition.map)
+    : beatState.effectiveBeats, [audition, beatState.effectiveBeats]);
+  const listeningSettings = useMemo<SmartMetronomeSettings>(() => audition
+    ? { ...metronomeSettings, enabled: audition.click, subdivision: 1, accentDownbeat: true }
+    : metronomeSettings, [audition, metronomeSettings]);
   const separationToken = buildSeparationToken(job);
   const audio = useMultiTrackAudio(
     apiBaseUrl,
     job.id,
     job.stems,
-    beatState.effectiveBeats,
-    metronomeSettings,
-    activeLoopRange,
-    countInBars,
+    listeningGrid,
+    listeningSettings,
+    gridSession ? audition?.loop ?? null : activeLoopRange,
+    gridSession ? 0 : countInBars,
     beatState.beatMap?.median_bpm ?? job.median_bpm,
     beatState.beatMap?.dominant_beats_per_bar ?? job.dominant_beats_per_bar,
     savedMixPreset,
     separationToken,
+    audition?.stem,
   );
 
   const {
@@ -561,6 +572,7 @@ export function StemMixer({
   // Smooth multi-section playback when non-adjacent chapters are Cmd+Clicked (e.g. Intro + Solo)
   useEffect(() => {
     if (
+      gridSession ||
       !audio.isPlaying ||
       !loopEnabled ||
       !chapterSelection.isDisjoint ||
@@ -587,6 +599,7 @@ export function StemMixer({
     });
   }, [
     audio.isPlaying,
+    gridSession,
     loopEnabled,
     chapterSelection.isDisjoint,
     chapterSelection.segments,
@@ -724,7 +737,7 @@ export function StemMixer({
   );
 
   const autoBalance = useSongAutoBalance({
-    enabled: autoBalanceEnabled,
+    enabled: !gridSession && autoBalanceEnabled,
     isPlaying: audio.isPlaying,
     masterVolume: audio.masterVolume,
     getMasterRms: audio.getMasterRms,
@@ -807,7 +820,7 @@ export function StemMixer({
   }, [scheduleMixPresetSave, setAudioPlaybackRate]);
 
   useEffect(() => {
-    if (!audio.isPlaying || !loopEnabled) {
+    if (gridSession || !audio.isPlaying || !loopEnabled) {
       prevLoopPassRef.current = audio.loopPass;
       return;
     }
@@ -829,7 +842,7 @@ export function StemMixer({
       });
     }
     prevLoopPassRef.current = audio.loopPass;
-  }, [audio.isPlaying, audio.loopPass, loopEnabled, scheduleMixPresetSave, setAudioPlaybackRate]);
+  }, [audio.isPlaying, audio.loopPass, gridSession, loopEnabled, scheduleMixPresetSave, setAudioPlaybackRate]);
 
   const handleStemVolumeChange = useCallback(
     (stemId: string, volume: number) => {
@@ -939,6 +952,15 @@ export function StemMixer({
   const { resetPreview: resetRecorderPreview } = recorder;
   const isRecorderActiveForGuard =
     recorder.status === 'recording' || recorder.status === 'saving';
+
+  const openGrid = () => {
+    const start = audio.getCurrentTime();
+    audio.stop(start);
+    setGridSession({ start, rate: audio.playbackRate });
+  };
+  const gridDisabled = audio.isLoading || !!audio.loadError || isRecorderActiveForGuard ||
+    beatState.isSavingOverrides || beatState.isAnalyzing || beatState.effectiveBeats.length < 2 ||
+    (beatState.effectiveBeats[1]?.time ?? Infinity) > (beatState.beatMap?.duration_seconds ?? 0);
 
   const handleToggleRecorderOpen = useCallback(() => {
     if (isRecorderActiveForGuard) return;
@@ -2586,6 +2608,8 @@ export function StemMixer({
           onAnalyze={handleAnalyzeBeats}
           onUpdateOverrides={beatState.updateOverrides}
           onResetOverrides={beatState.resetOverrides}
+          onEditGrid={openGrid}
+          editGridDisabled={gridDisabled}
         />
       </MobileDisclosure>
     </div>
@@ -2828,6 +2852,8 @@ export function StemMixer({
         onAnalyze={handleAnalyzeBeats}
         onUpdateOverrides={beatState.updateOverrides}
         onResetOverrides={beatState.resetOverrides}
+        onEditGrid={openGrid}
+        editGridDisabled={gridDisabled}
       />
 
       {stemRackNode}
@@ -2836,6 +2862,27 @@ export function StemMixer({
 
   return (
     <>
+      {gridSession && beatState.beatMap && (
+        <BeatGridEditor
+          key={job.id}
+          title={displayMeta.title}
+          original={beatState.beatMap}
+          job={job}
+          apiBaseUrl={apiBaseUrl}
+          audio={audio}
+          practice={songPracticeMap}
+          chapters={songChapters}
+          start={gridSession.start}
+          onAudition={setAudition}
+          onClose={saved => {
+            audio.stop(gridSession.start);
+            audio.setPlaybackRate(gridSession.rate);
+            setGridSession(null);
+            setAudition(null);
+            if (saved) beatState.acceptGrid(saved);
+          }}
+        />
+      )}
       <div
         className={styles.mixerHeader}
         onContextMenu={(event) => {

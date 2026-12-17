@@ -18,6 +18,8 @@ import {
   isInputGateEnabled,
   MONITOR_TRIM_MAX_DB,
   MONITOR_TRIM_MIN_DB,
+  OUTPUT_VOLUME_MAX_PCT,
+  OUTPUT_VOLUME_MIN_PCT,
 } from '../../audio/liveMonitorMath';
 import {
   getSharedNativeLiveRig,
@@ -567,6 +569,20 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
                 ? t('rig.live.dbValue', { value: `${snap.inputGateDb}` })
                 : t('rig.live.gateOff')}
             </span>
+          </label>
+          <label className={styles.volume} title={t('rig.live.volumeHint')}>
+            <span>{t('rig.live.volume')}</span>
+            <input
+              type="range"
+              min={OUTPUT_VOLUME_MIN_PCT}
+              max={OUTPUT_VOLUME_MAX_PCT}
+              step={1}
+              value={snap.outputVolumePct}
+              aria-label={t('rig.live.volumeAria')}
+              aria-valuetext={`${snap.outputVolumePct}%`}
+              onChange={(e) => rig.setOutputVolumePct(Number(e.target.value))}
+            />
+            <span className={styles.volumeValue}>{snap.outputVolumePct}%</span>
           </label>
           <Button
             variant={audioOpen ? 'primary' : 'secondary'}

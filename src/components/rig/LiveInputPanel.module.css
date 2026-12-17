@@ -160,7 +160,8 @@
 
   /* Label beside its control so every item in the live bar shares one centre line. */
   .trim,
-  .gate {
+  .gate,
+  .volume {
     display: flex;
     align-items: center;
     gap: var(--space-2);
@@ -179,23 +180,40 @@
   }
 
   .trim,
-  .gate {
+  .gate,
+  .volume {
     font-variant-numeric: tabular-nums;
   }
 
   .trim input,
-  .gate input {
+  .gate input,
+  .volume input {
     inline-size: clamp(4.5rem, 6vw, 6rem);
     block-size: var(--target-size);
     min-block-size: var(--target-size);
     margin: 0;
+    accent-color: var(--accent-primary);
+    cursor: pointer;
   }
 
-  /* Fixed width so the dB readout changing length never nudges the slider. */
+  .trim input:focus-visible,
+  .gate input:focus-visible,
+  .volume input:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+
+  /* Fixed width so the readout changing length never nudges the slider. */
   .trimValue,
   .gateValue {
     display: inline-block;
     min-inline-size: 4.5em;
+    text-align: end;
+  }
+
+  .volumeValue {
+    display: inline-block;
+    min-inline-size: 3.25em;
     text-align: end;
   }
 
@@ -392,8 +410,13 @@
       order: 5;
     }
 
+    .volume {
+      order: 6;
+    }
+
     .trim,
-    .gate {
+    .gate,
+    .volume {
       flex: 1 0 100%;
       display: grid;
       grid-template-columns: 4.5rem minmax(0, 1fr) 4.25em;
@@ -403,7 +426,8 @@
     }
 
     .trim input,
-    .gate input {
+    .gate input,
+    .volume input {
       inline-size: 100%;
     }
 

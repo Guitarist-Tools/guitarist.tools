@@ -381,6 +381,32 @@ describe('LiveInputPanel iOS audio output route synchronization', () => {
     const initialSelect = findOutDeviceSelect(tree);
     expect(initialSelect?.props.value).toBe('iRig USB');
 
+    // Verify 0-100% output volume slider updates live rig output volume
+    const volumeSlider = findElements(
+      tree,
+      (el) =>
+        el.type === 'input' &&
+        el.props.type === 'range' &&
+        el.props['aria-label'] === 'rig.live.volumeAria',
+    )[0];
+    expect(volumeSlider).toBeDefined();
+    expect(volumeSlider?.props.min).toBe(0);
+    expect(volumeSlider?.props.max).toBe(100);
+    expect(volumeSlider?.props.value).toBe(100);
+    (volumeSlider!.props.onChange as (e: { target: { value: string } }) => void)({
+      target: { value: '40' },
+    });
+    expect(rig.getSnapshot().outputVolumePct).toBe(40);
+    tree = renderPanel();
+    const updatedVolumeSlider = findElements(
+      tree,
+      (el) =>
+        el.type === 'input' &&
+        el.props.type === 'range' &&
+        el.props['aria-label'] === 'rig.live.volumeAria',
+    )[0];
+    expect(updatedVolumeSlider?.props.value).toBe(40);
+
     // 1. Native AVAudioSessionRouteChangeNotification switches route to iPhone Speakers
     const speakerCatalog = iosCatalog('iPhone Speakers');
     listeners.get(AUDIO_ROUTE_CHANGED_EVENT)?.({

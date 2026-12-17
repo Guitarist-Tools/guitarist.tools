@@ -8,10 +8,13 @@ import {
 } from './audioRouteSync';
 import {
   clampInputGateDb,
+  clampOutputVolumePct,
   clampTrimDb,
   computeLoweredOsGainScalar,
   DEFAULT_INPUT_GATE_DB,
+  DEFAULT_OUTPUT_VOLUME_PCT,
   normalizeInputHumFilter,
+  outputVolumePctToGain,
   type InputHumFilterMode,
   type OsInputGainInfo,
 } from './liveMonitorMath';
@@ -106,6 +109,8 @@ export interface NativeLiveRigSnapshot {
   trimDb: number;
   inputGateDb: number;
   inputHumFilter: InputHumFilterMode;
+  /** Master live play-through output volume (`0..100%`), post-amp & post-limiter. */
+  outputVolumePct: number;
   osInputGain: OsInputGainInfo | null;
   inputChannel: number;
   outputPair: number;
@@ -133,6 +138,7 @@ const POLL_MS = 125;
 const STORAGE_TRIM_DB = 'gt_live_rig_trim_db';
 const STORAGE_INPUT_GATE_DB = 'gt_live_rig_input_gate_db';
 const STORAGE_INPUT_HUM_FILTER = 'gt_live_rig_input_hum_filter';
+const STORAGE_OUTPUT_VOLUME_PCT = 'gt_live_rig_output_volume_pct';
 const STORAGE_CHANNEL = 'gt_live_rig_input_channel';
 const STORAGE_OUTPUT_PAIR = 'gt_live_rig_output_pair';
 const STORAGE_BUFFER = 'gt_live_rig_buffer_frames';
@@ -177,6 +183,7 @@ export function buildRigParams(
   trimDb: number,
   inputGateDb: number = DEFAULT_INPUT_GATE_DB,
   inputHumFilter: InputHumFilterMode = 'off',
+  outputVolumePct: number = DEFAULT_OUTPUT_VOLUME_PCT,
 ): NativeRigParams {
   const { nam } = board;
   return {
@@ -193,7 +200,7 @@ export function buildRigParams(
     mid: nam.mid,
     treble: nam.treble,
     cabEnabled: nam.cabEnabled,
-    volume: getDefaultLiveVolume(),
+    volume: outputVolumePctToGain(outputVolumePct, getDefaultLiveVolume()),
     voicing: board.voicing ?? 'guitar',
   };
 }
@@ -292,6 +299,9 @@ export class NativeLiveRig {
     trimDb: clampTrimDb(readNumber(STORAGE_TRIM_DB, 0)),
     inputGateDb: clampInputGateDb(readNumber(STORAGE_INPUT_GATE_DB, DEFAULT_INPUT_GATE_DB)),
     inputHumFilter: normalizeInputHumFilter(readOptionalString(STORAGE_INPUT_HUM_FILTER)),
+    outputVolumePct: clampOutputVolumePct(
+      readNumber(STORAGE_OUTPUT_VOLUME_PCT, DEFAULT_OUTPUT_VOLUME_PCT),
+    ),
     osInputGain: null,
     inputChannel: Math.max(0, Math.round(readNumber(STORAGE_CHANNEL, 0))),
     outputPair: Math.max(0, Math.round(readNumber(STORAGE_OUTPUT_PAIR, 0))),
@@ -438,12 +448,7 @@ export class NativeLiveRig {
       try {
         const prefs = loadNativeAudioPrefs();
         await invoke('live_rig_set_params', {
-          params: buildRigParams(
-            activeBoard,
-            this.snapshot.trimDb,
-            this.snapshot.inputGateDb,
-            this.snapshot.inputHumFilter,
-          ),
+          params: this.buildSnapshotParams(activeBoard),
         });
         const rig = await this.openStreams(
           this.snapshot.inputDevice ?? prefs.inputDevice,
@@ -655,14 +660,41 @@ export class NativeLiveRig {
     void invoke('live_rig_set_output_open', { open: true });
   }
 
+  private buildSnapshotParams(board: PedalboardConfig): NativeRigParams {
+    return buildRigParams(
+      board,
+      this.snapshot.trimDb,
+      this.snapshot.inputGateDb,
+      this.snapshot.inputHumFilter,
+      this.snapshot.outputVolumePct,
+    );
+  }
+
+  private pushLiveParams(): void {
+    if (this.board && this.snapshot.status === 'live') {
+      void invoke('live_rig_set_params', {
+        params: this.buildSnapshotParams(this.board),
+      });
+    }
+  }
+
+  private persistSlidersNow(): void {
+    writeNumber(STORAGE_TRIM_DB, this.snapshot.trimDb);
+    writeNumber(STORAGE_INPUT_GATE_DB, this.snapshot.inputGateDb);
+    writeNumber(STORAGE_OUTPUT_VOLUME_PCT, this.snapshot.outputVolumePct);
+  }
+
   private schedulePersistTrimGate(): void {
+    if (typeof window === 'undefined' || typeof window.setTimeout !== 'function') {
+      this.persistSlidersNow();
+      return;
+    }
     if (this.persistPrefsTimerId !== null) {
       window.clearTimeout(this.persistPrefsTimerId);
     }
     this.persistPrefsTimerId = window.setTimeout(() => {
       this.persistPrefsTimerId = null;
-      writeNumber(STORAGE_TRIM_DB, this.snapshot.trimDb);
-      writeNumber(STORAGE_INPUT_GATE_DB, this.snapshot.inputGateDb);
+      this.persistSlidersNow();
     }, 180);
   }
 
@@ -670,33 +702,28 @@ export class NativeLiveRig {
     const trimDb = clampTrimDb(db);
     this.update({ trimDb });
     this.schedulePersistTrimGate();
-    if (this.board && this.snapshot.status === 'live') {
-      void invoke('live_rig_set_params', {
-        params: buildRigParams(this.board, trimDb, this.snapshot.inputGateDb, this.snapshot.inputHumFilter),
-      });
-    }
+    this.pushLiveParams();
   }
 
   public setInputGateDb(db: number): void {
     const inputGateDb = clampInputGateDb(db);
     this.update({ inputGateDb });
     this.schedulePersistTrimGate();
-    if (this.board && this.snapshot.status === 'live') {
-      void invoke('live_rig_set_params', {
-        params: buildRigParams(this.board, this.snapshot.trimDb, inputGateDb, this.snapshot.inputHumFilter),
-      });
-    }
+    this.pushLiveParams();
+  }
+
+  public setOutputVolumePct(pct: number): void {
+    const outputVolumePct = clampOutputVolumePct(pct);
+    this.update({ outputVolumePct });
+    this.schedulePersistTrimGate();
+    this.pushLiveParams();
   }
 
   public setInputHumFilter(mode: InputHumFilterMode): void {
     const inputHumFilter = normalizeInputHumFilter(mode);
     writeString(STORAGE_INPUT_HUM_FILTER, inputHumFilter);
     this.update({ inputHumFilter });
-    if (this.board && this.snapshot.status === 'live') {
-      void invoke('live_rig_set_params', {
-        params: buildRigParams(this.board, this.snapshot.trimDb, this.snapshot.inputGateDb, inputHumFilter),
-      });
-    }
+    this.pushLiveParams();
   }
 
   public async refreshOsInputGain(deviceName?: string | null): Promise<OsInputGainInfo | null> {
@@ -805,12 +832,7 @@ export class NativeLiveRig {
     const sampleRate = this.snapshot.rig.sampleRate;
     try {
       await invoke('live_rig_set_params', {
-        params: buildRigParams(
-          board,
-          this.snapshot.trimDb,
-          this.snapshot.inputGateDb,
-          this.snapshot.inputHumFilter,
-        ),
+        params: this.buildSnapshotParams(board),
       });
       const pedals = buildPedalSpecs(board);
       const pedalsSig = JSON.stringify(pedals);

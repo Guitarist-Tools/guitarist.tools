@@ -1,9 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultPedalboard, createPedalInstance } from '../domain/pedalboard';
+
+const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
+
 import {
   buildPedalSpecs,
   buildRigParams,
   getDefaultLiveVolume,
+  NativeLiveRig,
   normalizeBufferFrames,
   peakToMeter,
 } from './nativeLiveRig';
@@ -29,6 +34,9 @@ describe('buildRigParams', () => {
     expect(buildRigParams(board, 0, -5).inputGateDb).toBe(-20);
     expect(getDefaultLiveVolume(false)).toBe(0.85);
     expect(getDefaultLiveVolume(true)).toBe(1.0);
+    expect(buildRigParams(board, 0, -56, 'off', 0).volume).toBe(0);
+    expect(buildRigParams(board, 0, -56, 'off', 50).volume).toBeCloseTo(0.85 * 0.25, 6);
+    expect(buildRigParams(board, 0, -56, 'off', 100).volume).toBeCloseTo(0.85, 6);
   });
 });
 
@@ -89,5 +97,54 @@ describe('iOS low-latency buffer migration', () => {
     expect(
       getDefaultNativeBufferFrames('iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)'),
     ).toBe(32);
+  });
+});
+
+describe('NativeLiveRig live output volume persistence and IPC', () => {
+  afterEach(() => {
+    invokeMock.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  it('persists gt_live_rig_output_volume_pct, hydrates it, and pushes tapered volume via live_rig_set_params when live', async () => {
+    const store = new Map<string, string>();
+    invokeMock.mockResolvedValue(undefined);
+    const storageMock = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, val: string) => {
+        store.set(key, val);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+    };
+    vi.stubGlobal('localStorage', storageMock);
+    vi.stubGlobal('window', { localStorage: storageMock });
+
+    const rig = new NativeLiveRig();
+    const internal = rig as unknown as {
+      board: ReturnType<typeof createDefaultPedalboard> | null;
+      snapshot: { status: string; outputVolumePct: number };
+    };
+    internal.board = createDefaultPedalboard();
+    internal.snapshot = { ...internal.snapshot, status: 'live' };
+
+    rig.setOutputVolumePct(50);
+
+    expect(rig.getSnapshot().outputVolumePct).toBe(50);
+    expect(store.get('gt_live_rig_output_volume_pct')).toBe('50');
+    await vi.waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith(
+        'live_rig_set_params',
+        expect.objectContaining({
+          params: expect.objectContaining({
+            volume: expect.closeTo(0.85 * 0.25, 6),
+          }),
+        }),
+      );
+    });
+
+    const hydrated = new NativeLiveRig();
+    expect(hydrated.getSnapshot().outputVolumePct).toBe(50);
   });
 });

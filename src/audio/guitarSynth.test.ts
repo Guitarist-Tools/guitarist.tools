@@ -422,3 +422,190 @@ describe('TabPlaybackEngine count-in on loop wrap', () => {
     expect(withoutLoopCountIn.nextStepTime).toBeCloseTo(4.0, 6);
   });
 });
+
+interface GainScheduleEvent {
+  readonly kind: 'set' | 'linear' | 'exp';
+  readonly value: number;
+  readonly time: number;
+}
+
+function createRecordingGainAudioParam(events: GainScheduleEvent[]): AudioParam {
+  return {
+    value: 0,
+    setValueAtTime(value: number, startTime: number) {
+      events.push({ kind: 'set', value, time: startTime });
+      return this as unknown as AudioParam;
+    },
+    linearRampToValueAtTime(value: number, endTime: number) {
+      events.push({ kind: 'linear', value, time: endTime });
+      return this as unknown as AudioParam;
+    },
+    exponentialRampToValueAtTime(value: number, endTime: number) {
+      events.push({ kind: 'exp', value, time: endTime });
+      return this as unknown as AudioParam;
+    },
+    cancelScheduledValues: vi.fn(),
+  } as unknown as AudioParam;
+}
+
+function createSimpleParam(): AudioParam {
+  return {
+    value: 1,
+    setValueAtTime: vi.fn().mockReturnThis(),
+    linearRampToValueAtTime: vi.fn().mockReturnThis(),
+    exponentialRampToValueAtTime: vi.fn().mockReturnThis(),
+    cancelScheduledValues: vi.fn().mockReturnThis(),
+  } as unknown as AudioParam;
+}
+
+function scheduleShortFadeNoteWithMockCtx(
+  stepSec: number,
+  fade: 'in' | 'swell',
+  dead = false,
+): Array<{ events: GainScheduleEvent[]; stopTime: number }> {
+  const voices: Array<{ events: GainScheduleEvent[]; stopTime: number }> = [];
+  const mockCtx = {
+    currentTime: 0,
+    sampleRate: 48_000,
+    createBuffer: vi.fn((_ch: number, len: number, sr: number) => ({
+      length: len,
+      sampleRate: sr,
+      getChannelData: () => new Float32Array(len),
+    })),
+    createBufferSource: vi.fn(() => {
+      const voice = { events: [] as GainScheduleEvent[], stopTime: 0 };
+      voices.push(voice);
+      return {
+        buffer: null,
+        playbackRate: createSimpleParam(),
+        detune: createSimpleParam(),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        start: vi.fn(),
+        stop: vi.fn((when: number) => {
+          voice.stopTime = when;
+        }),
+        addEventListener: vi.fn(),
+        onended: null,
+      };
+    }),
+    createGain: vi.fn(() => {
+      const currentVoice = voices[voices.length - 1] ?? { events: [], stopTime: 0 };
+      return {
+        gain: createRecordingGainAudioParam(currentVoice.events),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      };
+    }),
+  };
+
+  const bar = createEmptyBar(0, 4, 4);
+  bar.columns[0]!.notes = [{ stringIndex: 0, fret: 5, midiNote: 69, durationSteps: 1, fade, dead }];
+
+  const engine = new TabPlaybackEngine();
+  engine.configure({
+    bars: [bar],
+    baseBpm: 120,
+    speedRatio: 1,
+    pedalboard: createDefaultPedalboard(),
+    volume: 0.8,
+    loopEnabled: false,
+    loopRange: null,
+  });
+
+  const internal = engine as unknown as {
+    ctx: unknown;
+    chain: { input: unknown; setOutputGate: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> };
+    studyGateOpen: boolean;
+  };
+  internal.ctx = mockCtx;
+  internal.chain = { input: {}, setOutputGate: vi.fn(), dispose: vi.fn() };
+  internal.studyGateOpen = true;
+
+  engine.playStudyColumn(bar, bar.columns[0]!, 1.0, stepSec);
+  return voices;
+}
+
+describe('TabPlaybackEngine short-note fade gain scheduling (AUD-005)', () => {
+  it.each([0.03, 0.05, 0.08, 0.12])(
+    'keeps fade: "in" gain ramp timestamps strictly non-decreasing and within note bounds for %ss notes',
+    (durSec) => {
+      // Arrange & Act
+      const voices = scheduleShortFadeNoteWithMockCtx(durSec, 'in');
+
+      // Assert
+      expect(voices.length).toBeGreaterThanOrEqual(1);
+      for (const { events, stopTime } of voices) {
+        expect(events.length).toBeGreaterThanOrEqual(5);
+        for (let i = 1; i < events.length; i += 1) {
+          expect(events[i]!.time).toBeGreaterThanOrEqual(events[i - 1]!.time);
+        }
+        const noteStart = events[1]!.time;
+        const rampEvents = events.filter((e) => e.kind !== 'set');
+        expect(rampEvents[0]!.time).toBeGreaterThan(noteStart);
+        expect(events[events.length - 1]!.time).toBeLessThanOrEqual(stopTime);
+        expect(rampEvents[0]!.value).toBeGreaterThan(0.5);
+        expect(events[events.length - 1]!.value).toBe(0);
+      }
+    },
+  );
+
+  it.each([0.03, 0.05, 0.08, 0.12])(
+    'keeps fade: "swell" gain ramp timestamps strictly increasing and swells up then down for %ss notes',
+    (durSec) => {
+      // Arrange & Act
+      const voices = scheduleShortFadeNoteWithMockCtx(durSec, 'swell');
+
+      // Assert
+      expect(voices.length).toBeGreaterThanOrEqual(1);
+      for (const { events, stopTime } of voices) {
+        const noteStart = events[1]!.time;
+        const ramps = events.filter((e) => e.kind !== 'set');
+        expect(ramps).toHaveLength(4);
+        for (let i = 1; i < events.length; i += 1) {
+          expect(events[i]!.time).toBeGreaterThanOrEqual(events[i - 1]!.time);
+        }
+        expect(ramps[0]!.time).toBeGreaterThan(noteStart);
+        expect(ramps[1]!.time).toBeGreaterThan(ramps[0]!.time);
+        expect(ramps[2]!.time).toBeGreaterThan(ramps[1]!.time);
+        expect(ramps[3]!.time).toBeGreaterThan(ramps[2]!.time);
+        expect(ramps[3]!.time).toBeLessThanOrEqual(stopTime);
+        expect(ramps[0]!.value).toBeGreaterThan(0.5);
+        expect(ramps[1]!.value).toBe(0.01);
+        expect(ramps[2]!.value).toBe(0.0005);
+        expect(ramps[3]!.value).toBe(0);
+      }
+    },
+  );
+
+  it('keeps dead short notes monotonic for both fade: "in" and fade: "swell"', () => {
+    // Arrange & Act
+    const fadeInVoices = scheduleShortFadeNoteWithMockCtx(0.03, 'in', true);
+    const swellVoices = scheduleShortFadeNoteWithMockCtx(0.03, 'swell', true);
+
+    // Assert
+    for (const { events, stopTime } of [...fadeInVoices, ...swellVoices]) {
+      for (let i = 1; i < events.length; i += 1) {
+        expect(events[i]!.time).toBeGreaterThanOrEqual(events[i - 1]!.time);
+      }
+      expect(events[events.length - 1]!.time).toBeLessThanOrEqual(stopTime);
+      expect(events[events.length - 1]!.value).toBe(0);
+    }
+    for (const { events } of swellVoices) {
+      const swellRamps = events.filter((e) => e.kind !== 'set');
+      expect(swellRamps[1]!.time).toBeGreaterThan(swellRamps[0]!.time);
+    }
+  });
+
+  it('preserves full fade-in and swell timing on long notes', () => {
+    // Arrange & Act
+    const fadeInVoices = scheduleShortFadeNoteWithMockCtx(1.0, 'in');
+    const swellVoices = scheduleShortFadeNoteWithMockCtx(1.0, 'swell');
+
+    // Assert
+    const fadeInRamp = fadeInVoices[0]!.events.find((e) => e.kind === 'linear' && e.value > 0.5)!;
+    expect(fadeInRamp.time).toBeCloseTo(1.78, 5);
+    const swellPeak = swellVoices[0]!.events.find((e) => e.kind === 'linear' && e.value > 0.5)!;
+    expect(swellPeak.time).toBeCloseTo(1.5, 5);
+  });
+});

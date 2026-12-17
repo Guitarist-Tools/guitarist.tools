@@ -13,6 +13,7 @@ export interface StudyToolbarProps {
   readonly canStop: boolean;
   readonly looping: boolean;
   readonly canToggleLoopLive: boolean;
+  readonly countInBars: number;
   readonly isPlaying: boolean;
   readonly speed: number;
   readonly effectiveTempo: number;
@@ -24,6 +25,7 @@ export interface StudyToolbarProps {
   readonly onPlayPause: () => void;
   readonly onStop: () => void;
   readonly onToggleLoop: () => void;
+  readonly onToggleCountIn: () => void;
   readonly onSpeedChange: (speedPct: number) => void;
   readonly onCreateExerciseClick?: (target: HTMLButtonElement) => void;
   readonly showChordTab?: boolean;
@@ -35,9 +37,38 @@ export interface StudyToolbarProps {
   readonly loopButtonRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
+function CountInToggleButton({
+  countInBars,
+  onToggleCountIn,
+}: {
+  readonly countInBars: number;
+  readonly onToggleCountIn: () => void;
+}) {
+  const { t } = useI18n();
+  const enabled = countInBars > 0;
+  const barSummary = enabled
+    ? t(countInBars === 1 ? 'songs.countInSingular' : 'songs.countInPlural', { bars: countInBars })
+    : undefined;
+  const label = countInBars > 1 ? `${t('songs.countIn')} · ${countInBars}` : t('songs.countIn');
+  return (
+    <button
+      type="button"
+      className={styles.tbBtn}
+      aria-pressed={enabled}
+      title={barSummary ? `${t('songs.countIn')} (${barSummary})` : t('songs.countIn')}
+      onClick={onToggleCountIn}
+    >
+      <span className="material-symbols-outlined" aria-hidden="true">
+        timer
+      </span>
+      <span>{label}</span>
+    </button>
+  );
+}
+
 /**
  * Reordered, WAI-ARIA grouped transport & tempo toolbar for StudyPlayer matching
- * the Tabs UI mental model: Transport (Play, Stop, Loop, Metronome) → Tempo & Speed → Context.
+ * the Tabs UI mental model: Transport (Play, Stop, Loop, Count-In, Metronome) → Tempo & Speed → Context.
  */
 export function StudyToolbar(props: StudyToolbarProps) {
   const isPhone = useIsPhone();
@@ -52,6 +83,7 @@ function DesktopStudyToolbar({
   canStop,
   looping,
   canToggleLoopLive,
+  countInBars,
   isPlaying,
   speed,
   canEditTempoLive,
@@ -62,6 +94,7 @@ function DesktopStudyToolbar({
   onPlayPause,
   onStop,
   onToggleLoop,
+  onToggleCountIn,
   onSpeedChange,
   onCreateExerciseClick,
   showChordTab,
@@ -162,6 +195,8 @@ function DesktopStudyToolbar({
           </span>
           <span>{t(looping ? 'songs.loopOn' : 'common.loop')}</span>
         </button>
+
+        <CountInToggleButton countInBars={countInBars} onToggleCountIn={onToggleCountIn} />
 
         {metronomeButton}
       </div>
@@ -266,6 +301,7 @@ function MobileStudyToolbar({
   canStop,
   looping,
   canToggleLoopLive,
+  countInBars,
   isPlaying,
   speed,
   effectiveTempo,
@@ -277,6 +313,7 @@ function MobileStudyToolbar({
   onPlayPause,
   onStop,
   onToggleLoop,
+  onToggleCountIn,
   onSpeedChange,
   onCreateExerciseClick,
   showChordTab,
@@ -401,6 +438,7 @@ function MobileStudyToolbar({
 
       <div className={styles.mobileSubRow}>
         {!metronomeExpanded && tempoInput}
+        <CountInToggleButton countInBars={countInBars} onToggleCountIn={onToggleCountIn} />
         {metronomeButton}
         {showChordTab && onChordTabChange && (
           <label className={styles.tbToggleLabel}>

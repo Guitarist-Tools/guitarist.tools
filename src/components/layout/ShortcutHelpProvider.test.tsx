@@ -61,7 +61,11 @@ import { ShortcutHelpProvider } from './ShortcutHelpProvider';
 function renderProvider() {
   hookState.index = 0;
   return ShortcutHelpProvider({ children: null }) as ReactElement<{
-    value: { open: () => void; register: (shortcuts: ScreenShortcuts) => () => void };
+    value: {
+      open: () => void;
+      register: (shortcuts: ScreenShortcuts) => () => void;
+      hasScope: (scope: ShortcutScope) => boolean;
+    };
     children: [null, ReactElement<{ children: ReactElement<{ scopes: readonly ShortcutScope[] }> }> | null];
   }>;
 }
@@ -94,5 +98,17 @@ describe('ShortcutHelpProvider reactive lazy scope registration', () => {
     const afterUnmount = renderProvider();
     const dialogAfterUnmount = afterUnmount.props.children[1]?.props.children;
     expect(dialogAfterUnmount?.props.scopes).toEqual([]);
+  });
+
+  it('reports active scope membership via hasScope without requiring the help dialog to open', () => {
+    const provider = renderProvider();
+    expect(provider.props.value.hasScope('mixer')).toBe(false);
+
+    const unregister = provider.props.value.register({ scope: 'mixer' });
+    expect(provider.props.value.hasScope('mixer')).toBe(true);
+    expect(provider.props.value.hasScope('editor')).toBe(false);
+
+    unregister();
+    expect(provider.props.value.hasScope('mixer')).toBe(false);
   });
 });

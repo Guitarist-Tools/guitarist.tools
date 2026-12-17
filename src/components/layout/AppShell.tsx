@@ -25,7 +25,7 @@ import { showAppToast } from '../ui/AppToast';
 import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
 import { MobileImmersiveContext } from './mobileImmersiveContext';
-import { useOpenShortcutHelp } from './shortcutHelpContext';
+import { useHasShortcutScope, useOpenShortcutHelp } from './shortcutHelpContext';
 import { TabImportProvider } from '../tabs/TabImportProvider';
 import { UpdateBanner } from './UpdateBanner';
 import styles from './AppShell.module.css';
@@ -177,6 +177,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [mobileImmersive, setMobileImmersive] = useState(false);
   const isPhone = useIsPhone();
   const openShortcutHelp = useOpenShortcutHelp();
+  const hasShortcutScope = useHasShortcutScope();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const sidebarRef = useRef<HTMLElement>(null);
   useAppUpdateScheduler();
@@ -292,19 +293,24 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [sidebarCollapsed]);
 
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
+    if (!isDesktopApp || isMobileNativeApp) return;
+    const onHistoryKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.shiftKey) return;
-      if (isDesktopApp && !isMobileNativeApp) {
-        const delta = desktopHistoryDelta(event, location.pathname);
-        if (delta && !blocksAppShortcut(event)) {
-          event.preventDefault();
-          // Stay within app history and let the popstate guard handle unsaved edits.
-          const index = readHistoryIdx(window.history.state);
-          if (!event.repeat && index !== null && index + delta >= 0) navigate(delta);
-          return;
-        }
-      }
-      if (event.repeat || event.altKey) return;
+      const delta = desktopHistoryDelta(event, hasShortcutScope('mixer'));
+      if (!delta || blocksAppShortcut(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      // Stay within app history and let the popstate guard handle unsaved edits.
+      const index = readHistoryIdx(window.history.state);
+      if (!event.repeat && index !== null && index + delta >= 0) navigate(delta);
+    };
+    window.addEventListener('keydown', onHistoryKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', onHistoryKeyDown, { capture: true });
+  }, [hasShortcutScope, isDesktopApp, isMobileNativeApp, navigate]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey) return;
       if (!event.metaKey && !event.ctrlKey) return;
       if (event.key === '\\' && sidebarRef.current?.offsetWidth && !blocksAppShortcut(event)) {
         event.preventDefault();
@@ -317,7 +323,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isDesktopApp, isMobileNativeApp, location.pathname, navigate, paletteOpen]);
+  }, [paletteOpen]);
 
   const handleGuardedNavClick = (event: ReactMouseEvent<HTMLAnchorElement>, targetTo: string) => {
     if (!hasDirtyGuard) return;

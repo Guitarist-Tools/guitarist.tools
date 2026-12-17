@@ -27,14 +27,13 @@ function renderShortcutTokens(formattedKeys: string) {
   ));
 }
 
-export default function ShortcutHelpDialog({ scopes, pathname = '', onClose }: {
-  pathname?: string;
+export default function ShortcutHelpDialog({ scopes, onClose }: {
   scopes: readonly ShortcutScope[];
   onClose: () => void;
 }) {
   const { t } = useI18n();
   const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
-  const history = isDesktopApp && !isMobileNativeApp ? desktopHistoryShortcuts(pathname) : null;
+  const history = isDesktopApp && !isMobileNativeApp ? desktopHistoryShortcuts(scopes.includes('mixer')) : null;
   const scaleSupported = isUiScaleSupported();
   const zoomKeys = isMacKeyboard ? '⌘+ / ⌘−' : 'Ctrl + / Ctrl −';
   const zoomWheelKeys = isMacKeyboard ? 'Ctrl + Scroll / ⌘ + Scroll' : 'Ctrl + Scroll';

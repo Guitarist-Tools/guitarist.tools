@@ -6,7 +6,7 @@ import { ShortcutHelpContext, type ScreenShortcuts, type ShortcutScope } from '.
 const ShortcutHelpDialog = lazy(() => import('./ShortcutHelpDialog'));
 
 export function ShortcutHelpProvider({ children }: { children: ReactNode }) {
-  const { key: locationKey, pathname } = useLocation();
+  const { key: locationKey } = useLocation();
   const registrations = useRef(new Set<ScreenShortcuts>());
   const [help, setHelp] = useState<{ locationKey: string; scopes: ShortcutScope[] } | null>(null);
   const activeHelp = help && help.locationKey === locationKey ? help : null;
@@ -34,6 +34,15 @@ export function ShortcutHelpProvider({ children }: { children: ReactNode }) {
     const scopes = new Set([...registrations.current].map(item => item.scope));
     setHelp({ locationKey, scopes: [...scopes] });
   }, [locationKey]);
+  const hasScope = useCallback(
+    (scope: ShortcutScope) => {
+      for (const item of registrations.current) {
+        if (item.scope === scope) return true;
+      }
+      return false;
+    },
+    [],
+  );
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -55,13 +64,13 @@ export function ShortcutHelpProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
-  const context = useMemo(() => ({ open, register }), [open, register]);
+  const context = useMemo(() => ({ open, register, hasScope }), [open, register, hasScope]);
   return (
     <ShortcutHelpContext.Provider value={context}>
       {children}
       {activeHelp && (
         <Suspense fallback={null}>
-          <ShortcutHelpDialog scopes={activeHelp.scopes} pathname={pathname} onClose={() => setHelp(null)} />
+          <ShortcutHelpDialog scopes={activeHelp.scopes} onClose={() => setHelp(null)} />
         </Suspense>
       )}
     </ShortcutHelpContext.Provider>

@@ -1,7 +1,8 @@
-import { memo, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useId, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import type { MetronomeSound, Subdivision } from '../../domain/types';
 import { DEFAULT_TRACK_STUDIO_PREFS } from '../../domain/trackStudioPrefs';
 import {
+  beatClick,
   findBeatStateAtTime,
   type ActiveBeatState,
   type EffectiveBeat,
@@ -13,7 +14,7 @@ import type {
   SmartMetronomeSettings,
   TempoMultiplier,
 } from '../../tracks/types';
-import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
+import { Badge, Button, Card, ModalDialog, SegmentedControl } from '../ui/Primitives';
 import { LevelResetButton, PercentLevelInput } from './PercentLevelInput';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
@@ -34,21 +35,12 @@ interface SmartMetronomeBarProps {
   readonly onAnalyze: (force?: boolean) => Promise<void>;
   readonly onUpdateOverrides: (patch: BeatMapOverridesPatch) => void;
   readonly onResetOverrides: () => void;
+  readonly onEditGrid?: () => void;
+  readonly editGridDisabled?: boolean;
 }
 
 type SubdivisionKey = '1' | '2' | '3' | '4';
 type FeelKey = '0.5' | '1' | '2';
-
-const SUBDIVISION_OPTIONS: readonly {
-  readonly value: SubdivisionKey;
-  readonly label?: string;
-  readonly labelKey?: TranslationKey;
-}[] = [
-  { value: '1', label: '1/4' },
-  { value: '2', label: '1/8' },
-  { value: '3', labelKey: 'songs.subdivTrip' },
-  { value: '4', label: '1/16' },
-];
 
 const FEEL_OPTIONS: readonly { readonly value: FeelKey; readonly label: string }[] = [
   { value: '0.5', label: '½×' },
@@ -82,20 +74,20 @@ function BeatPulseDots({
   meter,
   activeBeatInBar,
   isPlaying,
-  accentDownbeat,
+  accented,
 }: {
   readonly meter: number;
   readonly activeBeatInBar: number;
   readonly isPlaying: boolean;
-  readonly accentDownbeat: boolean;
+  readonly accented: boolean;
 }) {
   return (
     <span className={styles.beatDots} aria-hidden="true">
-      {Array.from({ length: Math.min(meter, 12) }, (_, idx) => {
+      {Array.from({ length: Math.min(meter, 32) }, (_, idx) => {
         const beatNum = idx + 1;
         const isActive = isPlaying && beatNum === activeBeatInBar;
         const dotClass = isActive
-          ? beatNum === 1 && accentDownbeat
+          ? accented
             ? `${styles.beatDot} ${styles.beatDotDownbeat}`
             : `${styles.beatDot} ${styles.beatDotActive}`
           : styles.beatDot;
@@ -108,7 +100,13 @@ function BeatPulseDots({
 const BeatAudioControls = memo(function BeatAudioControls({
   settings,
   onSettingsChange,
+  beatUnit,
+  customAccents,
+  groupOnly,
 }: {
+  readonly beatUnit: number;
+  readonly customAccents: boolean;
+  readonly groupOnly: boolean;
   readonly settings: SmartMetronomeSettings;
   readonly onSettingsChange: (patch: Partial<SmartMetronomeSettings>) => void;
 }) {
@@ -182,26 +180,34 @@ const BeatAudioControls = memo(function BeatAudioControls({
         />
       </div>
 
-      <SegmentedControl<SubdivisionKey>
-        ariaLabel={t('songs.metronomeSubdivAria')}
-        value={String(settings.subdivision) as SubdivisionKey}
-        onChange={(key) => onSettingsChange({ subdivision: Number(key) as Subdivision })}
-        options={SUBDIVISION_OPTIONS.map((opt) => ({
-          value: opt.value,
-          label: opt.labelKey ? t(opt.labelKey) : (opt.label ?? ''),
-        }))}
-      />
+      {!groupOnly && (
+        <SegmentedControl<SubdivisionKey>
+          ariaLabel={t('songs.metronomeSubdivAria')}
+          value={String(settings.subdivision) as SubdivisionKey}
+          onChange={(key) => onSettingsChange({ subdivision: Number(key) as Subdivision })}
+          options={[
+            { value: '1', label: `1/${beatUnit}` },
+            { value: '2', label: `1/${beatUnit * 2}` },
+            { value: '3', label: t('songs.subdivTrip') },
+            { value: '4', label: `1/${beatUnit * 4}` },
+          ]}
+        />
+      )}
 
-      <button
-        type="button"
-        className={`${styles.accentToggleBtn} ${
-          settings.accentDownbeat ? styles.accentToggleBtnOn : ''
-        }`}
-        aria-pressed={settings.accentDownbeat}
-        onClick={() => onSettingsChange({ accentDownbeat: !settings.accentDownbeat })}
-      >
-        {t('songs.accent1')}
-      </button>
+      {customAccents || groupOnly ? (
+        <Badge>{t(groupOnly ? 'songs.groupStarts' : 'songs.gridAccents')}</Badge>
+      ) : (
+        <button
+          type="button"
+          className={`${styles.accentToggleBtn} ${
+            settings.accentDownbeat ? styles.accentToggleBtnOn : ''
+          }`}
+          aria-pressed={settings.accentDownbeat}
+          onClick={() => onSettingsChange({ accentDownbeat: !settings.accentDownbeat })}
+        >
+          {t('songs.accent1')}
+        </button>
+      )}
     </div>
   );
 });
@@ -211,13 +217,13 @@ const BeatGridAdjustmentPanel = memo(function BeatGridAdjustmentPanel({
   meter,
   onUpdateOverrides,
   onResetOverrides,
-  onAnalyze,
+  onRedetect,
 }: {
   readonly beatMap: BeatMap;
   readonly meter: number;
   readonly onUpdateOverrides: (patch: BeatMapOverridesPatch) => void;
   readonly onResetOverrides: () => void;
-  readonly onAnalyze: (force?: boolean) => Promise<void>;
+  readonly onRedetect: () => void;
 }) {
   const { t } = useI18n();
   const offsetId = useId();
@@ -291,8 +297,8 @@ const BeatGridAdjustmentPanel = memo(function BeatGridAdjustmentPanel({
             </Button>
           )}
 
-          <Button variant="secondary" size="sm" icon="refresh" onClick={() => void onAnalyze(true)}>
-            {t('songs.reanalyze')}
+          <Button variant="secondary" size="sm" icon="refresh" onClick={onRedetect}>
+            {t('songs.redetectBeats')}
           </Button>
         </div>
 
@@ -307,42 +313,18 @@ const BeatGridAdjustmentPanel = memo(function BeatGridAdjustmentPanel({
   );
 });
 
-/** Isolated live beat readout that subscribes to `subscribeTime` without re-rendering metronome controls. */
-const MetronomeLiveReadout = memo(function MetronomeLiveReadout({
+function MetronomeReadout({
   beatMap,
-  effectiveBeats,
-  getCurrentTime,
-  subscribeTime,
+  activeBeat,
   isPlaying,
   accentDownbeat,
 }: {
   readonly beatMap: BeatMap;
-  readonly effectiveBeats: readonly EffectiveBeat[];
-  readonly getCurrentTime: () => number;
-  readonly subscribeTime: (listener: PlaybackTimeListener) => () => void;
+  readonly activeBeat: ActiveBeatState | null;
   readonly isPlaying: boolean;
   readonly accentDownbeat: boolean;
 }) {
   const { t } = useI18n();
-  const [activeBeat, setActiveBeat] = useState<ActiveBeatState | null>(() =>
-    findBeatStateAtTime(effectiveBeats, getCurrentTime()),
-  );
-  const lastBeatKeyRef = useRef<string>('');
-
-  useEffect(() => {
-    const syncBeat = (timeSec: number) => {
-      const next = findBeatStateAtTime(effectiveBeats, timeSec);
-      const key = next
-        ? `${next.barIndex}:${next.beatInBar}:${next.beatsPerBar}:${Math.round(next.localBpm)}`
-        : 'none';
-      if (key === lastBeatKeyRef.current) return;
-      lastBeatKeyRef.current = key;
-      setActiveBeat(next);
-    };
-    syncBeat(getCurrentTime());
-    return subscribeTime(syncBeat);
-  }, [effectiveBeats, getCurrentTime, subscribeTime]);
-
   const displayedBpm = Math.round(
     activeBeat?.localBpm ?? beatMap.median_bpm * beatMap.overrides.tempo_multiplier,
   );
@@ -353,7 +335,11 @@ const MetronomeLiveReadout = memo(function MetronomeLiveReadout({
     <div className={styles.readoutGroup}>
       <span className={`${styles.bpmValue} mono-tabular`}>{t('songs.bpmValue', { bpm: displayedBpm })}</span>
       <span className={`${styles.barReadout} mono-tabular`}>
-        {t('songs.barMeter', { bar: displayedBar, meter })}
+        {t('songs.barMeter', {
+          bar: displayedBar,
+          meter,
+          unit: activeBeat?.beatUnit ?? beatMap.dominant_beat_unit ?? 4,
+        })}
       </span>
       {beatMap.is_variable_tempo && (
         <Badge tone="accent">
@@ -367,11 +353,11 @@ const MetronomeLiveReadout = memo(function MetronomeLiveReadout({
         meter={meter}
         activeBeatInBar={activeBeat?.beatInBar ?? 1}
         isPlaying={isPlaying}
-        accentDownbeat={accentDownbeat}
+        accented={activeBeat ? beatClick(activeBeat, accentDownbeat) === 'accent' : accentDownbeat}
       />
     </div>
   );
-});
+}
 
 /** Studio bar for AI beat detection, live tempo/bar readout, and Smart Metronome controls. */
 export const SmartMetronomeBar = memo(function SmartMetronomeBar({
@@ -388,9 +374,15 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
   onAnalyze,
   onUpdateOverrides,
   onResetOverrides,
+  onEditGrid,
+  editGridDisabled,
 }: SmartMetronomeBarProps) {
   const { t } = useI18n();
   const progressId = useId();
+  const [confirmRedetect, setConfirmRedetect] = useState(false);
+  const showRedetect = useCallback(() => setConfirmRedetect(true), []);
+  const readBeat = () => findBeatStateAtTime(effectiveBeats, getCurrentTime());
+  const activeBeat = useSyncExternalStore(subscribeTime, readBeat, readBeat);
 
   if (isAnalyzing) {
     return (
@@ -448,26 +440,76 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
             <span>{t('songs.smartMetronomeBtn')}</span>
           </button>
 
-          <MetronomeLiveReadout
+          <MetronomeReadout
             beatMap={beatMap}
-            effectiveBeats={effectiveBeats}
-            getCurrentTime={getCurrentTime}
-            subscribeTime={subscribeTime}
+            activeBeat={activeBeat}
             isPlaying={isPlaying}
             accentDownbeat={settings.accentDownbeat}
           />
+          {onEditGrid && (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="edit"
+              onClick={onEditGrid}
+              disabled={isLoadingBeatMap || editGridDisabled}
+            >
+              {t('songs.editBeatGrid')}
+            </Button>
+          )}
         </div>
 
-        <BeatAudioControls settings={settings} onSettingsChange={onSettingsChange} />
+        <BeatAudioControls
+          settings={settings}
+          onSettingsChange={onSettingsChange}
+          beatUnit={activeBeat?.beatUnit ?? beatMap.dominant_beat_unit ?? 4}
+          customAccents={activeBeat?.accent != null}
+          groupOnly={Boolean(activeBeat?.groupOnly)}
+        />
       </div>
 
-      <BeatGridAdjustmentPanel
-        beatMap={beatMap}
-        meter={dominantMeter}
-        onUpdateOverrides={onUpdateOverrides}
-        onResetOverrides={onResetOverrides}
-        onAnalyze={onAnalyze}
-      />
+      {beatMap.grid ? (
+        <div className={styles.gridControls}>
+          <Button variant="secondary" size="sm" icon="refresh" onClick={showRedetect}>
+            {t('songs.redetectBeats')}
+          </Button>
+          <span className={styles.gridHint}>{t('songs.redetectEditedHint')}</span>
+        </div>
+      ) : (
+        <BeatGridAdjustmentPanel
+          beatMap={beatMap}
+          meter={dominantMeter}
+          onUpdateOverrides={onUpdateOverrides}
+          onResetOverrides={onResetOverrides}
+          onRedetect={showRedetect}
+        />
+      )}
+
+      {confirmRedetect && (
+        <ModalDialog
+          open
+          title={t('songs.redetectBeats')}
+          onClose={() => setConfirmRedetect(false)}
+          footer={
+            <>
+              <Button variant="secondary" autoFocus onClick={() => setConfirmRedetect(false)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setConfirmRedetect(false);
+                  void onAnalyze(true);
+                }}
+              >
+                {t('songs.redetectBeats')}
+              </Button>
+            </>
+          }
+        >
+          <p className={pageStyles.dialogDescription}>{t('songs.redetectWarning')}</p>
+        </ModalDialog>
+      )}
 
       {analysisError && <AnalysisErrorBanner message={analysisError} />}
     </Card>

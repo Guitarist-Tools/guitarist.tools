@@ -124,7 +124,7 @@ export function TrackLibraryView({
           const bpmText =
             job.median_bpm && job.median_bpm > 0
               ? `${Math.round(job.median_bpm)} BPM${
-                  job.dominant_beats_per_bar ? ` · ${job.dominant_beats_per_bar}/4` : ''
+                  job.dominant_beats_per_bar ? ` · ${job.dominant_beats_per_bar}/${job.dominant_beat_unit ?? 4}` : ''
                 }`
               : job.beat_map_status === 'analyzing'
                 ? t('songs.analyzingTempo')

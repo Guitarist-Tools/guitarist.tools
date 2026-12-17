@@ -4,6 +4,7 @@ import type { TabBar, TabTrackRole } from '../domain/tabModel';
 import { extractEmbeddedId3Artwork } from './id3Artwork';
 import type { TabSyncResult } from './tabSyncMath';
 import type {
+  BeatGrid,
   BeatMap,
   BeatMapOverridesPatch,
   ReseparateTrackOptions,
@@ -50,7 +51,8 @@ export async function subscribeTracksSetupLogs(onLog: (line: string) => void): P
 
 async function parseErrorMessage(response: Response): Promise<string> {
   try {
-    const payload = (await response.json()) as { detail?: string };
+    const payload = (await response.json()) as { detail?: string | { msg: string }[] };
+    if (Array.isArray(payload.detail)) return payload.detail.map(issue => issue.msg).join(' ');
     return payload.detail ?? `Request failed with status ${response.status}`;
   } catch {
     return `Request failed with status ${response.status}`;
@@ -402,8 +404,9 @@ export async function analyzeTrackBeatMap(
   apiBaseUrl: string,
   jobId: string,
   force = false,
+  replaceRevision?: number,
 ): Promise<BeatMap> {
-  const query = force ? '?force=true' : '';
+  const query = force ? '?force=true' + (replaceRevision == null ? '' : '&replace_revision=' + replaceRevision) : '';
   const response = await fetch(
     `${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}/beat-map${query}`,
     { method: 'POST' },
@@ -412,6 +415,46 @@ export async function analyzeTrackBeatMap(
     throw new Error(await parseErrorMessage(response));
   }
   return (await response.json()) as BeatMap;
+}
+
+export interface GridPreview {
+  readonly map: BeatMap;
+  readonly conflicts: readonly string[];
+}
+
+export interface GridRequest {
+  readonly revision: number;
+  readonly grid: BeatGrid;
+}
+
+export async function previewBeatGrid(
+  apiBaseUrl: string, jobId: string, request: GridRequest, reanalyze: boolean, signal: AbortSignal,
+): Promise<GridPreview> {
+  const response = await fetch(
+    apiBaseUrl + '/jobs/' + encodeURIComponent(jobId) + '/beat-map/preview',
+    {
+      method: 'POST', signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...request, reanalyze }),
+    },
+  );
+  if (!response.ok) throw new Error(await parseErrorMessage(response));
+  return response.json();
+}
+
+export async function saveBeatGrid(
+  apiBaseUrl: string, jobId: string, request: GridRequest,
+): Promise<BeatMap> {
+  const response = await fetchWithTimeout(
+    apiBaseUrl + '/jobs/' + encodeURIComponent(jobId) + '/beat-map',
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    },
+  );
+  if (!response.ok) throw new Error(await parseErrorMessage(response));
+  return response.json();
 }
 
 /** Persists user feel multiplier, downbeat phase, or timing offset overrides on a BeatMap. */

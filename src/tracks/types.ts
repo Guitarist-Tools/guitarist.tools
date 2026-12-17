@@ -22,6 +22,34 @@ export type JobStatus =
 export type BeatMapStatus = 'none' | 'analyzing' | 'ready' | 'failed';
 export type TempoMultiplier = 0.5 | 1 | 2;
 
+export type GridAccent = 'normal' | 'accent' | 'off';
+
+export interface GridPulse {
+  readonly time: number;
+  readonly downbeat: boolean;
+  readonly pinned: boolean;
+  readonly source_time: number | null;
+  readonly unmetered_downbeat?: boolean | null;
+}
+
+export interface GridMeter {
+  readonly time: number;
+  readonly beats: number;
+  readonly unit: number;
+  readonly groups: readonly number[];
+  readonly accents: readonly GridAccent[];
+  readonly clicks: 'all' | 'groups';
+  readonly pulse: 'unit' | 'group';
+}
+
+/** Editable anchors in song seconds. The beat map also carries the rendered written beats. */
+export interface BeatGrid {
+  readonly pulses: readonly GridPulse[];
+  readonly meters: readonly GridMeter[];
+  readonly boundaries: readonly number[];
+  readonly section_edges: readonly number[];
+}
+
 export interface BeatMarker {
   readonly time: number;
   readonly beat_in_bar: number;
@@ -29,6 +57,10 @@ export interface BeatMarker {
   readonly is_downbeat: boolean;
   readonly local_bpm: number;
   readonly beats_per_bar: number;
+  readonly beat_unit?: number;
+  readonly accent?: GridAccent | null;
+  readonly group_start?: boolean;
+  readonly group_only?: boolean;
 }
 
 export interface TempoSegment {
@@ -37,6 +69,7 @@ export interface TempoSegment {
   readonly start_bar: number;
   readonly end_bar: number;
   readonly average_bpm: number;
+  readonly beat_unit?: number;
   readonly beats_per_bar: number;
 }
 
@@ -54,6 +87,10 @@ export interface BeatMapOverridesPatch {
 
 export interface BeatMap {
   readonly version: number;
+  readonly revision?: number;
+  readonly grid?: BeatGrid | null;
+  readonly original_beats?: readonly BeatMarker[] | null;
+  readonly dominant_beat_unit?: number;
   readonly engine: string;
   readonly model: string;
   readonly analyzed_at: string;
@@ -138,6 +175,7 @@ export interface TrackJobRecord {
   readonly beat_map_status?: BeatMapStatus;
   readonly median_bpm?: number | null;
   readonly dominant_beats_per_bar?: number | null;
+  readonly dominant_beat_unit?: number | null;
   readonly is_variable_tempo?: boolean;
   readonly has_artwork?: boolean;
   readonly diagnostics?: SeparationDiagnostics | null;

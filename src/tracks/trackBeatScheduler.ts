@@ -1,11 +1,10 @@
 import { triggerMetronomeClick } from '../audio/clickSynth';
-import { buildScheduledClickEvents, type EffectiveBeat } from './beatMapMath';
+import { buildScheduledClickEvents, MIN_CLICK_SPACING_SEC, type EffectiveBeat } from './beatMapMath';
 import { splitElapsedWindowForLoop, type TrackLoopRange } from './trackLoopMath';
 import type { SmartMetronomeSettings } from './types';
 
 const SCHEDULE_AHEAD_SEC = 0.12;
 const LOOKAHEAD_MS = 25;
-const MIN_CLICK_SPACING_SEC = 0.045;
 
 /**
  * Sample-accurate lookahead metronome scheduler locked to the multi-track stem AudioContext.
@@ -191,6 +190,7 @@ export class TrackBeatScheduler {
         this.settings.subdivision,
         slice.songStart,
         clampedSliceEnd,
+        this.settings.accentDownbeat,
       );
       for (const event of events) {
         const eventSongElapsed = slice.audioElapsedStart + (event.time - slice.songStart);
@@ -206,7 +206,7 @@ export class TrackBeatScheduler {
         }
         this.lastScheduledAudioTime = scheduledAt;
 
-        const isAccent = this.settings.accentDownbeat && event.isAccent;
+        const { isAccent } = event;
         const relativeGain = isAccent ? 1.0 : event.isBeat ? 0.78 : 0.38;
         triggerMetronomeClick(
           this.ctx,

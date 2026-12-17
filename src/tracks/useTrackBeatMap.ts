@@ -15,6 +15,8 @@ export interface TrackBeatMapState {
   readonly error: string | null;
   readonly analyzeNow: (force?: boolean) => Promise<BeatMap | null>;
   readonly updateOverrides: (patch: BeatMapOverridesPatch) => void;
+  readonly isSavingOverrides: boolean;
+  readonly acceptGrid: (map: BeatMap) => void;
   readonly resetOverrides: () => void;
 }
 
@@ -38,6 +40,9 @@ export function useTrackBeatMap(
   const [isLoading, setIsLoading] = useState(initialStatus !== 'failed');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isSavingOverrides, setIsSavingOverrides] = useState(false);
+  const pending = useRef<BeatMapOverridesPatch>({});
+  const saving = useRef(Promise.resolve());
   const patchTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -62,6 +67,7 @@ export function useTrackBeatMap(
         window.clearTimeout(patchTimerRef.current);
         patchTimerRef.current = null;
       }
+      pending.current = {};
     };
   }, [apiBaseUrl, jobId]);
 
@@ -70,7 +76,9 @@ export function useTrackBeatMap(
       setIsAnalyzing(true);
       setError(null);
       try {
-        const result = await analyzeTrackBeatMap(apiBaseUrl, jobId, force);
+        const result = await analyzeTrackBeatMap(
+          apiBaseUrl, jobId, force, beatMap?.grid ? beatMap.revision : undefined,
+        );
         setBeatMap(result);
         onBeatMapReady?.(result);
         return result;
@@ -81,7 +89,7 @@ export function useTrackBeatMap(
         setIsAnalyzing(false);
       }
     },
-    [apiBaseUrl, jobId, onBeatMapReady],
+    [apiBaseUrl, jobId, onBeatMapReady, beatMap],
   );
 
   const persistPatch = useCallback(
@@ -89,10 +97,25 @@ export function useTrackBeatMap(
       if (patchTimerRef.current !== null) {
         window.clearTimeout(patchTimerRef.current);
       }
+      pending.current = { ...pending.current, ...patch };
+      setIsSavingOverrides(true);
       patchTimerRef.current = window.setTimeout(() => {
         patchTimerRef.current = null;
-        void updateTrackBeatMapOverrides(apiBaseUrl, jobId, patch).catch(() => {
-          // Non-fatal persistence failure; local UI override remains active.
+        const changes = pending.current;
+        pending.current = {};
+        const task = saving.current.then(async () => {
+          try {
+            const saved = await updateTrackBeatMapOverrides(apiBaseUrl, jobId, changes);
+            setBeatMap(current => current && !current.grid
+              ? { ...current, revision: saved.revision } : current);
+            setError(null);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : 'Unable to save changes.');
+          }
+        });
+        saving.current = task;
+        void task.then(() => {
+          if (saving.current === task && patchTimerRef.current === null) setIsSavingOverrides(false);
         });
       }, 220);
     },
@@ -130,6 +153,12 @@ export function useTrackBeatMap(
     error,
     analyzeNow,
     updateOverrides,
+    isSavingOverrides,
+    acceptGrid: map => {
+      setBeatMap(map);
+      setError(null);
+      onBeatMapReady?.(map);
+    },
     resetOverrides,
   };
 }

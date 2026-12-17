@@ -321,6 +321,7 @@ export function DesktopTrackExtractionStudio() {
                 median_bpm: beatMap.beats.length > 0 ? beatMap.median_bpm : null,
                 dominant_beats_per_bar:
                   beatMap.beats.length > 0 ? beatMap.dominant_beats_per_bar : null,
+                dominant_beat_unit: beatMap.beats.length > 0 ? beatMap.dominant_beat_unit ?? 4 : null,
                 is_variable_tempo: beatMap.is_variable_tempo,
               }
             : job,

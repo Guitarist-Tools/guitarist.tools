@@ -1,5 +1,5 @@
 import type { Subdivision } from '../domain/types';
-import type { BeatMap, BeatMapOverrides, BeatMarker } from './types';
+import type { BeatMap, BeatMapOverrides, BeatMarker, GridAccent } from './types';
 
 export interface EffectiveBeat {
   readonly time: number;
@@ -8,6 +8,10 @@ export interface EffectiveBeat {
   readonly isDownbeat: boolean;
   readonly localBpm: number;
   readonly beatsPerBar: number;
+  readonly beatUnit?: number;
+  readonly accent?: GridAccent | null;
+  readonly groupStart?: boolean;
+  readonly groupOnly?: boolean;
 }
 
 export interface ScheduledClickEvent {
@@ -18,13 +22,16 @@ export interface ScheduledClickEvent {
   readonly beatInBar: number;
 }
 
-export interface ActiveBeatState {
-  readonly barIndex: number;
-  readonly beatInBar: number;
-  readonly beatsPerBar: number;
-  readonly localBpm: number;
-  readonly isDownbeat: boolean;
+export type ActiveBeatState = Omit<EffectiveBeat, 'time'>;
+
+/** Custom meter accents take precedence over the mixer's default downbeat preference. */
+export function beatClick(beat: ActiveBeatState, accentDownbeat = true): GridAccent {
+  if (beat.groupOnly && !beat.groupStart) return 'off';
+  return beat.accent ?? (accentDownbeat && beat.isDownbeat ? 'accent' : 'normal');
 }
+
+/** Suppress inaudibly dense bursts in both the live scheduler and pre-roll. */
+export const MIN_CLICK_SPACING_SEC = 0.045;
 
 const MIN_BPM = 30;
 const MAX_BPM = 300;
@@ -78,6 +85,10 @@ export function buildEffectiveBeats(
 ): readonly EffectiveBeat[] {
   if (!beatMap || beatMap.beats.length === 0) return [];
 
+  // A saved grid already contains the corrected timing and any interpolated written pulses.
+  // Neither the detector's ghost-hit filter nor legacy phase/feel controls apply here.
+  if (beatMap.grid) return beatMap.beats.map(toEffectiveBeat);
+
   const sanitized = sanitizeRawBeatMarkers(beatMap.beats, beatMap.median_bpm);
   const resolved = overrides ?? beatMap.overrides;
   const scaled = applyTempoMultiplier(
@@ -95,21 +106,27 @@ export function buildEffectiveBeats(
   }));
 }
 
+function toEffectiveBeat(beat: BeatMarker): EffectiveBeat {
+  return {
+    time: beat.time,
+    barIndex: beat.bar_index,
+    beatInBar: beat.beat_in_bar,
+    isDownbeat: beat.is_downbeat,
+    localBpm: beat.local_bpm,
+    beatsPerBar: beat.beats_per_bar,
+    beatUnit: beat.beat_unit ?? 4,
+    accent: beat.accent,
+    groupStart: beat.group_start,
+    groupOnly: beat.group_only,
+  };
+}
+
 function applyTempoMultiplier(
   beats: readonly BeatMarker[],
   multiplier: 0.5 | 1 | 2,
   dominantMeter: number,
 ): EffectiveBeat[] {
-  if (multiplier === 1) {
-    return beats.map((beat) => ({
-      time: beat.time,
-      barIndex: beat.bar_index,
-      beatInBar: beat.beat_in_bar,
-      isDownbeat: beat.is_downbeat,
-      localBpm: beat.local_bpm,
-      beatsPerBar: beat.beats_per_bar,
-    }));
-  }
+  if (multiplier === 1) return beats.map(toEffectiveBeat);
 
   const meter = Math.max(1, dominantMeter || 4);
   if (multiplier === 2) {
@@ -225,6 +242,7 @@ export function buildScheduledClickEvents(
   subdivision: Subdivision,
   windowStartSec: number,
   windowEndSec: number,
+  accentDownbeat = true,
 ): ScheduledClickEvent[] {
   if (effectiveBeats.length === 0 || windowEndSec <= windowStartSec) return [];
 
@@ -235,17 +253,20 @@ export function buildScheduledClickEvents(
     const beat = effectiveBeats[i]!;
     if (beat.time >= windowEndSec) break;
 
+    const click = beatClick(beat, accentDownbeat);
+    if (click === 'off') continue;
+
     if (beat.time >= windowStartSec) {
       events.push({
         time: beat.time,
         isBeat: true,
-        isAccent: beat.isDownbeat,
+        isAccent: click === 'accent',
         barIndex: beat.barIndex,
         beatInBar: beat.beatInBar,
       });
     }
 
-    if (subdivision > 1 && i + 1 < effectiveBeats.length) {
+    if (!beat.groupOnly && subdivision > 1 && i + 1 < effectiveBeats.length) {
       const interval = effectiveBeats[i + 1]!.time - beat.time;
       if (interval >= MIN_SUBDIVISION_INTERVAL_SEC && interval <= MAX_SUBDIVISION_INTERVAL_SEC) {
         for (let k = 1; k < subdivision; k++) {
@@ -275,14 +296,8 @@ export function findBeatStateAtTime(
   if (effectiveBeats.length === 0) return null;
 
   const idx = upperBoundBeatIndex(effectiveBeats, songTime) - 1;
-  const active = idx >= 0 ? effectiveBeats[idx]! : effectiveBeats[0]!;
-  return {
-    barIndex: active.barIndex,
-    beatInBar: active.beatInBar,
-    beatsPerBar: active.beatsPerBar,
-    localBpm: active.localBpm,
-    isDownbeat: active.isDownbeat,
-  };
+  // Keep a stable reference between pulses for live useSyncExternalStore readouts.
+  return effectiveBeats[Math.max(0, idx)]!;
 }
 
 /** Finds the nearest downbeat (Beat 1) timestamp for snap-to-bar waveform seeking. */

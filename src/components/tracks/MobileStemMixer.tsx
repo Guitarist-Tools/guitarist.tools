@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useLiveSongRig } from '../../audio/liveSongRigController';
 import { getSharedNativeLiveRig } from '../../audio/nativeLiveRig';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
@@ -15,6 +15,7 @@ import { useMobileRecorder } from '../../recordings/useMobileRecorder';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import type { TrackMixPresetPatch } from '../../state/practiceContext';
+import { findBeatStateAtTime, type EffectiveBeat } from '../../tracks/beatMapMath';
 import { computeMasterWaveformPeaks } from '../../tracks/audioWaveforms';
 import {
   computeMixPresetTargets,
@@ -27,7 +28,7 @@ import { useMobileLoopController } from '../../tracks/useMobileLoopController';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { GuitarMixMode, SmartMetronomeSettings, TrackJobRecord } from '../../tracks/types';
 import { buildSeparationToken } from '../../tracks/audioWaveforms';
-import { useMultiTrackAudio } from '../../tracks/useMultiTrackAudio';
+import { useMultiTrackAudio, type MultiTrackAudioController } from '../../tracks/useMultiTrackAudio';
 import { useSongAutoBalance } from '../../tracks/useSongAutoBalance';
 import { useTrackBeatMap } from '../../tracks/useTrackBeatMap';
 import { useMobileImmersive } from '../layout/mobileImmersiveContext';
@@ -57,6 +58,35 @@ interface MobileStemMixerProps {
   readonly onBackToLibrary: () => void;
   readonly onOpenRecordings?: (songId: string, songTitle: string) => void;
   readonly onRequestDelete?: (job: TrackJobRecord) => void;
+}
+
+/** Keep live meter changes local to the subtitle, away from the stem faders. */
+function MobileSongSubtitle({
+  audio,
+  beats,
+  job,
+  artist,
+  rigName,
+}: {
+  readonly audio: MultiTrackAudioController;
+  readonly beats: readonly EffectiveBeat[];
+  readonly job: TrackJobRecord;
+  readonly artist?: string | null;
+  readonly rigName?: string;
+}) {
+  const { t } = useI18n();
+  const readBeat = () => findBeatStateAtTime(beats, audio.getCurrentTime());
+  const active = useSyncExternalStore(audio.subscribeTime, readBeat, readBeat);
+  const bpm = active?.localBpm ?? job.median_bpm;
+  const meter = active?.beatsPerBar ?? job.dominant_beats_per_bar;
+  const unit = active?.beatUnit ?? job.dominant_beat_unit ?? 4;
+  const label = [
+    artist,
+    bpm ? t('songs.bpmValue', { bpm: Math.round(bpm * audio.playbackRate) }) : null,
+    meter ? `${meter}/${unit}` : null,
+    rigName,
+  ].filter(Boolean).join(' · ');
+  return label ? <span className={styles.songSub}>{label}</span> : null;
 }
 
 const DEFAULT_STEM_STATE = { volume: 1, isMuted: false, isSolo: false } as const;
@@ -449,14 +479,6 @@ export function MobileStemMixer({
   );
 
   const bpmNum = job.median_bpm ? Math.round(job.median_bpm * audio.playbackRate) : null;
-  const metaSubtitle = [
-    displayMeta.artist,
-    bpmNum ? t('songs.bpmValue', { bpm: bpmNum }) : null,
-    job.dominant_beats_per_bar ? `${job.dominant_beats_per_bar}/4` : null,
-    liveRig.activeRig ? liveRig.activeRig.name : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
 
   useEffect(() => {
     if (!mobileRecordingEnabled) return;
@@ -580,6 +602,7 @@ export function MobileStemMixer({
     setIsRecAudioLocked(true);
     const startSec =
       loop.loopEnabled && loop.loopRange ? loop.loopRange.startTime : audio.getCurrentTime();
+    const startBeat = findBeatStateAtTime(beatMapState.effectiveBeats, startSec);
     loopAnchorRef.current = startSec;
 
     const stemMix: StemMixEntry[] = visibleStems.map((stem) => {
@@ -607,16 +630,17 @@ export function MobileStemMixer({
         songStartSec: startSec,
         playbackRate: audio.playbackRate,
         rigName: activeRigLabel,
-        bpm: bpmNum ?? undefined,
+        bpm: startBeat ? Math.round(startBeat.localBpm * audio.playbackRate) : bpmNum ?? undefined,
         guitarGainDb,
         backingGainDb: 0,
         stemMix,
       },
       recCountInBars,
-      job.dominant_beats_per_bar ?? 4,
+      startBeat?.beatsPerBar ?? job.dominant_beats_per_bar ?? 4,
     );
   }, [
     audio,
+    beatMapState.effectiveBeats,
     bpmNum,
     captureMode,
     displayMeta.artist,
@@ -656,7 +680,13 @@ export function MobileStemMixer({
 
           <div className={styles.titleBlock}>
             <h1 className={styles.songTitle}>{displayMeta.title}</h1>
-            {metaSubtitle && <span className={styles.songSub}>{metaSubtitle}</span>}
+            <MobileSongSubtitle
+              audio={audio}
+              beats={beatMapState.effectiveBeats}
+              job={job}
+              artist={displayMeta.artist}
+              rigName={liveRig.activeRig?.name}
+            />
           </div>
 
           <div className={styles.portraitHeaderActions}>

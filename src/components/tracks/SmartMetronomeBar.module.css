@@ -88,6 +88,8 @@
 
   .beatDots {
     display: inline-flex;
+    flex-wrap: wrap;
+    max-inline-size: min(100%, 12rem);
     align-items: center;
     gap: 0.3rem;
     padding-inline: var(--space-1);

@@ -111,3 +111,67 @@ describe('beatMapMath', () => {
     expect(cleaned.map((b) => b.time)).toEqual([3.2, 3.7, 4.2]);
   });
 });
+
+describe('edited beat grids', () => {
+  function groupedBar(groupsOnly = false): BeatMap {
+    const groupStarts = [0, 2, 4];
+    const times = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75];
+    return {
+      ...makeVariableTempoBeatMap(),
+      grid: {
+        pulses: groupStarts.map(i => ({
+          time: times[i]!, source_time: times[i]!, downbeat: i === 0, pinned: i === 0,
+        })),
+        meters: [{
+          time: 0, beats: 7, unit: 8, pulse: 'group', groups: [2, 2, 3],
+          clicks: groupsOnly ? 'groups' : 'all',
+          accents: ['accent', 'normal', 'accent', 'normal', 'accent', 'normal', 'normal'],
+        }],
+        boundaries: [],
+        section_edges: [],
+      },
+      beats: times.map((time, i) => ({
+        time, bar_index: 0, beat_in_bar: i + 1, beats_per_bar: 7, beat_unit: 8,
+        is_downbeat: i === 0, local_bpm: 480, group_start: groupStarts.includes(i),
+        accent: groupStarts.includes(i) ? 'accent' : 'normal', group_only: groupsOnly,
+      })),
+    };
+  }
+
+  it('preserves all seven close pulses and their custom accents even with legacy overrides', () => {
+    const map = groupedBar();
+    const beats = buildEffectiveBeats(map, { tempo_multiplier: 2, downbeat_shift: 1, offset_ms: 40 });
+    expect(beats.map(b => b.time)).toEqual(map.beats.map(b => b.time));
+    const events = buildScheduledClickEvents(beats, 1, 0, 1, false);
+    expect(events).toHaveLength(7);
+    expect(events.filter(e => e.isAccent).map(e => e.beatInBar)).toEqual([1, 3, 5]);
+    expect(findBeatStateAtTime(beats, 0.55)).toMatchObject({
+      beatsPerBar: 7, beatUnit: 8, beatInBar: 5, isDownbeat: false,
+    });
+  });
+
+  it('plays only 2+2+3 group starts across adjacent scheduler windows', () => {
+    const beats = buildEffectiveBeats(groupedBar(true));
+    const events = [
+      ...buildScheduledClickEvents(beats, 4, 0, 0.25),
+      ...buildScheduledClickEvents(beats, 4, 0.25, 1),
+    ];
+    expect(events.map(e => e.time)).toEqual([0, 0.25, 0.5]);
+    expect(findNearestDownbeatTime(beats, 0.5)).toBe(0);
+  });
+
+  it('silences muted pulses and their subdivisions, and honors neutral downbeats', () => {
+    const beats = buildEffectiveBeats(groupedBar());
+    const edited = [
+      { ...beats[0]!, accent: 'normal' as const },
+      { ...beats[1]!, accent: 'off' as const },
+      beats[2]!,
+    ];
+    const events = buildScheduledClickEvents(edited, 2, 0, 0.3);
+    expect(events.map(e => [e.time, e.isAccent])).toEqual([
+      [0, false], [0.0625, false], [0.25, true],
+    ]);
+    const legacy = buildEffectiveBeats(makeVariableTempoBeatMap());
+    expect(buildScheduledClickEvents(legacy, 1, 0, 4, false).every(e => !e.isAccent)).toBe(true);
+  });
+});

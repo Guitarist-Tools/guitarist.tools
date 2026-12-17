@@ -1,4 +1,4 @@
-import type { EffectiveBeat } from './beatMapMath';
+import { beatClick, MIN_CLICK_SPACING_SEC, type EffectiveBeat } from './beatMapMath';
 
 export interface CountInClick {
   readonly index: number;
@@ -192,7 +192,8 @@ export function buildCountInPlan(
 
   let resolvedBpm = fallbackBpm && fallbackBpm > 0 ? fallbackBpm : DEFAULT_COUNT_IN_BPM;
   let resolvedBeatsPerBar =
-    fallbackBeatsPerBar && fallbackBeatsPerBar >= 2 ? fallbackBeatsPerBar : DEFAULT_BEATS_PER_BAR;
+    fallbackBeatsPerBar && fallbackBeatsPerBar >= 1 ? fallbackBeatsPerBar : DEFAULT_BEATS_PER_BAR;
+  let anchor: EffectiveBeat | undefined;
 
   if (effectiveBeats.length > 0) {
     // Pick the beat closest to (or immediately following) the playback start position
@@ -207,11 +208,16 @@ export function buildCountInPlan(
       if (beat.time > startSongTime + 2) break;
     }
     if (match.localBpm > 0) resolvedBpm = match.localBpm;
-    if (match.beatsPerBar >= 2) resolvedBeatsPerBar = match.beatsPerBar;
+    if (match.beatsPerBar >= 1) resolvedBeatsPerBar = match.beatsPerBar;
+    anchor = match;
   }
 
-  const bpm = Math.max(25, Math.min(320, resolvedBpm * safeRate));
-  const beatsPerBar = Math.max(2, Math.min(7, Math.round(resolvedBeatsPerBar)));
+  // A written pulse can be an eighth or a sixteenth. Apply practice speed after
+  // resolving the pulse tempo so the count-in and the first bar stay in phase.
+  const bpm = anchor?.accent != null
+    ? Math.max(1, resolvedBpm * safeRate)
+    : Math.max(25, Math.min(320, resolvedBpm * safeRate));
+  const beatsPerBar = Math.max(1, Math.min(32, Math.round(resolvedBeatsPerBar)));
   const beatDurationSec = 60 / bpm;
   const totalBeats = beatsPerBar * countInBars;
   const totalDurationSec = totalBeats * beatDurationSec;
@@ -229,14 +235,27 @@ export function buildCountInPlan(
     }
   }
 
+  // Group-only clicks leave silent written beats in place, preserving the full bar duration.
+  const pattern = new Map<number, EffectiveBeat>();
+  if (anchor?.accent != null || anchor?.groupOnly) {
+    for (const beat of effectiveBeats) {
+      if (beat.barIndex === anchor.barIndex) pattern.set(beat.beatInBar, beat);
+    }
+  }
   const clicks: CountInClick[] = [];
   for (let i = 0; i < totalBeats; i++) {
     const beatInBar = (i % beatsPerBar) + 1;
+    const beat = pattern.get(beatInBar);
+    const click = beat ? beatClick(beat) : beatInBar === 1 ? 'accent' : 'normal';
+    if (click === 'off' || (!beat && anchor?.groupOnly)) continue;
+    const offsetSeconds = i * beatDurationSec;
+    const previous = clicks.at(-1);
+    if (previous && offsetSeconds - previous.offsetSeconds < MIN_CLICK_SPACING_SEC) continue;
     clicks.push({
       index: i,
       beatInBar,
-      isAccent: beatInBar === 1,
-      offsetSeconds: i * beatDurationSec,
+      isAccent: click === 'accent',
+      offsetSeconds,
     });
   }
 

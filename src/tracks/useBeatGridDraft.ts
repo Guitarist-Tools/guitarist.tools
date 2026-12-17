@@ -32,7 +32,6 @@ export function useBeatGridDraft(
   }));
   const [rendered, setRendered] = useState<ResponseState>();
   const [proposal, setProposal] = useState<ResponseState>();
-  const [reanalyze, setReanalyze] = useState(false);
   const [compare, setCompare] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -40,40 +39,46 @@ export function useBeatGridDraft(
   const request = entry.grid;
   const [revision] = useState(original.revision ?? 0);
   const dirty = request !== initial;
-  const response = reanalyze ? proposal : rendered;
-  const current = response?.request === request ? response : undefined;
+  const current = rendered?.request === request ? rendered : undefined;
+  const analysis = proposal?.request === request ? proposal : undefined;
+  const analyzing = !!analysis && !analysis.result && analysis.error === undefined;
 
   useEffect(() => {
     // A quick undo/redo may restore the last rendered draft. Do not race a
     // delayed, redundant preview against Apply (which increments the revision).
-    if (current) return;
+    if (current && !analyzing) return;
     const controller = new AbortController();
-    const deliver = reanalyze ? setProposal : setRendered;
+    const deliver = analyzing ? setProposal : setRendered;
     const timer = window.setTimeout(() => {
-      void previewBeatGrid(apiBaseUrl, jobId, { grid: request, revision }, reanalyze, controller.signal)
+      void previewBeatGrid(apiBaseUrl, jobId, { grid: request, revision }, analyzing, controller.signal)
         .then(result => {
           if (!controller.signal.aborted) deliver({ request, result });
         })
         .catch((error: Error) => {
           if (!controller.signal.aborted) deliver({ request, error: error.message });
         });
-    }, reanalyze ? 0 : 50);
+    }, analyzing ? 0 : 50);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [apiBaseUrl, jobId, request, reanalyze, revision, current]);
+  }, [apiBaseUrl, jobId, request, analyzing, revision, current]);
 
-  const result = current?.result;
-  const conflicts = result?.conflicts ?? [];
-  const base = rendered?.request === request ? rendered.result?.map : undefined;
-  // Keep playing the last rendered grid while the local engine projects a new edit.
-  const map = (compare ? base : result?.map) ?? rendered?.result?.map ?? original;
-  const grid = (compare ? base : result?.map)?.grid ?? base?.grid ?? request;
-  const ready = Boolean(result && !conflicts.length && !saving);
+  // Only a usable proposal opens read-only comparison. An empty result or an
+  // analysis error must leave the editable draft, its audio and history intact.
+  const base = current?.result?.map;
+  const result = analysis?.result;
   const previous = base?.grid?.pulses ?? request.pulses;
-  const changes = useMemo(() => reanalyze ? result?.map.grid?.pulses.flatMap((p, i) =>
-    p.downbeat === previous[i]?.downbeat ? [] : [i]) ?? [] : [], [reanalyze, result, previous]);
+  const changes = useMemo(() => result?.conflicts.length ? [] :
+    result?.map.grid?.pulses.flatMap((p, i) => p.downbeat === previous[i]?.downbeat ? [] : [i]) ?? [],
+  [result, previous]);
+  const reviewing = changes.length > 0;
+  const noChanges = !!result && !result.conflicts.length && !reviewing;
+  const proposed = reviewing && !compare ? result?.map : undefined;
+  const map = proposed ?? rendered?.result?.map ?? original;
+  const grid = proposed?.grid ?? base?.grid ?? request;
+  const conflicts = current?.result?.conflicts ?? [];
+  const ready = Boolean(base && !conflicts.length && !analyzing && !saving);
 
   const select = useCallback((selected: number) => {
     setHistory(state => ({ ...state, entry: { ...state.entry, selected } }));
@@ -81,22 +86,21 @@ export function useBeatGridDraft(
   }, []);
 
   function cancelProposal() {
-    setReanalyze(false);
     setProposal(undefined);
     setCompare(false);
     setMessage('');
   }
 
   function edit(next: BeatGrid, selected = entry.selected) {
-    if (saving || reanalyze || next === grid) return;
-    setMessage('');
+    if (saving || reviewing || next === grid) return;
+    cancelProposal();
     setHistory({
       past: [...past.slice(-99), entry], entry: { grid: next, selected }, future: [],
     });
   }
 
   function keepProposal() {
-    if (!ready || !result?.map.grid || !reanalyze) return;
+    if (!ready || !result?.map.grid || !reviewing || compare) return;
     const next = result.map.grid;
     setHistory({
       past: [...past.slice(-99), entry], entry: { grid: next, selected: entry.selected }, future: [],
@@ -105,8 +109,8 @@ export function useBeatGridDraft(
   }
 
   function step(direction: -1 | 1) {
-    if (saving || reanalyze) return;
-    setMessage('');
+    if (saving || reviewing) return;
+    cancelProposal();
     if (direction === -1 && past.length) {
       setHistory({ past: past.slice(0, -1), entry: past.at(-1)!, future: [entry, ...future] });
     } else if (direction === 1 && future.length) {
@@ -115,9 +119,9 @@ export function useBeatGridDraft(
   }
 
   async function save() {
-    if (!dirty || reanalyze || !ready) return false;
+    if (!dirty || reviewing || !ready) return false;
+    cancelProposal();
     setSaving(true);
-    setMessage('');
     try {
       const saved = await saveBeatGrid(apiBaseUrl, jobId, { revision, grid });
       onSave(saved);
@@ -130,11 +134,16 @@ export function useBeatGridDraft(
   }
 
   return {
-    grid, map, previous, changes, before: base, after: result?.map, compare, setCompare, saving, reanalyze, select,
+    grid, map, previous, changes, before: base, after: result?.map, compare, setCompare, saving, reviewing, select,
     selected: entry.selected, canUndo: !!past.length, canRedo: !!future.length, step, edit,
     dirty, save, ready, keepProposal, cancelProposal,
-    analyze: () => { setMessage(''); setReanalyze(true); },
-    error: current?.error, retry: () => reanalyze ? setProposal(undefined) : setRendered(undefined),
-    pending: !current, conflicts, message, setMessage,
+    analyze: () => {
+      if (!ready || reviewing) return;
+      setMessage('');
+      setProposal({ request });
+    },
+    analyzing, noChanges, analysisError: analysis?.error || result?.conflicts[0],
+    error: current?.error, retry: () => setRendered(undefined),
+    conflicts, message, setMessage,
   };
 }

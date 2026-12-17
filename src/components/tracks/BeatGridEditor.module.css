@@ -64,7 +64,7 @@
   .fields,
   .signature,
   .analysis,
-  .error {
+  .notice {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -169,7 +169,17 @@
     font-weight: var(--weight-semibold);
   }
 
-  .error, .fields small {
+  .notice {
+    flex: none;
+    padding: var(--space-2) var(--space-4);
+    background: var(--accent-soft);
+    border-block-end: 1px solid var(--border-subtle);
+    font-size: var(--text-xs);
+  }
+
+  .notice span { flex: 1 1 16rem; }
+  .notice[role='alert'] { background: var(--status-danger-soft); }
+  .notice[role='alert'] span, .fields small {
     color: var(--status-danger);
     font-size: var(--text-xs);
   }
@@ -201,6 +211,11 @@
     align-items: stretch;
     min-inline-size: 0;
     gap: var(--space-3);
+  }
+
+  .inspectors fieldset:focus {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
   }
 
   .inspectors fieldset {

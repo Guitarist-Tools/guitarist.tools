@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  changeMeter, defaultGroups, initialBeatGrid, insertPulse, meterAt, moveBarline, movePulse,
+  changeMeter, defaultGroups, findMeterConflict, initialBeatGrid, insertPulse, meterAt, moveBarline, movePulse,
   parseBeatTime, parseGroups, patternFor, removePulse, setBarline,
 } from './beatGridEdits';
 import type { BeatGrid, BeatMap, GridMeter } from './types';
@@ -44,6 +44,19 @@ describe('manual beat corrections', () => {
     expect(meterAt({ ...grid, boundaries: [2] }, 2)).toBeUndefined();
     expect(meterAt(changeMeter(grid, 2, { ...meter, unit: 16 }), 2)?.unit).toBe(16);
     expect(meterAt(changeMeter(grid, 1), 1)).toBeUndefined();
+  });
+  it('locates conflicting pins for written or grouped pulses and respects both kinds of boundary', () => {
+    const metered = changeMeter({ ...grid, section_edges: [] }, 1, {
+      ...meter, beats: 5, groups: [3, 2], accents: patternFor([3, 2]),
+    });
+    const pinned = setBarline(metered, 5, true);
+    expect(findMeterConflict(pinned)).toMatchObject({ start: 1, pin: 5 });
+    expect(findMeterConflict({ ...pinned, boundaries: [5] })).toBeUndefined();
+    expect(findMeterConflict({ ...pinned, section_edges: [4.5] })).toBeUndefined();
+    const grouped = changeMeter(pinned, 1, { ...pinned.meters[0]!, pulse: 'group' });
+    expect(findMeterConflict(grouped)).toBeUndefined();
+    expect(findMeterConflict(setBarline(grouped, 3, false))).toMatchObject({ start: 1, pin: 3 });
+    expect(findMeterConflict(changeMeter(pinned, 1))).toBeUndefined();
   });
   it('uses the active time offset and only saved practice section edges', () => {
     const map: BeatMap = {

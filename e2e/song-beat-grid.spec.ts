@@ -5,7 +5,7 @@ import {
 } from './desktop-harness';
 import { gotoAppRoute, stubExternalNetwork } from './helpers';
 
-async function openEditor(page: Page) {
+async function openEditor(page: Page, scenario?: 'unchanged' | 'conflict') {
   await stubExternalNetwork(page);
   await installDesktopHarness(page, { initialStemIds: ['drums', 'bass'] });
   const base = MOCK_TRACKS_API_URL + '/jobs/' + MOCK_SONG_JOB_ID;
@@ -36,9 +36,12 @@ async function openEditor(page: Page) {
   // The engine has separate inference tests. Here we exercise the preview/save contract.
   await page.route(base + '/beat-map/preview', async route => {
     const { grid, reanalyze } = route.request().postDataJSON() as { grid: BeatGrid; reanalyze: boolean };
-    const pulses = grid.pulses.map((p, i) => reanalyze && (i === 8 || i === 9)
+    const pulses = grid.pulses.map((p, i) => scenario !== 'unchanged' && reanalyze && (i === 8 || i === 9)
       ? { ...p, downbeat: i === 9 } : p);
-    await route.fulfill({ json: { map: { ...map, grid: { ...grid, pulses } }, conflicts: [] } });
+    const conflict = scenario === 'conflict' && grid.meters[0]?.beats === 5 && grid.pulses[4]?.pinned;
+    await route.fulfill({ json: {
+      map: { ...map, grid: { ...grid, pulses } }, conflicts: conflict ? ['Conflicting pin'] : [],
+    } });
   });
   await gotoAppRoute(page, '#/track-extraction');
   await page.getByText('Neon Riff (Studio Session)', { exact: true }).first().click();
@@ -187,5 +190,86 @@ test('right-click edits the targeted beat and meter, with undo and keyboard acce
   await expect(editor).toBeHidden();
   expect(saves[0]!.meters[0]).toMatchObject({ time: 6.501, beats: 7, unit: 8 });
   expect(saves[0]!.pulses[13]).toMatchObject({ time: 6.501, pinned: true, downbeat: true });
+  expect(errors).toEqual([]);
+});
+
+test('a meter conflict stays visible above a tall waveform and keeps the draft editable', async ({ page }) => {
+  const { editor, button, errors, saves } = await openEditor(page, 'conflict');
+  const resize = editor.getByRole('separator', { name: 'Resize waveform' });
+  for (let i = 0; i < 24; i++) await resize.press('ArrowDown');
+  await editor.getByRole('combobox', { name: 'Time signature' }).selectOption('5');
+  await editor.getByRole('combobox', { name: 'Note value' }).selectOption('8');
+  await editor.locator('[data-beat="4"]').click({ button: 'right' });
+  await editor.getByRole('dialog').getByRole('button', { name: 'Pin', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const alert = editor.getByRole('alert');
+  await expect(alert).toContainText('5/8');
+  await expect(alert).toContainText('0:02.000');
+  await expect(alert).toBeInViewport();
+  await expect(button('Re-analyze')).toBeDisabled();
+  await expect(button('Apply')).toBeDisabled();
+  await expect(button('Undo')).toBeEnabled();
+  await button('Go to meter').click();
+  await expect(button('Clear meter here')).toBeInViewport();
+  await button('Go to pinned beat').click();
+  await expect(button('Unpin')).toBeInViewport();
+  await button('Go to meter').click();
+  await button('Clear meter here').click();
+  await expect(alert).toBeHidden();
+  await expect(button('Re-analyze')).toBeEnabled();
+  await expect(editor.locator('[data-beat="4"]')).toContainText('◆');
+  await button('Re-analyze').click();
+  await button('Back to editing').click();
+  await expect(button('Undo')).toBeEnabled();
+  await expect(editor.locator('[data-beat="4"]')).toContainText('◆');
+  expect(saves).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
+test('an empty proposal preserves right-click, undo, redo and Apply', async ({ page }) => {
+  const { editor, button, errors, saves } = await openEditor(page, 'unchanged');
+  await button('Pin').click();
+  await button('Re-analyze').click();
+  await expect(editor.getByText('No barline changes suggested.')).toBeVisible();
+  await expect(button('Keep changes')).toHaveCount(0);
+  await expect(button('Apply')).toBeEnabled();
+  await button('Undo').click();
+  await expect(button('Pin')).toBeEnabled();
+  await button('Redo').click();
+  await editor.locator('[data-beat="0"]').click({ button: 'right' });
+  await expect(editor.getByRole('dialog').getByRole('button', { name: 'Unpin' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await button('Apply').click();
+  await expect(editor).toBeHidden();
+  expect(saves[0]!.pulses[0]!.pinned).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('a failed or delayed analysis cannot trap the editor or replace a newer edit', async ({ page }) => {
+  const { editor, button, base, errors, saves } = await openEditor(page);
+  const path = base + '/beat-map/preview';
+  await button('Pin').click();
+  await expect(button('Re-analyze')).toBeEnabled();
+  await page.route(path, route => route.fulfill({ status: 503, json: { detail: 'Engine offline' } }), { times: 1 });
+  await button('Re-analyze').click();
+  await expect(editor.getByRole('alert')).toContainText('Engine offline');
+  await expect(button('Undo')).toBeEnabled();
+  await expect(button('Apply')).toBeEnabled();
+  let release!: () => void;
+  const delay = new Promise<void>(resolve => { release = resolve; });
+  await page.route(path, async route => { await delay; await route.fallback(); }, { times: 1 });
+  const started = page.waitForRequest(req => req.url() === path && req.postDataJSON().reanalyze);
+  await button('Re-analyze').click();
+  await started;
+  await expect(editor.getByText('Checking barlines…')).toBeVisible();
+  try {
+    await button('+1 ms').click();
+  } finally {
+    release();
+  }
+  await expect(button('Apply')).toBeEnabled();
+  await expect(button('Keep changes')).toHaveCount(0);
+  await expect(editor.getByRole('textbox', { name: 'Time' })).toHaveValue('0:00.001');
+  expect(saves).toHaveLength(0);
   expect(errors).toEqual([]);
 });

@@ -88,6 +88,21 @@ export function meterAt(grid: BeatGrid, time: number): GridMeter | undefined {
   return last;
 }
 
+// Locate the first engine-reported pin conflict without parsing its message.
+export function findMeterConflict(grid: BeatGrid) {
+  for (let pin = 0; pin < grid.pulses.length; pin++) {
+    const pulse = grid.pulses[pin]!;
+    if (!pulse.pinned) continue;
+    const meter = meterAt(grid, pulse.time);
+    if (!meter) continue;
+    const start = grid.pulses.findIndex(p => p.time === meter.time);
+    const width = meter.pulse === 'group' ? meter.groups.length : meter.beats;
+    if (start >= 0 && pulse.downbeat !== ((pin - start) % width === 0)) {
+      return { pin, start, meter };
+    }
+  }
+}
+
 export function defaultGroups(beats: number, unit: number): number[] {
   if (beats === 7) return [2, 2, 3];
   if (beats === 5) return [3, 2];

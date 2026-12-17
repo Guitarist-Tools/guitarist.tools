@@ -49,10 +49,12 @@ export function LiveInputCleanupRow({
     <div className={`${styles.cleanupRow} ${hasOsGain ? styles.cleanupRowThree : styles.cleanupRowTwo}`}>
       {hasOsGain && (
         <div className={`${styles.field} ${styles.fieldWide}`}>
-          <label htmlFor={gainId} className={styles.cleanupLabelRow}>
-            <span>{t('rig.live.osInputGain')}</span>
-            <span className={styles.cleanupReadout}>{gainReadout}</span>
-          </label>
+          <div className={styles.cleanupLabelRow}>
+            <label htmlFor={gainId}>{t('rig.live.osInputGain')}</label>
+            <span className={styles.cleanupReadout} aria-hidden="true">
+              {gainReadout}
+            </span>
+          </div>
           <input
             id={gainId}
             type="range"

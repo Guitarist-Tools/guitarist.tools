@@ -24,8 +24,10 @@ export interface RotaryKnobProps {
   displayValue?: string;
   /** Optional unit suffix appended when `displayValue` is omitted. */
   unit?: string;
-  /** Accent color for the active value arc & indicator (CSS color or var()). */
-  accentColor?: string;
+  /** Accent color for the active value arc & indicator (CSS color/var or theme-calibrated pair). */
+  accentColor?: string | { readonly light: string; readonly dark: string };
+  /** Optional explicit high-contrast color for the pointer indicator on the dark knob cap. */
+  indicatorColor?: string;
   /** Draws the active arc from center (`0`) instead of from `min` (great for -20..+20 dB). */
   bipolar?: boolean;
   /** Optional size variant (`sm` for compact multi-knob banks, `md` default). */
@@ -63,6 +65,7 @@ export function RotaryKnob({
   displayValue,
   unit = '',
   accentColor = 'var(--accent-primary)',
+  indicatorColor,
   bipolar = false,
   size = 'md',
   disabled = false,
@@ -172,12 +175,24 @@ export function RotaryKnob({
   const activeLength = Math.max(0, (arcEndNorm - arcStartNorm) * ARC_SPAN);
   const startRotationDeg = 135 + arcStartNorm * 270;
 
+  const accentVars: Record<string, string> =
+    typeof accentColor === 'string'
+      ? {
+          '--knob-accent': accentColor,
+          ...(indicatorColor ? { '--knob-indicator': indicatorColor } : {}),
+        }
+      : {
+          '--knob-accent-light': accentColor.light,
+          '--knob-accent-dark': accentColor.dark,
+          '--knob-indicator': indicatorColor ?? accentColor.dark,
+        };
+
   return (
     <div
       className={`${styles.knobCard} ${size === 'sm' ? styles.knobCardSm : ''} ${
         dragging ? styles.knobCardDragging : ''
       } ${disabled ? styles.knobCardDisabled : ''}`}
-      style={{ '--knob-accent': accentColor } as CSSProperties}
+      style={accentVars as CSSProperties}
     >
       <div
         role="slider"

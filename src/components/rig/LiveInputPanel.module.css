@@ -268,8 +268,7 @@
   }
 
   .alertSlot {
-    block-size: 1.75rem;
-    min-block-size: 1.75rem;
+    min-block-size: max(2rem, var(--target-size));
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
@@ -307,9 +306,9 @@
 
   .alertActionBtn {
     flex-shrink: 0;
-    min-block-size: 1.5rem;
-    block-size: 1.5rem;
-    padding-block: 0;
+    min-block-size: max(2rem, var(--target-size));
+    block-size: auto;
+    padding-block: var(--space-1);
     padding-inline: var(--space-2);
     font-size: var(--text-xs);
   }
@@ -379,6 +378,15 @@
     .cleanupRowThree,
     .cleanupRowTwo {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (pointer: coarse) {
+    .alertSlot {
+      block-size: auto;
+      min-block-size: var(--target-size);
+      flex-wrap: wrap;
+      overflow: visible;
     }
   }
 
@@ -457,7 +465,7 @@
 
     .alertActionBtn {
       block-size: auto;
-      min-block-size: var(--target-size);
+      min-block-size: max(2rem, var(--target-size));
     }
   }
 

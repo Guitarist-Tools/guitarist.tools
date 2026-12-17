@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import {
   formatCompactCount,
   formatGearBadge,
@@ -371,10 +371,26 @@ export function Tone3000CompactAccountMenu({
   const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const pendingOpenFocusRef = useRef<'first' | 'last'>('first');
   const menuId = useId();
+
+  const getEnabledMenuItems = (): HTMLButtonElement[] => {
+    const menu = menuRef.current;
+    if (!menu) return [];
+    return Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).filter(
+      (el) => !el.disabled && el.getAttribute('aria-disabled') !== 'true',
+    );
+  };
 
   useEffect(() => {
     if (!menuOpen) return;
+    const items = getEnabledMenuItems();
+    const initial = pendingOpenFocusRef.current === 'last' ? items[items.length - 1] : items[0];
+    pendingOpenFocusRef.current = 'first';
+    initial?.focus({ preventScroll: true });
+
     const onPointerDown = (ev: PointerEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(ev.target as Node)) {
         setMenuOpen(false);
@@ -384,6 +400,14 @@ export function Tone3000CompactAccountMenu({
       if (ev.key === 'Escape') {
         ev.preventDefault();
         ev.stopPropagation();
+        setMenuOpen(false);
+        triggerRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      if (ev.key === 'Tab') {
+        if (menuRef.current?.contains(ev.target as Node)) {
+          triggerRef.current?.focus({ preventScroll: true });
+        }
         setMenuOpen(false);
       }
     };
@@ -395,9 +419,39 @@ export function Tone3000CompactAccountMenu({
     };
   }, [menuOpen]);
 
+  const handleMenuKeyDown = (ev: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (ev.key === 'Tab') {
+      if (menuRef.current?.contains(ev.target as Node)) {
+        triggerRef.current?.focus({ preventScroll: true });
+      }
+      setMenuOpen(false);
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(ev.key)) return;
+    const items = getEnabledMenuItems();
+    if (items.length === 0) return;
+
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      ev.key === 'Home'
+        ? 0
+        : ev.key === 'End'
+          ? items.length - 1
+          : current < 0
+            ? ev.key === 'ArrowUp'
+              ? items.length - 1
+              : 0
+            : (current + (ev.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+
+    ev.preventDefault();
+    ev.stopPropagation();
+    items[next]?.focus({ preventScroll: true });
+  };
+
   return (
     <div ref={wrapRef} className={styles.accountMenuWrap}>
       <button
+        ref={triggerRef}
         type="button"
         className={styles.accountMenuTrigger}
         aria-label={`@${username} — ${t('tone3k.accountMenuAria')}`}
@@ -405,7 +459,17 @@ export function Tone3000CompactAccountMenu({
         aria-expanded={menuOpen}
         aria-controls={menuOpen ? menuId : undefined}
         title={t('tone3k.signedInTitle', { username })}
-        onClick={() => setMenuOpen((prev) => !prev)}
+        onClick={() => {
+          pendingOpenFocusRef.current = 'first';
+          setMenuOpen((prev) => !prev);
+        }}
+        onKeyDown={(ev) => {
+          if (!menuOpen && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+            ev.preventDefault();
+            pendingOpenFocusRef.current = ev.key === 'ArrowUp' ? 'last' : 'first';
+            setMenuOpen(true);
+          }
+        }}
       >
         <span className="material-symbols-outlined" aria-hidden="true">
           account_circle
@@ -417,11 +481,19 @@ export function Tone3000CompactAccountMenu({
       </button>
 
       {menuOpen && (
-        <div id={menuId} role="menu" className={styles.accountMenuPopover}>
+        <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-label={t('tone3k.accountMenuAria')}
+          className={styles.accountMenuPopover}
+          onKeyDown={handleMenuKeyDown}
+        >
           {!authBusy && (
             <button
               type="button"
               role="menuitem"
+              tabIndex={-1}
               className={styles.accountMenuItem}
               onClick={() => {
                 setMenuOpen(false);
@@ -437,6 +509,7 @@ export function Tone3000CompactAccountMenu({
           <button
             type="button"
             role="menuitem"
+            tabIndex={-1}
             className={styles.accountMenuItem}
             onClick={() => {
               setMenuOpen(false);
@@ -452,6 +525,7 @@ export function Tone3000CompactAccountMenu({
           <button
             type="button"
             role="menuitem"
+            tabIndex={-1}
             className={`${styles.accountMenuItem} ${styles.accountMenuDanger}`}
             disabled={busyModelId !== null}
             onClick={() => {

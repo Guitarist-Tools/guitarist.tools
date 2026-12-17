@@ -768,7 +768,7 @@ export default function RigBuilderPage() {
                 size="sm"
                 icon="cloud_download"
                 className={styles.phoneT3kBtn}
-                aria-label={t('rig.browseTone')}
+                aria-label={`T3K — ${t('rig.browseTone')}`}
                 title={t('rig.browseTone')}
                 onClick={() => setT3kModalOpen(true)}
               >

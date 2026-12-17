@@ -1,5 +1,7 @@
 @layer components {
   .knobCard {
+    --knob-arc: var(--knob-accent-light, var(--knob-accent, var(--accent-primary)));
+    --knob-ind: var(--knob-indicator, var(--accent-on-dark));
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -15,13 +17,17 @@
       background-color var(--duration-fast) var(--ease-standard);
   }
 
+  :global(:root[data-theme='dark']) .knobCard {
+    --knob-arc: var(--knob-accent-dark, var(--knob-accent, var(--accent-primary)));
+  }
+
   .knobCard:hover:not(.knobCardDisabled) {
     border-color: var(--border-strong);
   }
 
   .knobCardDragging {
-    border-color: var(--knob-accent, var(--accent-primary));
-    background: color-mix(in oklab, var(--knob-accent, var(--accent-primary)) 7%, var(--surface-sunken));
+    border-color: var(--knob-arc);
+    background: color-mix(in oklab, var(--knob-arc) 7%, var(--surface-sunken));
   }
 
   .knobCardDisabled {
@@ -71,7 +77,7 @@
   }
 
   .valueArc {
-    stroke: var(--knob-accent, var(--accent-primary));
+    stroke: var(--knob-arc);
     stroke-width: 3.6;
     stroke-linecap: round;
   }
@@ -100,8 +106,8 @@
     block-size: 36%;
     transform: translateX(-50%);
     border-radius: var(--radius-full);
-    background: var(--knob-accent, var(--accent-primary));
-    box-shadow: 0 0 6px color-mix(in oklab, var(--knob-accent, var(--accent-primary)) 60%, transparent);
+    background: var(--knob-ind);
+    box-shadow: 0 0 6px color-mix(in oklab, var(--knob-ind) 60%, transparent);
   }
 
   .meta {

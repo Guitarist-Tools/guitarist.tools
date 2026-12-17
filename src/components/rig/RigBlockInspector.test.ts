@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import {
   createDefaultPedalboard,
   createDefaultPedalboardForInstrument,
+  createPedalInstance,
 } from '../../domain/pedalboard';
+import { PEDAL_HARDWARE } from './pedalVisuals';
 import { I18nProvider } from '../../i18n/I18nProvider';
 import { PracticeContext, type PracticeContextValue } from '../../state/practiceContext';
 import { createInitialPracticeData } from '../../state/storage';
@@ -13,6 +15,7 @@ import { RigBlockInspector } from './RigBlockInspector';
 function renderInspector(
   board: ReturnType<typeof createDefaultPedalboard>,
   instrument: 'guitar' | 'bass' = 'guitar',
+  selectedBlock: Parameters<typeof RigBlockInspector>[0]['selectedBlock'] = { kind: 'nam-amp' },
 ): string {
   const base = createInitialPracticeData();
   const data = {
@@ -29,7 +32,7 @@ function renderInspector(
         null,
         createElement(RigBlockInspector, {
           board,
-          selectedBlock: { kind: 'nam-amp' },
+          selectedBlock,
           namStatus: { state: 'ready' },
           onChangeBoard: () => undefined,
         }),
@@ -61,5 +64,14 @@ describe('RigBlockInspector voicing & pickup controls', () => {
     expect(html).toContain('J-Bass');
     expect(html).toContain('Active HB');
     expect(html).not.toContain('Bridge HB');
+  });
+
+  it('passes theme-calibrated knob light/dark/indicator tokens for pedal rotary controls', () => {
+    const pedal = createPedalInstance('rat', { id: 'rat-1', position: 'pre' });
+    const board = { ...createDefaultPedalboard(), pedals: [pedal] };
+    const html = renderInspector(board, 'guitar', { kind: 'pedal', id: 'rat-1' });
+    expect(html).toContain(`--knob-accent-light:${PEDAL_HARDWARE.rat.knobAccentLight}`);
+    expect(html).toContain(`--knob-accent-dark:${PEDAL_HARDWARE.rat.knobAccentDark}`);
+    expect(html).toContain(`--knob-indicator:${PEDAL_HARDWARE.rat.knobAccentDark}`);
   });
 });

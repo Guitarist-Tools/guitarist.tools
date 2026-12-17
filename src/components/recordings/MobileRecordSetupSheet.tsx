@@ -88,7 +88,7 @@ export const LiveSetupInputMeter = memo(function LiveSetupInputMeter({
     if (!isNativeAvailable) return;
     const engine = getSharedNativeLiveRig();
     const timer = window.setInterval(() => {
-      const next = engine.getSnapshot().rig?.inputPeak ?? 0;
+      const next = engine.getLiveInputPeak?.() ?? engine.getSnapshot().rig?.inputPeak ?? 0;
       setPeak((prev) => (prev === next ? prev : next));
     }, SETUP_METER_POLL_MS);
     return () => {

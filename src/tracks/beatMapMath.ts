@@ -9,6 +9,7 @@ export interface EffectiveBeat {
   readonly localBpm: number;
   readonly beatsPerBar: number;
   readonly beatUnit?: number;
+  readonly unmeasured?: boolean;
   readonly accent?: GridAccent | null;
   readonly groupStart?: boolean;
   readonly groupOnly?: boolean;
@@ -115,6 +116,7 @@ function toEffectiveBeat(beat: BeatMarker): EffectiveBeat {
     localBpm: beat.local_bpm,
     beatsPerBar: beat.beats_per_bar,
     beatUnit: beat.beat_unit ?? 4,
+    unmeasured: beat.unmeasured,
     accent: beat.accent,
     groupStart: beat.group_start,
     groupOnly: beat.group_only,

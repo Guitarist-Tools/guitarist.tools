@@ -82,23 +82,48 @@ export function moveBarline(grid: BeatGrid, from: number, to: number): BeatGrid 
     .sort((a, b) => a.time - b.time) };
 }
 
-export function meterAt(grid: BeatGrid, time: number): GridMeter | undefined {
-  const last = grid.meters.filter(m => m.time <= time).at(-1);
-  if (!last || [...grid.boundaries, ...grid.section_edges].some(t => t > last.time && t <= time)) return;
-  return last;
+// Clearing bar metadata must not touch physical pulses, edited timing or the
+// reference back to the detector. A single undo recovers the previous layout.
+export function clearBars(grid: BeatGrid, first?: number): BeatGrid {
+  return {
+    ...grid, rebuild_bars: true, meters: [],
+    pulses: grid.pulses.map(({ time, source_time }, index) => ({
+      time, source_time, downbeat: index === first, pinned: index === first,
+    })),
+  };
 }
 
-// Locate the first engine-reported pin conflict without parsing its message.
+function meterWidth(meter: GridMeter) {
+  return meter.pulse === 'group' ? meter.groups.length : meter.beats;
+}
+
+// A one-bar override restarts a continuing meter on the next pulse after
+// the override. Both explicit and saved section edges stop inheritance.
+function meterSpanAt(grid: BeatGrid, time: number) {
+  const lastEdge = Math.max(-1, ...grid.boundaries.filter(t => t <= time),
+    ...grid.section_edges.filter(t => t <= time));
+  const candidates = grid.meters.filter(m => m.time >= lastEdge && m.time <= time);
+  const last = candidates.at(-1);
+  if (!last) return;
+  const start = grid.pulses.findIndex(p => p.time === last.time);
+  const end = start + meterWidth(last);
+  if (!last.one_bar || (grid.pulses[end]?.time ?? Infinity) > time) return { meter: last, start };
+  const prior = candidates.filter(m => !m.one_bar).at(-1);
+  if (prior) return { meter: prior, start: end };
+}
+
+export function meterAt(grid: BeatGrid, time: number): GridMeter | undefined {
+  return meterSpanAt(grid, time)?.meter;
+}
+
 export function findMeterConflict(grid: BeatGrid) {
   for (let pin = 0; pin < grid.pulses.length; pin++) {
     const pulse = grid.pulses[pin]!;
     if (!pulse.pinned) continue;
-    const meter = meterAt(grid, pulse.time);
-    if (!meter) continue;
-    const start = grid.pulses.findIndex(p => p.time === meter.time);
-    const width = meter.pulse === 'group' ? meter.groups.length : meter.beats;
-    if (start >= 0 && pulse.downbeat !== ((pin - start) % width === 0)) {
-      return { pin, start, meter };
+    const span = meterSpanAt(grid, pulse.time);
+    if (span && pulse.downbeat !== ((pin - span.start) % meterWidth(span.meter) === 0)) {
+      const start = grid.pulses.findIndex(p => p.time === span.meter.time);
+      return { pin, start, meter: span.meter };
     }
   }
 }

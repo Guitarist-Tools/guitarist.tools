@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  changeMeter, defaultGroups, findMeterConflict, initialBeatGrid, insertPulse, meterAt, moveBarline, movePulse,
+  changeMeter, clearBars, defaultGroups, findMeterConflict, initialBeatGrid, insertPulse, meterAt, moveBarline, movePulse,
   parseBeatTime, parseGroups, patternFor, removePulse, setBarline,
 } from './beatGridEdits';
 import type { BeatGrid, BeatMap, GridMeter } from './types';
@@ -22,6 +22,35 @@ describe('manual beat corrections', () => {
     expect(movePulse(grid, 1, 2, 6)).toBe(grid);
     expect(movePulse(grid, 5, 6.01, 6)).toBe(grid);
     expect(movePulse(grid, 0, -0.01, 6)).toBe(grid);
+  });
+  it('clears only the bar layout and can start over on the chosen beat', () => {
+    const inserted = insertPulse(movePulse(setBarline(grid, 2, false), 1, 1.01, 6), 0.4);
+    const edited: BeatGrid = {
+      ...inserted, pulses: inserted.pulses.map((p, i) => i === 2 ? { ...p, inferred_unit: 8 } : p),
+    };
+    const blank = clearBars(edited);
+    expect(blank.rebuild_bars).toBe(true);
+    expect(blank.meters).toEqual([]);
+    expect(blank.boundaries).toEqual([1.01]);
+    expect(blank.section_edges).toEqual([3]);
+    expect(blank.pulses).toEqual(edited.pulses.map(({ time, source_time }) =>
+      ({ time, source_time, downbeat: false, pinned: false })));
+    const restarted = clearBars(edited, 1);
+    expect(restarted.pulses.filter(p => p.downbeat || p.pinned))
+      .toEqual([{ time: 0.4, source_time: null, downbeat: true, pinned: true }]);
+    expect(edited.pulses[2]).toMatchObject({ downbeat: true, inferred_unit: 8 });
+  });
+  it('resumes the previous meter on a fresh bar after one short bar', () => {
+    const changed = changeMeter({ ...grid, section_edges: [] }, 2, {
+      ...meter, beats: 2, groups: [2], accents: patternFor([2]), one_bar: true,
+    });
+    expect(meterAt(changed, 2)).toMatchObject({ beats: 2, unit: 8 });
+    expect(meterAt(changed, 3)?.one_bar).toBe(true);
+    expect(meterAt(changed, 4)).toBe(meter);
+    expect(findMeterConflict(setBarline(changed, 4, true))).toBeUndefined();
+    expect(findMeterConflict(setBarline(changed, 5, true))).toMatchObject({ start: 1, pin: 5 });
+    expect(meterAt({ ...changed, section_edges: [4] }, 4)).toBeUndefined();
+    expect(meterAt({ ...changed, boundaries: [3] }, 4)).toBeUndefined();
   });
   it('pins both barline decisions without shifting the pulse', () => {
     const moved = moveBarline(grid, 1, 2);

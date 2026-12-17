@@ -265,7 +265,15 @@
     position: absolute;
     inset-block: calc(var(--lanes) + 24px) 24px;
     background: var(--accent-soft);
-    border-block: 2px solid var(--accent-primary);
+    border: 2px solid var(--accent-primary);
+    pointer-events: none;
+  }
+
+  .loopOverview {
+    position: absolute;
+    inset-block-end: 0;
+    block-size: 4px;
+    background: var(--accent-primary);
     pointer-events: none;
   }
 
@@ -297,6 +305,59 @@
     justify-content: space-between;
     gap: var(--space-2);
   }
+
+  .loopControls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .loopPoint {
+    display: flex;
+    flex: 1 1 10rem;
+    align-items: center;
+    font: var(--text-xs) var(--font-mono);
+    background: var(--surface-sunken);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    padding-inline-start: var(--space-2);
+  }
+
+  .loopControls[data-active='true'] .loopPoint {
+    color: var(--accent-primary);
+    border-color: color-mix(in srgb, var(--accent-primary) 50%, transparent);
+  }
+
+  .loopPoint button {
+    display: inline-grid;
+    place-items: center;
+    inline-size: var(--control-height-sm);
+    block-size: var(--control-height-sm);
+    color: inherit;
+    border-radius: var(--radius-xs);
+  }
+
+  .loopPoint button :global(.material-symbols-outlined) { --icon-size: 1rem; }
+  .loopPoint button:disabled { opacity: 0.35; }
+  .loopPoint button:hover:enabled { background: var(--accent-soft); }
+
+  .root .loopPoint input {
+    flex: 1 1 10ch;
+    inline-size: 10ch;
+    min-inline-size: 0;
+    border: 0;
+    border-radius: var(--radius-xs);
+    padding-inline: 0;
+    font-family: var(--font-mono);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    background: transparent;
+  }
+
+  .loopPoint input[aria-invalid='true'] { color: var(--status-danger); }
+  .loopPoint input:focus-visible { outline: 2px solid var(--focus-ring); }
 
   .hint {
     font-size: var(--text-xs);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { initialBeatGrid, nearestPulse } from './beatGridEdits';
-import { previewBeatGrid, saveBeatGrid, type GridPreview } from './tracksApi';
+import { previewBeatGrid, saveBeatGrid, type BeatGridExample, type GridPreview } from './tracksApi';
 import type { SongPracticeMap } from './songMarkersMath';
 import type { BeatGrid, BeatMap } from './types';
 
@@ -18,6 +18,7 @@ interface History {
 interface ResponseState {
   request: BeatGrid;
   result?: GridPreview;
+  example?: BeatGridExample;
   error?: string;
 }
 
@@ -41,6 +42,7 @@ export function useBeatGridDraft(
   const dirty = request !== initial;
   const current = rendered?.request === request ? rendered : undefined;
   const analysis = proposal?.request === request ? proposal : undefined;
+  const example = analysis?.example;
   const analyzing = !!analysis && !analysis.result && analysis.error === undefined;
 
   useEffect(() => {
@@ -50,9 +52,9 @@ export function useBeatGridDraft(
     const controller = new AbortController();
     const deliver = analyzing ? setProposal : setRendered;
     const timer = window.setTimeout(() => {
-      void previewBeatGrid(apiBaseUrl, jobId, { grid: request, revision }, analyzing, controller.signal)
+      void previewBeatGrid(apiBaseUrl, jobId, { grid: request, revision }, analyzing, controller.signal, example)
         .then(result => {
-          if (!controller.signal.aborted) deliver({ request, result });
+          if (!controller.signal.aborted) deliver({ request, result, example });
         })
         .catch((error: Error) => {
           if (!controller.signal.aborted) deliver({ request, error: error.message });
@@ -62,16 +64,28 @@ export function useBeatGridDraft(
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [apiBaseUrl, jobId, request, analyzing, revision, current]);
+  }, [apiBaseUrl, jobId, request, analyzing, revision, current, example]);
 
   // Only a usable proposal opens read-only comparison. An empty result or an
   // analysis error must leave the editable draft, its audio and history intact.
   const base = current?.result?.map;
   const result = analysis?.result;
   const previous = base?.grid?.pulses ?? request.pulses;
-  const changes = useMemo(() => result?.conflicts.length ? [] :
-    result?.map.grid?.pulses.flatMap((p, i) => p.downbeat === previous[i]?.downbeat ? [] : [i]) ?? [],
-  [result, previous]);
+  const changes = useMemo(() => {
+    if (!result?.map.grid || result.conflicts.length) return [];
+    const next = result.map.grid;
+    const indices = next.pulses.flatMap((p, i) => {
+      const before = previous[i];
+      return p.downbeat !== before?.downbeat ||
+        (p.downbeat && (p.inferred_unit ?? 4) !== (before?.inferred_unit ?? 4)) ? [i] : [];
+    });
+    // Even a fully marked example can finish an unmeasured final bar.
+    if (!indices.length && request.rebuild_bars && !next.rebuild_bars) {
+      const last = next.pulses.map(p => p.downbeat).lastIndexOf(true);
+      if (last >= 0) indices.push(last);
+    }
+    return indices;
+  }, [result, previous, request.rebuild_bars]);
   const reviewing = changes.length > 0;
   const noChanges = !!result && !result.conflicts.length && !reviewing;
   const proposed = reviewing && !compare ? result?.map : undefined;
@@ -137,11 +151,12 @@ export function useBeatGridDraft(
     grid, map, previous, changes, before: base, after: result?.map, compare, setCompare, saving, reviewing, select,
     selected: entry.selected, canUndo: !!past.length, canRedo: !!future.length, step, edit,
     dirty, save, ready, keepProposal, cancelProposal,
-    analyze: () => {
+    analyze: (example?: BeatGridExample) => {
       if (!ready || reviewing) return;
       setMessage('');
-      setProposal({ request });
+      setProposal({ request, example });
     },
+    exampleUsed: example && result ? !!result.example_used : undefined,
     analyzing, noChanges, analysisError: analysis?.error || result?.conflicts[0],
     error: current?.error, retry: () => setRendered(undefined),
     conflicts, message, setMessage,

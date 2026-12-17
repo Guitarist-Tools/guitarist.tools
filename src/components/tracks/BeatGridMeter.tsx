@@ -14,6 +14,7 @@ interface Props {
   change: (meter?: GridMeter) => void;
   active?: number;
   compact?: boolean;
+  rebuilding?: boolean;
 }
 
 function Grouping({ meter, onChange }: { meter: GridMeter; onChange: (meter: GridMeter) => void }) {
@@ -41,12 +42,13 @@ function Grouping({ meter, onChange }: { meter: GridMeter; onChange: (meter: Gri
   );
 }
 
-export function BeatGridMeter({ time, beat, meter, change, active, compact }: Props) {
+export function BeatGridMeter({ time, beat, meter, change, active, compact, rebuilding }: Props) {
   const { t } = useI18n();
-  const numerator = Math.max(1, Math.min(32, beat?.beats_per_bar ?? 4));
+  const numerator = Math.max(1, Math.min(32, beat?.unmeasured ? 4 : beat?.beats_per_bar ?? 4));
   const unit = beat?.beat_unit ?? 4;
   const groups = defaultGroups(numerator, unit);
   const value: GridMeter = meter ?? {
+    one_bar: !!rebuilding,
     time, beats: numerator, unit, groups, accents: patternFor(groups), pulse: 'unit', clicks: 'all',
   };
   function signature(beats: number, unit: number) {
@@ -64,7 +66,7 @@ export function BeatGridMeter({ time, beat, meter, change, active, compact }: Pr
     <div className={styles.meter}>
       <div className={styles.row}>
         <strong>{t('metronome.meter')}</strong>
-        {!compact && <span className={styles.fine}>{t('songs.gridUntil')}</span>}
+        {!compact && !value.one_bar && <span className={styles.fine}>{t('songs.gridUntil')}</span>}
         <Button size="sm" className={styles.end} icon={here ? 'close' : 'add'}
           onClick={() => change(here ? undefined : value)}>
           {t(here ? 'songs.gridClear' : 'songs.gridSet')}
@@ -82,7 +84,12 @@ export function BeatGridMeter({ time, beat, meter, change, active, compact }: Pr
             {TAB_BEAT_TYPES.map(unit => <option key={unit}>{unit}</option>)}
           </select>
         </div>
-        {compact ? <span className={styles.fine}>{t('songs.gridUntil')}</span> : <>
+        <label className={styles.checkbox}>
+          <input type="checkbox" checked={!!value.one_bar}
+            onChange={e => change({ ...value, one_bar: e.target.checked })} />
+          {t('songs.gridOneBar')}
+        </label>
+        {!compact && <>
           <Grouping key={[time, value.beats, value.unit, value.groups.join('+')].join('/')}
             meter={value} onChange={change} />
           <label>

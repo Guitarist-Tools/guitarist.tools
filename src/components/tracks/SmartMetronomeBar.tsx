@@ -335,7 +335,7 @@ function MetronomeReadout({
     <div className={styles.readoutGroup}>
       <span className={`${styles.bpmValue} mono-tabular`}>{t('songs.bpmValue', { bpm: displayedBpm })}</span>
       <span className={`${styles.barReadout} mono-tabular`}>
-        {t('songs.barMeter', {
+        {activeBeat?.unmeasured ? t('songs.gridUnassigned') : t('songs.barMeter', {
           bar: displayedBar,
           meter,
           unit: activeBeat?.beatUnit ?? beatMap.dominant_beat_unit ?? 4,
@@ -349,12 +349,12 @@ function MetronomeReadout({
           })}
         </Badge>
       )}
-      <BeatPulseDots
+      {!activeBeat?.unmeasured && <BeatPulseDots
         meter={meter}
         activeBeatInBar={activeBeat?.beatInBar ?? 1}
         isPlaying={isPlaying}
         accented={activeBeat ? beatClick(activeBeat, accentDownbeat) === 'accent' : accentDownbeat}
-      />
+      />}
     </div>
   );
 }

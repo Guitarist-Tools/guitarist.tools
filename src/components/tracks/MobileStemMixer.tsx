@@ -83,7 +83,7 @@ function MobileSongSubtitle({
   const label = [
     artist,
     bpm ? t('songs.bpmValue', { bpm: Math.round(bpm * audio.playbackRate) }) : null,
-    meter ? `${meter}/${unit}` : null,
+    !active?.unmeasured && meter ? `${meter}/${unit}` : null,
     rigName,
   ].filter(Boolean).join(' · ');
   return label ? <span className={styles.songSub}>{label}</span> : null;

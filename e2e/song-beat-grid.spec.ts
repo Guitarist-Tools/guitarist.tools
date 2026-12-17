@@ -36,11 +36,21 @@ async function openEditor(page: Page, scenario?: 'unchanged' | 'conflict') {
   // The engine has separate inference tests. Here we exercise the preview/save contract.
   await page.route(base + '/beat-map/preview', async route => {
     const { grid, reanalyze } = route.request().postDataJSON() as { grid: BeatGrid; reanalyze: boolean };
-    const pulses = grid.pulses.map((p, i) => scenario !== 'unchanged' && reanalyze && (i === 8 || i === 9)
-      ? { ...p, downbeat: i === 9 } : p);
+    const pulses = grid.pulses.map((p, i) => {
+      if (!reanalyze || scenario === 'unchanged' || p.pinned) return p;
+      if (grid.rebuild_bars) return i === 12 ? { ...p, downbeat: true } : p;
+      return i === 8 || i === 9 ? { ...p, downbeat: i === 9 } : p;
+    });
     const conflict = scenario === 'conflict' && grid.meters[0]?.beats === 5 && grid.pulses[4]?.pinned;
+    const rebuilding = !reanalyze && grid.rebuild_bars;
+    const lastStart = pulses.map(p => p.downbeat).lastIndexOf(true);
+    const beats = rebuilding ? map.beats.map((beat, i) => ({
+      ...beat, unmeasured: i >= lastStart, is_downbeat: pulses[i]?.downbeat,
+    })) : map.beats;
     await route.fulfill({ json: {
-      map: { ...map, grid: { ...grid, pulses } }, conflicts: conflict ? ['Conflicting pin'] : [],
+      example_used: !!grid.rebuild_bars && reanalyze,
+      map: { ...map, beats, grid: { ...grid, pulses, rebuild_bars: rebuilding } },
+      conflicts: conflict ? ['Conflicting pin'] : [],
     } });
   });
   await gotoAppRoute(page, '#/track-extraction');
@@ -133,6 +143,90 @@ test('precise edits, loop and stem audition are disposable', async ({ page }) =>
   await page.getByRole('button', { name: 'Discard Changes' }).click();
   await expect(editor).toBeHidden();
   expect(saves).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
+test('snaps the loop during a reverse drag and lets the musician edit both ends', async ({ page }) => {
+  const { editor, button, saves, errors } = await openEditor(page);
+  const start = editor.getByRole('textbox', { name: 'Loop start A' });
+  const end = editor.getByRole('textbox', { name: 'Loop end B' });
+  const point = (n: number) => editor.locator('[data-beat="' + n + '"]').evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2 + 5, y: rect.bottom + 40 };
+  });
+  const left = await point(2);
+  const right = await point(13);
+  await page.keyboard.down('Shift');
+  await page.mouse.move(right.x, right.y);
+  await page.mouse.down();
+  await page.mouse.move(left.x, left.y, { steps: 5 });
+  await expect(start).toHaveValue('0:01.000');
+  await expect(end).toHaveValue('0:06.500');
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(button('Loop')).toHaveAttribute('aria-pressed', 'true');
+  await start.press('ArrowDown');
+  await expect(start).toHaveValue('0:00.500');
+  await end.fill('6');
+  await end.press('Enter');
+  await expect(end).toHaveValue('0:06.000');
+  await editor.getByRole('checkbox', { name: 'Use loop as example' }).uncheck();
+  const request = page.waitForRequest(req => req.url().endsWith('/beat-map/preview') && req.postDataJSON().reanalyze);
+  await button('Re-analyze').click();
+  expect((await request).postDataJSON()).not.toHaveProperty('example_start');
+  expect(saves).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
+test('rebuilds barlines from a loop without changing the pulse or saving the example', async ({ page }) => {
+  const { editor, button, saves, errors, base } = await openEditor(page);
+  const popup = editor.getByRole('dialog');
+  const rightClick = (n: number) => editor.locator('[data-beat="' + n + '"]').click({ button: 'right' });
+  const end = editor.getByRole('textbox', { name: 'Loop end B' });
+  await end.fill('0:06.000');
+  await end.press('Enter');
+  await rightClick(0);
+  await popup.getByRole('button', { name: 'Clear bars…' }).click();
+  await popup.getByRole('button', { name: 'Clear all bars' }).click();
+  await expect(editor.locator('[data-bar]')).toHaveCount(0);
+  await expect(editor.locator('[data-beat]')).toHaveCount(16);
+  await button('Undo').click();
+  await expect(editor.locator('[data-bar]')).toHaveCount(4);
+  await rightClick(0);
+  await popup.getByRole('button', { name: 'Clear bars…' }).click();
+  await popup.getByRole('button', { name: /Start bars here/ }).click();
+  await expect(editor.locator('[data-bar]')).toHaveCount(1);
+  await expect(editor.locator('[data-beat="0"]')).toHaveText('◆1');
+  await expect(editor.locator('[data-beat="1"]')).toHaveText('·');
+  for (const n of [4, 8]) {
+    await rightClick(n);
+    await popup.getByRole('button', { name: 'Pin beat 1' }).click();
+    await expect(popup.getByRole('checkbox', { name: 'This bar only' })).toBeChecked();
+    if (n === 8) {
+      await popup.getByRole('combobox', { name: 'Time signature' }).selectOption('3');
+      await popup.getByRole('combobox', { name: 'Note value' }).selectOption('8');
+    }
+    await page.keyboard.press('Escape');
+  }
+  await expect(editor.getByRole('checkbox', { name: 'Use loop as example' })).toBeChecked();
+  const request = page.waitForRequest(req => req.url() === base + '/beat-map/preview' && req.postDataJSON().reanalyze);
+  await button('Re-analyze').click();
+  const payload = (await request).postDataJSON();
+  expect(payload).toMatchObject({ example_start: 0, example_end: 6, grid: { rebuild_bars: true } });
+  expect(payload.grid.meters).toMatchObject([{ time: 4, beats: 3, unit: 8, one_bar: true }]);
+  await expect(editor.getByText('Based on your loop')).toBeVisible();
+  await expect(editor.locator('[data-bar="12"]')).toBeVisible();
+  await button('Keep changes').click();
+  await button('Undo').click();
+  await expect(editor.locator('[data-bar="12"]')).toHaveCount(0);
+  await button('Redo').click();
+  expect(saves).toHaveLength(0);
+  await button('Apply').click();
+  await expect(editor).toBeHidden();
+  expect(saves[0]!.pulses.filter(p => p.pinned).map(p => p.time)).toEqual([0, 2, 4]);
+  expect(saves[0]!.pulses.map(p => p.time)).toEqual(Array.from({ length: 16 }, (_, n) => n / 2));
+  expect(saves[0]).toMatchObject({ rebuild_bars: false });
+  expect(saves[0]).not.toHaveProperty('example_start');
   expect(errors).toEqual([]);
 });
 
@@ -229,8 +323,10 @@ test('a meter conflict stays visible above a tall waveform and keeps the draft e
 test('an empty proposal preserves right-click, undo, redo and Apply', async ({ page }) => {
   const { editor, button, errors, saves } = await openEditor(page, 'unchanged');
   await button('Pin').click();
+  await button('Loop').click();
   await button('Re-analyze').click();
   await expect(editor.getByText('No barline changes suggested.')).toBeVisible();
+  await expect(editor.getByText(/^Loop not used/)).toBeVisible();
   await expect(button('Keep changes')).toHaveCount(0);
   await expect(button('Apply')).toBeEnabled();
   await button('Undo').click();

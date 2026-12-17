@@ -418,6 +418,7 @@ export async function analyzeTrackBeatMap(
 }
 
 export interface GridPreview {
+  readonly example_used?: boolean;
   readonly map: BeatMap;
   readonly conflicts: readonly string[];
 }
@@ -427,15 +428,21 @@ export interface GridRequest {
   readonly grid: BeatGrid;
 }
 
+export interface BeatGridExample {
+  example_start: number;
+  example_end: number;
+}
+
 export async function previewBeatGrid(
   apiBaseUrl: string, jobId: string, request: GridRequest, reanalyze: boolean, signal: AbortSignal,
+  example?: BeatGridExample,
 ): Promise<GridPreview> {
   const response = await fetch(
     apiBaseUrl + '/jobs/' + encodeURIComponent(jobId) + '/beat-map/preview',
     {
       method: 'POST', signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...request, reanalyze }),
+      body: JSON.stringify({ ...request, reanalyze, ...example }),
     },
   );
   if (!response.ok) throw new Error(await parseErrorMessage(response));

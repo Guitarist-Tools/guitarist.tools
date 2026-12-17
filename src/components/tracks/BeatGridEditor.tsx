@@ -4,7 +4,7 @@ import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceM
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { computeMasterWaveformPeaks, formatTrackTime } from '../../tracks/audioWaveforms';
 import {
-  changeMeter, findMeterConflict, insertPulse, meterAt, moveBarline, movePulse, nearestPulse,
+  changeMeter, clearBars, findMeterConflict, insertPulse, meterAt, moveBarline, movePulse, nearestPulse,
   parseBeatTime, removePulse, setBarline,
 } from '../../tracks/beatGridEdits';
 import { buildEffectiveBeats, findBeatStateAtTime } from '../../tracks/beatMapMath';
@@ -12,7 +12,7 @@ import { isStemActiveForGuitarMode } from '../../tracks/guitarMix';
 import type { SongPracticeMap } from '../../tracks/songMarkersMath';
 import type { SongChapter } from '../../tracks/songSectionMath';
 import { normalizeTrackLoopRange, type TrackLoopRange } from '../../tracks/trackLoopMath';
-import type { BeatMap, GridMeter, TrackJobRecord } from '../../tracks/types';
+import type { BeatMap, BeatMarker, GridMeter, TrackJobRecord } from '../../tracks/types';
 import { useBeatGridDraft } from '../../tracks/useBeatGridDraft';
 import type { MultiTrackAudioController } from '../../tracks/useMultiTrackAudio';
 import { Badge, Button, SegmentedControl } from '../ui/Primitives';
@@ -72,10 +72,11 @@ export function BeatGridEditor({
   }, [reviewing, draft.before, draft.after, draft.changes, draft.previous]);
   const pattern = meterAt(grid, time);
   const hasBoundary = grid.boundaries.includes(time);
-  const [target, setTarget] = useState<BeatGridTarget | null>(null);
+  const [target, setTarget] = useState<(BeatGridTarget & { clear?: boolean }) | null>(null);
   const [click, setClick] = useState(true);
   const [stem, setStem] = useState('');
   const [loop, setLoop] = useState<TrackLoopRange | null>(null);
+  const [useExample, setUseExample] = useState(true);
   const [showGuides, setShowGuides] = useState(false);
   const locked = reviewing || saving;
   const playingBeats = useMemo(() => buildEffectiveBeats(map), [map]);
@@ -172,8 +173,10 @@ export function BeatGridEditor({
 
   function toggleLoop() {
     if (loop) { setLoop(null); return; }
-    const from = grid.pulses.slice(0, selected + 1).reverse().find(p => p.downbeat)?.time ?? time;
-    const to = grid.pulses.find(p => p.time > time && p.downbeat)?.time ?? audio.duration;
+    const from = marker?.unmeasured ? time :
+      grid.pulses.slice(0, selected + 1).reverse().find(p => p.downbeat)?.time ?? time;
+    const to = grid.pulses.find(p => p.time > time && p.downbeat)?.time ??
+      (marker?.unmeasured ? grid.pulses[selected + 4]?.time : undefined) ?? audio.duration;
     setLoop(normalizeTrackLoopRange(from, to, audio.duration));
     audio.seek(from);
   }
@@ -198,6 +201,8 @@ export function BeatGridEditor({
 
   const conflict = useMemo(() => draft.conflicts.length ? findMeterConflict(grid) : undefined,
     [grid, draft.conflicts.length]);
+  const sampleStatus = draft.exampleUsed == null ? '' :
+    t(draft.exampleUsed ? 'songs.gridSampleUsed' : 'songs.gridSampleSkipped');
   const status = conflict ? t('songs.gridClash', {
     meter: conflict.meter.beats + '/' + conflict.meter.unit,
     start: precise(conflict.meter.time), pin: precise(grid.pulses[conflict.pin]!.time),
@@ -207,6 +212,16 @@ export function BeatGridEditor({
     jump(index - selected);
     panel?.focus({ preventScroll: true });
     panel?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function beatLabel(beat: BeatMarker) {
+    if (beat.unmeasured && !beat.is_downbeat) return t('songs.gridUnassigned');
+    return t('songs.gridBarBeat', { bar: beat.bar_index + 1, beat: beat.beat_in_bar });
+  }
+
+  function resetBars(first?: number) {
+    setTarget(null);
+    edit(clearBars(grid, first));
   }
 
   const timeTitle = pulse.source_time == null ? undefined
@@ -232,12 +247,14 @@ export function BeatGridEditor({
     </div>
     <div className={styles.row}>
       <Button size="sm" icon="first_page" onClick={() => edit(setBarline(grid, selected, !pulse.downbeat))}>
-        {t(pulse.downbeat ? 'songs.gridRemoveOne' : 'songs.gridMakeOne')}
+        {t(pulse.downbeat ? 'songs.gridRemoveOne' : grid.rebuild_bars ? 'songs.gridPinStart' : 'songs.gridMakeOne')}
       </Button>
-      <Button size="sm" aria-pressed={pulse.pinned}
-        onClick={() => edit(setBarline(grid, selected, pulse.downbeat, !pulse.pinned))}>
-        <span aria-hidden="true">◆</span>{t(pulse.pinned ? 'songs.gridUnpin' : 'songs.gridPin')}
-      </Button>
+      {(!grid.rebuild_bars || pulse.downbeat || pulse.pinned) && (
+        <Button size="sm" aria-pressed={pulse.pinned}
+          onClick={() => edit(setBarline(grid, selected, pulse.downbeat, !pulse.pinned))}>
+          <span aria-hidden="true">◆</span>{t(pulse.pinned ? 'songs.gridUnpin' : 'songs.gridPin')}
+        </Button>
+      )}
       <Button size="sm" icon="bookmark_add" aria-pressed={hasBoundary}
         onClick={() => edit({ ...grid, boundaries: hasBoundary ? grid.boundaries.filter(t => t !== time)
           : [...grid.boundaries, time].sort((a, b) => a - b) })}>
@@ -248,10 +265,14 @@ export function BeatGridEditor({
       <Button size="sm" icon="add" onClick={() => add(audio.getCurrentTime())}>{t('songs.gridAdd')}</Button>
       <Button size="sm" variant="ghost" icon="remove" disabled={grid.pulses.length <= 2}
         onClick={remove}>{t('songs.gridRemove')}</Button>
+      <Button size="sm" variant="ghost" onClick={e => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        setTarget({ x: rect.left, y: rect.bottom, time, index: selected, clear: true });
+      }}>{t('songs.gridClearBars')}</Button>
     </div>
   </>;
   const meterProps = {
-    meter: pattern, time, beat: marker,
+    meter: pattern, time, beat: marker, rebuilding: grid.rebuild_bars,
     change: (meter?: GridMeter) => edit(changeMeter(grid, time, meter)),
   };
   return (
@@ -298,9 +319,11 @@ export function BeatGridEditor({
           </>}
           {draft.error && <Button size="sm" onClick={draft.retry}>{t('common.retry')}</Button>}
         </div>
-      ) : (draft.analyzing || draft.noChanges) && (
+      ) : (draft.analyzing || draft.noChanges || sampleStatus) && (
         <div className={styles.notice} role="status">
-          <span>{t(draft.analyzing ? 'songs.gridAnalyzing' : 'songs.gridNoChanges')}</span>
+          {draft.analyzing && <span>{t('songs.gridAnalyzing')}</span>}
+          {draft.noChanges && <span>{t('songs.gridNoChanges')}</span>}
+          {sampleStatus && <span>{sampleStatus}</span>}
           {draft.noChanges && (
             <Button size="sm" onClick={draft.cancelProposal}>{t('common.close')}</Button>
           )}
@@ -315,9 +338,11 @@ export function BeatGridEditor({
             {t('common.loop')}
           </Button>
           <TransportTime audio={audio} />
-          {live && <Badge tone="accent">{t('songs.barMeter', {
-            bar: live.barIndex + 1, meter: live.beatsPerBar, unit: live.beatUnit ?? 4,
-          })}</Badge>}
+          {live && <Badge tone="accent">
+            {live.unmeasured
+              ? live.isDownbeat ? t('songs.gridBarBeat', { bar: live.barIndex + 1, beat: 1 }) : t('songs.gridUnassigned')
+              : t('songs.barMeter', { bar: live.barIndex + 1, meter: live.beatsPerBar, unit: live.beatUnit ?? 4 })}
+          </Badge>}
           <div className={styles.end} />
           <label>{t('common.speed')}
             <select value={Math.round(audio.playbackRate * 100)}
@@ -352,10 +377,18 @@ export function BeatGridEditor({
           guides={guides} boundaries={boundaries} playing={audio.isPlaying} />
         {target && !locked && (
           <BeatGridPopover target={target} onClose={() => setTarget(null)}
-            title={target.index === null ? precise(target.time) : marker
-              ? t('songs.gridBarBeat', { bar: marker.bar_index + 1, beat: marker.beat_in_bar })
-              : t('songs.gridSelected')}>
-            {target.index === null ? (
+            title={target.clear ? t('songs.gridClearBars') : target.index === null || (marker?.unmeasured && !marker.is_downbeat)
+              ? precise(target.time) : marker ? beatLabel(marker) : t('songs.gridSelected')}>
+            {target.clear ? <>
+              <span>{t('songs.gridClearBarsHint')}</span>
+              <Button size="sm" variant="primary" onClick={() => resetBars(selected)}>
+                {t('songs.gridStartHere')} · {precise(time)}
+              </Button>
+              <div className={styles.row}>
+                <Button size="sm" onClick={() => resetBars()}>{t('songs.gridClearAll')}</Button>
+                <Button size="sm" variant="ghost" onClick={() => setTarget(null)}>{t('common.cancel')}</Button>
+              </div>
+            </> : target.index === null ? (
               <Button size="sm" icon="add" onClick={() => add(target.time)}>{t('songs.gridInsertHere')}</Button>
             ) : <>
               {beatControls}
@@ -378,9 +411,20 @@ export function BeatGridEditor({
               onChange={v => draft.setCompare(v === 'current')} />
           </> : <>
             <span className={styles.legend}>◆ {t('songs.gridYes')}</span>
-            <span className={styles.fine}>{t('songs.gridHint')}</span>
+            <span className={styles.fine}>{t(loop && useExample && grid.rebuild_bars ? 'songs.gridLearning' : 'songs.gridHint')}</span>
+            {loop && (
+              <label className={styles.checkbox}>
+                <input type="checkbox" checked={useExample} onChange={e => setUseExample(e.target.checked)} />
+                {t('songs.gridSample')}
+              </label>
+            )}
             <Button size="sm" className={styles.end} icon="auto_awesome"
-              disabled={!draft.ready} onClick={() => { setTarget(null); draft.analyze(); }}>
+              disabled={!draft.ready} onClick={() => {
+                setTarget(null);
+                draft.analyze(loop && useExample ? {
+                  example_start: loop.startTime, example_end: loop.endTime,
+                } : undefined);
+              }}>
               {t('songs.reanalyze')}
             </Button>
           </>}
@@ -390,9 +434,11 @@ export function BeatGridEditor({
             {review.map(({ index, at, from, to }) => (
               <Button key={index} size="sm" aria-pressed={selected === index} onClick={() => jump(index - selected)}>
                 <span className={styles.timestamp}>{precise(at)}</span>
-                {from && t('songs.gridBarBeat', { bar: from.bar_index + 1, beat: from.beat_in_bar })}
+                {from && beatLabel(from)}
                 <span className={styles.fine}>→</span>
-                {to && t('songs.gridBarBeat', { bar: to.bar_index + 1, beat: to.beat_in_bar })}
+                {to && (to.is_downbeat ? t('songs.barMeter', {
+                  bar: to.bar_index + 1, meter: to.beats_per_bar, unit: to.beat_unit ?? 4,
+                }) : beatLabel(to))}
               </Button>
             ))}
           </div>
@@ -400,7 +446,7 @@ export function BeatGridEditor({
           <fieldset ref={pinPanel} tabIndex={-1} disabled={saving}>
             <div className={styles.row}>
               <strong>{t('songs.gridSelected')}</strong>
-              {marker && <Badge>{t('songs.gridBarBeat', { bar: marker.bar_index + 1, beat: marker.beat_in_bar })}</Badge>}
+              {marker && <Badge>{beatLabel(marker)}</Badge>}
               <Button size="sm" className={styles.end} icon="chevron_left" aria-label={t('session.prevBlock')}
                 disabled={!selected} onClick={() => jump(-1)} />
               <Button size="sm" icon="chevron_right" aria-label={t('common.next')}

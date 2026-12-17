@@ -30,9 +30,11 @@ export interface GridPulse {
   readonly pinned: boolean;
   readonly source_time: number | null;
   readonly unmetered_downbeat?: boolean | null;
+  readonly inferred_unit?: number | null;
 }
 
 export interface GridMeter {
+  readonly one_bar?: boolean;
   readonly time: number;
   readonly beats: number;
   readonly unit: number;
@@ -44,6 +46,7 @@ export interface GridMeter {
 
 /** Editable anchors in song seconds. The beat map also carries the rendered written beats. */
 export interface BeatGrid {
+  readonly rebuild_bars?: boolean;
   readonly pulses: readonly GridPulse[];
   readonly meters: readonly GridMeter[];
   readonly boundaries: readonly number[];
@@ -51,6 +54,7 @@ export interface BeatGrid {
 }
 
 export interface BeatMarker {
+  readonly unmeasured?: boolean;
   readonly time: number;
   readonly beat_in_bar: number;
   readonly bar_index: number;

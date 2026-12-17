@@ -6,7 +6,8 @@ import { formatTrackTime } from '../../tracks/audioWaveforms';
 import {
   waveEnvelope, waveTicks, waveWheel, waveWindow, zoomWaveWindow, type WaveWindow,
 } from '../../tracks/beatGridWaveformMath';
-import { normalizeTrackLoopRange } from '../../tracks/trackLoopMath';
+import { loopTargets, snapBeatLoop, type BeatLoop } from '../../tracks/beatGridLoop';
+import { BeatGridLoopControls } from './BeatGridLoopControls';
 import type { BeatMarker, GridPulse } from '../../tracks/types';
 import { buildMinimapStaticLayer, compositeMinimapFrame, readTimelinePalette } from './timelineCanvasRenderer';
 import timeline from './TrackLoopTimeline.module.css';
@@ -28,7 +29,7 @@ interface Props {
   onMoveBar: (fromIndex: number, toIndex: number) => void;
   onContext?: (target: BeatGridTarget) => void;
   onSeek: (time: number) => void;
-  loop: { start: number; end: number } | null;
+  loop: BeatLoop | null;
   onLoop: (start: number, end: number) => void;
   guides: readonly { time: number; label: string }[];
   boundaries: readonly number[];
@@ -159,7 +160,9 @@ const Markers = memo(function Markers({ pulses, beats, changes, selected, onSele
         if (space < 5 && !pulse.downbeat && !active && !pulse.pinned && !proposed) return null;
         const marker = markers.get(pulse.time);
         const barNumber = marker ? marker.bar_index + 1 : '–';
-        const beatNumber = marker?.beat_in_bar ?? '·';
+        // The last pinned start is beat one even before we know the bar length.
+        const unassigned = marker?.unmeasured && !pulse.downbeat;
+        const beatNumber = pulse.downbeat ? 1 : unassigned ? '·' : marker?.beat_in_bar ?? '·';
         const room = barLabels.get(pulse.time) ?? 0;
         const x = width * position(pulse.time);
         const label = t('tabs.barScopeSingle', { bar: barNumber });
@@ -173,16 +176,17 @@ const Markers = memo(function Markers({ pulses, beats, changes, selected, onSele
                 title={`${label} · ${stamp} · ${t('tabs.dragToMove')}`}
                 onClick={() => onSelect(i)}>
                 {barNumber}
-                {marker && room >= 72 && <span>{marker.beats_per_bar}/{marker.beat_unit ?? 4}</span>}
+                {marker && !marker.unmeasured && room >= 72 && <span>{marker.beats_per_bar}/{marker.beat_unit ?? 4}</span>}
               </button>
             )}
             {(space >= 19 || active || pulse.pinned || proposed) && (
               <button type="button" className={styles.handle} data-beat={i} tabIndex={active ? 0 : -1}
                 style={{ transform: x < 10 ? 'none' : x > width - 10 ? 'translateX(-100%)' : undefined }}
                 aria-pressed={active}
-                aria-label={t('timeline.markerAtTimeAria', {
-                  label: t('songs.gridBarBeat', { bar: barNumber, beat: beatNumber }), time: stamp,
-                })}
+                aria-label={unassigned ? t('songs.gridPulseAt', { time: stamp }) :
+                  t('timeline.markerAtTimeAria', {
+                    label: t('songs.gridBarBeat', { bar: barNumber, beat: beatNumber }), time: stamp,
+                  })}
                 title={`${stamp} · ${t('tabs.dragToMove')}`}
                 onFocus={() => { if (!active) onSelect(i); }}
                 onClick={() => onSelect(i)}>
@@ -218,6 +222,7 @@ export function BeatGridWaveform({
   const miniOffset = useRef(0);
   const zoom = length / view.span;
   const position = (time: number) => (time - view.start) / view.span;
+  const stops = useMemo(() => loopTargets(pulses, length), [pulses, length]);
   const range = preview?.loop ?? loop;
   const focus = pulses[selected]?.time ?? currentTime;
   const changes = useMemo(() => {
@@ -322,8 +327,8 @@ export function BeatGridWaveform({
   const dragPreview = (d: Drag, delta: number): Preview | null => {
     const time = Math.max(0, Math.min(length, d.from + delta));
     if (d.mode === 'loop') {
-      const loop = normalizeTrackLoopRange(d.from, time, length);
-      return { time, loop: loop && { start: loop.startTime, end: loop.endTime } };
+      const snapped = snapBeatLoop(stops, d.from, time);
+      return snapped && { time: time >= d.from ? snapped.end : snapped.start, loop: snapped };
     }
     if (d.mode === 'pan' || !pulses[d.index]) return null;
     if (d.mode === 'bar') {
@@ -369,6 +374,9 @@ export function BeatGridWaveform({
         <div className={styles.minimap} title={zoom > 1 ? t('timeline.minimapPanTitle') : t('timeline.minimapFullTitle')}
           onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); panOverview(e); }}
           onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) panOverview(e); }}>
+          {range && <span className={styles.loopOverview} style={{
+            left: pct(range.start / length), width: pct((range.end - range.start) / length),
+          }} />}
           {pulses.map(({ time, pinned }) => (pinned || changes.has(time)) && (
             <span key={time} className={styles.flag} data-pinned={pinned} style={{ left: pct(time / length) }}
               title={t('timeline.markerAtTimeAria', {
@@ -463,6 +471,11 @@ export function BeatGridWaveform({
             {t('timeline.follow')}
           </button>
         </div>
+        <BeatGridLoopControls times={stops} loop={range} onChange={(next, edge) => {
+          onLoop(next.start, next.end);
+          const at = next[edge];
+          if (position(at) < 0 || position(at) > 1) setWindow(waveWindow(length, at - view.span / 2, view.span));
+        }} />
         <span className={styles.hint}>{t('songs.gridDragHint')}</span>
       </div>
     </div>

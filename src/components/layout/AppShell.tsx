@@ -1,9 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 
 import { resolveActiveRigId } from '../../domain/practiceNormalization';
-import { SCALE_EXPLORER_NAV_TO, isSameNavTarget } from '../../domain/toolsNav';
+import {
+  SCALE_EXPLORER_NAV_TO,
+  isNavItemActive,
+  isSameNavTarget,
+  isTunerRouteActive,
+} from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useNavigationGuard } from '../../state/navigationGuard';
@@ -106,6 +111,7 @@ const MOBILE_AI_JAM_LINK: NavItem = {
   to: '/jam',
   labelKey: 'nav.jam',
   icon: 'auto_awesome',
+  desktopOnly: true,
 };
 
 const QUICK_JUMP_SHORTCUT = isMacKeyboard
@@ -156,13 +162,6 @@ function TuningForkIcon() {
       <circle cx="12" cy="21" r="1" fill="currentColor" stroke="none" />
     </svg>
   );
-}
-
-function matchesMoreNavItem(itemTo: string, pathname: string, search: string): boolean {
-  if (itemTo.includes('?')) {
-    return isSameNavTarget(itemTo, pathname, search);
-  }
-  return pathname === itemTo || pathname.startsWith(`${itemTo}/`);
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -259,6 +258,30 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }, [location.pathname, location.search, t]);
 
+  const prevPathnameRef = useRef(location.pathname);
+
+  // Reset window scroll when navigating to a different route pathname, while preserving
+  // scroll for same-route search-param changes or explicit fragment element targets.
+  useEffect(() => {
+    if (prevPathnameRef.current === location.pathname) return;
+    prevPathnameRef.current = location.pathname;
+
+    if (location.hash) {
+      const targetId = location.hash.startsWith('#') ? location.hash.slice(1) : location.hash;
+      if (targetId && document.getElementById(targetId)) {
+        return;
+      }
+    }
+
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      try {
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      } catch {
+        window.scrollTo(0, 0);
+      }
+    }
+  }, [location.pathname, location.hash]);
+
   useEffect(() => {
     try {
       window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(sidebarCollapsed));
@@ -310,9 +333,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const isTunerActive = isSameNavTarget('/tools?tool=tuner', location.pathname, location.search);
+  const isTunerActive = isTunerRouteActive(location.pathname, location.search);
   const isOnMoreRoute = mobileMoreLinks.some((item) =>
-    matchesMoreNavItem(item.to, location.pathname, location.search),
+    isNavItemActive(item.to, location.pathname, location.search, {
+      end: item.end,
+      excludeTunerQuery: true,
+    }),
   );
   const studioSheetActions: MobileSheetAction[] = [
     {
@@ -322,7 +348,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       onSelect: () => setPaletteOpen(true),
     },
     ...mobileMoreLinks.map((item) => {
-      const isActive = matchesMoreNavItem(item.to, location.pathname, location.search);
+      const isActive = isNavItemActive(item.to, location.pathname, location.search, {
+        end: item.end,
+        excludeTunerQuery: true,
+      });
       return {
         id: item.to,
         label: t(item.labelKey),
@@ -476,15 +505,16 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <span className="material-symbols-outlined" aria-hidden="true">search</span>
             </button>
-            <NavLink
+            <Link
               to="/tools?tool=tuner"
               onClick={(e) => handleGuardedNavClick(e, '/tools?tool=tuner')}
               className={`${styles.mobileSettingsBtn} ${isTunerActive ? styles.mobileLinkActive : ''}`}
+              aria-current={isTunerActive ? 'page' : undefined}
               aria-label={t('tools.tuner')}
               title={t('tools.tuner')}
             >
               <TuningForkIcon />
-            </NavLink>
+            </Link>
             {!isPhone && (
               <button
                 type="button"
@@ -559,33 +589,38 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       <nav className={styles.mobileBar} data-mobile-nav="true" aria-label={t('nav.mobileNav')}>
-        {mobilePrimaryTabs.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            onClick={(e) => handleGuardedNavClick(e, item.to)}
-            className={({ isActive }) =>
-              `${styles.mobileLink} ${isActive ? styles.mobileLinkActive : ''}`
-            }
-          >
-            <span className="material-symbols-outlined" aria-hidden="true">
-              {item.icon}
-            </span>
-            <span className={styles.mobileLabel}>{t(item.labelKey)}</span>
-          </NavLink>
-        ))}
-        <NavLink
+        {mobilePrimaryTabs.map((item) => {
+          const isActive = isNavItemActive(item.to, location.pathname, location.search, {
+            end: item.end,
+            excludeTunerQuery: true,
+          });
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              onClick={(e) => handleGuardedNavClick(e, item.to)}
+              className={`${styles.mobileLink} ${isActive ? styles.mobileLinkActive : ''}`}
+              aria-current={isActive ? 'page' : undefined}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">
+                {item.icon}
+              </span>
+              <span className={styles.mobileLabel}>{t(item.labelKey)}</span>
+            </Link>
+          );
+        })}
+        <Link
           to="/tools?tool=tuner"
           onClick={(e) => handleGuardedNavClick(e, '/tools?tool=tuner')}
           className={`${styles.mobileLink} ${styles.landscapeOnlyLink} ${
             isTunerActive ? styles.mobileLinkActive : ''
           }`}
+          aria-current={isTunerActive ? 'page' : undefined}
           aria-label={t('tools.tuner')}
         >
           <TuningForkIcon />
           <span className={styles.mobileLabel}>{t('tools.tuner')}</span>
-        </NavLink>
+        </Link>
         <button
           type="button"
           className={`${styles.mobileLink} ${styles.mobileBarBtn} ${isOnMoreRoute && !isTunerActive ? styles.mobileLinkActive : ''}`}

@@ -122,10 +122,11 @@ vi.mock('react', async () => {
 });
 
 const mockNavigate = vi.fn();
-let mockLocation = { pathname: '/settings', search: '' };
+let mockLocation: { pathname: string; search: string; hash?: string } = { pathname: '/settings', search: '', hash: '' };
 let mockPracticeData = createInitialPracticeData();
 
 vi.mock('react-router-dom', () => ({
+  Link: (props: Record<string, unknown>) => ({ type: 'a', props }),
   NavLink: (props: Record<string, unknown>) => ({ type: 'a', props }),
   useLocation: () => mockLocation,
   useNavigate: () => mockNavigate,
@@ -233,6 +234,47 @@ describe('Batch 3 Route Skip-Link & Page Focus Management (AUD-014, AUD-015)', (
     expect(scrollSpy).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(mockLocation.pathname).toBe('/settings');
+  });
+
+  it('AUD-010: AppShell resets window scroll on pathname changes while preserving same-route search updates and fragment targets', () => {
+    const windowScrollSpy = vi.fn();
+    (window as unknown as { scrollTo: typeof windowScrollSpy }).scrollTo = windowScrollSpy;
+
+    renderComponent(AppShell, { children: null });
+    expect(windowScrollSpy).not.toHaveBeenCalled();
+
+    // Same pathname with search param update preserves scroll
+    mockLocation = { pathname: '/settings', search: '?section=audio', hash: '' };
+    renderComponent(AppShell, { children: null });
+    expect(windowScrollSpy).not.toHaveBeenCalled();
+
+    // Pathname change resets scroll to top immediately
+    mockLocation = { pathname: '/statistics', search: '', hash: '' };
+    renderComponent(AppShell, { children: null });
+    expect(windowScrollSpy).toHaveBeenCalledTimes(1);
+    expect(windowScrollSpy).toHaveBeenLastCalledWith({ top: 0, left: 0, behavior: 'instant' });
+
+    // Pathname change targeting an existing fragment ID preserves browser fragment scroll
+    vi.mocked(document.getElementById).mockImplementation((id) =>
+      id === 'target-heading' ? ({} as HTMLElement) : null,
+    );
+    mockLocation = { pathname: '/exercises', search: '', hash: '#target-heading' };
+    renderComponent(AppShell, { children: null });
+    expect(windowScrollSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('AUD-011: AppShell MobileActionSheet marks AI Jam with Desktop badge in web mode', () => {
+    mockPracticeData = { ...createInitialPracticeData(), experimentalAiJam: true };
+    const tree = renderComponent(AppShell, { children: null });
+    const sheet = collectElements(tree).find(
+      (el) => Array.isArray(el.props.actions) && el.props.title === 'nav.group.studio',
+    );
+    expect(sheet).toBeDefined();
+    const actions = sheet!.props.actions as ReadonlyArray<{ id: string; badge?: string }>;
+    const aiJamAction = actions.find((a) => a.id === '/jam');
+    const songsAction = actions.find((a) => a.id === '/track-extraction');
+    expect(aiJamAction?.badge).toBe('common.desktop');
+    expect(songsAction?.badge).toBe('common.desktop');
   });
 
   it('AUD-015: PracticeItemDrilldown focuses its <h2> heading on mount', () => {

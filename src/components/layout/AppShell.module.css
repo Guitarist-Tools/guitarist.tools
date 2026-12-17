@@ -437,10 +437,6 @@
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
-    .shell {
-      --landscape-safe-top: min(var(--safe-top), 1.25rem);
-    }
-
     .recoveryNotice {
       padding-block: max(var(--space-2), var(--landscape-safe-top)) var(--space-2);
       padding-inline: var(--space-3);

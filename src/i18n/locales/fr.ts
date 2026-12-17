@@ -507,6 +507,7 @@ export const fr: TranslationDictionary = {
   'ui.tabReparse': 'Vérifier l’accordage avant d’appliquer les modifications.',
 
   'nav.skipToContent': 'Aller au contenu',
+  'nav.forward': 'Suivant',
   'nav.quickJump': 'Accès rapide…',
   'nav.collapseSidebar': 'Replier la barre latérale',
   'nav.expandSidebar': 'Déplier la barre latérale',

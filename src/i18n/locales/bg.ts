@@ -509,6 +509,7 @@ export const bg: TranslationDictionary = {
 
   // Navigation & AppShell
   'nav.skipToContent': 'Към съдържанието',
+  'nav.forward': 'Напред',
   'nav.quickJump': 'Бързо търсене…',
   'nav.collapseSidebar': 'Свиване на страничната лента',
   'nav.expandSidebar': 'Разгъване на страничната лента',

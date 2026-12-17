@@ -3,6 +3,21 @@ import type { MouseEvent } from 'react';
 export const isMacKeyboard =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
+const MAC_HISTORY = {
+  back: { key: '[', title: '⌘[', aria: 'Meta+[' },
+  forward: { key: ']', title: '⌘]', aria: 'Meta+]' },
+};
+const ALT_HISTORY = {
+  back: { key: 'ArrowLeft', title: 'Alt+←', aria: 'Alt+ArrowLeft' },
+  forward: { key: 'ArrowRight', title: 'Alt+→', aria: 'Alt+ArrowRight' },
+};
+
+export function desktopHistoryShortcuts(pathname: string) {
+  if (isMacKeyboard) return MAC_HISTORY;
+  // Songs Studio uses Alt+Arrow to move between saved sections.
+  return pathname === '/track-extraction' ? null : ALT_HISTORY;
+}
+
 export function hasOpenModalDialog(): boolean {
   return document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]') !== null;
 }

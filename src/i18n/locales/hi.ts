@@ -507,6 +507,7 @@ export const hi: TranslationDictionary = {
   'ui.tabReparse': 'बदलाव लागू करने से पहले ट्यूनिंग जाँचें।',
 
   'nav.skipToContent': 'मुख्य सामग्री पर जाएं',
+  'nav.forward': 'आगे',
   'nav.quickJump': 'त्वरित खोज…',
   'nav.collapseSidebar': 'साइडबार समेटें',
   'nav.expandSidebar': 'साइडबार फैलाएँ',

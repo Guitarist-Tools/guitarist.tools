@@ -507,6 +507,7 @@ export const ja: TranslationDictionary = {
   'ui.tabReparse': '変更の適用前にチューニングを確認します。',
 
   'nav.skipToContent': 'メインコンテンツへスキップ',
+  'nav.forward': '進む',
   'nav.quickJump': 'クイック検索…',
   'nav.collapseSidebar': 'サイドバーを折りたたむ',
   'nav.expandSidebar': 'サイドバーを展開',

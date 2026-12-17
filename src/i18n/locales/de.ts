@@ -507,6 +507,7 @@ export const de: TranslationDictionary = {
   'ui.tabReparse': 'Vor dem Übernehmen die Stimmung prüfen.',
 
   'nav.skipToContent': 'Zum Inhalt springen',
+  'nav.forward': 'Vorwärts',
   'nav.quickJump': 'Schnellsuche…',
   'nav.collapseSidebar': 'Seitenleiste einklappen',
   'nav.expandSidebar': 'Seitenleiste ausklappen',

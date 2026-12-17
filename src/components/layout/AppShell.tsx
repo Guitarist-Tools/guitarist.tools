@@ -14,6 +14,7 @@ import { blocksAppShortcut, hasOpenModalDialog, isMacKeyboard } from '../../util
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
 import { useIsPhone } from '../../hooks/useIsPhone';
+import { useDesktopHistory } from './useDesktopHistory';
 import { AppToastHost } from '../ui/AppToastHost';
 import { showAppToast } from '../ui/AppToast';
 import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
@@ -171,6 +172,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { hasDirtyGuard, guardAction } = useNavigationGuard();
+  const historyButtons = useDesktopHistory(isDesktopApp && !isMobileNativeApp);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [studioSheetOpen, setStudioSheetOpen] = useState(false);
   const [mobileImmersive, setMobileImmersive] = useState(false);
@@ -377,22 +379,25 @@ export function AppShell({ children }: { children: ReactNode }) {
           </a>
         )}
 
-        <button
-          type="button"
-          className={styles.quickJumpBtn}
-          onClick={() => setPaletteOpen(true)}
-          aria-label={sidebarCollapsed ? t('nav.quickJump') : undefined}
-          title={`${t('nav.quickJump')} (${QUICK_JUMP_SHORTCUT.accessibleLabel})`}
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">
-            search
-          </span>
-          <span className={styles.quickJumpLabel}>{t('nav.quickJump')}</span>
-          <span className="sr-only"> ({QUICK_JUMP_SHORTCUT.accessibleLabel})</span>
-          <kbd className={styles.quickJumpKbd} aria-hidden="true">
-            {QUICK_JUMP_SHORTCUT.label}
-          </kbd>
-        </button>
+        <div className={styles.quickActions}>
+          {historyButtons}
+          <button
+            type="button"
+            className={styles.quickJumpBtn}
+            onClick={() => setPaletteOpen(true)}
+            aria-label={sidebarCollapsed ? t('nav.quickJump') : undefined}
+            title={`${t('nav.quickJump')} (${QUICK_JUMP_SHORTCUT.accessibleLabel})`}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              search
+            </span>
+            <span className={styles.quickJumpLabel}>{t('nav.quickJump')}</span>
+            <span className="sr-only"> ({QUICK_JUMP_SHORTCUT.accessibleLabel})</span>
+            <kbd className={styles.quickJumpKbd} aria-hidden="true">
+              {QUICK_JUMP_SHORTCUT.label}
+            </kbd>
+          </button>
+        </div>
 
         <nav id="primary-sidebar-nav" className={styles.sideNav} aria-label={t('nav.primaryNav')}>
           {visibleNavGroups.map((group) => (
@@ -462,6 +467,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className={styles.mobileWordmark}><BrandWordmark /></span>
           </div>
           <div className={styles.mobileHeaderActions}>
+            {historyButtons}
             <button
               type="button"
               className={styles.mobileSettingsBtn}

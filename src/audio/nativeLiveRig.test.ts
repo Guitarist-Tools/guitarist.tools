@@ -9,6 +9,7 @@ import {
   buildRigParams,
   getDefaultLiveVolume,
   NativeLiveRig,
+  type NativeRigStatus,
   normalizeBufferFrames,
   peakToMeter,
 } from './nativeLiveRig';
@@ -146,5 +147,209 @@ describe('NativeLiveRig live output volume persistence and IPC', () => {
 
     const hydrated = new NativeLiveRig();
     expect(hydrated.getSnapshot().outputVolumePct).toBe(50);
+  });
+});
+
+function makeMockRigStatus(overrides: Partial<NativeRigStatus> = {}): NativeRigStatus {
+  return {
+    running: true,
+    driverId: 'native',
+    inputDevice: 'Scarlett 2i2',
+    outputDevice: 'Scarlett 2i2',
+    inputIsInterface: true,
+    sampleRate: 48_000,
+    bufferFrames: 64,
+    latencyMs: 4.5,
+    hardwareLatencyMs: 3.0,
+    cushionMs: 1.5,
+    resampleMs: 0,
+    inputPeak: 0,
+    inputChannel: 0,
+    inputChannels: 2,
+    inputChannelNames: ['Ch 1', 'Ch 2'],
+    outputPair: 0,
+    outputChannels: 2,
+    outputChannelNames: ['Out 1', 'Out 2'],
+    outputOpen: false,
+    modelLoaded: false,
+    modelSampleRate: null,
+    underruns: 0,
+    unsupportedPedals: [],
+    ...overrides,
+  };
+}
+
+describe('NativeLiveRig hot-swap headphone safety gate (AUD-003)', () => {
+  afterEach(() => {
+    invokeMock.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  function stubBrowserStorageWindow() {
+    const store = new Map<string, string>();
+    const storageMock = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, val: string) => {
+        store.set(key, val);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+    };
+    vi.stubGlobal('localStorage', storageMock);
+    vi.stubGlobal('window', {
+      localStorage: storageMock,
+      setInterval: globalThis.setInterval.bind(globalThis),
+      clearInterval: globalThis.clearInterval.bind(globalThis),
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    });
+  }
+
+  it('closes output and sets awaitingHeadphones when hot-switching from interface to mic without prior mic authorization', async () => {
+    stubBrowserStorageWindow();
+
+    let nextInputIsInterface = true;
+    invokeMock.mockImplementation(async (cmd: string, args?: { config?: { inputDevice?: string | null } }) => {
+      if (cmd === 'live_rig_start') {
+        const inputDevice = args?.config?.inputDevice ?? (nextInputIsInterface ? 'Scarlett 2i2' : 'MacBook Pro Microphone');
+        return makeMockRigStatus({
+          inputDevice,
+          outputDevice: nextInputIsInterface ? 'Scarlett 2i2' : 'MacBook Pro Speakers',
+          inputIsInterface: nextInputIsInterface,
+        });
+      }
+      return undefined;
+    });
+
+    const rig = new NativeLiveRig();
+    const baseBoard = createDefaultPedalboard();
+    const dryBoard = {
+      ...baseBoard,
+      nam: { ...baseBoard.nam, enabled: false, cabEnabled: false },
+    };
+
+    await rig.start(dryBoard);
+    expect(rig.getSnapshot().status).toBe('live');
+    expect(rig.getSnapshot().awaitingHeadphones).toBe(false);
+    expect(invokeMock).toHaveBeenCalledWith('live_rig_set_output_open', { open: true });
+
+    invokeMock.mockClear();
+    nextInputIsInterface = false;
+    await rig.setInputDevice('MacBook Pro Microphone');
+
+    expect(invokeMock).toHaveBeenCalledWith('live_rig_set_output_open', { open: false });
+    expect(invokeMock).not.toHaveBeenCalledWith('live_rig_set_output_open', { open: true });
+    expect(rig.getSnapshot().awaitingHeadphones).toBe(true);
+    expect(rig.getSnapshot().rig?.inputIsInterface).toBe(false);
+
+    await rig.stop();
+  });
+
+  it('keeps output open when hot-switching from interface to mic after confirmHeadphones()', async () => {
+    stubBrowserStorageWindow();
+
+    let nextInputIsInterface = true;
+    invokeMock.mockImplementation(async (cmd: string, args?: { config?: { inputDevice?: string | null } }) => {
+      if (cmd === 'live_rig_start') {
+        const inputDevice = args?.config?.inputDevice ?? 'Scarlett 2i2';
+        return makeMockRigStatus({
+          inputDevice,
+          inputIsInterface: nextInputIsInterface,
+        });
+      }
+      return undefined;
+    });
+
+    const rig = new NativeLiveRig();
+    const baseBoard = createDefaultPedalboard();
+    const dryBoard = {
+      ...baseBoard,
+      nam: { ...baseBoard.nam, enabled: false, cabEnabled: false },
+    };
+
+    await rig.start(dryBoard);
+    rig.confirmHeadphones();
+    invokeMock.mockClear();
+
+    nextInputIsInterface = false;
+    await rig.setInputDevice('MacBook Pro Microphone');
+
+    expect(invokeMock).toHaveBeenCalledWith('live_rig_set_output_open', { open: true });
+    expect(rig.getSnapshot().awaitingHeadphones).toBe(false);
+
+    await rig.stop();
+  });
+
+  it('reopens output when hot-switching from an unconfirmed mic back to a safe USB interface', async () => {
+    stubBrowserStorageWindow();
+
+    let nextInputIsInterface = false;
+    invokeMock.mockImplementation(async (cmd: string, args?: { config?: { inputDevice?: string | null } }) => {
+      if (cmd === 'live_rig_start') {
+        const inputDevice =
+          args?.config?.inputDevice ?? (nextInputIsInterface ? 'Scarlett 2i2' : 'MacBook Pro Microphone');
+        return makeMockRigStatus({
+          inputDevice,
+          outputDevice: nextInputIsInterface ? 'Scarlett 2i2' : 'MacBook Pro Speakers',
+          inputIsInterface: nextInputIsInterface,
+        });
+      }
+      return undefined;
+    });
+
+    const rig = new NativeLiveRig();
+    const baseBoard = createDefaultPedalboard();
+    const dryBoard = {
+      ...baseBoard,
+      nam: { ...baseBoard.nam, enabled: false, cabEnabled: false },
+    };
+
+    await rig.start(dryBoard);
+    expect(rig.getSnapshot().awaitingHeadphones).toBe(true);
+    invokeMock.mockClear();
+
+    nextInputIsInterface = true;
+    await rig.setInputDevice('Scarlett 2i2');
+
+    expect(invokeMock).toHaveBeenCalledWith('live_rig_set_output_open', { open: true });
+    expect(rig.getSnapshot().awaitingHeadphones).toBe(false);
+
+    await rig.stop();
+  });
+
+  it('clears micOutputAllowed on stop() so a subsequent mic start re-prompts for headphones', async () => {
+    stubBrowserStorageWindow();
+
+    invokeMock.mockImplementation(async (cmd: string, args?: { config?: { inputDevice?: string | null } }) => {
+      if (cmd === 'live_rig_start') {
+        return makeMockRigStatus({
+          inputDevice: args?.config?.inputDevice ?? 'MacBook Pro Microphone',
+          outputDevice: 'MacBook Pro Speakers',
+          inputIsInterface: false,
+        });
+      }
+      return undefined;
+    });
+
+    const rig = new NativeLiveRig();
+    const baseBoard = createDefaultPedalboard();
+    const dryBoard = {
+      ...baseBoard,
+      nam: { ...baseBoard.nam, enabled: false, cabEnabled: false },
+    };
+
+    await rig.start(dryBoard);
+    rig.confirmHeadphones();
+    expect(rig.getSnapshot().awaitingHeadphones).toBe(false);
+
+    await rig.stop();
+    invokeMock.mockClear();
+
+    await rig.start(dryBoard);
+    expect(rig.getSnapshot().awaitingHeadphones).toBe(true);
+    expect(invokeMock).not.toHaveBeenCalledWith('live_rig_set_output_open', { open: true });
+
+    await rig.stop();
   });
 });

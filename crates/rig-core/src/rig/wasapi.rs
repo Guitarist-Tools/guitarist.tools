@@ -13,7 +13,7 @@ use std::thread::{self, JoinHandle};
 use crossbeam_channel::{Sender, bounded};
 use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{
-    CloseHandle, HANDLE, RPC_E_CHANGED_MODE, S_FALSE, S_OK, WAIT_EVENT, WAIT_OBJECT_0,
+    CloseHandle, HANDLE, RPC_E_CHANGED_MODE, S_FALSE, S_OK, WAIT_EVENT, WAIT_FAILED, WAIT_OBJECT_0,
 };
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED, AUDCLNT_E_DEVICE_INVALIDATED,
@@ -33,7 +33,7 @@ use windows::Win32::System::Threading::{
     AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW, CreateEventW, GetCurrentThread,
     INFINITE, SetEvent, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL, WaitForMultipleObjectsEx,
 };
-use windows::core::{Interface, PCWSTR};
+use windows::core::{Error as WinError, Interface, PCWSTR};
 
 use super::chain::{MAX_BLOCK, RigChain};
 use super::engine::{Garbage, LiveRigStartConfig, LiveRigStatus, Meters, OutputState, RigCommand};
@@ -169,9 +169,84 @@ impl Drop for WaveFormatPtr {
     }
 }
 
-struct SendHandle(HANDLE);
-// SAFETY: Win32 event `HANDLE`s are kernel objects safe to signal/wait across threads.
-unsafe impl Send for SendHandle {}
+/// RAII owner for a Win32 event `HANDLE` that closes it on drop when valid.
+struct OwnedEventHandle(HANDLE);
+
+impl OwnedEventHandle {
+    fn create(manual_reset: bool, label: &str) -> Result<Self, String> {
+        // SAFETY: Creates an unnamed Win32 event object owned by this wrapper.
+        let handle = unsafe { CreateEventW(None, manual_reset, false, None) }
+            .map_err(|e| format!("Could not create WASAPI {label} event: {e}"))?;
+        Ok(Self(handle))
+    }
+
+    const fn as_raw(&self) -> HANDLE {
+        self.0
+    }
+
+    fn signal(&self) {
+        if !self.0.is_invalid() {
+            // SAFETY: `self.0` is an open Win32 event handle owned by `Self`.
+            unsafe {
+                let _ = SetEvent(self.0);
+            }
+        }
+    }
+}
+
+// SAFETY: Win32 event `HANDLE`s are kernel objects safe to pass across threads.
+unsafe impl Send for OwnedEventHandle {}
+// SAFETY: Win32 `SetEvent` and wait calls are thread-safe kernel operations, and `CloseHandle`
+// runs only once in `Drop` when the final owner drops.
+unsafe impl Sync for OwnedEventHandle {}
+
+impl Drop for OwnedEventHandle {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: `self.0` is a valid owned Win32 handle not yet closed.
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+            self.0 = HANDLE::default();
+        }
+    }
+}
+
+/// Ensures a started `IAudioClient` is stopped before its event handle closes if thread handoff fails.
+struct StartedClientGuard {
+    client: Option<IAudioClient>,
+    _event: Arc<OwnedEventHandle>,
+}
+
+impl StartedClientGuard {
+    fn start(
+        client: &IAudioClient,
+        name: &str,
+        event: &Arc<OwnedEventHandle>,
+    ) -> Result<Self, String> {
+        // SAFETY: `client` is an initialized `IAudioClient` with an event handle bound.
+        unsafe { client.Start() }.map_err(|e| format!("Could not start {name}: {e}"))?;
+        Ok(Self {
+            client: Some(client.clone()),
+            _event: Arc::clone(event),
+        })
+    }
+
+    fn disarm(mut self) {
+        self.client = None;
+    }
+}
+
+impl Drop for StartedClientGuard {
+    fn drop(&mut self) {
+        if let Some(client) = self.client.take() {
+            // SAFETY: Stops the started `IAudioClient` before releasing it or closing its event handle.
+            unsafe {
+                let _ = client.Stop();
+            }
+        }
+    }
+}
 
 struct SendClient<T>(T);
 #[expect(
@@ -182,36 +257,29 @@ struct SendClient<T>(T);
 unsafe impl<T> Send for SendClient<T> {}
 
 pub struct WasapiStreams {
-    in_stop: SendHandle,
-    out_stop: SendHandle,
+    in_stop: Arc<OwnedEventHandle>,
+    out_stop: Arc<OwnedEventHandle>,
     in_thread: Option<JoinHandle<()>>,
     out_thread: Option<JoinHandle<()>>,
 }
 
 impl Drop for WasapiStreams {
     fn drop(&mut self) {
-        // SAFETY: Both event handles remain open until after both threads have joined.
-        unsafe {
-            let _ = SetEvent(self.in_stop.0);
-            let _ = SetEvent(self.out_stop.0);
-        }
+        self.in_stop.signal();
+        self.out_stop.signal();
         if let Some(t) = self.in_thread.take() {
             let _ = t.join();
         }
         if let Some(t) = self.out_thread.take() {
             let _ = t.join();
         }
-        // SAFETY: Both worker threads have exited; closing the stop event handles is now safe.
-        unsafe {
-            let _ = CloseHandle(self.in_stop.0);
-            let _ = CloseHandle(self.out_stop.0);
-        }
     }
 }
 
+// `audio_client` is declared before `event` so COM interfaces release before closing the event handle.
 struct PreparedClient {
     audio_client: IAudioClient,
-    event: HANDLE,
+    event: OwnedEventHandle,
     format: StreamFormatInfo,
     period_frames: u32,
     buffer_frames: u32,
@@ -243,11 +311,6 @@ pub(super) fn open_wasapi_rig_streams(
 
     let sr = in_prepared.format.sample_rate;
     if out_prepared.format.sample_rate != sr {
-        // SAFETY: Closing handles before returning early without starting threads.
-        unsafe {
-            let _ = CloseHandle(in_prepared.event);
-            let _ = CloseHandle(out_prepared.event);
-        }
         return Err(format!(
             "{in_name} runs at {:.1} kHz but {out_name} runs at {:.1} kHz. Set both to the same sample rate \
              (Windows Sound Settings → More sound settings → Advanced), or use the same device for input and output.",
@@ -286,6 +349,10 @@ pub(super) fn open_wasapi_rig_streams(
     let ring = SampleRing::new((policy.ceiling * 4).max(8192));
 
     meters.underruns.store(0, Ordering::Relaxed);
+    meters.stream_failed.store(false, Ordering::Relaxed);
+    if let Ok(mut slot) = meters.last_stream_error.lock() {
+        *slot = None;
+    }
     meters.buffer_frames.store(period_frames, Ordering::Relaxed);
     meters
         .observed_in_frames
@@ -304,44 +371,47 @@ pub(super) fn open_wasapi_rig_streams(
 
     let (rig_tx, rig_rx) = bounded::<RigCommand>(32);
 
-    // SAFETY: Creates unnamed manual-reset Win32 events for clean thread shutdown.
-    let in_stop = unsafe { CreateEventW(None, true, false, None) }
-        .map_err(|e| format!("Could not create WASAPI input stop event: {e}"))?;
-    // SAFETY: Creates unnamed manual-reset Win32 event.
-    let out_stop = unsafe { CreateEventW(None, true, false, None) }.map_err(|e| {
-        // SAFETY: `in_stop` was just created above.
-        unsafe {
-            let _ = CloseHandle(in_stop);
-        }
-        format!("Could not create WASAPI output stop event: {e}")
-    })?;
+    let in_stop = Arc::new(OwnedEventHandle::create(true, "input stop")?);
+    let out_stop = Arc::new(OwnedEventHandle::create(true, "output stop")?);
 
-    let in_period_ms = f64::from(in_prepared.period_frames) / f64::from(sr) * 1000.0;
-    let out_period_ms = f64::from(out_prepared.period_frames) / f64::from(sr) * 1000.0;
-    let in_hw_ms = in_period_ms.max(in_prepared.stream_latency_ms);
-    let out_hw_ms = out_period_ms.max(out_prepared.stream_latency_ms);
+    let PreparedClient {
+        audio_client: in_audio_client,
+        event: in_raw_event,
+        format: in_fmt,
+        period_frames: in_period_frames,
+        buffer_frames: _,
+        stream_latency_ms: in_stream_latency_ms,
+        is_exclusive: _,
+    } = in_prepared;
+    let PreparedClient {
+        audio_client: out_audio_client,
+        event: out_raw_event,
+        format: out_fmt,
+        period_frames: out_period_frames,
+        buffer_frames: out_max_frames,
+        stream_latency_ms: out_stream_latency_ms,
+        is_exclusive: out_exclusive,
+    } = out_prepared;
+
+    let in_period_ms = f64::from(in_period_frames) / f64::from(sr) * 1000.0;
+    let out_period_ms = f64::from(out_period_frames) / f64::from(sr) * 1000.0;
+    let in_hw_ms = in_period_ms.max(in_stream_latency_ms);
+    let out_hw_ms = out_period_ms.max(out_stream_latency_ms);
     let hardware_latency_ms = ((in_hw_ms + out_hw_ms) * 100.0).round() / 100.0;
 
-    let in_channels = in_prepared.format.channels;
-    let out_channels = out_prepared.format.channels;
+    let in_channels = in_fmt.channels;
+    let out_channels = out_fmt.channels;
 
-    // SAFETY: Both `IAudioClient`s are fully initialized with event handles bound.
-    unsafe {
-        in_prepared
-            .audio_client
-            .Start()
-            .map_err(|e| format!("Could not start {in_name}: {e}"))?;
-        if let Err(e) = out_prepared.audio_client.Start() {
-            let _ = in_prepared.audio_client.Stop();
-            return Err(format!("Could not start {out_name}: {e}"));
-        }
-    }
-
-    let in_client = SendClient(in_prepared.audio_client);
+    let in_event = Arc::new(in_raw_event);
+    let out_event = Arc::new(out_raw_event);
+    let in_client = SendClient(in_audio_client);
     let cap_client = SendClient(capture_client);
-    let in_event = SendHandle(in_prepared.event);
-    let in_stop_worker = SendHandle(in_stop);
-    let in_fmt = in_prepared.format;
+    let out_client = SendClient(out_audio_client);
+    let ren_client = SendClient(render_client);
+    let in_start_guard = StartedClientGuard::start(&in_client.0, &in_name, &in_event)?;
+    let out_start_guard = StartedClientGuard::start(&out_client.0, &out_name, &out_event)?;
+
+    let in_stop_worker = Arc::clone(&in_stop);
     let in_ring = Arc::clone(&ring);
     let in_meters = Arc::clone(meters);
     let in_thread = thread::Builder::new()
@@ -358,14 +428,9 @@ pub(super) fn open_wasapi_rig_streams(
             );
         })
         .map_err(|e| format!("Could not spawn WASAPI input thread: {e}"))?;
+    in_start_guard.disarm();
 
-    let out_client = SendClient(out_prepared.audio_client);
-    let ren_client = SendClient(render_client);
-    let out_event = SendHandle(out_prepared.event);
-    let out_stop_worker = SendHandle(out_stop);
-    let out_fmt = out_prepared.format;
-    let out_max_frames = out_prepared.buffer_frames;
-    let out_exclusive = out_prepared.is_exclusive;
+    let out_stop_worker = Arc::clone(&out_stop);
     let chain = RigChain::new(sr as f32);
     let state = OutputState {
         ring,
@@ -397,19 +462,12 @@ pub(super) fn open_wasapi_rig_streams(
         }) {
         Ok(t) => t,
         Err(e) => {
-            // SAFETY: Signals `in_thread` to stop and cleans up handles on spawn failure.
-            unsafe {
-                let _ = SetEvent(in_stop);
-                let _ = CloseHandle(out_stop);
-            }
+            in_stop.signal();
             let _ = in_thread.join();
-            // SAFETY: `in_thread` has joined, so `in_stop` is no longer referenced.
-            unsafe {
-                let _ = CloseHandle(in_stop);
-            }
             return Err(format!("Could not spawn WASAPI output thread: {e}"));
         }
     };
+    out_start_guard.disarm();
 
     let status = LiveRigStatus {
         running: true,
@@ -427,8 +485,8 @@ pub(super) fn open_wasapi_rig_streams(
 
     Ok((
         WasapiStreams {
-            in_stop: SendHandle(in_stop),
-            out_stop: SendHandle(out_stop),
+            in_stop,
+            out_stop,
             in_thread: Some(in_thread),
             out_thread: Some(out_thread),
         },
@@ -855,17 +913,10 @@ fn prepare_client(
     let stream_latency_ms = unsafe { audio_client.GetStreamLatency() }
         .map_or(0.0, |hns| (hns.max(0) as f64) / 10_000.0);
 
-    // SAFETY: Creates an auto-reset Win32 event and binds it to `audio_client`.
-    let event = unsafe { CreateEventW(None, false, false, None) }
-        .map_err(|e| format!("Could not create WASAPI {label} event: {e}"))?;
-    // SAFETY: `event` is a valid Win32 event handle.
-    if let Err(e) = unsafe { audio_client.SetEventHandle(event) } {
-        // SAFETY: Closes `event` on bind failure.
-        unsafe {
-            let _ = CloseHandle(event);
-        }
-        return Err(format!("Could not bind WASAPI {label} event: {e}"));
-    }
+    let event = OwnedEventHandle::create(false, label)?;
+    // SAFETY: `event` is a valid Win32 event handle owned by `OwnedEventHandle`.
+    unsafe { audio_client.SetEventHandle(event.as_raw()) }
+        .map_err(|e| format!("Could not bind WASAPI {label} event: {e}"))?;
 
     Ok(PreparedClient {
         audio_client,
@@ -946,11 +997,68 @@ fn push_captured_frames(
     peak
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WaitOutcome {
+    AudioReady,
+    StopRequested,
+}
+
+fn record_wasapi_stream_failure(meters: &Meters, message: String) {
+    if let Ok(mut slot) = meters.last_stream_error.lock() {
+        *slot = Some(message);
+    }
+    meters.stream_failed.store(true, Ordering::Release);
+}
+
+fn format_wasapi_error(side: &str, op: &str, err: &WinError) -> String {
+    if err.code() == AUDCLNT_E_DEVICE_INVALIDATED {
+        format!(
+            "Audio {side} device was disconnected or reconfigured (AUDCLNT_E_DEVICE_INVALIDATED)."
+        )
+    } else {
+        format!("Audio {side} stream error ({op}): {err}")
+    }
+}
+
+fn handle_wasapi_loop_error(meters: &Meters, side: &str, op: &str, err: &WinError) {
+    if err.code() != AUDCLNT_E_DEVICE_INVALIDATED {
+        eprintln!("live rig WASAPI {side} {op} error: {err}");
+    }
+    record_wasapi_stream_failure(meters, format_wasapi_error(side, op, err));
+}
+
+fn wait_for_audio_or_stop(
+    stop_event: &OwnedEventHandle,
+    audio_event: &OwnedEventHandle,
+    side: &str,
+    meters: &Meters,
+) -> WaitOutcome {
+    let handles = [stop_event.as_raw(), audio_event.as_raw()];
+    // SAFETY: Both event handles remain valid for the duration of the wait.
+    let wait = unsafe { WaitForMultipleObjectsEx(&handles, false, INFINITE, false) };
+    if wait == WAIT_EVENT(WAIT_OBJECT_0.0 + 1) {
+        return WaitOutcome::AudioReady;
+    }
+    if wait != WAIT_OBJECT_0 {
+        let msg = if wait == WAIT_FAILED {
+            format!("Audio {side} event wait failed (WAIT_FAILED).")
+        } else {
+            format!(
+                "Audio {side} event wait ended unexpectedly (code 0x{:08x}).",
+                wait.0
+            )
+        };
+        eprintln!("live rig WASAPI {msg}");
+        record_wasapi_stream_failure(meters, msg);
+    }
+    WaitOutcome::StopRequested
+}
+
 fn run_capture_loop(
     audio_client: SendClient<IAudioClient>,
     capture_client: SendClient<IAudioCaptureClient>,
-    audio_event: SendHandle,
-    stop_event: SendHandle,
+    audio_event: Arc<OwnedEventHandle>,
+    stop_event: Arc<OwnedEventHandle>,
     fmt: StreamFormatInfo,
     ring: &SampleRing,
     meters: &Meters,
@@ -958,16 +1066,17 @@ fn run_capture_loop(
     let _com = ComGuard::init_mta();
     let _pro_audio = ProAudioGuard::enter();
     {
+        let stop_event = stop_event;
+        let audio_event = audio_event;
         let audio_client = audio_client;
         let capture_client = capture_client;
-        let handles = [stop_event.0, audio_event.0];
         let channels = usize::from(fmt.channels.max(1));
 
         'outer: loop {
-            // SAFETY: Both event handles are valid for the lifetime of this loop.
-            let wait = unsafe { WaitForMultipleObjectsEx(&handles, false, INFINITE, false) };
-            if wait != WAIT_EVENT(WAIT_OBJECT_0.0 + 1) {
-                break;
+            if wait_for_audio_or_stop(&stop_event, &audio_event, "input", meters)
+                == WaitOutcome::StopRequested
+            {
+                break 'outer;
             }
             loop {
                 // SAFETY: `capture_client` is a valid started WASAPI capture service.
@@ -975,9 +1084,7 @@ fn run_capture_loop(
                     Ok(0) => break,
                     Ok(n) => n,
                     Err(err) => {
-                        if err.code() != AUDCLNT_E_DEVICE_INVALIDATED {
-                            eprintln!("live rig WASAPI input error: {err}");
-                        }
+                        handle_wasapi_loop_error(meters, "input", "GetNextPacketSize", &err);
                         break 'outer;
                     }
                 };
@@ -996,8 +1103,8 @@ fn run_capture_loop(
                     )
                 };
                 if let Err(err) = res {
-                    eprintln!("live rig WASAPI capture GetBuffer error: {err}");
-                    break;
+                    handle_wasapi_loop_error(meters, "input", "GetBuffer", &err);
+                    break 'outer;
                 }
 
                 if frames_read > 0 {
@@ -1018,22 +1125,20 @@ fn run_capture_loop(
 
                 // SAFETY: Releases the packet acquired by `GetBuffer`.
                 if let Err(err) = unsafe { capture_client.0.ReleaseBuffer(frames_read) } {
-                    eprintln!("live rig WASAPI capture ReleaseBuffer error: {err}");
-                    break;
+                    handle_wasapi_loop_error(meters, "input", "ReleaseBuffer", &err);
+                    break 'outer;
                 }
             }
         }
 
-        // SAFETY: Stop stream, release COM interfaces, then close event handle before `CoUninitialize`.
+        // SAFETY: Stop stream, release COM interfaces, then drop event handle before `CoUninitialize`.
         unsafe {
             let _ = audio_client.0.Stop();
         }
         drop(capture_client);
         drop(audio_client);
-        // SAFETY: `audio_client` has been released so `audio_event` is no longer referenced.
-        unsafe {
-            let _ = CloseHandle(audio_event.0);
-        }
+        drop(audio_event);
+        drop(stop_event);
     }
 }
 
@@ -1044,8 +1149,8 @@ fn run_capture_loop(
 fn run_render_loop(
     audio_client: SendClient<IAudioClient>,
     render_client: SendClient<IAudioRenderClient>,
-    audio_event: SendHandle,
-    stop_event: SendHandle,
+    audio_event: Arc<OwnedEventHandle>,
+    stop_event: Arc<OwnedEventHandle>,
     fmt: StreamFormatInfo,
     max_frames: u32,
     is_exclusive: bool,
@@ -1054,15 +1159,16 @@ fn run_render_loop(
     let _com = ComGuard::init_mta();
     let _pro_audio = ProAudioGuard::enter();
     {
+        let stop_event = stop_event;
+        let audio_event = audio_event;
         let audio_client = audio_client;
         let render_client = render_client;
-        let handles = [stop_event.0, audio_event.0];
         let channels = usize::from(fmt.channels.max(1));
 
         loop {
-            // SAFETY: Both event handles are valid for the lifetime of this loop.
-            let wait = unsafe { WaitForMultipleObjectsEx(&handles, false, INFINITE, false) };
-            if wait != WAIT_EVENT(WAIT_OBJECT_0.0 + 1) {
+            if wait_for_audio_or_stop(&stop_event, &audio_event, "output", &state.meters)
+                == WaitOutcome::StopRequested
+            {
                 break;
             }
 
@@ -1073,9 +1179,12 @@ fn run_render_loop(
                 let padding = match unsafe { audio_client.0.GetCurrentPadding() } {
                     Ok(p) => p,
                     Err(err) => {
-                        if err.code() != AUDCLNT_E_DEVICE_INVALIDATED {
-                            eprintln!("live rig WASAPI output padding error: {err}");
-                        }
+                        handle_wasapi_loop_error(
+                            &state.meters,
+                            "output",
+                            "GetCurrentPadding",
+                            &err,
+                        );
                         break;
                     }
                 };
@@ -1089,7 +1198,7 @@ fn run_render_loop(
             let buf_ptr = match unsafe { render_client.0.GetBuffer(avail) } {
                 Ok(p) => p,
                 Err(err) => {
-                    eprintln!("live rig WASAPI output GetBuffer error: {err}");
+                    handle_wasapi_loop_error(&state.meters, "output", "GetBuffer", &err);
                     break;
                 }
             };
@@ -1115,21 +1224,19 @@ fn run_render_loop(
 
             // SAFETY: Releases the `avail` frames filled above.
             if let Err(err) = unsafe { render_client.0.ReleaseBuffer(avail, 0) } {
-                eprintln!("live rig WASAPI output ReleaseBuffer error: {err}");
+                handle_wasapi_loop_error(&state.meters, "output", "ReleaseBuffer", &err);
                 break;
             }
         }
 
-        // SAFETY: Stop stream, release COM interfaces, then close event handle before `CoUninitialize`.
+        // SAFETY: Stop stream, release COM interfaces, then drop event handle before `CoUninitialize`.
         unsafe {
             let _ = audio_client.0.Stop();
         }
         drop(render_client);
         drop(audio_client);
-        // SAFETY: `audio_client` has been released so `audio_event` is no longer referenced.
-        unsafe {
-            let _ = CloseHandle(audio_event.0);
-        }
+        drop(audio_event);
+        drop(stop_event);
     }
 }
 
@@ -1242,6 +1349,70 @@ mod tests {
 
         assert_eq!(snap_shared_period(64, 441, 441, 441, 441), 441);
         assert_eq!(snap_shared_period(64, 441, 0, 0, 0), 441);
+    }
+
+    #[test]
+    fn handle_wasapi_loop_error_sets_stream_failed_and_preserves_device_invalidated_message() {
+        use windows::Win32::Foundation::E_FAIL;
+
+        let meters = Meters::default();
+        let inv_err = WinError::from_hresult(AUDCLNT_E_DEVICE_INVALIDATED);
+        handle_wasapi_loop_error(&meters, "input", "GetNextPacketSize", &inv_err);
+        assert!(meters.stream_failed.load(Ordering::Acquire));
+        let inv_msg = meters
+            .last_stream_error
+            .lock()
+            .expect("lock")
+            .take()
+            .expect("error message");
+        assert!(inv_msg.contains("input"));
+        assert!(inv_msg.contains("disconnected or reconfigured"));
+        assert!(inv_msg.contains("AUDCLNT_E_DEVICE_INVALIDATED"));
+
+        meters.stream_failed.store(false, Ordering::Release);
+        let gen_err = WinError::from_hresult(E_FAIL);
+        handle_wasapi_loop_error(&meters, "output", "ReleaseBuffer", &gen_err);
+        assert!(meters.stream_failed.load(Ordering::Acquire));
+        let gen_msg = meters
+            .last_stream_error
+            .lock()
+            .expect("lock")
+            .take()
+            .expect("error message");
+        assert!(gen_msg.contains("output"));
+        assert!(gen_msg.contains("ReleaseBuffer"));
+    }
+
+    #[test]
+    fn owned_event_handle_creates_signals_and_ignores_invalid_handles_on_drop() {
+        use windows::Win32::Foundation::INVALID_HANDLE_VALUE;
+
+        let invalid_null = OwnedEventHandle(HANDLE::default());
+        drop(invalid_null);
+        let invalid_sentinel = OwnedEventHandle(INVALID_HANDLE_VALUE);
+        drop(invalid_sentinel);
+
+        let evt = OwnedEventHandle::create(true, "unit test").expect("create event");
+        assert!(!evt.as_raw().is_invalid());
+        evt.signal();
+
+        let stop = OwnedEventHandle::create(true, "stop").expect("create stop event");
+        let audio = OwnedEventHandle::create(false, "audio").expect("create audio event");
+        stop.signal();
+        let meters = Meters::default();
+        assert_eq!(
+            wait_for_audio_or_stop(&stop, &audio, "input", &meters),
+            WaitOutcome::StopRequested
+        );
+        assert!(!meters.stream_failed.load(Ordering::Acquire));
+        assert!(meters.last_stream_error.lock().expect("lock").is_none());
+
+        audio.signal();
+        let unsignaled_stop = OwnedEventHandle::create(true, "unsignaled").expect("create stop");
+        assert_eq!(
+            wait_for_audio_or_stop(&unsignaled_stop, &audio, "output", &meters),
+            WaitOutcome::AudioReady
+        );
     }
 
     #[test]

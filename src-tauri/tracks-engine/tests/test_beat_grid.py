@@ -63,6 +63,150 @@ def _preview(current: BeatMap, grid: BeatGrid, reanalyze: bool = False) -> BeatM
     return result.map
 
 
+def _pinned_grid(detected: BeatMap, pins: set[int], *, cleared: bool = True) -> BeatGrid:
+    pulses = tuple(
+        pulse.model_copy(update={
+            "pinned": i in pins,
+            "downbeat": i in pins or (not cleared and pulse.downbeat),
+        })
+        for i, pulse in enumerate(_pulses(detected))
+    )
+    return BeatGrid(pulses=pulses, rebuild_bars=cleared)
+
+
+def _example(detected: BeatMap, grid: BeatGrid, end: float | None = None) -> BeatMap:
+    request = BeatGridRequest(
+        revision=detected.revision, grid=grid, reanalyze=True,
+        example_start=0 if end is not None else None, example_end=end,
+    )
+    result = preview_beat_grid(detected, request)
+    assert not result.conflicts
+    assert result.example_used == (end is not None)
+    assert result.map.grid and not result.map.grid.rebuild_bars
+    assert _preview(detected, result.map.grid) == result.map
+    return result.map
+
+
+def _starts(result: BeatMap) -> list[int]:
+    return [i for i, beat in enumerate(result.beats) if beat.is_downbeat]
+
+
+def test_clearing_barlines_retains_pulses_and_detector_evidence_in_draft() -> None:
+    detected = _detected([i * .5 for i in range(438)], list(range(0, 438, 4)), 219)
+    draft = _preview(detected, _pinned_grid(detected, set()))
+    assert not _starts(draft)
+    assert all(b.unmeasured and b.beats_per_bar == 4 for b in draft.beats)
+    assert [b.time for b in draft.beats] == [b.time for b in detected.beats]
+    assert draft.original_beats == detected.beats
+    assert draft.grid and draft.grid.rebuild_bars
+    assert _preview(draft, draft.grid) == draft
+    pinned = _preview(draft, _pinned_grid(detected, {2, 6, 11}))
+    assert _starts(pinned) == [2, 6, 11]
+    assert [b.beats_per_bar for b in pinned.beats[2:11]] == [4] * 4 + [5] * 5
+    assert all(b.unmeasured == (i < 2 or i >= 11) for i, b in enumerate(pinned.beats))
+
+
+@pytest.mark.parametrize("cleared, end", [(False, 9), (True, 9), (True, None), (True, 7)])
+def test_infer_mixed_phrase_from_pins_despite_dense_false_downbeats(cleared, end) -> None:
+    detected = _detected([i * .5 for i in range(54)], list(range(0, 54, 2)), 27)
+    pins = {0, 4, 9, 13}
+    grid = _pinned_grid(detected, pins, cleared=cleared)
+    # The 7 s endpoint cuts off the last bar after just one pulse.
+    result = _example(detected, grid, end)
+    assert _starts(result) == [0, 4, 9, 13, 18, 22, 27, 31, 36, 40, 45, 49]
+    assert {i for i, p in enumerate(result.grid.pulses) if p.pinned} == pins
+    assert [b.time for b in result.beats] == [b.time for b in detected.beats]
+    assert result.original_beats == detected.beats
+    assert not any(b.unmeasured for b in result.beats)
+
+
+@pytest.mark.parametrize("edge", ["boundaries", "section_edges"])
+def test_written_units_in_learned_pattern_stop_at_boundaries(edge: str) -> None:
+    detected = _detected([i * .5 for i in range(54)], list(range(0, 54, 2)), 27)
+    starts = [0, 4, 9, 13]
+    meters = tuple(
+        _meter(i * .5, [width], "unit").model_copy(update={"one_bar": True})
+        for i, width in zip(starts, [4, 5, 4, 5], strict=True)
+    )
+    grid = _pinned_grid(detected, set(starts)).model_copy(update={edge: (18,), "meters": meters})
+    result = _example(detected, grid, 9)
+    assert _starts(result) == [0, 4, 9, 13, 18, 22, 27, 31, *range(36, 54, 2)]
+    assert [b.beat_unit for b in result.beats] == [8] * 36 + [4] * 18
+    assert result.grid.meters == meters
+    saved = BeatMap.model_validate_json(result.model_dump_json())
+    assert _preview(saved, saved.grid) == result
+
+
+def test_relearning_drops_old_inferred_units_on_shared_pulses() -> None:
+    detected = _detected([i * .5 for i in range(36)], list(range(0, 36, 2)), 18)
+    grid = _pinned_grid(detected, {0, 4, 8})
+    meter = _meter(0, [4], "unit").model_copy(update={"one_bar": True})
+    old = _example(detected, grid.model_copy(update={"meters": (meter,)}), 6)
+    assert old.grid.pulses[12].inferred_unit == 8
+    alternate = tuple(
+        p.model_copy(update={"pinned": i in (0, 6), "downbeat": i in (0, 6) or i >= 12 and p.downbeat})
+        for i, p in enumerate(old.grid.pulses)
+    )
+    revised = _example(old, BeatGrid(pulses=alternate), 6)
+    assert _starts(revised) == [0, 6, 12, 18, 24, 30]
+    assert all(p.inferred_unit is None for p in revised.grid.pulses)
+    assert all(b.beat_unit == 4 for b in revised.beats)
+
+
+@pytest.mark.parametrize("start, end", [(0, 3), (.5, 6), (0, 10)])
+def test_report_skipped_loop_if_incomplete_unpinned_or_crossing_boundary(start, end) -> None:
+    detected = _detected([i * .5 for i in range(24)], list(range(0, 24, 4)), 12)
+    grid = _pinned_grid(detected, {0, 4, 8}).model_copy(update={"boundaries": (8,)})
+    result = preview_beat_grid(detected, BeatGridRequest(
+        revision=0, grid=grid, reanalyze=True, example_start=start, example_end=end,
+    ))
+    assert not result.conflicts and not result.example_used
+    assert {0, 4, 8}.issubset(_starts(result.map))
+
+
+def test_reliable_detector_can_change_meter_beyond_short_loop() -> None:
+    starts = [0, 4, 8, 12, 15, 19, 23, 26, 30, 34, 38, 42, 46, 50, 54]
+    detected = _detected([i * .5 for i in range(56)], starts, 28)
+    result = _example(detected, _pinned_grid(detected, {0, 4, 8}), 6)
+    assert _starts(result) == starts
+
+
+def test_isolated_two_eighths_is_not_repeated_in_every_phrase() -> None:
+    detected = _detected([i * .5 for i in range(54)], list(range(0, 54, 4)), 27)
+    short = _meter(4, [2], "unit").model_copy(update={"one_bar": True})
+    grid = _pinned_grid(detected, {0, 4, 8, 10}).model_copy(update={"meters": (short,)})
+    result = _example(detected, grid, 7)
+    assert _starts(result) == [0, 4, 8, *range(10, 54, 4)]
+    assert [i for i, b in enumerate(result.beats) if b.beat_unit == 8] == [8, 9]
+
+
+def test_one_bar_exceptions_restart_then_release_the_continuing_meter() -> None:
+    detected = _detected([i * .5 for i in range(24)], list(range(0, 24, 4)), 12)
+    meters = (
+        _meter(0, [4], "unit").model_copy(update={"unit": 4}),
+        _meter(2, [3], "unit").model_copy(update={"one_bar": True}),
+        _meter(5.5, [2], "unit").model_copy(update={"one_bar": True}),
+    )
+    grid = BeatGrid(pulses=tuple(_pulses(detected)), meters=meters)
+    result = _preview(detected, grid)
+    assert _starts(result) == [0, 4, 7, 11, 13, 17, 21]
+    assert [i for i, b in enumerate(result.beats) if b.beat_unit == 8] == [4, 5, 6, 11, 12]
+    assert _preview(result, result.grid, True) == result
+    restored = _preview(result, result.grid.model_copy(update={"meters": ()}))
+    assert _starts(restored) == _starts(detected)
+    cut = _preview(result, result.grid.model_copy(update={"boundaries": (3,), "meters": meters[:2]}))
+    assert _starts(cut) == [0, 4, 8, 12, 16, 20]
+
+
+def test_example_bounds_only_allowed_as_a_pair_for_preview_reanalysis() -> None:
+    grid = BeatGrid(pulses=(GridPulse(time=0, downbeat=True), GridPulse(time=1, downbeat=False)))
+    for reanalyze, start, end in [(False, 0, 1), (True, 1, 0), (True, 0, None), (True, None, 1)]:
+        with pytest.raises(ValueError, match="ordered loop"):
+            BeatGridRequest(
+                revision=0, grid=grid, reanalyze=reanalyze, example_start=start, example_end=end
+            )
+
+
 def test_reanalysis_improves_held_out_mixed_meter_without_moving_pulses() -> None:
     reference, duration = _reference("mixed-meter")
     times = [row["time"] for row in reference]

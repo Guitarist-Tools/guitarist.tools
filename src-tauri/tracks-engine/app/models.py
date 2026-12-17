@@ -73,6 +73,7 @@ class GridPulse(BaseModel):
     pinned: bool = False
     source_time: GridTime | None = None
     unmetered_downbeat: bool | None = None
+    inferred_unit: BeatUnit | None = None
 
 
 class GridMeter(BaseModel):
@@ -87,6 +88,11 @@ class GridMeter(BaseModel):
     accents: tuple[Accent, ...]
     clicks: Literal["all", "groups"]
     pulse: Literal["unit", "group"]
+    one_bar: bool = False
+
+    @property
+    def pulse_count(self) -> int:
+        return len(self.groups) if self.pulse == "group" else self.beats
 
     @model_validator(mode="after")
     def validate_pattern(self) -> Self:
@@ -104,6 +110,7 @@ class BeatGrid(BaseModel):
     meters: tuple[GridMeter, ...] = ()
     boundaries: tuple[GridTime, ...] = ()
     section_edges: tuple[GridTime, ...] = ()
+    rebuild_bars: bool = False
 
     @model_validator(mode="after")
     def validate_positions(self) -> Self:
@@ -120,6 +127,17 @@ class BeatGridRequest(BaseModel):
     revision: int = Field(ge=0)
     grid: BeatGrid
     reanalyze: bool = False
+    example_start: GridTime | None = None
+    example_end: GridTime | None = None
+
+    @model_validator(mode="after")
+    def validate_example(self) -> Self:
+        if self.example_start is None and self.example_end is None:
+            return self
+        if (not self.reanalyze or self.example_start is None or self.example_end is None
+                or self.example_start >= self.example_end):
+            raise ValueError("Use an ordered loop range for re-analysis only.")
+        return self
 
 
 class BeatMarker(BaseModel):
@@ -137,6 +155,7 @@ class BeatMarker(BaseModel):
     accent: Accent | None = None
     group_start: bool = False
     group_only: bool = False
+    unmeasured: bool = False
 
 
 class TempoSegment(BaseModel):
@@ -200,6 +219,7 @@ class BeatMap(BaseModel):
 class BeatGridPreview(BaseModel):
     map: BeatMap
     conflicts: tuple[str, ...] = ()
+    example_used: bool = False
 
 
 class StemMetadata(BaseModel):

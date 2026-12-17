@@ -1,5 +1,6 @@
 //! Pure-Rust low-latency NAM guitar rig engine shared by desktop and mobile apps.
 
+pub mod audio_device_observer;
 pub mod device_catalog;
 pub mod devices;
 pub mod hal;

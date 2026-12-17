@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  AUDIO_DEVICES_CHANGED_EVENT,
   AUDIO_ROUTE_CHANGED_EVENT,
   reconcileInputDeviceSelection,
   reconcileOutputDeviceSelection,
@@ -242,25 +243,28 @@ describe('NativeLiveRig.reconcileAudioCatalog & subscribeAudioRouteChanges', () 
     expect(loadNativeAudioPrefs().outputDevice).toBe('iPhone Speakers');
   });
 
-  it('subscribes to native route events, visibilitychange, focus, and devicechange, and cleans up on unsubscribe', async () => {
+  it('subscribes to native route and device hot-plug events, visibilitychange, focus, and devicechange, and cleans up on unsubscribe', async () => {
     const unlistenSpy = vi.fn();
-    const tauriCbHolder: { current: ((ev: { payload: NativeAudioRouteChangeEvent }) => void) | null } = {
-      current: null,
-    };
+    const listeners = new Map<string, (ev: { payload: unknown }) => void>();
     listenMock.mockImplementation(
-      async (eventName: string, cb: (ev: { payload: NativeAudioRouteChangeEvent }) => void) => {
-        expect(eventName).toBe(AUDIO_ROUTE_CHANGED_EVENT);
-        tauriCbHolder.current = cb;
+      async (eventName: string, cb: (ev: { payload: unknown }) => void) => {
+        listeners.set(eventName, cb);
         return unlistenSpy;
       },
     );
 
     const onRouteEvent = vi.fn();
+    const onDevicesChanged = vi.fn();
     const onDevicesMayHaveChanged = vi.fn();
-    const unsubscribe = subscribeAudioRouteChanges({ onRouteEvent, onDevicesMayHaveChanged });
+    const unsubscribe = subscribeAudioRouteChanges({
+      onRouteEvent,
+      onDevicesChanged,
+      onDevicesMayHaveChanged,
+    });
 
     await vi.waitFor(() => {
-      expect(tauriCbHolder.current).not.toBeNull();
+      expect(listeners.has(AUDIO_ROUTE_CHANGED_EVENT)).toBe(true);
+      expect(listeners.has(AUDIO_DEVICES_CHANGED_EVENT)).toBe(true);
     });
 
     // Hidden visibilitychange must NOT trigger refresh; visible MUST trigger refresh.
@@ -281,40 +285,46 @@ describe('NativeLiveRig.reconcileAudioCatalog & subscribeAudioRouteChanges', () 
       outputIsHeadphones: false,
       catalog: makeIosCatalog('iPhone Speakers', false),
     };
-    tauriCbHolder.current?.({ payload: routePayload });
+    listeners.get(AUDIO_ROUTE_CHANGED_EVENT)?.({ payload: routePayload });
     expect(onRouteEvent).toHaveBeenCalledWith(routePayload);
 
-    // Unsubscribe cleans up all DOM, mediaDevices, and Tauri listeners.
+    const hotplugCatalog = makeIosCatalog('iRig USB', true);
+    listeners.get(AUDIO_DEVICES_CHANGED_EVENT)?.({ payload: hotplugCatalog });
+    expect(onDevicesChanged).toHaveBeenCalledWith(hotplugCatalog);
+
+    // Unsubscribe cleans up all DOM, mediaDevices, and both Tauri listeners.
     unsubscribe();
     expect(fakeDocument.listenerCount('visibilitychange')).toBe(0);
     expect(fakeWindow.listenerCount('focus')).toBe(0);
     expect(fakeMediaDevices.listenerCount('devicechange')).toBe(0);
-    expect(unlistenSpy).toHaveBeenCalledTimes(1);
+    expect(unlistenSpy).toHaveBeenCalledTimes(2);
 
     // Late/post-unmount callbacks are ignored.
-    tauriCbHolder.current?.({ payload: routePayload });
+    listeners.get(AUDIO_ROUTE_CHANGED_EVENT)?.({ payload: routePayload });
+    listeners.get(AUDIO_DEVICES_CHANGED_EVENT)?.({ payload: hotplugCatalog });
     expect(onRouteEvent).toHaveBeenCalledTimes(1);
+    expect(onDevicesChanged).toHaveBeenCalledTimes(1);
   });
 
-  it('immediately unregisters late-resolving Tauri listener when unmounted before listen resolves', async () => {
+  it('immediately unregisters late-resolving Tauri listeners when unmounted before listen resolves', async () => {
     const unlistenSpy = vi.fn();
-    let resolveListen!: (fn: () => void) => void;
+    const resolvers: Array<(fn: () => void) => void> = [];
     listenMock.mockImplementation(
       () =>
         new Promise<() => void>((resolve) => {
-          resolveListen = resolve;
+          resolvers.push(resolve);
         }),
     );
 
     const unsubscribe = subscribeAudioRouteChanges({ onDevicesMayHaveChanged: vi.fn() });
     await vi.waitFor(() => {
-      expect(listenMock).toHaveBeenCalledTimes(1);
+      expect(listenMock).toHaveBeenCalledTimes(2);
     });
     unsubscribe();
 
-    resolveListen(unlistenSpy);
+    for (const resolve of resolvers) resolve(unlistenSpy);
     await vi.waitFor(() => {
-      expect(unlistenSpy).toHaveBeenCalledTimes(1);
+      expect(unlistenSpy).toHaveBeenCalledTimes(2);
     });
   });
 });

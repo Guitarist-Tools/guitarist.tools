@@ -1,7 +1,11 @@
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultPedalboard } from '../../domain/pedalboard';
-import type { NativeAudioRouteChangeEvent } from '../../audio/audioRouteSync';
+import {
+  AUDIO_DEVICES_CHANGED_EVENT,
+  AUDIO_ROUTE_CHANGED_EVENT,
+  type NativeAudioRouteChangeEvent,
+} from '../../audio/audioRouteSync';
 import type { NativeAudioDeviceList } from '../../audio/nativeRhythmBridge';
 
 type EffectEntry = {
@@ -322,12 +326,10 @@ describe('LiveInputPanel iOS audio output route synchronization', () => {
 
   it('updates Out Device from iRig USB to iPhone Speakers on native route-change and foreground resume, and cleans up on unmount', async () => {
     const unlistenSpy = vi.fn();
-    const routeCbHolder: { current: ((ev: { payload: NativeAudioRouteChangeEvent }) => void) | null } = {
-      current: null,
-    };
+    const listeners = new Map<string, (ev: { payload: unknown }) => void>();
     listenMock.mockImplementation(
-      async (_event: string, cb: (ev: { payload: NativeAudioRouteChangeEvent }) => void) => {
-        routeCbHolder.current = cb;
+      async (eventName: string, cb: (ev: { payload: unknown }) => void) => {
+        listeners.set(eventName, cb);
         return unlistenSpy;
       },
     );
@@ -357,7 +359,8 @@ describe('LiveInputPanel iOS audio output route synchronization', () => {
     // Mount & open Audio Settings drawer
     renderPanel();
     await vi.waitFor(() => {
-      expect(routeCbHolder.current).not.toBeNull();
+      expect(listeners.has(AUDIO_ROUTE_CHANGED_EVENT)).toBe(true);
+      expect(listeners.has(AUDIO_DEVICES_CHANGED_EVENT)).toBe(true);
     });
     await flushMicrotasks();
     let tree = renderPanel();
@@ -374,18 +377,66 @@ describe('LiveInputPanel iOS audio output route synchronization', () => {
 
     // 1. Native AVAudioSessionRouteChangeNotification switches route to iPhone Speakers
     const speakerCatalog = iosCatalog('iPhone Speakers');
-    routeCbHolder.current?.({
+    listeners.get(AUDIO_ROUTE_CHANGED_EVENT)?.({
       payload: {
         reason: 'override',
         activeInput: 'iRig USB',
         activeOutput: 'iPhone Speakers',
         outputIsHeadphones: false,
         catalog: speakerCatalog,
-      },
+      } satisfies NativeAudioRouteChangeEvent,
     });
     tree = renderPanel();
     expect(findOutDeviceSelect(tree)?.props.value).toBe('iPhone Speakers');
     expect(rig.getSnapshot().outputDevice).toBe('iPhone Speakers');
+
+    // 1b. Desktop hot-plug event updates device catalog live without leaving Rig Builder
+    const hotplugCatalog: NativeAudioDeviceList = {
+      driverBackend: 'CoreAudio',
+      inputs: [
+        {
+          name: 'USB Audio',
+          displayName: 'USB Audio',
+          backend: 'CoreAudio',
+          direction: 'input',
+          channels: 1,
+          isDefault: false,
+          isAudioInterface: false,
+          isFractal: false,
+        },
+        {
+          name: 'iRig USB',
+          displayName: 'iRig USB',
+          backend: 'CoreAudio',
+          direction: 'duplex',
+          channels: 1,
+          isDefault: true,
+          isAudioInterface: true,
+          isFractal: false,
+        },
+      ],
+      outputs: [
+        {
+          name: 'MacBook Pro Speakers',
+          displayName: 'MacBook Pro Speakers',
+          backend: 'CoreAudio',
+          direction: 'output',
+          channels: 2,
+          isDefault: true,
+          isAudioInterface: false,
+          isFractal: false,
+        },
+      ],
+      recommendedInput: 'iRig USB',
+      recommendedOutput: 'MacBook Pro Speakers',
+    };
+    listeners.get(AUDIO_DEVICES_CHANGED_EVENT)?.({ payload: hotplugCatalog });
+    tree = renderPanel();
+    const liveStatusSlot = findElements(
+      tree,
+      (el) => el.type === 'div' && el.props['aria-live'] === 'polite',
+    )[0];
+    expect(liveStatusSlot).toBeDefined();
 
     // 2. Simulate user switching back to iRig, then leaving app and changing to iPhone Speakers in iPhone Settings
     await rig.setOutputDevice('iRig USB');
@@ -405,7 +456,7 @@ describe('LiveInputPanel iOS audio output route synchronization', () => {
     // 3. Unmount cleans up all listeners with zero leaks
     const scansBeforeUnmount = listNativeAudioDevicesMock.mock.calls.length;
     unmountAllEffects();
-    expect(unlistenSpy).toHaveBeenCalledTimes(1);
+    expect(unlistenSpy).toHaveBeenCalledTimes(2);
     expect(fakeDocument.listenerCount('visibilitychange')).toBe(0);
     expect(fakeWindow.listenerCount('focus')).toBe(0);
     expect(fakeMediaDevices.listenerCount('devicechange')).toBe(0);

@@ -1121,6 +1121,17 @@ pub fn run() {
             {
                 app.manage(route_guard);
             }
+            let devices_app_handle = app.handle().clone();
+            if let Some(device_observer_guard) =
+                rig_core::audio_device_observer::install_audio_device_observer(move |catalog| {
+                    let _ = devices_app_handle.emit(
+                        rig_core::audio_device_observer::AUDIO_DEVICES_CHANGED_EVENT,
+                        &catalog,
+                    );
+                })
+            {
+                app.manage(device_observer_guard);
+            }
             let config_dir = app
                 .path()
                 .app_config_dir()

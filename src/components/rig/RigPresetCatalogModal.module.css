@@ -349,4 +349,13 @@
       padding-block-end: var(--space-2);
     }
   }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .catalogDialog {
+      block-size: min(
+        44rem,
+        calc(94dvb - var(--landscape-safe-top) - var(--safe-bottom))
+      );
+    }
+  }
 }

@@ -132,3 +132,27 @@ for (const theme of ['dark', 'light'] as const) {
     errors.assertClean();
   });
 }
+
+test('150% UI scale keeps UiScaleHud strictly above fixed bottom mobile navigation (AUD-012)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 853, height: 547 });
+  await installDesktopHarness(page);
+  await initTheme(page, 'dark');
+  const errors = attachErrorWatchers(page);
+
+  await gotoAppRoute(page, '#/');
+  await page.keyboard.press('Control+=');
+
+  const hud = page.getByTestId('ui-scale-hud');
+  const mobileNav = page.locator('nav[data-mobile-nav="true"]');
+  await expect(hud).toBeVisible();
+  await expect(mobileNav).toBeVisible();
+
+  const [hudBox, navBox] = await Promise.all([hud.boundingBox(), mobileNav.boundingBox()]);
+  expect(hudBox).not.toBeNull();
+  expect(navBox).not.toBeNull();
+  expect(hudBox!.y + hudBox!.height).toBeLessThanOrEqual(navBox!.y);
+
+  errors.assertClean();
+});

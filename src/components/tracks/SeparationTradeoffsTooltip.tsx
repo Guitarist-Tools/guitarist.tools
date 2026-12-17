@@ -109,7 +109,7 @@ function getMobileNavTopPx(viewportHeight: number): number {
 
 function positionPopoverRelativeToTrigger(trigger: HTMLElement, popover: HTMLElement): void {
   const triggerRect = trigger.getBoundingClientRect();
-  const safeTop = readRootCssPx('--safe-top');
+  const safeTop = readRootCssPx('--landscape-safe-top') || readRootCssPx('--safe-top');
   const safeBottom = readRootCssPx('--safe-bottom');
   const safeLeft = readRootCssPx('--safe-left');
   const safeRight = readRootCssPx('--safe-right');

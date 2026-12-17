@@ -370,7 +370,7 @@
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .modal,
     .modalWide {
-      max-block-size: calc(94dvb - var(--safe-top) - var(--safe-bottom));
+      max-block-size: calc(94dvb - var(--landscape-safe-top) - var(--safe-bottom));
       max-inline-size: calc(
         100vi - var(--space-4) - var(--safe-left) - var(--safe-right)
       );

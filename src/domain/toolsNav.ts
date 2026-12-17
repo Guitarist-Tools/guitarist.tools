@@ -22,3 +22,38 @@ export function parseToolParam(raw: string | null): ToolsPanelId | null {
 export function isSameNavTarget(targetTo: string, pathname: string, search: string): boolean {
   return `${pathname}${search}` === targetTo;
 }
+
+/**
+ * Returns true when `/tools` is active with `?tool=tuner` selected, so phone navigation
+ * treats the dedicated Tuner tab as the sole active target instead of Tools.
+ */
+export function isTunerRouteActive(pathname: string, search: string): boolean {
+  if (pathname !== '/tools') return false;
+  return parseToolParam(new URLSearchParams(search).get('tool')) === 'tuner';
+}
+
+/**
+ * Determines whether a navigation target matches the active route while distinguishing
+ * `/tools?tool=tuner` from `/tools` when `excludeTunerQuery` is enabled.
+ */
+export function isNavItemActive(
+  itemTo: string,
+  pathname: string,
+  search: string,
+  options?: { readonly end?: boolean; readonly excludeTunerQuery?: boolean },
+): boolean {
+  if (itemTo.includes('?')) {
+    if (itemTo === '/tools?tool=tuner') {
+      return isTunerRouteActive(pathname, search);
+    }
+    return isSameNavTarget(itemTo, pathname, search);
+  }
+  const matchesPath = options?.end
+    ? pathname === itemTo
+    : pathname === itemTo || pathname.startsWith(`${itemTo}/`);
+  if (!matchesPath) return false;
+  if (options?.excludeTunerQuery && itemTo === '/tools') {
+    return !isTunerRouteActive(pathname, search);
+  }
+  return true;
+}

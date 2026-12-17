@@ -344,3 +344,36 @@ test.describe('Landing Page (Proposal B — Interactive Studio Showcase)', () =>
     await expect(page.getByRole('heading', { name: /Berklee Positions/i })).toBeVisible();
   });
 });
+
+test.describe('Coarse-pointer landing touch targets & font CLS hygiene (AUD-016)', () => {
+  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+
+  test('bend slider, Scale Explorer mock controls meet >= 44px touch targets and app.html uses display=optional', async ({
+    page,
+  }) => {
+    await page.goto('/guitar/');
+    const bendSlider = page.locator('#bend-cents-slider');
+    await bendSlider.scrollIntoViewIfNeeded();
+    const bendBox = await bendSlider.boundingBox();
+    expect(bendBox).not.toBeNull();
+    expect(bendBox!.height).toBeGreaterThanOrEqual(44);
+
+    await page.goto('/');
+    await page.click('[data-showcase-tab="scales"]');
+    const heroScales = page.locator('[data-hero-mock="scales"]');
+    await expect(heroScales).toBeVisible();
+
+    const targetHeights = await heroScales
+      .locator('.gmsc-seg-btn:visible, .gmsc-pos-btn:visible, .gmsc-lefty-btn:visible')
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+    expect(targetHeights.length).toBeGreaterThan(0);
+    for (const h of targetHeights) {
+      expect(h).toBeGreaterThanOrEqual(44);
+    }
+
+    const fontLinks = await page.request.get('/app.html');
+    const html = await fontLinks.text();
+    expect(html).toContain('display=optional');
+    expect(html).not.toContain('display=swap');
+  });
+});

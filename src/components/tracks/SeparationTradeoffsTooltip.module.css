@@ -64,6 +64,14 @@
     }
   }
 
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .popover {
+      max-block-size: calc(
+        100dvb - 1.5rem - var(--landscape-safe-top, 0px) - var(--safe-bottom, 0px)
+      );
+    }
+  }
+
   .popover[data-open='false'] {
     display: none;
   }

@@ -7,6 +7,7 @@ import { usePractice } from '../../state/store';
 import {
   deleteTrackJob,
   deleteTrackJobArtwork,
+  deleteTrackStem,
   fetchTracksHealth,
   getTracksEngineStatus,
   listAllTrackJobs,
@@ -363,6 +364,15 @@ export function DesktopTrackExtractionStudio() {
     [],
   );
 
+  const handleDeleteStem = useCallback(
+    async (jobId: string, stemId: string) => {
+      if (!apiBaseUrl) throw new Error(t('songs.engineOfflineError'));
+      const updated = await deleteTrackStem(apiBaseUrl, jobId, stemId);
+      updateJobs((prev) => upsertTrackJob(prev, updated));
+    },
+    [apiBaseUrl, t, updateJobs],
+  );
+
   const handleReseparateTrack = useCallback(
     async (jobId: string, mode: SeparationMode) => {
       if (!apiBaseUrl) {
@@ -629,6 +639,7 @@ export function DesktopTrackExtractionStudio() {
                 onOpenRigPicker={() => setRigPickerOpen(true)}
                 onBackToLibrary={handleBackToLibrary}
                 onEditMetadata={(job) => setEditingMetadataJobId(job.id)}
+                onDeleteStem={hasFreshJobs && !booting ? handleDeleteStem : undefined}
                 onReseparateTrack={(job) => {
                   setReseparateInitialError(null);
                   setReseparatingJobId(job.id);

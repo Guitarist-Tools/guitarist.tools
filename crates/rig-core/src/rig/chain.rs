@@ -152,6 +152,7 @@ const fn default_pre_limiter_gain() -> f32 {
     1.0
 }
 const OUTPUT_GATE_SEC: f32 = 0.03;
+const MASTER_SMOOTH_SEC: f32 = 0.012;
 /// Like the browser's rebuild: dip the output, swap the pedals, ramp back up.
 const SWAP_DOWN_SEC: f32 = 0.004;
 const SWAP_UP_SEC: f32 = 0.012;
@@ -185,6 +186,8 @@ pub struct RigChain {
     limiter: Compressor,
     pre_limiter_gain: f32,
     master: f32,
+    master_target: f32,
+    master_coef: f32,
     gate_gain: f32,
     gate_target: f32,
     gate_coef: f32,
@@ -238,6 +241,8 @@ impl RigChain {
             limiter: Compressor::new(sample_rate, CompressorSettings::LIMITER),
             pre_limiter_gain: default_pre_limiter_gain(),
             master: 0.0,
+            master_target: 0.0,
+            master_coef: 1.0 - (-1.0 / (MASTER_SMOOTH_SEC / 4.0 * sample_rate.max(8000.0))).exp(),
             gate_gain: 0.0,
             gate_target: 0.0,
             gate_coef: 1.0 - (-1.0 / (OUTPUT_GATE_SEC / 4.0 * sample_rate.max(8000.0))).exp(),
@@ -307,7 +312,12 @@ impl RigChain {
             1.05,
             if is_bass { -1.0 } else { -1.6 },
         ));
-        self.master = p.volume.clamp(0.0, 1.5) * 0.9;
+        if p.volume.is_finite() {
+            self.master_target = p.volume.clamp(0.0, 1.5) * 0.9;
+            if self.gate_gain == 0.0 {
+                self.master = self.master_target;
+            }
+        }
         self.params = p;
     }
 
@@ -484,6 +494,7 @@ impl RigChain {
                 .limiter
                 .process_stereo(*l * self.pre_limiter_gain, *r * self.pre_limiter_gain);
             self.gate_gain += (self.gate_target - self.gate_gain) * self.gate_coef;
+            self.master += (self.master_target - self.master) * self.master_coef;
             let g = self.master * self.gate_gain * self.swap_gain;
             let click = self.metronome.next_sample();
             let out_l = ll * g + click;
@@ -1177,6 +1188,59 @@ mod tests {
         assert!(
             hot_peak > 0.7 && hot_peak <= 0.99,
             "expected safety limiter to cap hot signal cleanly below 1.0, got {hot_peak:.4}"
+        );
+    }
+
+    #[test]
+    fn master_volume_scales_smoothly_and_mutes_at_zero() {
+        let mut chain = open_chain(RigParams {
+            nam_enabled: false,
+            input_gate_db: INPUT_GATE_MIN_DB,
+            volume: 1.0,
+            ..RigParams::default()
+        });
+        let mut warm = sine(220.0, 0.25, 4800);
+        chain.process_block(&mut warm);
+        let full_peak = warm[2400..].iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+        assert!(full_peak > 0.15, "expected audible full-volume output");
+
+        // Drop to 25% gain (-12 dB) live: transitions smoothly without a hard step discontinuity.
+        chain.set_params(RigParams {
+            nam_enabled: false,
+            input_gate_db: INPUT_GATE_MIN_DB,
+            volume: 0.25,
+            ..RigParams::default()
+        });
+        let mut mid = sine(220.0, 0.25, 4800);
+        chain.process_block(&mut mid);
+        let max_step = mid
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            max_step < 0.05,
+            "expected smooth master volume ramp without clicks, got max_step={max_step:.4}"
+        );
+        let quarter_peak = mid[2400..].iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+        let ratio = quarter_peak / full_peak;
+        assert!(
+            (ratio - 0.25).abs() < 0.02,
+            "expected ~0.25x level at volume=0.25, got {ratio:.4}"
+        );
+
+        // Drop to 0.0: settles to complete silence.
+        chain.set_params(RigParams {
+            nam_enabled: false,
+            input_gate_db: INPUT_GATE_MIN_DB,
+            volume: 0.0,
+            ..RigParams::default()
+        });
+        let mut muted = sine(220.0, 0.25, 4800);
+        chain.process_block(&mut muted);
+        let muted_tail = muted[3600..].iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+        assert!(
+            muted_tail < 1e-5,
+            "expected silence at volume=0.0, got tail peak {muted_tail:.6}"
         );
     }
 }

@@ -1,6 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
+  DEFAULT_OUTPUT_VOLUME_PCT,
+  OUTPUT_VOLUME_MAX_PCT,
+  OUTPUT_VOLUME_MIN_PCT,
+} from '../../audio/liveMonitorMath';
+import {
   activateGlobalLiveRig,
   subscribeExternalGlobalRigStop,
   useLiveSongRig,
@@ -134,6 +139,29 @@ export default function GlobalRigBridge({
       )}
 
       <div className={styles.globalRigActions}>
+        {globalRig.isLive && !globalRig.awaitingHeadphones && typeof globalRig.setOutputVolumePct === 'function' && (
+          <label className={styles.globalRigVolume} title={t('rig.live.volumeHint')}>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              {(globalRig.outputVolumePct ?? DEFAULT_OUTPUT_VOLUME_PCT) === 0
+                ? 'volume_off'
+                : 'volume_up'}
+            </span>
+            <input
+              type="range"
+              className={styles.globalRigVolumeSlider}
+              min={OUTPUT_VOLUME_MIN_PCT}
+              max={OUTPUT_VOLUME_MAX_PCT}
+              step={1}
+              value={globalRig.outputVolumePct ?? DEFAULT_OUTPUT_VOLUME_PCT}
+              aria-label={t('rig.live.volumeAria')}
+              aria-valuetext={`${globalRig.outputVolumePct ?? DEFAULT_OUTPUT_VOLUME_PCT}%`}
+              onChange={(e) => globalRig.setOutputVolumePct(Number(e.target.value))}
+            />
+            <span className={`${styles.globalRigVolumeValue} mono-tabular`}>
+              {globalRig.outputVolumePct ?? DEFAULT_OUTPUT_VOLUME_PCT}%
+            </span>
+          </label>
+        )}
         {globalRig.awaitingHeadphones && (
           <button
             type="button"

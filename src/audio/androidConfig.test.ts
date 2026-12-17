@@ -73,4 +73,25 @@ describe('Android configuration & edge-to-edge safe-area bridge', () => {
       expect(css).toContain('var(--safe-');
     }
   });
+
+  it('caps --landscape-safe-top in phone landscape without breaking portrait --safe-top clearance (AUD-014)', () => {
+    const primitives = readFileSync(
+      resolve(ROOT_DIR, 'src/styles/tokens/primitives.css'),
+      'utf8',
+    );
+    expect(primitives).toContain('--landscape-safe-top: var(--safe-top);');
+    expect(primitives).toContain('--landscape-safe-top: min(var(--safe-top), 1.25rem);');
+
+    for (const relPath of [
+      'src/styles/base.css',
+      'src/components/ui/Primitives.module.css',
+      'src/components/studies/TabFields.module.css',
+      'src/components/rig/RigPresetCatalogModal.module.css',
+      'src/components/tracks/SeparationTradeoffsTooltip.module.css',
+    ]) {
+      const css = readFileSync(resolve(ROOT_DIR, relPath), 'utf8');
+      expect(css).toContain('var(--safe-top');
+      expect(css).toContain('var(--landscape-safe-top');
+    }
+  });
 });

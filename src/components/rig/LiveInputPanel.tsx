@@ -18,6 +18,8 @@ import {
   isInputGateEnabled,
   MONITOR_TRIM_MAX_DB,
   MONITOR_TRIM_MIN_DB,
+  OUTPUT_VOLUME_MAX_PCT,
+  OUTPUT_VOLUME_MIN_PCT,
 } from '../../audio/liveMonitorMath';
 import {
   getSharedNativeLiveRig,
@@ -290,6 +292,9 @@ export function LiveInputPanel({ board }: { board: PedalboardConfig }) {
 function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const { t } = useI18n();
   const endpointsLabelId = useId();
+  const trimId = useId();
+  const gateId = useId();
+  const volumeId = useId();
   const { data, setGlobalRigEnabled } = usePractice();
   const globalRigEnabled = data.globalRigEnabled === true;
   const globalRigEnabledRef = useRef(globalRigEnabled);
@@ -297,6 +302,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
     globalRigEnabledRef.current = globalRigEnabled;
   }, [globalRigEnabled]);
   const [rig] = useState(() => getSharedNativeLiveRig());
+  const meterFillRef = useRef<HTMLDivElement | null>(null);
   const [audioOpen, setAudioOpen] = useState(false);
   const [showAdvancedEndpoints, setShowAdvancedEndpoints] = useState(false);
   const [isLearningGate, setIsLearningGate] = useState(false);
@@ -304,6 +310,20 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const [prefs, setPrefs] = useState<NativeAudioPreferences>(() => loadNativeAudioPrefs());
   const snap = useSyncExternalStore(rig.subscribe, rig.getSnapshot);
   const { asioDrivers, hasWasapi, osDevices, defaultAsioId } = useAudioInventory(rig, audioOpen);
+
+  const applyMeterPeak = useCallback((peak: number) => {
+    const el = meterFillRef.current;
+    if (!el) return;
+    el.style.transform = `scaleX(${peakToMeter(peak)})`;
+    if (styles.meterClip) {
+      el.classList.toggle(styles.meterClip, peak >= 0.98);
+    }
+  }, []);
+
+  useEffect(() => {
+    applyMeterPeak(rig.getLiveInputPeak());
+    return rig.subscribeMeter(applyMeterPeak);
+  }, [applyMeterPeak, rig]);
 
   useEffect(() => subscribeNativeAudioPrefs(setPrefs), []);
 
@@ -352,9 +372,16 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
     }
     void rig.start(board);
   };
-  const meter = peakToMeter(snap.rig?.inputPeak ?? 0);
-  const clipping = (snap.rig?.inputPeak ?? 0) >= 0.98;
+  const livePeak = rig.getLiveInputPeak();
+  const meter = peakToMeter(livePeak);
+  const clipping = livePeak >= 0.98;
+  const trimReadout = t('rig.live.dbValue', {
+    value: `${snap.trimDb > 0 ? '+' : ''}${snap.trimDb.toFixed(1)}`,
+  });
   const gateEnabled = isInputGateEnabled(snap.inputGateDb);
+  const gateReadout = gateEnabled
+    ? t('rig.live.dbValue', { value: `${snap.inputGateDb}` })
+    : t('rig.live.gateOff');
   const gateClamping = snap.status === 'live' && gateEnabled && Boolean(snap.rig?.inputGateClamping);
   const gateMeterPos = gateThresholdToMeterPos(snap.inputGateDb);
   const lowerLatencyInterfaceOut =
@@ -513,6 +540,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
           </span>
           <div className={styles.meter} aria-hidden="true">
             <div
+              ref={meterFillRef}
               className={`${styles.meterFill} ${clipping ? styles.meterClip : ''}`}
               style={{ transform: `scaleX(${meter})` }}
             />
@@ -521,22 +549,24 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
             )}
             <div className={styles.meterTarget} style={{ insetInlineStart: `${EXPECTED_INPUT_METER_POS * 100}%` }} />
           </div>
-          <label className={styles.trim}>
-            <span>{t('rig.live.trim')}</span>
+          <div className={styles.trim}>
+            <label htmlFor={trimId}>{t('rig.live.trim')}</label>
             <input
+              id={trimId}
               type="range"
               min={MONITOR_TRIM_MIN_DB}
               max={MONITOR_TRIM_MAX_DB}
               step={0.5}
               value={snap.trimDb}
+              aria-valuetext={trimReadout}
               onChange={(e) => rig.setTrimDb(Number(e.target.value))}
             />
-            <span className={styles.trimValue}>
-              {t('rig.live.dbValue', { value: `${snap.trimDb > 0 ? '+' : ''}${snap.trimDb.toFixed(1)}` })}
+            <span className={styles.trimValue} aria-hidden="true">
+              {trimReadout}
             </span>
-          </label>
-          <label className={styles.gate} title={t('rig.live.gateHint')}>
-            <span className={styles.gateLabel}>
+          </div>
+          <div className={styles.gate} title={t('rig.live.gateHint')}>
+            <label htmlFor={gateId} className={styles.gateLabel}>
               <span
                 className={`${styles.gateLed} ${
                   !gateEnabled
@@ -547,27 +577,39 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
                 }`}
                 aria-hidden="true"
               />
-              {t('rig.live.gate')}
-            </span>
+              <span>{t('rig.live.gate')}</span>
+            </label>
             <input
+              id={gateId}
               type="range"
               min={INPUT_GATE_MIN_DB}
               max={INPUT_GATE_MAX_DB}
               step={1}
               value={snap.inputGateDb}
-              aria-valuetext={
-                gateEnabled
-                  ? t('rig.live.dbValue', { value: `${snap.inputGateDb}` })
-                  : t('rig.live.gateOff')
-              }
+              aria-valuetext={gateReadout}
               onChange={(e) => rig.setInputGateDb(Number(e.target.value))}
             />
-            <span className={styles.gateValue}>
-              {gateEnabled
-                ? t('rig.live.dbValue', { value: `${snap.inputGateDb}` })
-                : t('rig.live.gateOff')}
+            <span className={styles.gateValue} aria-hidden="true">
+              {gateReadout}
             </span>
-          </label>
+          </div>
+          <div className={styles.volume} title={t('rig.live.volumeHint')}>
+            <label htmlFor={volumeId}>{t('rig.live.volume')}</label>
+            <input
+              id={volumeId}
+              type="range"
+              min={OUTPUT_VOLUME_MIN_PCT}
+              max={OUTPUT_VOLUME_MAX_PCT}
+              step={1}
+              value={snap.outputVolumePct}
+              aria-label={t('rig.live.volumeAria')}
+              aria-valuetext={`${snap.outputVolumePct}%`}
+              onChange={(e) => rig.setOutputVolumePct(Number(e.target.value))}
+            />
+            <span className={styles.volumeValue} aria-hidden="true">
+              {snap.outputVolumePct}%
+            </span>
+          </div>
           <Button
             variant={audioOpen ? 'primary' : 'secondary'}
             size="sm"

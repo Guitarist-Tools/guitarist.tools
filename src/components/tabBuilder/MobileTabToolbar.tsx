@@ -181,9 +181,8 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
             <button
               ref={controlsBtnRef}
               type="button"
-              className={`${styles.tbBtn} ${styles.mobileExpandBtn}`}
+              className={`${styles.tbBtn} ${styles.mobileExpandBtn} ${openTab !== null ? styles.tbBtnActive : ''}`}
               aria-expanded={openTab !== null}
-              aria-pressed={openTab !== null}
               onClick={() => {
                 updateOpenTab((prev) => (prev === null ? 'playback' : null));
               }}

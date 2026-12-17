@@ -8,13 +8,13 @@ import { useI18n } from '../../i18n/useI18n';
 import { useTabLibrary } from '../../state/tabLibraryDb';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { extractTabSectionSpans } from '../../tracks/songSectionMath';
+import { useTabImport } from '../tabs/tabImportContext';
 import { TabTuningControl } from '../tabs/TabTuningControl';
 import { Button, ModalDialog } from '../ui/Primitives';
 import { StudyPlayer } from './StudyPlayer';
 import styles from './TabFields.module.css';
 
 const TabBuilderEditor = lazy(() => import('../tabBuilder/TabBuilderEditor').then(m => ({ default: m.TabBuilderEditor })));
-const UploadTabModal = lazy(() => import('../tabs/UploadTabModal').then(m => ({ default: m.UploadTabModal })));
 
 interface Props {
   study: Study;
@@ -29,9 +29,9 @@ function tracksFor(doc: CustomTabDocument, study: Study) {
 export function TabFields({ study, onChange }: Props) {
   const { t } = useI18n();
   const { profile } = useWorkspaceMode();
-  const { library, upsertTab } = useTabLibrary();
-  const { tabs, folders } = useMemo(() => visibleTabLibrary(library, profile.id), [library, profile.id]);
-  const [upload, setUpload] = useState(false);
+  const { library } = useTabLibrary();
+  const { tabs } = useMemo(() => visibleTabLibrary(library, profile.id), [library, profile.id]);
+  const tabImport = useTabImport();
   const [needsStrings, setNeedsStrings] = useState(false);
   const [draft, setDraft] = useState<TabMaterial>();
   const [maximized, setMaximized] = useState(false);
@@ -65,7 +65,7 @@ export function TabFields({ study, onChange }: Props) {
         setMaximized(false);
         setDraft(tab);
       }}>{t('ui.editTab')}</Button>
-      <Button size="sm" icon="upload" onClick={() => setUpload(true)}>{t('tabs.uploadTab')}</Button>
+      <Button size="sm" icon="upload" onClick={() => tabImport.open({ defaultFolderId: null, onImported: choose })}>{t('tabs.uploadTab')}</Button>
     </div>
     {tabs.length > 0 && <div className={styles.fieldGrid}>
       <label className={`${styles.field} ${styles.fieldWideCompact}`}>
@@ -156,8 +156,6 @@ export function TabFields({ study, onChange }: Props) {
     </ModalDialog>}
 
     <Suspense fallback={t('common.loading')}>
-      {upload && <UploadTabModal open defaultFolderId={null} folders={folders}
-        onClose={() => setUpload(false)} onImported={item => { upsertTab(item); choose(item); }} />}
       {draft && <ModalDialog open size="xl" title={t('ui.editTab')}
         onClose={() => { setMaximized(false); setDraft(undefined); }}
         onCancel={(event) => {

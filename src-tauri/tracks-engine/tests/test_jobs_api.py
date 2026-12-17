@@ -8,14 +8,19 @@ import time
 import zipfile
 from pathlib import Path
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.config import AppSettings
 from app.engines.base import ProgressCallback
+from app.engines.beat_tracker import DspFallbackTracker
 from app.engines.guitar_splitter import split_guitar_wav
-from app.main import create_app
+from app.errors import TracksError
+from app.main import _handle_tracks_error, create_app
 from app.models import JobStatus, OutputFormat, SeparationMode, SeparationRequest
+from app.routes.jobs import build_jobs_router
 from app.services.store import JobStore
+from app.services.worker import EventBroker, JobWorker
 
 
 class FakeStemSeparator:
@@ -297,3 +302,150 @@ def test_list_jobs_rejects_out_of_range_pagination_bounds(tmp_path: Path) -> Non
         assert client.get("/api/jobs?offset=-1").status_code == 422
         assert client.get("/api/jobs?offset=99999999999999999999").status_code == 422
         assert client.get("/api/jobs?job_status=bogus").status_code == 422
+
+
+def _build_sse_test_app(
+    tmp_path: Path,
+) -> tuple[FastAPI, JobStore, EventBroker]:
+    settings = AppSettings(
+        storage_dir=tmp_path / "storage",
+        models_cache_dir=tmp_path / "models",
+        database_path=tmp_path / "storage" / "jobs.sqlite3",
+    )
+    settings.ensure_directories()
+    store = JobStore(settings.database_path, settings.storage_dir)
+    broker = EventBroker()
+    tracker = DspFallbackTracker()
+    worker = JobWorker(settings, store, FakeStemSeparator(), tracker, broker)
+    app = FastAPI()
+    app.add_exception_handler(TracksError, _handle_tracks_error)
+    app.include_router(build_jobs_router(settings, store, worker, broker, tracker))
+    return app, store, broker
+
+
+def test_sse_stream_captures_completion_during_setup_and_cleans_up(
+    tmp_path: Path, monkeypatch
+) -> None:
+    app, store, broker = _build_sse_test_app(tmp_path)
+    job_id = "job-sse-race"
+    store.create_job(job_id, "race.wav", SeparationMode.ENSEMBLE, OutputFormat.WAV, False)
+    store.update_job(job_id, status=JobStatus.ANALYZING_BEATS, progress=94)
+
+    original_get_job = store.get_job
+    calls = 0
+
+    def racing_get_job(requested_id: str):
+        nonlocal calls
+        calls += 1
+        record = original_get_job(requested_id)
+        if calls == 1:
+            completed = store.update_job(
+                requested_id,
+                status=JobStatus.COMPLETED,
+                progress=100,
+                stage_message="Done",
+            )
+            broker.publish(completed)
+        return record
+
+    monkeypatch.setattr(store, "get_job", racing_get_job)
+
+    with TestClient(app) as client:
+        with client.stream("GET", f"/api/jobs/{job_id}/events") as response:
+            assert response.status_code == 200
+            body = "".join(response.iter_text())
+
+    assert '"status":"completed"' in body
+    assert "event: heartbeat" not in body
+    assert job_id not in broker._subscribers
+
+    # Also cover completion right between broker.subscribe() and the second store.get_job() read
+    mid_job_id = "job-sse-post-sub-race"
+    store.create_job(mid_job_id, "mid.wav", SeparationMode.ENSEMBLE, OutputFormat.WAV, False)
+    store.update_job(mid_job_id, status=JobStatus.ANALYZING_BEATS, progress=94)
+    mid_calls = 0
+
+    def post_subscribe_racing_get(requested_id: str):
+        nonlocal mid_calls
+        mid_calls += 1
+        record = original_get_job(requested_id)
+        if mid_calls == 2:
+            completed = store.update_job(
+                requested_id,
+                status=JobStatus.COMPLETED,
+                progress=100,
+                stage_message="Done",
+            )
+            broker.publish(completed)
+        return record
+
+    monkeypatch.setattr(store, "get_job", post_subscribe_racing_get)
+    with TestClient(app) as client:
+        with client.stream("GET", f"/api/jobs/{mid_job_id}/events") as response:
+            assert response.status_code == 200
+            mid_body = "".join(response.iter_text())
+
+    assert '"status":"completed"' in mid_body
+    assert "event: heartbeat" not in mid_body
+    assert mid_job_id not in broker._subscribers
+
+
+def test_sse_stream_unsubscribes_when_already_terminal_or_store_raises(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import pytest
+
+    app, store, broker = _build_sse_test_app(tmp_path)
+    done_id = "job-done"
+    store.create_job(done_id, "done.wav", SeparationMode.ENSEMBLE, OutputFormat.WAV, False)
+    store.update_job(done_id, status=JobStatus.FAILED, error_message="boom")
+
+    with TestClient(app) as client:
+        # Nonexistent job must return HTTP 404 rather than 200 SSE
+        missing_response = client.get("/api/jobs/nonexistent/events")
+        assert missing_response.status_code == 404
+        assert "nonexistent" not in broker._subscribers
+
+        with client.stream("GET", f"/api/jobs/{done_id}/events") as response:
+            assert response.status_code == 200
+            body = "".join(response.iter_text())
+
+        assert '"status":"failed"' in body
+        assert done_id not in broker._subscribers
+
+        # Job deleted between route validation and stream start ends cleanly and unsubscribes
+        deleted_id = "job-deleted-mid-setup"
+        store.create_job(deleted_id, "del.wav", SeparationMode.ENSEMBLE, OutputFormat.WAV, False)
+        original_get_job = store.get_job
+        delete_calls = 0
+
+        def delete_before_second_get(requested_id: str):
+            nonlocal delete_calls
+            delete_calls += 1
+            if delete_calls == 2:
+                store.delete_job(requested_id)
+            return original_get_job(requested_id)
+
+        monkeypatch.setattr(store, "get_job", delete_before_second_get)
+        with client.stream("GET", f"/api/jobs/{deleted_id}/events") as response:
+            assert response.status_code == 200
+            deleted_body = "".join(response.iter_text())
+        assert deleted_body == ""
+        assert deleted_id not in broker._subscribers
+
+        active_id = "job-err"
+        store.create_job(active_id, "err.wav", SeparationMode.ENSEMBLE, OutputFormat.WAV, False)
+        calls = 0
+
+        def failing_second_get(requested_id: str):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise RuntimeError("transient read error")
+            return original_get_job(requested_id)
+
+        monkeypatch.setattr(store, "get_job", failing_second_get)
+        with pytest.raises(RuntimeError, match="transient read error"):
+            with client.stream("GET", f"/api/jobs/{active_id}/events") as response:
+                list(response.iter_text())
+        assert active_id not in broker._subscribers

@@ -18,9 +18,11 @@ import {
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import type { TabBar } from '../../domain/tabModel';
+import { resolveTabBarNumber } from '../../domain/tabBars';
 import type { NoteMatchStatus } from '../../domain/tabMatcher';
 import type { BarValidationResult } from '../../domain/tabValidation';
 import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
+import { useI18n } from '../../i18n/useI18n';
 import { scrollTabSystemWithLookahead } from '../../utils/tabScrollFollow';
 import {
   COMPACT_CLEF_WIDTH_PX,
@@ -357,6 +359,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   onInspectBarValidation,
   onKeyDown,
 }: TabBuilderCanvasProps) {
+  const { t } = useI18n();
   const tuningKey = `${tuning.stringCount}:${tuning.midiNotes.join(',')}`;
   const stringLabels = useMemo(() => getTuningStringLabels(tuning), [tuningKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -832,8 +835,18 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   const loopSliderMax = loopMetrics ? Math.max(0, loopMetrics.positions.length - 1) : 0;
   const loopStartValue = loopMetrics?.startIdx ?? 0;
   const loopEndValue = loopMetrics?.endIdx ?? 0;
-  const loopStartText = selection ? `Bar ${selection.startBar + 1}, step ${selection.startStep + 1}` : '';
-  const loopEndText = selection ? `Bar ${selection.endBar + 1}, step ${selection.endStep + 1}` : '';
+  const loopStartText = selection
+    ? t('tabs.barStepLabel', {
+        bar: resolveTabBarNumber(bars, selection.startBar),
+        step: selection.startStep + 1,
+      })
+    : '';
+  const loopEndText = selection
+    ? t('tabs.barStepLabel', {
+        bar: resolveTabBarNumber(bars, selection.endBar),
+        step: selection.endStep + 1,
+      })
+    : '';
 
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const systems = useMemo(
@@ -957,6 +970,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     lanes: [],
     cells: [],
   });
+  const activePlayPosRef = useRef<{ bar: number; step: number } | null>(null);
 
   useLayoutEffect(() => {
     virtualRangeRef.current = { startIdx: renderStart, endIdx: renderEnd };
@@ -989,36 +1003,75 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     const colPlayingClass = styles.colPlaying ?? '';
     const cellPlayingClass = styles.cellPlaying ?? '';
     const { lanes, cells } = activePlayElsRef.current;
-    if (colPlayingClass) {
-      for (const el of lanes) el.classList.remove(colPlayingClass);
+    const hadTracked = lanes.length > 0 || cells.length > 0;
+    let hadDetached = false;
+    for (const el of lanes) {
+      if (!el.isConnected) hadDetached = true;
+      if (colPlayingClass) el.classList.remove(colPlayingClass);
+      el.removeAttribute('data-playhead');
     }
-    if (cellPlayingClass) {
-      for (const el of cells) el.classList.remove(cellPlayingClass);
+    for (const el of cells) {
+      if (!el.isConnected) hadDetached = true;
+      if (cellPlayingClass) el.classList.remove(cellPlayingClass);
+      el.removeAttribute('data-playhead');
+    }
+    if (hadDetached || (!hadTracked && activePlayPosRef.current !== null)) {
+      const residual = surfaceRef.current?.querySelectorAll<HTMLElement>('[data-playhead="true"]');
+      if (residual) {
+        for (let i = 0; i < residual.length; i += 1) {
+          const el = residual[i]!;
+          if (colPlayingClass) el.classList.remove(colPlayingClass);
+          if (cellPlayingClass) el.classList.remove(cellPlayingClass);
+          el.removeAttribute('data-playhead');
+        }
+      }
     }
     activePlayElsRef.current.lanes = [];
     activePlayElsRef.current.cells = [];
+    activePlayPosRef.current = null;
   }, []);
 
   const applyPlayHighlight = useCallback(
-    (pos: { bar: number; step: number } | null) => {
-      clearPlayHighlight();
-      if (!pos) return;
-      const measureEl = measureElByBarRef.current.get(pos.bar);
-      if (!measureEl) return;
+    (pos: { bar: number; step: number } | null, forceResync = false) => {
       const colPlayingClass = styles.colPlaying ?? '';
       const cellPlayingClass = styles.cellPlaying ?? '';
+      const { lanes, cells } = activePlayElsRef.current;
+      const prevPos = activePlayPosRef.current;
+      if (
+        !forceResync &&
+        pos &&
+        prevPos &&
+        pos.bar === prevPos.bar &&
+        pos.step === prevPos.step &&
+        (lanes.length > 0 || cells.length > 0) &&
+        lanes.every(
+          (el) => el.isConnected && (!colPlayingClass || el.classList.contains(colPlayingClass)),
+        ) &&
+        cells.every(
+          (el) => el.isConnected && (!cellPlayingClass || el.classList.contains(cellPlayingClass)),
+        )
+      ) {
+        return;
+      }
+      clearPlayHighlight();
+      if (!pos) return;
+      activePlayPosRef.current = { bar: pos.bar, step: pos.step };
+      const measureEl = measureElByBarRef.current.get(pos.bar);
+      if (!measureEl) return;
       if (colPlayingClass) {
         const lane = measureEl.querySelector<HTMLElement>(`[data-play-lane="${pos.step}"]`);
         if (lane) {
           lane.classList.add(colPlayingClass);
+          lane.setAttribute('data-playhead', 'true');
           activePlayElsRef.current.lanes.push(lane);
         }
       }
       if (cellPlayingClass) {
-        const cells = measureEl.querySelectorAll<HTMLElement>(`[data-play-note-step="${pos.step}"]`);
-        for (let i = 0; i < cells.length; i += 1) {
-          const cell = cells[i]!;
+        const nextCells = measureEl.querySelectorAll<HTMLElement>(`[data-play-note-step="${pos.step}"]`);
+        for (let i = 0; i < nextCells.length; i += 1) {
+          const cell = nextCells[i]!;
           cell.classList.add(cellPlayingClass);
+          cell.setAttribute('data-playhead', 'true');
           activePlayElsRef.current.cells.push(cell);
         }
       }
@@ -1130,8 +1183,25 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       if (Number.isFinite(idx)) nextMap.set(idx, el);
     }
     measureElByBarRef.current = nextMap;
-    applyPlayHighlight(lastPlayPosRef.current);
-  }, [subscribePlayCursor, systems, renderStart, renderEnd, bars, applyPlayHighlight]);
+    applyPlayHighlight(lastPlayPosRef.current, true);
+  }, [subscribePlayCursor, systems, renderStart, renderEnd, bars, selection, loopEnabled, applyPlayHighlight]);
+
+  // Re-sync imperative playhead after React updates cell/measure classNames (e.g. matchMap or edit cursor moves).
+  useLayoutEffect(() => {
+    if (!subscribePlayCursor) return;
+    applyPlayHighlight(lastPlayPosRef.current, true);
+  }, [
+    subscribePlayCursor,
+    matchMap,
+    cursor.barIndex,
+    cursor.stepInBar,
+    cursor.stringIndex,
+    baseBpm,
+    editingLabelBarIndex,
+    editingTempoBarIndex,
+    barValidations,
+    applyPlayHighlight,
+  ]);
 
   // Window systems for large scores (> 12 systems) while keeping scroll geometry accurate
   useEffect(() => {
@@ -1387,7 +1457,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       tabIndex={0}
       role="application"
       aria-activedescendant={activeCellId}
-      aria-label={`Interactive ${tuning.stringCount}-string guitar tablature editor. Click or drag across steps to select a group of notes; use arrow keys to move, Enter to seek playhead, and type 0 to 24 for frets.`}
+      aria-label={t('tabs.canvasAria', { strings: tuning.stringCount })}
       onKeyDown={onKeyDown}
     >
       {virtualTopSpacerPx > 0 && (

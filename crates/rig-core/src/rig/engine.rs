@@ -548,7 +548,17 @@ struct EngineInner {
     /// automatically resume its own streams when the external host detaches.
     hosted_running: AtomicBool,
     hosted_output_open: AtomicBool,
+    /// True once output has been explicitly opened while running on a non-interface mic input.
+    mic_output_authorized: AtomicBool,
     garbage_tx: Sender<Garbage>,
+}
+
+const fn should_reopen_output_after_recovery(
+    was_output_open: bool,
+    reopened_input_is_interface: bool,
+    mic_output_authorized: bool,
+) -> bool {
+    was_output_open && (reopened_input_is_interface || mic_output_authorized)
 }
 
 impl EngineInner {
@@ -640,6 +650,7 @@ impl EngineInner {
         }
         self.hosted_running.store(false, Ordering::Release);
         self.hosted_output_open.store(false, Ordering::Release);
+        self.mic_output_authorized.store(false, Ordering::Release);
         self.meters.output_open.store(false, Ordering::Relaxed);
         self.meters.meter_only.store(false, Ordering::Relaxed);
 
@@ -689,8 +700,38 @@ impl EngineInner {
 
     fn set_output_open(&self, open: bool) {
         self.hosted_output_open.store(open, Ordering::Release);
+        if open {
+            let is_running_non_interface = self
+                .status
+                .lock()
+                .is_ok_and(|s| s.running && !s.input_is_interface);
+            if is_running_non_interface {
+                self.mic_output_authorized.store(true, Ordering::Release);
+            }
+        }
         self.send(RigCommand::OutputOpen(open));
         self.meters.output_open.store(open, Ordering::Relaxed);
+    }
+
+    fn apply_recovery_output_gate(
+        &self,
+        was_output_open: bool,
+        reopened_input_is_interface: bool,
+        mic_output_authorized: bool,
+    ) -> bool {
+        let open = should_reopen_output_after_recovery(
+            was_output_open,
+            reopened_input_is_interface,
+            mic_output_authorized,
+        );
+        if was_output_open && !open {
+            eprintln!(
+                "live rig recovery reopened onto a non-interface input; keeping output closed \
+                 until headphones are confirmed"
+            );
+        }
+        self.set_output_open(open);
+        open
     }
 
     fn snapshot_status(&self) -> LiveRigStatus {
@@ -914,6 +955,7 @@ impl LiveRigEngine {
             handoff_cv: Condvar::new(),
             hosted_running: AtomicBool::new(false),
             hosted_output_open: AtomicBool::new(false),
+            mic_output_authorized: AtomicBool::new(false),
             garbage_tx: garbage_tx.clone(),
         });
         let pitch_meters = Arc::downgrade(&meters);
@@ -1055,7 +1097,9 @@ impl LiveRigEngine {
                 eprintln!("LiveRigEngine external host replay warning: {err}");
             }
             let open = self.inner.hosted_output_open.load(Ordering::Acquire);
-            self.inner.set_output_open(open);
+            let mic_authorized = self.inner.mic_output_authorized.load(Ordering::Acquire);
+            self.inner
+                .apply_recovery_output_gate(open, info.input_is_interface, mic_authorized);
         }
         if let Ok(mut in_progress) = self.inner.handoff_in_progress.lock() {
             *in_progress = false;
@@ -1091,6 +1135,7 @@ impl LiveRigEngine {
         }
         let should_resume = self.inner.hosted_running.swap(false, Ordering::AcqRel);
         let was_open = self.inner.hosted_output_open.load(Ordering::Acquire);
+        let mic_authorized = self.inner.mic_output_authorized.load(Ordering::Acquire);
         if should_resume {
             let cfg = self
                 .inner
@@ -1108,10 +1153,12 @@ impl LiveRigEngine {
                     meter_only: false,
                 });
             match self.inner.start_locked(cfg) {
-                Ok(_) => {
-                    if was_open {
-                        self.inner.set_output_open(true);
-                    }
+                Ok(reopened) => {
+                    self.inner.apply_recovery_output_gate(
+                        was_open,
+                        reopened.input_is_interface,
+                        mic_authorized,
+                    );
                 }
                 Err(err) => {
                     self.inner.stop_locked(Some(err));
@@ -1615,6 +1662,7 @@ impl LiveRigEngine {
                 return;
             }
             let was_output_open = inner.meters.output_open.load(Ordering::Relaxed);
+            let mic_output_authorized = inner.mic_output_authorized.load(Ordering::Acquire);
             let err_detail = inner
                 .meters
                 .last_stream_error
@@ -1632,11 +1680,13 @@ impl LiveRigEngine {
                 );
                 cfg.buffer_frames = next_buf;
                 match inner.start_locked(cfg) {
-                    Ok(_) => {
-                        if was_output_open
-                            && inner.lifecycle_gen.load(Ordering::Acquire) == expected_gen
-                        {
-                            inner.set_output_open(true);
+                    Ok(reopened) => {
+                        if inner.lifecycle_gen.load(Ordering::Acquire) == expected_gen {
+                            inner.apply_recovery_output_gate(
+                                was_output_open,
+                                reopened.input_is_interface,
+                                mic_output_authorized,
+                            );
                         }
                     }
                     Err(err) => {
@@ -2798,5 +2848,53 @@ mod tests {
             .as_ref()
             .and_then(|c| c.output_device.clone());
         assert_eq!(saved_out.as_deref(), Some("Speaker"));
+    }
+
+    #[test]
+    fn recovery_output_gate_keeps_output_closed_when_interface_falls_back_to_mic() {
+        assert!(should_reopen_output_after_recovery(true, true, false));
+        assert!(!should_reopen_output_after_recovery(true, false, false));
+        assert!(should_reopen_output_after_recovery(true, false, true));
+        assert!(!should_reopen_output_after_recovery(false, true, false));
+        assert!(!should_reopen_output_after_recovery(false, false, true));
+
+        let engine = LiveRigEngine::new();
+        {
+            let mut st = engine.inner.status.lock().expect("status lock");
+            st.running = true;
+            st.input_is_interface = true;
+        }
+        // Auto-opening output for a USB interface does NOT grant mic authorization.
+        engine.set_output_open(true);
+        assert!(engine.inner.meters.output_open.load(Ordering::Relaxed));
+        assert!(!engine.inner.mic_output_authorized.load(Ordering::Acquire));
+
+        // If recovery reopens onto a non-interface mic, output must remain closed.
+        let reopened_open = engine.inner.apply_recovery_output_gate(
+            true,
+            false,
+            engine.inner.mic_output_authorized.load(Ordering::Acquire),
+        );
+        assert!(!reopened_open);
+        assert!(!engine.inner.meters.output_open.load(Ordering::Relaxed));
+
+        // Explicitly opening output while running on a non-interface mic authorizes mic recovery.
+        {
+            let mut st = engine.inner.status.lock().expect("status lock");
+            st.running = true;
+            st.input_is_interface = false;
+        }
+        engine.set_output_open(true);
+        assert!(engine.inner.mic_output_authorized.load(Ordering::Acquire));
+        let authorized_reopen = engine.inner.apply_recovery_output_gate(
+            true,
+            false,
+            engine.inner.mic_output_authorized.load(Ordering::Acquire),
+        );
+        assert!(authorized_reopen);
+        assert!(engine.inner.meters.output_open.load(Ordering::Relaxed));
+
+        engine.stop();
+        assert!(!engine.inner.mic_output_authorized.load(Ordering::Acquire));
     }
 }

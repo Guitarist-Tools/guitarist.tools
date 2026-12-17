@@ -381,6 +381,32 @@ describe('LiveInputPanel iOS audio output route synchronization', () => {
     const initialSelect = findOutDeviceSelect(tree);
     expect(initialSelect?.props.value).toBe('iRig USB');
 
+    // Verify 0-100% output volume slider updates live rig output volume
+    const volumeSlider = findElements(
+      tree,
+      (el) =>
+        el.type === 'input' &&
+        el.props.type === 'range' &&
+        el.props['aria-label'] === 'rig.live.volumeAria',
+    )[0];
+    expect(volumeSlider).toBeDefined();
+    expect(volumeSlider?.props.min).toBe(0);
+    expect(volumeSlider?.props.max).toBe(100);
+    expect(volumeSlider?.props.value).toBe(100);
+    (volumeSlider!.props.onChange as (e: { target: { value: string } }) => void)({
+      target: { value: '40' },
+    });
+    expect(rig.getSnapshot().outputVolumePct).toBe(40);
+    tree = renderPanel();
+    const updatedVolumeSlider = findElements(
+      tree,
+      (el) =>
+        el.type === 'input' &&
+        el.props.type === 'range' &&
+        el.props['aria-label'] === 'rig.live.volumeAria',
+    )[0];
+    expect(updatedVolumeSlider?.props.value).toBe(40);
+
     // 1. Native AVAudioSessionRouteChangeNotification switches route to iPhone Speakers
     const speakerCatalog = iosCatalog('iPhone Speakers');
     listeners.get(AUDIO_ROUTE_CHANGED_EVENT)?.({
@@ -472,5 +498,100 @@ describe('LiveInputPanel iOS audio output route synchronization', () => {
     fakeMediaDevices.dispatchEvent({ type: 'devicechange' });
     await flushMicrotasks();
     expect(listNativeAudioDevicesMock.mock.calls.length).toBe(scansBeforeUnmount);
+  });
+
+  it('AUD-020: renders static slider <label htmlFor> without dynamic readouts, adds aria-valuetext, and drives meter ref imperatively via subscribeMeter', async () => {
+    listenMock.mockResolvedValue(vi.fn());
+    listNativeAudioDevicesMock.mockResolvedValue(iosCatalog('iRig USB'));
+
+    const nativeLiveRigMod = await import('../../audio/nativeLiveRig');
+    vi.spyOn(nativeLiveRigMod, 'listLiveRigDrivers').mockResolvedValue([
+      { id: 'native', label: 'CoreAudio (iOS)' },
+    ]);
+    const rig = nativeLiveRigMod.getSharedNativeLiveRig();
+
+    const { LiveInputPanel } = await import('./LiveInputPanel');
+    const board = createDefaultPedalboard();
+    let renderCount = 0;
+
+    const renderPanel = () => {
+      renderCount += 1;
+      hookRuntime.index = 0;
+      hookRuntime.effectIndex = 0;
+      const outer = LiveInputPanel({ board }) as TreeElement;
+      const NativeComp = outer.type as (props: { board: typeof board }) => ReactNode;
+      const inner = NativeComp(outer.props as { board: typeof board });
+      flushEffects();
+      return inner;
+    };
+
+    const tree = renderPanel();
+    await flushMicrotasks();
+
+    // Verify all 3 sliders (trim, gate, volume) have static <label htmlFor> and aria-valuetext
+    const labels = findElements(tree, (el) => el.type === 'label');
+    const rangeInputs = findElements(tree, (el) => el.type === 'input' && el.props.type === 'range');
+    expect(rangeInputs).toHaveLength(3);
+
+    for (const input of rangeInputs) {
+      const id = input.props.id as string;
+      expect(typeof id).toBe('string');
+      expect(input.props['aria-valuetext']).toBeTruthy();
+
+      const matchingLabel = labels.find((l) => l.props.htmlFor === id);
+      expect(matchingLabel).toBeDefined();
+      // Label must NEVER contain dynamic readout spans (trimValue/gateValue/volumeValue)
+      const nestedSpans = findElements(matchingLabel!, (el) => el.type === 'span');
+      for (const s of nestedSpans) {
+        const cls = String(s.props.className ?? '');
+        expect(cls).not.toMatch(/trimValue|gateValue|volumeValue/);
+      }
+      // Range input must NOT be wrapped inside <label>
+      expect(findElements(matchingLabel!, (el) => el.type === 'input')).toHaveLength(0);
+    }
+
+    // Readout spans sit beside sliders with aria-hidden="true"
+    const readoutSpans = findElements(
+      tree,
+      (el) =>
+        el.type === 'span' &&
+        typeof el.props.className === 'string' &&
+        /trimValue|gateValue|volumeValue/.test(el.props.className),
+    );
+    expect(readoutSpans).toHaveLength(3);
+    for (const span of readoutSpans) {
+      expect(span.props['aria-hidden']).toBe('true');
+    }
+
+    // Imperative meter DOM ref updates via subscribeMeter without re-rendering LiveInputPanel
+    const meterFillEl = findElements(
+      tree,
+      (el) =>
+        el.type === 'div' &&
+        typeof el.props.className === 'string' &&
+        el.props.className.includes('meterFill'),
+    )[0];
+    expect(meterFillEl).toBeDefined();
+
+    const fakeMeterDom = {
+      style: { transform: '' },
+      classList: { toggle: vi.fn() },
+    };
+    const meterRef = hookRuntime.slots.find(
+      (s): s is { current: unknown } => Boolean(s && typeof s === 'object' && 'current' in s && s.current === null),
+    );
+    // Assign fake DOM node to meterFillRef and re-run subscribe effect cleanly
+    if (meterRef) meterRef.current = fakeMeterDom;
+    // Locate meterFillRef via props.ref on React 19 element
+    const elementRef = meterFillEl!.props.ref as { current: unknown } | undefined;
+    if (elementRef) elementRef.current = fakeMeterDom;
+
+    const rendersBeforeMeter = renderCount;
+    const internalRig = rig as unknown as { emitMeter: (peak: number) => void };
+    internalRig.emitMeter(0.99);
+
+    expect(fakeMeterDom.style.transform).toMatch(/^scaleX\(/);
+    expect(fakeMeterDom.classList.toggle).toHaveBeenCalledWith(expect.any(String), true);
+    expect(renderCount).toBe(rendersBeforeMeter);
   });
 });

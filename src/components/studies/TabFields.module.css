@@ -45,6 +45,13 @@
     }
   }
 
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .maximized[open] {
+      inset: var(--landscape-safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+      block-size: calc(100dvb - var(--landscape-safe-top) - var(--safe-bottom));
+    }
+  }
+
   .stack {
     display: grid;
     min-inline-size: 0;

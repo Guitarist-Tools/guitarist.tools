@@ -306,3 +306,336 @@ describe('getBackingColumnsForStep & multi-grid TabPlaybackEngine scheduling (AU
     });
   });
 });
+
+describe('TabPlaybackEngine count-in on loop wrap', () => {
+  function runLoopSchedule({
+    countInOnLoop,
+    loopRange,
+    onBeforeStop,
+  }: {
+    countInOnLoop: boolean;
+    loopRange: { startBar: number; startStep: number; endBar: number; endStep: number } | null;
+    onBeforeStop?: () => void;
+  }) {
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    try {
+      const bars = [createEmptyBar(0, 4, 4), createEmptyBar(1, 4, 4)];
+      bars.forEach((b) => {
+        b.columns[0]!.notes = [{ stringIndex: 5, fret: 0, midiNote: 40, durationSteps: 1 }];
+      });
+
+      const engine = new TabPlaybackEngine();
+      engine.configure({
+        bars,
+        baseBpm: 120,
+        speedRatio: 1,
+        pedalboard: createDefaultPedalboard(),
+        volume: 0.8,
+        loopEnabled: true,
+        loopRange,
+        metronome: {
+          enabled: false,
+          beatsPerBar: 4,
+          countInBeats: 4,
+          countInWithoutClick: true,
+          countInOnLoop,
+        },
+      });
+
+      const clicks: Array<{ time: number; accent: boolean }> = [];
+      const countInTargets: Array<{ beat: number | null; total: number; targetBar?: number }> = [];
+      engine.onCountInBeat = (beat, total, targetBar) => {
+        countInTargets.push({ beat, total, targetBar });
+      };
+      const internal = engine as unknown as {
+        ctx: { currentTime: number };
+        isPlaying: boolean;
+        curBar: number;
+        curStep: number;
+        curOrderIdx: number;
+        loopIteration: number;
+        nextStepTime: number;
+        triggerClick: (time: number, accent: boolean) => void;
+        scheduleColumn: () => void;
+        scheduleLoop: () => void;
+        timerId: number | null;
+      };
+
+      const clock = { currentTime: 0 };
+      internal.ctx = clock;
+      internal.isPlaying = true;
+      internal.curBar = loopRange ? loopRange.startBar : 0;
+      internal.curStep = loopRange ? loopRange.startStep : 0;
+      internal.curOrderIdx = 0;
+      internal.loopIteration = 0;
+      internal.nextStepTime = 0;
+      internal.triggerClick = vi.fn((time: number, accent: boolean) => {
+        clicks.push({ time, accent });
+      });
+      internal.scheduleColumn = vi.fn();
+
+      const scheduledSteps = loopRange ? loopRange.endStep - loopRange.startStep + 1 : 8;
+      // Advance clock through the full first pass (each step is 0.5s at 120 BPM with 4 steps/bar)
+      for (let s = 0; s < scheduledSteps; s += 1) {
+        clock.currentTime = s * 0.5;
+        internal.scheduleLoop();
+        if (internal.timerId !== null) {
+          window.clearTimeout(internal.timerId);
+          internal.timerId = null;
+        }
+      }
+
+      onBeforeStop?.();
+      const capturedCountInTargets = [...countInTargets];
+      engine.stop();
+      return {
+        clicks,
+        countInTargets: capturedCountInTargets,
+        nextStepTime: internal.nextStepTime,
+        loopIteration: internal.loopIteration,
+      };
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it('replays count-in clicks and delays the next pass on exact loop-range wrap when countInOnLoop is true', () => {
+    const res = runLoopSchedule({
+      countInOnLoop: true,
+      loopRange: { startBar: 0, startStep: 0, endBar: 0, endStep: 3 },
+    });
+
+    expect(res.loopIteration).toBe(1);
+    // Pass 1 is 2.0s (4 steps * 0.5s), followed by a 4-beat count-in at 2.0, 2.5, 3.0, 3.5s
+    expect(res.clicks).toEqual([
+      { time: 2.0, accent: true },
+      { time: 2.5, accent: false },
+      { time: 3.0, accent: false },
+      { time: 3.5, accent: false },
+    ]);
+    // Next pass starts cleanly at 4.0s right after the 4-beat count-in
+    expect(res.nextStepTime).toBeCloseTo(4.0, 6);
+  });
+
+  it('passes loopRange.startBar as targetBar to onCountInBeat when wrapping across bars', () => {
+    vi.useFakeTimers();
+    try {
+      const res = runLoopSchedule({
+        countInOnLoop: true,
+        loopRange: { startBar: 1, startStep: 0, endBar: 1, endStep: 3 },
+        onBeforeStop: () => {
+          vi.advanceTimersByTime(4500);
+        },
+      });
+      expect(res.countInTargets).toEqual([
+        { beat: 1, total: 4, targetBar: 1 },
+        { beat: 2, total: 4, targetBar: 1 },
+        { beat: 3, total: 4, targetBar: 1 },
+        { beat: 4, total: 4, targetBar: 1 },
+        { beat: null, total: 0, targetBar: undefined },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('replays count-in on full-song loop wrap when countInOnLoop is true and skips it when false', () => {
+    const withLoopCountIn = runLoopSchedule({ countInOnLoop: true, loopRange: null });
+    expect(withLoopCountIn.loopIteration).toBe(1);
+    expect(withLoopCountIn.clicks).toHaveLength(4);
+    expect(withLoopCountIn.clicks[0]!.time).toBeCloseTo(4.0, 6);
+    expect(withLoopCountIn.nextStepTime).toBeCloseTo(6.0, 6);
+
+    const withoutLoopCountIn = runLoopSchedule({ countInOnLoop: false, loopRange: null });
+    expect(withoutLoopCountIn.loopIteration).toBe(1);
+    expect(withoutLoopCountIn.clicks).toHaveLength(0);
+    expect(withoutLoopCountIn.nextStepTime).toBeCloseTo(4.0, 6);
+  });
+});
+
+interface GainScheduleEvent {
+  readonly kind: 'set' | 'linear' | 'exp';
+  readonly value: number;
+  readonly time: number;
+}
+
+function createRecordingGainAudioParam(events: GainScheduleEvent[]): AudioParam {
+  return {
+    value: 0,
+    setValueAtTime(value: number, startTime: number) {
+      events.push({ kind: 'set', value, time: startTime });
+      return this as unknown as AudioParam;
+    },
+    linearRampToValueAtTime(value: number, endTime: number) {
+      events.push({ kind: 'linear', value, time: endTime });
+      return this as unknown as AudioParam;
+    },
+    exponentialRampToValueAtTime(value: number, endTime: number) {
+      events.push({ kind: 'exp', value, time: endTime });
+      return this as unknown as AudioParam;
+    },
+    cancelScheduledValues: vi.fn(),
+  } as unknown as AudioParam;
+}
+
+function createSimpleParam(): AudioParam {
+  return {
+    value: 1,
+    setValueAtTime: vi.fn().mockReturnThis(),
+    linearRampToValueAtTime: vi.fn().mockReturnThis(),
+    exponentialRampToValueAtTime: vi.fn().mockReturnThis(),
+    cancelScheduledValues: vi.fn().mockReturnThis(),
+  } as unknown as AudioParam;
+}
+
+function scheduleShortFadeNoteWithMockCtx(
+  stepSec: number,
+  fade: 'in' | 'swell',
+  dead = false,
+): Array<{ events: GainScheduleEvent[]; stopTime: number }> {
+  const voices: Array<{ events: GainScheduleEvent[]; stopTime: number }> = [];
+  const mockCtx = {
+    currentTime: 0,
+    sampleRate: 48_000,
+    createBuffer: vi.fn((_ch: number, len: number, sr: number) => ({
+      length: len,
+      sampleRate: sr,
+      getChannelData: () => new Float32Array(len),
+    })),
+    createBufferSource: vi.fn(() => {
+      const voice = { events: [] as GainScheduleEvent[], stopTime: 0 };
+      voices.push(voice);
+      return {
+        buffer: null,
+        playbackRate: createSimpleParam(),
+        detune: createSimpleParam(),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        start: vi.fn(),
+        stop: vi.fn((when: number) => {
+          voice.stopTime = when;
+        }),
+        addEventListener: vi.fn(),
+        onended: null,
+      };
+    }),
+    createGain: vi.fn(() => {
+      const currentVoice = voices[voices.length - 1] ?? { events: [], stopTime: 0 };
+      return {
+        gain: createRecordingGainAudioParam(currentVoice.events),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      };
+    }),
+  };
+
+  const bar = createEmptyBar(0, 4, 4);
+  bar.columns[0]!.notes = [{ stringIndex: 0, fret: 5, midiNote: 69, durationSteps: 1, fade, dead }];
+
+  const engine = new TabPlaybackEngine();
+  engine.configure({
+    bars: [bar],
+    baseBpm: 120,
+    speedRatio: 1,
+    pedalboard: createDefaultPedalboard(),
+    volume: 0.8,
+    loopEnabled: false,
+    loopRange: null,
+  });
+
+  const internal = engine as unknown as {
+    ctx: unknown;
+    chain: { input: unknown; setOutputGate: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> };
+    studyGateOpen: boolean;
+  };
+  internal.ctx = mockCtx;
+  internal.chain = { input: {}, setOutputGate: vi.fn(), dispose: vi.fn() };
+  internal.studyGateOpen = true;
+
+  engine.playStudyColumn(bar, bar.columns[0]!, 1.0, stepSec);
+  return voices;
+}
+
+describe('TabPlaybackEngine short-note fade gain scheduling (AUD-005)', () => {
+  it.each([0.03, 0.05, 0.08, 0.12])(
+    'keeps fade: "in" gain ramp timestamps strictly non-decreasing and within note bounds for %ss notes',
+    (durSec) => {
+      // Arrange & Act
+      const voices = scheduleShortFadeNoteWithMockCtx(durSec, 'in');
+
+      // Assert
+      expect(voices.length).toBeGreaterThanOrEqual(1);
+      for (const { events, stopTime } of voices) {
+        expect(events.length).toBeGreaterThanOrEqual(5);
+        for (let i = 1; i < events.length; i += 1) {
+          expect(events[i]!.time).toBeGreaterThanOrEqual(events[i - 1]!.time);
+        }
+        const noteStart = events[1]!.time;
+        const rampEvents = events.filter((e) => e.kind !== 'set');
+        expect(rampEvents[0]!.time).toBeGreaterThan(noteStart);
+        expect(events[events.length - 1]!.time).toBeLessThanOrEqual(stopTime);
+        expect(rampEvents[0]!.value).toBeGreaterThan(0.5);
+        expect(events[events.length - 1]!.value).toBe(0);
+      }
+    },
+  );
+
+  it.each([0.03, 0.05, 0.08, 0.12])(
+    'keeps fade: "swell" gain ramp timestamps strictly increasing and swells up then down for %ss notes',
+    (durSec) => {
+      // Arrange & Act
+      const voices = scheduleShortFadeNoteWithMockCtx(durSec, 'swell');
+
+      // Assert
+      expect(voices.length).toBeGreaterThanOrEqual(1);
+      for (const { events, stopTime } of voices) {
+        const noteStart = events[1]!.time;
+        const ramps = events.filter((e) => e.kind !== 'set');
+        expect(ramps).toHaveLength(4);
+        for (let i = 1; i < events.length; i += 1) {
+          expect(events[i]!.time).toBeGreaterThanOrEqual(events[i - 1]!.time);
+        }
+        expect(ramps[0]!.time).toBeGreaterThan(noteStart);
+        expect(ramps[1]!.time).toBeGreaterThan(ramps[0]!.time);
+        expect(ramps[2]!.time).toBeGreaterThan(ramps[1]!.time);
+        expect(ramps[3]!.time).toBeGreaterThan(ramps[2]!.time);
+        expect(ramps[3]!.time).toBeLessThanOrEqual(stopTime);
+        expect(ramps[0]!.value).toBeGreaterThan(0.5);
+        expect(ramps[1]!.value).toBe(0.01);
+        expect(ramps[2]!.value).toBe(0.0005);
+        expect(ramps[3]!.value).toBe(0);
+      }
+    },
+  );
+
+  it('keeps dead short notes monotonic for both fade: "in" and fade: "swell"', () => {
+    // Arrange & Act
+    const fadeInVoices = scheduleShortFadeNoteWithMockCtx(0.03, 'in', true);
+    const swellVoices = scheduleShortFadeNoteWithMockCtx(0.03, 'swell', true);
+
+    // Assert
+    for (const { events, stopTime } of [...fadeInVoices, ...swellVoices]) {
+      for (let i = 1; i < events.length; i += 1) {
+        expect(events[i]!.time).toBeGreaterThanOrEqual(events[i - 1]!.time);
+      }
+      expect(events[events.length - 1]!.time).toBeLessThanOrEqual(stopTime);
+      expect(events[events.length - 1]!.value).toBe(0);
+    }
+    for (const { events } of swellVoices) {
+      const swellRamps = events.filter((e) => e.kind !== 'set');
+      expect(swellRamps[1]!.time).toBeGreaterThan(swellRamps[0]!.time);
+    }
+  });
+
+  it('preserves full fade-in and swell timing on long notes', () => {
+    // Arrange & Act
+    const fadeInVoices = scheduleShortFadeNoteWithMockCtx(1.0, 'in');
+    const swellVoices = scheduleShortFadeNoteWithMockCtx(1.0, 'swell');
+
+    // Assert
+    const fadeInRamp = fadeInVoices[0]!.events.find((e) => e.kind === 'linear' && e.value > 0.5)!;
+    expect(fadeInRamp.time).toBeCloseTo(1.78, 5);
+    const swellPeak = swellVoices[0]!.events.find((e) => e.kind === 'linear' && e.value > 0.5)!;
+    expect(swellPeak.time).toBeCloseTo(1.5, 5);
+  });
+});

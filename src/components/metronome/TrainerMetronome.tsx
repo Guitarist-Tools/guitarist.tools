@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { memo, useId, useMemo, useRef, useState } from 'react';
 import { trainerMeter } from '../../audio/trainerPulse';
 import { makeMetronome, type Meter, type MetronomeMaterial } from '../../domain/studies';
 import { useI18n } from '../../i18n/useI18n';
@@ -20,7 +20,7 @@ interface Props {
   initialNote?: MetronomeMaterial['note'];
 }
 
-export function TrainerMetronome({
+export const TrainerMetronome = memo(function TrainerMetronome({
   beats,
   tick,
   bar = 0,
@@ -101,4 +101,4 @@ export function TrainerMetronome({
       </div>
     )}
   </div>;
-}
+});

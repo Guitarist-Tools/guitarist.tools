@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { isTargetSlot, TIGHT_WINDOW_MS, type HitJudgment, type RhythmPattern } from '../../domain/rhythm';
+import { useI18n } from '../../i18n/useI18n';
 import { resolveCanvasTokens } from '../../utils/canvasColors';
 import styles from './RhythmSyncMonitor.module.css';
 
@@ -71,7 +72,9 @@ function readCanvasPalette(el: HTMLElement): CanvasPalette {
 }
 
 /** High-DPI 60fps oscilloscope showing live guitar audio envelope overlaid on the metronome beat grid. */
-export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmSyncCanvasProps) {
+export const RhythmSyncCanvas = memo(function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmSyncCanvasProps) {
+  const { t } = useI18n();
+  const restBarBanner = t('rhythm.restBarCanvasBanner');
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -177,7 +180,7 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
         ctx.font = '700 13px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = info;
-        ctx.fillText('REST BAR — RELAX WRIST · ACCURACY PAUSED', width / 2, plotTop + 20);
+        ctx.fillText(restBarBanner, width / 2, plotTop + 20);
       }
 
       // Centerline & Gate Threshold guide lines
@@ -291,7 +294,7 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
     };
 
     const tick = () => {
-      if (!isVisible || !isActive) {
+      if (!isVisible || !isDocVisible || !isActive) {
         rafId = null;
         return;
       }
@@ -299,8 +302,10 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
       drawFrame();
     };
 
+    let isDocVisible = typeof document === 'undefined' || !document.hidden;
+
     const startLoop = () => {
-      if (!isVisible) return;
+      if (!isVisible || !isDocVisible) return;
       if (!isActive) {
         drawFrame();
         return;
@@ -318,6 +323,15 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
     };
 
     startLoop();
+
+    const onDocumentVisibility = () => {
+      isDocVisible = !document.hidden;
+      if (isDocVisible && isVisible) startLoop();
+      else stopLoop();
+    };
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', onDocumentVisibility);
+    }
 
     const resizeObserver =
       typeof ResizeObserver !== 'undefined'
@@ -368,12 +382,15 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
 
     return () => {
       stopLoop();
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', onDocumentVisibility);
+      }
       resizeObserver?.disconnect();
       window.removeEventListener('gt:theme-changed', refreshPalette);
       wrap.removeEventListener('contentvisibilityautostatechange', onVisibilityState);
       observer?.disconnect();
     };
-  }, [isActive, pattern, stateRef]);
+  }, [isActive, pattern, restBarBanner, stateRef]);
 
   return (
     <div ref={wrapRef} className={styles.canvasWrap}>
@@ -381,8 +398,8 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
         ref={canvasRef}
         className={styles.canvas}
         role="img"
-        aria-label={`${pattern.title} real-time guitar waveform and metronome synchronization display`}
+        aria-label={t('rhythm.canvasAria', { title: t(`builder.rhythm.${pattern.id}`) })}
       />
     </div>
   );
-}
+});

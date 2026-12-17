@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { HitJudgment, RhythmTimingStats } from '../../domain/rhythm';
 import { useI18n } from '../../i18n/useI18n';
 import { Button, Card } from '../ui/Primitives';
@@ -10,7 +11,7 @@ interface TimingTelemetryCardProps {
 }
 
 /** Displays Early/Late bias gauge, On-Grid %, Tight %, and streak telemetry. */
-export function TimingTelemetryCard({ stats, lastJudgment, onReset }: TimingTelemetryCardProps) {
+export const TimingTelemetryCard = memo(function TimingTelemetryCard({ stats, lastJudgment, onReset }: TimingTelemetryCardProps) {
   const { t } = useI18n();
   const biasMarkerPct = 50 + Math.max(-46, Math.min(46, (stats.avgOffsetMs / 60) * 46));
 
@@ -77,4 +78,4 @@ export function TimingTelemetryCard({ stats, lastJudgment, onReset }: TimingTele
       </div>
     </Card>
   );
-}
+});

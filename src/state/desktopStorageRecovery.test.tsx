@@ -289,6 +289,7 @@ import { ExerciseNotesStoreContext, PracticeContext, type ExerciseNotesStore } f
 import { PracticeProvider } from './store';
 import { SYNC_RELOAD_EVENT } from '../sync/syncEvents';
 import { flushPracticeToDisk, registerPracticeDiskFlusher } from './practiceFlush';
+import { TabImportContext } from '../components/tabs/tabImportContext';
 import { DesktopStorageCard } from '../components/settings/DesktopStorageCard';
 import { DeviceSyncCard } from '../components/settings/DeviceSyncCard';
 import { DeviceSyncTrigger } from '../components/settings/DeviceSyncTrigger';
@@ -677,6 +678,8 @@ describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', ()
       reloadFromDesktopStorage: reloadMock,
     }));
 
+    const resetImport = vi.fn();
+    hookRuntime.contextOverrides.set(TabImportContext, () => ({ reset: resetImport }));
     renderComponent(DesktopStorageCard, {});
     await flushMicrotasks();
     let tree = renderComponent(DesktopStorageCard, {});
@@ -694,6 +697,7 @@ describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', ()
     (applyBtn.props.onClick as () => void)();
     await flushMicrotasks(12);
 
+    expect(resetImport).toHaveBeenCalledTimes(1);
     expect(callOrder.indexOf('flushPracticeToDisk')).toBeGreaterThanOrEqual(0);
     expect(callOrder.indexOf('flushPracticeToDisk')).toBeLessThan(
       callOrder.indexOf('setDesktopDataDir:/Users/test/FolderB:true'),
@@ -720,6 +724,7 @@ describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', ()
     (applyBtn2.props.onClick as () => void)();
     await flushMicrotasks(12);
 
+    expect(resetImport).toHaveBeenCalledTimes(2);
     expect(callOrder).not.toContain('flushPracticeToDisk');
     expect(callOrder[0]).toBe('setDesktopDataDir:/Users/test/FolderB:false');
     expect(callOrder).toContain('reloadFromDesktopStorage');

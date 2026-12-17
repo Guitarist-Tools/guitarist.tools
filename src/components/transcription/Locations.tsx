@@ -22,7 +22,10 @@ export function LocationStrip({rows, jump, left, right}: Navigation & {left: num
   const [width, setWidth] = useState(600);
   useLayoutEffect(() => {
     const node = strip.current!;
-    const observer = new ResizeObserver(() => setWidth(node.clientWidth || 600));
+    const observer = new ResizeObserver(() => {
+      const nextWidth = node.clientWidth || 600;
+      setWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+    });
     observer.observe(node);
     return () => observer.disconnect();
   }, []);

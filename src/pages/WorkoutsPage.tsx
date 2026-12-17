@@ -586,6 +586,8 @@ export default function WorkoutsPage() {
                         size="sm"
                         icon="more_horiz"
                         aria-label={t('builder.actions')}
+                        aria-haspopup="dialog"
+                        aria-expanded={routineSheetOpen}
                         onClick={() => setRoutineSheetOpen(true)}
                       />
                     ) : (

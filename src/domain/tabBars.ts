@@ -1,5 +1,94 @@
 import type { TabBar, TabColumn } from './tabModel';
 
+export interface TabBarCounter {
+  readonly current: number;
+  readonly total: number;
+  readonly barCount: number;
+}
+
+export interface TabLoopSpanRange {
+  readonly startBar: number;
+  readonly startStep: number;
+  readonly endBar: number;
+  readonly endStep: number;
+}
+
+/** Looks up the bar matching `barIndex`, checking the fast direct slot before scanning. */
+export function findTabBarByIndex(bars: readonly TabBar[], barIndex: number): TabBar | undefined {
+  if (bars.length === 0) return undefined;
+  if (!Number.isFinite(barIndex)) return bars[0];
+  const direct = bars[barIndex];
+  if (direct && direct.index === barIndex) return direct;
+  const matched = bars.find((b) => b.index === barIndex);
+  if (matched) return matched;
+  const clamped = Math.max(0, Math.min(bars.length - 1, Math.trunc(barIndex)));
+  return bars[clamped];
+}
+
+/** Resolves the printed 1-based measure number for a 0-based `barIndex`. */
+export function resolveTabBarNumber(bars: readonly TabBar[], barIndex: number): number {
+  const bar = findTabBarByIndex(bars, barIndex);
+  if (!bar) {
+    return Number.isFinite(barIndex) ? Math.max(1, Math.trunc(barIndex) + 1) : 1;
+  }
+  return bar.barNumber ?? bar.index + 1;
+}
+
+/**
+ * Resolves `{ current, total, barCount }` in printed measure-number coordinates so offset
+ * excerpts (e.g. Bars 57–72) never mix a printed `barNumber` numerator with an array-length denominator.
+ */
+export function resolveTabBarCounter(
+  bars: readonly TabBar[],
+  activeBarIndex: number,
+): TabBarCounter {
+  const barCount = bars.length;
+  if (barCount === 0) return { current: 1, total: 1, barCount: 0 };
+
+  const current = resolveTabBarNumber(bars, activeBarIndex);
+  let maxBar = current;
+  for (let i = 0; i < barCount; i += 1) {
+    const bar = bars[i]!;
+    const num = bar.barNumber ?? bar.index + 1;
+    if (num > maxBar) maxBar = num;
+  }
+  return { current, total: maxBar, barCount };
+}
+
+/**
+ * Resolves the active bar counter for a study session, preferring `tabBars` printed
+ * bar numbers when present and falling back to `timelineBars` for non-tab studies.
+ */
+export function resolveStudyBarCounter(
+  tabBars: readonly TabBar[] | undefined,
+  timelineBars: readonly { index: number }[],
+  activeBarIndex: number,
+): TabBarCounter {
+  if (tabBars && tabBars.length > 0) {
+    return resolveTabBarCounter(tabBars, activeBarIndex);
+  }
+  const barCount = timelineBars.length;
+  if (barCount === 0) return { current: 1, total: 1, barCount: 0 };
+  const current = Number.isFinite(activeBarIndex)
+    ? Math.max(1, Math.trunc(activeBarIndex) + 1)
+    : 1;
+  const lastIndex = timelineBars[barCount - 1]?.index ?? barCount - 1;
+  return { current, total: Math.max(current, lastIndex + 1, barCount), barCount };
+}
+
+/** Formats a loop range as printed 1-based `bar.step` endpoints. */
+export function formatTabLoopSpan(
+  bars: readonly TabBar[],
+  range: TabLoopSpanRange,
+): { readonly from: string; readonly to: string } {
+  const startNum = resolveTabBarNumber(bars, range.startBar);
+  const endNum = resolveTabBarNumber(bars, range.endBar);
+  return {
+    from: `${startNum}.${range.startStep + 1}`,
+    to: `${endNum}.${range.endStep + 1}`,
+  };
+}
+
 /** Blank imported measures let notes ring across them. Explicit rests end the hold. */
 export function isBlankBar(bar: TabBar): boolean {
   return bar.columns.every(column => !column.notes.length && !column.restDurationSteps);

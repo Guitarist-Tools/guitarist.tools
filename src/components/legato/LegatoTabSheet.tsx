@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { memo, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import {
   DEFAULT_GUITAR_TUNING_CONFIG,
   formatTuningSummary,
@@ -157,7 +157,7 @@ function LegatoArticulationOverlay({
  * lines, `TAB` clef, fret numerals seated on each string, curved `H`/`P` slur arcs, down-pick
  * anchors, fretting-finger guides, and live low-latency AM4 hit/re-pick highlights.
  */
-export function LegatoTabSheet({
+export const LegatoTabSheet = memo(function LegatoTabSheet({
   steps,
   cursor,
   repickedIndices,
@@ -386,4 +386,4 @@ export function LegatoTabSheet({
       </div>
     </div>
   );
-}
+});

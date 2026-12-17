@@ -138,7 +138,7 @@ export const JamControlsPanel = memo(function JamControlsPanel({
                   className={`${styles.presetChip} ${isSelected ? styles.presetChipActive : ''}`}
                   onClick={() => selectPreset(preset.prompt, preset.suggestedRole)}
                 >
-                  {preset.label}
+                  {t(preset.labelKey)}
                 </button>
               );
             })}
@@ -161,7 +161,7 @@ export const JamControlsPanel = memo(function JamControlsPanel({
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  title={option.shortDesc}
+                  title={t(option.descKey)}
                   tabIndex={active ? 0 : -1}
                   className={`${styles.rolePill} ${active ? styles.rolePillActive : ''}`}
                   onClick={() => onUpdateSettings({ role: option.id })}
@@ -190,7 +190,7 @@ export const JamControlsPanel = memo(function JamControlsPanel({
                   <span className="material-symbols-outlined" aria-hidden="true">
                     {option.icon}
                   </span>
-                  <span className={styles.roleLabel}>{option.label}</span>
+                  <span className={styles.roleLabel}>{t(option.labelKey)}</span>
                 </button>
               );
             })}

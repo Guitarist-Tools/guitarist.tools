@@ -1,6 +1,7 @@
 import { useI18n } from '../../i18n/useI18n';
 import { memo, useCallback, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { TabLoopRange, TabPos } from '../../audio/guitarSynth';
+import { resolveTabBarCounter } from '../../domain/tabBars';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { clampSyncedTabZoom } from '../../domain/trackStudioPrefs';
 import { useIsPhone } from '../../hooks/useIsPhone';
@@ -113,11 +114,10 @@ const SyncedTabSheetContent = memo(function SyncedTabSheetContent({
         listener(nextBar >= 0 && nextStep >= 0 ? { bar: nextBar, step: nextStep } : null);
         if (barChanged && barCounterRef.current) {
           if (nextBar >= 0) {
-            const matchedBar = tab.bars.find((b) => b.index === nextBar) ?? tab.bars[nextBar];
-            const barNum = matchedBar?.barNumber ?? nextBar + 1;
+            const { current, total } = resolveTabBarCounter(tab.bars, nextBar);
             barCounterRef.current.textContent = t('syncedTab.barCounter', {
-              bar: barNum,
-              total: tab.bars.length,
+              bar: current,
+              total,
             });
           } else {
             barCounterRef.current.textContent = '';

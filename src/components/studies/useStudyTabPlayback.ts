@@ -11,6 +11,7 @@ import {
 import type { Study } from '../../domain/studies';
 import type { StudyRange } from '../../domain/studyTimeline';
 import type { TabBar } from '../../domain/tabModel';
+import { findTabBarByIndex, formatTabLoopSpan } from '../../domain/tabBars';
 import type { PedalboardConfig } from '../../domain/pedalboard';
 import type { MetronomeSound } from '../../domain/types';
 import { createDefaultTabLoopRange } from '../tabs/tabLoopKeyboard';
@@ -82,18 +83,7 @@ export function canUseDirectTabEngine(study: Study, hasCustomMetronome: boolean)
   );
 }
 
-/** Formats a `TabLoopRange` as `bar.step – bar.step` using 1-based bar numbers. */
-export function formatTabLoopSpan(
-  bars: readonly TabBar[],
-  range: TabLoopRange,
-): { readonly from: string; readonly to: string } {
-  const startNum = bars.find((b) => b.index === range.startBar)?.barNumber ?? range.startBar + 1;
-  const endNum = bars.find((b) => b.index === range.endBar)?.barNumber ?? range.endBar + 1;
-  return {
-    from: `${startNum}.${range.startStep + 1}`,
-    to: `${endNum}.${range.endStep + 1}`,
-  };
-}
+export { formatTabLoopSpan };
 
 function deriveBeatFromStep(barObj: TabBar | undefined, step: number): number {
   if (!barObj) return 0;
@@ -145,6 +135,7 @@ export function useStudyTabPlayback({
   const cursorPosRef = useRef<TabPos | null>(null);
   const cursorListenersRef = useRef(new Set<(pos: TabPos | null) => void>());
   const lastIterationRef = useRef(0);
+  const countingInRef = useRef(false);
   const barsRef = useRef(bars);
   const callbacksRef = useRef({
     onPassIncrement,
@@ -186,6 +177,16 @@ export function useStudyTabPlayback({
     };
   }, []);
 
+  const emitCursorAt = useCallback((pos: TabPos) => {
+    const barObj = findTabBarByIndex(barsRef.current, pos.bar);
+    callbacksRef.current.onCursorUpdate({
+      bar: pos.bar,
+      step: pos.step,
+      beat: deriveBeatFromStep(barObj, pos.step),
+      pass: lastIterationRef.current,
+    });
+  }, []);
+
   useEffect(() => {
     if (!enabled) {
       engineRef.current?.dispose();
@@ -194,13 +195,14 @@ export function useStudyTabPlayback({
     }
     const engine = new TabPlaybackEngine();
     engine.onCursor = (bar, step, _column, iteration) => {
+      countingInRef.current = false;
       publishCursor({ bar, step });
       const pass = Math.max(0, iteration);
       if (pass > lastIterationRef.current) {
         callbacksRef.current.onPassIncrement(pass - lastIterationRef.current);
         lastIterationRef.current = pass;
       }
-      const barObj = barsRef.current.find((b) => b.index === bar) ?? barsRef.current[bar];
+      const barObj = findTabBarByIndex(barsRef.current, bar);
       callbacksRef.current.onCursorUpdate({
         bar,
         step,
@@ -208,9 +210,13 @@ export function useStudyTabPlayback({
         pass,
       });
     };
-    engine.onCountInBeat = (beat, total) => {
-      if (beat === null) return;
-      const curBar = cursorPosRef.current?.bar ?? 0;
+    engine.onCountInBeat = (beat, total, targetBar) => {
+      if (beat === null) {
+        countingInRef.current = false;
+        return;
+      }
+      countingInRef.current = true;
+      const curBar = targetBar ?? cursorPosRef.current?.bar ?? 0;
       callbacksRef.current.onCursorUpdate({
         bar: curBar,
         step: -1,
@@ -220,6 +226,7 @@ export function useStudyTabPlayback({
       });
     };
     engine.onEnded = () => {
+      countingInRef.current = false;
       callbacksRef.current.onPassIncrement(1);
       setIsPlaying(false);
       publishCursor(null);
@@ -227,6 +234,7 @@ export function useStudyTabPlayback({
       callbacksRef.current.onEnded();
     };
     engine.onError = (message) => {
+      countingInRef.current = false;
       setIsPlaying(false);
       callbacksRef.current.onError(message);
     };
@@ -243,6 +251,8 @@ export function useStudyTabPlayback({
       enabled: clickEnabled,
       beatsPerBar: firstBeats,
       countInBeats: countInBars > 0 ? countInBars * firstBeats : 0,
+      countInWithoutClick: true,
+      countInOnLoop: true,
     }),
     [clickEnabled, countInBars, firstBeats],
   );
@@ -282,19 +292,30 @@ export function useStudyTabPlayback({
     lastIterationRef.current = 0;
     const startPos = resolvePlayStartPos(cursorPosRef.current, loopEnabled, loopRange);
     publishCursor(startPos);
+    emitCursorAt(startPos);
     engine.setLoop(loopEnabled, loopRange);
     engine.start(startPos);
     setIsPlaying(true);
     return true;
-  }, [bars.length, loopEnabled, loopRange, publishCursor]);
+  }, [bars.length, emitCursorAt, loopEnabled, loopRange, publishCursor]);
 
   const pause = useCallback(() => {
+    const wasCountingIn = countingInRef.current;
     engineRef.current?.stop();
     setIsPlaying(false);
-  }, []);
+    if (!wasCountingIn) return;
+    countingInRef.current = false;
+    const curPos = cursorPosRef.current;
+    if (!curPos) {
+      callbacksRef.current.onCursorUpdate(null);
+      return;
+    }
+    emitCursorAt(curPos);
+  }, [emitCursorAt]);
 
   const stop = useCallback(() => {
     engineRef.current?.stop();
+    countingInRef.current = false;
     setIsPlaying(false);
     lastIterationRef.current = 0;
     publishCursor(null);
@@ -312,13 +333,15 @@ export function useStudyTabPlayback({
         if (isPlaying && (!curPos || !isPosInLoopRange(curPos, nextRange))) {
           lastIterationRef.current = 0;
           publishCursor(loopStart);
+          emitCursorAt(loopStart);
           engine.start(loopStart);
         } else if (!isPlaying) {
           publishCursor(loopStart);
+          emitCursorAt(loopStart);
         }
       }
     },
-    [isPlaying, publishCursor],
+    [emitCursorAt, isPlaying, publishCursor],
   );
 
   const jumpToPos = useCallback(
@@ -335,19 +358,13 @@ export function useStudyTabPlayback({
       }
       publishCursor(startPos);
       engine.setLoop(nextLoopEnabled, nextLoopRange);
-      const barObj = barsRef.current.find((b) => b.index === startPos.bar) ?? barsRef.current[startPos.bar];
-      callbacksRef.current.onCursorUpdate({
-        bar: startPos.bar,
-        step: startPos.step,
-        beat: deriveBeatFromStep(barObj, startPos.step),
-        pass: lastIterationRef.current,
-      });
+      emitCursorAt(startPos);
       if (isPlaying) {
         lastIterationRef.current = 0;
         engine.start(startPos);
       }
     },
-    [isPlaying, loopEnabled, loopRange, publishCursor],
+    [emitCursorAt, isPlaying, loopEnabled, loopRange, publishCursor],
   );
 
   const createDefaultLoop = useCallback(
@@ -358,28 +375,9 @@ export function useStudyTabPlayback({
 
   return useMemo(
     () => ({
-      isPlaying,
-      hasCursor,
-      publishCursor,
-      subscribeCursor,
-      startOrResume,
-      pause,
-      stop,
-      applyLoopChange,
-      jumpToPos,
-      createDefaultLoop,
+      isPlaying, hasCursor, publishCursor, subscribeCursor, startOrResume,
+      pause, stop, applyLoopChange, jumpToPos, createDefaultLoop,
     }),
-    [
-      applyLoopChange,
-      createDefaultLoop,
-      hasCursor,
-      isPlaying,
-      jumpToPos,
-      pause,
-      publishCursor,
-      startOrResume,
-      stop,
-      subscribeCursor,
-    ],
+    [applyLoopChange, createDefaultLoop, hasCursor, isPlaying, jumpToPos, pause, publishCursor, startOrResume, stop, subscribeCursor],
   );
 }

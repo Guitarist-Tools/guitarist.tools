@@ -36,6 +36,14 @@ function resetRuntime() {
   runtime.effectIndex = 0;
 }
 
+function flushEffects() {
+  for (const eff of runtime.effects) {
+    if (!eff.cleanup) {
+      eff.cleanup = eff.fn() || undefined;
+    }
+  }
+}
+
 vi.mock('react', async () => {
   const actual = await vi.importActual<typeof import('react')>('react');
   return {
@@ -96,7 +104,14 @@ vi.mock('react', async () => {
 });
 
 vi.mock('../../i18n/useI18n', () => ({
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({
+    t: (key: string, vars?: Record<string, string | number>) => {
+      if (!vars) return key;
+      if (key === 'syncedTab.barCounter') return `Bar ${vars.bar} / ${vars.total}`;
+      if (key === 'timeline.loopRangeBadge') return `Loop ${vars.start} – ${vars.end}`;
+      return key;
+    },
+  }),
 }));
 
 const saveChordSequence = vi.hoisted(() => vi.fn());
@@ -160,6 +175,33 @@ function makeTabbedStudy(barCount: number): Study {
   study.meters = Array.from({ length: barCount }, () => study.meters[0]!);
   study.tab = blankTab(study, 'Multi-bar');
   return study;
+}
+
+function makeExcerptStudy(startBarNumber: number, barCount: number): Study {
+  const study = makeTabbedStudy(barCount);
+  study.title = barCount === 1
+    ? `Excerpt · Bar ${startBarNumber}`
+    : `Excerpt · Bars ${startBarNumber}–${startBarNumber + barCount - 1}`;
+  study.tab = {
+    ...study.tab!,
+    bars: study.tab!.bars.map((bar, index) => ({
+      ...bar,
+      index,
+      barNumber: startBarNumber + index,
+    })),
+  };
+  return study;
+}
+
+function collectText(node: ReactNode): string[] {
+  if (node === null || node === undefined || typeof node === 'boolean') return [];
+  if (typeof node === 'string' || typeof node === 'number') return [String(node)];
+  if (Array.isArray(node)) return node.flatMap(collectText);
+  if (typeof node === 'object') {
+    const el = node as ReactElement<Record<string, unknown>>;
+    return el.props?.children !== undefined ? collectText(el.props.children as ReactNode) : [];
+  }
+  return [];
 }
 
 class FakeHTMLElement {
@@ -443,6 +485,99 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
     expect(addBtn).not.toBeNull();
     (addBtn!.props.onClick as () => void)();
     expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it('toggles session count-in bars in StudyToolbar, preserves multi-bar saved count-in, and syncs editor changes', () => {
+    const tabStudy = { ...makeTabbedStudy(2), countIn: 0 };
+    let tree = renderTree(tabStudy);
+    let toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.countInBars).toBe(0);
+
+    // Turning count-in on when saved countIn is 0 enables 1 bar.
+    (toolbar.props.onToggleCountIn as () => void)();
+    tree = renderTree(tabStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.countInBars).toBe(1);
+
+    // Turning it back off returns to 0.
+    (toolbar.props.onToggleCountIn as () => void)();
+    tree = renderTree(tabStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.countInBars).toBe(0);
+
+    // Changing source.countIn in editor overrides stale session toggle and preserves multi-bar value on re-enable.
+    const twoBarStudy = { ...tabStudy, countIn: 2 };
+    tree = renderTree(twoBarStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.countInBars).toBe(2);
+    (toolbar.props.onToggleCountIn as () => void)();
+    tree = renderTree(twoBarStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.countInBars).toBe(0);
+    (toolbar.props.onToggleCountIn as () => void)();
+    tree = renderTree(twoBarStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.countInBars).toBe(2);
+  });
+
+  it('displays matching bar numbers in the denominator for offset excerpts (Bars 57-72) with and without loop, plus 1-based tabs', () => {
+    // 1. Offset 16-bar excerpt (barNumber 57..72) without active loop range
+    const excerpt = makeExcerptStudy(57, 16);
+    let tree = renderTree(excerpt);
+    flushEffects();
+    let text = collectText(tree).join(' ');
+    expect(text).toContain('Bar 57 / 72');
+    expect(text).not.toContain('/ 16');
+
+    // Seek to final measure (index 15 -> Bar 72) and verify counter shows Bar 72 / 72 (never Bar 72 / 16)
+    let scoreCard = findElement(tree, el => typeof el.props.onJumpToPos === 'function')!;
+    (scoreCard.props.onJumpToPos as (pos: { bar: number; step: number }) => void)({ bar: 15, step: 14 });
+    tree = renderTree(excerpt);
+    flushEffects();
+    text = collectText(tree).join(' ');
+    expect(text).toContain('Bar 72 / 72');
+    expect(text).not.toContain('Bar 72 / 16');
+
+    // 2. Enable full-excerpt loop (Loop 57.1 – 72.15), seek to Bar 72, and confirm both pill and bar counter stay consistent
+    scoreCard = findElement(tree, el => typeof el.props.onLoopRangeChange === 'function')!;
+    (scoreCard.props.onLoopRangeChange as (r: { startBar: number; startStep: number; endBar: number; endStep: number }) => void)({
+      startBar: 0,
+      startStep: 0,
+      endBar: 15,
+      endStep: 14,
+    });
+    tree = renderTree(excerpt);
+    flushEffects();
+    text = collectText(tree).join(' ');
+    expect(text).toContain('Loop 57.1 – 72.15');
+    expect(text).toContain('Bar 57 / 72');
+
+    scoreCard = findElement(tree, el => typeof el.props.onJumpToPos === 'function')!;
+    (scoreCard.props.onJumpToPos as (pos: { bar: number; step: number }) => void)({ bar: 15, step: 14 });
+    tree = renderTree(excerpt);
+    flushEffects();
+    text = collectText(tree).join(' ');
+    expect(text).toContain('Loop 57.1 – 72.15');
+    expect(text).toContain('Bar 72 / 72');
+    expect(text).not.toContain('Bar 72 / 16');
+
+    // 3. Single-bar excerpt (Bars 57-57) hides the multi-bar fraction readout
+    resetRuntime();
+    const singleBarExcerpt = makeExcerptStudy(57, 1);
+    const singleText = collectText(renderTree(singleBarExcerpt)).join(' ');
+    expect(singleText).not.toContain('Bar 57 / 57');
+
+    // 4. Standard 1-based 16-bar tab preserves Bar 1 / 16 and Bar 16 / 16
+    resetRuntime();
+    const standard = makeTabbedStudy(16);
+    let stdTree = renderTree(standard);
+    flushEffects();
+    expect(collectText(stdTree).join(' ')).toContain('Bar 1 / 16');
+    const stdScore = findElement(stdTree, el => typeof el.props.onJumpToPos === 'function')!;
+    (stdScore.props.onJumpToPos as (pos: { bar: number; step: number }) => void)({ bar: 15, step: 0 });
+    stdTree = renderTree(standard);
+    flushEffects();
+    expect(collectText(stdTree).join(' ')).toContain('Bar 16 / 16');
   });
 });
 

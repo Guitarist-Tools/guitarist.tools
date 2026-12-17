@@ -1383,10 +1383,13 @@
 
   .jam-progress-fill {
     block-size: 100%;
-    inline-size: 0%;
+    inline-size: 100%;
     background: var(--status-success);
     border-radius: var(--radius-full);
-    transition: inline-size 80ms linear;
+    transform-origin: left center;
+    transform: scaleX(0);
+    will-change: transform;
+    transition: transform 80ms linear;
   }
 
   .jam-tier-grid {

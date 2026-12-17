@@ -13,6 +13,7 @@ import {
 import type { StudyRange } from '../../domain/studyTimeline';
 import type { TabMaterial } from '../../domain/studies';
 import { barHasHeadroomArticulations } from '../../domain/tabArticulationGeometry';
+import { resolveTabBarNumber } from '../../domain/tabBars';
 import {
   computeBarColumnGeometry,
   packBarsIntoFixedSystems,
@@ -255,12 +256,15 @@ export const CompactTab = memo(function CompactTab({
   ) {
     setPrevAnnounced({ range, touchAnchor });
     if (touchAnchor !== undefined) {
-      setLiveAnnouncement(t('study.rangeAnchorArmed', { n: touchAnchor + 1 }));
+      setLiveAnnouncement(t('study.rangeAnchorArmed', { n: resolveTabBarNumber(tab.bars, touchAnchor) }));
     } else if (range) {
       setLiveAnnouncement(
         range.from === range.to
-          ? t('study.rangeSingleSelected', { n: range.from + 1 })
-          : t('study.rangeSelected', { from: range.from + 1, to: range.to + 1 }),
+          ? t('study.rangeSingleSelected', { n: resolveTabBarNumber(tab.bars, range.from) })
+          : t('study.rangeSelected', {
+              from: resolveTabBarNumber(tab.bars, range.from),
+              to: resolveTabBarNumber(tab.bars, range.to),
+            }),
       );
     } else if (prevAnnounced.range) {
       setLiveAnnouncement(t('study.rangeCleared'));

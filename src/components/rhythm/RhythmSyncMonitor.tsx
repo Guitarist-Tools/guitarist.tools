@@ -300,8 +300,8 @@ export function RhythmSyncMonitor({
   useEffect(() => {
     const unsubFrame = rhythmInput.onFrame((rms, _peak, audioTime) => {
       if (levelBarRef.current) {
-        const pct = Math.min(100, Math.round((rms / 0.25) * 100));
-        levelBarRef.current.style.inlineSize = `${pct}%`;
+        const ratio = Math.min(1, Math.max(0, rms / 0.25));
+        levelBarRef.current.style.transform = `scaleX(${ratio.toFixed(3)})`;
       }
 
       const cs = canvasStateRef.current;
@@ -552,16 +552,18 @@ export function RhythmSyncMonitor({
     : t('rhythm.connectHint');
   const gatePercent = Math.min(100, Math.round((inputSnap.threshold / 0.25) * 100));
 
+  const handleResetTiming = useCallback(() => {
+    setJudgments([]);
+    setLastJudgment(null);
+    setSlotGrades({});
+    canvasStateRef.current.markers = [];
+  }, []);
+
   const timingCard = (
     <TimingTelemetryCard
       stats={stats}
       lastJudgment={lastJudgment}
-      onReset={() => {
-        setJudgments([]);
-        setLastJudgment(null);
-        setSlotGrades({});
-        canvasStateRef.current.markers = [];
-      }}
+      onReset={handleResetTiming}
     />
   );
 
@@ -650,7 +652,6 @@ export function RhythmSyncMonitor({
                 <label htmlFor={thresholdSliderId}>{t('rhythm.pickSensitivity')}</label>
                 <span className="mono-tabular">{Math.round(inputSnap.threshold * 1000)}</span>
               </div>
-              <span id={thresholdHintId} className={styles.calHint}>{t('rhythm.lowerGate')}</span>
               <input
                 id={thresholdSliderId}
                 type="range"
@@ -661,6 +662,7 @@ export function RhythmSyncMonitor({
                 aria-describedby={thresholdHintId}
                 onChange={(e) => rhythmInput.setThreshold(Number(e.target.value))}
               />
+              <span id={thresholdHintId} className={styles.calHint}>{t('rhythm.lowerGate')}</span>
             </div>
 
             <div className={styles.sliderField}>
@@ -931,7 +933,7 @@ export function RhythmSyncMonitor({
         </div>
       </Card>
 
-      {isPhone && timingCard}
+      {timingCard}
 
       <div className={styles.controlGrid}>
         {isPhone ? (
@@ -946,8 +948,6 @@ export function RhythmSyncMonitor({
           </>
         )}
       </div>
-
-      {!isPhone && timingCard}
     </div>
   );
 }

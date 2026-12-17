@@ -31,9 +31,11 @@ import { McpSettingsCard } from '../components/settings/McpSettingsCard';
 import { WorkspaceModeCard } from '../components/settings/WorkspaceModeCard';
 import { PageHeader } from '../components/ui/PageHeader';
 import { downloadBlobFile } from '../utils/blobDownload';
+import { useTabImport } from '../components/tabs/tabImportContext';
 import styles from './SettingsPage.module.css';
 
 export default function SettingsPage() {
+  const tabImport = useTabImport();
   const { data, replaceAllData, resetStatisticsOnly, resetAllData } = usePractice();
   const exerciseNotes = useExerciseNotesSnapshot();
   const { locale, isLoadingLocale, setLocale, t } = useI18n();
@@ -99,6 +101,7 @@ export default function SettingsPage() {
     const { data: importedData, tabLibrary } = pendingImport;
     setPendingImport(null);
     try {
+      tabImport.reset();
       replaceAllData(importedData);
       if (tabLibrary) {
         await saveTabLibrary(tabLibrary);
@@ -273,6 +276,7 @@ export default function SettingsPage() {
             <Button
               variant="danger"
               onClick={() => {
+                tabImport.reset();
                 resetAllData();
                 void import('../audio/tabImport/stripCheckpoint').then(m => m.clearAllStripCheckpoints())
                   .catch(() => showAppToast({ tone: 'danger', message: t('transcription.storageError') }));

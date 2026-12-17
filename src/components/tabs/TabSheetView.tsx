@@ -1,6 +1,8 @@
 import { useSavedTunings } from '../../state/practiceContext';
-import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useI18n } from '../../i18n/useI18n';
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { TabBar, TabColumn } from '../../domain/tabModel';
+import { resolveTabBarNumber } from '../../domain/tabBars';
 import {
   computeBarColumnGeometry,
   DEFAULT_SHEET_WIDTH_PX,
@@ -226,9 +228,10 @@ function LoopHandleButton({
   onStartResizeDrag,
   onAdjustLoopHandle,
 }: LoopHandleButtonProps) {
+  const { t } = useI18n();
   const isStart = edge === 'start';
-  const label = isStart ? 'Loop start position' : 'Loop end position';
-  const hint = isStart ? 'Drag or use Arrow keys to adjust loop start' : 'Drag or use Arrow keys to adjust loop end';
+  const label = t(isStart ? 'tabMeasure.loopStartAria' : 'tabMeasure.loopEndAria');
+  const hint = t(isStart ? 'tabMeasure.loopStartTitle' : 'tabMeasure.loopEndTitle');
   return (
     <button
       type="button"
@@ -331,6 +334,7 @@ const TabMeasureView = memo(function TabMeasureView({
     if (spanStart >= 0) spans.push({ start: spanStart, end: spanEnd });
     return spans;
   }, [bar.columns]);
+  const { t } = useI18n();
   const barGeom = useMemo(
     () =>
       computeBarColumnGeometry(
@@ -363,9 +367,9 @@ const TabMeasureView = memo(function TabMeasureView({
 
   const barDisplayNum = bar.barNumber ?? bar.index + 1;
   const barAriaLabel = [
-    `Bar ${barDisplayNum}`,
+    t('tabSheet.barAria', { bar: barDisplayNum }),
     bar.section,
-    bar.bpm ? `${bar.bpm} BPM` : undefined,
+    bar.bpm ? t('songs.bpmValue', { bpm: bar.bpm }) : undefined,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -386,11 +390,9 @@ const TabMeasureView = memo(function TabMeasureView({
       <div
         className={styles.measureMetaRow}
         onClick={() => onJumpToPos({ bar: bar.index, step: bar.columns[0]?.stepInBar ?? 0 })}
-        title={
-          isPlaying
-            ? `Jump playback to measure ${barDisplayNum}`
-            : `Move cursor to measure ${barDisplayNum}`
-        }
+        title={t(isPlaying ? 'tabSheet.jumpPlaybackBarTitle' : 'tabSheet.moveCursorBarTitle', {
+          bar: barDisplayNum,
+        })}
       >
         <button
           type="button"
@@ -402,11 +404,9 @@ const TabMeasureView = memo(function TabMeasureView({
             e.stopPropagation();
             onJumpToPos({ bar: bar.index, step: bar.columns[0]?.stepInBar ?? 0 });
           }}
-          title={
-            isPlaying
-              ? `Jump playback to measure ${barDisplayNum}`
-              : `Move cursor to measure ${barDisplayNum}`
-          }
+          title={t(isPlaying ? 'tabSheet.jumpPlaybackBarTitle' : 'tabSheet.moveCursorBarTitle', {
+            bar: barDisplayNum,
+          })}
         >
           {barDisplayNum}
         </button>
@@ -418,12 +418,18 @@ const TabMeasureView = memo(function TabMeasureView({
           </span>
         )}
         {bar.volta && (
-          <span className={`${styles.measureVoltaBracket} mono-tabular`} title={`Alternate ending ${bar.volta}`}>
+          <span
+            className={`${styles.measureVoltaBracket} mono-tabular`}
+            title={t('tabMeasure.voltaTitle', { volta: bar.volta })}
+          >
             {bar.volta}.
           </span>
         )}
         {bar.repeatEnd && (
-          <span className={`${styles.measureRepeatBadge} mono-tabular`} title={`Repeat ${bar.repeatEnd}×`}>
+          <span
+            className={`${styles.measureRepeatBadge} mono-tabular`}
+            title={t('tabMeasure.repeatTitle', { count: bar.repeatEnd })}
+          >
             {bar.repeatEnd}×
           </span>
         )}
@@ -525,11 +531,16 @@ const TabMeasureView = memo(function TabMeasureView({
                   ]
                     .filter(Boolean)
                     .join(' ')}
-                  title={
+                  title={t(
                     loopEnabled
-                      ? `Bar ${bar.index + 1}.${col.stepInBar + 1} — ${isPlaying ? 'click to jump playback' : 'click to move cursor'}, drag to set loop`
-                      : `Bar ${bar.index + 1}.${col.stepInBar + 1} — ${isPlaying ? 'click to jump playback here' : 'click to move cursor here'}`
-                  }
+                      ? isPlaying
+                        ? 'tabSheet.colLoopPlayingTitle'
+                        : 'tabSheet.colLoopCursorTitle'
+                      : isPlaying
+                        ? 'tabSheet.colPlayingTitle'
+                        : 'tabSheet.colCursorTitle',
+                    { bar: barDisplayNum, step: col.stepInBar + 1 },
+                  )}
                   onPointerDown={(e) => {
                     if (e.pointerType === 'touch' || e.button !== 0 || !loopEnabled) return;
                     e.preventDefault();
@@ -634,7 +645,7 @@ const TabMeasureView = memo(function TabMeasureView({
           className={styles.rhythmSvg}
         />
         {pmSpans.length > 0 && (
-          <div className={styles.pmGrid} style={colGridStyle} role="group" aria-label="Palm muted spans">
+          <div className={styles.pmGrid} style={colGridStyle} role="group" aria-label={t('tabSheet.palmMutedSpansAria')}>
             {pmSpans.map((span) => (
               <div
                 key={`${span.start}-${span.end}`}
@@ -648,7 +659,7 @@ const TabMeasureView = memo(function TabMeasureView({
           </div>
         )}
         {letRingSpans.length > 0 && (
-          <div className={styles.pmGrid} style={colGridStyle} role="group" aria-label="Let ring spans">
+          <div className={styles.pmGrid} style={colGridStyle} role="group" aria-label={t('tabSheet.letRingSpansAria')}>
             {letRingSpans.map((span) => (
               <div
                 key={`lr-${span.start}-${span.end}`}
@@ -856,6 +867,7 @@ export const TabSheetView = memo(function TabSheetView({
   onLoopRangeChange,
   onJumpToPos,
 }: TabSheetViewProps) {
+  const { t } = useI18n();
   const stringLabels = useMemo(() => getTuningStringLabels(tuning), [tuning]);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const activeSystemRef = useRef<HTMLDivElement | null>(null);
@@ -988,6 +1000,7 @@ export const TabSheetView = memo(function TabSheetView({
     endIdx: 12,
   });
   const lastCursorPosRef = useRef<TabPos | null>(activeCursor);
+  const applyCursorHighlightRef = useRef<((pos: TabPos | null, forceResync?: boolean) => void) | null>(null);
 
   const renderStart = shouldVirtualize
     ? Math.max(0, Math.min(virtualRange.startIdx, Math.max(0, systems.length - 1)))
@@ -1105,6 +1118,7 @@ export const TabSheetView = memo(function TabSheetView({
     let activeFrets: HTMLElement[] = [];
     let activeStaffs: HTMLElement[] = [];
     let activeMeasureBtn: HTMLElement | null = null;
+    let lastHighlightedPos: { bar: number; step: number } | null = null;
     let lastSysIdx = -1;
     const justPaused = prevIsPlayingRef.current && !isPlaying;
     prevIsPlayingRef.current = isPlaying;
@@ -1115,14 +1129,34 @@ export const TabSheetView = memo(function TabSheetView({
     const staffActiveClass = styles.measureStaffActive ?? '';
 
     const clearHighlight = () => {
-      if (laneActiveClass) {
-        for (const el of activeLanes) el.classList.remove(laneActiveClass);
+      const hadTracked =
+        activeLanes.length > 0 || activeFrets.length > 0 || activeStaffs.length > 0;
+      let hadDetached = false;
+      for (const el of activeLanes) {
+        if (!el.isConnected) hadDetached = true;
+        if (laneActiveClass) el.classList.remove(laneActiveClass);
+        el.removeAttribute('data-playhead');
       }
-      if (fretActiveClass) {
-        for (const el of activeFrets) el.classList.remove(fretActiveClass);
+      for (const el of activeFrets) {
+        if (!el.isConnected) hadDetached = true;
+        if (fretActiveClass) el.classList.remove(fretActiveClass);
+        el.removeAttribute('data-playhead');
       }
-      if (staffActiveClass) {
-        for (const el of activeStaffs) el.classList.remove(staffActiveClass);
+      for (const el of activeStaffs) {
+        if (!el.isConnected) hadDetached = true;
+        if (staffActiveClass) el.classList.remove(staffActiveClass);
+        el.removeAttribute('data-playhead');
+      }
+      // Sweep residual nodes only when a tracked bar detached/rebuilt mid-loop drag or tracking had no cached nodes.
+      if (hadDetached || (!hadTracked && lastHighlightedPos !== null)) {
+        const residual = root.querySelectorAll<HTMLElement>('[data-playhead="true"]');
+        for (let i = 0; i < residual.length; i += 1) {
+          const el = residual[i]!;
+          if (laneActiveClass) el.classList.remove(laneActiveClass);
+          if (fretActiveClass) el.classList.remove(fretActiveClass);
+          if (staffActiveClass) el.classList.remove(staffActiveClass);
+          el.removeAttribute('data-playhead');
+        }
       }
       if (activeMeasureBtn) {
         activeMeasureBtn.removeAttribute('aria-current');
@@ -1131,12 +1165,71 @@ export const TabSheetView = memo(function TabSheetView({
       activeLanes = [];
       activeFrets = [];
       activeStaffs = [];
+      lastHighlightedPos = null;
     };
+
+    const applyHighlightOnly = (pos: TabPos | null, forceResync = false) => {
+      if (
+        !forceResync &&
+        pos &&
+        lastHighlightedPos &&
+        pos.bar === lastHighlightedPos.bar &&
+        pos.step === lastHighlightedPos.step &&
+        (activeLanes.length > 0 || activeFrets.length > 0 || activeStaffs.length > 0) &&
+        activeLanes.every(
+          (el) => el.isConnected && (!laneActiveClass || el.classList.contains(laneActiveClass)),
+        ) &&
+        activeFrets.every(
+          (el) => el.isConnected && (!fretActiveClass || el.classList.contains(fretActiveClass)),
+        ) &&
+        activeStaffs.every(
+          (el) => el.isConnected && (!staffActiveClass || el.classList.contains(staffActiveClass)),
+        )
+      ) {
+        return;
+      }
+      clearHighlight();
+      if (!pos) return;
+      lastHighlightedPos = { bar: pos.bar, step: pos.step };
+      const measureEl = measureElByBar.get(pos.bar);
+      if (!measureEl) return;
+      const jumpBtn = measureEl
+        .closest('[data-bar-index]')
+        ?.querySelector<HTMLElement>('[data-measure-jump-btn="true"]');
+      if (jumpBtn) {
+        jumpBtn.setAttribute('aria-current', 'true');
+        activeMeasureBtn = jumpBtn;
+      }
+      const lane = measureEl.querySelector<HTMLElement>(`[data-col-step="${pos.step}"]`);
+      if (lane && laneActiveClass) {
+        lane.classList.add(laneActiveClass);
+        lane.setAttribute('data-playhead', 'true');
+        activeLanes.push(lane);
+      } else if (staffActiveClass) {
+        // Empty/rest bar (or bar without a matching column lane): highlight the measure staff cleanly
+        measureEl.classList.add(staffActiveClass);
+        measureEl.setAttribute('data-playhead', 'true');
+        activeStaffs.push(measureEl);
+      }
+      if (fretActiveClass) {
+        const frets = measureEl.querySelectorAll<HTMLElement>(`[data-fret-step="${pos.step}"]`);
+        for (let i = 0; i < frets.length; i += 1) {
+          const fret = frets[i]!;
+          fret.classList.add(fretActiveClass);
+          fret.setAttribute('data-playhead', 'true');
+          activeFrets.push(fret);
+        }
+      }
+    };
+    applyCursorHighlightRef.current = applyHighlightOnly;
+    if (lastCursorPosRef.current) {
+      applyHighlightOnly(lastCursorPosRef.current, true);
+    }
 
     const unsub = subscribeCursor((pos) => {
       lastCursorPosRef.current = pos;
-      clearHighlight();
       if (!pos) {
+        clearHighlight();
         lastSysIdx = -1;
         return;
       }
@@ -1152,6 +1245,7 @@ export const TabSheetView = memo(function TabSheetView({
         nextSysIdx >= 0 &&
         (nextSysIdx < renderStart || nextSysIdx > renderEnd)
       ) {
+        clearHighlight();
         const targetTop = Math.max(0, (virtualLayout.offsets[nextSysIdx] ?? 0) - 8);
         if (autoScrollMode === 'container-top' && scroller && activePlaying) {
           if (Math.abs(scroller.scrollTop - targetTop) >= 4) {
@@ -1213,33 +1307,7 @@ export const TabSheetView = memo(function TabSheetView({
         }
       }
 
-      const measureEl = measureElByBar.get(pos.bar);
-      if (measureEl) {
-        const jumpBtn = measureEl
-          .closest('[data-bar-index]')
-          ?.querySelector<HTMLElement>('[data-measure-jump-btn="true"]');
-        if (jumpBtn) {
-          jumpBtn.setAttribute('aria-current', 'true');
-          activeMeasureBtn = jumpBtn;
-        }
-        const lane = measureEl.querySelector<HTMLElement>(`[data-col-step="${pos.step}"]`);
-        if (lane && laneActiveClass) {
-          lane.classList.add(laneActiveClass);
-          activeLanes.push(lane);
-        } else if (staffActiveClass) {
-          // Empty/rest bar (or bar without a matching column lane): highlight the measure staff cleanly
-          measureEl.classList.add(staffActiveClass);
-          activeStaffs.push(measureEl);
-        }
-        if (fretActiveClass) {
-          const frets = measureEl.querySelectorAll<HTMLElement>(`[data-fret-step="${pos.step}"]`);
-          for (let i = 0; i < frets.length; i += 1) {
-            const fret = frets[i]!;
-            fret.classList.add(fretActiveClass);
-            activeFrets.push(fret);
-          }
-        }
-      }
+      applyHighlightOnly(pos);
 
       if (pendingScrollTarget !== null && scroller) {
         scroller.scrollTop = pendingScrollTarget;
@@ -1255,6 +1323,7 @@ export const TabSheetView = memo(function TabSheetView({
     });
 
     return () => {
+      applyCursorHighlightRef.current = null;
       unsub();
       clearHighlight();
     };
@@ -1269,6 +1338,12 @@ export const TabSheetView = memo(function TabSheetView({
     renderEnd,
     isPlaying,
   ]);
+
+  // Re-sync imperative playhead after React updates loop/match/zoom classNames without scrolling or re-subscribing.
+  useLayoutEffect(() => {
+    if (!subscribeCursor) return;
+    applyCursorHighlightRef.current?.(lastCursorPosRef.current, true);
+  }, [subscribeCursor, loopEnabled, visibleLoop, matchMap, zoom]);
 
   useEffect(() => {
     if (subscribeCursor || autoScrollMode === 'none' || activeSystemIdx < 0 || !activeSystemRef.current) return;
@@ -1591,10 +1666,16 @@ export const TabSheetView = memo(function TabSheetView({
   const loopStartValue = loopMetrics?.startIdx ?? 0;
   const loopEndValue = loopMetrics?.endIdx ?? 0;
   const loopStartText = visibleLoop
-    ? `Bar ${visibleLoop.startBar + 1}, step ${visibleLoop.startStep + 1}`
+    ? t('tabs.barStepLabel', {
+        bar: resolveTabBarNumber(bars, visibleLoop.startBar),
+        step: visibleLoop.startStep + 1,
+      })
     : '';
   const loopEndText = visibleLoop
-    ? `Bar ${visibleLoop.endBar + 1}, step ${visibleLoop.endStep + 1}`
+    ? t('tabs.barStepLabel', {
+        bar: resolveTabBarNumber(bars, visibleLoop.endBar),
+        step: visibleLoop.endStep + 1,
+      })
     : '';
 
   const hasMatchEntries = useMemo(() => Object.keys(matchMap).length > 0, [matchMap]);
@@ -1602,7 +1683,7 @@ export const TabSheetView = memo(function TabSheetView({
   if (bars.length === 0) {
     return (
       <p className={styles.emptyMsg}>
-        No playable {tuning.stringCount}-string bars parsed yet. Click &quot;Edit Tab&quot; or upload a tab PDF.
+        {t('tabSheet.emptyNoPlayable', { strings: tuning.stringCount })}
       </p>
     );
   }
@@ -1619,19 +1700,19 @@ export const TabSheetView = memo(function TabSheetView({
         .join(' ')}
       style={{ '--string-count': tuning.stringCount, '--tab-zoom': safeZoom } as CSSProperties}
       role="region"
-      aria-label={`Continuous ${tuning.stringCount}-string guitar tablature`}
+      aria-label={t('tabSheet.continuousAria', { strings: tuning.stringCount })}
     >
       {showTopMeta && (
         <div className={styles.sheetTopMeta}>
           <span>
-            Tuning: <strong>{formatTuningSummary(tuning, savedTunings)}</strong>
+            {t('tabSheet.tuningPrefix')} <strong>{formatTuningSummary(tuning, savedTunings)}</strong>
           </span>
           <span aria-hidden="true">·</span>
           <span className="mono-tabular">
             <strong>♩ = {bpm}</strong>
           </span>
           <span aria-hidden="true">·</span>
-          <span>{bars.length} measures</span>
+          <span>{t('tabSheet.measuresCount', { count: bars.length })}</span>
         </div>
       )}
 

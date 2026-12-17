@@ -3106,7 +3106,7 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-block-size: 2.25rem;
+      min-block-size: max(2.25rem, var(--target-size, 44px));
       padding: 0.25rem 0.5rem;
       text-align: center;
     }
@@ -3127,7 +3127,7 @@
     .gmsc-pos-btn,
     .gmsc-lefty-btn {
       flex: 0 0 auto;
-      min-block-size: 2.25rem;
+      min-block-size: max(2.25rem, var(--target-size, 44px));
       padding: 0.25rem 0.6rem;
       white-space: nowrap;
     }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   STUDIO_ACCENT_INTERVALS,
   STUDIO_METERS,
@@ -47,7 +47,7 @@ interface StudioPulseEditorProps {
   onChange: (pattern: StudioMetronomePattern) => void;
 }
 
-export function StudioPulseEditor({ pattern, pulses, activeTick, meta, onChange }: StudioPulseEditorProps) {
+export const StudioPulseEditor = memo(function StudioPulseEditor({ pattern, pulses, activeTick, meta, onChange }: StudioPulseEditorProps) {
   const { t } = useI18n();
   return <PulseControls
     pulses={pulses} activeTick={activeTick} meta={meta}
@@ -68,7 +68,7 @@ export function StudioPulseEditor({ pattern, pulses, activeTick, meta, onChange 
       </select>
     </label>}
   />;
-}
+});
 
 interface PulseControlsProps extends Pick<StudioPulseEditorProps, 'pulses' | 'activeTick' | 'meta'> {
   note: StudioNote | 'beat';
@@ -83,7 +83,7 @@ interface PulseControlsProps extends Pick<StudioPulseEditorProps, 'pulses' | 'ac
 }
 
 /** Controlled pulse display. Both Studio and exercise playback provide the audio clock. */
-export function PulseControls({ pulses, activeTick, meta, note, accent, onNote, onAccent,
+export const PulseControls = memo(function PulseControls({ pulses, activeTick, meta, note, accent, onNote, onAccent,
   onPulse, settings, followMeter, compact, disabled }: PulseControlsProps) {
   const { t } = useI18n();
   const grid = useRef<HTMLDivElement>(null);
@@ -180,4 +180,4 @@ export function PulseControls({ pulses, activeTick, meta, note, accent, onNote, 
       </div>}
     </div>
   );
-}
+});

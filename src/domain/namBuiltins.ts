@@ -1,4 +1,4 @@
-import { NamModel } from '@opendaw/nam-wasm';
+import type { NamModel } from '@opendaw/nam-wasm';
 import type { InstrumentFamily } from './modes/types';
 
 /** TONE3000 provenance metadata matching Rust `rig_session::Tone3000AssetRef` byte-for-byte. */
@@ -212,21 +212,33 @@ export function findBundledCabinetIr(id: string): BuiltInCabinetIr | undefined {
   return BUNDLED_CABINET_IRS.find((ir) => ir.id === id);
 }
 
+function isWaveNetArchitecture2(model: NamModel): boolean {
+  return (
+    model.architecture === 'WaveNet' &&
+    Array.isArray(model.config?.layers) &&
+    model.config.layers.some(
+      (layer) => layer?.gating_mode !== undefined || layer?.bottleneck !== undefined,
+    )
+  );
+}
+
 /** Parses and validates a `.nam` JSON string (A1 WaveNet, A2 WaveNet, SlimmableContainer, or LSTM). */
 export function parseNamProfileMetadata(
   rawJson: string,
   fileName: string,
   id: string,
 ): NamProfileMetadata {
-  const parsed = NamModel.parse(rawJson);
-  const hasWeights = Array.isArray(parsed?.weights) || parsed?.architecture === 'SlimmableContainer' || typeof parsed?.config === 'object';
+  const parsed = JSON.parse(rawJson) as NamModel | null;
+  const hasWeights =
+    Array.isArray(parsed?.weights) ||
+    parsed?.architecture === 'SlimmableContainer' ||
+    typeof parsed?.config === 'object';
   if (!parsed || typeof parsed.architecture !== 'string' || !hasWeights) {
     throw new Error('Invalid .nam file: missing architecture or model data.');
   }
 
   const isArch2 =
-    parsed.architecture === 'SlimmableContainer' ||
-    (parsed.architecture === 'WaveNet' && NamModel.isArchitecture2(parsed));
+    parsed.architecture === 'SlimmableContainer' || isWaveNetArchitecture2(parsed);
 
   const meta = parsed.metadata;
   const cleanField = (val?: string) => (val && val !== 'T3K-Null' ? val.trim() : undefined);

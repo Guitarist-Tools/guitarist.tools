@@ -193,7 +193,8 @@
     color: var(--accent-primary);
   }
 
-  .emptyState {
+  .emptyState,
+  .loadingState {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -202,6 +203,35 @@
     padding: 40px 18px;
     border-radius: 16px;
     border: 1px dashed var(--border-subtle);
+    background: var(--surface-panel);
+  }
+
+  .loadingIcon {
+    --icon-size: 2.25rem;
+    color: var(--accent-primary);
+    animation: recLibrarySpin 1s linear infinite;
+  }
+
+  .loadingTitle {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  @keyframes recLibrarySpin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .loadingIcon {
+      animation: none;
+    }
   }
 
   .emptyIcon {

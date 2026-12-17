@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react';
-import { memo, useCallback, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { getSharedNativeLiveRig, peakToMeter } from '../../audio/nativeLiveRig';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import type { TranslationKey } from '../../i18n/locales/en';
@@ -60,9 +60,17 @@ export const RigSetupLiveStatusCard = memo(function RigSetupLiveStatusCard({
   const { t } = useI18n();
   const liveRig = getSharedNativeLiveRig();
   const rigSnap = useSyncExternalStore(liveRig.subscribe, liveRig.getSnapshot);
+  const [livePeak, setLivePeak] = useState(
+    () => liveRig.getLiveInputPeak?.() ?? rigSnap.rig?.inputPeak ?? 0,
+  );
+  useEffect(() => {
+    const syncPeak = () => setLivePeak(liveRig.getLiveInputPeak?.() ?? rigSnap.rig?.inputPeak ?? 0);
+    syncPeak();
+    return liveRig.subscribeMeter?.(setLivePeak);
+  }, [liveRig, rigSnap.rig?.inputPeak]);
   const isRigLive = rigSnap.status === 'live';
   const peakPct = Math.round(
-    Math.min(1, Math.max(0, peakToMeter(rigSnap.rig?.inputPeak ?? 0))) * 100,
+    Math.min(1, Math.max(0, peakToMeter(livePeak))) * 100,
   );
 
   return (

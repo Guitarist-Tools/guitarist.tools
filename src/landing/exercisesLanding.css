@@ -401,7 +401,7 @@
 
   .ex-bend-range {
     inline-size: 100%;
-    min-block-size: 2.25rem;
+    min-block-size: max(2.25rem, var(--target-size, 44px));
     accent-color: var(--accent-primary);
     cursor: pointer;
   }

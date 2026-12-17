@@ -23,6 +23,7 @@ function createMockEngine() {
     trimDb: 0,
     inputGateDb: -56,
     inputHumFilter: 'off',
+    outputVolumePct: 100,
     osInputGain: null,
     inputChannel: 0,
     outputPair: 0,
@@ -80,6 +81,11 @@ function createMockEngine() {
     notify();
   });
 
+  const setOutputVolumePct = vi.fn((pct: number) => {
+    snapshot = { ...snapshot, outputVolumePct: pct };
+    notify();
+  });
+
   const stop = vi.fn(async () => {
     snapshot = { ...snapshot, status: 'idle', rig: null, awaitingHeadphones: false };
     notify();
@@ -94,6 +100,7 @@ function createMockEngine() {
     start,
     syncBoard,
     confirmHeadphones,
+    setOutputVolumePct,
     stop,
   };
 
@@ -102,6 +109,7 @@ function createMockEngine() {
     start,
     syncBoard,
     confirmHeadphones,
+    setOutputVolumePct,
     stop,
     setSnapshot(patch: Partial<NativeLiveRigSnapshot>) {
       snapshot = { ...snapshot, ...patch };
@@ -314,5 +322,20 @@ describe('SongLiveRigController', () => {
     expect(outcome).toBe('bypassed');
     expect(ctrl.getState().selectedRigId).toBeNull();
     expect(ctrl.getState().rigSnapshot.status).toBe('idle');
+  });
+
+  it('publishes live outputVolumePct updates and forwards setOutputVolumePct to the engine', async () => {
+    const mock = createMockEngine();
+    const ctrl = new SongLiveRigController(mock.adapter, () => true);
+    const listener = vi.fn();
+    ctrl.subscribe(listener);
+
+    await ctrl.selectRig(makePreset('rig-a', '5150 Lead'));
+    listener.mockClear();
+
+    ctrl.setOutputVolumePct(45);
+    expect(mock.setOutputVolumePct).toHaveBeenCalledWith(45);
+    expect(ctrl.getState().rigSnapshot.outputVolumePct).toBe(45);
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });

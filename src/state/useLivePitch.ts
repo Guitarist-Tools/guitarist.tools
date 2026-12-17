@@ -37,6 +37,14 @@ export interface LivePitchChannelOption {
   readonly label: string;
 }
 
+export interface LivePitchReadout {
+  readonly midiNote: number | null;
+  readonly noteName: string | null;
+  readonly frequency: number;
+  readonly cents: number;
+  readonly inputLevel: number;
+}
+
 export interface LivePitchState {
   isConnecting: boolean;
   isListening: boolean;
@@ -60,6 +68,8 @@ export interface LivePitchState {
   setMonitorEnabled: (enabled: boolean) => void;
   setMonitorGain: (gain: number) => void;
   retry: () => void;
+  getReadout: () => LivePitchReadout;
+  subscribeReadout: (listener: (readout: LivePitchReadout) => void) => () => void;
 }
 
 export interface LivePitchCallbacks {
@@ -87,6 +97,24 @@ interface LivePitchDataState {
   canMonitor: boolean;
   monitorEnabled: boolean;
   monitorGain: number;
+}
+
+const IDLE_READOUT: LivePitchReadout = {
+  midiNote: null,
+  noteName: null,
+  frequency: 0,
+  cents: 0,
+  inputLevel: 0,
+};
+
+function areReadoutsEqual(a: LivePitchReadout, b: LivePitchReadout): boolean {
+  return (
+    a.midiNote === b.midiNote &&
+    a.noteName === b.noteName &&
+    a.frequency === b.frequency &&
+    a.cents === b.cents &&
+    a.inputLevel === b.inputLevel
+  );
 }
 
 const IDLE_DATA: LivePitchDataState = {
@@ -230,6 +258,9 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
   const [reconnectSeq, setReconnectSeq] = useState(0);
   const cbRef = useRef<LivePitchCallbacks | undefined>(callbacks);
   const subscribeOnlyRef = useRef(Boolean(callbacks?.subscribeOnly));
+  const enabledRef = useRef(enabled);
+  const readoutRef = useRef<LivePitchReadout>(IDLE_READOUT);
+  const readoutListenersRef = useRef<Set<(readout: LivePitchReadout) => void>>(new Set());
   const usingWebFallbackRef = useRef(!isTauriRuntime());
   const devicesCacheRef = useRef<{ sig: string; list: readonly LivePitchDeviceOption[] }>({
     sig: '',
@@ -243,7 +274,26 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
   useEffect(() => {
     cbRef.current = callbacks;
     subscribeOnlyRef.current = Boolean(callbacks?.subscribeOnly);
+    enabledRef.current = enabled;
   });
+
+  const publishReadout = useCallback((next: LivePitchReadout) => {
+    if (areReadoutsEqual(readoutRef.current, next)) return;
+    readoutRef.current = next;
+    readoutListenersRef.current.forEach((listener) => listener(next));
+  }, []);
+
+  const getReadout = useCallback(
+    () => (enabledRef.current ? readoutRef.current : IDLE_READOUT),
+    [],
+  );
+
+  const subscribeReadout = useCallback((listener: (readout: LivePitchReadout) => void) => {
+    readoutListenersRef.current.add(listener);
+    return () => {
+      readoutListenersRef.current.delete(listener);
+    };
+  }, []);
 
   useEffect(() => {
     dspConfigRef.current = dspConfig;
@@ -321,6 +371,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
 
   useEffect(() => {
     if (!enabled) {
+      publishReadout(IDLE_READOUT);
       return;
     }
 
@@ -331,14 +382,22 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
       if (cancelled || releaseWebFallback) return;
       usingWebFallbackRef.current = true;
       let lastUiEmitMs = -Infinity;
+      let lastReadoutEmitMs = -Infinity;
       let lastUiSnapshot: LivePitchDataState | null = null;
+      let lastPublishedReadout: LivePitchReadout | null = null;
       let pendingUiSnapshot: LivePitchDataState | null = null;
+      let pendingReadoutSnapshot: LivePitchReadout | null = null;
       let uiThrottleTimer: number | null = null;
+      let readoutThrottleTimer: number | null = null;
 
       const clearThrottleTimer = () => {
         if (uiThrottleTimer !== null) {
           window.clearTimeout(uiThrottleTimer);
           uiThrottleTimer = null;
+        }
+        if (readoutThrottleTimer !== null) {
+          window.clearTimeout(readoutThrottleTimer);
+          readoutThrottleTimer = null;
         }
       };
 
@@ -355,10 +414,19 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
           cbRef.current?.onPitchSample?.(pitch.midiNote, performance.now() - 28, pitch.frequency);
         }
         const subscribeOnly = subscribeOnlyRef.current;
-        const name =
-          !subscribeOnly && pitch
-            ? `${NOTES[((pitch.midiNote % 12) + 12) % 12] ?? ''}${Math.floor(pitch.midiNote / 12) - 1}`
-            : null;
+        const fullName = pitch
+          ? `${NOTES[((pitch.midiNote % 12) + 12) % 12] ?? ''}${Math.floor(pitch.midiNote / 12) - 1}`
+          : null;
+        const fullFrequency = pitch ? Math.round(pitch.frequency * 10) / 10 : 0;
+        const fullCents = pitch ? Math.round(pitch.cents * 10) / 10 : 0;
+        const fullReadout: LivePitchReadout = {
+          midiNote: pitch?.midiNote ?? null,
+          noteName: fullName,
+          frequency: fullFrequency,
+          cents: fullCents,
+          inputLevel: snap.inputLevel,
+        };
+        const name = !subscribeOnly ? fullName : null;
         const rawDevices: LivePitchDeviceOption[] = snap.devices.map((d, idx) => ({
           id: d.deviceId,
           label: d.label || `Audio Input ${idx + 1}`,
@@ -379,10 +447,10 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
         const nextState: LivePitchDataState = {
           isConnecting: snap.status === 'connecting',
           isListening: snap.status === 'connected',
-          midiNote: subscribeOnly ? null : (pitch?.midiNote ?? null),
+          midiNote: subscribeOnly ? null : fullReadout.midiNote,
           noteName: name,
-          frequency: !subscribeOnly && pitch ? Math.round(pitch.frequency * 10) / 10 : 0,
-          cents: !subscribeOnly && pitch ? Math.round(pitch.cents * 10) / 10 : 0,
+          frequency: !subscribeOnly ? fullFrequency : 0,
+          cents: !subscribeOnly ? fullCents : 0,
           inputLevel: subscribeOnly ? 0 : snap.inputLevel,
           driverLabel: snap.status === 'connected' ? formatWebDriverLabel(snap.activeDeviceLabel) : null,
           inputLatencyMs: 22,
@@ -396,20 +464,54 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
           monitorGain: 1,
         };
 
+        const now = performance.now();
+        if (!lastPublishedReadout || !areReadoutsEqual(lastPublishedReadout, fullReadout)) {
+          const noteChanged = !lastPublishedReadout || lastPublishedReadout.midiNote !== fullReadout.midiNote;
+          if (noteChanged || now - lastReadoutEmitMs >= LIVE_PITCH_UI_THROTTLE_MS) {
+            if (readoutThrottleTimer !== null) {
+              window.clearTimeout(readoutThrottleTimer);
+              readoutThrottleTimer = null;
+            }
+            pendingReadoutSnapshot = null;
+            lastReadoutEmitMs = now;
+            lastPublishedReadout = fullReadout;
+            publishReadout(fullReadout);
+          } else {
+            pendingReadoutSnapshot = fullReadout;
+            if (readoutThrottleTimer === null) {
+              const delayMs = Math.max(0, LIVE_PITCH_UI_THROTTLE_MS - (now - lastReadoutEmitMs));
+              readoutThrottleTimer = window.setTimeout(() => {
+                readoutThrottleTimer = null;
+                if (cancelled || !pendingReadoutSnapshot) return;
+                const flushed = pendingReadoutSnapshot;
+                pendingReadoutSnapshot = null;
+                lastReadoutEmitMs = performance.now();
+                lastPublishedReadout = flushed;
+                publishReadout(flushed);
+              }, delayMs);
+            }
+          }
+        }
+
         if (lastUiSnapshot && arePitchStatesEqual(lastUiSnapshot, nextState)) {
           return;
         }
         if (subscribeOnly) {
-          clearThrottleTimer();
+          if (uiThrottleTimer !== null) {
+            window.clearTimeout(uiThrottleTimer);
+            uiThrottleTimer = null;
+          }
           pendingUiSnapshot = null;
           commitUiState(nextState);
           return;
         }
 
-        const now = performance.now();
         const isStructural = !lastUiSnapshot || hasStructuralStateChange(lastUiSnapshot, nextState);
         if (isStructural || now - lastUiEmitMs >= LIVE_PITCH_UI_THROTTLE_MS) {
-          clearThrottleTimer();
+          if (uiThrottleTimer !== null) {
+            window.clearTimeout(uiThrottleTimer);
+            uiThrottleTimer = null;
+          }
           pendingUiSnapshot = null;
           lastUiEmitMs = now;
           commitUiState(nextState);
@@ -521,6 +623,14 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
             const name = `${NOTES[((pitch.midiNote % 12) + 12) % 12] ?? ''}${Math.floor(pitch.midiNote / 12) - 1}`;
             const roundedCents = Math.round(pitch.cents * 10) / 10;
             const roundedFreq = Math.round(pitch.frequency * 10) / 10;
+            publishReadout({
+              ...readoutRef.current,
+              midiNote: pitch.midiNote,
+              noteName: name,
+              frequency: roundedFreq,
+              cents: roundedCents,
+            });
+            if (subscribeOnlyRef.current) return;
             setState((prev) => {
               if (
                 !prev.isConnecting &&
@@ -550,11 +660,14 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
           // Subscribe BEFORE starting streams so no initial pitch/frame events are missed
           const unsub = await subscribeNativeAudioEvents({
             onFrame: (frame) => {
-              if (cancelled || subscribeOnlyRef.current) return;
+              if (cancelled) return;
               const now = performance.now();
               if (now - lastLevelEmitMs < 80) return;
-              lastLevelEmitMs = now;
               const level = Math.min(1, Math.round((frame.peak / 0.15) * 100) / 100);
+              if (Math.abs(readoutRef.current.inputLevel - level) < 0.03) return;
+              lastLevelEmitMs = now;
+              publishReadout({ ...readoutRef.current, inputLevel: level });
+              if (subscribeOnlyRef.current) return;
               setState((prev) =>
                 Math.abs(prev.inputLevel - level) < 0.03 ? prev : { ...prev, inputLevel: level },
               );
@@ -567,6 +680,13 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
               if (cancelled) return;
               if (!pitch) {
                 clearNativePitchThrottle();
+                publishReadout({
+                  ...readoutRef.current,
+                  midiNote: null,
+                  noteName: null,
+                  frequency: 0,
+                  cents: 0,
+                });
                 if (subscribeOnlyRef.current) return;
                 setState((prev) =>
                   prev.midiNote === null
@@ -581,7 +701,6 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
                 now - livePitchCompMs,
                 pitch.frequency,
               );
-              if (subscribeOnlyRef.current) return;
               if (now - lastPitchUiEmitMs >= LIVE_PITCH_UI_THROTTLE_MS) {
                 clearNativePitchThrottle();
                 commitNativePitchUi(pitch, now);
@@ -715,7 +834,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
       cancelled = true;
       releaseWebFallback?.();
     };
-  }, [enabled, reconnectSeq]);
+  }, [enabled, publishReadout, reconnectSeq]);
 
   const active = enabled ? state : IDLE_DATA;
   return {
@@ -725,5 +844,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
     setMonitorEnabled,
     setMonitorGain,
     retry,
+    getReadout,
+    subscribeReadout,
   };
 }

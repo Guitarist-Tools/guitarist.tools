@@ -312,6 +312,7 @@ export function MobileSongsStudio({
                   : `${t('tabs.rig')}: ${t('songs.bypass')}`
               }
               aria-haspopup="dialog"
+              aria-expanded={rigPickerOpen}
               onClick={() => setRigPickerOpen(true)}
             >
               {liveRig.isLive && <span className={styles.liveDot} aria-hidden="true" />}
@@ -325,6 +326,8 @@ export function MobileSongsStudio({
               size="sm"
               icon="sync"
               className={styles.syncBtn}
+              aria-haspopup="dialog"
+              aria-expanded={syncSheetOpen}
               onClick={() => setSyncSheetOpen(true)}
             >
               {t('songs.sync')}
@@ -387,6 +390,13 @@ export function MobileSongsStudio({
           onOpenSyncSheet={() => setSyncSheetOpen(true)}
           onSyncStatusChanged={(nextStatus) => setSyncStatus(nextStatus)}
         />
+      ) : loading && jobs.length === 0 ? (
+        <div className={styles.loadingState} role="status" aria-live="polite" aria-busy="true">
+          <span className={`material-symbols-outlined ${styles.loadingIcon}`} aria-hidden="true">
+            progress_activity
+          </span>
+          <p className={styles.loadingTitle}>{t('songs.loadingLibrary')}</p>
+        </div>
       ) : !loading && jobs.length === 0 ? (
         <div className={styles.emptyState}>
           <span className={`material-symbols-outlined ${styles.emptyIcon}`} aria-hidden="true">
@@ -396,7 +406,13 @@ export function MobileSongsStudio({
           <p className={styles.emptyHint}>
             {t('songs.syncHint')}
           </p>
-          <Button variant="primary" icon="sync" onClick={() => setSyncSheetOpen(true)}>
+          <Button
+            variant="primary"
+            icon="sync"
+            aria-haspopup="dialog"
+            aria-expanded={syncSheetOpen}
+            onClick={() => setSyncSheetOpen(true)}
+          >
             {t('sync.syncSongsBtn')}
           </Button>
         </div>

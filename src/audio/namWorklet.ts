@@ -38,7 +38,7 @@ function dbToLinear(db: number): number {
  * Steven Atkinson's NeuralAmpModelerCore compiled to WebAssembly (@opendaw/nam-wasm).
  * Supports independent Left/Right neural amp instances for authentic stereo double-tracking.
  */
-class NamAudioWorkletProcessor extends AudioWorkletProcessor {
+export class NamAudioWorkletProcessor extends AudioWorkletProcessor {
   private nam: NamWasmModule | null = null;
   private instanceL = -1;
   private instanceR = -1;
@@ -214,19 +214,10 @@ class NamAudioWorkletProcessor extends AudioWorkletProcessor {
     }
   }
 
-  private processChannel(
-    instanceId: number,
-    src: Float32Array,
-    dst: Float32Array,
-    isRight: boolean,
-  ): void {
-    const n = src.length;
-    const inView = n === this.inScratch.length ? this.inScratch : this.inScratch.subarray(0, n);
-    const outView = n === this.outScratch.length ? this.outScratch : this.outScratch.subarray(0, n);
-
+  private prepareChannelInput(src: Float32Array, inView: Float32Array, isRight: boolean): void {
     const gateThr = this.gateThresholdLin;
     let gateEnv = isRight ? this.gateEnvR : this.gateEnvL;
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < src.length; i++) {
       let s = src[i]! * this.inputGain;
       if (gateThr > 0) {
         const abs = Math.abs(s);
@@ -241,18 +232,23 @@ class NamAudioWorkletProcessor extends AudioWorkletProcessor {
     } else {
       this.gateEnvL = gateEnv;
     }
+  }
 
-    this.nam!.process(instanceId, inView, outView);
-
+  private writeChannelOutput(
+    outView: Float32Array,
+    dst: Float32Array,
+    isRight: boolean,
+    fadeStartPos: number,
+  ): number {
     const totalOut = this.outputGain * (this.normalize ? this.loudnessCompGain : 1.0);
     // 1st-order DC blocker (~28 Hz @ 48 kHz) eliminates neural-net bias offsets that cause start/stop pops
     let prevIn = isRight ? this.dcPrevInR : this.dcPrevInL;
     let prevOut = isRight ? this.dcPrevOutR : this.dcPrevOutL;
     const dcAlpha = 0.996;
     const fadeLen = this.fadeInLength;
-    let fadePos = this.fadeInProgress;
+    let fadePos = fadeStartPos;
 
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < dst.length; i++) {
       const raw = outView[i]! * totalOut;
       const clamped = Number.isFinite(raw) ? Math.max(-2.5, Math.min(2.5, raw)) : 0;
       const blocked = clamped - prevIn + dcAlpha * prevOut;
@@ -270,9 +266,23 @@ class NamAudioWorkletProcessor extends AudioWorkletProcessor {
       this.dcPrevInL = prevIn;
       this.dcPrevOutL = prevOut;
     }
-    if (!isRight || !this.stereoMode) {
-      this.fadeInProgress = fadePos;
-    }
+    return fadePos;
+  }
+
+  private processChannel(
+    instanceId: number,
+    src: Float32Array,
+    dst: Float32Array,
+    isRight: boolean,
+    fadeStartPos: number,
+  ): number {
+    const n = src.length;
+    const inView = n === this.inScratch.length ? this.inScratch : this.inScratch.subarray(0, n);
+    const outView = n === this.outScratch.length ? this.outScratch : this.outScratch.subarray(0, n);
+
+    this.prepareChannelInput(src, inView, isRight);
+    this.nam!.process(instanceId, inView, outView);
+    return this.writeChannelOutput(outView, dst, isRight, fadeStartPos);
   }
 
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
@@ -307,7 +317,8 @@ class NamAudioWorkletProcessor extends AudioWorkletProcessor {
       this.nam.setMaxBufferSize(n);
     }
 
-    this.processChannel(this.instanceL, inL, outL, false);
+    const fadeStart = this.fadeInProgress;
+    const nextFadePos = this.processChannel(this.instanceL, inL, outL, false, fadeStart);
 
     if (outR) {
       const canRunRight =
@@ -316,14 +327,17 @@ class NamAudioWorkletProcessor extends AudioWorkletProcessor {
         this.instanceR >= 0 &&
         this.nam.hasModel(this.instanceR);
       if (canRunRight) {
-        this.processChannel(this.instanceR, inR, outR, true);
+        this.processChannel(this.instanceR, inR, outR, true, fadeStart);
       } else {
         outR.set(outL);
       }
     }
 
+    this.fadeInProgress = nextFadePos;
     return true;
   }
 }
 
-registerProcessor('nam-audio-processor', NamAudioWorkletProcessor);
+if (typeof registerProcessor === 'function') {
+  registerProcessor('nam-audio-processor', NamAudioWorkletProcessor);
+}

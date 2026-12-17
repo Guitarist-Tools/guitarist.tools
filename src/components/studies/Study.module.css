@@ -7,7 +7,13 @@
     align-content: start;
   }
   .editor { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
-  .preview { position: sticky; inset-block-start: var(--space-4); max-block-size: calc(100dvb - 3rem); overflow: auto; }
+  .preview {
+    position: sticky;
+    inset-block-start: var(--space-4);
+    max-block-size: calc(100dvb - 3rem - var(--safe-top) - var(--safe-bottom));
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
   .row, .section, .beats, .cells, .chart {
     display: flex;
     flex-wrap: wrap;

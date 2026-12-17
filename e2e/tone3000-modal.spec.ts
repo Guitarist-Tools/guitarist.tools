@@ -522,9 +522,26 @@ test.describe('TONE3000 Library Modal — Design System, Workflows & WCAG AA', (
       const errors = attachErrorWatchers(page);
 
       await gotoAppRoute(page, '#/rig-builder');
-      // 1-tap T3K trigger button in phone preset bar
+      // 1-tap T3K trigger button in phone preset bar (WCAG 2.5.3 Label in Name)
       const t3kBtn = page.getByRole('button', { name: /Browse TONE3000 library/i });
       await expect(t3kBtn).toBeVisible();
+      const t3kLabelState = await t3kBtn.evaluate((el) => {
+        const visibleText = Array.from(el.childNodes)
+          .filter((n) => n.nodeType === Node.TEXT_NODE || !(n as Element).getAttribute?.('aria-hidden'))
+          .map((n) => n.textContent ?? '')
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        return {
+          visibleText,
+          ariaLabel: el.getAttribute('aria-label') ?? '',
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        };
+      });
+      expect(t3kLabelState.visibleText).toBe('T3K');
+      expect(t3kLabelState.ariaLabel.toLowerCase()).toContain(t3kLabelState.visibleText.toLowerCase());
+      expect(t3kLabelState.scrollWidth).toBeLessThanOrEqual(t3kLabelState.clientWidth + 1);
       await t3kBtn.click();
 
       const dialog = page.locator('dialog[open]').first();
@@ -584,12 +601,24 @@ test.describe('TONE3000 Library Modal — Design System, Workflows & WCAG AA', (
       await expect(dialog.getByRole('button', { name: /5150 III Blue Channel/i })).toBeVisible();
       await expect(saveToRigBtn).toBeVisible();
 
-      // Account menu opens cleanly with Pick in Browser / OAuth settings / Sign Out
-      await dialog.getByRole('button', { name: /TONE3000 account actions/i }).click();
-      await expect(dialog.getByRole('menuitem', { name: 'Pick in Browser' })).toBeVisible();
-      await expect(dialog.getByRole('menuitem', { name: 'Sign Out' })).toBeVisible();
+      // Account menu opens cleanly with Pick in Browser / OAuth settings / Sign Out,
+      // supports arrow-key navigation, and restores trigger focus on Escape.
+      const accountTrigger = dialog.getByRole('button', { name: /TONE3000 account actions/i });
+      await accountTrigger.click();
+      const pickItem = dialog.getByRole('menuitem', { name: 'Pick in Browser' });
+      const signOutItem = dialog.getByRole('menuitem', { name: 'Sign Out' });
+      await expect(pickItem).toBeVisible();
+      await expect(signOutItem).toBeVisible();
+      await expect(pickItem).toBeFocused();
+      await page.keyboard.press('End');
+      await expect(signOutItem).toBeFocused();
+      await page.keyboard.press('Home');
+      await expect(pickItem).toBeFocused();
+      await page.keyboard.press('ArrowDown');
+      await expect(dialog.getByRole('menuitem', { name: /OAuth/i })).toBeFocused();
       await page.keyboard.press('Escape');
       await expect(dialog).toBeVisible();
+      await expect(accountTrigger).toBeFocused();
 
       // WCAG 2.1 AA audit on mobile portrait modal
       const axe = await new AxeBuilder({ page })
@@ -656,6 +685,28 @@ test.describe('TONE3000 Library Modal — Design System, Workflows & WCAG AA', (
       await filtersBtn.click();
       await expect(filtersBtn).toHaveAttribute('aria-expanded', 'true');
       await expect(dialog.getByRole('switch', { name: /NAM A2 Only/i })).toBeVisible();
+      // AUD-019: coarse touch targets in phone landscape stay >= 44px
+      const landscapeTouchHeights = await dialog.evaluate((dlg) => {
+        const measure = (sel: string) => {
+          const el = dlg.querySelector<HTMLElement>(sel);
+          return el ? Math.round(el.getBoundingClientRect().height) : 0;
+        };
+        return {
+          closeBtn: measure('header > button, :scope > div:first-child > button'),
+          tabBtn: measure('[role="tab"]'),
+          filtersBtn: measure('[class*="mobileFiltersToggle"]'),
+          accountTrigger: measure('[class*="accountMenuTrigger"]'),
+          filterChip: measure('[class*="filterChip"]'),
+          tagChip: measure('[class*="tagChipBtn"]'),
+        };
+      });
+      expect(landscapeTouchHeights.closeBtn).toBeGreaterThanOrEqual(44);
+      expect(landscapeTouchHeights.tabBtn).toBeGreaterThanOrEqual(44);
+      expect(landscapeTouchHeights.filtersBtn).toBeGreaterThanOrEqual(44);
+      expect(landscapeTouchHeights.accountTrigger).toBeGreaterThanOrEqual(44);
+      expect(landscapeTouchHeights.filterChip).toBeGreaterThanOrEqual(44);
+      expect(landscapeTouchHeights.tagChip).toBeGreaterThanOrEqual(44);
+
       await filtersBtn.click();
       await expect(filtersBtn).toHaveAttribute('aria-expanded', 'false');
 

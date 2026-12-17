@@ -86,24 +86,46 @@ export type JamRole =
 
 export interface JamRoleOption {
   readonly id: JamRole;
-  readonly label: string;
-  readonly shortDesc: string;
+  readonly labelKey:
+    | 'jam.role.bassDrumsLabel'
+    | 'jam.role.drumsLabel'
+    | 'jam.role.bassLabel'
+    | 'jam.role.otherLabel'
+    | 'jam.role.bassOtherLabel'
+    | 'jam.role.drumsOtherLabel'
+    | 'jam.role.fullBandLabel';
+  readonly descKey:
+    | 'jam.role.bassDrumsDesc'
+    | 'jam.role.drumsDesc'
+    | 'jam.role.bassDesc'
+    | 'jam.role.otherDesc'
+    | 'jam.role.bassOtherDesc'
+    | 'jam.role.drumsOtherDesc'
+    | 'jam.role.fullBandDesc';
   readonly icon: string;
 }
 
 export const JAM_ROLE_OPTIONS: readonly JamRoleOption[] = [
-  { id: 'bass+drums', label: 'Bass + Drums', shortDesc: 'Rhythm section pocket', icon: 'music_note' },
-  { id: 'drums', label: 'Drums Only', shortDesc: 'Live drummer', icon: 'graphic_eq' },
-  { id: 'bass', label: 'Bass Only', shortDesc: 'Harmonic bassline', icon: 'equalizer' },
-  { id: 'other', label: 'Keys & Pads', shortDesc: 'Chords, keys & textures', icon: 'piano' },
-  { id: 'bass+other', label: 'Bass + Keys', shortDesc: 'Drumless duo', icon: 'library_music' },
-  { id: 'drums+other', label: 'Drums + Keys', shortDesc: 'Groove & harmony', icon: 'album' },
-  { id: 'bass+drums+other', label: 'Full Band', shortDesc: 'Complete trio backing', icon: 'groups' },
+  { id: 'bass+drums', labelKey: 'jam.role.bassDrumsLabel', descKey: 'jam.role.bassDrumsDesc', icon: 'music_note' },
+  { id: 'drums', labelKey: 'jam.role.drumsLabel', descKey: 'jam.role.drumsDesc', icon: 'graphic_eq' },
+  { id: 'bass', labelKey: 'jam.role.bassLabel', descKey: 'jam.role.bassDesc', icon: 'equalizer' },
+  { id: 'other', labelKey: 'jam.role.otherLabel', descKey: 'jam.role.otherDesc', icon: 'piano' },
+  { id: 'bass+other', labelKey: 'jam.role.bassOtherLabel', descKey: 'jam.role.bassOtherDesc', icon: 'library_music' },
+  { id: 'drums+other', labelKey: 'jam.role.drumsOtherLabel', descKey: 'jam.role.drumsOtherDesc', icon: 'album' },
+  { id: 'bass+drums+other', labelKey: 'jam.role.fullBandLabel', descKey: 'jam.role.fullBandDesc', icon: 'groups' },
 ];
 
 export interface JamStylePreset {
   readonly id: string;
-  readonly label: string;
+  readonly labelKey:
+    | 'jam.preset.jazzTrio'
+    | 'jam.preset.funkPocket'
+    | 'jam.preset.bluesShuffle'
+    | 'jam.preset.lofiChill'
+    | 'jam.preset.classicRock'
+    | 'jam.preset.ambientPostRock'
+    | 'jam.preset.bossaNova'
+    | 'jam.preset.neoSoul';
   readonly prompt: string;
   readonly suggestedRole: JamRole;
 }
@@ -111,49 +133,49 @@ export interface JamStylePreset {
 export const JAM_STYLE_PRESETS: readonly JamStylePreset[] = [
   {
     id: 'jazz-trio',
-    label: 'Warm Jazz Trio',
+    labelKey: 'jam.preset.jazzTrio',
     prompt: 'warm jazz trio, upright bass, brushed acoustic drums, subtle swing',
     suggestedRole: 'bass+drums',
   },
   {
     id: 'funk-pocket',
-    label: 'Funk Pocket',
+    labelKey: 'jam.preset.funkPocket',
     prompt: 'tight funk groove, punchy bass, crisp pocket drums, clavinet',
     suggestedRole: 'bass+drums',
   },
   {
     id: 'smoky-blues',
-    label: 'Blues Shuffle',
+    labelKey: 'jam.preset.bluesShuffle',
     prompt: 'smoky blues shuffle, Hammond B3 organ, walking bass, warm drums',
     suggestedRole: 'bass+drums+other',
   },
   {
     id: 'lofi-chill',
-    label: 'Lo-Fi Chillhop',
+    labelKey: 'jam.preset.lofiChill',
     prompt: 'relaxed lo-fi chillhop beat, dusty drums, warm Rhodes electric piano',
     suggestedRole: 'drums+other',
   },
   {
     id: 'classic-rock',
-    label: 'Classic Rock',
+    labelKey: 'jam.preset.classicRock',
     prompt: 'energetic classic rock rhythm section, punchy acoustic drums, warm bass',
     suggestedRole: 'bass+drums',
   },
   {
     id: 'ambient-postrock',
-    label: 'Ambient Post-Rock',
+    labelKey: 'jam.preset.ambientPostRock',
     prompt: 'atmospheric post-rock synth pads, deep sub bass, cinematic reverb',
     suggestedRole: 'bass+other',
   },
   {
     id: 'bossa-nova',
-    label: 'Bossa Nova',
+    labelKey: 'jam.preset.bossaNova',
     prompt: 'smooth bossa nova groove, soft upright bass, light rimshot percussion',
     suggestedRole: 'bass+drums',
   },
   {
     id: 'neo-soul',
-    label: 'Neo-Soul',
+    labelKey: 'jam.preset.neoSoul',
     prompt: 'deep neo-soul pocket groove, warm electric keys, syncopated drums',
     suggestedRole: 'bass+drums+other',
   },

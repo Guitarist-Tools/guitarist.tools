@@ -7,11 +7,15 @@ import {
   type NativeAudioRouteChangeEvent,
 } from './audioRouteSync';
 import {
+  assessInputLevel,
   clampInputGateDb,
+  clampOutputVolumePct,
   clampTrimDb,
   computeLoweredOsGainScalar,
   DEFAULT_INPUT_GATE_DB,
+  DEFAULT_OUTPUT_VOLUME_PCT,
   normalizeInputHumFilter,
+  outputVolumePctToGain,
   type InputHumFilterMode,
   type OsInputGainInfo,
 } from './liveMonitorMath';
@@ -106,6 +110,8 @@ export interface NativeLiveRigSnapshot {
   trimDb: number;
   inputGateDb: number;
   inputHumFilter: InputHumFilterMode;
+  /** Master live play-through output volume (`0..100%`), post-amp & post-limiter. */
+  outputVolumePct: number;
   osInputGain: OsInputGainInfo | null;
   inputChannel: number;
   outputPair: number;
@@ -133,6 +139,7 @@ const POLL_MS = 125;
 const STORAGE_TRIM_DB = 'gt_live_rig_trim_db';
 const STORAGE_INPUT_GATE_DB = 'gt_live_rig_input_gate_db';
 const STORAGE_INPUT_HUM_FILTER = 'gt_live_rig_input_hum_filter';
+const STORAGE_OUTPUT_VOLUME_PCT = 'gt_live_rig_output_volume_pct';
 const STORAGE_CHANNEL = 'gt_live_rig_input_channel';
 const STORAGE_OUTPUT_PAIR = 'gt_live_rig_output_pair';
 const STORAGE_BUFFER = 'gt_live_rig_buffer_frames';
@@ -177,6 +184,7 @@ export function buildRigParams(
   trimDb: number,
   inputGateDb: number = DEFAULT_INPUT_GATE_DB,
   inputHumFilter: InputHumFilterMode = 'off',
+  outputVolumePct: number = DEFAULT_OUTPUT_VOLUME_PCT,
 ): NativeRigParams {
   const { nam } = board;
   return {
@@ -193,7 +201,7 @@ export function buildRigParams(
     mid: nam.mid,
     treble: nam.treble,
     cabEnabled: nam.cabEnabled,
-    volume: getDefaultLiveVolume(),
+    volume: outputVolumePctToGain(outputVolumePct, getDefaultLiveVolume()),
     voicing: board.voicing ?? 'guitar',
   };
 }
@@ -272,6 +280,88 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+function isDocumentHidden(): boolean {
+  return typeof document !== 'undefined' && document.hidden === true;
+}
+
+function stringArraysEqual(
+  a: readonly string[] | undefined,
+  b: readonly string[] | undefined,
+): boolean {
+  const left = a ?? [];
+  const right = b ?? [];
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
+function osInputGainEqual(
+  a: OsInputGainInfo | null | undefined,
+  b: OsInputGainInfo | null | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.available === b.available &&
+    a.scalar === b.scalar &&
+    a.db === b.db &&
+    a.minDb === b.minDb &&
+    a.maxDb === b.maxDb
+  );
+}
+
+function haveNonPeakRigFieldsChanged(
+  prev: NativeRigStatus | null,
+  next: NativeRigStatus,
+): boolean {
+  if (!prev) return true;
+  return (
+    prev.running !== next.running ||
+    prev.driverId !== next.driverId ||
+    prev.inputDevice !== next.inputDevice ||
+    prev.outputDevice !== next.outputDevice ||
+    prev.inputIsInterface !== next.inputIsInterface ||
+    prev.sampleRate !== next.sampleRate ||
+    prev.bufferFrames !== next.bufferFrames ||
+    prev.latencyMs !== next.latencyMs ||
+    prev.hardwareLatencyMs !== next.hardwareLatencyMs ||
+    prev.inputHardwareLatencyMs !== next.inputHardwareLatencyMs ||
+    prev.outputHardwareLatencyMs !== next.outputHardwareLatencyMs ||
+    prev.outputStreamLatencyMs !== next.outputStreamLatencyMs ||
+    prev.cushionMs !== next.cushionMs ||
+    prev.resampleMs !== next.resampleMs ||
+    prev.inputChannel !== next.inputChannel ||
+    prev.inputChannels !== next.inputChannels ||
+    prev.outputPair !== next.outputPair ||
+    prev.outputChannels !== next.outputChannels ||
+    prev.outputOpen !== next.outputOpen ||
+    prev.inputGateClamping !== next.inputGateClamping ||
+    prev.modelLoaded !== next.modelLoaded ||
+    prev.modelSampleRate !== next.modelSampleRate ||
+    prev.underruns !== next.underruns ||
+    prev.streamError !== next.streamError ||
+    !stringArraysEqual(prev.inputChannelNames, next.inputChannelNames) ||
+    !stringArraysEqual(prev.outputChannelNames, next.outputChannelNames) ||
+    !stringArraysEqual(prev.unsupportedPedals, next.unsupportedPedals) ||
+    !osInputGainEqual(prev.osInputGain, next.osInputGain)
+  );
+}
+
+function shouldPublishHeldPeak(
+  prevHeldPeak: number,
+  nextHeldPeak: number,
+  trimDb: number,
+): boolean {
+  const prevAlert = assessInputLevel(prevHeldPeak, trimDb);
+  const nextAlert = assessInputLevel(nextHeldPeak, trimDb);
+  const isHotOrClip = nextAlert.status === 'hot' || nextAlert.status === 'clipping';
+  const wasHotOrClip = prevAlert.status === 'hot' || prevAlert.status === 'clipping';
+  if (!isHotOrClip && !wasHotOrClip) return false;
+  return prevAlert.status !== nextAlert.status || prevAlert.adjustDb !== nextAlert.adjustDb;
+}
+
 /** Decodes an IR at the engine's rate (the browser resamples it) and returns channel 0. */
 async function decodeIrAt(bytes: ArrayBuffer, sampleRate: number): Promise<number[]> {
   const ctx = new OfflineAudioContext(1, 1, sampleRate);
@@ -292,6 +382,9 @@ export class NativeLiveRig {
     trimDb: clampTrimDb(readNumber(STORAGE_TRIM_DB, 0)),
     inputGateDb: clampInputGateDb(readNumber(STORAGE_INPUT_GATE_DB, DEFAULT_INPUT_GATE_DB)),
     inputHumFilter: normalizeInputHumFilter(readOptionalString(STORAGE_INPUT_HUM_FILTER)),
+    outputVolumePct: clampOutputVolumePct(
+      readNumber(STORAGE_OUTPUT_VOLUME_PCT, DEFAULT_OUTPUT_VOLUME_PCT),
+    ),
     osInputGain: null,
     inputChannel: Math.max(0, Math.round(readNumber(STORAGE_CHANNEL, 0))),
     outputPair: Math.max(0, Math.round(readNumber(STORAGE_OUTPUT_PAIR, 0))),
@@ -303,11 +396,13 @@ export class NativeLiveRig {
     awaitingHeadphones: false,
   };
   private listeners = new Set<() => void>();
+  private meterListeners = new Set<(peak: number) => void>();
   private board: PedalboardConfig | null = null;
   private loadedModelId: string | null | undefined = undefined;
   private loadedIrKey: string | null | undefined = undefined;
   private sentPedalsSig: string | undefined = undefined;
   private pollId: number | null = null;
+  private pollVisibilityUnsub: (() => void) | null = null;
   private persistPrefsTimerId: number | null = null;
   private syncInFlight = false;
   private pendingSyncBoard: PedalboardConfig | null = null;
@@ -318,6 +413,7 @@ export class NativeLiveRig {
   private session = 0;
   private meterOnly = false;
   private meterPeak = 0;
+  private liveInputPeak = 0;
   private opChain: Promise<void> = Promise.resolve();
 
   private enqueueOp<T>(fn: () => Promise<T>): Promise<T> {
@@ -336,10 +432,20 @@ export class NativeLiveRig {
     return () => this.listeners.delete(listener);
   };
 
+  /** Subscribes to high-frequency input peak updates without triggering full snapshot React re-renders. */
+  public subscribeMeter = (listener: (peak: number) => void): (() => void) => {
+    this.meterListeners.add(listener);
+    return () => this.meterListeners.delete(listener);
+  };
+
+  private emitMeter(peak: number): void {
+    this.meterListeners.forEach((listener) => listener(peak));
+  }
+
   /** Returns the latest live guitar input peak (0–1), whether play-through or silent metering is active. */
   public getLiveInputPeak(): number {
-    if (this.snapshot.status === 'live' && this.snapshot.rig) {
-      return this.snapshot.rig.inputPeak;
+    if (this.snapshot.status === 'live') {
+      return this.liveInputPeak;
     }
     return this.meterOnly ? this.meterPeak : 0;
   }
@@ -375,23 +481,29 @@ export class NativeLiveRig {
           return;
         }
         await invoke('live_rig_set_output_open', { open: false });
-        this.stopPolling();
-        this.pollId = window.setInterval(() => {
-          void invoke<NativeRigStatus>('live_rig_status')
-            .then((rig) => {
-              if (session !== this.session || !this.meterOnly) return;
-              if (!rig.running) {
-                this.meterOnly = false;
-                this.meterPeak = 0;
-                this.stopPolling();
-                return;
-              }
-              this.meterPeak = rig.inputPeak;
-            })
-            .catch(() => {
-              // Missed poll only delays peak update.
-            });
-        }, POLL_MS);
+        this.startVisibilityAwarePolling(
+          () => {
+            void invoke<NativeRigStatus>('live_rig_status')
+              .then((rig) => {
+                if (session !== this.session || !this.meterOnly) return;
+                if (!rig.running) {
+                  this.meterOnly = false;
+                  this.meterPeak = 0;
+                  this.emitMeter(0);
+                  this.stopPolling();
+                  return;
+                }
+                if (rig.inputPeak !== this.meterPeak) {
+                  this.meterPeak = rig.inputPeak;
+                  this.emitMeter(rig.inputPeak);
+                }
+              })
+              .catch(() => {
+                // Missed poll only delays peak update.
+              });
+          },
+          () => session === this.session && this.meterOnly,
+        );
       } catch {
         if (session === this.session) {
           this.meterOnly = false;
@@ -408,6 +520,7 @@ export class NativeLiveRig {
       this.session++;
       this.meterOnly = false;
       this.meterPeak = 0;
+      this.emitMeter(0);
       this.stopPolling();
       try {
         await invoke('live_rig_stop');
@@ -421,8 +534,10 @@ export class NativeLiveRig {
     this.board = board;
     return this.enqueueOp(async () => {
       const session = ++this.session;
+      this.stopPolling();
       this.meterOnly = false;
       this.meterPeak = 0;
+      this.liveInputPeak = 0;
       this.loadedModelId = undefined;
       this.loadedIrKey = undefined;
       this.sentPedalsSig = undefined;
@@ -438,12 +553,7 @@ export class NativeLiveRig {
       try {
         const prefs = loadNativeAudioPrefs();
         await invoke('live_rig_set_params', {
-          params: buildRigParams(
-            activeBoard,
-            this.snapshot.trimDb,
-            this.snapshot.inputGateDb,
-            this.snapshot.inputHumFilter,
-          ),
+          params: this.buildSnapshotParams(activeBoard),
         });
         const rig = await this.openStreams(
           this.snapshot.inputDevice ?? prefs.inputDevice,
@@ -460,6 +570,8 @@ export class NativeLiveRig {
         if (safe) await invoke('live_rig_set_output_open', { open: true });
         const activeDriver = rig.driverId || this.snapshot.driver;
         const iosSyncedOutput = this.syncIosActiveOutput(rig);
+        this.liveInputPeak = rig.inputPeak;
+        this.emitMeter(rig.inputPeak);
         this.update({
           status: 'live',
           rig,
@@ -472,6 +584,8 @@ export class NativeLiveRig {
         await this.syncBoard(this.board ?? activeBoard);
       } catch (err) {
         if (session !== this.session) return;
+        this.liveInputPeak = 0;
+        this.emitMeter(0);
         this.update({ status: 'error', error: errorText(err), rig: null });
       }
     });
@@ -481,7 +595,10 @@ export class NativeLiveRig {
     this.session++;
     this.meterOnly = false;
     this.meterPeak = 0;
+    this.liveInputPeak = 0;
+    this.micOutputAllowed = false;
     this.stopPolling();
+    this.emitMeter(0);
     // Enqueue `live_rig_stop` BEFORE notifying subscribers so any subscriber that reacts to
     // `status: 'idle'` (e.g. Song Auto-Balance starting silent metering) always chains AFTER stop.
     const pendingStop = this.enqueueOp(async () => {
@@ -598,7 +715,6 @@ export class NativeLiveRig {
   private reopenStreamsLive(): Promise<boolean> {
     return this.enqueueOp(async () => {
       const session = this.session;
-      const wasOpen = !this.snapshot.awaitingHeadphones;
       try {
         const prefs = loadNativeAudioPrefs();
         const rig = await this.openStreams(
@@ -612,19 +728,25 @@ export class NativeLiveRig {
           }
           return false;
         }
-        if (wasOpen) await invoke('live_rig_set_output_open', { open: true });
+        const safe = rig.inputIsInterface || this.micOutputAllowed;
+        await invoke('live_rig_set_output_open', { open: safe });
         const iosSyncedOutput = this.syncIosActiveOutput(rig);
+        this.liveInputPeak = rig.inputPeak;
+        this.emitMeter(rig.inputPeak);
         this.update({
           rig,
           osInputGain: rig.osInputGain ?? this.snapshot.osInputGain,
           driver: rig.driverId || this.snapshot.driver,
           outputDevice: iosSyncedOutput,
+          awaitingHeadphones: !safe,
           error: null,
         });
         return true;
       } catch (err) {
         if (session !== this.session) return false;
         this.stopPolling();
+        this.liveInputPeak = 0;
+        this.emitMeter(0);
         this.update({ status: 'error', error: errorText(err), rig: null });
         return false;
       }
@@ -655,48 +777,74 @@ export class NativeLiveRig {
     void invoke('live_rig_set_output_open', { open: true });
   }
 
+  private buildSnapshotParams(board: PedalboardConfig): NativeRigParams {
+    return buildRigParams(
+      board,
+      this.snapshot.trimDb,
+      this.snapshot.inputGateDb,
+      this.snapshot.inputHumFilter,
+      this.snapshot.outputVolumePct,
+    );
+  }
+
+  private pushLiveParams(): void {
+    if (this.board && this.snapshot.status === 'live') {
+      void invoke('live_rig_set_params', {
+        params: this.buildSnapshotParams(this.board),
+      });
+    }
+  }
+
+  private persistSlidersNow(): void {
+    writeNumber(STORAGE_TRIM_DB, this.snapshot.trimDb);
+    writeNumber(STORAGE_INPUT_GATE_DB, this.snapshot.inputGateDb);
+    writeNumber(STORAGE_OUTPUT_VOLUME_PCT, this.snapshot.outputVolumePct);
+  }
+
   private schedulePersistTrimGate(): void {
+    if (typeof window === 'undefined' || typeof window.setTimeout !== 'function') {
+      this.persistSlidersNow();
+      return;
+    }
     if (this.persistPrefsTimerId !== null) {
       window.clearTimeout(this.persistPrefsTimerId);
     }
     this.persistPrefsTimerId = window.setTimeout(() => {
       this.persistPrefsTimerId = null;
-      writeNumber(STORAGE_TRIM_DB, this.snapshot.trimDb);
-      writeNumber(STORAGE_INPUT_GATE_DB, this.snapshot.inputGateDb);
+      this.persistSlidersNow();
     }, 180);
   }
 
   public setTrimDb(db: number): void {
     const trimDb = clampTrimDb(db);
-    this.update({ trimDb });
+    const heldPeak = this.recentPeaks.length > 0 ? Math.max(...this.recentPeaks) : this.snapshot.heldPeak;
+    this.update({
+      trimDb,
+      ...(shouldPublishHeldPeak(this.snapshot.heldPeak, heldPeak, trimDb) ? { heldPeak } : {}),
+    });
     this.schedulePersistTrimGate();
-    if (this.board && this.snapshot.status === 'live') {
-      void invoke('live_rig_set_params', {
-        params: buildRigParams(this.board, trimDb, this.snapshot.inputGateDb, this.snapshot.inputHumFilter),
-      });
-    }
+    this.pushLiveParams();
   }
 
   public setInputGateDb(db: number): void {
     const inputGateDb = clampInputGateDb(db);
     this.update({ inputGateDb });
     this.schedulePersistTrimGate();
-    if (this.board && this.snapshot.status === 'live') {
-      void invoke('live_rig_set_params', {
-        params: buildRigParams(this.board, this.snapshot.trimDb, inputGateDb, this.snapshot.inputHumFilter),
-      });
-    }
+    this.pushLiveParams();
+  }
+
+  public setOutputVolumePct(pct: number): void {
+    const outputVolumePct = clampOutputVolumePct(pct);
+    this.update({ outputVolumePct });
+    this.schedulePersistTrimGate();
+    this.pushLiveParams();
   }
 
   public setInputHumFilter(mode: InputHumFilterMode): void {
     const inputHumFilter = normalizeInputHumFilter(mode);
     writeString(STORAGE_INPUT_HUM_FILTER, inputHumFilter);
     this.update({ inputHumFilter });
-    if (this.board && this.snapshot.status === 'live') {
-      void invoke('live_rig_set_params', {
-        params: buildRigParams(this.board, this.snapshot.trimDb, this.snapshot.inputGateDb, inputHumFilter),
-      });
-    }
+    this.pushLiveParams();
   }
 
   public async refreshOsInputGain(deviceName?: string | null): Promise<OsInputGainInfo | null> {
@@ -805,12 +953,7 @@ export class NativeLiveRig {
     const sampleRate = this.snapshot.rig.sampleRate;
     try {
       await invoke('live_rig_set_params', {
-        params: buildRigParams(
-          board,
-          this.snapshot.trimDb,
-          this.snapshot.inputGateDb,
-          this.snapshot.inputHumFilter,
-        ),
+        params: this.buildSnapshotParams(board),
       });
       const pedals = buildPedalSpecs(board);
       const pedalsSig = JSON.stringify(pedals);
@@ -845,49 +988,123 @@ export class NativeLiveRig {
     }
   }
 
-  private startPolling(session: number): void {
+  private startVisibilityAwarePolling(
+    pollOnce: () => void,
+    isActive: () => boolean,
+  ): void {
     this.stopPolling();
-    this.pollId = window.setInterval(() => {
+    if (typeof window === 'undefined' || typeof window.setInterval !== 'function') return;
+
+    const beginInterval = () => {
+      if (this.pollId !== null || !isActive()) return;
+      this.pollId = window.setInterval(pollOnce, POLL_MS);
+    };
+
+    if (!isDocumentHidden()) {
+      beginInterval();
+    }
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      const onVisibilityChange = () => {
+        if (!isActive()) {
+          this.stopPolling();
+          return;
+        }
+        if (isDocumentHidden()) {
+          if (this.pollId !== null) {
+            window.clearInterval(this.pollId);
+            this.pollId = null;
+          }
+          return;
+        }
+        if (this.pollId === null) {
+          pollOnce();
+          beginInterval();
+        }
+      };
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      this.pollVisibilityUnsub = () => {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      };
+    }
+  }
+
+  private handleLiveStatusPoll(session: number, rig: NativeRigStatus): void {
+    if (session !== this.session) return;
+    if (!rig.running) {
+      this.stopPolling();
+      this.liveInputPeak = 0;
+      this.emitMeter(0);
+      this.update({
+        status: 'error',
+        error: rig.streamError ?? 'Audio stream stopped unexpectedly. Try selecting a larger buffer size.',
+        rig: null,
+      });
+      return;
+    }
+
+    if (rig.inputPeak !== this.liveInputPeak) {
+      this.liveInputPeak = rig.inputPeak;
+      this.emitMeter(rig.inputPeak);
+    }
+
+    const prevRig = this.snapshot.rig;
+    const prevRate = prevRig?.sampleRate ?? 0;
+    this.recentPeaks.push(rig.inputPeak);
+    if (this.recentPeaks.length > PEAK_HOLD_POLLS) this.recentPeaks.shift();
+    const nextHeldPeak = Math.max(...this.recentPeaks);
+    // Do NOT ratchet `STORAGE_BUFFER` upward when the OS temporarily delivers a larger
+    // slice (e.g. iOS screen-dim or WKWebView mixing): keep the user's low-latency target
+    // intact while `rig.bufferFrames` reflects the live running frame count.
+    const iosSyncedOutput = this.syncIosActiveOutput(rig);
+    const safe = rig.inputIsInterface || this.micOutputAllowed || rig.outputOpen;
+
+    const patch: Partial<NativeLiveRigSnapshot> = {};
+    if (haveNonPeakRigFieldsChanged(prevRig, rig)) {
+      patch.rig = rig;
+    }
+    if (
+      rig.osInputGain &&
+      !this.osGainWriteInFlight &&
+      !osInputGainEqual(rig.osInputGain, this.snapshot.osInputGain)
+    ) {
+      patch.osInputGain = rig.osInputGain;
+    }
+    if (shouldPublishHeldPeak(this.snapshot.heldPeak, nextHeldPeak, this.snapshot.trimDb)) {
+      patch.heldPeak = nextHeldPeak;
+    }
+    if (iosSyncedOutput !== this.snapshot.outputDevice) {
+      patch.outputDevice = iosSyncedOutput;
+    }
+    if (!safe && !this.snapshot.awaitingHeadphones) {
+      patch.awaitingHeadphones = true;
+    }
+    if (Object.keys(patch).length > 0) {
+      this.update(patch);
+    }
+    if (rig.sampleRate > 0 && prevRate > 0 && rig.sampleRate !== prevRate && this.board) {
+      void this.syncBoard(this.board);
+    }
+  }
+
+  private startPolling(session: number): void {
+    const pollOnce = () => {
       void invoke<NativeRigStatus>('live_rig_status')
-        .then((rig) => {
-          if (session !== this.session) return;
-          if (!rig.running) {
-            this.stopPolling();
-            this.update({
-              status: 'error',
-              error: rig.streamError ?? 'Audio stream stopped unexpectedly. Try selecting a larger buffer size.',
-              rig: null,
-            });
-            return;
-          }
-          const prevRate = this.snapshot.rig?.sampleRate ?? 0;
-          this.recentPeaks.push(rig.inputPeak);
-          if (this.recentPeaks.length > PEAK_HOLD_POLLS) this.recentPeaks.shift();
-          // Do NOT ratchet `STORAGE_BUFFER` upward when the OS temporarily delivers a larger
-          // slice (e.g. iOS screen-dim or WKWebView mixing): keep the user's low-latency target
-          // intact while `rig.bufferFrames` reflects the live running frame count.
-          const iosSyncedOutput = this.syncIosActiveOutput(rig);
-          this.update({
-            rig,
-            ...(rig.osInputGain && !this.osGainWriteInFlight ? { osInputGain: rig.osInputGain } : {}),
-            heldPeak: Math.max(...this.recentPeaks),
-            ...(iosSyncedOutput !== this.snapshot.outputDevice ? { outputDevice: iosSyncedOutput } : {}),
-          });
-          if (rig.sampleRate > 0 && prevRate > 0 && rig.sampleRate !== prevRate && this.board) {
-            void this.syncBoard(this.board);
-          }
-        })
+        .then((rig) => this.handleLiveStatusPoll(session, rig))
         .catch(() => {
           // A missed poll only delays the meter.
         });
-    }, POLL_MS);
+    };
+    this.startVisibilityAwarePolling(pollOnce, () => session === this.session);
   }
 
   private stopPolling(): void {
-    if (this.pollId !== null) {
+    if (this.pollId !== null && typeof window !== 'undefined') {
       window.clearInterval(this.pollId);
       this.pollId = null;
     }
+    this.pollVisibilityUnsub?.();
+    this.pollVisibilityUnsub = null;
   }
 
   private syncIosActiveOutput(rig: NativeRigStatus): string | null {

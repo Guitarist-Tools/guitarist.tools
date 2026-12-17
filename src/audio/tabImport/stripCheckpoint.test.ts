@@ -153,12 +153,45 @@ describe('AI tab import checkpoints', () => {
     expect(await lookupStripRecovery(file, tuning)).toMatchObject({ key, lookupFailed: true, persistent: false });
     await saveStripCheckpoint(key, progress());
     const other = { ...tuning, midiNotes: [64, 59, 55, 50, 45, 38] };
-    expect((await lookupStripRecovery(file, other)).differentTuning).toEqual({ tuning, done: 1, total: 3 });
+    expect(await lookupStripRecovery(file, other)).toMatchObject({
+      differentTuning: { tuning, done: 1, total: 3 },
+      lookupFailed: false,
+      persistent: false,
+    });
     expect(await lookupStripRecovery(file, tuning)).toMatchObject({
       key, checkpoint: progress(), persistent: false, lookupFailed: false,
     });
     vi.stubGlobal('crypto', {});
     expect(await lookupStripRecovery(file, tuning)).toEqual({ lookupFailed: true, persistent: false });
+  });
+
+  it('reads file.arrayBuffer() only once when evaluating multiple candidate tunings', async () => {
+    const file = new File(['score'], 'multi-candidate.pdf');
+    const dropD = { ...tuning, presetId: '6-drop-d', midiNotes: [64, 59, 55, 50, 45, 38] };
+    const dropC = { ...tuning, presetId: '6-drop-c', midiNotes: [62, 57, 53, 48, 43, 36] };
+    const queryTuning = { ...tuning, presetId: 'custom', midiNotes: [64, 59, 55, 50, 45, 34] };
+
+    const rows = new Map<string, { savedAt: number; data: string }>();
+    installMockIndexedDb(rows);
+
+    const p1 = progress();
+    p1.completed[0] = { ...p1.completed[0]!, tuning: dropD };
+    const p2 = progress();
+    p2.completed[0] = { ...p2.completed[0]!, tuning: dropC };
+    rows.set(await stripCheckpointKey(new File(['different-a'], 'a.pdf'), dropD), {
+      savedAt: Date.now(),
+      data: JSON.stringify(p1),
+    });
+    rows.set(await stripCheckpointKey(file, dropC), {
+      savedAt: Date.now() - 100,
+      data: JSON.stringify(p2),
+    });
+
+    const arrayBufferSpy = vi.spyOn(file, 'arrayBuffer');
+    const result = await lookupStripRecovery(file, queryTuning);
+    expect(result.differentTuning).toEqual({ tuning: dropC, done: 1, total: 3 });
+    expect(result.lookupFailed).toBe(false);
+    expect(arrayBufferSpy).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a separate copy in memory if persistence fails and supports discard', async () => {

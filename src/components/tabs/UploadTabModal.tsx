@@ -97,8 +97,11 @@ function formatFolderOptionPath(root: string, folders: readonly TabFolder[], fol
 export interface UploadTabModalProps {
   open: boolean;
   hidden?: boolean;
+  hideBanner?: boolean;
   onHide?: () => void;
   onRestore?: () => void;
+  onParsingChange?: (running: boolean) => void;
+  onAnnounce?: (message: string) => void;
   defaultFolderId: string | null;
   folders: readonly TabFolder[];
   onClose: () => void;
@@ -109,8 +112,11 @@ export interface UploadTabModalProps {
 export function UploadTabModal({
   open,
   hidden = false,
+  hideBanner = false,
   onHide,
   onRestore,
+  onParsingChange,
+  onAnnounce,
   defaultFolderId,
   folders,
   onClose,
@@ -130,6 +136,7 @@ export function UploadTabModal({
   useLayoutEffect(() => { imported.current = onImported; }, [onImported]);
 
   const [targetFolderId, setTargetFolderId] = useState<string>(defaultFolderId ?? '');
+  const [prevDefaultFolderId, setPrevDefaultFolderId] = useState(defaultFolderId);
   const [songTitle, setSongTitle] = useState('');
   const [songArtist, setSongArtist] = useState('');
   const [nameOverride, setTrackName] = useState<string | null>(null);
@@ -152,15 +159,9 @@ export function UploadTabModal({
   const importController = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => importController.current?.abort(), []);
   useEffect(() => {
-    if (!open) return;
-    let active = true;
-    void configuredProviders().then(keys => {
-      if (active) setProviders(keys);
-    }).catch(() => { if (active) setProviders([]); });
-    return () => {
-      active = false;
+    if (!open) {
       importController.current?.abort();
-    };
+    }
   }, [open]);
   const close = () => {
     importController.current?.abort();
@@ -286,6 +287,12 @@ export function UploadTabModal({
   };
 
   const [isParsing, setIsParsing] = useState(false);
+  if (prevDefaultFolderId !== defaultFolderId) {
+    setPrevDefaultFolderId(defaultFolderId);
+    if (!isParsing) {
+      setTargetFolderId(defaultFolderId ?? '');
+    }
+  }
   const [progress, setProgress] = useState<PdfImportProgress | null>(null);
   const [reused, setReused] = useState(0);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -293,6 +300,29 @@ export function UploadTabModal({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const statusRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
+  const statusButtonRef = useRef<HTMLButtonElement | null>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
+  const backgroundButtonRef = useRef<HTMLButtonElement | null>(null);
+  const startedAtRef = useRef<number | null>(null);
+  const prevHiddenRef = useRef(hidden);
+  const prevParsingRef = useRef(isParsing);
+
+  useEffect(() => {
+    onParsingChange?.(isParsing);
+  }, [isParsing, onParsingChange]);
+
+  useEffect(() => {
+    if (!open || hidden || isParsing) return;
+    let active = true;
+    void configuredProviders().then(keys => {
+      if (active) setProviders(keys);
+    }).catch(() => {
+      if (active) setProviders([]);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, hidden, isParsing]);
 
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView({ block: 'nearest' });
@@ -300,13 +330,52 @@ export function UploadTabModal({
   }, [isParsing, error, hidden]);
 
   useEffect(() => {
-    if (!isParsing) return;
-    const started = Date.now();
-    const id = window.setInterval(() => {
-      setElapsedSec(Math.floor((Date.now() - started) / 1000));
-    }, 500);
-    return () => window.clearInterval(id);
-  }, [isParsing]);
+    if (!isParsing) {
+      startedAtRef.current = null;
+      return;
+    }
+    if (startedAtRef.current === null) {
+      startedAtRef.current = Date.now();
+    }
+    if (hidden) return;
+    const updateElapsed = () => {
+      if (startedAtRef.current !== null) {
+        setElapsedSec(Math.floor((Date.now() - startedAtRef.current) / 1000));
+      }
+    };
+    const syncId = window.setTimeout(updateElapsed, 0);
+    const intervalId = window.setInterval(updateElapsed, 500);
+    return () => {
+      window.clearTimeout(syncId);
+      window.clearInterval(intervalId);
+    };
+  }, [isParsing, hidden]);
+
+  useEffect(() => {
+    const wasVisible = !prevHiddenRef.current;
+    prevHiddenRef.current = hidden;
+    if (wasVisible && hidden && !hideBanner) {
+      statusButtonRef.current?.focus();
+    }
+  }, [hidden, hideBanner]);
+
+  useEffect(() => {
+    const startedParsing = !prevParsingRef.current && isParsing;
+    prevParsingRef.current = isParsing;
+    if (!startedParsing || hidden) return;
+    const active = document.activeElement;
+    const focusLost =
+      !(active instanceof HTMLElement) ||
+      active === document.body ||
+      active.tagName === 'DIALOG' ||
+      Boolean(active.closest('[hidden]')) ||
+      ('disabled' in active && Boolean((active as HTMLButtonElement).disabled));
+    if (focusLost) {
+      (backgroundButtonRef.current ?? cancelButtonRef.current ?? statusRef.current)?.focus({
+        preventScroll: true,
+      });
+    }
+  }, [isParsing, hidden]);
 
   const acceptTabFile = (file: File | null) => {
     setError(null);
@@ -380,6 +449,7 @@ export function UploadTabModal({
     let sourceFileName: string | undefined;
 
     try {
+      startedAtRef.current = Date.now();
       setIsParsing(true);
       setElapsedSec(0);
       setReused(checkpoint && (resumeInFooter || retryWithAi || forceAi)
@@ -529,15 +599,34 @@ export function UploadTabModal({
 
   const done = checkpoint ? Object.keys(checkpoint.completed).length : 0;
   const total = checkpoint?.labels.length ?? progress?.totalStrips;
+  const importDisplayName = selectedFile?.name || songTitle.trim() || t('tabs.newTab');
+  const backgroundMilestone = useMemo(() => {
+    if (!hidden) return '';
+    const stateText = isParsing
+      ? total !== undefined && total > 1 && done > 0
+        ? t('tabs.stripsComplete', { done, total })
+        : t('tabs.importRunning')
+      : t('tabs.importAttention');
+    return [t('tabs.importActivity'), importDisplayName, stateText].filter(Boolean).join(' · ');
+  }, [hidden, isParsing, done, total, importDisplayName, t]);
+
+  useEffect(() => {
+    onAnnounce?.(backgroundMilestone);
+  }, [backgroundMilestone, onAnnounce]);
+
   if (hidden && onRestore) {
-    return <TabImportStatus
-      state={isParsing ? 'running' : 'attention'}
-      name={selectedFile?.name ?? songTitle}
-      current={progress?.currentStrip}
-      done={done}
-      total={total}
-      onOpen={onRestore}
-    />;
+    if (hideBanner) return null;
+    return (
+      <TabImportStatus
+        state={isParsing ? 'running' : 'attention'}
+        name={importDisplayName}
+        current={progress?.currentStrip}
+        done={done}
+        total={total}
+        onOpen={onRestore}
+        openButtonRef={statusButtonRef}
+      />
+    );
   }
 
   const bpmHelpId = `${idPrefix}-bpm-help`;
@@ -550,11 +639,11 @@ export function UploadTabModal({
       onClose={isParsing && onHide ? onHide : close}
       footer={
         <>
-          <Button variant="ghost" onClick={close}>
+          <Button ref={cancelButtonRef} variant="ghost" onClick={close}>
             {t('common.cancel')}
           </Button>
           {isParsing && onHide ? (
-            <Button variant="primary" icon="expand_more" onClick={onHide}>
+            <Button ref={backgroundButtonRef} variant="primary" icon="expand_more" onClick={onHide}>
               {t('tabs.importBackground')}
             </Button>
           ) : (
@@ -617,7 +706,7 @@ export function UploadTabModal({
             </Button>
           </div>
         )}
-        {!isParsing && !inspecting && lookupFailed && (
+        {!isParsing && !inspecting && lookupFailed && !differentTuning && (
           <div className={styles.errorBox} role="alert">{t('tabs.importLookupFailed')}</div>
         )}
 
@@ -856,13 +945,11 @@ export function UploadTabModal({
       {progress && isParsing && (
         <div
           ref={statusRef}
+          tabIndex={-1}
           className={styles.running}
-          role="status"
-          aria-live="polite"
-          aria-label={t('ui.progress')}
         >
           <div className={styles.evidence}>
-            <strong>{selectedFile?.name ?? songTitle}</strong>
+            <strong>{importDisplayName}</strong>
             {visualFile && (
               <span>{formatTuningShortName(tabTuning, savedTunings)} · {getTuningStringsLowToHigh(tabTuning).map(s => s.label).join(' ')}</span>
             )}
@@ -876,9 +963,16 @@ export function UploadTabModal({
                 className={styles.statusDot + ' ' + styles.statusDotLive}
                 aria-hidden="true"
               />
-              <span className={styles.statusMessage}>{progress.message}</span>
+              <span
+                className={styles.statusMessage}
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                {progress.message}
+              </span>
             </div>
-            <div className={`${styles.statusMeta} mono-tabular`}>
+            <div className={`${styles.statusMeta} mono-tabular`} aria-live="off">
               {progress.model && <span className={styles.modelPill}>{progress.model}</span>}
               {typeof progress.charsReceived === 'number' && progress.charsReceived > 0 && (
                 <span>
@@ -896,7 +990,7 @@ export function UploadTabModal({
             </strong>
           )}
           {progress.logs.length > 0 && (
-            <ul className={`${styles.statusLog} mono-tabular`}>
+            <ul className={`${styles.statusLog} mono-tabular`} aria-live="off">
               {progress.logs.slice(-4).map((line, idx) => (
                 <li key={idx}>{line}</li>
               ))}

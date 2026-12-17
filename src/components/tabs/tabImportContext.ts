@@ -12,6 +12,7 @@ export type TabImportSession =
       defaultFolderId: string | null;
       locationKey: string;
       hidden: boolean;
+      running: boolean;
       onImported?: TabImportRequest['onImported'];
     }
   | { kind: 'saved'; id: string; name: string };

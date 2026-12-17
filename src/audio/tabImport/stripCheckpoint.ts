@@ -33,13 +33,37 @@ const MAX_FRET = 24;
 interface Snapshot { savedAt: number; data: string }
 const fallback = new Map<string, Snapshot>();
 
+const UTF8_ENCODER = new TextEncoder();
+
+async function readCheckedFileBytes(file: File): Promise<Uint8Array> {
+  if (file.size > MAX_INLINE_PDF_BYTES) throw new RangeError('PDF exceeds the AI import limit.');
+  return new Uint8Array(await file.arrayBuffer());
+}
+
+async function hashCheckpointBytes(
+  fileBytes: Uint8Array,
+  tuning: GuitarTuningConfig,
+  staffPage = 1,
+): Promise<string> {
+  const context = JSON.stringify([
+    SCHEMA_VERSION,
+    tuning.stringCount,
+    tuning.midiNotes,
+    inferTuningInstrument(tuning),
+    staffPage,
+  ]);
+  const prefix = UTF8_ENCODER.encode(context);
+  const combined = new Uint8Array(prefix.byteLength + fileBytes.byteLength);
+  combined.set(prefix, 0);
+  combined.set(fileBytes, prefix.byteLength);
+  const digest = await crypto.subtle.digest('SHA-256', combined);
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+
 /** Version the strip layout and parsing contract. Provider changes are valid retries. */
 export async function stripCheckpointKey(file: File, tuning: GuitarTuningConfig, staffPage = 1): Promise<string> {
-  if (file.size > MAX_INLINE_PDF_BYTES) throw new RangeError('PDF exceeds the AI import limit.');
-  const context = JSON.stringify([SCHEMA_VERSION, tuning.stringCount, tuning.midiNotes, inferTuningInstrument(tuning), staffPage]);
-  const bytes = await new Blob([context, file]).arrayBuffer();
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+  const fileBytes = await readCheckedFileBytes(file);
+  return hashCheckpointBytes(fileBytes, tuning, staffPage);
 }
 
 function validNote(note: PdfTabParseResult['bars'][number]['columns'][number]['notes'][number], maxStrings: number): boolean {
@@ -210,7 +234,9 @@ export async function lookupStripRecovery(
   }
 
   try {
-    const key = await stripCheckpointKey(file, tuning, staffPage);
+    const fileBytes = await readCheckedFileBytes(file);
+    if (signal?.aborted) return result;
+    const key = await hashCheckpointBytes(fileBytes, tuning, staffPage);
     if (signal?.aborted) return result;
     result.key = key;
     result.checkpoint = await inOrder(() => readCheckpoint(key, consider)).catch(() => {
@@ -221,16 +247,17 @@ export async function lookupStripRecovery(
     if (result.checkpoint || signal?.aborted) return result;
     fallback.forEach((row, id) => consider(id, row));
 
-    // A different PDF may use the same tuning. Hash once per set of pitches.
+    // A different PDF may use the same tuning. Hash once per set of pitches using the single read buffer.
     const keys = new Map<string, string>();
     for (const candidate of candidates.sort((a, b) => b.savedAt - a.savedAt)) {
       if (signal?.aborted) break;
       const { tuning: other, done, total } = candidate;
       const signature = JSON.stringify([inferTuningInstrument(other), other.midiNotes]);
-      const digest = keys.get(signature) ?? await stripCheckpointKey(file, other, staffPage);
+      const digest = keys.get(signature) ?? await hashCheckpointBytes(fileBytes, other, staffPage);
       keys.set(signature, digest);
       if (candidate.key === digest) {
         result.differentTuning = { tuning: other, done, total };
+        result.lookupFailed = false;
         break;
       }
     }

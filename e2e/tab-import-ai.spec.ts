@@ -327,14 +327,17 @@ test('dismissing a running PDF import keeps it alive across routes until Open ta
   // A real backdrop click covers both native light-dismiss and the pointer fallback.
   await page.mouse.click(5, 5);
   await expect(modal).toBeHidden();
+  await expect(status).toBeFocused();
   await expect(status).toHaveAccessibleName(/scan\.pdf.*Strip 2.*1 of 3 strips complete/i);
   await status.click();
   await expect(modal).toContainText('1 of 3 strips complete');
   await page.keyboard.press('Escape');
   await expect(modal).toBeHidden();
+  await expect(status).toBeFocused();
   await status.click();
   await modal.getByRole('button', { name: 'Close dialog' }).click();
   await expect(modal).toBeHidden();
+  await expect(status).toBeFocused();
   await expect(status).toBeVisible();
 
   await page.getByRole('navigation', { name: 'Primary', exact: true })
@@ -458,6 +461,51 @@ test.describe('Background PDF import on phones', () => {
     await expect(modal.getByRole('button', { name: 'Retry missing strips' })).toBeEnabled();
     expect((await streams(page)).map(s => s.strip)).toEqual([1, 2, 3]);
     expect(await savedTabs(page)).toEqual([]);
+  });
+
+  test('phone landscape deduplicates safe-area padding across GlobalRigBar, TabImportStatus, and main', async ({ page }) => {
+    const { modal, status } = await startHeldPdf(page, { failSecond: true });
+    await page.setViewportSize({ width: 852, height: 393 });
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--safe-top', '20px');
+    });
+    await modal.getByRole('button', { name: 'Run in background' }).tap();
+    await expect(modal).toBeHidden();
+    await expect(status).toBeVisible();
+
+    const landscapeMetrics = await page.evaluate(() => {
+      const rig = document.querySelector('[aria-label="Active global rig"]');
+      const banner = document.querySelector('[data-tab-import]');
+      const main = document.getElementById('main-content');
+      const rail = document.querySelector('nav[data-mobile-nav="true"]');
+      if (!rig || !banner || !main || !rail) return null;
+      const rigRect = rig.getBoundingClientRect();
+      const bannerRect = banner.getBoundingClientRect();
+      const mainRect = main.getBoundingClientRect();
+      const railRect = rail.getBoundingClientRect();
+      return {
+        bannerPaddingTop: parseFloat(getComputedStyle(banner).paddingTop),
+        mainPaddingTop: parseFloat(getComputedStyle(main).paddingTop),
+        bannerBelowRig: bannerRect.top >= rigRect.bottom - 1,
+        mainBelowBanner: mainRect.top >= bannerRect.bottom - 1,
+        bannerClearOfRail: bannerRect.left >= railRect.right - 1,
+      };
+    });
+    expect(landscapeMetrics).not.toBeNull();
+    expect(landscapeMetrics!.bannerPaddingTop).toBe(0);
+    expect(landscapeMetrics!.mainPaddingTop).toBeLessThanOrEqual(10);
+    expect(landscapeMetrics!.bannerBelowRig).toBe(true);
+    expect(landscapeMetrics!.mainBelowBanner).toBe(true);
+    expect(landscapeMetrics!.bannerClearOfRail).toBe(true);
+
+    // Transition to attention and verify WCAG 2.1 AA on the status banner
+    await page.evaluate(() => (window as unknown as AiHarness).finishLate());
+    await expect(status).toHaveAccessibleName(/Needs attention/i);
+    const bannerAxe = await new AxeBuilder({ page })
+      .include('[data-tab-import]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(bannerAxe.violations).toEqual([]);
   });
 });
 

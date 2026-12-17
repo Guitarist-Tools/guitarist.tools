@@ -545,7 +545,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           );
         })()}
 
-        <TabImportProvider>
+        <TabImportProvider hideBanner={mobileImmersive}>
           <main
             id="main-content"
             tabIndex={-1}

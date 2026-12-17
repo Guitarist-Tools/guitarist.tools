@@ -75,6 +75,7 @@ import { DriveModals, type DriveNameModalState } from '../components/tabBuilder/
 import { TabExportMenu } from '../components/tabBuilder/TabExportMenu';
 import { TrackStrip } from '../components/tabBuilder/TrackStrip';
 import { handleTabContextMenu } from '../components/tabBuilder/tabContextMenu';
+import { useTabImport } from '../components/tabs/tabImportContext';
 import { PageHeader } from '../components/ui/PageHeader';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import styles from './TabBuilderPage.module.css';
@@ -83,10 +84,6 @@ const StudyPlayer = lazy(() => import('../components/studies/StudyPlayer').then(
 const TabBuilderEditor = lazyWithRetry(
   () => import('../components/tabBuilder/TabBuilderEditor').then((m) => ({ default: m.TabBuilderEditor })),
   'tab-builder-editor',
-);
-const UploadTabModal = lazyWithRetry(
-  () => import('../components/tabs/UploadTabModal').then((m) => ({ default: m.UploadTabModal })),
-  'upload-tab-modal',
 );
 
 function TabReader({ doc, onEdit, onBack, onCreateExercise }: {
@@ -259,7 +256,7 @@ export default function TabBuilderPage() {
   const [moveTarget, setMoveTarget] = useState<DriveContextTarget | null>(null);
   const [moveFolderId, setMoveFolderId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DriveContextTarget | null>(null);
-  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const tabImport = useTabImport();
 
   const songsFolderId = useMemo(
     () => findSongsFolder(library.folders)?.id ?? null,
@@ -333,11 +330,15 @@ export default function TabBuilderPage() {
   };
 
   const handleImportedTab = (doc: CustomTabDocument) => {
-    upsertTab(doc);
     setActiveView({ kind: 'folder', folderId: doc.folderId });
     openTabInEditor(doc.id);
     showAppToast({ tone: 'info', message: t('tabs.imported', { name: doc.title, bars: doc.bars.length }) });
   };
+
+  const openImport = () => tabImport.open({
+    defaultFolderId: currentFolderId ?? songsFolderId,
+    onImported: handleImportedTab,
+  });
 
   const openCreateFolderModal = (parentId: string | null) => {
     setNameDraft('');
@@ -866,7 +867,7 @@ export default function TabBuilderPage() {
       id: 'upload-tab',
       label: t('tabs.uploadTab'),
       icon: 'upload_file',
-      onSelect: () => setUploadModalOpen(true),
+      onSelect: openImport,
     },
     {
       id: 'new-folder',
@@ -910,7 +911,7 @@ export default function TabBuilderPage() {
             </>
           ) : (
             <>
-              <Button variant="secondary" size="sm" icon="upload_file" onClick={() => setUploadModalOpen(true)}>
+              <Button variant="secondary" size="sm" icon="upload_file" onClick={openImport}>
                 {t('tabs.uploadTab')}
               </Button>
               <Button variant="secondary" size="sm" icon="create_new_folder" onClick={() => openCreateFolderModal(currentFolderId)}>
@@ -1115,7 +1116,7 @@ export default function TabBuilderPage() {
                     <Button variant="primary" size="sm" icon="add" onClick={handleCreateTab}>
                       {t('tabs.newTabHere')}
                     </Button>
-                    <Button variant="secondary" size="sm" icon="upload_file" onClick={() => setUploadModalOpen(true)}>
+                    <Button variant="secondary" size="sm" icon="upload_file" onClick={openImport}>
                       {t('tabs.uploadTab')}
                     </Button>
                     <Button
@@ -1257,19 +1258,6 @@ export default function TabBuilderPage() {
         onCancelDelete={() => setDeleteTarget(null)}
         onConfirmDelete={handleConfirmDelete}
       />
-
-      {uploadModalOpen && (
-        <Suspense fallback={null}>
-          <UploadTabModal
-            key={`${uploadModalOpen}-${currentFolderId ?? songsFolderId ?? 'root'}`}
-            open={uploadModalOpen}
-            defaultFolderId={currentFolderId ?? songsFolderId}
-            folders={library.folders}
-            onClose={() => setUploadModalOpen(false)}
-            onImported={handleImportedTab}
-          />
-        </Suspense>
-      )}
 
       <MobileActionSheet
         open={driveSheetOpen}

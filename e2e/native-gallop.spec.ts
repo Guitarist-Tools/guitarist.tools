@@ -148,14 +148,14 @@ test('mobile Gallop places compact Timing right after Waveform, followed by Metr
     expect(landscapeCanvas.width).toBe(landscapeCanvas.expectedW);
     expect(landscapeCanvas.height).toBe(landscapeCanvas.expectedH);
 
-    // Desktop viewport preserves original order, restores idle hint, and resizes canvas back up
+    // Desktop viewport keeps Timing directly under Waveform, restores idle hint, and resizes canvas back up
     await page.setViewportSize({ width: 1280, height: 820 });
     await expect.poll(getHeadings).toEqual([
       'NWOBHM Gallop',
       'Waveform and beat grid (1 bar)',
+      'Timing',
       'Audio input',
       'Metronome',
-      'Timing',
     ]);
     await expect(page.locator('[class*="telemetryIdleHint"]')).toBeVisible();
     await expect.poll(() =>
@@ -228,9 +228,9 @@ test('native mobile Gallop places compact Timing right after Waveform and shows 
     await expect.poll(async () => (await getHeadings()).slice(0, 5)).toEqual([
       'NWOBHM Gallop',
       'Waveform and beat grid (1 bar)',
+      'Timing',
       'Audio interface',
       'Metronome',
-      'Timing',
     ]);
     errors.assertClean();
   } finally {

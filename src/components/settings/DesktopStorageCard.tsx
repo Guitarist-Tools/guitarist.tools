@@ -19,6 +19,7 @@ import {
 } from '../../state/tabLibraryDb';
 import { clearSongsLibraryCache } from '../../tracks/songsLibraryCache';
 import { Badge, Button, Card } from '../ui/Primitives';
+import { useTabImport } from '../tabs/tabImportContext';
 import styles from '../../pages/SettingsPage.module.css';
 
 /**
@@ -28,6 +29,7 @@ import styles from '../../pages/SettingsPage.module.css';
  */
 export function DesktopStorageCard() {
   const { t } = useI18n();
+  const tabImport = useTabImport();
   const { reloadFromDesktopStorage } = usePractice();
   const [info, setInfo] = useState<DesktopStorageInfo | null>(null);
   const [customPath, setCustomPath] = useState('');
@@ -59,6 +61,7 @@ export function DesktopStorageCard() {
 
   const handleApplyFolder = async () => {
     if (!customPath.trim()) return;
+    tabImport.reset();
     setBusy(true);
     setNotice(null);
     try {
@@ -93,6 +96,7 @@ export function DesktopStorageCard() {
   };
 
   const handleResetDefault = async () => {
+    tabImport.reset();
     setBusy(true);
     setNotice(null);
     try {

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { StripRecovery } from '../../audio/pdfTabImporter';
 import {
-  clearStripCheckpoint, isStripCheckpointPersistent, loadStripCheckpoint, MAX_INLINE_PDF_BYTES,
-  saveStripCheckpoint, stripCheckpointKey, type StripCheckpoint,
+  clearStripCheckpoint, lookupStripRecovery, MAX_INLINE_PDF_BYTES,
+  saveStripCheckpoint, type StripRecoveryLookup,
 } from '../../audio/tabImport/stripCheckpoint';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 
@@ -12,11 +12,8 @@ interface Source {
   staffPage?: number;
 }
 
-interface Loaded {
+interface Loaded extends StripRecoveryLookup {
   source: Source;
-  key?: string;
-  checkpoint?: StripCheckpoint;
-  persistent: boolean;
 }
 
 /** Match by file contents and physical pitches, independently of the chosen provider. */
@@ -31,17 +28,13 @@ export function useStripRecovery(file: File | null, tuning: GuitarTuningConfig, 
 
   useEffect(() => {
     if (!source) return;
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     const { file, tuning, staffPage } = source;
-    void stripCheckpointKey(file, tuning, staffPage).then(async key => {
-      if (!active) return;
-      const checkpoint = await loadStripCheckpoint(key);
-      if (active) setLoaded({ source, key, checkpoint, persistent: isStripCheckpointPersistent(key) });
-    }).catch(() => {
-      // Without a reliable file fingerprint reuse results only in this dialog.
-      if (active) setLoaded({ source, persistent: false });
+    void lookupStripRecovery(file, tuning, staffPage, signal).then(result => {
+      if (!signal.aborted) setLoaded({ source, ...result });
     });
-    return () => { active = false; };
+    return () => controller.abort();
   }, [source]);
 
   function begin(signal: AbortSignal, only?: number): StripRecovery | undefined {
@@ -54,7 +47,9 @@ export function useStripRecovery(file: File | null, tuning: GuitarTuningConfig, 
       async save(checkpoint) {
         const persistent = key ? await saveStripCheckpoint(key, checkpoint) : false;
         if (!signal.aborted) {
-          setLoaded(prev => (prev?.source === activeSource ? { ...prev, checkpoint, persistent } : prev));
+          setLoaded(prev => prev?.source === activeSource
+            ? { source: activeSource, key, checkpoint, persistent, lookupFailed: false }
+            : prev);
         }
       },
     };
@@ -68,5 +63,6 @@ export function useStripRecovery(file: File | null, tuning: GuitarTuningConfig, 
   }
 
   return { loading: Boolean(source && !current), checkpoint: current?.checkpoint,
-    persistent: current?.persistent ?? false, begin, clear };
+    persistent: current?.persistent ?? false, differentTuning: current?.differentTuning,
+    lookupFailed: current?.lookupFailed ?? false, begin, clear };
 }

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { PedalboardConfig, SavedRigPreset } from '../domain/pedalboard';
+import { DEFAULT_OUTPUT_VOLUME_PCT } from './liveMonitorMath';
 import { getSharedNativeLiveRig, type NativeLiveRigSnapshot } from './nativeLiveRig';
 import { isTauriRuntime } from './nativeRhythmBridge';
 
@@ -16,6 +17,7 @@ export interface LiveRigEngineAdapter {
   start(board: PedalboardConfig): Promise<void>;
   syncBoard(board: PedalboardConfig): Promise<void>;
   confirmHeadphones(): void;
+  setOutputVolumePct?(pct: number): void;
   stop(): Promise<void>;
 }
 
@@ -130,6 +132,11 @@ export class SongLiveRigController {
     this.engine.confirmHeadphones();
   }
 
+  /** Adjusts the global live play-through output volume (`0..100%`) without altering amp gain. */
+  public setOutputVolumePct(pct: number): void {
+    this.engine.setOutputVolumePct?.(pct);
+  }
+
   public subscribeExternalStop = (listener: () => void): (() => void) => {
     this.externalStopListeners.add(listener);
     return () => {
@@ -174,6 +181,7 @@ export class SongLiveRigController {
       prevSnap.awaitingHeadphones === nextSnap.awaitingHeadphones &&
       prevSnap.error === nextSnap.error &&
       prevSnap.loadError === nextSnap.loadError &&
+      prevSnap.outputVolumePct === nextSnap.outputVolumePct &&
       prevLatency === nextLatency
     ) {
       return;
@@ -221,12 +229,14 @@ export interface UseLiveSongRigResult {
   readonly isConnecting: boolean;
   readonly awaitingHeadphones: boolean;
   readonly latencyMs: number | null;
+  readonly outputVolumePct: number;
   readonly error: string | null;
   readonly loadError: string | null;
   readonly isNativeAvailable: boolean;
   readonly selectBypass: () => Promise<void>;
   readonly selectRig: (preset: SavedRigPreset) => Promise<SelectRigOutcome>;
   readonly confirmHeadphones: () => void;
+  readonly setOutputVolumePct: (pct: number) => void;
 }
 
 /** React hook binding Song Studio UI controls to the shared native live NAM rig engine. */
@@ -248,11 +258,13 @@ export function useLiveSongRig(savedRigs: readonly SavedRigPreset[]): UseLiveSon
       state.selectedRigId !== null && rigSnapshot.status === 'live' && rigSnapshot.rig
         ? rigSnapshot.rig.latencyMs
         : null,
+    outputVolumePct: rigSnapshot.outputVolumePct ?? DEFAULT_OUTPUT_VOLUME_PCT,
     error: state.selectedRigId !== null ? rigSnapshot.error : null,
     loadError: state.selectedRigId !== null ? rigSnapshot.loadError : null,
     isNativeAvailable: isTauriRuntime(),
     selectBypass: () => sharedSongLiveRig.selectBypass(),
     selectRig: (preset) => sharedSongLiveRig.selectRig(preset),
     confirmHeadphones: () => sharedSongLiveRig.confirmHeadphones(),
+    setOutputVolumePct: (pct) => sharedSongLiveRig.setOutputVolumePct(pct),
   };
 }

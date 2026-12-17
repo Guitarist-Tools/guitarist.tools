@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
+import re
 import shutil
 import sqlite3
 import threading
+import uuid
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,9 +20,11 @@ from app.errors import (
     ArtworkNotFoundError,
     BeatMapNotFoundError,
     FileTooLargeError,
+    JobBusyError,
     JobNotFoundError,
     SourceAudioUnavailableError,
     StemNotFoundError,
+    TracksError,
     UnsupportedMediaError,
 )
 from app.models import (
@@ -36,6 +44,8 @@ from app.services.artwork import (
     extract_artwork_to_temp,
     prepare_uploaded_artwork_temp,
 )
+
+logger = logging.getLogger(__name__)
 
 CREATE_JOBS_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -107,6 +117,17 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _is_generated_stem(directory: Path, stem: StemMetadata) -> bool:
+    """Only accept the flat output filenames written by the encoder."""
+    path = directory / stem.filename
+    return (
+        re.fullmatch(r"[a-z0-9_-]+", stem.id) is not None
+        and stem.filename == f"{stem.id}.{stem.format.value}"
+        and not path.is_symlink()
+        and path.is_file()
+    )
+
+
 class JobStore:
     """Thread-safe SQLite store and per-job artifact directory manager."""
 
@@ -114,6 +135,8 @@ class JobStore:
         self._database_path = database_path
         self._storage_dir = storage_dir
         self._lock = threading.RLock()
+        self._active_exports: dict[str, int] = {}
+        self._zip_locks: dict[str, threading.Lock] = {}
         self._storage_dir.mkdir(parents=True, exist_ok=True)
         self._database_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
@@ -216,9 +239,12 @@ class JobStore:
         """Delete a job record and its stored media files from disk atomically."""
         with self._lock:
             self.get_job(job_id)
+            if self.is_exporting(job_id):
+                raise JobBusyError("Wait for the ZIP export to finish before deleting this song.")
             with self._connect() as conn:
                 conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
                 conn.commit()
+            self._zip_locks.pop(job_id, None)
             shutil.rmtree(self.job_dir(job_id), ignore_errors=True)
 
     def job_dir(self, job_id: str) -> Path:
@@ -378,6 +404,63 @@ class JobStore:
             raise StemNotFoundError(f"Stem file '{stem.filename}' is missing on disk.")
         return stem, stem_path
 
+    def delete_stem(self, job_id: str, stem_id: str) -> JobRecord:
+        """Remove one encoded stem, retaining the source and re-separation settings."""
+        with self._lock:
+            job = self.get_job(job_id)
+            if job.status != JobStatus.COMPLETED or job.beat_map_status == BeatMapStatus.ANALYZING:
+                raise JobBusyError("Stems can only be deleted from a completed song.")
+
+            if self.is_exporting(job_id):
+                raise JobBusyError("Wait for the ZIP export to finish before deleting a stem.")
+
+            directory = self.stems_dir(job_id)
+            target = next((stem for stem in job.stems if stem.id == stem_id), None)
+            if (
+                target is None
+                or not re.fullmatch(r"[A-Za-z0-9_-]+", job_id)
+                or directory.resolve() != self._storage_dir.resolve() / job_id / "stems"
+                or not _is_generated_stem(directory, target)
+            ):
+                raise StemNotFoundError("No matching generated stem file was found.")
+
+            remaining = tuple(
+                stem.model_copy(update={"is_sub_stem": False, "parent_stem": None})
+                if stem.parent_stem == stem_id
+                else stem
+                for stem in job.stems
+                if stem.id != stem_id
+            )
+            if not any(
+                _is_generated_stem(directory, stem)
+                and (directory / stem.filename).stat().st_size > 0
+                for stem in remaining
+            ):
+                raise TracksError("Keep at least one playable stem in the song.", status_code=409)
+
+            path = directory / target.filename
+            if self.resolve_reseparation_source(job_id).resolve() == path.resolve():
+                raise SourceAudioUnavailableError("Cannot delete the song’s source audio.")
+
+            # Commit first so a failed SQLite write never costs the user audio.
+            try:
+                self.invalidate_stems_zip(job_id)
+                updated = self.update_job(job_id, stems=remaining)
+            except (OSError, sqlite3.Error) as exc:
+                raise TracksError("Could not update the song. The stem file was kept.") from exc
+            try:
+                path.unlink()
+            except OSError as exc:
+                try:
+                    self._save_record(job)
+                except Exception:
+                    logger.exception("Failed to roll back job %s after stem unlink failure", job_id)
+                raise TracksError(
+                    "Could not delete the stem file. Close it and try again.",
+                    status_code=409,
+                ) from exc
+            return updated
+
     def resolve_reseparation_source(self, job_id: str) -> Path:
         """Return reusable source.* or normalized.wav audio path for in-place re-separation."""
         self.get_job(job_id)
@@ -393,22 +476,61 @@ class JobStore:
         )
 
     def invalidate_stems_zip(self, job_id: str) -> None:
-        """Delete cached stem ZIP archives so future exports reflect newly separated stems."""
-        for archive in self.job_dir(job_id).glob("*_stems.zip"):
-            archive.unlink(missing_ok=True)
+        """Delete cached stem ZIP archives and partial temp files so future exports reflect current stems."""
+        job_dir = self.job_dir(job_id)
+        for pattern in ("*_stems.zip", ".*_stems.zip.*.tmp"):
+            for archive in job_dir.glob(pattern):
+                archive.unlink(missing_ok=True)
+
+    def is_exporting(self, job_id: str) -> bool:
+        """Return True while one or more stems ZIP exports are active for this job."""
+        with self._lock:
+            return self._active_exports.get(job_id, 0) > 0
+
+    def _zip_lock(self, job_id: str) -> threading.Lock:
+        with self._lock:
+            lock = self._zip_locks.get(job_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._zip_locks[job_id] = lock
+            return lock
+
+    @contextmanager
+    def exporting_stems(self, job_id: str) -> Iterator[None]:
+        """Ref-count active stems ZIP exports so concurrent downloads succeed while mutations wait."""
+        with self._lock:
+            self._active_exports[job_id] = self._active_exports.get(job_id, 0) + 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                remaining = self._active_exports.get(job_id, 0) - 1
+                if remaining > 0:
+                    self._active_exports[job_id] = remaining
+                else:
+                    self._active_exports.pop(job_id, None)
 
     def build_stems_zip(self, job_id: str) -> Path:
-        """Package all completed stems for a job into a cached ZIP archive."""
+        """Package all completed stems for a job into a cached ZIP archive atomically."""
         job = self.get_job(job_id)
         if not job.stems:
             raise StemNotFoundError(f"Job '{job_id}' has no stems available to download.")
 
         zip_path = self.job_dir(job_id) / f"{Path(job.original_filename).stem}_stems.zip"
-        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for stem in job.stems:
-                stem_path = self.stems_dir(job_id) / stem.filename
-                if stem_path.is_file():
-                    archive.write(stem_path, arcname=stem.filename)
+        with self._zip_lock(job_id):
+            if zip_path.is_file() and zip_path.stat().st_size > 0:
+                return zip_path
+            tmp_path = zip_path.with_name(f".{zip_path.name}.{uuid.uuid4().hex}.tmp")
+            try:
+                with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                    for stem in job.stems:
+                        stem_path = self.stems_dir(job_id) / stem.filename
+                        if stem_path.is_file():
+                            archive.write(stem_path, arcname=stem.filename)
+                os.replace(tmp_path, zip_path)
+            except Exception:
+                tmp_path.unlink(missing_ok=True)
+                raise
         return zip_path
 
     def _init_schema(self) -> None:

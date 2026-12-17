@@ -2,14 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   assessInputLevel,
   clampInputGateDb,
+  clampOutputVolumePct,
   clampTrimDb,
   classifyMonitorLatency,
   computeLearnedGateDb,
   computeLoweredOsGainScalar,
   DEFAULT_INPUT_GATE_DB,
+  DEFAULT_OUTPUT_VOLUME_PCT,
   gateThresholdToMeterPos,
   isInputGateEnabled,
   normalizeInputHumFilter,
+  outputVolumePctToGain,
 } from './liveMonitorMath';
 
 describe('classifyMonitorLatency', () => {
@@ -118,5 +121,23 @@ describe('input cleanup and OS gain helpers', () => {
     // Very loud continuous noise clamps safely at INPUT_GATE_MAX_DB (-20 dB).
     const extreme = computeLearnedGateDb([db(-10)]);
     expect(extreme).toEqual({ gateDb: -20, floorDb: -10 });
+  });
+});
+
+describe('live output volume math', () => {
+  it('clamps output volume percent to 0–100 and defaults safely on bad input', () => {
+    expect(clampOutputVolumePct(-10)).toBe(0);
+    expect(clampOutputVolumePct(150)).toBe(100);
+    expect(clampOutputVolumePct(42.6)).toBe(43);
+    expect(clampOutputVolumePct(Number.NaN)).toBe(DEFAULT_OUTPUT_VOLUME_PCT);
+  });
+
+  it('applies a quadratic audio taper from silence at 0% to maxVolume at 100%', () => {
+    expect(outputVolumePctToGain(0, 1.0)).toBe(0);
+    expect(outputVolumePctToGain(50, 1.0)).toBeCloseTo(0.25, 6);
+    expect(outputVolumePctToGain(100, 1.0)).toBe(1.0);
+    expect(outputVolumePctToGain(100, 0.85)).toBeCloseTo(0.85, 6);
+    expect(outputVolumePctToGain(50, 0.85)).toBeCloseTo(0.2125, 6);
+    expect(outputVolumePctToGain(50, Number.NaN)).toBe(0);
   });
 });

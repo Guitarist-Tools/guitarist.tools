@@ -710,7 +710,6 @@
     min-inline-size: 0;
     position: relative;
     z-index: 1;
-    contain: layout style;
   }
 
   .measureHasLoopHandle {
@@ -855,8 +854,11 @@
     cursor: pointer;
   }
 
-  .colLane:where(:hover) {
-    background: var(--tab-selection);
+  @media (hover: hover) {
+    .sheetContainer:not(.sheetDragging)
+      .colLane:not(.colLaneLooped, .colLaneActive, .colLaneHit, .colLaneMiss):hover {
+      background: var(--tab-selection);
+    }
   }
 
   .colLaneLoopMode {
@@ -949,12 +951,23 @@
   .measureStaffActive,
   .colLaneActive {
     background: var(--tab-selection);
-    box-shadow: var(--tab-playhead);
+  }
+
+  .measureStaffActive::before,
+  .colLaneActive::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    inline-size: 2px;
+    background: var(--tab-accent);
+    pointer-events: none;
+    z-index: 3;
   }
 
   .measureStaffActive.measureStaffLooped,
   .colLaneActive.colLaneLooped {
-    box-shadow: var(--tab-playhead), var(--tab-range-edges);
+    box-shadow: var(--tab-range-edges);
   }
 
   .colLaneHit {

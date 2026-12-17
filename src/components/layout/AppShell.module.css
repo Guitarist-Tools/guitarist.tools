@@ -339,8 +339,42 @@
   .globalRigActions {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-1);
+    gap: var(--space-2);
     flex-shrink: 0;
+  }
+
+  .globalRigVolume {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--text-secondary);
+    font-size: var(--text-2xs);
+    white-space: nowrap;
+  }
+
+  .globalRigVolume :global(.material-symbols-outlined) {
+    --icon-size: 1rem;
+  }
+
+  .globalRigVolumeSlider {
+    inline-size: clamp(4.25rem, 12vw, 6rem);
+    block-size: max(1.75rem, var(--target-size));
+    min-block-size: max(1.75rem, var(--target-size));
+    margin: 0;
+    accent-color: var(--accent-primary);
+    cursor: pointer;
+  }
+
+  .globalRigVolumeSlider:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+
+  .globalRigVolumeValue {
+    display: inline-block;
+    min-inline-size: 2.75em;
+    text-align: end;
+    color: var(--text-primary);
   }
 
   .globalRigConfirmBtn,
@@ -386,8 +420,16 @@
     }
   }
 
+  @media (max-width: 640px) {
+    .globalRigActions {
+      flex-wrap: wrap;
+      max-inline-size: 100%;
+    }
+  }
+
   @media (max-width: 640px), (pointer: coarse) {
     .globalRigInfo,
+    .globalRigVolumeSlider,
     .globalRigConfirmBtn,
     .globalRigBypassBtn {
       min-block-size: max(2.75rem, var(--target-size));
@@ -421,7 +463,14 @@
       padding-block-start: 0.2rem;
     }
 
+    .recoveryNotice ~ [data-tab-import],
+    [data-update-banner] ~ [data-tab-import],
+    .globalRigBar ~ [data-tab-import] {
+      padding-block-start: 0;
+    }
+
     .globalRigInfo,
+    .globalRigVolumeSlider,
     .globalRigConfirmBtn,
     .globalRigBypassBtn {
       min-block-size: max(2rem, var(--target-size));
@@ -637,13 +686,15 @@
       padding-inline: var(--space-3);
     }
 
-    /* Avoid stacking top safe-area inset twice when RecoveryNotice, UpdateBanner or GlobalRigBar already occupies the top edge */
+    /* Avoid stacking top safe-area inset twice when RecoveryNotice, UpdateBanner, GlobalRigBar or TabImportStatus already occupies the top edge */
     .recoveryNotice ~ .main,
     .recoveryNotice ~ .mainFluid,
     .globalRigBar ~ .main,
     .globalRigBar ~ .mainFluid,
     [data-update-banner] ~ .main,
-    [data-update-banner] ~ .mainFluid {
+    [data-update-banner] ~ .mainFluid,
+    [data-tab-import] ~ .main,
+    [data-tab-import] ~ .mainFluid {
       padding-block-start: var(--space-2);
     }
 

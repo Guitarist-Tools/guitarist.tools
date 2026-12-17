@@ -2,6 +2,11 @@
 export const MONITOR_TRIM_MIN_DB = -12;
 export const MONITOR_TRIM_MAX_DB = 12;
 
+/** Live play-through master output volume range, in percent (0–100%). */
+export const OUTPUT_VOLUME_MIN_PCT = 0;
+export const OUTPUT_VOLUME_MAX_PCT = 100;
+export const DEFAULT_OUTPUT_VOLUME_PCT = 100;
+
 /** Front-of-chain input noise gate range (Neural DSP-style), in dBFS. */
 export const INPUT_GATE_MIN_DB = -90;
 export const INPUT_GATE_MAX_DB = -20;
@@ -25,6 +30,21 @@ export function classifyMonitorLatency(latencyMs: number): MonitorLatencyTier {
 export function clampTrimDb(db: number): number {
   if (!Number.isFinite(db)) return 0;
   return Math.min(MONITOR_TRIM_MAX_DB, Math.max(MONITOR_TRIM_MIN_DB, db));
+}
+
+export function clampOutputVolumePct(pct: number): number {
+  if (!Number.isFinite(pct)) return DEFAULT_OUTPUT_VOLUME_PCT;
+  return Math.min(OUTPUT_VOLUME_MAX_PCT, Math.max(OUTPUT_VOLUME_MIN_PCT, Math.round(pct)));
+}
+
+/**
+ * Maps a 0–100% output volume slider onto a linear DSP multiplier using a quadratic audio taper
+ * (`0%` = silence, `50%` ≈ -12 dB, `100%` = `maxVolume`) for smooth headphone control.
+ */
+export function outputVolumePctToGain(pct: number, maxVolume: number): number {
+  const safeMax = Number.isFinite(maxVolume) ? Math.max(0, maxVolume) : 0;
+  const norm = clampOutputVolumePct(pct) / OUTPUT_VOLUME_MAX_PCT;
+  return norm * norm * safeMax;
 }
 
 export function clampInputGateDb(db: number): number {

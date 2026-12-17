@@ -136,6 +136,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const [override, setOverride] = useState<number>();
   const [speed, setSpeed] = useState(100);
   const [loop, setLoop] = useState<boolean>();
+  const [countInOverride, setCountInOverride] = useState<{ base: number; bars: number }>();
   const [loopRange, setLoopRange] = useState<TabLoopRange | null>(null);
   const [analysis, setAnalysis] = useState(false);
   const [chordTabOverride, setChordTabOverride] = useState<boolean>();
@@ -195,6 +196,14 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const clampedTempo = Math.max(20, Math.min(400, tempo));
   const effectiveTempo = clampedTempo * speed / 100;
   const looping = loop ?? study.loop;
+  const countInBars = countInOverride?.base === source.countIn ? countInOverride.bars : source.countIn;
+
+  const handleToggleCountIn = useCallback(() => {
+    setCountInOverride((prev) => {
+      const current = prev?.base === source.countIn ? prev.bars : source.countIn;
+      return { base: source.countIn, bars: current > 0 ? 0 : Math.max(1, source.countIn) };
+    });
+  }, [source.countIn]);
 
   const effectiveLoopRange = useMemo<TabLoopRange | null>(
     () => (looping && tab ? clampTabLoopRange(tab.bars, loopRange) : null),
@@ -231,7 +240,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     baseBpm: clampedTempo,
     speedRatio: speed / 100,
     clickEnabled: click,
-    countInBars: source.countIn,
+    countInBars,
     loopEnabled: looping,
     loopRange: effectiveLoopRange,
     pedalboard: data.pedalboard,
@@ -248,8 +257,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const canStop = useDirectEngine ? directTab.isPlaying || directTab.hasCursor : Boolean(studyPlaying);
 
   useEffect(() => {
-    transport.current?.setMix({ click, backing, metronome });
-  }, [click, backing, metronome]);
+    transport.current?.setMix({ click, backing, metronome, countIn: countInBars });
+  }, [click, backing, metronome, countInBars]);
 
   useLayoutEffect(() => {
     if (!restoreMetronomeFocus.current) return;
@@ -318,7 +327,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
         return;
       }
       priorPass.current = 0;
-      transport.current = playStudy({ ...source, bpm: effectiveTempo, loop: looping, click, backing, metronome }, bounded, data, frame => {
+      transport.current = playStudy({ ...source, bpm: effectiveTempo, countIn: countInBars, loop: looping, click, backing, metronome }, bounded, data, frame => {
         cycles.current += frame.pass - priorPass.current;
         priorPass.current = frame.pass;
         setCursor(prev => (
@@ -346,7 +355,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       finishStudyPlayback();
       setError(true);
     }
-  }, [backing, bounded, capture, chord, click, data, directTab, effectiveTempo, finishStudyPlayback, looping, metronome, onPlayingChange, paused, prepared, source, useDirectEngine]);
+  }, [backing, bounded, capture, chord, click, countInBars, data, directTab, effectiveTempo, finishStudyPlayback, looping, metronome, onPlayingChange, paused, prepared, source, useDirectEngine]);
 
   useImperativeHandle(controlsRef, () => ({ play: startStudyPlayback, stop: stopAll }), [startStudyPlayback, stopAll]);
 
@@ -553,6 +562,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           canStop={canStop}
           looping={looping}
           canToggleLoopLive={useDirectEngine}
+          countInBars={countInBars}
           isPlaying={isPlaying}
           speed={speed}
           effectiveTempo={effectiveTempo}
@@ -564,6 +574,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           onPlayPause={handlePlayPause}
           onStop={stopAll}
           onToggleLoop={handleToggleLoop}
+          onToggleCountIn={handleToggleCountIn}
           onSpeedChange={setSpeed}
           onCreateExerciseClick={onCreateExercise ? handleCreateExerciseClick : undefined}
           showChordTab={Boolean(study.harmony && !editing)}
@@ -577,8 +588,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       </div>
     ),
     [
-      analysis, canStop, editing, effectiveTempo, handleCreateExerciseClick, handlePlayPause,
-      handleToggleLoop, isPlaying, looping, metronomeButton, metronomeExpanded, onCreateExercise,
+      analysis, canStop, countInBars, editing, effectiveTempo, handleCreateExerciseClick, handlePlayPause,
+      handleToggleCountIn, handleToggleLoop, isPlaying, looping, metronomeButton, metronomeExpanded, onCreateExercise,
       preview, running, showChordTab, speed, stopAll, study.harmony, tempoInput, useDirectEngine,
     ],
   );

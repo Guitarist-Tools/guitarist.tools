@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   deleteTrackJobArtwork,
+  deleteTrackStem,
   isValidNativeWavBuffer,
   listAllTrackJobs,
   listTrackJobs,
@@ -40,6 +41,44 @@ describe('isValidNativeWavBuffer', () => {
     };
     Object.setPrototypeOf(fakeLarge, ArrayBuffer.prototype);
     expect(isValidNativeWavBuffer(fakeLarge)).toBe(false);
+  });
+});
+
+describe('deleteTrackStem', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('rejects invalid job IDs and stem IDs before issuing fetch', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    for (const badStem of ['', '.', '..', '../bass', 'Bass', 'bass/extra', 'bass?x=1']) {
+      await expect(deleteTrackStem('http://localhost/api', 'song-1', badStem)).rejects.toThrow(
+        'Invalid stem ID',
+      );
+    }
+    for (const badJob of ['', '.', '..', 'song/1', 'song 1', 'song?x=1']) {
+      await expect(deleteTrackStem('http://localhost/api', badJob, 'bass')).rejects.toThrow(
+        'Invalid job ID',
+      );
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends DELETE /jobs/{jobId}/stems/{stemId} for valid identifiers', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: 'job-e2e_1', stems: [] }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const updated = await deleteTrackStem('http://127.0.0.1:8765/api', 'job-e2e_1', 'lead_guitar');
+    expect(updated.id).toBe('job-e2e_1');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://127.0.0.1:8765/api/jobs/job-e2e_1/stems/lead_guitar');
+    expect(init.method).toBe('DELETE');
   });
 });
 

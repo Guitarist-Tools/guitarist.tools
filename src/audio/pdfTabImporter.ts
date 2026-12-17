@@ -56,6 +56,8 @@ const MAX_BPM = 260;
 const GEMINI_MAX_OUTPUT_TOKENS = 65536;
 
 export interface PdfImportProgress {
+  currentStrip?: number;
+  totalStrips?: number;
   phase: 'encoding' | 'connecting' | 'streaming' | 'parsing' | 'fallback' | 'done';
   model?: string;
   message: string;
@@ -925,7 +927,9 @@ async function attemptStripTranscription(opts: {
       provider: opts.provider,
       tuning: opts.tuning,
       signal: opts.signal,
-      emit: opts.emit,
+      emit: (phase, message, extra, log) => opts.emit(phase, message, {
+        ...extra, currentStrip: opts.index + 1, totalStrips: opts.totalChunks,
+      }, log),
       base64Data: opts.chunk.base64Png,
       mimeType: 'image/png',
       pageIndex: opts.index,

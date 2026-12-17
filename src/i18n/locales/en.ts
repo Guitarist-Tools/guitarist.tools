@@ -3671,6 +3671,8 @@ export const en = {
   'songs.songTimelineAria': 'Song timeline',
   'songs.loopStartAAria': 'Loop start A',
   'songs.loopEndBAria': 'Loop end B',
+  'exercises.otherWorkspaceNotice': '“{name}” belongs to the {workspace} workspace. Switch workspaces to open it.',
+  'exercises.invalidStudyNotice': 'That exercise could not be found.',
 } as const;
 
 export type TranslationKey = keyof typeof en;

@@ -3627,4 +3627,6 @@ export const ja: TranslationDictionary = {
   'songs.songTimelineAria': "曲のタイムライン",
   'songs.loopStartAAria': "ループ開始 A",
   'songs.loopEndBAria': "ループ終了 B",
+  'exercises.otherWorkspaceNotice': "「{name}」は{workspace}ワークスペースに属しています。開くにはワークスペースを切り替えてください。",
+  'exercises.invalidStudyNotice': "その練習は見つかりませんでした。",
 };

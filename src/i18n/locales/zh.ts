@@ -3627,4 +3627,6 @@ export const zh: TranslationDictionary = {
   'songs.songTimelineAria': "歌曲时间轴",
   'songs.loopStartAAria': "循环起点 A",
   'songs.loopEndBAria': "循环终点 B",
+  'exercises.otherWorkspaceNotice': "“{name}”属于 {workspace} 工作区。请切换工作区以打开。",
+  'exercises.invalidStudyNotice': "未找到该练习。",
 };

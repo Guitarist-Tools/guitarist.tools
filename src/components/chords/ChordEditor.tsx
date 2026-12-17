@@ -121,8 +121,11 @@ function QualityPicker({
     const measure = textMeasure.current;
     const picker = measure?.parentElement;
     if (!measure || !picker) return;
+    let lastWidth = -1;
     const updateWidth = () => {
       const width = Math.ceil(measure.getBoundingClientRect().width);
+      if (width === lastWidth) return;
+      lastWidth = width;
       picker.style.setProperty('--quality-text-width', `${width}px`);
     };
     updateWidth();

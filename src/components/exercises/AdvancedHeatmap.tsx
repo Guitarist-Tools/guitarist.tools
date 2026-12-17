@@ -23,6 +23,7 @@ import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/use
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { LivePitchReadoutLeaf } from './LivePitchReadout';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { AdvancedHarmonicControls } from '../fretboard/AdvancedExplorerControls';
 import { ExplorerRadioGroup } from '../fretboard/ExplorerRadioGroup';
@@ -139,7 +140,7 @@ interface AdvancedHeatmapProps {
   readonly workoutContext?: WorkoutContext;
 }
 
-export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatmapProps) {
+export const AdvancedHeatmap = memo(function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatmapProps) {
   const { t } = useI18n();
   const { data } = usePractice();
   const { instrument, effectiveFretCount: numFrets } = useWorkspaceMode();
@@ -154,6 +155,7 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
   const [counts, setCounts] = useState<Readonly<Record<number, number>>>({});
   const session = useRef(new ScaleHeatmapSession());
   const pitch = useLivePitch(listening, {
+    subscribeOnly: true,
     onPickOnset: (atMs) => session.current.recordOnset(atMs),
     onPitchSample: (midi, atMs, frequency) => {
       if (!Number.isInteger(midi) || midi < 0 || midi > 127) return;
@@ -220,7 +222,11 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
     const click = new MetronomeEngine();
     clickRef.current = click;
     click.onTick = info => {
-      if (info.studioTick !== undefined) setPulse(info);
+      if (info.studioTick !== undefined) {
+        setPulse((prev) =>
+          prev?.barIndex === info.barIndex && prev?.studioTick === info.studioTick ? prev : info,
+        );
+      }
     };
     click.onStop = () => {
       setPulse(undefined);
@@ -289,9 +295,17 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
             {listening ? t('heatmap.stopListening') : t('ui.detectNotes')}
           </Button>
           {listening && !pitch.error && (
-            <span className={styles.live}>
-              {pitch.isConnecting ? t('settings.models.connecting') : pitch.noteName ?? t('ui.listen')}
-            </span>
+            <LivePitchReadoutLeaf
+              subscribeReadout={pitch.subscribeReadout}
+              getReadout={pitch.getReadout}
+              fallbackNoteName={pitch.noteName}
+              fallbackFrequency={pitch.frequency}
+              render={(readout) => (
+                <span className={styles.live}>
+                  {pitch.isConnecting ? t('settings.models.connecting') : readout.noteName ?? t('ui.listen')}
+                </span>
+              )}
+            />
           )}
         </div>
       </div>
@@ -343,4 +357,4 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
       </ul>
     </Card>
   );
-}
+});

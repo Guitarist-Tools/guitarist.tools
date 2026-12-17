@@ -508,4 +508,56 @@ describe('AUD-052: Transcription playback zero-re-render isolation & idle timer 
     expect(clearIntervalSpy).toHaveBeenCalled();
     expect(activeIntervals).toHaveLength(0);
   });
+
+  it('AUD-024: useTranscriptionAudio pauses playhead rAF on document.hidden and resumes on visibilitychange', async () => {
+    let hidden = false;
+    const listeners = new Map<string, Set<() => void>>();
+    vi.stubGlobal('document', {
+      get hidden() {
+        return hidden;
+      },
+      addEventListener: (ev: string, fn: () => void) => {
+        if (!listeners.has(ev)) listeners.set(ev, new Set());
+        listeners.get(ev)!.add(fn);
+      },
+      removeEventListener: (ev: string, fn: () => void) => {
+        listeners.get(ev)?.delete(fn);
+      },
+    });
+
+    const buffer = makeAudioBuffer(10);
+    let api!: ReturnType<typeof useTranscriptionAudio>;
+    const Harness = () => {
+      api = useTranscriptionAudio({
+        buffer,
+        duration: 10,
+        savedPosition: 0,
+        start: 0,
+        end: 10,
+        loop: false,
+        speed: 1,
+      });
+      return null;
+    };
+
+    renderComponent(Harness, {});
+    api.play();
+    renderComponent(Harness, {});
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(rafQueue).toHaveLength(1);
+
+    hidden = true;
+    listeners.get('visibilitychange')?.forEach((fn) => fn());
+    expect(rafQueue).toHaveLength(0);
+
+    mockAudioNowSec = 2.5;
+    hidden = false;
+    listeners.get('visibilitychange')?.forEach((fn) => fn());
+    expect(api.getPosition()).toBeCloseTo(2.5, 4);
+    expect(rafQueue).toHaveLength(1);
+
+    resetHookRuntime();
+    expect(listeners.get('visibilitychange')?.size ?? 0).toBe(0);
+  });
 });

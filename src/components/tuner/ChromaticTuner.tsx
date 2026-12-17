@@ -40,8 +40,15 @@ export function ChromaticTuner() {
     isTauriRuntime() ? loadNativeAudioPrefs().monitorEnabled : false,
   );
   const [rawSmoothed, setSmoothed] = useState(IDLE_SMOOTHED);
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const latestPitchRef = useRef<LivePitchSample | null>(null);
   const wakeSmoothingLoopRef = useRef<(() => void) | null>(null);
+  const prevTunerSpeechRef = useRef({
+    connected: false,
+    note: null as string | null,
+    inTune: false,
+    lastSpokenAt: 0,
+  });
   const isConnected = pitch.isListening;
   const smoothed = isConnected ? rawSmoothed : IDLE_SMOOTHED;
   const showMonitorToggle = isTauriRuntime() || (isConnected && pitch.canMonitor);
@@ -154,7 +161,49 @@ export function ChromaticTuner() {
   }, [isConnected]);
   const hasNote = smoothed.midi !== null;
   const inTune = hasNote && Math.abs(smoothed.cents) <= IN_TUNE_CENTS;
+  const detectedNoteLabel = hasNote
+    ? `${NOTES[smoothed.midi! % 12]}${Math.floor(smoothed.midi! / 12) - 1}`
+    : null;
   const tone = !hasNote ? 'idle' : inTune ? 'good' : Math.abs(smoothed.cents) <= 15 ? 'close' : 'off';
+
+  useEffect(() => {
+    const prev = prevTunerSpeechRef.current;
+    if (isConnected !== prev.connected) {
+      prev.connected = isConnected;
+      prev.note = null;
+      prev.inTune = false;
+      prev.lastSpokenAt = Date.now();
+      setLiveAnnouncement(
+        isConnected
+          ? mode.instrument.id === 'bass'
+            ? t('tuner.waitingBass')
+            : t('bend.waitingGuitar')
+          : t('tuner.audioIdle'),
+      );
+      return;
+    }
+    if (!isConnected) return;
+
+    if (!detectedNoteLabel || !inTune) {
+      prev.inTune = false;
+      return;
+    }
+
+    const now = Date.now();
+    const elapsed = now - prev.lastSpokenAt;
+    const noteChanged = detectedNoteLabel !== prev.note;
+    const lockedJustNow = !prev.inTune;
+    if (lockedJustNow || noteChanged) {
+      const delayMs = elapsed >= 900 ? 180 : Math.max(180, 900 - elapsed);
+      const timer = window.setTimeout(() => {
+        prevTunerSpeechRef.current.note = detectedNoteLabel;
+        prevTunerSpeechRef.current.inTune = true;
+        prevTunerSpeechRef.current.lastSpokenAt = Date.now();
+        setLiveAnnouncement(`${detectedNoteLabel} — ${t('tuner.inTune')}`);
+      }, delayMs);
+      return () => window.clearTimeout(timer);
+    }
+  }, [detectedNoteLabel, inTune, isConnected, mode.instrument.id, t]);
 
   const statusText = !isConnected
     ? t('tuner.audioIdle')
@@ -246,13 +295,16 @@ export function ChromaticTuner() {
             <div className={styles.needle} style={{ insetInlineStart: `${gaugePercent}%` }} />
           </div>
 
-          <div className={styles.statusRow} aria-live="polite">
+          <div className={styles.statusRow}>
             <span className={styles.statusLabel}>{statusText}</span>
             <span className={`${styles.centsDetail} mono-tabular`}>
               {hasNote
                 ? `${smoothed.cents > 0 ? '+' : ''}${Math.round(smoothed.cents)}¢ · ${smoothed.hz.toFixed(1)} Hz`
                 : '\u00A0'}
             </span>
+          </div>
+          <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {liveAnnouncement}
           </div>
         </div>
 

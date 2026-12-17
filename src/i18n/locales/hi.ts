@@ -3627,4 +3627,6 @@ export const hi: TranslationDictionary = {
   "songs.songTimelineAria": "गाने की टाइमलाइन",
   "songs.loopStartAAria": "लूप शुरुआत A",
   "songs.loopEndBAria": "लूप अंत B",
+  'exercises.otherWorkspaceNotice': "“{name}” {workspace} कार्यक्षेत्र का है। इसे खोलने के लिए कार्यक्षेत्र बदलें।",
+  'exercises.invalidStudyNotice': "वह अभ्यास नहीं मिला।",
 };

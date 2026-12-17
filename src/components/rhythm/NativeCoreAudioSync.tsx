@@ -447,15 +447,15 @@ export function NativeCoreAudioSync({
         lastPerfTimeRef.current = performance.now();
         if (levelBarRef.current) {
           // Use peak level scaled for Dry DI readability (0.15 full-scale)
-          const pct = Math.min(100, Math.round((ev.peak / 0.15) * 100));
-          levelBarRef.current.style.inlineSize = `${pct}%`;
+          const ratio = Math.min(1, Math.max(0, ev.peak / 0.15));
+          levelBarRef.current.style.transform = `scaleX(${ratio.toFixed(3)})`;
         }
         if (ev.channelPeaks) {
           for (let i = 0; i < 4; i++) {
             const el = chBarRefs.current[i];
             if (el) {
-              const p = Math.min(100, Math.round(((ev.channelPeaks[i] ?? 0) / 0.18) * 100));
-              el.style.inlineSize = `${p}%`;
+              const ratio = Math.min(1, Math.max(0, (ev.channelPeaks[i] ?? 0) / 0.18));
+              el.style.transform = `scaleX(${ratio.toFixed(3)})`;
             }
           }
         }
@@ -797,28 +797,43 @@ export function NativeCoreAudioSync({
     updateBpm(fresh.currentValue);
   }, [updateBpm]);
 
-  const handleRestartWith = (patch: { inDev?: string; outDev?: string; buf?: number; chMode?: string }) => {
-    const nextIn = patch.inDev ?? inputDevice;
-    const nextOut = patch.outDev ?? outputDevice;
-    const nextBuf = patch.buf ?? bufferFrames;
-    const nextCh = patch.chMode ?? channelMode;
-    setInputDevice(nextIn);
-    setOutputDevice(nextOut);
-    setBufferFrames(nextBuf);
-    setChannelMode(nextCh);
-    void startCoreAudio({
-      inDev: nextIn,
-      outDev: nextOut,
-      buf: nextBuf,
-      chMode: nextCh,
-      curBpm: bpm,
-      gate: threshold,
-      trim: fineTrimMs,
-      snd: sound,
-      clickSub: effectiveClickSubdivision,
-      clickPulses: effectiveClickPulses,
-    });
-  };
+  const handleRestartWith = useCallback(
+    (patch: { inDev?: string; outDev?: string; buf?: number; chMode?: string }) => {
+      const nextIn = patch.inDev ?? inputDevice;
+      const nextOut = patch.outDev ?? outputDevice;
+      const nextBuf = patch.buf ?? bufferFrames;
+      const nextCh = patch.chMode ?? channelMode;
+      setInputDevice(nextIn);
+      setOutputDevice(nextOut);
+      setBufferFrames(nextBuf);
+      setChannelMode(nextCh);
+      void startCoreAudio({
+        inDev: nextIn,
+        outDev: nextOut,
+        buf: nextBuf,
+        chMode: nextCh,
+        curBpm: bpm,
+        gate: threshold,
+        trim: fineTrimMs,
+        snd: sound,
+        clickSub: effectiveClickSubdivision,
+        clickPulses: effectiveClickPulses,
+      });
+    },
+    [
+      bpm,
+      bufferFrames,
+      channelMode,
+      effectiveClickPulses,
+      effectiveClickSubdivision,
+      fineTrimMs,
+      inputDevice,
+      outputDevice,
+      sound,
+      startCoreAudio,
+      threshold,
+    ],
+  );
 
   const handleSelectPattern = (nextId: RhythmPatternId) => {
     const nextPat = getRhythmPattern(nextId);
@@ -884,17 +899,58 @@ export function NativeCoreAudioSync({
   const exerciseStats = getExerciseStats(bpmId, data.bpmLogs);
   const gatePercent = Math.min(100, Math.round((threshold / 0.15) * 100));
 
+  const handleResetTiming = useCallback(() => {
+    setJudgments([]);
+    setLastJudgment(null);
+    setSlotGrades({});
+    barGradesRef.current.clear();
+    canvasStateRef.current.markers = [];
+  }, []);
+
+  const handleChangeBufferFrames = useCallback(
+    (frames: number) => {
+      handleRestartWith({ buf: frames });
+    },
+    [handleRestartWith],
+  );
+
+  const handleChangeFineTrimMs = useCallback(
+    (ms: number) => {
+      setFineTrimMs(ms);
+      updateExercisePrefs('gallop', { fineTrimMs: ms });
+      void updateNativeAudioParams({ fineTrimMs: ms });
+    },
+    [updateExercisePrefs],
+  );
+
+  const handleToggleClickVerify = useCallback(() => {
+    if (isClickVerifying) {
+      clickVerifyRef.current = false;
+      setIsClickVerifying(false);
+      return;
+    }
+    setClickSamplesMs([]);
+    clickVerifyRef.current = true;
+    setIsClickVerifying(true);
+    if (!isPlaying) {
+      void (async () => {
+        if (engineRunning) {
+          try {
+            await updateNativeAudioParams({ clickSubdivision: '1/4', clickPulses: [] });
+          } catch {
+            // Continue even if native param sync fails; the effect retries on commit.
+          }
+        }
+        if (mountedRef.current && clickVerifyRef.current) togglePlay();
+      })();
+    }
+  }, [engineRunning, isClickVerifying, isPlaying, togglePlay]);
+
   const timingCard = (
     <TimingTelemetryCard
       stats={stats}
       lastJudgment={lastJudgment}
-      onReset={() => {
-        setJudgments([]);
-        setLastJudgment(null);
-        setSlotGrades({});
-        barGradesRef.current.clear();
-        canvasStateRef.current.markers = [];
-      }}
+      onReset={handleResetTiming}
     />
   );
 
@@ -1425,37 +1481,10 @@ export function NativeCoreAudioSync({
         isEngineRunning={engineRunning}
         isClickVerifying={isClickVerifying}
         clickSamplesMs={clickSamplesMs}
-        onChangeBufferFrames={(frames) => {
-          handleRestartWith({ buf: frames });
-        }}
-        onChangeFineTrimMs={(ms) => {
-          setFineTrimMs(ms);
-          updateExercisePrefs('gallop', { fineTrimMs: ms });
-          void updateNativeAudioParams({ fineTrimMs: ms });
-        }}
+        onChangeBufferFrames={handleChangeBufferFrames}
+        onChangeFineTrimMs={handleChangeFineTrimMs}
         onRunLoopback={runNativeLoopbackTest}
-        onToggleClickVerify={() => {
-          if (isClickVerifying) {
-            clickVerifyRef.current = false;
-            setIsClickVerifying(false);
-            return;
-          }
-          setClickSamplesMs([]);
-          clickVerifyRef.current = true;
-          setIsClickVerifying(true);
-          if (!isPlaying) {
-            void (async () => {
-              if (engineRunning) {
-                try {
-                  await updateNativeAudioParams({ clickSubdivision: '1/4', clickPulses: [] });
-                } catch {
-                  // Continue even if native param sync fails; the effect retries on commit.
-                }
-              }
-              if (mountedRef.current && clickVerifyRef.current) togglePlay();
-            })();
-          }
-        }}
+        onToggleClickVerify={handleToggleClickVerify}
       />
     </div>
   );

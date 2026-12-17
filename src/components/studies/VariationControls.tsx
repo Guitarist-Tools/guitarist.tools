@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import type { ChordSequence } from '../../domain/chordSequence';
 import { newChordId } from '../../domain/chordSequenceDraft';
 import { transposeSequence } from '../../domain/chordTranspose';
@@ -46,7 +46,7 @@ interface Controls extends Settings {
 }
 
 /** Run-only variation toggle and live playback controls (Hold, Next, Save variation). */
-export function VariationControls({ editing, plan, iteration, row, offset, command, ...settings }: Controls) {
+export const VariationControls = memo(function VariationControls({ editing, plan, iteration, row, offset, command, ...settings }: Controls) {
   const { t } = useI18n();
   const { saveChordSequence } = usePractice();
   const [saved, setSaved] = useState<{ sequence: ChordSequence; offset: number }>();
@@ -98,4 +98,4 @@ export function VariationControls({ editing, plan, iteration, row, offset, comma
       </Button>
     </>}
   </div>;
-}
+});

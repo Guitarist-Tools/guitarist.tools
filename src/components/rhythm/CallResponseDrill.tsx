@@ -36,6 +36,7 @@ import {
   type SpeedRampState,
 } from '../../domain/speedRamp';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { LiveSignalMeter } from '../exercises/LivePitchReadout';
 import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
@@ -237,6 +238,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
   }, [pattern.bars]);
 
   const pitch = useLivePitch(listenEnabled, {
+    subscribeOnly: true,
     onPickOnset: (compensatedAtMs) => {
       if (phaseRef.current === 'response' || phaseRef.current === 'call') {
         registerHitOnset(compensatedAtMs);
@@ -730,15 +732,16 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
           </button>
 
           {isConnected && (
-            <div className={styles.signalWrap} title={t('common.signal')}>
-              <span className={styles.signalLabel}>{t('common.signal')}</span>
-              <div className={styles.signalTrack} aria-hidden="true">
-                <div
-                  className={styles.signalFill}
-                  style={{ inlineSize: `${Math.round(pitch.inputLevel * 100)}%` }}
-                />
-              </div>
-            </div>
+            <LiveSignalMeter
+              subscribeReadout={pitch.subscribeReadout}
+              getReadout={pitch.getReadout}
+              fallbackLevel={pitch.inputLevel}
+              wrapClassName={styles.signalWrap}
+              labelClassName={styles.signalLabel}
+              trackClassName={styles.signalTrack}
+              fillClassName={styles.signalFill}
+              label={t('common.signal')}
+            />
           )}
 
           {pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
@@ -796,15 +799,16 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
                   : t('callResp.connectInput', { input: inputShortLabel })}
             </Badge>
             {isConnected && (
-              <div className={styles.signalWrap} title={t('common.signal')}>
-                <span className={styles.signalLabel}>{t('common.signal')}</span>
-                <div className={styles.signalTrack} aria-hidden="true">
-                  <div
-                    className={styles.signalFill}
-                    style={{ inlineSize: `${Math.round(pitch.inputLevel * 100)}%` }}
-                  />
-                </div>
-              </div>
+              <LiveSignalMeter
+                subscribeReadout={pitch.subscribeReadout}
+                getReadout={pitch.getReadout}
+                fallbackLevel={pitch.inputLevel}
+                wrapClassName={styles.signalWrap}
+                labelClassName={styles.signalLabel}
+                trackClassName={styles.signalTrack}
+                fillClassName={styles.signalFill}
+                label={t('common.signal')}
+              />
             )}
           </div>
         )}

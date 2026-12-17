@@ -957,6 +957,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     lanes: [],
     cells: [],
   });
+  const activePlayPosRef = useRef<{ bar: number; step: number } | null>(null);
 
   useLayoutEffect(() => {
     virtualRangeRef.current = { startIdx: renderStart, endIdx: renderEnd };
@@ -989,39 +990,61 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     const colPlayingClass = styles.colPlaying ?? '';
     const cellPlayingClass = styles.cellPlaying ?? '';
     const { lanes, cells } = activePlayElsRef.current;
-    if (colPlayingClass) {
-      for (const el of lanes) {
-        el.classList.remove(colPlayingClass);
-        el.removeAttribute('data-playhead');
-      }
+    const hadTracked = lanes.length > 0 || cells.length > 0;
+    let hadDetached = false;
+    for (const el of lanes) {
+      if (!el.isConnected) hadDetached = true;
+      if (colPlayingClass) el.classList.remove(colPlayingClass);
+      el.removeAttribute('data-playhead');
     }
-    if (cellPlayingClass) {
-      for (const el of cells) {
-        el.classList.remove(cellPlayingClass);
-        el.removeAttribute('data-playhead');
-      }
+    for (const el of cells) {
+      if (!el.isConnected) hadDetached = true;
+      if (cellPlayingClass) el.classList.remove(cellPlayingClass);
+      el.removeAttribute('data-playhead');
     }
-    const residual = surfaceRef.current?.querySelectorAll<HTMLElement>('[data-playhead="true"]');
-    if (residual) {
-      for (let i = 0; i < residual.length; i += 1) {
-        const el = residual[i]!;
-        if (colPlayingClass) el.classList.remove(colPlayingClass);
-        if (cellPlayingClass) el.classList.remove(cellPlayingClass);
-        el.removeAttribute('data-playhead');
+    if (hadDetached || (!hadTracked && activePlayPosRef.current !== null)) {
+      const residual = surfaceRef.current?.querySelectorAll<HTMLElement>('[data-playhead="true"]');
+      if (residual) {
+        for (let i = 0; i < residual.length; i += 1) {
+          const el = residual[i]!;
+          if (colPlayingClass) el.classList.remove(colPlayingClass);
+          if (cellPlayingClass) el.classList.remove(cellPlayingClass);
+          el.removeAttribute('data-playhead');
+        }
       }
     }
     activePlayElsRef.current.lanes = [];
     activePlayElsRef.current.cells = [];
+    activePlayPosRef.current = null;
   }, []);
 
   const applyPlayHighlight = useCallback(
-    (pos: { bar: number; step: number } | null) => {
-      clearPlayHighlight();
-      if (!pos) return;
-      const measureEl = measureElByBarRef.current.get(pos.bar);
-      if (!measureEl) return;
+    (pos: { bar: number; step: number } | null, forceResync = false) => {
       const colPlayingClass = styles.colPlaying ?? '';
       const cellPlayingClass = styles.cellPlaying ?? '';
+      const { lanes, cells } = activePlayElsRef.current;
+      const prevPos = activePlayPosRef.current;
+      if (
+        !forceResync &&
+        pos &&
+        prevPos &&
+        pos.bar === prevPos.bar &&
+        pos.step === prevPos.step &&
+        (lanes.length > 0 || cells.length > 0) &&
+        lanes.every(
+          (el) => el.isConnected && (!colPlayingClass || el.classList.contains(colPlayingClass)),
+        ) &&
+        cells.every(
+          (el) => el.isConnected && (!cellPlayingClass || el.classList.contains(cellPlayingClass)),
+        )
+      ) {
+        return;
+      }
+      clearPlayHighlight();
+      if (!pos) return;
+      activePlayPosRef.current = { bar: pos.bar, step: pos.step };
+      const measureEl = measureElByBarRef.current.get(pos.bar);
+      if (!measureEl) return;
       if (colPlayingClass) {
         const lane = measureEl.querySelector<HTMLElement>(`[data-play-lane="${pos.step}"]`);
         if (lane) {
@@ -1031,9 +1054,9 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
         }
       }
       if (cellPlayingClass) {
-        const cells = measureEl.querySelectorAll<HTMLElement>(`[data-play-note-step="${pos.step}"]`);
-        for (let i = 0; i < cells.length; i += 1) {
-          const cell = cells[i]!;
+        const nextCells = measureEl.querySelectorAll<HTMLElement>(`[data-play-note-step="${pos.step}"]`);
+        for (let i = 0; i < nextCells.length; i += 1) {
+          const cell = nextCells[i]!;
           cell.classList.add(cellPlayingClass);
           cell.setAttribute('data-playhead', 'true');
           activePlayElsRef.current.cells.push(cell);
@@ -1147,13 +1170,13 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       if (Number.isFinite(idx)) nextMap.set(idx, el);
     }
     measureElByBarRef.current = nextMap;
-    applyPlayHighlight(lastPlayPosRef.current);
+    applyPlayHighlight(lastPlayPosRef.current, true);
   }, [subscribePlayCursor, systems, renderStart, renderEnd, bars, selection, loopEnabled, applyPlayHighlight]);
 
   // Re-sync imperative playhead after React updates cell/measure classNames (e.g. matchMap or edit cursor moves).
   useLayoutEffect(() => {
     if (!subscribePlayCursor) return;
-    applyPlayHighlight(lastPlayPosRef.current);
+    applyPlayHighlight(lastPlayPosRef.current, true);
   }, [
     subscribePlayCursor,
     matchMap,

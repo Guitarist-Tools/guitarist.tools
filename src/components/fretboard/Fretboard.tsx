@@ -400,7 +400,7 @@ export const Fretboard = memo(function Fretboard({
   );
 });
 
-export function FretboardLegend({
+export const FretboardLegend = memo(function FretboardLegend({
   showPentatonic,
   showChord,
   showBluesNote,
@@ -437,10 +437,10 @@ export function FretboardLegend({
       )}
     </div>
   );
-}
+});
 
 /** Legend for Scale Heatmap density tiers (in-scale cool-to-hot ramp + outside-scale crimson ramp). */
-export function FretboardHeatmapLegend() {
+export const FretboardHeatmapLegend = memo(function FretboardHeatmapLegend() {
   const { t } = useI18n();
   return (
     <div className={styles.legend}>
@@ -468,4 +468,4 @@ export function FretboardHeatmapLegend() {
       <span className={styles.legendItem}>{t('heatmap.legendHover')}</span>
     </div>
   );
-}
+});

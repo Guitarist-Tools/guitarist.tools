@@ -86,13 +86,13 @@
   .rigName {
     display: inline-flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 7px;
     font-size: 14px;
     font-weight: 700;
     color: var(--text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
   }
 
   .liveDot {
@@ -133,7 +133,9 @@
     font-weight: 800;
     letter-spacing: 0.06em;
     color: var(--text-muted);
-    width: 22px;
+    min-inline-size: 1.5rem;
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .meterTrack {
@@ -145,10 +147,14 @@
   }
 
   .meterFill {
+    inline-size: 100%;
     height: 100%;
     border-radius: 999px;
     background: linear-gradient(90deg, #22c55e 0%, #eab308 78%, #ef4444 100%);
-    transition: width 70ms linear;
+    transform-origin: left center;
+    transform: scaleX(0.04);
+    will-change: transform;
+    transition: transform 70ms linear;
   }
 
   .meterHot {
@@ -158,7 +164,9 @@
   .meterVal {
     font-size: 11px;
     color: var(--text-secondary);
-    width: 34px;
+    min-inline-size: 2.25rem;
+    flex-shrink: 0;
+    white-space: nowrap;
     text-align: right;
   }
 

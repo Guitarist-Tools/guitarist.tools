@@ -87,12 +87,24 @@ function mountJamController(el: JamElements): void {
     if (el.statusEl) el.statusEl.textContent = formatJamStatus(activeTier, activeMix);
   };
 
+  const stopRaf = (): void => {
+    window.cancelAnimationFrame(rafId);
+    rafId = 0;
+  };
+
   const updateProgress = (): void => {
-    if (!audio || audio.paused) return;
+    if (!audio || audio.paused) {
+      rafId = 0;
+      return;
+    }
     const duration = audio.duration && Number.isFinite(audio.duration) ? audio.duration : 10;
-    const pct = Math.min(100, (audio.currentTime / duration) * 100);
-    if (el.progressFill) el.progressFill.style.inlineSize = `${pct.toFixed(1)}%`;
+    const ratio = Math.min(1, Math.max(0, audio.currentTime / duration));
+    if (el.progressFill) el.progressFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
     if (el.timeEl) el.timeEl.textContent = `${formatElapsedTime(audio.currentTime)} / 0:10`;
+    if (typeof document !== 'undefined' && document.hidden) {
+      rafId = 0;
+      return;
+    }
     rafId = window.requestAnimationFrame(updateProgress);
   };
 
@@ -105,9 +117,21 @@ function mountJamController(el: JamElements): void {
       const pauseText = el.playLabel.dataset.labelPause ?? 'Pause Recording';
       el.playLabel.textContent = playing ? pauseText : playText;
     }
-    window.cancelAnimationFrame(rafId);
-    if (playing) rafId = window.requestAnimationFrame(updateProgress);
+    stopRaf();
+    if (playing && (typeof document === 'undefined' || !document.hidden)) {
+      rafId = window.requestAnimationFrame(updateProgress);
+    }
   };
+
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        stopRaf();
+      } else if (audio && !audio.paused && rafId === 0) {
+        updateProgress();
+      }
+    });
+  }
 
   const recoverWithFallback = (load: JamLoadAttempt): Promise<boolean> => {
     if (load.recoveryPromise) return load.recoveryPromise;

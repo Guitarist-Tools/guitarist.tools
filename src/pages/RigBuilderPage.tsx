@@ -653,6 +653,8 @@ export default function RigBuilderPage() {
                 icon={rigJam.recorder.isRecording ? 'stop' : 'fiber_manual_record'}
                 className={rigJam.recorder.isRecording ? undefined : styles.recordHeaderBtn}
                 disabled={rigJam.recorder.phase === 'starting' || rigJam.recorder.isStopping}
+                aria-haspopup={rigJam.recorder.isRecording ? undefined : 'dialog'}
+                aria-expanded={rigJam.recorder.isRecording ? undefined : recordSetupOpen}
                 onClick={() => {
                   if (rigJam.recorder.isRecording) {
                     void rigJam.recorder.stopRecording();
@@ -779,6 +781,8 @@ export default function RigBuilderPage() {
                 size="sm"
                 icon="more_horiz"
                 aria-label={t('rig.presetActions')}
+                aria-haspopup="dialog"
+                aria-expanded={presetSheetOpen}
                 onClick={() => setPresetSheetOpen(true)}
               />
             </div>

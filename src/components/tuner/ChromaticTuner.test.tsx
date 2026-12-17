@@ -74,4 +74,12 @@ describe('ExerciseMonitorControl & ChromaticTuner', () => {
     expect(html).not.toContain('150%');
     expect(html).not.toContain('100%');
   });
+
+  it('omits aria-live from the 60 Hz pitch readout and exposes a gated sr-only live region (AUD-022)', () => {
+    const html = renderWithProviders(createElement(ChromaticTuner));
+    expect(html).not.toMatch(/statusRow[^>]*aria-live/);
+    expect(html).toContain('role="status"');
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain('aria-atomic="true"');
+  });
 });

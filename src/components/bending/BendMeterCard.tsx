@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { BendEvaluationSnapshot, BendPrompt } from '../../domain/bending';
 import { useI18n } from '../../i18n/useI18n';
 import styles from './BendingDrill.module.css';
@@ -16,7 +17,7 @@ interface BendMeterCardProps {
  * Real-time vertical bend pitch ladder, rolling trajectory curve SVG,
  * hold-to-lock progress bar, and milestone screen-reader status region.
  */
-export function BendMeterCard({
+export const BendMeterCard = memo(function BendMeterCard({
   prompt,
   evalSnap,
   trace,
@@ -153,7 +154,7 @@ export function BendMeterCard({
           <div className={styles.holdTrack}>
             <div
               className={`${styles.holdFill} ${evalSnap.zone === 'locked' ? styles.holdFillLocked : ''}`}
-              style={{ width: `${Math.round(evalSnap.holdProgress * 100)}%` }}
+              style={{ transform: `scaleX(${Math.min(1, Math.max(0, evalSnap.holdProgress)).toFixed(3)})` }}
             />
           </div>
           <div className={styles.holdMeta}>
@@ -168,4 +169,4 @@ export function BendMeterCard({
       </div>
     </>
   );
-}
+});

@@ -140,10 +140,13 @@
   }
 
   .chFill {
-    inline-size: 0%;
+    inline-size: 100%;
     block-size: 100%;
     background: var(--status-info);
-    transition: inline-size 45ms linear;
+    transform-origin: left center;
+    transform: scaleX(0);
+    will-change: transform;
+    transition: transform 45ms linear;
   }
 
   .meterLabelRow {
@@ -164,10 +167,13 @@
   }
 
   .levelFill {
-    inline-size: 0%;
+    inline-size: 100%;
     block-size: 100%;
     background: linear-gradient(90deg, var(--status-success), var(--accent-primary));
-    transition: inline-size 40ms linear;
+    transform-origin: left center;
+    transform: scaleX(0);
+    will-change: transform;
+    transition: transform 40ms linear;
   }
 
   .gateMarker {
@@ -179,22 +185,45 @@
 
   .slidersRow {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-    gap: var(--space-3);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    column-gap: var(--space-3);
+    row-gap: var(--space-1);
+    align-items: center;
   }
 
   .sliderField {
+    min-inline-size: 0;
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
     font-size: var(--text-xs);
     color: var(--text-secondary);
+    align-self: stretch;
+  }
+
+  .sliderField input[type='range'] {
+    inline-size: 100%;
+    margin: 0;
   }
 
   .sliderTop {
     display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
+  }
+
+  @supports (grid-template-rows: subgrid) {
+    .sliderField {
+      display: grid;
+      grid-template-rows: subgrid;
+      grid-row: span 2;
+      align-items: center;
+    }
+
+    .sliderField:has(.calHint) {
+      grid-row: span 3;
+    }
   }
 
   .calibrateRow {

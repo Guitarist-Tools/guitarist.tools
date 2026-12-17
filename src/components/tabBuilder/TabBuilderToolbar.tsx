@@ -407,6 +407,7 @@ function DesktopTabBuilderToolbar({
                 <button
                   type="button"
                   className={`${styles.speedPctBtn} ${isSpeedModified ? styles.speedPctBtnModified : ''}`}
+                  aria-label={`${speedPct}% — ${t('songs.clickResetSpeedTitle')}`}
                   title={t('songs.clickResetSpeedTitle')}
                   onClick={() => onChangeSpeedRatio(DEFAULT_TAB_SPEED_RATIO)}
                 >

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { getFloatingViewportBounds } from '../components/tabBuilder/positionPopoverFallback';
 
 export interface ContextMenuCoordsState {
   readonly x: number;
@@ -153,12 +154,15 @@ export function useContextMenuPopover({
         }
       }
     } else {
+      const bounds = getFloatingViewportBounds(8);
+      popover.style.maxInlineSize = `${Math.floor(Math.max(160, bounds.right - bounds.left))}px`;
+      popover.style.maxBlockSize = `${Math.floor(Math.max(120, bounds.bottom - bounds.top))}px`;
       if (!popover.matches(':popover-open')) {
         popover.showPopover();
       }
       const rect = popover.getBoundingClientRect();
-      const clampedX = Math.max(8, Math.min(window.innerWidth - rect.width - 8, menuState.x));
-      const clampedY = Math.max(8, Math.min(window.innerHeight - rect.height - 8, menuState.y));
+      const clampedX = Math.max(bounds.left, Math.min(bounds.right - rect.width, menuState.x));
+      const clampedY = Math.max(bounds.top, Math.min(bounds.bottom - rect.height, menuState.y));
       popover.style.left = `${clampedX}px`;
       popover.style.top = `${clampedY}px`;
     }

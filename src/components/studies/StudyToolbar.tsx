@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { useI18n } from '../../i18n/useI18n';
 import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
@@ -74,13 +74,13 @@ function CountInToggleButton({
  * Reordered, WAI-ARIA grouped transport & tempo toolbar for StudyPlayer matching
  * the Tabs UI mental model: Transport (Play, Stop, Loop, Count-In, Metronome) → Tempo & Speed → Context.
  */
-export function StudyToolbar(props: StudyToolbarProps) {
+export const StudyToolbar = memo(function StudyToolbar(props: StudyToolbarProps) {
   const isPhone = useIsPhone();
   if (isPhone) {
     return <MobileStudyToolbar {...props} />;
   }
   return <DesktopStudyToolbar {...props} />;
-}
+});
 
 function DesktopStudyToolbar({
   running,
@@ -231,6 +231,7 @@ function DesktopStudyToolbar({
             type="button"
             className={`${styles.speedReadout} ${isSpeedModified ? styles.speedReadoutModified : ''} mono-tabular`}
             disabled={speedDisabled}
+            aria-label={`${speed}% — ${t('songs.clickResetSpeedTitle')}`}
             title={t('songs.clickResetSpeedTitle')}
             onClick={() => onSpeedChange(100)}
           >
@@ -417,10 +418,9 @@ function MobileStudyToolbar({
 
         <button
           type="button"
-          className={`${styles.tbBtn} ${styles.mobileSpeedPill}`}
+          className={`${styles.tbBtn} ${styles.mobileSpeedPill} ${controlsOpen || isSpeedModified ? styles.tbBtnActive : ''}`}
           aria-expanded={controlsOpen}
           aria-controls={controlsOpen ? drawerId : undefined}
-          aria-pressed={controlsOpen || isSpeedModified}
           aria-label={`${t('common.speed')} ${speed}% · ${Math.round(effectiveTempo)} BPM`}
           onClick={() => setControlsOpen((prev) => !prev)}
         >

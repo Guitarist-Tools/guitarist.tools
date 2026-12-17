@@ -3627,4 +3627,6 @@ export const ru: TranslationDictionary = {
   "songs.songTimelineAria": "Шкала времени песни",
   "songs.loopStartAAria": "Начало петли A",
   "songs.loopEndBAria": "Конец петли B",
+  'exercises.otherWorkspaceNotice': "«{name}» относится к области {workspace}. Переключите область, чтобы открыть его.",
+  'exercises.invalidStudyNotice': "Не удалось найти это упражнение.",
 };

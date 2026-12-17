@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import type { Fraction } from '../../domain/studies';
 import { useI18n } from '../../i18n/useI18n';
 import { commitNumericDraft, sanitizeNumericDraft } from '../builder/numericDraftUtils';
@@ -87,7 +87,7 @@ interface Props {
  * Tempo input displaying the score's beat unit as a crisp cross-platform SVG
  * note icon alongside a draft-committed, WCAG-accessible BPM spinbutton.
  */
-export function StudyTempo({ beat, value, disabled, onChange }: Props) {
+export const StudyTempo = memo(function StudyTempo({ beat, value, disabled, onChange }: Props) {
   const { t } = useI18n();
   const [n, d] = beat;
   const noteSpec = BEAT_NOTE_MAP.get(n / d);
@@ -164,4 +164,4 @@ export function StudyTempo({ beat, value, disabled, onChange }: Props) {
       BPM
     </label>
   );
-}
+});

@@ -263,6 +263,7 @@ export default function TodayPage() {
               icon="more_horiz"
               aria-label={t('today.moreActions')}
               aria-haspopup="dialog"
+              aria-expanded={moreActionsOpen}
               onClick={() => setMoreActionsOpen(true)}
             />
           ) : (

@@ -312,6 +312,7 @@ export function MobileSongsStudio({
                   : `${t('tabs.rig')}: ${t('songs.bypass')}`
               }
               aria-haspopup="dialog"
+              aria-expanded={rigPickerOpen}
               onClick={() => setRigPickerOpen(true)}
             >
               {liveRig.isLive && <span className={styles.liveDot} aria-hidden="true" />}
@@ -325,6 +326,8 @@ export function MobileSongsStudio({
               size="sm"
               icon="sync"
               className={styles.syncBtn}
+              aria-haspopup="dialog"
+              aria-expanded={syncSheetOpen}
               onClick={() => setSyncSheetOpen(true)}
             >
               {t('songs.sync')}
@@ -396,7 +399,13 @@ export function MobileSongsStudio({
           <p className={styles.emptyHint}>
             {t('songs.syncHint')}
           </p>
-          <Button variant="primary" icon="sync" onClick={() => setSyncSheetOpen(true)}>
+          <Button
+            variant="primary"
+            icon="sync"
+            aria-haspopup="dialog"
+            aria-expanded={syncSheetOpen}
+            onClick={() => setSyncSheetOpen(true)}
+          >
             {t('sync.syncSongsBtn')}
           </Button>
         </div>

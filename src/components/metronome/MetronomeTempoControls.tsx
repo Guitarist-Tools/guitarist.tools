@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { METRONOME_BPM_RANGE, type StudioTempoNote } from '../../domain/studioMetronome';
 import { useI18n } from '../../i18n/useI18n';
 import styles from './MetronomeDeck.module.css';
@@ -21,7 +21,7 @@ interface MetronomeTempoControlsProps {
 }
 
 /** BPM readout with ±1/±5 nudges and Studio ±10% / ÷2 / ×2 multipliers. */
-export function MetronomeTempoControls({
+export const MetronomeTempoControls = memo(function MetronomeTempoControls({
   bpm,
   bpmLabel,
   isStudio,
@@ -119,4 +119,4 @@ export function MetronomeTempoControls({
       </div>
     </div>
   );
-}
+});

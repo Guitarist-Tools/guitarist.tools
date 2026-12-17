@@ -22,6 +22,7 @@ import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/use
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { LivePitchReadoutLeaf } from './LivePitchReadout';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Fretboard } from '../fretboard/Fretboard';
 import { BpmInput } from '../tabs/BpmInput';
@@ -158,7 +159,7 @@ interface GuideTonesProps {
   workoutContext?: WorkoutContext;
 }
 
-export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesProps) {
+export const GuideTones = memo(function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesProps) {
   const { t } = useI18n();
   const { data } = usePractice();
   const { effectiveFretCount, instrument } = useWorkspaceMode();
@@ -179,6 +180,7 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
   const canGrade = useRef(false);
   const backingBus = useRef<GainNode | null>(null);
   const pitch = useLivePitch(listening, {
+    subscribeOnly: true,
     onPitchSample: (midi, ms) => session.current.observe(midi, ms),
   });
   const style = data.exercisePrefs.chords.accidentalStyle;
@@ -247,7 +249,11 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
     engine.setStudioPattern(fourBeatPattern(clickPattern));
     engine.onTick = info => {
       const { beatIndex, studioTick, isBeat } = info;
-      if (studioTick !== undefined) setPulse(info);
+      if (studioTick !== undefined) {
+        setPulse((prev) =>
+          prev?.barIndex === info.barIndex && prev?.studioTick === studioTick ? prev : info,
+        );
+      }
       if (!isBeat) return;
       setBeat(beatIndex);
       if (beatIndex !== 0 || bar === 0) return;
@@ -317,7 +323,17 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
           {t(listening ? 'heatmap.stopListening' : 'ui.detectNotes')}
         </Button>
         {listening && !pitch.error && (
-          <span>{pitch.isConnecting ? t('settings.models.connecting') : pitch.noteName ?? t('ui.listen')}</span>
+          <LivePitchReadoutLeaf
+            subscribeReadout={pitch.subscribeReadout}
+            getReadout={pitch.getReadout}
+            fallbackNoteName={pitch.noteName}
+            fallbackFrequency={pitch.frequency}
+            render={(readout) => (
+              <span>
+                {pitch.isConnecting ? t('settings.models.connecting') : readout.noteName ?? t('ui.listen')}
+              </span>
+            )}
+          />
         )}
       </div>
       <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern}
@@ -349,4 +365,4 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
       <p>{t(target.pc === null ? 'guide.open' : 'guide.hint')}</p>
     </Card>
   );
-}
+});

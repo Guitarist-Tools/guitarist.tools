@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { ScaleHeatmapSnapshot } from '../../domain/scaleHeatmap';
 import { useI18n } from '../../i18n/useI18n';
 import { Button } from '../ui/Primitives';
@@ -9,7 +10,7 @@ export interface ScaleHeatmapStatsProps {
 }
 
 /** Live note-frequency statistics and per-note density breakdown for Scale Heatmap mode. */
-export function ScaleHeatmapStats({ snapshot, onReset }: ScaleHeatmapStatsProps) {
+export const ScaleHeatmapStats = memo(function ScaleHeatmapStats({ snapshot, onReset }: ScaleHeatmapStatsProps) {
   const { t } = useI18n();
   return (
     <section className={styles.panel} aria-label={t('heatmap.statsAria')}>
@@ -95,4 +96,4 @@ export function ScaleHeatmapStats({ snapshot, onReset }: ScaleHeatmapStatsProps)
       </div>
     </section>
   );
-}
+});

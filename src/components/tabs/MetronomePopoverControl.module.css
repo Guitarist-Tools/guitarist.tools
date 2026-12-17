@@ -82,8 +82,9 @@
       17.5rem,
       calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right))
     );
+    max-inline-size: calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right));
     max-block-size: calc(
-      100dvb - 1rem - var(--safe-top) - var(--safe-bottom)
+      100dvb - 1rem - var(--landscape-safe-top) - var(--safe-bottom) - var(--popover-nav-clearance, 0px)
     );
     padding: var(--space-3);
     overflow-y: auto;
@@ -93,15 +94,33 @@
     background: var(--surface-panel);
     color: var(--text-primary);
     box-shadow: var(--surface-highlight), var(--shadow-lg);
+    z-index: 60;
+  }
+
+  @media (max-width: 900px) {
+    .popoverPanel {
+      --popover-nav-clearance: var(--nav-mobile-height);
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .popoverPanel {
+      --popover-nav-clearance: 0px;
+    }
   }
 
   @supports (position-area: block-end) {
     .popoverPanel {
+      position: fixed;
       inset: auto;
       margin: 0;
-      margin-block-start: 0.35rem;
+      margin-block: 0.35rem;
       position-area: block-end span-inline-end;
-      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline, --metronome-fit;
+      max-inline-size: calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right));
+      max-block-size: calc(
+        100dvb - 1rem - var(--landscape-safe-top) - var(--safe-bottom) - var(--popover-nav-clearance, 0px)
+      );
     }
   }
 
@@ -290,4 +309,19 @@
       font-size: var(--text-sm);
     }
   }
+}
+
+/* @position-try rules must sit at top level (outside @layer) per CSS Anchor Positioning spec. */
+@position-try --metronome-fit {
+  position-area: span-all;
+  align-self: safe center;
+  justify-self: safe center;
+  max-inline-size: min(
+    calc(100% - 0.5rem - var(--safe-left) - var(--safe-right)),
+    calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right))
+  );
+  max-block-size: min(
+    calc(100% - 1rem - var(--landscape-safe-top) - var(--safe-bottom) - var(--popover-nav-clearance, 0px)),
+    calc(100dvb - 1rem - var(--landscape-safe-top) - var(--safe-bottom) - var(--popover-nav-clearance, 0px))
+  );
 }

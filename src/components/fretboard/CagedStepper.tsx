@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useIsPhone } from '../../hooks/useIsPhone';
@@ -26,6 +26,7 @@ import {
   createScaleHeatmapNoteGetter,
 } from '../../domain/scaleHeatmap';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { LivePitchReadoutLeaf } from '../exercises/LivePitchReadout';
 import { usePractice } from '../../state/store';
 import { Badge, Button, SegmentedControl } from '../ui/Primitives';
 import { Fretboard, FretboardHeatmapLegend, FretboardLegend } from './Fretboard';
@@ -61,7 +62,7 @@ const LABEL_MODE_OPTIONS: readonly { value: 'notes' | 'intervals'; labelKey: Tra
  * D-shape completion) plus a Free Play Scale Heatmap mode tracking play counts, out-of-scale hits,
  * note-density colors, and hover play-count tooltips.
  */
-export function CagedStepper({
+export const CagedStepper = memo(function CagedStepper({
   config,
   autoListen = false,
   initialDrillMode = 'shapes',
@@ -202,7 +203,9 @@ export function CagedStepper({
     });
   }, []);
 
+  const [liveMidiNote, setLiveMidiNote] = useState<number | null>(null);
   const pitch = useLivePitch(listenEnabled, {
+    subscribeOnly: true,
     onPitchSample: (midiNote, compensatedAtMs, frequencyHz) => {
       if (drillModeRef.current === 'heatmap') {
         if (heatmapSessionRef.current.recordPitchSample(midiNote, compensatedAtMs, frequencyHz)) {
@@ -218,6 +221,21 @@ export function CagedStepper({
       }
     },
   });
+
+  const { getReadout: getPitchReadout, subscribeReadout: subscribePitchReadout } = pitch;
+  useEffect(() => {
+    if (!listenEnabled || !subscribePitchReadout) {
+      setLiveMidiNote(null);
+      return;
+    }
+    const currentMidi = getPitchReadout?.().midiNote ?? null;
+    setLiveMidiNote((prev) => (prev === currentMidi ? prev : currentMidi));
+    return subscribePitchReadout((readout) => {
+      setLiveMidiNote((prev) => (prev === readout.midiNote ? prev : readout.midiNote));
+    });
+  }, [getPitchReadout, listenEnabled, subscribePitchReadout]);
+
+  const effectiveMidiNote = listenEnabled ? (liveMidiNote ?? pitch.midiNote) : null;
 
   const isCurrentShapeHitComplete =
     drillMode === 'shapes' && targetMidiSet.size > 0 && playedCanonical.size >= targetMidiSet.size;
@@ -331,15 +349,15 @@ export function CagedStepper({
   const liveIsWrong =
     drillMode === 'shapes' &&
     listenEnabled &&
-    pitch.midiNote !== null &&
-    matchPlayedMidiToShape(pitch.midiNote, targetMidiSet) === null;
+    effectiveMidiNote !== null &&
+    matchPlayedMidiToShape(effectiveMidiNote, targetMidiSet) === null;
 
   const livePosition = useMemo(
     () =>
-      listenEnabled && pitch.midiNote !== null
-        ? findFretPositionForMidi(pitch.midiNote, activeScopeShape, keyIndex, scaleType, guitarTuning)
+      listenEnabled && effectiveMidiNote !== null
+        ? findFretPositionForMidi(effectiveMidiNote, activeScopeShape, keyIndex, scaleType, guitarTuning)
         : null,
-    [listenEnabled, pitch.midiNote, activeScopeShape, keyIndex, scaleType, guitarTuning],
+    [listenEnabled, effectiveMidiNote, activeScopeShape, keyIndex, scaleType, guitarTuning],
   );
 
   const getNote = useMemo(() => {
@@ -367,7 +385,7 @@ export function CagedStepper({
       showBluesNote,
       tuning: guitarTuning,
       playedMidiNotes: listenEnabled ? playedMidi : undefined,
-      wrongMidiNote: liveIsWrong ? pitch.midiNote : null,
+      wrongMidiNote: liveIsWrong ? effectiveMidiNote : null,
     });
   }, [
     drillMode,
@@ -384,7 +402,7 @@ export function CagedStepper({
     listenEnabled,
     playedMidi,
     liveIsWrong,
-    pitch.midiNote,
+    effectiveMidiNote,
   ]);
 
   const focusFret = useMemo(
@@ -581,28 +599,43 @@ export function CagedStepper({
           {listenEnabled ? (
             <>
               {!isPhone && pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
-              <Badge
-                className="mono-tabular"
-                tone={
-                  pitch.noteName
-                    ? drillMode === 'shapes'
-                      ? liveIsWrong
-                        ? 'danger'
-                        : 'success'
-                      : 'info'
-                    : 'neutral'
-                }
-              >
-                <span style={{ display: 'inline-block', minInlineSize: isPhone ? '8.5rem' : '14.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {pitch.noteName
-                    ? isPhone
-                      ? `${pitch.noteName} · ${drillMode === 'shapes' ? (liveIsWrong ? t('drill.outShapeShort') : t('drill.inShapeShort')) : `${Math.round(pitch.frequency)} Hz`}`
-                      : drillMode === 'shapes'
-                        ? `${t('drill.playingNoteFreq', { note: pitch.noteName, freq: pitch.frequency.toFixed(1) })} · ${liveIsWrong ? t('drill.outsideShape') : t('drill.inShape')}`
-                        : t('drill.playingNoteFreq', { note: pitch.noteName, freq: pitch.frequency.toFixed(1) })
-                    : t('common.listening')}
-                </span>
-              </Badge>
+              <LivePitchReadoutLeaf
+                subscribeReadout={pitch.subscribeReadout}
+                getReadout={pitch.getReadout}
+                fallbackNoteName={pitch.noteName}
+                fallbackFrequency={pitch.frequency}
+                fallbackMidiNote={pitch.midiNote}
+                render={(readout) => {
+                  const wrongNote =
+                    drillMode === 'shapes' &&
+                    readout.midiNote !== null &&
+                    matchPlayedMidiToShape(readout.midiNote, targetMidiSet) === null;
+                  return (
+                    <Badge
+                      className="mono-tabular"
+                      tone={
+                        readout.noteName
+                          ? drillMode === 'shapes'
+                            ? wrongNote
+                              ? 'danger'
+                              : 'success'
+                            : 'info'
+                          : 'neutral'
+                      }
+                    >
+                      <span style={{ display: 'inline-block', minInlineSize: isPhone ? '8.5rem' : '14.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {readout.noteName
+                          ? isPhone
+                            ? `${readout.noteName} · ${drillMode === 'shapes' ? (wrongNote ? t('drill.outShapeShort') : t('drill.inShapeShort')) : `${Math.round(readout.frequency)} Hz`}`
+                            : drillMode === 'shapes'
+                              ? `${t('drill.playingNoteFreq', { note: readout.noteName, freq: readout.frequency.toFixed(1) })} · ${wrongNote ? t('drill.outsideShape') : t('drill.inShape')}`
+                              : t('drill.playingNoteFreq', { note: readout.noteName, freq: readout.frequency.toFixed(1) })
+                          : t('common.listening')}
+                      </span>
+                    </Badge>
+                  );
+                }}
+              />
               {drillMode === 'shapes' && (
                 <>
                   <Badge className="mono-tabular" tone={isCurrentShapeHitComplete ? 'success' : 'accent'}>
@@ -809,4 +842,4 @@ export function CagedStepper({
       )}
     </div>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { buildTopMissedTargets } from '../../domain/practiceActivity';
@@ -32,6 +32,7 @@ import {
 import { playBendReference, TargetPitchDrone } from '../../audio/bendReferenceAudio';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { LivePitchReadoutLeaf, LiveSignalMeter } from '../exercises/LivePitchReadout';
 import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
@@ -139,7 +140,7 @@ function buildBendConfigKey(opts: {
  * pitch tracking, multi-string selection, Start → End note range (Sequential or Random),
  * persisted cross-session preferences, and a target-pitch ear-training drone.
  */
-export function BendingDrill({
+export const BendingDrill = memo(function BendingDrill({
   initialMode,
   initialIntervalId,
   initialStringFilter,
@@ -668,25 +669,54 @@ export function BendingDrill({
   useEffect(() => {
     if (mode !== 'curve' || curveSnap.status !== 'tracking') return;
     let rafId = 0;
+    let cancelled = false;
+    const isHidden = () => typeof document !== 'undefined' && document.hidden;
     const tick = () => {
+      if (cancelled) return;
       const next = curveTrackerRef.current.advanceClock(performance.now());
       latestCurveProgressRef.current = next.progress;
       curvePlayheadListenersRef.current.forEach((fn) => fn(next.progress));
       if (next.justCompleted) {
+        rafId = 0;
         lastCurveStatusRef.current = next.status;
         setCurveSnap(next);
         handleCurveCompletion(next);
         return;
       }
-      if (next.status === 'tracking') {
+      if (next.status === 'tracking' && !isHidden()) {
         rafId = window.requestAnimationFrame(tick);
+      } else {
+        rafId = 0;
       }
     };
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
+    const onVisibilityChange = () => {
+      if (cancelled) return;
+      if (isHidden()) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!rafId) {
+        tick();
+      }
+    };
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (!isHidden()) {
+      rafId = window.requestAnimationFrame(tick);
+    }
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
   }, [curveSnap.status, handleCurveCompletion, mode]);
 
   const pitch = useLivePitch(listenEnabled, {
+    subscribeOnly: true,
     onPitchSample: (_midiNote, compensatedAtMs, frequencyHz) => {
       if (mode === 'curve') {
         const snap = curveTrackerRef.current.update(frequencyHz, compensatedAtMs);
@@ -1151,28 +1181,37 @@ export function BendingDrill({
             <>
               {pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
               {isConnected && (
-                <div className={styles.signalMeterWrap} title={t('common.signal')}>
-                  <span className={styles.signalLabel}>{t('common.signal')}</span>
-                  <div className={styles.signalTrack} aria-hidden="true">
-                    <div
-                      className={styles.signalFill}
-                      style={{ inlineSize: `${Math.round(pitch.inputLevel * 100)}%` }}
-                    />
-                  </div>
-                </div>
+                <LiveSignalMeter
+                  subscribeReadout={pitch.subscribeReadout}
+                  getReadout={pitch.getReadout}
+                  fallbackLevel={pitch.inputLevel}
+                  wrapClassName={styles.signalMeterWrap}
+                  labelClassName={styles.signalLabel}
+                  trackClassName={styles.signalTrack}
+                  fillClassName={styles.signalFill}
+                  label={t('common.signal')}
+                />
               )}
-              <Badge
-                tone={pitch.noteName ? 'info' : hasConnectionError ? 'danger' : 'neutral'}
-                className={`${styles.livePitchBadge} mono-tabular`}
-              >
-                {pitch.noteName
-                  ? `${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
-                  : pitch.isConnecting
-                    ? t('bend.connecting', { input: inputShortLabel })
-                    : hasConnectionError
-                      ? t('bend.inputDisconnected')
-                      : t('bend.waitingGuitar')}
-              </Badge>
+              <LivePitchReadoutLeaf
+                subscribeReadout={pitch.subscribeReadout}
+                getReadout={pitch.getReadout}
+                fallbackNoteName={pitch.noteName}
+                fallbackFrequency={pitch.frequency}
+                render={(readout) => (
+                  <Badge
+                    tone={readout.noteName ? 'info' : hasConnectionError ? 'danger' : 'neutral'}
+                    className={`${styles.livePitchBadge} mono-tabular`}
+                  >
+                    {readout.noteName
+                      ? `${readout.noteName} (${readout.frequency.toFixed(1)} Hz)`
+                      : pitch.isConnecting
+                        ? t('bend.connecting', { input: inputShortLabel })
+                        : hasConnectionError
+                          ? t('bend.inputDisconnected')
+                          : t('bend.waitingGuitar')}
+                  </Badge>
+                )}
+              />
               {pitch.devices.length > 1 && (
                 <select
                   className={styles.compactSelect}
@@ -1360,4 +1399,4 @@ export function BendingDrill({
       </Card>
     </div>
   );
-}
+});

@@ -107,4 +107,24 @@ describe('positionFloatingPopoverFallback', () => {
     positionFloatingPopoverFallback(trigger, closedPopover);
     expect(style).toEqual({});
   });
+
+  it('clamps maxInlineSize and horizontal position inside 820px and 1280px viewports', () => {
+    setupEnvironment(820, 900, false);
+    const trigger = {
+      getBoundingClientRect: () => makeRect(700, 120, 90, 32),
+    } as unknown as HTMLElement;
+
+    const style: Record<string, string> = {};
+    const popover = {
+      matches: () => true,
+      style,
+      getBoundingClientRect: () => makeRect(0, 0, 520, 300),
+    } as unknown as HTMLElement;
+
+    positionFloatingPopoverFallback(trigger, popover, true);
+
+    expect(Number.parseInt(style.maxInlineSize ?? '0', 10)).toBeLessThanOrEqual(820 - 16);
+    expect(Number.parseFloat(style.left!)).toBeGreaterThanOrEqual(8);
+    expect(Number.parseFloat(style.left!) + 520).toBeLessThanOrEqual(820 - 8);
+  });
 });

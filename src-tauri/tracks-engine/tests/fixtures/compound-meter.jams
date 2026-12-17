@@ -1,0 +1,36 @@
+{
+  "file_metadata": {"title": "compound-meter", "duration": 6.5, "jams_version": "0.3.5"},
+  "annotations": [{
+    "namespace": "beat_position",
+    "annotation_metadata": {"data_source": "synthetic", "version": "1"},
+    "data": [
+      {"time": 0, "duration": 0, "value": {"position": 1, "measure": 0, "num_beats": 7, "beat_units": 8}, "confidence": 1},
+      {"time": 0.25, "duration": 0, "value": {"position": 2, "measure": 0, "num_beats": 7, "beat_units": 8}, "confidence": 1},
+      {"time": 0.5, "duration": 0, "value": {"position": 3, "measure": 0, "num_beats": 7, "beat_units": 8}, "confidence": 1},
+      {"time": 0.75, "duration": 0, "value": {"position": 4, "measure": 0, "num_beats": 7, "beat_units": 8}, "confidence": 1},
+      {"time": 1.0, "duration": 0, "value": {"position": 5, "measure": 0, "num_beats": 7, "beat_units": 8}, "confidence": 1},
+      {"time": 1.25, "duration": 0, "value": {"position": 6, "measure": 0, "num_beats": 7, "beat_units": 8}, "confidence": 1},
+      {"time": 1.5, "duration": 0, "value": {"position": 7, "measure": 0, "num_beats": 7, "beat_units": 8}, "confidence": 1},
+      {"time": 1.75, "duration": 0, "value": {"position": 1, "measure": 1, "num_beats": 7, "beat_units": 8}, "confidence": 1},
+      {"time": 2.0, "duration": 0, "value": {"position": 2, "measure": 1, "num_beats": 7, "beat_units": 8}, "confidence": 1},
+      {"time": 2.25, "duration": 0, "value": {"position": 3, "measure": 1, "num_beats": 7, "beat_units": 8}, "confidence": 1},
+      {"time": 2.5, "duration": 0, "value": {"position": 4, "measure": 1, "num_beats": 7, "beat_units": 8}, "confidence": 1},
+      {"time": 2.75, "duration": 0, "value": {"position": 5, "measure": 1, "num_beats": 7, "beat_units": 8}, "confidence": 1},
+      {"time": 3.0, "duration": 0, "value": {"position": 6, "measure": 1, "num_beats": 7, "beat_units": 8}, "confidence": 1},
+      {"time": 3.25, "duration": 0, "value": {"position": 7, "measure": 1, "num_beats": 7, "beat_units": 8}, "confidence": 1},
+      {"time": 3.5, "duration": 0, "value": {"position": 1, "measure": 2, "num_beats": 6, "beat_units": 8}, "confidence": 1},
+      {"time": 3.75, "duration": 0, "value": {"position": 2, "measure": 2, "num_beats": 6, "beat_units": 8}, "confidence": 1},
+      {"time": 4.0, "duration": 0, "value": {"position": 3, "measure": 2, "num_beats": 6, "beat_units": 8}, "confidence": 1},
+      {"time": 4.25, "duration": 0, "value": {"position": 4, "measure": 2, "num_beats": 6, "beat_units": 8}, "confidence": 1},
+      {"time": 4.5, "duration": 0, "value": {"position": 5, "measure": 2, "num_beats": 6, "beat_units": 8}, "confidence": 1},
+      {"time": 4.75, "duration": 0, "value": {"position": 6, "measure": 2, "num_beats": 6, "beat_units": 8}, "confidence": 1},
+      {"time": 5.0, "duration": 0, "value": {"position": 1, "measure": 3, "num_beats": 6, "beat_units": 8}, "confidence": 1},
+      {"time": 5.25, "duration": 0, "value": {"position": 2, "measure": 3, "num_beats": 6, "beat_units": 8}, "confidence": 1},
+      {"time": 5.5, "duration": 0, "value": {"position": 3, "measure": 3, "num_beats": 6, "beat_units": 8}, "confidence": 1},
+      {"time": 5.75, "duration": 0, "value": {"position": 4, "measure": 3, "num_beats": 6, "beat_units": 8}, "confidence": 1},
+      {"time": 6.0, "duration": 0, "value": {"position": 5, "measure": 3, "num_beats": 6, "beat_units": 8}, "confidence": 1},
+      {"time": 6.25, "duration": 0, "value": {"position": 6, "measure": 3, "num_beats": 6, "beat_units": 8}, "confidence": 1}
+    ]
+  }],
+  "sandbox": {}
+}

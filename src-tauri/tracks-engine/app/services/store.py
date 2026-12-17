@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     beat_map_status TEXT NOT NULL DEFAULT 'none',
     median_bpm REAL,
     dominant_beats_per_bar INTEGER,
+    dominant_beat_unit INTEGER NOT NULL DEFAULT 4,
     is_variable_tempo INTEGER NOT NULL DEFAULT 0,
     has_artwork INTEGER NOT NULL DEFAULT 0,
     diagnostics_json TEXT
@@ -97,6 +98,7 @@ SCHEMA_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("beat_map_status", "TEXT NOT NULL DEFAULT 'none'"),
     ("median_bpm", "REAL"),
     ("dominant_beats_per_bar", "INTEGER"),
+    ("dominant_beat_unit", "INTEGER NOT NULL DEFAULT 4"),
     ("is_variable_tempo", "INTEGER NOT NULL DEFAULT 0"),
     ("has_artwork", "INTEGER NOT NULL DEFAULT 0"),
     ("diagnostics_json", "TEXT"),
@@ -357,29 +359,49 @@ class JobStore:
             except ArtworkNotFoundError:
                 continue
 
-    def save_beat_map(self, job_id: str, beat_map: BeatMap) -> JobRecord:
-        """Persist a job's BeatMap JSON atomically and sync summary fields in SQLite."""
-        self.get_job(job_id)
-        path = self.beat_map_path(job_id)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = path.with_suffix(".json.tmp")
-        tmp_path.write_text(beat_map.model_dump_json(indent=2), encoding="utf-8")
-        tmp_path.replace(path)
-        return self.update_job(
-            job_id,
-            beat_map_status=BeatMapStatus.READY,
-            median_bpm=beat_map.median_bpm if beat_map.beats else None,
-            dominant_beats_per_bar=beat_map.dominant_beats_per_bar if beat_map.beats else None,
-            is_variable_tempo=beat_map.is_variable_tempo,
-        )
+    def save_beat_map(
+        self, job_id: str, beat_map: BeatMap, *, expected_revision: int | None = None
+    ) -> JobRecord:
+        """Commit the map and library summary together. Reject stale editor and tracker writes."""
+        with self._lock:
+            self.get_job(job_id)
+            path = self.beat_map_path(job_id)
+            previous = path.read_bytes() if path.is_file() else None
+            # An initial detection expects no saved map. A slower concurrent
+            # tracker must never replace a map the user has already edited.
+            current = BeatMap.model_validate_json(previous).revision if previous else None
+            if current != expected_revision:
+                raise JobBusyError("The beat grid changed. Reopen it before saving.")
+
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = path.with_suffix(".json.tmp")
+            tmp_path.write_text(beat_map.model_dump_json(indent=2), encoding="utf-8")
+            tmp_path.replace(path)
+            try:
+                return self.update_job(
+                    job_id,
+                    beat_map_status=BeatMapStatus.READY,
+                    median_bpm=beat_map.median_bpm if beat_map.beats else None,
+                    dominant_beats_per_bar=beat_map.dominant_beats_per_bar if beat_map.beats else None,
+                    dominant_beat_unit=beat_map.dominant_beat_unit,
+                    is_variable_tempo=beat_map.is_variable_tempo,
+                )
+            except Exception:
+                if previous is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    tmp_path.write_bytes(previous)
+                    tmp_path.replace(path)
+                raise
 
     def load_beat_map(self, job_id: str) -> BeatMap:
         """Load the persisted BeatMap for a job or raise BeatMapNotFoundError."""
-        self.get_job(job_id)
-        path = self.beat_map_path(job_id)
-        if not path.is_file():
-            raise BeatMapNotFoundError(f"Beat map has not been generated for job '{job_id}'.")
-        return BeatMap.model_validate_json(path.read_text(encoding="utf-8"))
+        with self._lock:
+            self.get_job(job_id)
+            path = self.beat_map_path(job_id)
+            if not path.is_file():
+                raise BeatMapNotFoundError(f"Beat map has not been generated for job '{job_id}'.")
+            return BeatMap.model_validate_json(path.read_bytes())
 
     def update_beat_map_overrides(
         self, job_id: str, patch: BeatMapOverridesPatch
@@ -388,8 +410,14 @@ class JobStore:
         current = self.load_beat_map(job_id)
         updates = patch.model_dump(exclude_none=True)
         next_overrides = current.overrides.model_copy(update=updates)
-        updated = current.model_copy(update={"overrides": next_overrides})
-        self.save_beat_map(job_id, updated)
+        if next_overrides == current.overrides:
+            return current
+        if current.grid is not None:
+            raise JobBusyError("Use Edit beat grid to change a saved grid.")
+        updated = current.model_copy(update={
+            "overrides": next_overrides, "revision": current.revision + 1,
+        })
+        self.save_beat_map(job_id, updated, expected_revision=current.revision)
         return updated
 
     def resolve_stem_path(self, job_id: str, stem_id: str) -> tuple[StemMetadata, Path]:
@@ -565,9 +593,9 @@ class JobStore:
                     stage_eta_seconds, stage_items_completed, stage_items_total, stage_unit,
                     separation_started_at, duration_seconds,
                     created_at, updated_at, error_message, stems_json,
-                    beat_map_status, median_bpm, dominant_beats_per_bar,
+                    beat_map_status, median_bpm, dominant_beats_per_bar, dominant_beat_unit,
                     is_variable_tempo, has_artwork, diagnostics_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record.id,
@@ -597,6 +625,7 @@ class JobStore:
                     record.beat_map_status.value,
                     record.median_bpm,
                     record.dominant_beats_per_bar,
+                    record.dominant_beat_unit,
                     int(record.is_variable_tempo),
                     int(record.has_artwork),
                     diagnostics_json,
@@ -645,6 +674,7 @@ class JobStore:
             beat_map_status=BeatMapStatus(raw_beat_status or BeatMapStatus.NONE.value),
             median_bpm=row["median_bpm"],
             dominant_beats_per_bar=row["dominant_beats_per_bar"],
+            dominant_beat_unit=row["dominant_beat_unit"],
             is_variable_tempo=bool(row["is_variable_tempo"]),
             has_artwork=bool(row["has_artwork"]) if "has_artwork" in keys else False,
             diagnostics=diagnostics,

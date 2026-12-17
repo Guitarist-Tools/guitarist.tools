@@ -258,11 +258,11 @@ class JobWorker:
             check_job_cancelled()
             stems_metadata = self._encode_all_stems(job, raw_stems)
             check_job_cancelled()
-            if not (
-                self._store.beat_map_path(job_id).is_file()
-                and job.beat_map_status is BeatMapStatus.READY
-            ):
+            if not self._store.beat_map_path(job_id).is_file():
                 self._analyze_beats_nonfatal(job_id, normalized_wav)
+            elif job.beat_map_status is not BeatMapStatus.READY:
+                # Recover the saved map after an interrupted analysis.
+                self.analyze_existing_job(job_id)
             check_job_cancelled()
             self._emit_update(
                 job_id,
@@ -287,25 +287,40 @@ class JobWorker:
         if not self._store.job_exists(job_id):
             shutil.rmtree(self._store.job_dir(job_id), ignore_errors=True)
 
-    def analyze_existing_job(self, job_id: str, *, force: bool = False) -> BeatMap:
-        """Run beat tracking on demand for a completed job and persist the resulting BeatMap."""
+    def analyze_existing_job(
+        self, job_id: str, *, force: bool = False, replace_revision: int | None = None
+    ) -> BeatMap:
+        """Run detection on demand. Discard edits only with explicit revision confirmation."""
         job = self._store.get_job(job_id)
-        if not force and self._store.beat_map_path(job_id).is_file():
-            existing = self._store.load_beat_map(job_id)
+        existing = (
+            self._store.load_beat_map(job_id) if self._store.beat_map_path(job_id).is_file() else None
+        )
+        if existing and not force:
             if job.beat_map_status is not BeatMapStatus.READY:
-                self._store.save_beat_map(job_id, existing)
+                self._store.save_beat_map(job_id, existing, expected_revision=existing.revision)
             return existing
+        if existing and (existing.grid is not None or replace_revision is not None):
+            if replace_revision != existing.revision:
+                raise JobBusyError("Confirm replacement of the current beat grid first.")
 
         audio_path = self._resolve_analysis_wav(job)
         self._store.update_job(job_id, beat_map_status=BeatMapStatus.ANALYZING)
         try:
             with self._beat_lock:
                 beat_map = self._beat_tracker.analyze(audio_path)
-            updated = self._store.save_beat_map(job_id, beat_map)
+            if existing:
+                beat_map = beat_map.model_copy(update={"revision": existing.revision + 1})
+            updated = self._store.save_beat_map(
+                job_id, beat_map, expected_revision=existing.revision if existing else None
+            )
             self._broker.publish(updated)
             return beat_map
         except Exception as exc:
-            self._store.update_job(job_id, beat_map_status=BeatMapStatus.FAILED)
+            status = (
+                BeatMapStatus.READY if self._store.beat_map_path(job_id).is_file()
+                else BeatMapStatus.FAILED
+            )
+            self._store.update_job(job_id, beat_map_status=status)
             if isinstance(exc, TracksError):
                 raise
             raise BeatAnalysisError(f"Beat analysis failed for job '{job_id}': {exc}") from exc
@@ -328,6 +343,9 @@ class JobWorker:
             self._broker.publish(updated)
         except (JobCancelledError, JobNotFoundError):
             raise
+        except JobBusyError:
+            # Another analysis committed while this worker was running.
+            self._emit_update(job_id, beat_map_status=BeatMapStatus.READY)
         except Exception:
             logger.exception("Beat analysis failed for job %s; continuing without beat map", job_id)
             self._emit_update(job_id, beat_map_status=BeatMapStatus.FAILED)

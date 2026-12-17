@@ -415,22 +415,24 @@ def _collapse_expanded_timings_to_written(
     return collapsed
 
 
-def _load_beat_map_payload(track_dir: Path) -> tuple[list[dict[str, Any]], dict[str, Any], int]:
+def _load_beat_map_payload(
+    track_dir: Path,
+) -> tuple[list[dict[str, Any]], dict[str, Any], int, int, bool]:
     beat_path = track_dir / "beat_map.json"
     if not beat_path.is_file():
-        return [], {}, 4
+        return [], {}, 4, 0, False
     try:
         payload = json.loads(beat_path.read_text(encoding="utf-8"))
         beats = [b for b in payload.get("beats", []) if isinstance(b, dict) and "time" in b]
         overrides = payload.get("overrides") if isinstance(payload.get("overrides"), dict) else {}
         dominant_bpb = max(1, int(payload.get("dominant_beats_per_bar") or 4))
-        return beats, overrides, dominant_bpb
+        return beats, overrides, dominant_bpb, int(payload.get("revision", 0)), bool(payload.get("grid"))
     except Exception:
-        return [], {}, 4
+        return [], {}, 4, 0, False
 
 
 def _load_beat_map_beats(track_dir: Path) -> list[dict[str, Any]]:
-    beats, overrides, dominant_bpb = _load_beat_map_payload(track_dir)
+    beats, overrides, dominant_bpb, _, _ = _load_beat_map_payload(track_dir)
     return apply_beat_map_overrides(beats, overrides, dominant_beats_per_bar=dominant_bpb)
 
 
@@ -441,8 +443,11 @@ def _compute_tab_fingerprint(
     beat_overrides: dict[str, Any] | None = None,
     beat_count: int = 0,
     instrument: str = "guitar",
+    beat_revision: int = 0,
 ) -> str:
     digest = hashlib.sha256()
+    if beat_revision:
+        digest.update(f"grid:{beat_revision}:".encode("utf-8"))
     ov_str = json.dumps(beat_overrides or {}, sort_keys=True)
     digest.update(
         f"{CACHE_VERSION}:{instrument}:{preferred_role}:{round(float(default_bpm), 2)}:{len(bars)}:{beat_count}:{ov_str}:".encode(
@@ -503,7 +508,7 @@ def sync_tab_to_track_dir(
         if (instrument == "bass" or preferred_role.lower().strip() == "bass")
         else "guitar"
     )
-    raw_beat_map, beat_overrides, dominant_bpb = _load_beat_map_payload(track_dir)
+    raw_beat_map, beat_overrides, dominant_bpb, revision, edited = _load_beat_map_payload(track_dir)
     cache_path = track_dir / "tab_sync_cache.json"
     fingerprint = _compute_tab_fingerprint(
         bars,
@@ -511,6 +516,7 @@ def sync_tab_to_track_dir(
         preferred_role,
         beat_overrides=beat_overrides,
         beat_count=len(raw_beat_map),
+        beat_revision=revision,
         instrument=resolved_instrument,
     )
     if not force:
@@ -578,7 +584,7 @@ def sync_tab_to_track_dir(
         dominant_beats_per_bar=dominant_bpb,
         audio_duration_sec=audio_dur,
     )
-    if len(raw_beats) < 12:
+    if not edited and len(raw_beats) < 12:
         warnings.append("Beat map not ready; used fallback onset beat grid.")
         _, beat_frames = librosa.beat.beat_track(
             onset_envelope=feats["onset_env"], sr=HSMM_SR, hop_length=HSMM_HOP,
@@ -594,7 +600,12 @@ def sync_tab_to_track_dir(
             f"Tab uses repeat signs ({len(bars)} written bars -> {len(alignment_bars)} played bars); aligned with expanded repeats."
         )
 
-    beat_times, is_db = sanitize_beat_grid(raw_beats, audio_dur)
+    if edited:
+        # Folding fast beats or filling a gap would undo the user's corrections.
+        beat_times = np.array([b["time"] for b in raw_beats], dtype=np.float64)
+        is_db = np.array([b["is_downbeat"] for b in raw_beats], dtype=bool)
+    else:
+        beat_times, is_db = sanitize_beat_grid(raw_beats, audio_dur)
     timings: tuple[SyncedBarTiming, ...] = ()
     confidence = 0.0
     semitone_shift = 0
@@ -612,7 +623,7 @@ def sync_tab_to_track_dir(
             sub_per_beat=2,
             allow_bar_skips=True,
             dominant_beats_per_bar=dominant_bpb,
-            try_grid_scales=True,
+            try_grid_scales=not edited,
         )
         confidence = outcome.confidence
         semitone_shift = outcome.semitone_shift

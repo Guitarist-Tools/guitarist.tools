@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class SeparationMode(StrEnum):
@@ -58,6 +58,70 @@ class BeatMapStatus(StrEnum):
     FAILED = "failed"
 
 
+BeatUnit = Literal[1, 2, 4, 8, 16, 32]
+Accent = Literal["normal", "accent", "off"]
+GridTime = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+
+class GridPulse(BaseModel):
+    """One actual pulse. source_time points into the original detection, if available."""
+
+    model_config = ConfigDict(frozen=True)
+
+    time: GridTime
+    downbeat: bool
+    pinned: bool = False
+    source_time: GridTime | None = None
+    unmetered_downbeat: bool | None = None
+
+
+class GridMeter(BaseModel):
+    """Written notation and click pattern starting at one pulse."""
+
+    model_config = ConfigDict(frozen=True)
+
+    time: GridTime
+    beats: int = Field(ge=1, le=32)
+    unit: BeatUnit
+    groups: tuple[Annotated[int, Field(ge=1)], ...]
+    accents: tuple[Accent, ...]
+    clicks: Literal["all", "groups"]
+    pulse: Literal["unit", "group"]
+
+    @model_validator(mode="after")
+    def validate_pattern(self) -> Self:
+        if sum(self.groups) != self.beats or len(self.accents) != self.beats:
+            raise ValueError("Group lengths and accent count must match the meter numerator.")
+        return self
+
+
+class BeatGrid(BaseModel):
+    """Editable pulses, before expanding compound groups into written beats."""
+
+    model_config = ConfigDict(frozen=True)
+
+    pulses: tuple[GridPulse, ...] = Field(min_length=2)
+    meters: tuple[GridMeter, ...] = ()
+    boundaries: tuple[GridTime, ...] = ()
+    section_edges: tuple[GridTime, ...] = ()
+
+    @model_validator(mode="after")
+    def validate_positions(self) -> Self:
+        times = [p.time for p in self.pulses]
+        if any(b - a < 1e-6 for a, b in zip(times, times[1:])):
+            raise ValueError("Beat times must increase.")
+        anchors = {m.time for m in self.meters}
+        if len(anchors) != len(self.meters) or not anchors.issubset(times):
+            raise ValueError("Each meter must begin on a distinct beat.")
+        return self
+
+
+class BeatGridRequest(BaseModel):
+    revision: int = Field(ge=0)
+    grid: BeatGrid
+    reanalyze: bool = False
+
+
 class BeatMarker(BaseModel):
     """Single detected beat timestamp annotated with bar and local tempo context."""
 
@@ -69,6 +133,10 @@ class BeatMarker(BaseModel):
     is_downbeat: bool
     local_bpm: float
     beats_per_bar: int
+    beat_unit: BeatUnit = 4
+    accent: Accent | None = None
+    group_start: bool = False
+    group_only: bool = False
 
 
 class TempoSegment(BaseModel):
@@ -82,6 +150,7 @@ class TempoSegment(BaseModel):
     end_bar: int
     average_bpm: float
     beats_per_bar: int
+    beat_unit: BeatUnit = 4
 
 
 class BeatMapOverrides(BaseModel):
@@ -119,9 +188,18 @@ class BeatMap(BaseModel):
     max_bpm: float
     is_variable_tempo: bool
     dominant_beats_per_bar: int
+    dominant_beat_unit: BeatUnit = 4
     overrides: BeatMapOverrides = BeatMapOverrides()
     beats: tuple[BeatMarker, ...] = ()
     segments: tuple[TempoSegment, ...] = ()
+    revision: int = 0
+    grid: BeatGrid | None = None
+    original_beats: tuple[BeatMarker, ...] = ()
+
+
+class BeatGridPreview(BaseModel):
+    map: BeatMap
+    conflicts: tuple[str, ...] = ()
 
 
 class StemMetadata(BaseModel):
@@ -210,6 +288,7 @@ class JobRecord(BaseModel):
     beat_map_status: BeatMapStatus = BeatMapStatus.NONE
     median_bpm: float | None = None
     dominant_beats_per_bar: int | None = None
+    dominant_beat_unit: BeatUnit = 4
     is_variable_tempo: bool = False
     has_artwork: bool = False
     diagnostics: SeparationDiagnostics | None = None

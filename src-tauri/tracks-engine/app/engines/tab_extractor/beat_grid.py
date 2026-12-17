@@ -29,7 +29,10 @@ def build_sanitized_bar_grids(
     dominant_bpb = max(2, min(7, dominant_bpb))
     duration = float(audio_duration_sec or beat_map.get("duration_seconds") or raw_beats[-1]["time"] + 0.5)
 
-    grouped_bars = _group_beats_into_clean_bars(raw_beats, dominant_bpb)
+    grouped_bars = (
+        _split_by_raw_downbeats(raw_beats)
+        if beat_map.get("grid") else _group_beats_into_clean_bars(raw_beats, dominant_bpb)
+    )
     return _materialize_bar_grids(grouped_bars, subdivision_per_beat, duration)
 
 

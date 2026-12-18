@@ -70,7 +70,7 @@ export interface MultiTrackAudioController {
   readonly play: () => void;
   readonly togglePlay: () => void;
   readonly stop: (resetPositionSec?: number) => void;
-  readonly seek: (timeSeconds: number) => void;
+  readonly seek: (timeSeconds: number, nextLoop?: TrackLoopRange | null) => void;
   readonly nudge: (deltaSeconds: number) => void;
   readonly setMasterVolume: (volume: number) => void;
   readonly setPlaybackRate: (rate: number) => void;
@@ -1471,7 +1471,13 @@ export function useMultiTrackAudio(
   );
 
   const seek = useCallback(
-    (timeSeconds: number) => {
+    (timeSeconds: number, nextLoop?: TrackLoopRange | null) => {
+      // When a single gesture changes both, start the new sources once. Otherwise
+      // the loop effect can wrap the requested time through the previous range.
+      if (nextLoop !== undefined) {
+        activeLoopRef.current = nextLoop;
+        appliedLoopKeyRef.current = serializeLoopKey(nextLoop, countInBars);
+      }
       const safeTarget = Math.max(0, timeSeconds);
       const knownDuration = durationRef.current;
       if (knownDuration <= 0) {
@@ -1487,7 +1493,7 @@ export function useMultiTrackAudio(
       emitPlaybackTime(clamped, true);
       if (isPlayingRef.current) startPlaybackFrom(clamped, undefined, false);
     },
-    [startPlaybackFrom, emitPlaybackTime],
+    [startPlaybackFrom, emitPlaybackTime, countInBars],
   );
 
   const nudge = useCallback((deltaSeconds: number) => {

@@ -404,6 +404,35 @@ test('precise edits, loop and stem audition are disposable', async ({ page }) =>
   expect(errors).toEqual([]);
 });
 
+test('seeks outside a playing loop and can replace it with a later loop', async ({ page }) => {
+  const { editor, button, errors } = await openEditor(page);
+  const point = (n: number) => editor.locator('[data-beat="' + n + '"]').evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.bottom + 40 };
+  });
+  const later = await point(10);
+  const end = await point(14);
+  await button('Loop').click(); // 0–2 seconds
+  await button('Play').click();
+  await expect(button('Pause')).toBeVisible();
+  await page.mouse.click(later.x, later.y);
+  await expect(button('Loop')).toHaveAttribute('aria-pressed', 'false');
+  await expect(editor.getByText(/^0:0[56]\.\d{3}\s*\//)).toBeVisible({ timeout: 1800 });
+
+  await button('Loop').click();
+  await expect(editor.getByRole('textbox', { name: 'Loop end B' })).toHaveValue('0:02.000');
+  await page.keyboard.down('Shift');
+  await page.mouse.move(later.x, later.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(editor.getByRole('textbox', { name: 'Loop start A' })).toHaveValue('0:05.000');
+  await expect(editor.getByText(/^0:0[56]\.\d{3}\s*\//)).toBeVisible({ timeout: 1800 });
+  await button('Stop').click();
+  expect(errors).toEqual([]);
+});
+
 test('snaps the loop during a reverse drag and lets the musician edit both ends', async ({ page }) => {
   const { editor, button, saves, errors } = await openEditor(page);
   const start = editor.getByRole('textbox', { name: 'Loop start A' });

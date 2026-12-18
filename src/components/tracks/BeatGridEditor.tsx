@@ -151,8 +151,15 @@ export function BeatGridEditor({
   }
 
   function seek(at: number) {
-    if (loop && (at < loop.startTime || at >= loop.endTime)) setLoop(null);
-    audio.seek(at);
+    const next = loop && at >= loop.startTime && at < loop.endTime ? loop : null;
+    setLoop(next);
+    audio.seek(at, next);
+  }
+
+  function playRange(from: number, to: number) {
+    const next = normalizeTrackLoopRange(from, to, audio.duration);
+    setLoop(next);
+    audio.seek(next?.startTime ?? from, next);
   }
 
   function move(index: number, target: number) {
@@ -201,8 +208,7 @@ export function BeatGridEditor({
       grid.pulses.slice(0, selected + 1).reverse().find(p => p.downbeat)?.time ?? time;
     const to = grid.pulses.find(p => p.time > time && p.downbeat)?.time ??
       (marker?.unmeasured ? grid.pulses[selected + 4]?.time : undefined) ?? audio.duration;
-    setLoop(normalizeTrackLoopRange(from, to, audio.duration));
-    audio.seek(from);
+    playRange(from, to);
   }
 
   function shortcuts(e: KeyboardEvent<HTMLDialogElement>) {
@@ -419,7 +425,7 @@ export function BeatGridEditor({
           }}
           onMoveBar={(from, to) => edit(moveBarline(grid, from, to), to)}
           onSeek={seek} loop={loop ? { start: loop.startTime, end: loop.endTime } : null}
-          onLoop={(a, b) => { setLoop(normalizeTrackLoopRange(a, b, audio.duration)); audio.seek(a); }}
+          onLoop={playRange}
           guides={guides} boundaries={boundaries} playing={audio.isPlaying}>
           <div className={styles.analysis} data-preview={reviewing}>
             {reviewing ? <>

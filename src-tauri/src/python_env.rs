@@ -75,6 +75,10 @@ pub fn sanitize(cmd: &mut Command) {
 pub fn python_command(bin: &Path) -> Command {
     let mut cmd = Command::new(bin);
     sanitize(&mut cmd);
+    // Tracks and Jam import modules from the signed .app. Adding __pycache__
+    // there invalidates the bundle's resource seal.
+    #[cfg(target_os = "macos")]
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
     cmd
 }
 
@@ -196,6 +200,15 @@ mod tests {
                 "expected {var} to be removed"
             );
         }
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn keeps_bytecode_out_of_the_signed_app_bundle() {
+        let cmd = python_command(Path::new("python"));
+        assert!(cmd.get_envs().any(|(key, value)| {
+            key == "PYTHONDONTWRITEBYTECODE" && value == Some(std::ffi::OsStr::new("1"))
+        }));
     }
 
     #[test]

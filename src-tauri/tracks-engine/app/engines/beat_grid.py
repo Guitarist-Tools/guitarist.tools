@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from itertools import accumulate, pairwise
 from statistics import median
 
+from app.engines.beat_pattern import WrittenPhrase, learn_phrase, project_loop
 from app.engines.beat_postprocess import (
     MAX_BAR_BEATS,
     _build_tempo_segments,
@@ -17,6 +18,7 @@ from app.engines.beat_postprocess import (
 )
 from app.errors import JobBusyError, TracksError
 from app.models import (
+    BeatGrid,
     BeatGridPreview,
     BeatGridRequest,
     BeatMap,
@@ -68,6 +70,7 @@ class _BarExample:
     offsets: frozenset[int]
     units: dict[int, BeatUnit]
     reliable_detector: bool
+    phrase: WrittenPhrase | None
 
     def cost(self, index: int, begin: int) -> float:
         # Restart the learned phrase on the exit from a later explicit meter.
@@ -122,11 +125,17 @@ def _learn_bars(
         width = end - anchors[-1]
         supported = width in widths or finish.source_time in detected
         is_start = finish.downbeat if finish.pinned else supported
-        if is_start and 2 <= width <= MAX_BAR_BEATS:
+        last = starts.get(anchors[-1])
+        if is_start and (2 <= width <= MAX_BAR_BEATS or (width == 1 and last and last.pulse_count == 1)):
             anchors.append(end)
 
     lengths = [b - a for a, b in pairwise(anchors)]
-    if len(lengths) < 2 or not all(2 <= width <= MAX_BAR_BEATS for width in lengths):
+    if len(lengths) < 2 or any(
+        not 2 <= width <= MAX_BAR_BEATS and not (
+            width == 1 and a in starts and starts[a].pulse_count == 1
+        )
+        for a, width in zip(anchors, lengths)
+    ):
         return None
 
     # Derive the shortest repeating phrase. An isolated short exception is
@@ -154,7 +163,7 @@ def _learn_bars(
     }
     return _BarExample(
         tuple(anchors), phase_origin, sum(pattern), frozenset(accumulate(pattern[:-1], initial=0)),
-        units, reliable,
+        units, reliable, learn_phrase(anchors, times, starts, reliable) if loop else None,
     )
 
 
@@ -273,7 +282,7 @@ def _meter_spans(
 
 def _resolve_pulses(
     request: BeatGridRequest, detected: set[float], dominant: int
-) -> tuple[list[GridPulse], dict[int, GridMeter], list[str], bool]:
+) -> tuple[BeatGrid, dict[int, GridMeter], list[str], bool]:
     grid = request.grid
     times = [p.time for p in grid.pulses]
     meters = {bisect_left(times, m.time): m for m in grid.meters}
@@ -291,6 +300,7 @@ def _resolve_pulses(
     conflicts: list[str] = []
     assigned: dict[int, GridMeter] = {}
     example_used = False
+    projection = None
     for left, right in pairwise(cuts):
         example = (
             _learn_bars(request, times, pulses, meters, detected, left, right)
@@ -302,8 +312,19 @@ def _resolve_pulses(
             # when the new bar starts on a pulse shared by both patterns.
             for i in range(left, right):
                 if pulses[i].inferred_unit is not None:
-                    pulses[i] = pulses[i].model_copy(update={"inferred_unit": None})
+                    pulses[i] = pulses[i].model_copy(update={
+                        "inferred_unit": None, "inferred_meter": None,
+                    })
+            if example.phrase:
+                fitted = project_loop(example.phrase, pulses, meters, detected, left, right)
+                if fitted:
+                    stop, proposed, overrides = fitted
+                    meters.update(overrides)
+                    projection = example.phrase.anchors[-1], stop, proposed
         for start, stop, meter in _meter_spans(meters, left, right):
+            # The fitted range is checked against pins in written time below.
+            if projection and projection[0] <= start < projection[1]:
+                continue
             if meter:
                 width = meter.pulse_count
                 clash = next((
@@ -352,11 +373,20 @@ def _resolve_pulses(
                     if unit:
                         pulses[a] = pulses[a].model_copy(update={"inferred_unit": unit})
 
-    return pulses, assigned, conflicts, example_used
+    if projection and not conflicts:
+        # Apply the proposal through the ordinary save path. Inserted starts
+        # can shift every later pulse index, but never a timestamp or a pin.
+        start, stop, proposed = projection
+        pulses[start:stop] = proposed
+        candidate = grid.model_copy(update={"pulses": tuple(pulses), "meters": tuple(meters.values())})
+        preview = BeatGridRequest(grid=candidate, revision=request.revision)
+        updated, assigned, conflicts, _ = _resolve_pulses(preview, detected, dominant)
+        return updated, assigned, conflicts, example_used
+    return grid.model_copy(update={"pulses": tuple(pulses)}), assigned, conflicts, example_used
 
 
 def _written_beats(
-    pulses: list[GridPulse], assigned: dict[int, GridMeter], duration: float, rebuilding: bool
+    pulses: tuple[GridPulse, ...], assigned: dict[int, GridMeter], duration: float, rebuilding: bool
 ) -> tuple[BeatMarker, ...]:
     """Expand groups while keeping every physical pulse at its exact timestamp."""
     downbeats = [i for i, p in enumerate(pulses) if p.downbeat]
@@ -370,6 +400,9 @@ def _written_beats(
     for bar_index, (start, end) in enumerate(pairwise(bars)):
         meter = assigned.get(start)
         pickup = not pulses[start].downbeat
+        inferred = pulses[start].inferred_meter
+        if not meter and not pickup and inferred and inferred.pulse_count == end - start:
+            meter = inferred
         unmeasured = rebuilding and not meter and (
             pickup or end == len(pulses) or end - start > MAX_BAR_BEATS
         )
@@ -390,7 +423,11 @@ def _written_beats(
             pulse = pulses[i]
             if unmeasured:
                 position = 0 if pulse.downbeat else 1
-            units = meter.groups[i - start] if meter and meter.pulse == "group" else 1
+            units = 1
+            if meter and meter.spans:
+                units = meter.spans[i - start]
+            elif meter and meter.pulse == "group":
+                units = meter.groups[i - start]
             if i + 1 < len(pulses):
                 step = (pulses[i + 1].time - pulse.time) / units
             else:
@@ -433,9 +470,9 @@ def preview_beat_grid(current: BeatMap, request: BeatGridRequest) -> BeatGridPre
     original = current.original_beats if current.grid is not None else current.beats
     detected = {b.time for b in original if b.is_downbeat}
     dominant = _infer_dominant_meter([i for i, b in enumerate(original) if b.is_downbeat])
-    pulses, assigned, conflicts, example_used = _resolve_pulses(request, detected, dominant)
+    grid, assigned, conflicts, example_used = _resolve_pulses(request, detected, dominant)
     rebuilding = grid.rebuild_bars and (not request.reanalyze or bool(conflicts))
-    beats = _written_beats(pulses, assigned, current.duration_seconds, rebuilding)
+    beats = _written_beats(grid.pulses, assigned, current.duration_seconds, rebuilding)
     segments = _build_tempo_segments(beats)
     bpm, low, high, variable, _ = _compute_tempo_stats(beats, segments)
     meters = Counter(
@@ -445,7 +482,7 @@ def preview_beat_grid(current: BeatMap, request: BeatGridRequest) -> BeatGridPre
     updated = current.model_copy(update={
         "version": 2,
         "original_beats": original,
-        "grid": grid.model_copy(update={"pulses": tuple(pulses), "rebuild_bars": rebuilding}),
+        "grid": grid.model_copy(update={"rebuild_bars": rebuilding}),
         "overrides": BeatMapOverrides(),
         "beats": beats,
         "segments": segments,

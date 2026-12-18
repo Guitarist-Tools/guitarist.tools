@@ -391,6 +391,37 @@ test('a meter conflict stays visible above a tall waveform and keeps the draft e
   expect(errors).toEqual([]);
 });
 
+test('reviews an interpolated start by time across both views, Keep and Undo', async ({ page }) => {
+  const { editor, button, base, saves, errors } = await openEditor(page);
+  const map: BeatMap = await page.evaluate(async url => (await fetch(url)).json(), base + '/beat-map');
+  await page.route(base + '/beat-map/preview', route => {
+    const { grid } = route.request().postDataJSON() as { grid: BeatGrid };
+    const pulses = [...grid.pulses];
+    pulses.splice(3, 0, { time: 1.25, downbeat: true, pinned: false, source_time: null });
+    const beats = [...map.beats];
+    beats.splice(3, 0, { ...beats[0]!, time: 1.25, beats_per_bar: 2 });
+    return route.fulfill({ json: { map: { ...map, grid: { ...grid, pulses }, beats }, conflicts: [] } });
+  }, { times: 1 });
+  await button('Re-analyze').click();
+  await editor.getByRole('button', { name: /0:01.250.*→/ }).click();
+  const selected = editor.locator('[data-beat][aria-pressed="true"]');
+  await expect(selected).toHaveAttribute('aria-label', /0:01.250/);
+  await editor.getByRole('radio', { name: 'Current' }).click();
+  await expect(selected).toHaveCount(0);
+  await expect(button('Keep changes')).toBeDisabled();
+  await editor.getByRole('radio', { name: 'Proposed' }).click();
+  await expect(selected).toHaveAttribute('aria-label', /0:01.250/);
+  await button('Keep changes').click();
+  const time = editor.getByRole('textbox', { name: 'Time', exact: true });
+  await expect(time).toHaveValue('0:01.250');
+  await button('Undo').click();
+  await expect(time).toHaveValue('0:00.000');
+  await button('Redo').click();
+  await expect(time).toHaveValue('0:01.250');
+  expect(saves).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
 test('an empty proposal preserves right-click, undo, redo and Apply', async ({ page }) => {
   const { editor, button, errors, saves } = await openEditor(page, 'unchanged');
   await button('Pin').click();

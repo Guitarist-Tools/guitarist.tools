@@ -137,6 +137,90 @@ def test_written_units_in_learned_pattern_stop_at_boundaries(edge: str) -> None:
     assert _preview(saved, saved.grid) == result
 
 
+def test_written_phrase_fills_a_gap_without_moving_markers_or_losing_the_click() -> None:
+    # Both five-eighth bars and the four-eighth bar have two physical markers.
+    # Then two downbeats fall between markers. Only those starts should be added.
+    steps = [0, 3, 5, 7, 9, 11, 14, 15, 25, 27, 28, 31, 33, 35, 37, 39, 42]
+    times = [i / 4 for i in steps]
+    detected = _detected([i / 4 for i in range(43)], [0, 5, 9, 14, 28, 33, 37], 11)
+    grid = _pinned_grid(detected, {5, 14, 28})
+    grid = grid.model_copy(update={"pulses": tuple(grid.pulses[i] for i in steps)})
+    meters = tuple(
+        _meter(times[i], groups, "unit").model_copy(update={"one_bar": True})
+        for i, groups in [(0, [3, 2]), (2, [4]), (4, [2, 3]), (6, [3, 2])]
+    )
+    grid = grid.model_copy(update={"meters": meters})
+    result = _example(detected, grid, 3.5)
+    bars = [b for b in result.beats if b.is_downbeat]
+    assert [(b.beats_per_bar, b.beat_unit) for b in bars[:9]] == [(5, 8), (4, 8), (5, 8)] * 3
+    assert [b.time for b in bars[:10]] == [t / 4 for t in (0, 5, 9, 14, 19, 23, 28, 33, 37, 42)]
+    assert [b.time for b in result.beats[:43]] == [i / 4 for i in range(43)]
+    assert [b.beat_in_bar for b in result.beats if b.bar_index == 5 and b.group_start] == [1, 3]
+    assert all(b.group_only for b in result.beats)
+    assert result.original_beats == detected.beats
+    assert result.grid is not None
+    assert [(p.time, p.pinned) for p in result.grid.pulses if p.source_time is None] == [
+        (4.75, False), (5.75, False),
+    ]
+    assert [p.time for p in result.grid.pulses if p.pinned] == [times[i] for i in (2, 6, 10)]
+    assert [m.spans for m in result.grid.meters] == [(3, 2), (2, 2), (2, 3), (1, 4)]
+    saved = BeatMap.model_validate_json(result.model_dump_json())
+    assert _example(saved, saved.grid, 3.5) == result
+
+
+def test_grouped_phrase_includes_a_single_marker_bar_and_respects_boundaries() -> None:
+    times = [i / 4 for i in (0, 3, 5, 9, 11, 14, 17, 19, 23, 25, 28, 31, 33, 35, 37, 39)]
+    detected = _detected(times, [0, 2, 3, 5, 7, 8, 10, 12, 14], 10)
+    grid = _pinned_grid(detected, {0, 2, 3, 5})
+    meters = tuple(
+        _meter(times[i], groups).model_copy(update={"one_bar": True})
+        for i, groups in [(0, [3, 2]), (2, [4]), (3, [2, 3])]
+    )
+    grid = grid.model_copy(update={"meters": meters, "section_edges": (7,)})
+    result = _example(detected, grid, 3.5)
+    assert [b.beats_per_bar for b in result.beats if b.is_downbeat][:6] == [5, 4, 5] * 2
+    assert all(b.beat_unit == 4 for b in result.beats if b.time >= 7)
+    assert [p.time for p in result.grid.pulses] == times
+
+
+def test_steady_four_does_not_follow_isolated_offbeat_accents_but_can_change_meter() -> None:
+    actual = [0, 4, 8, 12, 16, 19, 23, 27, 31, 35, 39]
+    detected = _detected([i * .5 for i in range(42)], [*actual, 10], 21)
+    grid = _pinned_grid(detected, {0, 4, 8})
+    meters = tuple(
+        _meter(i * .5, [4], "unit").model_copy(update={"one_bar": True, "unit": 4})
+        for i in (0, 4)
+    )
+    result = _example(detected, grid.model_copy(update={"meters": meters}), 4)
+    assert _starts(result) == actual
+    assert [b.time for b in result.beats] == [b.time for b in detected.beats]
+
+
+def test_fitted_bar_stops_at_the_cut_without_squeezing_in_extra_clicks() -> None:
+    detected = _detected([i / 4 for i in range(30)], [0, 4, 8, 12, 16, 18, 22, 26], 7.5)
+    grid = _pinned_grid(detected, {0, 4, 8})
+    meters = tuple(
+        _meter(i / 4, [4], "unit").model_copy(update={"one_bar": True}) for i in (0, 4)
+    )
+    result = _example(detected, grid.model_copy(update={
+        "meters": meters, "boundaries": (4.5,),
+    }), 2)
+    assert [b.time for b in result.beats] == [b.time for b in detected.beats]
+    assert result.beats[16].beats_per_bar == 2
+    assert result.beats[18].beat_unit == 4
+
+
+def test_fully_written_example_does_not_repeat_a_single_short_interruption() -> None:
+    detected = _detected([i / 4 for i in range(42)], [0, 4, 8, 10, *range(14, 42, 4)], 10.5)
+    grid = _pinned_grid(detected, {0, 4, 8, 10, 14})
+    meters = tuple(
+        _meter(i / 4, [width], "unit").model_copy(update={"one_bar": True})
+        for i, width in [(0, 4), (4, 4), (8, 2), (10, 4)]
+    )
+    result = _example(detected, grid.model_copy(update={"meters": meters}), 3.5)
+    assert _starts(result) == [0, 4, 8, 10, *range(14, 42, 4)]
+
+
 def test_relearning_drops_old_inferred_units_on_shared_pulses() -> None:
     detected = _detected([i * .5 for i in range(36)], list(range(0, 36, 2)), 18)
     grid = _pinned_grid(detected, {0, 4, 8})

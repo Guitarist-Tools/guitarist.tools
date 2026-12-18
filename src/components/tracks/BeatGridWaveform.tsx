@@ -22,7 +22,8 @@ interface Props {
   overview: Float32Array | undefined;
   pulses: readonly GridPulse[];
   beats: readonly BeatMarker[];
-  previous?: readonly GridPulse[];
+  focus: number;
+  proposed?: readonly { at: number }[];
   selected: number;
   onSelect: (index: number) => void;
   onMove: (index: number, time: number) => void;
@@ -201,7 +202,7 @@ const Markers = memo(function Markers({ pulses, beats, changes, selected, onSele
 });
 
 export function BeatGridWaveform({
-  duration, subscribeTime, getCurrentTime, buffers, overview, pulses, beats, previous, selected, onSelect,
+  duration, subscribeTime, getCurrentTime, buffers, overview, pulses, beats, focus, proposed, selected, onSelect,
   onMove, onMoveBar, onContext, onSeek, loop, onLoop, guides, boundaries, playing,
 }: Props) {
   const { t } = useI18n();
@@ -224,11 +225,7 @@ export function BeatGridWaveform({
   const position = (time: number) => (time - view.start) / view.span;
   const stops = useMemo(() => loopTargets(pulses, length), [pulses, length]);
   const range = preview?.loop ?? loop;
-  const focus = pulses[selected]?.time ?? currentTime;
-  const changes = useMemo(() => {
-    const before = new Map(previous?.map((p) => [p.time, p.downbeat]));
-    return new Set(pulses.filter((p) => before.has(p.time) && before.get(p.time) !== p.downbeat).map((p) => p.time));
-  }, [pulses, previous]);
+  const changes = useMemo(() => new Set(proposed?.map(change => change.at)), [proposed]);
 
   useEffect(() => {
     const el = root.current;
@@ -434,7 +431,8 @@ export function BeatGridWaveform({
           onLostPointerCapture={(e) => {
             if (e.target === e.currentTarget) { drag.current = null; setPreview(null); }
           }}>
-          <Markers pulses={pulses} beats={beats} changes={changes} selected={selected} onSelect={onSelect}
+          <Markers pulses={pulses} beats={beats} changes={changes}
+            selected={pulses[selected]?.time === focus ? selected : -1} onSelect={onSelect}
             boundaries={boundaries} guides={guides} view={view} width={width} />
           {range && (
             <span className={styles.loop} style={{ left: pct(position(range.start)), width: pct((range.end - range.start) / view.span) }} />

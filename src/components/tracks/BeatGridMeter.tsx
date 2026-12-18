@@ -11,6 +11,7 @@ interface Props {
   time: number;
   beat?: BeatMarker;
   meter?: GridMeter;
+  suggestion?: GridMeter | null;
   change: (meter?: GridMeter) => void;
   active?: number;
   compact?: boolean;
@@ -42,18 +43,18 @@ function Grouping({ meter, onChange }: { meter: GridMeter; onChange: (meter: Gri
   );
 }
 
-export function BeatGridMeter({ time, beat, meter, change, active, compact, rebuilding }: Props) {
+export function BeatGridMeter({ time, beat, meter, suggestion, change, active, compact, rebuilding }: Props) {
   const { t } = useI18n();
   const numerator = Math.max(1, Math.min(32, beat?.unmeasured ? 4 : beat?.beats_per_bar ?? 4));
   const unit = beat?.beat_unit ?? 4;
   const groups = defaultGroups(numerator, unit);
-  const value: GridMeter = meter ?? {
+  const value: GridMeter = meter ?? suggestion ?? {
     one_bar: !!rebuilding,
     time, beats: numerator, unit, groups, accents: patternFor(groups), pulse: 'unit', clicks: 'all',
   };
   function signature(beats: number, unit: number) {
     const groups = defaultGroups(beats, unit);
-    change({ ...value, beats, unit, groups, accents: patternFor(groups) });
+    change({ ...value, spans: [], beats, unit, groups, accents: patternFor(groups) });
   }
   let index = 0;
   const pulses = value.groups.flatMap((size, beatIndex) =>
@@ -86,7 +87,7 @@ export function BeatGridMeter({ time, beat, meter, change, active, compact, rebu
         </div>
         <label className={styles.checkbox}>
           <input type="checkbox" checked={!!value.one_bar}
-            onChange={e => change({ ...value, one_bar: e.target.checked })} />
+            onChange={e => change({ ...value, spans: [], one_bar: e.target.checked })} />
           {t('songs.gridOneBar')}
         </label>
         {!compact && <>
@@ -94,8 +95,9 @@ export function BeatGridMeter({ time, beat, meter, change, active, compact, rebu
             meter={value} onChange={change} />
           <label>
             {t('songs.gridPulse')}
-            <select value={value.pulse}
-              onChange={e => change({ ...value, pulse: e.target.value === 'unit' ? 'unit' : 'group' })}>
+            <select value={value.spans?.length ? 'fitted' : value.pulse}
+              onChange={e => change({ ...value, spans: [], pulse: e.target.value === 'unit' ? 'unit' : 'group' })}>
+              {!!value.spans?.length && <option value="fitted">{value.spans.join(' + ')}</option>}
               <option value="unit">{t('songs.gridUnit')}</option>
               <option value="group">{t('songs.gridGroup')}</option>
             </select>

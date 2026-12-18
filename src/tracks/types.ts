@@ -31,10 +31,13 @@ export interface GridPulse {
   readonly source_time: number | null;
   readonly unmetered_downbeat?: boolean | null;
   readonly inferred_unit?: number | null;
+  readonly inferred_meter?: GridMeter | null;
 }
 
 export interface GridMeter {
   readonly one_bar?: boolean;
+  /** Written notes per physical marker when the timing differs from the accents. */
+  readonly spans?: readonly number[];
   readonly time: number;
   readonly beats: number;
   readonly unit: number;

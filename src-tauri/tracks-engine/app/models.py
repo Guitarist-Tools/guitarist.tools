@@ -74,6 +74,7 @@ class GridPulse(BaseModel):
     source_time: GridTime | None = None
     unmetered_downbeat: bool | None = None
     inferred_unit: BeatUnit | None = None
+    inferred_meter: "GridMeter | None" = None
 
 
 class GridMeter(BaseModel):
@@ -89,13 +90,20 @@ class GridMeter(BaseModel):
     clicks: Literal["all", "groups"]
     pulse: Literal["unit", "group"]
     one_bar: bool = False
+    # A transcription may have physical markers inside an accent group or
+    # span several groups. The click pattern and the timing anchors are independent.
+    spans: tuple[Annotated[int, Field(ge=1)], ...] = ()
 
     @property
     def pulse_count(self) -> int:
+        if self.spans:
+            return len(self.spans)
         return len(self.groups) if self.pulse == "group" else self.beats
 
     @model_validator(mode="after")
     def validate_pattern(self) -> Self:
+        if self.spans and sum(self.spans) != self.beats:
+            raise ValueError("Pulse lengths must add up to one bar.")
         if sum(self.groups) != self.beats or len(self.accents) != self.beats:
             raise ValueError("Group lengths and accent count must match the meter numerator.")
         return self

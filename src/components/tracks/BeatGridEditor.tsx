@@ -65,15 +65,6 @@ export function BeatGridEditor({
   const pulse = grid.pulses[selected]!;
   const time = pulse.time;
   const marker = useMemo(() => map.beats.find(b => b.time === time), [map, time]);
-  const review = useMemo(() => {
-    if (!reviewing || !draft.before || !draft.after) return [];
-    const before = new Map(draft.before.beats.map(b => [b.time, b]));
-    const after = new Map(draft.after.beats.map(b => [b.time, b]));
-    return draft.changes.map(index => {
-      const at = draft.previous[index]!.time;
-      return { index, at, from: before.get(at), to: after.get(at) };
-    });
-  }, [reviewing, draft.before, draft.after, draft.changes, draft.previous]);
   const pattern = meterAt(grid, time);
   const hasBoundary = grid.boundaries.includes(time);
   const [target, setTarget] = useState<(BeatGridTarget & { clear?: boolean }) | null>(null);
@@ -169,10 +160,15 @@ export function BeatGridEditor({
     seek(grid.pulses[next].time);
   }
 
+  function reviewAt(at: number) {
+    draft.setReviewTime(at);
+    seek(at);
+  }
+
   function jumpChange(forward: boolean) {
     const order = forward ? draft.changes : [...draft.changes].reverse();
-    const index = order.find(i => forward ? i > selected : i < selected) ?? order[0];
-    if (index != null) jump(index - selected);
+    const change = order.find(({ at }) => forward ? at > draft.cursor : at < draft.cursor) ?? order[0];
+    if (change) reviewAt(change.at);
   }
 
   function toggleLoop() {
@@ -221,6 +217,13 @@ export function BeatGridEditor({
   function beatLabel(beat: BeatMarker) {
     if (beat.unmeasured && !beat.is_downbeat) return t('songs.gridUnassigned');
     return t('songs.gridBarBeat', { bar: beat.bar_index + 1, beat: beat.beat_in_bar });
+  }
+
+  function reviewLabel(beat?: BeatMarker) {
+    if (!beat) return '–';
+    return beat.is_downbeat && !beat.unmeasured ? t('songs.barMeter', {
+      bar: beat.bar_index + 1, meter: beat.beats_per_bar, unit: beat.beat_unit ?? 4,
+    }) : beatLabel(beat);
   }
 
   function resetBars(first?: number) {
@@ -277,6 +280,7 @@ export function BeatGridEditor({
   </>;
   const meterProps = {
     meter: pattern, time, beat: marker, rebuilding: grid.rebuild_bars,
+    suggestion: pulse.downbeat ? pulse.inferred_meter : undefined,
     change: (meter?: GridMeter) => edit(changeMeter(grid, time, meter)),
   };
   return (
@@ -371,7 +375,7 @@ export function BeatGridEditor({
         </div>
         <BeatGridWaveform duration={audio.duration} getCurrentTime={audio.getCurrentTime} subscribeTime={audio.subscribeTime}
           buffers={buffers} overview={overview} pulses={grid.pulses} beats={map.beats}
-          previous={reviewing && !draft.compare ? draft.previous : undefined}
+          focus={draft.cursor} proposed={draft.compare ? undefined : draft.changes}
           selected={selected} onSelect={select} onMove={move}
           onContext={locked ? undefined : point => {
             if (draft.analyzing) draft.cancelProposal();
@@ -438,14 +442,12 @@ export function BeatGridEditor({
         </div>
         {reviewing ? (
           <div className={styles.review}>
-            {review.map(({ index, at, from, to }) => (
-              <Button key={index} size="sm" aria-pressed={selected === index} onClick={() => jump(index - selected)}>
+            {draft.changes.map(({ at, from, to, timingOnly, accentsOnly }) => (
+              <Button key={at} size="sm" aria-pressed={draft.cursor === at} onClick={() => reviewAt(at)}>
                 <span className={styles.timestamp}>{precise(at)}</span>
-                {from && beatLabel(from)}
+                {reviewLabel(from)}
                 <span className={styles.fine}>→</span>
-                {to && (to.is_downbeat ? t('songs.barMeter', {
-                  bar: to.bar_index + 1, meter: to.beats_per_bar, unit: to.beat_unit ?? 4,
-                }) : beatLabel(to))}
+                {timingOnly ? t('rhythm.telemetryTitle') : accentsOnly ? t('songs.gridAccents') : reviewLabel(to)}
               </Button>
             ))}
           </div>

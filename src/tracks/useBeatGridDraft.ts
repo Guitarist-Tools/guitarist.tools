@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { initialBeatGrid, nearestPulse } from './beatGridEdits';
+import { beatGridChanges } from './beatGridReview';
 import { previewBeatGrid, saveBeatGrid, type BeatGridExample, type GridPreview } from './tracksApi';
 import type { SongPracticeMap } from './songMarkersMath';
 import type { BeatGrid, BeatMap } from './types';
@@ -33,6 +34,7 @@ export function useBeatGridDraft(
   }));
   const [rendered, setRendered] = useState<ResponseState>();
   const [proposal, setProposal] = useState<ResponseState>();
+  const [reviewTime, setReviewTime] = useState<number>();
   const [compare, setCompare] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -70,37 +72,29 @@ export function useBeatGridDraft(
   // analysis error must leave the editable draft, its audio and history intact.
   const base = current?.result?.map;
   const result = analysis?.result;
-  const previous = base?.grid?.pulses ?? request.pulses;
-  const changes = useMemo(() => {
-    if (!result?.map.grid || result.conflicts.length) return [];
-    const next = result.map.grid;
-    const indices = next.pulses.flatMap((p, i) => {
-      const before = previous[i];
-      return p.downbeat !== before?.downbeat ||
-        (p.downbeat && (p.inferred_unit ?? 4) !== (before?.inferred_unit ?? 4)) ? [i] : [];
-    });
-    // Even a fully marked example can finish an unmeasured final bar.
-    if (!indices.length && request.rebuild_bars && !next.rebuild_bars) {
-      const last = next.pulses.map(p => p.downbeat).lastIndexOf(true);
-      if (last >= 0) indices.push(last);
-    }
-    return indices;
-  }, [result, previous, request.rebuild_bars]);
+  const changes = useMemo(() => base && result?.map.grid && !result.conflicts.length
+    ? beatGridChanges(base, result.map) : [], [base, result]);
   const reviewing = changes.length > 0;
   const noChanges = !!result && !result.conflicts.length && !reviewing;
   const proposed = reviewing && !compare ? result?.map : undefined;
   const map = proposed ?? rendered?.result?.map ?? original;
   const grid = proposed?.grid ?? base?.grid ?? request;
+  // Keep the review cursor in song seconds. The original grid may have no pulse at this time.
+  const cursor = reviewing && reviewTime != null ? reviewTime : request.pulses[entry.selected]!.time;
+  const selected = useMemo(() => reviewing ? nearestPulse(grid.pulses, cursor) : entry.selected,
+    [reviewing, grid.pulses, cursor, entry.selected]);
   const conflicts = current?.result?.conflicts ?? [];
   const ready = Boolean(base && !conflicts.length && !analyzing && !saving);
 
   const select = useCallback((selected: number) => {
-    setHistory(state => ({ ...state, entry: { ...state.entry, selected } }));
+    if (reviewing) setReviewTime(grid.pulses[selected]!.time);
+    else setHistory(state => ({ ...state, entry: { ...state.entry, selected } }));
     setMessage('');
-  }, []);
+  }, [reviewing, grid.pulses]);
 
   function cancelProposal() {
     setProposal(undefined);
+    setReviewTime(undefined);
     setCompare(false);
     setMessage('');
   }
@@ -117,7 +111,7 @@ export function useBeatGridDraft(
     if (!ready || !result?.map.grid || !reviewing || compare) return;
     const next = result.map.grid;
     setHistory({
-      past: [...past.slice(-99), entry], entry: { grid: next, selected: entry.selected }, future: [],
+      past: [...past.slice(-99), entry], entry: { grid: next, selected }, future: [],
     });
     cancelProposal();
   }
@@ -148,8 +142,8 @@ export function useBeatGridDraft(
   }
 
   return {
-    grid, map, previous, changes, before: base, after: result?.map, compare, setCompare, saving, reviewing, select,
-    selected: entry.selected, canUndo: !!past.length, canRedo: !!future.length, step, edit,
+    grid, map, changes, cursor, setReviewTime, compare, setCompare, saving, reviewing, select,
+    selected, canUndo: !!past.length, canRedo: !!future.length, step, edit,
     dirty, save, ready, keepProposal, cancelProposal,
     analyze: (example?: BeatGridExample) => {
       if (!ready || reviewing) return;

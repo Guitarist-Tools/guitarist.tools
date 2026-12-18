@@ -94,6 +94,7 @@ export function clearBars(grid: BeatGrid, first?: number): BeatGrid {
 }
 
 function meterWidth(meter: GridMeter) {
+  if (meter.spans?.length) return meter.spans.length;
   return meter.pulse === 'group' ? meter.groups.length : meter.beats;
 }
 

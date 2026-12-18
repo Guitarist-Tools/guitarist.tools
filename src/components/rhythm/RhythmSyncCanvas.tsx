@@ -38,6 +38,7 @@ interface RhythmSyncCanvasProps {
 }
 
 const SLOTS_PER_BAR = 16;
+const MIN_CANVAS_HEIGHT = 84;
 
 interface CanvasPalette {
   bg: string;
@@ -87,7 +88,7 @@ export const RhythmSyncCanvas = memo(function RhythmSyncCanvas({ pattern, stateR
     let isVisible = true;
     let palette = readCanvasPalette(wrap);
     let cachedW = Math.max(280, Math.round(canvas.clientWidth || wrap.clientWidth || 640));
-    let cachedH = Math.max(110, Math.round(canvas.clientHeight || 200));
+    let cachedH = Math.max(MIN_CANVAS_HEIGHT, Math.round(canvas.clientHeight || 200));
 
     const drawFrame = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -339,7 +340,7 @@ export const RhythmSyncCanvas = memo(function RhythmSyncCanvas({ pattern, stateR
             const entry = entries[0];
             if (!entry) return;
             const nextW = Math.max(280, Math.round(entry.contentRect.width));
-            const nextH = Math.max(110, Math.round(entry.contentRect.height));
+            const nextH = Math.max(MIN_CANVAS_HEIGHT, Math.round(entry.contentRect.height));
             if (nextW !== cachedW || nextH !== cachedH) {
               cachedW = nextW;
               cachedH = nextH;

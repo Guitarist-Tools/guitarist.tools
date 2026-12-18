@@ -98,8 +98,8 @@ vi.mock('react', async () => {
 const mockCreatePitchPreservingNode = vi.fn();
 const mockLoadAndDecodeStems = vi.fn();
 
-vi.mock('./pitchPreservingWorkletSource', () => ({
-  computePitchRestorerLatencySec: () => 0,
+vi.mock('./pitchPreservingWorkletSource', async importOriginal => ({
+  ...await importOriginal<typeof import('./pitchPreservingWorkletSource')>(),
   createPitchPreservingNode: (...args: unknown[]) => mockCreatePitchPreservingNode(...args),
 }));
 
@@ -110,6 +110,7 @@ vi.mock('./audioWaveforms', () => ({
 }));
 
 import { useMultiTrackAudio, type MultiTrackAudioController } from './useMultiTrackAudio';
+import { TrackBeatScheduler } from './trackBeatScheduler';
 
 interface FakeAudioParam {
   value: number;
@@ -271,6 +272,7 @@ describe('useMultiTrackAudio WebKit AudioWorklet & resume recovery', () => {
 
   afterEach(() => {
     resetHookState();
+    vi.restoreAllMocks();
     vi.useRealTimers();
     (globalThis as unknown as { AudioContext: typeof AudioContext }).AudioContext =
       originalAudioContext;
@@ -295,6 +297,41 @@ describe('useMultiTrackAudio WebKit AudioWorklet & resume recovery', () => {
 
     expect(mockCreatePitchPreservingNode).toHaveBeenCalledTimes(1);
     expect(mockCreatePitchPreservingNode).toHaveBeenCalledWith(FakeAudioContext.instances[0], 0.75);
+  });
+
+  it('keeps the click and playhead aligned when pitch correction loads during playback', async () => {
+    const rateChange = vi.spyOn(TrackBeatScheduler.prototype, 'setPlaybackRate');
+    RenderMultiTrack('slow');
+    await vi.advanceTimersByTimeAsync(0);
+    const loaded = RenderMultiTrack('slow');
+    loaded.play();
+    const ctx = FakeAudioContext.instances[0]!;
+    ctx.currentTime = ctx.starts[0]!.when + 8;
+    loaded.setPlaybackRate(0.5);
+    ctx.currentTime += 0.1;
+    await Promise.resolve();
+    // At 48 kHz the half-speed worklet adds 1,728 samples of delay.
+    const audibleAt = ctx.currentTime + 1728 / ctx.sampleRate;
+    ctx.currentTime = audibleAt + 1;
+    loaded.togglePlay();
+    expect(loaded.getCurrentTime()).toBeCloseTo(8.55, 6);
+    expect(rateChange).toHaveBeenLastCalledWith(0.5, expect.closeTo(audibleAt, 6), expect.closeTo(8.05, 6));
+    expect(ctx.starts).toHaveLength(1);
+  });
+
+  it('keeps the original clock when pitch correction is unavailable', async () => {
+    mockCreatePitchPreservingNode.mockResolvedValueOnce(null);
+    RenderMultiTrack('direct');
+    await vi.advanceTimersByTimeAsync(0);
+    const loaded = RenderMultiTrack('direct');
+    loaded.play();
+    const ctx = FakeAudioContext.instances[0]!;
+    ctx.currentTime = ctx.starts[0]!.when + 8;
+    loaded.setPlaybackRate(0.5);
+    await Promise.resolve();
+    ctx.currentTime += 1;
+    loaded.togglePlay();
+    expect(loaded.getCurrentTime()).toBeCloseTo(8.5, 6);
   });
 
   it('recycles a wedged AudioContext and launches playback when resume() hangs', async () => {

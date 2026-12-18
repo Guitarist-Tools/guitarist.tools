@@ -610,6 +610,22 @@ export function useMultiTrackAudio(
         targetStemBus.connect(node);
         node.connect(targetMixBus);
         pitchRestorerRef.current = node;
+
+        // The first live speed change ran through the direct connection while
+        // the worklet loaded. Its delay begins here. Keep scheduled count-ins
+        // on their own pass clocks and leave the playing sources untouched.
+        const now = targetCtx.currentTime;
+        if (
+          !isPlayingRef.current || !activeNodesRef.current || pendingCountInRestartRef.current ||
+          loopPassesRef.current.length > 0 || now < nonLoopCountInEndAtRef.current
+        ) return;
+        const rate = activePlaybackRateRef.current;
+        const position = resolvePositionRef.current(targetCtx, activeLoopRef.current);
+        const audibleAt = Math.max(now, startedAtContextTimeRef.current) +
+          computePitchRestorerLatencySec(rate, targetCtx.sampleRate);
+        offsetSecondsRef.current = position;
+        startedAtContextTimeRef.current = audibleAt;
+        beatSchedulerRef.current?.setPlaybackRate(rate, audibleAt, position);
       });
     },
     [],

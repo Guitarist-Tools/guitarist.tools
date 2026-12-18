@@ -1,7 +1,14 @@
 @layer components {
+  /* Share the available height between the controls and metronome. On short
+     screens the whole card can scroll before a touch target gets clipped. */
+  [data-study-sticky-host] > :has(> .readerPanel) {
+    max-block-size: var(--reader-card-max-block-size,
+      calc(100dvh - var(--nav-mobile-height) - var(--safe-bottom) - 4rem));
+    overflow-y: auto;
+  }
+
   .readerPanel {
-    max-block-size: var(--mobile-drawer-max-block-size,
-      calc(100dvh - var(--nav-mobile-height) - var(--safe-bottom) - 12rem));
+    min-block-size: calc(var(--touch-target) + 0.5rem + 1px);
     overflow-y: auto;
     padding: 0.25rem;
     border-block-start: 1px solid var(--border-subtle);

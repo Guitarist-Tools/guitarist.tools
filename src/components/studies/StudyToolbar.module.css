@@ -613,6 +613,18 @@
       gap: 0.35rem;
     }
 
+    .mobileWrap:has(.readerTransport) .mobileDrawer {
+      flex-direction: row;
+      align-items: center;
+      gap: var(--space-2);
+      padding-block: 0;
+    }
+
+    .mobileWrap:has(.readerTransport) .mobileSliderRow {
+      flex: 1;
+      inline-size: auto;
+    }
+
     .mobileDrawer {
       flex-basis: 100%;
       max-block-size: var(

@@ -2,17 +2,23 @@ import { expect, test, type Page } from '@playwright/test';
 import { attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const lane = (page: Page, bar: number, step: number) =>
-  page.locator(`[data-measure-bar="${bar}"] [data-col-step="${step}"]`);
+const column = (bar: number, step: number) => `[data-measure-bar="${bar}"] [data-col-step="${step}"]`;
+const lane = (page: Page, bar: number, step: number) => page.locator(column(bar, step));
 
-async function openReader(page: Page, count = 6, rig = false) {
+// A column is active for half a second. Poll on animation frames so assertion
+// retries cannot back off past the very step the test is trying to observe.
+const waitForPlayhead = (page: Page, bar: number, step: number) =>
+  page.waitForFunction(selector => document.querySelector(selector)?.getAttribute('data-playhead') === 'true',
+    column(bar, step), { polling: 'raf', timeout: 5000 });
+
+async function openReader(page: Page, count = 6, rig = false, theme: 'manuscript' | 'studio' = 'manuscript') {
   await stubExternalNetwork(page);
-  await page.addInitScript(({ count, rig }) => {
+  await page.addInitScript(({ count, rig, theme }) => {
     if (localStorage.getItem('guitarist_tools_v2_data')) return;
     localStorage.setItem('guitarist_tools_v2_data', JSON.stringify({
       version: 2, workspaceMode: { instrument: 'guitar', profile: 'advanced' }, globalRigEnabled: rig,
     }));
-    localStorage.setItem('color-scheme', 'manuscript');
+    localStorage.setItem('color-scheme', theme);
     const bars = Array.from({ length: count }, (_, index) => ({
       index, barNumber: index + 1, beats: 4, beatType: 4, stepsPerBar: 8,
       columns: Array.from({ length: 8 }, (_, stepInBar) => ({
@@ -32,7 +38,7 @@ async function openReader(page: Page, count = 6, rig = false) {
     localStorage.setItem('guitarist_tools_tab_library_fallback_v1', JSON.stringify({
       version: 1, folders: [], tabs: [{ ...tab, ...parts }, { ...tab, id: 'second', title: 'Other tab', bars: bars.slice(0, 1) }],
     }));
-  }, { count, rig });
+  }, { count, rig, theme });
   await gotoAppRoute(page, '#/tabs?tab=reader&view=read');
   await expect(button(page, 'Metronome')).toBeVisible();
 }
@@ -106,7 +112,7 @@ test('a selected column survives the disclosure and plays after a custom pulse e
   await button(page, 'Count-In').click();
   await lane(page, 1, 1).click();
   await page.keyboard.press('Space');
-  await expect(lane(page, 1, 2)).toHaveAttribute('data-playhead', 'true', { timeout: 4000 });
+  await waitForPlayhead(page, 1, 2);
   await button(page, 'Pause').click();
   await lane(page, 2, 3).click();
   await panel.click();
@@ -114,11 +120,11 @@ test('a selected column survives the disclosure and plays after a custom pulse e
   await panel.click();
   await expect(lane(page, 2, 3)).toHaveAttribute('data-playhead', 'true');
   await button(page, 'Play').click();
-  await expect(lane(page, 2, 4)).toHaveAttribute('data-playhead', 'true', { timeout: 4000 });
+  await waitForPlayhead(page, 2, 4);
   await panel.click();
   await expect(page.locator('[data-tick][aria-current="step"]')).toHaveCount(1);
   await lane(page, 4, 1).click();
-  await expect(lane(page, 4, 2)).toHaveAttribute('data-playhead', 'true', { timeout: 3000 });
+  await waitForPlayhead(page, 4, 2);
   await button(page, 'Pause').click();
   await expect(page.getByText('Bar 5 / 6')).toBeVisible();
   await button(page, 'Stop').click();
@@ -136,15 +142,56 @@ test('a selected column survives the disclosure and plays after a custom pulse e
   await button(page, 'Stop').click();
   await expect(page.getByText('Bar 2 / 6')).toBeVisible();
   await page.getByRole('main').press('Space');
-  await expect(lane(page, 1, 3)).toHaveAttribute('data-playhead', 'true', { timeout: 3000 });
+  await waitForPlayhead(page, 1, 3);
   await button(page, 'Stop').click();
   await page.reload();
   await expect(page.getByText('Bar 1 / 6')).toBeVisible();
   await expect(page.locator('[data-loop-handle]')).toHaveCount(0);
 });
 
+async function expectResetReachable(page: Page) {
+  const reset = button(page, 'Reset practice settings');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(() => reset.evaluate(el => {
+    const panel = el.closest('[id]')!;
+    panel.scrollTop = panel.scrollHeight;
+    const bounds = panel.getBoundingClientRect();
+    const rect = el.getBoundingClientRect();
+    const nav = document.querySelector('nav[data-mobile-nav="true"]')!.getBoundingClientRect();
+    const safeBottom = parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0;
+    const bottom = nav.width > nav.height ? nav.top : window.innerHeight - safeBottom;
+    const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    return window.scrollY === 0 && rect.top >= bounds.top && rect.bottom <= bounds.bottom &&
+      rect.bottom < bottom && el.contains(hit);
+  })).toBe(true);
+}
+
 test.describe('phone reader', () => {
-  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true });
+  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+
+  for (const theme of ['manuscript', 'studio'] as const) {
+    test(`both panels stay usable on a multipart tab after rotation (${theme})`, async ({ page }) => {
+      const errors = attachErrorWatchers(page);
+      await openReader(page, 6, true, theme);
+      await expect(page.getByRole('region', { name: 'Active global rig' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Reading practice' })).toBeVisible();
+      await expect(page.getByLabel('Part', { exact: true })).toBeVisible();
+      await page.getByText('Click', { exact: true }).tap();
+      await button(page, 'Metronome').tap();
+      await button(page, 'Controls').tap();
+      await expectResetReachable(page);
+      await page.setViewportSize({ width: 852, height: 393 });
+      await page.evaluate(() => document.documentElement.style.setProperty('--safe-bottom', '21px'));
+      await expectResetReachable(page);
+      await button(page, 'Hide').tap();
+      await button(page, 'Controls').tap();
+      await expectResetReachable(page);
+      await button(page, 'Reset practice settings').tap();
+      await expect(page.getByRole('switch', { name: 'Click' })).toBeChecked();
+      errors.assertClean();
+    });
+  }
+
   test('keeps the last control above navigation and returns from bar 300', async ({ page }) => {
     const errors = attachErrorWatchers(page);
     await openReader(page, 300, true);
@@ -154,19 +201,8 @@ test.describe('phone reader', () => {
     await page.getByText('Click', { exact: true }).tap();
     await panel.tap();
     await button(page, 'Controls').tap();
-    const last = button(page, 'Reset practice settings');
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await last.evaluate(el => {
-      const scroller = el.closest('[id]')!;
-      scroller.scrollTop = scroller.scrollHeight;
-    });
-    await expect.poll(() => last.evaluate(el => {
-      const rect = el.getBoundingClientRect();
-      const nav = document.querySelector('nav[data-mobile-nav="true"]')!.getBoundingClientRect();
-      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-      return window.scrollY === 0 && rect.bottom < nav.top && el.contains(hit);
-    })).toBe(true);
-    await last.tap();
+    await expectResetReachable(page);
+    await button(page, 'Reset practice settings').tap();
     await button(page, 'Hide').tap();
     await panel.tap();
     const viewport = page.locator('[data-tab-scroll-viewport]');

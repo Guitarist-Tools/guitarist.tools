@@ -138,7 +138,6 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     if (readerTabId) setTabPractice(readerTabId, { ...readerSettings, ...patch }, deferSave);
   }, [readerSettings, readerTabId, setTabPractice]);
   const readerScrollRef = useRef<((barIndex: number) => void) | null>(null);
-  const readerPanelRef = useRef<HTMLDivElement>(null);
   const [readerTick, setReaderTick] = useState<number>();
   const metronomePanelId = useId();
   const stickyHostRef = useRef<HTMLDivElement | null>(null);
@@ -172,7 +171,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
 
   useViewportClearanceMaxHeight({
     active: Boolean(readerTabId && metronomeExpanded),
-    scrollContainerRef: readerPanelRef,
+    scrollContainerRef: stickyHostRef,
+    cssVarName: '--reader-card-max-block-size',
     surfaceRef: stickyHostRef,
     stickyHostRef,
   });
@@ -783,7 +783,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           )}
 
           {metronome && (!readerTabId || metronomeExpanded) && (
-            <div id={metronomePanelId} ref={readerPanelRef}
+            <div id={metronomePanelId}
               className={`${deck.disclosureStack} ${readerTabId ? styles.readerPanel : ''}`}>
               {studioTempoDeck}
               {!readerTabId && !onMetronomeChange && (

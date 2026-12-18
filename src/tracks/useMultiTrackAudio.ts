@@ -23,6 +23,7 @@ import {
 } from './trackCountInMath';
 import {
   mapElapsedToSongPosition,
+  nudgeSongPosition,
   resolveTrackPlayStart,
   type TrackLoopRange,
 } from './trackLoopMath';
@@ -70,6 +71,7 @@ export interface MultiTrackAudioController {
   readonly togglePlay: () => void;
   readonly stop: (resetPositionSec?: number) => void;
   readonly seek: (timeSeconds: number) => void;
+  readonly nudge: (deltaSeconds: number) => void;
   readonly setMasterVolume: (volume: number) => void;
   readonly setPlaybackRate: (rate: number) => void;
   readonly setVolume: (stemId: string, volume: number) => void;
@@ -910,7 +912,7 @@ export function useMultiTrackAudio(
 
   const startPlaybackFrom = useCallback(
     (
-      startOffset: number,
+      startOffset: number | { nudgeSec: number },
       loopOverride?: TrackLoopRange | null,
       withCountIn = false,
       initialPassNumber = 1,
@@ -937,10 +939,22 @@ export function useMultiTrackAudio(
 
         const stemLatencySec = getStemPipelineLatencySec(ctx, rate);
         const resolvedLoop = loopOverride === undefined ? activeLoopRef.current : loopOverride;
-        const clampedOffset = Math.max(0, Math.min(startOffset, duration));
         // Anchor `baseStartAt` in acoustic output time at `mixOutputBus`, including WSOLA group delay
         // so stem sources can start `stemLatencySec` earlier and emerge phase-locked with count-in/metronome clicks.
-        const baseStartAt = ctx.currentTime + ATOMIC_START_LEAD_SEC + stemLatencySec;
+        let baseStartAt = ctx.currentTime + ATOMIC_START_LEAD_SEC + stemLatencySec;
+        let clampedOffset: number;
+        if (typeof startOffset === 'number') {
+          clampedOffset = Math.max(0, Math.min(startOffset, duration));
+        } else {
+          // Overlap the outgoing 16 ms fade with the new 8 ms fade. Project the old
+          // transport to the switch time so the launch delay never consumes a nudge.
+          const previousStart = startedAtContextTimeRef.current;
+          baseStartAt = Math.max(previousStart, ctx.currentTime + 0.004 + stemLatencySec);
+          const { songTime } = mapElapsedToSongPosition(
+            offsetSecondsRef.current, (baseStartAt - previousStart) * rate, resolvedLoop,
+          );
+          clampedOffset = nudgeSongPosition(songTime, startOffset.nudgeSec, resolvedLoop, duration);
+        }
         const startingPass = Math.max(1, Math.round(initialPassNumber));
 
         // Repeated count-in loop mode: every loop repetition begins with a tempo-locked count-in
@@ -1467,6 +1481,15 @@ export function useMultiTrackAudio(
     [startPlaybackFrom, emitPlaybackTime],
   );
 
+  const nudge = useCallback((deltaSeconds: number) => {
+    if (!Number.isFinite(deltaSeconds) || duration <= 0) return;
+    if (isPlayingRef.current) {
+      startPlaybackFrom({ nudgeSec: deltaSeconds });
+    } else {
+      seek(nudgeSongPosition(offsetSecondsRef.current, deltaSeconds, activeLoopRef.current, duration));
+    }
+  }, [duration, seek, startPlaybackFrom]);
+
   const setPlaybackRate = useCallback(
     (nextRate: number) => {
       const clamped = clampSongPlaybackRate(nextRate);
@@ -1771,6 +1794,7 @@ export function useMultiTrackAudio(
     togglePlay,
     stop,
     seek,
+    nudge,
     setMasterVolume,
     setPlaybackRate,
     setVolume,

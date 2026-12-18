@@ -128,6 +128,13 @@
   .transport input[type='range'] { min-inline-size: 0; flex-shrink: 1; }
   .transport input[type='text'] { min-block-size: 0; }
 
+  .transport .nudges {
+    display: inline-flex;
+    gap: var(--space-1);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
   .clickControls {
     display: inline-flex;
     align-items: center;

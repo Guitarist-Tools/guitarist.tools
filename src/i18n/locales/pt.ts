@@ -2903,6 +2903,8 @@ export const pt: TranslationDictionary = {
   'songs.groupStarts': "Só início dos grupos",
   'songs.gridAccents': "Acentos da grade",
   'songs.gridDragHint': "Use a roda do mouse para ampliar ou reduzir. Arraste um tempo para ajustá-lo ou o número do compasso para mover o primeiro tempo. Arraste com Shift para alinhar o loop aos tempos. Clique com o botão direito num tempo para ver opções.",
+  'songs.gridNudgeBack': "Retroceder 20 ms na reprodução",
+  'songs.gridNudgeForward': "Avançar 20 ms na reprodução",
   'songs.gridEarlier': "{label} · Tempo anterior",
   'songs.gridLater': "{label} · Próximo tempo",
   'songs.gridClearBars': "Limpar compassos…",

@@ -2903,6 +2903,8 @@ export const es: TranslationDictionary = {
   'songs.groupStarts': "Solo inicios de grupo",
   'songs.gridAccents': "Acentos de la cuadrícula",
   'songs.gridDragHint': "Usa la rueda para el zoom. Arrastra un pulso para ajustarlo o el número de compás para mover el primer pulso. Arrastra con Mayús para ajustar el bucle a los pulsos. Clic derecho en un pulso para ver opciones.",
+  'songs.gridNudgeBack': "Retroceder 20 ms en la reproducción",
+  'songs.gridNudgeForward': "Avanzar 20 ms en la reproducción",
   'songs.gridEarlier': "{label} · Pulso anterior",
   'songs.gridLater': "{label} · Pulso siguiente",
   'songs.gridClearBars': "Borrar compases…",

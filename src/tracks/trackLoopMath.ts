@@ -167,6 +167,21 @@ export function mapElapsedToSongPosition(
   return { songTime, passNumber: completedLoops + 1 };
 }
 
+/** Move the transport without changing either loop edge or the beat grid. */
+export function nudgeSongPosition(
+  position: number,
+  delta: number,
+  loop: TrackLoopRange | null,
+  duration: number,
+): number {
+  const target = position + delta;
+  if (loop && position >= loop.startTime && loop.endTime > loop.startTime) {
+    const span = loop.endTime - loop.startTime;
+    return target - Math.floor((target - loop.startTime) / span) * span;
+  }
+  return clamp(target, 0, duration);
+}
+
 /**
  * Splits a monotonic elapsed-time lookahead window [elapsedStart, elapsedEnd) into contiguous
  * song-time slices, cleanly handling one or more loop boundary wraps.

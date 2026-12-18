@@ -4,6 +4,7 @@ import {
   formatLoopBarRange,
   mapElapsedToSongPosition,
   normalizeTrackLoopRange,
+  nudgeSongPosition,
   resizeTrackLoopBoundary,
   resolveTrackPlayStart,
   resolveTrackSeekWithLoop,
@@ -39,6 +40,14 @@ function makeBeatMap(): BeatMap {
 }
 
 describe('trackLoopMath', () => {
+  it('nudges within song bounds, wrapping in both directions inside a loop', () => {
+    const loop = { startTime: 4, endTime: 6 };
+    expect(nudgeSongPosition(0, -0.02, null, 12)).toBe(0);
+    expect(nudgeSongPosition(11.99, 0.02, null, 12)).toBe(12);
+    expect(nudgeSongPosition(4.01, -0.02, loop, 12)).toBeCloseTo(5.99);
+    expect(nudgeSongPosition(5.99, 0.02, loop, 12)).toBeCloseTo(4.01);
+    expect(nudgeSongPosition(1, -0.02, loop, 12)).toBeCloseTo(0.98);
+  });
   it('normalizes reversed loop bounds and snaps to bar downbeats when requested', () => {
     const beats = buildEffectiveBeats(makeBeatMap());
     const snapped = normalizeTrackLoopRange(5.8, 2.2, 10, beats);

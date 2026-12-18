@@ -2903,6 +2903,8 @@ export const zh: TranslationDictionary = {
   'songs.groupStarts': "仅每组首拍",
   'songs.gridAccents': "网格重音",
   'songs.gridDragHint': "滚动鼠标滚轮缩放。拖动拍子调整时间，拖动小节编号移动第一拍。按住 Shift 拖动，让循环起止点对齐节拍。右键点击拍子查看更多选项。",
+  'songs.gridNudgeBack': "播放位置后退 20 毫秒",
+  'songs.gridNudgeForward': "播放位置前进 20 毫秒",
   'songs.gridEarlier': "{label} · 上一拍",
   'songs.gridLater': "{label} · 下一拍",
   'songs.gridClearBars': "清除小节…",

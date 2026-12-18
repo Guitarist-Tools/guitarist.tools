@@ -2903,6 +2903,8 @@ export const ru: TranslationDictionary = {
   "songs.groupStarts": "Только начала групп",
   "songs.gridAccents": "Акценты сетки",
   "songs.gridDragHint": "Меняйте масштаб колёсиком. Перетащите долю для точной подстройки или номер такта для сдвига первой доли. Выделите участок с Shift, чтобы привязать петлю к долям. Щёлкните по доле правой кнопкой для вызова меню.",
+  "songs.gridNudgeBack": "Сдвинуть воспроизведение на 20 мс назад",
+  "songs.gridNudgeForward": "Сдвинуть воспроизведение на 20 мс вперёд",
   "songs.gridEarlier": "{label} · Предыдущая доля",
   "songs.gridLater": "{label} · Следующая доля",
   "songs.gridClearBars": "Очистить такты…",

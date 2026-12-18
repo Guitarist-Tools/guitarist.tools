@@ -2946,6 +2946,8 @@ export const en = {
   'songs.groupStarts': 'Group starts only',
   'songs.gridAccents': 'Grid accents',
   'songs.gridDragHint': 'Scroll to zoom. Drag beats to adjust timing or bar labels to move beat one. Shift-drag to loop on beats. Right-click a beat for options.',
+  'songs.gridNudgeBack': 'Nudge playback back 20 ms',
+  'songs.gridNudgeForward': 'Nudge playback forward 20 ms',
   'songs.gridEarlier': '{label} · Previous beat',
   'songs.gridLater': '{label} · Next beat',
   'songs.gridClearBars': 'Clear bars…',

@@ -62,6 +62,53 @@ async function openEditor(page: Page, scenario?: 'unchanged' | 'conflict') {
   return { editor, button, saves, errors, base };
 }
 
+test('nudges the song and click by 20 ms against the audio clock without editing beats', async ({ page }) => {
+  const { editor, button, saves, errors } = await openEditor(page);
+  const back = button('Nudge playback back 20 ms');
+  const forward = button('Nudge playback forward 20 ms');
+  await forward.click();
+  await expect(editor.getByText(/^0:00\.020\s*\//)).toBeVisible();
+  await back.click();
+  await expect(editor.getByText(/^0:00\.000\s*\//)).toBeVisible();
+
+  // Compare the scheduled audio, independent of slow frames and test-runner latency.
+  const clock = await page.evaluateHandle(() => {
+    const starts: number[] = [];
+    const clicks: number[] = [];
+    const play = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if ((this.buffer?.duration ?? 0) > 7) starts.push((args[0] ?? 0) - (args[1] ?? 0));
+      play.apply(this, args);
+    };
+    const tick = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (when = 0) {
+      clicks.push(when);
+      tick.call(this, when);
+    };
+    return { starts, clicks };
+  });
+  await button('Play').click();
+  await expect(button('Pause')).toBeVisible();
+  await forward.click();
+  await forward.click();
+  await back.click();
+  const { starts } = await clock.jsonValue();
+  expect(starts).toHaveLength(8);
+  for (const [i, shift] of [0, -0.02, -0.04, -0.02].entries()) {
+    expect(starts[i * 2]).toBeCloseTo(starts[0]! + shift, 5);
+    expect(starts[i * 2 + 1]).toBeCloseTo(starts[i * 2]!, 5);
+  }
+  await expect.poll(() => clock.evaluate(({ starts, clicks }) =>
+    clicks.some(time => Math.abs(time - starts.at(-1)! - Math.round((time - starts.at(-1)!) * 2) / 2) < 0.001)
+  )).toBe(true);
+  await button('Pause').click();
+  await expect(editor.getByRole('textbox', { name: 'Time', exact: true })).toHaveValue('0:00.000');
+  await expect(button('Undo')).toBeDisabled();
+  await expect(button('Apply')).toBeDisabled();
+  expect(saves).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
 test('shares song volume with the mixer while playing without changing the click or grid', async ({ page }) => {
   const { editor, button, saves, errors } = await openEditor(page);
   const slider = editor.getByRole('slider', { name: 'Song Vol', exact: true });

@@ -347,6 +347,12 @@ export function BeatGridEditor({
             <Button size="sm" icon="repeat" aria-pressed={!!loop} onClick={toggleLoop}>
               {t('common.loop')}
             </Button>
+            <div className={styles.nudges}>
+              <Button size="sm" title={t('songs.gridNudgeBack')} aria-label={t('songs.gridNudgeBack')}
+                onClick={() => audio.nudge(-0.02)}>{t('recorder.msValue', { ms: '−20' })}</Button>
+              <Button size="sm" title={t('songs.gridNudgeForward')} aria-label={t('songs.gridNudgeForward')}
+                onClick={() => audio.nudge(0.02)}>{t('recorder.msValue', { ms: '+20' })}</Button>
+            </div>
             <TransportTime audio={audio} />
             {live && <Badge tone="accent">
               {live.unmeasured

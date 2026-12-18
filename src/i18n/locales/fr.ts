@@ -2903,6 +2903,8 @@ export const fr: TranslationDictionary = {
   'songs.groupStarts': "Débuts de groupe seuls",
   'songs.gridAccents': "Accents de la grille",
   'songs.gridDragHint': "Zoomez avec la molette. Faites glisser un temps pour le recaler ou un numéro de mesure pour déplacer le premier temps. Glissez avec Maj pour caler la boucle sur les temps. Clic droit sur un temps pour les options.",
+  'songs.gridNudgeBack': "Reculer la lecture de 20 ms",
+  'songs.gridNudgeForward': "Avancer la lecture de 20 ms",
   'songs.gridEarlier': "{label} · Temps précédent",
   'songs.gridLater': "{label} · Temps suivant",
   'songs.gridClearBars': "Effacer les mesures…",

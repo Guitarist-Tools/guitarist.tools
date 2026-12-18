@@ -2903,6 +2903,8 @@ export const de: TranslationDictionary = {
   'songs.groupStarts': "Nur Gruppenanfänge",
   'songs.gridAccents': "Rasterakzente",
   'songs.gridDragHint': "Scrollen zum Zoomen. Ziehe Schläge für das Timing oder Taktnummern für die Eins. Mit Umschalt ziehen, um den Loop an Schlägen auszurichten. Rechtsklick auf einen Schlag für Optionen.",
+  'songs.gridNudgeBack': "Wiedergabe 20 ms zurück",
+  'songs.gridNudgeForward': "Wiedergabe 20 ms vor",
   'songs.gridEarlier': "{label} · Vorheriger Schlag",
   'songs.gridLater': "{label} · Nächster Schlag",
   'songs.gridClearBars': "Takte löschen…",

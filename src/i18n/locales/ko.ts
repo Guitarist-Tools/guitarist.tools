@@ -2903,6 +2903,8 @@ export const ko: TranslationDictionary = {
   "songs.groupStarts": "그룹 시작만",
   "songs.gridAccents": "그리드 악센트",
   "songs.gridDragHint": "스크롤로 확대하거나 축소하세요. 박을 드래그해 타이밍을 조정하거나 마디 번호를 드래그해 첫 박을 옮기세요. Shift를 누른 채 드래그하면 박에 맞춰 루프가 설정되고, 박을 우클릭하면 메뉴가 열립니다.",
+  "songs.gridNudgeBack": "재생 위치를 20밀리초 뒤로 이동",
+  "songs.gridNudgeForward": "재생 위치를 20밀리초 앞으로 이동",
   "songs.gridEarlier": "{label} · 이전 박",
   "songs.gridLater": "{label} · 다음 박",
   "songs.gridClearBars": "마디 지우기…",

@@ -2919,6 +2919,8 @@ export const bg: TranslationDictionary = {
   "songs.groupStarts": "Само началата на групите",
   "songs.gridAccents": "Акценти на мрежата",
   "songs.gridDragHint": "Зумирай с колелцето. Плъзни удар, за да го наместиш, или номер на такт, за да преместиш първия удар. Плъзни с Shift за цикъл по ударите. Десен клик върху удар за опции.",
+  "songs.gridNudgeBack": "Премести възпроизвеждането с 20 мс назад",
+  "songs.gridNudgeForward": "Премести възпроизвеждането с 20 мс напред",
   "songs.gridEarlier": "{label} · Предишен удар",
   "songs.gridLater": "{label} · Следващ удар",
   "songs.gridClearBars": "Изчисти тактовете…",

@@ -2903,6 +2903,8 @@ export const ja: TranslationDictionary = {
   'songs.groupStarts': "グループの先頭のみ",
   'songs.gridAccents': "グリッドのアクセント",
   'songs.gridDragHint': "スクロールでズーム。拍をドラッグしてタイミングを調整し、小節番号をドラッグして1拍目を移動。Shift＋ドラッグで拍に合わせてループを設定し、拍を右クリックでメニューを表示。",
+  'songs.gridNudgeBack': "再生位置を20ミリ秒戻す",
+  'songs.gridNudgeForward': "再生位置を20ミリ秒進める",
   'songs.gridEarlier': "{label} · 前の拍",
   'songs.gridLater': "{label} · 次の拍",
   'songs.gridClearBars': "小節をクリア…",

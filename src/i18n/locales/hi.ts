@@ -2903,6 +2903,8 @@ export const hi: TranslationDictionary = {
   "songs.groupStarts": "केवल समूह की शुरुआत",
   "songs.gridAccents": "ग्रिड के ज़ोर",
   "songs.gridDragHint": "ज़ूम के लिए स्क्रॉल करें। समय ठीक करने के लिए बीट खींचें और पहली बीट खिसकाने के लिए बार का नंबर खींचें। लूप को बीट से मिलाने के लिए Shift दबाकर खींचें। विकल्पों के लिए बीट पर राइट-क्लिक करें।",
+  "songs.gridNudgeBack": "प्लेबैक 20 मिलीसेकंड पीछे करें",
+  "songs.gridNudgeForward": "प्लेबैक 20 मिलीसेकंड आगे करें",
   "songs.gridEarlier": "{label} · पिछली बीट",
   "songs.gridLater": "{label} · अगली बीट",
   "songs.gridClearBars": "बार मिटाएँ…",

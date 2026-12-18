@@ -84,3 +84,16 @@ export function getDefaultNativeBufferFrames(platform?: string, userAgent?: stri
     ? LINUX_DEFAULT_NATIVE_BUFFER_FRAMES
     : DEFAULT_NATIVE_BUFFER_FRAMES;
 }
+
+/**
+ * Returns the recommended buffer size for dual-stream exercise engines (`CoreAudioEngine` via
+ * `cpal` AUHAL + `SampleRing` FIFO). Keeps 64 frames (~1.33 ms/side at 48 kHz) on macOS desktop
+ * so hosting NAM + Cab IR + pedals across asynchronous input/output callbacks never starves at
+ * 32 frames, while preserving 32 frames on iOS `AVAudioSession` and 256 frames on Linux.
+ */
+export function getDefaultExerciseBufferFrames(platform?: string, userAgent?: string): number {
+  if (isMacDesktopPlatform(platform, userAgent)) {
+    return DEFAULT_NATIVE_BUFFER_FRAMES;
+  }
+  return getDefaultNativeBufferFrames(platform, userAgent);
+}

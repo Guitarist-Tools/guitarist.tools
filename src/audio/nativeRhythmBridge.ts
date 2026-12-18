@@ -1,3 +1,5 @@
+import { syncStoredLiveRigDevices } from './nativeAudioDeviceSync';
+
 export type NativeAudioDeviceDirection = 'input' | 'output' | 'duplex';
 
 export interface NativeAudioDeviceInfo {
@@ -36,6 +38,8 @@ const AUDIO_PREFS_KEY = 'guitarist_tools_native_audio_prefs_v1';
 const AUDIO_PREFS_EVENT = 'guitarist-tools:native-audio-prefs-changed';
 let cachedAudioPrefsRaw: string | null | undefined = undefined;
 let cachedAudioPrefs: NativeAudioPreferences | null = null;
+let localAudioPrefsRevision = 0;
+let pendingAudioPrefsWrite: Promise<void> = Promise.resolve();
 
 export function clampMonitorGain(gain: number): number {
   if (!Number.isFinite(gain)) return 1;
@@ -80,13 +84,19 @@ export function loadNativeAudioPrefs(): NativeAudioPreferences {
 export function subscribeNativeAudioPrefs(
   listener: (prefs: NativeAudioPreferences) => void,
 ): () => void {
-  if (typeof window === 'undefined') return () => {};
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+    return () => {};
+  }
   const handler = (event: Event) => {
     const detail = (event as CustomEvent<NativeAudioPreferences>).detail;
     listener(detail ?? loadNativeAudioPrefs());
   };
   window.addEventListener(AUDIO_PREFS_EVENT, handler);
-  return () => window.removeEventListener(AUDIO_PREFS_EVENT, handler);
+  return () => {
+    if (typeof window.removeEventListener === 'function') {
+      window.removeEventListener(AUDIO_PREFS_EVENT, handler);
+    }
+  };
 }
 
 /** Saves user-selected native audio interface, channel routing, and headphone monitor preferences. */
@@ -98,15 +108,20 @@ export function saveNativeAudioPrefs(prefs: Partial<NativeAudioPreferences>): vo
       ...prefs,
     });
     const serialized = JSON.stringify(merged);
+    localAudioPrefsRevision += 1;
     cachedAudioPrefsRaw = serialized;
     cachedAudioPrefs = merged;
     window.localStorage.setItem(AUDIO_PREFS_KEY, serialized);
-    window.dispatchEvent(new CustomEvent<NativeAudioPreferences>(AUDIO_PREFS_EVENT, { detail: merged }));
+    syncStoredLiveRigDevices(prefs);
+    if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent<NativeAudioPreferences>(AUDIO_PREFS_EVENT, { detail: merged }));
+    }
     if (isTauriRuntime()) {
-      void getInvoke()
-        .then((invoke) =>
-          invoke('write_desktop_document', { docKey: 'audio-prefs', jsonContent: serialized }),
-        )
+      pendingAudioPrefsWrite = pendingAudioPrefsWrite
+        .then(async () => {
+          const invoke = await getInvoke();
+          await invoke('write_desktop_document', { docKey: 'audio-prefs', jsonContent: serialized });
+        })
         .catch(() => {});
     }
   } catch {
@@ -118,12 +133,19 @@ export function saveNativeAudioPrefs(prefs: Partial<NativeAudioPreferences>): vo
 export async function hydrateNativeAudioPrefsFromDesktop(): Promise<NativeAudioPreferences> {
   const local = loadNativeAudioPrefs();
   if (!isTauriRuntime()) return local;
+  const revisionBeforeRead = localAudioPrefsRevision;
   try {
     const invoke = await getInvoke();
     const raw = await invoke<string | null>('read_desktop_document', { docKey: 'audio-prefs' });
+    if (localAudioPrefsRevision !== revisionBeforeRead) {
+      return loadNativeAudioPrefs();
+    }
     if (!raw) return local;
     const hydrated = normalizeAudioPrefs(JSON.parse(raw) as Partial<NativeAudioPreferences>);
-    window.localStorage.setItem(AUDIO_PREFS_KEY, JSON.stringify(hydrated));
+    const serialized = JSON.stringify(hydrated);
+    cachedAudioPrefsRaw = serialized;
+    cachedAudioPrefs = hydrated;
+    window.localStorage.setItem(AUDIO_PREFS_KEY, serialized);
     return hydrated;
   } catch {
     return local;
@@ -254,9 +276,13 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-async function getInvoke() {
-  const { invoke } = await import('@tauri-apps/api/core');
-  return invoke;
+let cachedInvokePromise: Promise<(typeof import('@tauri-apps/api/core'))['invoke']> | null = null;
+
+function getInvoke() {
+  if (!cachedInvokePromise) {
+    cachedInvokePromise = import('@tauri-apps/api/core').then((m) => m.invoke);
+  }
+  return cachedInvokePromise;
 }
 
 export async function listNativeAudioDevices(): Promise<NativeAudioDeviceList> {

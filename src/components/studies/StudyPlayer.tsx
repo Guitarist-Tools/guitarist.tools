@@ -626,7 +626,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
             <path d="m14.5 9 4 2.75" strokeWidth="3" />
           </svg>
         ) : <span className="material-symbols-outlined" aria-hidden="true">tune</span>}
-        <span>{t(source.metronome ? 'tools.metronome' : 'study.practiceMetronome')}</span>
+        <span>{t(readerTabId || source.metronome ? 'tools.metronome' : 'study.practiceMetronome')}</span>
       </button>
     ),
     [metronome, metronomeExpanded, metronomePanelId, onMetronomeChange, readerTabId, source.metronome, t, toggleMetronome],

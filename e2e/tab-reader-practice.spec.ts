@@ -34,7 +34,7 @@ async function openReader(page: Page, count = 6, rig = false) {
     }));
   }, { count, rig });
   await gotoAppRoute(page, '#/tabs?tab=reader&view=read');
-  await expect(button(page, 'Practice metronome')).toBeVisible();
+  await expect(button(page, 'Metronome')).toBeVisible();
 }
 
 test('reader remembers the mix and tempo across parts without editing the tab', async ({ page }) => {
@@ -44,7 +44,7 @@ test('reader remembers the mix and tempo across parts without editing the tab', 
   const original = await score();
   const click = page.getByRole('switch', { name: 'Click' });
   const backing = page.getByRole('switch', { name: 'Play backing' });
-  const panel = button(page, 'Practice metronome');
+  const panel = button(page, 'Metronome');
   const sound = page.getByLabel('Metronome sound');
   const tempo = page.getByRole('spinbutton', { name: /Tempo/ });
   await expect(click).toBeChecked();
@@ -102,7 +102,7 @@ test('reader remembers the mix and tempo across parts without editing the tab', 
 
 test('a selected column survives the disclosure and plays after a custom pulse edit', async ({ page }) => {
   await openReader(page);
-  const panel = button(page, 'Practice metronome');
+  const panel = button(page, 'Metronome');
   await button(page, 'Count-In').click();
   await lane(page, 1, 1).click();
   await page.keyboard.press('Space');
@@ -150,7 +150,7 @@ test.describe('phone reader', () => {
     await openReader(page, 300, true);
     await expect(page.getByRole('region', { name: 'Active global rig' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Reading practice' })).toBeVisible();
-    const panel = button(page, 'Practice metronome');
+    const panel = button(page, 'Metronome');
     await page.getByText('Click', { exact: true }).tap();
     await panel.tap();
     await button(page, 'Controls').tap();

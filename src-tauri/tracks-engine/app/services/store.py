@@ -16,6 +16,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from app.errors import (
     ArtworkNotFoundError,
     BeatMapNotFoundError,
@@ -396,12 +398,27 @@ class JobStore:
 
     def load_beat_map(self, job_id: str) -> BeatMap:
         """Load the persisted BeatMap for a job or raise BeatMapNotFoundError."""
+        beat_map = self.find_beat_map(job_id)
+        if beat_map is None:
+            raise BeatMapNotFoundError(f"Beat map has not been generated for job '{job_id}'.")
+        return beat_map
+
+    def find_beat_map(self, job_id: str, *, recover_invalid: bool = False) -> BeatMap | None:
+        """Only detection may set aside an unreadable map. Keep its bytes for recovery."""
         with self._lock:
             self.get_job(job_id)
             path = self.beat_map_path(job_id)
             if not path.is_file():
-                raise BeatMapNotFoundError(f"Beat map has not been generated for job '{job_id}'.")
-            return BeatMap.model_validate_json(path.read_bytes())
+                return None
+            try:
+                return BeatMap.model_validate_json(path.read_bytes())
+            except ValidationError as exc:
+                if not recover_invalid:
+                    raise TracksError(
+                        "Saved beat map is unreadable. Detect beats to rebuild it.", 422
+                    ) from exc
+                path.rename(path.with_name(f"beat_map.invalid-{uuid.uuid4().hex}.json"))
+                return None
 
     def update_beat_map_overrides(
         self, job_id: str, patch: BeatMapOverridesPatch

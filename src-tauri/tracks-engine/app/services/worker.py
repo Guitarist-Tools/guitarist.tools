@@ -258,11 +258,11 @@ class JobWorker:
             check_job_cancelled()
             stems_metadata = self._encode_all_stems(job, raw_stems)
             check_job_cancelled()
-            if not self._store.beat_map_path(job_id).is_file():
+            if (
+                job.beat_map_status is not BeatMapStatus.READY
+                or not self._store.beat_map_path(job_id).is_file()
+            ):
                 self._analyze_beats_nonfatal(job_id, normalized_wav)
-            elif job.beat_map_status is not BeatMapStatus.READY:
-                # Recover the saved map after an interrupted analysis.
-                self.analyze_existing_job(job_id)
             check_job_cancelled()
             self._emit_update(
                 job_id,
@@ -292,15 +292,13 @@ class JobWorker:
     ) -> BeatMap:
         """Run detection on demand. Discard edits only with explicit revision confirmation."""
         job = self._store.get_job(job_id)
-        existing = (
-            self._store.load_beat_map(job_id) if self._store.beat_map_path(job_id).is_file() else None
-        )
+        existing = self._store.find_beat_map(job_id, recover_invalid=replace_revision is None)
         if existing and not force:
             if job.beat_map_status is not BeatMapStatus.READY:
                 self._store.save_beat_map(job_id, existing, expected_revision=existing.revision)
             return existing
-        if existing and (existing.grid is not None or replace_revision is not None):
-            if replace_revision != existing.revision:
+        if (existing and existing.grid is not None) or replace_revision is not None:
+            if not existing or replace_revision != existing.revision:
                 raise JobBusyError("Confirm replacement of the current beat grid first.")
 
         audio_path = self._resolve_analysis_wav(job)
@@ -336,10 +334,17 @@ class JobWorker:
             stage_detail="Running neural beat & downbeat inference...",
         )
         try:
-            with self._beat_lock, torch_cancellation_guard():
-                beat_map = self._beat_tracker.analyze(normalized_wav)
+            # Re-separation may find a saved grid left by an interrupted analysis.
+            existing = self._store.find_beat_map(job_id, recover_invalid=True)
+            if existing:
+                beat_map = existing
+            else:
+                with self._beat_lock, torch_cancellation_guard():
+                    beat_map = self._beat_tracker.analyze(normalized_wav)
             check_job_cancelled()
-            updated = self._store.save_beat_map(job_id, beat_map)
+            updated = self._store.save_beat_map(
+                job_id, beat_map, expected_revision=existing.revision if existing else None
+            )
             self._broker.publish(updated)
         except (JobCancelledError, JobNotFoundError):
             raise

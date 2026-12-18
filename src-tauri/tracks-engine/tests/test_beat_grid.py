@@ -25,6 +25,7 @@ from app.models import (
     BeatGridRequest,
     BeatMap,
     BeatMapOverrides,
+    BeatMapStatus,
     GridMeter,
     GridPulse,
     JobStatus,
@@ -472,7 +473,29 @@ def test_preview_save_conflict_revision_and_destructive_replacement(tmp_path: Pa
         assert replacement["grid"] is None and replacement["revision"] == 2
 
 
-def test_edited_grid_survives_reseparation(tmp_path: Path) -> None:
+@pytest.mark.parametrize("query", ["", "?force=true"])
+def test_detection_recovers_unreadable_map_and_keeps_original_bytes(tmp_path: Path, query: str) -> None:
+    settings = AppSettings(tmp_path / "songs", tmp_path / "models", tmp_path / "test.sqlite")
+    store = JobStore(settings.database_path, settings.storage_dir)
+    store.create_job("song", "song.wav", SeparationMode.ENSEMBLE, OutputFormat.WAV, False)
+    store.update_job("song", status=JobStatus.COMPLETED)
+    (store.job_dir("song") / "normalized.wav").write_bytes(b"fake detector")
+    path = store.beat_map_path("song")
+    broken = b'{"grid":{"pulses":['
+    path.write_bytes(broken)
+    url = "/api/jobs/song/beat-map"
+    with TestClient(create_app(settings, FakeStemSeparator(), FakeBeatTracker())) as client:
+        assert client.get(url).status_code == 422
+        assert path.read_bytes() == broken
+        response = client.post(url + query)
+        assert response.status_code == 200
+        assert response.json() == client.get(url).json()
+        assert store.load_beat_map("song").beats
+        assert [p.read_bytes() for p in path.parent.glob("beat_map.invalid-*.json")] == [broken]
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_edited_grid_survives_reseparation(tmp_path: Path, interrupted: bool) -> None:
     settings = AppSettings(tmp_path / "songs", tmp_path / "models", tmp_path / "test.sqlite")
     with TestClient(create_app(settings, FakeStemSeparator(), FakeBeatTracker())) as client:
         song = _make_mp3(tmp_path / "song.mp3")
@@ -485,10 +508,15 @@ def test_edited_grid_survives_reseparation(tmp_path: Path) -> None:
         grid = BeatGrid(pulses=tuple(_pulses(detected)), meters=(_meter(0.25, [2, 2, 3]),))
         saved = client.put(url, json={"grid": grid.model_dump(), "revision": 0})
         assert saved.status_code == 200
+        if interrupted:
+            store = JobStore(settings.database_path, settings.storage_dir)
+            store.update_job(job_id, beat_map_status=BeatMapStatus.ANALYZING)
         assert client.post(
             f"/api/jobs/{job_id}/reseparate", json={"mode": "fast_6stem", "output_format": "wav"}
         ).status_code == 202
-        assert _wait_until_terminal(client, job_id)["status"] == "completed"
+        completed = _wait_until_terminal(client, job_id)
+        assert completed["status"] == "completed"
+        assert completed["beat_map_status"] == "ready"
         assert client.get(url).json() == saved.json()
 
 

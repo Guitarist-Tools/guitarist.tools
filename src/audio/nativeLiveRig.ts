@@ -27,8 +27,14 @@ import {
   LIVE_BUFFER_OPTIONS,
 } from './nativeBufferDefaults';
 import {
+  LIVE_RIG_INPUT_DEVICE_KEY,
+  LIVE_RIG_OUTPUT_DEVICE_KEY,
+  readStoredLiveRigDevices,
+} from './nativeAudioDeviceSync';
+import {
   loadNativeAudioPrefs,
   saveNativeAudioPrefs,
+  subscribeNativeAudioPrefs,
   type NativeAudioDeviceList,
 } from './nativeRhythmBridge';
 
@@ -145,8 +151,8 @@ const STORAGE_OUTPUT_PAIR = 'gt_live_rig_output_pair';
 const STORAGE_BUFFER = 'gt_live_rig_buffer_frames';
 const STORAGE_IOS_BUFFER_MIGRATED_V2 = 'gt_live_rig_ios_low_lat_v2';
 const STORAGE_DRIVER = 'gt_live_rig_driver';
-const STORAGE_INPUT_DEVICE = 'gt_live_rig_input_device';
-const STORAGE_OUTPUT_DEVICE = 'gt_live_rig_output_device';
+const STORAGE_INPUT_DEVICE = LIVE_RIG_INPUT_DEVICE_KEY;
+const STORAGE_OUTPUT_DEVICE = LIVE_RIG_OUTPUT_DEVICE_KEY;
 /** Polls the level hint looks back over (~4 s at POLL_MS). */
 const PEAK_HOLD_POLLS = 32;
 
@@ -414,7 +420,37 @@ export class NativeLiveRig {
   private meterOnly = false;
   private meterPeak = 0;
   private liveInputPeak = 0;
+  private syncingSharedPrefs = false;
   private opChain: Promise<void> = Promise.resolve();
+
+  constructor() {
+    subscribeNativeAudioPrefs(() => {
+      if (this.syncingSharedPrefs) return;
+      const stored = readStoredLiveRigDevices();
+      const inputChanged = stored.inputDevice !== this.snapshot.inputDevice;
+      const outputChanged = stored.outputDevice !== this.snapshot.outputDevice;
+      if (!inputChanged && !outputChanged) return;
+      this.update({
+        ...(inputChanged ? { inputDevice: stored.inputDevice } : {}),
+        ...(outputChanged ? { outputDevice: stored.outputDevice } : {}),
+      });
+      if (this.snapshot.status === 'live') {
+        void this.reopenStreamsLive();
+      }
+    });
+  }
+
+  private syncSharedAudioPrefs(patch: {
+    inputDevice?: string | null;
+    outputDevice?: string | null;
+  }): void {
+    this.syncingSharedPrefs = true;
+    try {
+      saveNativeAudioPrefs(patch);
+    } finally {
+      this.syncingSharedPrefs = false;
+    }
+  }
 
   private enqueueOp<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.opChain.then(fn, fn);
@@ -552,6 +588,16 @@ export class NativeLiveRig {
       });
       try {
         const prefs = loadNativeAudioPrefs();
+        const prefHeal: { inputDevice?: string | null; outputDevice?: string | null } = {};
+        if (this.snapshot.inputDevice && this.snapshot.inputDevice !== prefs.inputDevice) {
+          prefHeal.inputDevice = this.snapshot.inputDevice;
+        }
+        if (this.snapshot.outputDevice && this.snapshot.outputDevice !== prefs.outputDevice) {
+          prefHeal.outputDevice = this.snapshot.outputDevice;
+        }
+        if (Object.keys(prefHeal).length > 0) {
+          this.syncSharedAudioPrefs(prefHeal);
+        }
         await invoke('live_rig_set_params', {
           params: this.buildSnapshotParams(activeBoard),
         });
@@ -631,6 +677,7 @@ export class NativeLiveRig {
     const next = device?.trim() || null;
     if (next) writeString(STORAGE_INPUT_DEVICE, next);
     else removeString(STORAGE_INPUT_DEVICE);
+    this.syncSharedAudioPrefs({ inputDevice: next });
     this.update({ inputDevice: next });
     if (this.snapshot.status !== 'live') return;
     await this.reopenStreamsLive();
@@ -643,6 +690,7 @@ export class NativeLiveRig {
     const next = device?.trim() || null;
     if (next) writeString(STORAGE_OUTPUT_DEVICE, next);
     else removeString(STORAGE_OUTPUT_DEVICE);
+    this.syncSharedAudioPrefs({ outputDevice: next });
     this.update({ outputDevice: next });
     if (this.snapshot.status !== 'live') return;
     await this.reopenStreamsLive();
@@ -683,11 +731,18 @@ export class NativeLiveRig {
       this.update(patch);
     }
 
-    if (routeEvent || isIosAudioCatalog(catalog)) {
-      const prefs = loadNativeAudioPrefs();
-      if (prefs.outputDevice && prefs.outputDevice !== nextOutput) {
-        saveNativeAudioPrefs({ outputDevice: nextOutput });
+    const prefs = loadNativeAudioPrefs();
+    const sharedPatch: { inputDevice?: string | null; outputDevice?: string | null } = {};
+    if ((outputChanged || routeEvent || isIosAudioCatalog(catalog)) && prefs.outputDevice !== nextOutput) {
+      if (outputChanged || prefs.outputDevice) {
+        sharedPatch.outputDevice = nextOutput;
       }
+    }
+    if (inputChanged && prefs.inputDevice !== nextInput) {
+      sharedPatch.inputDevice = nextInput;
+    }
+    if (Object.keys(sharedPatch).length > 0) {
+      this.syncSharedAudioPrefs(sharedPatch);
     }
   }
 
@@ -1115,6 +1170,7 @@ export class NativeLiveRig {
     if (nextOutput !== this.snapshot.outputDevice) {
       if (nextOutput) writeString(STORAGE_OUTPUT_DEVICE, nextOutput);
       else removeString(STORAGE_OUTPUT_DEVICE);
+      this.syncSharedAudioPrefs({ outputDevice: nextOutput });
     }
     return nextOutput;
   }

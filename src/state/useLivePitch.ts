@@ -6,7 +6,8 @@ import {
   formatAudioDeviceOptionLabel,
   getAudioDeviceDisplayName,
 } from '../audio/audioDeviceFormatting';
-import { getDefaultNativeBufferFrames } from '../audio/nativeBufferDefaults';
+import { getDefaultExerciseBufferFrames } from '../audio/nativeBufferDefaults';
+import { resolveExerciseAudioDevices } from '../audio/nativeAudioDeviceSync';
 import { deriveAudioInputConfig } from '../domain/dspConfig';
 import { NOTES } from '../domain/music';
 import { PracticeContext } from './practiceContext';
@@ -568,10 +569,12 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
           if (cancelled) return;
 
           const prefs = hydratedPrefs ?? loadNativeAudioPrefs();
-          const hasSavedIn = prefs.inputDevice && list.inputs.some((d) => d.name === prefs.inputDevice);
-          const hasSavedOut = prefs.outputDevice && list.outputs.some((d) => d.name === prefs.outputDevice);
-          const recIn = (hasSavedIn ? prefs.inputDevice : null) ?? list.recommendedInput ?? list.inputs[0]?.name ?? null;
-          const recOut = (hasSavedOut ? prefs.outputDevice : null) ?? list.recommendedOutput ?? list.outputs[0]?.name ?? null;
+          const resolvedDevices = resolveExerciseAudioDevices(prefs, list);
+          if (resolvedDevices.healPatch) {
+            saveNativeAudioPrefs(resolvedDevices.healPatch);
+          }
+          const recIn = resolvedDevices.inputDevice;
+          const recOut = resolvedDevices.outputDevice;
           const inMeta = list.inputs.find((d) => d.name === recIn);
           const chMode =
             prefs.channelMode !== 'auto'
@@ -601,7 +604,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
             (inMeta ? getAudioDeviceDisplayName(inMeta) : recIn) ??
             list.driverBackend ??
             'Native Audio';
-          const defaultBufferFrames = getDefaultNativeBufferFrames();
+          const defaultBufferFrames = getDefaultExerciseBufferFrames();
           let lastPitchUiEmitMs = -Infinity;
           let pendingNativePitch: { midiNote: number; frequency: number; cents: number } | null = null;
           let nativePitchTimer: number | null = null;

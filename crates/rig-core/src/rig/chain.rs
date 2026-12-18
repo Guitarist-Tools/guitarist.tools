@@ -135,21 +135,16 @@ pub fn db_to_gain(db: f32) -> f32 {
 
 /// Largest block processed in one pass; longer callbacks are split.
 pub const MAX_BLOCK: usize = 4096;
-/// Clean post-cab output makeup gain (dB) applied before the -3 dBFS safety limiter on iOS.
+/// Clean post-cab output makeup gain (dB) applied before the -3 dBFS safety limiter.
 ///
-/// Raises -18 dBFS NAM captures to comfortable loudness on both iPhone speakers and iRig
-/// headphones without altering amp gain or causing digital clipping.
-pub const IOS_PRE_LIMITER_MAKEUP_DB: f32 = 6.0;
+/// Raises -18 dBFS NAM captures up to match commercial mastered backing tracks (~-12 dBFS RMS)
+/// across both desktop and mobile (iRig/interface headphones and speakers) without altering
+/// amp gain or causing digital clipping.
+pub const PRE_LIMITER_MAKEUP_DB: f32 = 6.0;
 const FADE_IN_SEC: f32 = 0.014;
 
-#[cfg(target_os = "ios")]
 fn default_pre_limiter_gain() -> f32 {
-    db_to_gain(IOS_PRE_LIMITER_MAKEUP_DB)
-}
-
-#[cfg(not(target_os = "ios"))]
-const fn default_pre_limiter_gain() -> f32 {
-    1.0
+    db_to_gain(PRE_LIMITER_MAKEUP_DB)
 }
 const OUTPUT_GATE_SEC: f32 = 0.03;
 const MASTER_SMOOTH_SEC: f32 = 0.012;
@@ -711,10 +706,11 @@ mod tests {
             nam_enabled: false,
             ..RigParams::default()
         });
-        let mut block = sine(220.0, 0.2, 48_000);
+        let mut block = sine(220.0, 0.1, 48_000);
         chain.process_block(&mut block);
         let peak = block[24_000..].iter().fold(0.0f32, |m, s| m.max(s.abs()));
-        let expected = 0.2
+        let expected = 0.1
+            * db_to_gain(PRE_LIMITER_MAKEUP_DB)
             * 0.85
             * 0.9
             * crate::rig::compressor::Curve::new(&CompressorSettings::LIMITER).makeup_gain() as f32;
@@ -1172,19 +1168,23 @@ mod tests {
             (rms, peak)
         };
 
-        let ios_gain = db_to_gain(IOS_PRE_LIMITER_MAKEUP_DB);
+        let makeup_gain = db_to_gain(PRE_LIMITER_MAKEUP_DB);
+        assert!(
+            (RigChain::new(sr).pre_limiter_gain - makeup_gain).abs() < 1e-5,
+            "expected +6 dB pre-limiter makeup gain by default on desktop and mobile"
+        );
         // Quiet -18 dBFS-ish guitar signal gets ~+6 dB boost (+ volume 0.85 -> 1.0)
         let (base_rms, _) = run(0.12, 1.0, 0.85);
-        let (ios_rms, ios_peak) = run(0.12, ios_gain, 1.0);
-        let ratio = ios_rms / base_rms.max(1e-6);
+        let (boosted_rms, boosted_peak) = run(0.12, makeup_gain, 1.0);
+        let ratio = boosted_rms / base_rms.max(1e-6);
         assert!(
             ratio > 2.1 && ratio < 2.5,
             "expected ~2.35x (+7.4 dB) loudness boost on quiet signal, got {ratio:.3}x"
         );
-        assert!(ios_peak < 0.95);
+        assert!(boosted_peak < 0.95);
 
         // Hot transient into +6 dB makeup is safely limited below 1.0 without digital clipping
-        let (_, hot_peak) = run(0.85, ios_gain, 1.0);
+        let (_, hot_peak) = run(0.85, makeup_gain, 1.0);
         assert!(
             hot_peak > 0.7 && hot_peak <= 0.99,
             "expected safety limiter to cap hot signal cleanly below 1.0, got {hot_peak:.4}"

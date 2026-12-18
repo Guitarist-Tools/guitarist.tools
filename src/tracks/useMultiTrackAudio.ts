@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { unlockAudioContextSynchronously } from '../audio/audioContext';
+import {
+  AUDIO_DEVICES_CHANGED_EVENT,
+  AUDIO_ROUTE_CHANGED_EVENT,
+  type NativeAudioRouteChangeEvent,
+} from '../audio/audioRouteSync';
 import { triggerMetronomeClick } from '../audio/clickSynth';
+import { isTauriRuntime, type NativeAudioDeviceList } from '../audio/nativeRhythmBridge';
 import {
   clampSongPlaybackRate,
   DEFAULT_SONG_PLAYBACK_RATE,
@@ -384,6 +391,21 @@ export function useMultiTrackAudio(
   const pendingCountInRestartRef = useRef<{ offset: number; passNumber: number } | null>(null);
   const loopLookaheadTimerRef = useRef<number | null>(null);
   const pendingRateResyncTimerRef = useRef<number | null>(null);
+  const stallWatchdogTimerRef = useRef<number | null>(null);
+  const routeRecycleTimerRef = useRef<number | null>(null);
+  const lastDefaultOutputRef = useRef<string | null | undefined>(undefined);
+  const startPlaybackRef = useRef<
+    (
+      startOffset: number,
+      loopOverride?: TrackLoopRange | null,
+      withCountIn?: boolean,
+      initialPassNumber?: number,
+      fromStallRecovery?: boolean,
+    ) => void
+  >(() => {});
+  const resolvePositionRef = useRef<
+    (ctx: AudioContext, fallbackLoop: TrackLoopRange | null) => number
+  >(() => 0);
   const playSessionIdRef = useRef(0);
   const isPlayingRef = useRef(false);
   const rafIdRef = useRef<number | null>(null);
@@ -445,6 +467,10 @@ export function useMultiTrackAudio(
     if (pendingRateResyncTimerRef.current !== null) {
       window.clearTimeout(pendingRateResyncTimerRef.current);
       pendingRateResyncTimerRef.current = null;
+    }
+    if (stallWatchdogTimerRef.current !== null) {
+      window.clearTimeout(stallWatchdogTimerRef.current);
+      stallWatchdogTimerRef.current = null;
     }
     loopPassesRef.current = [];
     loopCountInPlanRef.current = null;
@@ -644,17 +670,20 @@ export function useMultiTrackAudio(
     }
   }, []);
 
-  const teardownAudioContext = useCallback(() => {
-    playSessionIdRef.current += 1;
-    const wasPlaying = isPlayingRef.current;
-    isPlayingRef.current = false;
-    if (wasPlaying || currentTimeRef.current > 0) {
-      pendingSeekRef.current = currentTimeRef.current;
-      offsetSecondsRef.current = currentTimeRef.current;
-    }
-    pendingCountInRestartRef.current = null;
-    durationRef.current = 0;
-    stopActiveSources();
+  const teardownAudioContext = useCallback(
+    (preserveDecodedDuration = false) => {
+      playSessionIdRef.current += 1;
+      const wasPlaying = isPlayingRef.current;
+      isPlayingRef.current = false;
+      if (wasPlaying || currentTimeRef.current > 0) {
+        pendingSeekRef.current = currentTimeRef.current;
+        offsetSecondsRef.current = currentTimeRef.current;
+      }
+      pendingCountInRestartRef.current = null;
+      if (!preserveDecodedDuration) {
+        durationRef.current = 0;
+      }
+      stopActiveSources();
     const busToDisconnect = mixOutputBusRef.current;
     mixOutputBusRef.current = null;
     const analyserToDisconnect = masterAnalyserRef.current;
@@ -758,14 +787,120 @@ export function useMultiTrackAudio(
     }
   }
 
+  // Rebind AudioContext onto the active OS output device after route changes (e.g. plugging in
+  // iRig USB or switching macOS Default Output / iOS AVAudioSession route) without re-decoding stems.
+  const recycleAudioContextForRouteChange = useCallback(
+    (resumeIfPlaying = true) => {
+      const oldCtx = audioContextRef.current;
+      if (!oldCtx) return;
+      const wasPlaying = isPlayingRef.current;
+      const resumePos = wasPlaying
+        ? resolvePositionRef.current(oldCtx, activeLoopRef.current)
+        : offsetSecondsRef.current;
+      teardownAudioContext(true);
+      offsetSecondsRef.current = resumePos;
+      pendingSeekRef.current = null;
+      ensureAudioOutputBus();
+      if (wasPlaying && resumeIfPlaying && decodedRef.current) {
+        startPlaybackRef.current(resumePos, undefined, false, 1, true);
+      }
+    },
+    [ensureAudioOutputBus, teardownAudioContext],
+  );
+
   // Tear down AudioContext and decoded audio only on unmount or when switching song/engine.
   useEffect(
     () => () => {
+      if (routeRecycleTimerRef.current !== null) {
+        window.clearTimeout(routeRecycleTimerRef.current);
+        routeRecycleTimerRef.current = null;
+      }
       decodedRef.current = null;
-      teardownAudioContext();
+      teardownAudioContext(false);
     },
     [apiBaseUrl, jobId, teardownAudioContext],
   );
+
+  // Listen for hardware output route changes (macOS CoreAudio default-output switch, iOS
+  // AVAudioSessionRouteChangeNotification, or Web devicechange) so WKWebView AudioContext never
+  // stays wedged on a stale audio route or hardware buffer-size transition.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let disposed = false;
+    const unlistenFns: Array<() => void> = [];
+
+    const scheduleRecycle = (delayMs = 180) => {
+      if (disposed || !audioContextRef.current) return;
+      if (routeRecycleTimerRef.current !== null) {
+        window.clearTimeout(routeRecycleTimerRef.current);
+      }
+      routeRecycleTimerRef.current = window.setTimeout(() => {
+        routeRecycleTimerRef.current = null;
+        if (!disposed) {
+          recycleAudioContextForRouteChange(true);
+        }
+      }, delayMs);
+    };
+
+    const registerUnlisten = (fn: (() => void) | null | undefined) => {
+      if (!fn) return;
+      if (disposed) {
+        void Promise.resolve(fn()).catch(() => {});
+      } else {
+        unlistenFns.push(fn);
+      }
+    };
+
+    if (isTauriRuntime()) {
+      void import('@tauri-apps/api/event')
+        .then(({ listen }) => {
+          if (disposed) return;
+          void listen<NativeAudioRouteChangeEvent>(AUDIO_ROUTE_CHANGED_EVENT, (ev) => {
+            if (disposed) return;
+            const nextOutput = ev.payload?.activeOutput?.trim() || null;
+            if (nextOutput) {
+              lastDefaultOutputRef.current = nextOutput;
+            }
+            scheduleRecycle(180);
+          })
+            .then(registerUnlisten)
+            .catch(() => {});
+
+          void listen<NativeAudioDeviceList>(AUDIO_DEVICES_CHANGED_EVENT, (ev) => {
+            if (disposed) return;
+            const outputs = ev.payload?.outputs ?? [];
+            const defaultOut = outputs.find((d) => d.isDefault)?.name ?? null;
+            const prevOut = lastDefaultOutputRef.current;
+            lastDefaultOutputRef.current = defaultOut;
+            if (prevOut !== undefined && prevOut !== defaultOut) {
+              scheduleRecycle(180);
+            }
+          })
+            .then(registerUnlisten)
+            .catch(() => {});
+        })
+        .catch(() => {});
+    } else {
+      const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+      if (mediaDevices && typeof mediaDevices.addEventListener === 'function') {
+        const onDeviceChange = () => scheduleRecycle(220);
+        mediaDevices.addEventListener('devicechange', onDeviceChange);
+        unlistenFns.push(() => mediaDevices.removeEventListener('devicechange', onDeviceChange));
+      }
+    }
+
+    return () => {
+      disposed = true;
+      if (routeRecycleTimerRef.current !== null) {
+        window.clearTimeout(routeRecycleTimerRef.current);
+        routeRecycleTimerRef.current = null;
+      }
+      while (unlistenFns.length > 0) {
+        const fn = unlistenFns.pop()!;
+        void Promise.resolve(fn()).catch(() => {});
+      }
+    };
+  }, [recycleAudioContextForRouteChange]);
 
   useEffect(() => {
     const currentStems = stemsRef.current;
@@ -904,12 +1039,41 @@ export function useMultiTrackAudio(
       loopOverride?: TrackLoopRange | null,
       withCountIn = false,
       initialPassNumber = 1,
+      fromStallRecovery = false,
     ) => {
       const { ctx, mixOutputBus } = ensureAudioOutputBus();
       if (duration <= 0) return;
 
       const sessionId = ++playSessionIdRef.current;
       stopActiveSources();
+
+      const armStallWatchdog = () => {
+        if (fromStallRecovery) return;
+        const startCtxTime = ctx.currentTime;
+        stallWatchdogTimerRef.current = window.setTimeout(() => {
+          stallWatchdogTimerRef.current = null;
+          if (
+            playSessionIdRef.current !== sessionId ||
+            !isPlayingRef.current ||
+            audioContextRef.current !== ctx
+          ) {
+            return;
+          }
+          // If WebKit AudioContext clock is completely frozen after a CoreAudio route or buffer-size
+          // transition, recycle the AudioContext once and restart cleanly on the active output device.
+          if (ctx.currentTime <= startCtxTime + 0.001) {
+            teardownAudioContext(true);
+            ensureAudioOutputBus();
+            startPlaybackRef.current(
+              startOffset,
+              loopOverride,
+              withCountIn,
+              initialPassNumber,
+              true,
+            );
+          }
+        }, 350);
+      };
 
       const launch = () => {
         if (sessionId !== playSessionIdRef.current || audioContextRef.current !== ctx) return;
@@ -1169,6 +1333,7 @@ export function useMultiTrackAudio(
               visibilityCleanupRef.current = () => document.removeEventListener('visibilitychange', onVis);
             }
             scheduleLoopFrame(tickLoop);
+            armStallWatchdog();
             return;
           }
         }
@@ -1313,7 +1478,11 @@ export function useMultiTrackAudio(
           visibilityCleanupRef.current = () => document.removeEventListener('visibilitychange', onVis);
         }
         scheduleTickFrame(tick);
+        armStallWatchdog();
       };
+
+      // Synchronously unlock WebKit/iOS AudioContext inside the Play gesture before async resume
+      unlockAudioContextSynchronously(ctx);
 
       // Await AudioContext wake-up (suspended or WebKit interrupted) before computing hardware clock timestamps
       if (isAudioContextInterrupted(ctx.state)) {
@@ -1338,6 +1507,7 @@ export function useMultiTrackAudio(
       hasSplitGuitar,
       stopActiveSources,
       ensureAudioOutputBus,
+      teardownAudioContext,
       emitPlaybackTime,
       getStemPipelineLatencySec,
       countInBars,
@@ -1345,6 +1515,10 @@ export function useMultiTrackAudio(
       fallbackBeatsPerBar,
     ],
   );
+
+  useEffect(() => {
+    startPlaybackRef.current = startPlaybackFrom;
+  }, [startPlaybackFrom]);
 
   const resolveCurrentSongPosition = useCallback(
     (ctx: AudioContext, fallbackLoop: TrackLoopRange | null): number => {
@@ -1371,6 +1545,10 @@ export function useMultiTrackAudio(
     },
     [duration],
   );
+
+  useEffect(() => {
+    resolvePositionRef.current = resolveCurrentSongPosition;
+  }, [resolveCurrentSongPosition]);
 
   useEffect(() => {
     const nextKey = serializeLoopKey(activeLoopRange, countInBars);

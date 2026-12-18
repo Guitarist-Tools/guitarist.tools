@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_NATIVE_BUFFER_FRAMES,
+  getDefaultExerciseBufferFrames,
   getDefaultNativeBufferFrames,
   IOS_DEFAULT_NATIVE_BUFFER_FRAMES,
   isIosPlatform,
@@ -37,6 +38,18 @@ describe('nativeBufferDefaults', () => {
     );
     expect(getDefaultNativeBufferFrames('Linux armv8l', 'Mozilla/5.0 (Linux; Android 14; Pixel 8)')).toBe(
       MOBILE_DEFAULT_NATIVE_BUFFER_FRAMES,
+    );
+  });
+
+  it('keeps 64-frame exercise default on macOS dual-stream CoreAudioEngine while preserving iOS 32 and Linux 256', () => {
+    expect(getDefaultExerciseBufferFrames('MacIntel', 'Macintosh')).toBe(
+      DEFAULT_NATIVE_BUFFER_FRAMES,
+    );
+    expect(
+      getDefaultExerciseBufferFrames('iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)'),
+    ).toBe(IOS_DEFAULT_NATIVE_BUFFER_FRAMES);
+    expect(getDefaultExerciseBufferFrames('Linux x86_64', 'Ubuntu Linux')).toBe(
+      LINUX_DEFAULT_NATIVE_BUFFER_FRAMES,
     );
   });
 });

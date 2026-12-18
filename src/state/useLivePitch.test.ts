@@ -403,4 +403,74 @@ describe('useLivePitch performance optimizations (AUD-PERF-005)', () => {
 
     unsub();
   });
+
+  it('preserves Rig Builder iRig USB headphone output instead of stale MacBook Pro Speakers when starting CAGED Heatmap pitch listening', async () => {
+    const bridge = await import('../audio/nativeRhythmBridge');
+    vi.mocked(bridge.hydrateNativeAudioPrefsFromDesktop).mockResolvedValueOnce({
+      inputDevice: null,
+      outputDevice: 'MacBook Pro Speakers',
+      channelMode: 'auto',
+      monitorEnabled: false,
+      monitorGain: 1,
+    });
+    vi.mocked(bridge.listNativeAudioDevices).mockResolvedValueOnce({
+      driverBackend: 'CoreAudio',
+      inputs: [
+        { name: 'iRig USB', channels: 1, isDefault: true, isAudioInterface: true, isFractal: false },
+      ],
+      outputs: [
+        { name: 'iRig USB', channels: 2, isDefault: true, isAudioInterface: true, isFractal: false },
+        { name: 'MacBook Pro Speakers', channels: 2, isDefault: false, isAudioInterface: false, isFractal: false },
+      ],
+      recommendedInput: 'iRig USB',
+      recommendedOutput: 'iRig USB',
+    });
+    vi.mocked(bridge.startNativeAudioEngine).mockClear();
+    vi.mocked(bridge.saveNativeAudioPrefs).mockClear();
+
+    const store = new Map<string, string>([
+      ['gt_live_rig_input_device', 'iRig USB'],
+      ['gt_live_rig_output_device', 'iRig USB'],
+    ]);
+    const prevWindow = globalThis.window;
+    Object.defineProperty(globalThis, 'window', {
+      value: {
+        ...prevWindow,
+        localStorage: {
+          getItem: (key: string) => store.get(key) ?? null,
+          setItem: (key: string, val: string) => store.set(key, val),
+          removeItem: (key: string) => store.delete(key),
+        },
+        setTimeout: globalThis.setTimeout.bind(globalThis),
+        clearTimeout: globalThis.clearTimeout.bind(globalThis),
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      mockIsTauri = true;
+      runLivePitchHarness(true, { subscribeOnly: true });
+      for (let i = 0; i < 8; i += 1) {
+        await Promise.resolve();
+      }
+
+      expect(bridge.startNativeAudioEngine).toHaveBeenCalledWith(
+        expect.objectContaining({
+          inputDevice: 'iRig USB',
+          outputDevice: 'iRig USB',
+        }),
+      );
+      expect(bridge.saveNativeAudioPrefs).toHaveBeenCalledWith({
+        inputDevice: 'iRig USB',
+        outputDevice: 'iRig USB',
+      });
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        value: prevWindow,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
 });

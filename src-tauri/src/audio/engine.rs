@@ -1081,11 +1081,21 @@ fn open_streams(
 ) -> Result<(RunningStreams, ActiveMeta, EngineStatusSnapshot), String> {
     // Suspend LiveRigEngine's own hardware streams BEFORE touching AVAudioSession/CoreAudio
     // so both engines never fight over the same audio interface or trigger false buffer errors.
-    live_rig.suspend_hardware_for_external_host();
+    let suspended_rig = live_rig.suspend_hardware_for_external_host();
+    let requested_input = cfg
+        .input_device
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .or(suspended_rig.input_device.as_deref());
+    let requested_output = cfg
+        .output_device
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .or(suspended_rig.output_device.as_deref());
 
     let mobile_session = rig_core::mobile_audio::configure_low_latency_session(
         rig_core::mobile_audio::MobileAudioSessionConfig {
-            preferred_input_name: cfg.input_device.as_deref(),
+            preferred_input_name: requested_input,
             sample_rate: 48_000,
             buffer_frames: cfg.buffer_frames.clamp(32, 1024),
         },
@@ -1094,14 +1104,14 @@ fn open_streams(
     let host = cpal::default_host();
     let input_device = select_device(
         host.input_devices().map_err(|e| e.to_string())?,
-        cfg.input_device.as_deref(),
+        requested_input,
         host.default_input_device(),
     )
     .ok_or_else(|| format!("No {} audio input device found.", native_driver_name()))?;
 
     let output_device = select_device(
         host.output_devices().map_err(|e| e.to_string())?,
-        cfg.output_device.as_deref(),
+        requested_output,
         host.default_output_device(),
     )
     .ok_or_else(|| format!("No {} audio output device found.", native_driver_name()))?;

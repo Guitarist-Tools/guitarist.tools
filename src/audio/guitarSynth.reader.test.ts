@@ -1,0 +1,178 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDefaultPedalboard } from '../domain/pedalboard';
+import { createEmptyBar } from '../domain/tabBars';
+import { triggerMetronomeClick } from './clickSynth';
+import { TabPlaybackEngine } from './guitarSynth';
+
+vi.mock('./audioContext', () => ({
+  isAudioContextInterrupted: () => false,
+  unlockAudioContextSynchronously: vi.fn(),
+  getSharedAudioContext: () => ({
+    state: 'running',
+    get currentTime() { return Date.now() / 1000; },
+    createGain: () => ({
+      connect: vi.fn(), disconnect: vi.fn(),
+      gain: { setValueAtTime: vi.fn(), cancelScheduledValues: vi.fn() },
+    }),
+  }),
+}));
+vi.mock('./guitarSampleBank', () => ({ getGuitarDiSampleBank: () => ({ preload: async () => {} }) }));
+vi.mock('./pedalboardGraph', () => ({
+  PedalboardAudioChain: class {
+    setVolume = vi.fn();
+    setOutputGate = vi.fn();
+    setNamStatusListener = vi.fn();
+    rebuild = vi.fn();
+    waitUntilReady = async () => {};
+  },
+}));
+vi.mock('./clickSynth', () => ({ triggerMetronomeClick: vi.fn() }));
+
+const options = {
+  baseBpm: 120, speedRatio: 1, volume: 0.8, pedalboard: createDefaultPedalboard(),
+  loopEnabled: false, loopRange: null, clickEnabled: true, metronomeSound: 'cowbell',
+} as const;
+
+// Fake clock starts at 1s. The engine adds 60ms of startup time.
+const clickTimes = () => vi.mocked(triggerMetronomeClick).mock.calls.map(([, , time]) => Math.round(time * 1000) - 1060);
+
+describe('Reading view playback', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 1000 });
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+  });
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('seeks to a tied note, plays only the selected step and shows every pulse, including silent ones', async () => {
+    const bars = [createEmptyBar(0), createEmptyBar(1, 4, 4)];
+    bars[1]!.columns[2]!.notes = [{ midiNote: 69, stringIndex: 0, fret: 5, durationSteps: 1, tied: true }];
+    const engine = new TabPlaybackEngine();
+    const pluck = vi.fn();
+    Object.assign(engine, { pluckMidi: pluck });
+    const tick = vi.fn();
+    engine.onPracticeTick = tick;
+    const pulsesForBar = vi.fn(() => [
+      { fraction: 0, tick: 0, state: 'accent' },
+      { fraction: 0.5, tick: 48, state: 'normal' },
+      { fraction: 0.5625, tick: 54, state: 'off' },
+      { fraction: 0.625, tick: 60, state: 'accent' },
+      { fraction: 0.75, tick: 72, state: 'normal' },
+    ] as const);
+    engine.configure({
+      ...options, bars, loopEnabled: true,
+      loopRange: { startBar: 1, startStep: 2, endBar: 1, endStep: 2 },
+      readerPractice: { sourceBpm: 120, countInBars: 0, pulsesForBar },
+    });
+    engine.start({ bar: 1, step: 2 });
+    await vi.advanceTimersByTimeAsync(570);
+    expect(pluck.mock.calls.map(([midi, time]) => [midi, time])).toEqual([[69, 1.06], [69, 1.56]]);
+    expect(pulsesForBar.mock.calls).toEqual([[1, 0], [1, 1]]);
+    expect(clickTimes()).toEqual([0, 250, 500, 750]);
+    expect(vi.mocked(triggerMetronomeClick).mock.calls.map(call => call.slice(4, 6))).toEqual([
+      ['cowbell', false], ['cowbell', true], ['cowbell', false], ['cowbell', true],
+    ]);
+    engine.stop();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(tick.mock.calls.flat()).toEqual([48, 54, 60, 48]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('counts in at the selected 3/8 then the 4/4 loop start with Click and backing muted', async () => {
+    const bars = [
+      createEmptyBar(0, 4, 4, { bpm: 120 }),
+      createEmptyBar(1, 3, 3, { beatType: 8, bpm: 90 }),
+    ];
+    bars[1]!.columns[1]!.notes = [{ midiNote: 65, stringIndex: 0, fret: 1, durationSteps: 1 }];
+    const engine = new TabPlaybackEngine();
+    const pluck = vi.fn();
+    Object.assign(engine, { pluckMidi: pluck });
+    const cursor = vi.fn(), count = vi.fn(), tick = vi.fn();
+    engine.onCursor = cursor;
+    engine.onPracticeTick = tick;
+    engine.onCountInBeat = count;
+    engine.configure({
+      ...options, bars, baseBpm: 160, speedRatio: 0.5, activeTrackMuted: true, clickEnabled: false,
+      loopEnabled: true, loopRange: { startBar: 0, startStep: 3, endBar: 1, endStep: 1 },
+      readerPractice: {
+        sourceBpm: 120, countInBars: 1,
+        pulsesForBar: () => [{ fraction: 1 / 3, tick: 12, state: 'accent' }],
+      },
+    });
+    engine.start({ bar: 1, step: 1 });
+    await vi.advanceTimersByTimeAsync(5070);
+    expect(clickTimes()).toEqual([0, 500, 1000, 2000, 2750, 3500, 4250]);
+    expect(count.mock.calls.filter(([beat]) => beat === 1)).toEqual([[1, 3, 1], [1, 4, 0]]);
+    expect(cursor.mock.calls.map(([bar, step]) => [bar, step])).toEqual([[1, 1], [0, 3]]);
+    expect(tick.mock.calls).toEqual([[12]]);
+    expect(pluck).not.toHaveBeenCalled();
+    engine.stop();
+  });
+
+  it('replaces future pulses in a slow step on a live edit without replaying earlier notes or ticks', async () => {
+    const engine = new TabPlaybackEngine();
+    const cursor = vi.fn(), tick = vi.fn();
+    engine.onCursor = cursor;
+    engine.onPracticeTick = tick;
+    const config = {
+      ...options, bars: [createEmptyBar(0, 4, 1)],
+      readerPractice: {
+        sourceBpm: 120, countInBars: 1,
+        pulsesForBar: () => [
+          { fraction: 0, tick: 0, state: 'accent' },
+          { fraction: 0.25, tick: 24, state: 'normal' },
+          { fraction: 0.5, tick: 48, state: 'normal' },
+        ] as const,
+      },
+    };
+    engine.configure(config);
+    engine.start({ bar: 0, step: 0 }, { skipCountIn: true });
+    await vi.advanceTimersByTimeAsync(210);
+    expect(clickTimes()).toEqual([0, 500, 1000]);
+    const bus = vi.mocked(triggerMetronomeClick).mock.calls[0]![1];
+    engine.configure({ ...config, activeTrackMuted: true });
+    expect(bus.disconnect).not.toHaveBeenCalled();
+    engine.configure({ ...config, clickEnabled: false });
+    expect(bus.disconnect).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(tick.mock.calls.flat()).toEqual([0, 24]);
+    engine.configure({
+      ...config, readerPractice: {
+        ...config.readerPractice, pulsesForBar: () => [
+          { fraction: 0, tick: 0, state: 'accent' },
+          { fraction: 0.375, tick: 36, state: 'normal' },
+        ],
+      },
+    });
+    expect(clickTimes()).toEqual([0, 500, 1000, 750]);
+    expect(vi.mocked(triggerMetronomeClick).mock.calls.at(-1)![1]).not.toBe(bus);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(tick.mock.calls.flat()).toEqual([0, 24, 36]);
+    expect(cursor).toHaveBeenCalledOnce();
+    engine.stop();
+  });
+
+  it.each([[20, 0.25, 12000], [400, 1.5, 100]])(
+    'scales a written opening BPM to reader tempo %i and speed %f',
+    async (baseBpm, speedRatio, beatMs) => {
+      const engine = new TabPlaybackEngine();
+      engine.configure({
+        ...options, baseBpm, speedRatio, bars: [createEmptyBar(0, 4, 4, { bpm: 120 })],
+        readerPractice: {
+          sourceBpm: 120, countInBars: 0,
+          pulsesForBar: () => [
+            { fraction: 0, tick: 0, state: 'normal' },
+            { fraction: 0.25, tick: 24, state: 'normal' },
+          ],
+        },
+      });
+      engine.start();
+      await vi.advanceTimersByTimeAsync(beatMs + 80);
+      expect(clickTimes()).toEqual([0, beatMs]);
+      engine.stop();
+    },
+  );
+});

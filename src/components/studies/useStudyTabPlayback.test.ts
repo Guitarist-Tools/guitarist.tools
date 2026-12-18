@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialPracticeData } from '../../state/storage';
 import { makeMetronome, newStudy } from '../../domain/studies';
 import { blankTab } from '../../domain/studyTab';
+import { resolveStudy } from '../../domain/studyTimeline';
+import { tabReaderPulses } from './tabReaderPulses';
 import type { TabLoopRange, TabPos } from '../../audio/guitarSynth';
 
 type EffectEntry = {
@@ -144,6 +146,22 @@ function makeTabStudy(barCount = 4) {
 }
 
 describe('useStudyTabPlayback helpers', () => {
+  it('aligns subdivisions to the written score after a mixed-meter seek or loop', () => {
+    const study = makeTabStudy(2);
+    study.tab!.bars[0] = { ...study.tab!.bars[0]!, beats: 7, beatType: 8 };
+    const pulses = tabReaderPulses(resolveStudy(study), {
+      ...makeMetronome('guitar', 'Pulse', 'woodblock'), note: 'quarter', accent: 'bar',
+      overrides: { '4/4': { 36: 'off', 60: 'accent' } },
+    });
+    expect(pulses(0, 0).filter(p => p.state !== 'off').map(p => p.fraction)).toEqual([0, 2/7, 4/7, 6/7]);
+    expect(pulses(1, 0).filter(p => p.state !== 'off')).toEqual([
+      { tick: 12, fraction: 1/8, state: 'normal' },
+      { tick: 60, fraction: 5/8, state: 'accent' },
+      { tick: 84, fraction: 7/8, state: 'normal' },
+    ]);
+    expect(pulses(1, 3)).toEqual(pulses(1, 0));
+  });
+
   it('enables direct TabPlaybackEngine for pure tab exercises and falls back for hybrid or custom metronome studies', () => {
     const pureTab = makeTabStudy(4);
     expect(canUseDirectTabEngine(pureTab, false)).toBe(true);
@@ -299,6 +317,31 @@ describe('useStudyTabPlayback hook lifecycle', () => {
     const api = RunStudyTabPlayback(opts);
     const loopFromBar2 = api.createDefaultLoop(2);
     expect(loopFromBar2?.startBar).toBe(2);
+  });
+
+  it('keeps a reader seek through mix changes, seeks live without a new count-in and stops at the loop start', () => {
+    const readerPractice = { sourceBpm: 120, countInBars: 1, pulsesForBar: () => [] };
+    const loopRange = { startBar: 2, startStep: 4, endBar: 3, endStep: 7 };
+    const opts = makeOptions({ readerPractice, loopRange, countInBars: 1 });
+    const engineOptions = { ...opts, backingEnabled: false, metronomeSound: 'cowbell' as const };
+    let api = RunStudyTabPlayback(opts);
+    const target = { bar: 2, step: 6 };
+    api.jumpToPos(target);
+    api = RunStudyTabPlayback(engineOptions);
+    const engine = mockEngines[0]!;
+    expect(engine.configure).toHaveBeenLastCalledWith(expect.objectContaining({
+      activeTrackMuted: true, metronomeSound: 'cowbell', readerPractice,
+    }));
+    api.startOrResume();
+    expect(engine.start).toHaveBeenLastCalledWith(target);
+    api = RunStudyTabPlayback(engineOptions);
+    api.jumpToPos({ bar: 0, step: 0 });
+    expect(engine.start).toHaveBeenLastCalledWith({ bar: 0, step: 0 }, { skipCountIn: true });
+    expect(opts.onLoopStateSync).not.toHaveBeenCalled();
+    api.stop();
+    api.startOrResume();
+    expect(engine.start).toHaveBeenLastCalledWith({ bar: 2, step: 4 });
+    expect(mockEngines).toHaveLength(1);
   });
 
   it('configures independent count-in clicks when clickEnabled is false and clears count on pause', () => {

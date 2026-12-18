@@ -7,6 +7,7 @@ import {
   type TabLoopRange,
   type TabMetronomeConfig,
   type TabPos,
+  type TabReaderPractice,
 } from '../../audio/guitarSynth';
 import type { Study } from '../../domain/studies';
 import type { StudyRange } from '../../domain/studyTimeline';
@@ -105,6 +106,9 @@ export interface UseStudyTabPlaybackOptions {
   readonly loopRange: TabLoopRange | null;
   readonly pedalboard: PedalboardConfig;
   readonly metronomeSound: MetronomeSound;
+  readonly readerPractice?: TabReaderPractice;
+  readonly backingEnabled?: boolean;
+  readonly onPracticeTick?: (tick: number) => void;
   readonly onPassIncrement: (delta: number) => void;
   readonly onCursorUpdate: (cursor: DirectTabPlaybackCursor | null) => void;
   readonly onEnded: () => void;
@@ -125,6 +129,9 @@ export function useStudyTabPlayback({
   loopRange,
   pedalboard,
   metronomeSound,
+  readerPractice,
+  backingEnabled = true,
+  onPracticeTick,
   onPassIncrement,
   onCursorUpdate,
   onEnded,
@@ -245,6 +252,10 @@ export function useStudyTabPlayback({
     };
   }, [enabled, publishCursor]);
 
+  useEffect(() => {
+    if (engineRef.current) engineRef.current.onPracticeTick = onPracticeTick ?? null;
+  }, [enabled, onPracticeTick]);
+
   const firstBeats = Math.max(1, bars[0]?.beats || 4);
   const metronomeConfig = useMemo<TabMetronomeConfig>(
     () => ({
@@ -262,6 +273,8 @@ export function useStudyTabPlayback({
     engineRef.current.configure({
       bars: bars as TabBar[],
       activeTrackInstrument: instrument,
+      activeTrackMuted: !backingEnabled,
+      readerPractice,
       capo,
       baseBpm,
       speedRatio,
@@ -274,6 +287,8 @@ export function useStudyTabPlayback({
     });
   }, [
     bars,
+    backingEnabled,
+    readerPractice,
     baseBpm,
     capo,
     enabled,
@@ -356,15 +371,16 @@ export function useStudyTabPlayback({
       if (nextLoopEnabled !== loopEnabled || nextLoopRange !== loopRange) {
         callbacksRef.current.onLoopStateSync(nextLoopEnabled, nextLoopRange);
       }
+      lastIterationRef.current = 0;
       publishCursor(startPos);
       engine.setLoop(nextLoopEnabled, nextLoopRange);
       emitCursorAt(startPos);
       if (isPlaying) {
-        lastIterationRef.current = 0;
-        engine.start(startPos);
+        if (readerPractice) engine.start(startPos, { skipCountIn: true });
+        else engine.start(startPos);
       }
     },
-    [emitCursorAt, isPlaying, loopEnabled, loopRange, publishCursor],
+    [emitCursorAt, isPlaying, loopEnabled, loopRange, publishCursor, readerPractice],
   );
 
   const createDefaultLoop = useCallback(

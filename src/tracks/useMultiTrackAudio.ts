@@ -959,8 +959,9 @@ export function useMultiTrackAudio(
 
         // Repeated count-in loop mode: every loop repetition begins with a tempo-locked count-in
         if (resolvedLoop && resolvedLoop.endTime > resolvedLoop.startTime && countInBars > 0) {
+          let planBeats = effectiveBeatsRef.current;
           const loopPlan = buildCountInPlan(
-            effectiveBeatsRef.current,
+            planBeats,
             resolvedLoop.startTime,
             fallbackBpm,
             fallbackBeatsPerBar,
@@ -968,6 +969,7 @@ export function useMultiTrackAudio(
             rate,
           );
           if (loopPlan) {
+            let nextPlan = loopPlan;
             const firstPassPlan =
               withCountIn && Math.abs(clampedOffset - resolvedLoop.startTime) > 0.01
                 ? (buildCountInPlan(
@@ -1082,12 +1084,19 @@ export function useMultiTrackAudio(
                   now + ATOMIC_START_LEAD_SEC + stemLatencySec,
                   tail.songEndAt,
                 );
+                // Changing the grid live should affect the next count-in without restarting the stems.
+                if (planBeats !== effectiveBeatsRef.current) {
+                  planBeats = effectiveBeatsRef.current;
+                  nextPlan = buildCountInPlan(
+                    planBeats, resolvedLoop.startTime, fallbackBpm, fallbackBeatsPerBar, countInBars, rate,
+                  ) ?? loopPlan;
+                }
                 schedulePass(
                   tail.passNumber + 1,
                   nextCountInStart,
                   resolvedLoop.startTime,
                   true,
-                  loopPlan,
+                  nextPlan,
                 );
               }
 
@@ -1251,7 +1260,7 @@ export function useMultiTrackAudio(
           songStartAt,
           clampedOffset,
           resolvedLoop,
-          null,
+          duration,
           mixOutputBus,
           rate,
         );

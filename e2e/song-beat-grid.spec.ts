@@ -62,6 +62,126 @@ async function openEditor(page: Page, scenario?: 'unchanged' | 'conflict') {
   return { editor, button, saves, errors, base };
 }
 
+function watchAudioClock(page: Page) {
+  return page.evaluateHandle(() => {
+    const starts: number[] = [];
+    const clicks: number[] = [];
+    const play = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if ((this.buffer?.duration ?? 0) > 7) starts.push((args[0] ?? 0) - (args[1] ?? 0));
+      play.apply(this, args);
+    };
+    const tick = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (when = 0) {
+      clicks.push(when);
+      tick.call(this, when);
+    };
+    return { starts, clicks };
+  });
+}
+
+test('suggests a fixed click, saves adjustments per song and restores the original grid', async ({ page }) => {
+  const { button, saves, errors } = await openEditor(page);
+  await button('Cancel').click();
+  const mode = (name: string) => page.getByRole('radio', { name, exact: true });
+  const tempo = page.getByRole('textbox', { name: 'Tempo BPM' });
+  const first = page.getByRole('textbox', { name: 'First downbeat' });
+  const meter = page.getByRole('combobox', { name: 'Time signature' });
+  const unit = page.getByRole('combobox', { name: 'Note value' });
+  const suggestion = page.getByRole('button', { name: /Suggested · 120 BPM · 0:00.000/ });
+  await expect(mode('Detected')).toBeChecked();
+  await mode('Fixed').click();
+  await expect(tempo).toHaveValue('120');
+  await expect(first).toHaveValue('0:00.000');
+  await expect(suggestion).toBeDisabled();
+  await tempo.fill('0');
+  await expect(tempo).toHaveAttribute('aria-invalid', 'true');
+  await tempo.press('Escape');
+  await expect(tempo).toHaveValue('120');
+  await tempo.fill('126.25');
+  await tempo.press('Enter');
+  await first.fill('0.396');
+  await first.press('Enter');
+  await first.press('ArrowUp');
+  await expect(first).toHaveValue('0:00.397');
+  await page.getByRole('button', { name: 'Move first downbeat 10 ms earlier' }).click();
+  await expect(first).toHaveValue('0:00.387');
+  await first.fill('0:08.000');
+  await expect(first).toHaveAttribute('aria-invalid', 'true');
+  await first.press('Enter');
+  await expect(first).toHaveValue('0:00.387');
+  await meter.selectOption('7');
+  await unit.selectOption('8');
+  await expect(page.getByText('Bar 1 · 7/8', { exact: true })).toBeVisible();
+  await mode('Detected').click();
+  await expect(page.getByText('Bar 1 · 4/4', { exact: true })).toBeVisible();
+  await expect(tempo).toBeHidden();
+  await mode('Fixed').click();
+  await expect(tempo).toHaveValue('126.25');
+  await expect(first).toHaveValue('0:00.387');
+
+  await expect.poll(() => page.evaluate(id => {
+    const docs = JSON.parse(sessionStorage.getItem('__gt_e2e_tauri_docs_v1') ?? '{}');
+    const practice = JSON.parse(docs['/Users/test/GuitaristTools']?.practice ?? '{}');
+    return practice.trackStudio?.fixedMetronomeByJobId?.[id];
+  }, MOCK_SONG_JOB_ID)).toEqual({ enabled: true, bpm: 126.25, firstDownbeat: 0.387, beatsPerBar: 7, beatUnit: 8 });
+  await page.reload();
+  await expect(mode('Fixed')).toBeChecked();
+  await expect(tempo).toHaveValue('126.25');
+  await expect(first).toHaveValue('0:00.387');
+  await suggestion.click();
+  await expect(tempo).toHaveValue('120');
+  await expect(first).toHaveValue('0:00.000');
+  await expect(meter).toHaveValue('7');
+  await expect(unit).toHaveValue('8');
+  expect(saves).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
+test('allows manual Fixed mode before beat detection, without inventing a suggestion', async ({ page }) => {
+  const { base } = await openEditor(page);
+  await page.route(base + '/beat-map', route => route.fulfill({ status: 404 }));
+  await page.reload();
+  await page.getByRole('radio', { name: 'Fixed' }).click();
+  await expect(page.getByRole('textbox', { name: 'Tempo BPM' })).toHaveValue('120');
+  await expect(page.getByRole('textbox', { name: 'First downbeat' })).toHaveValue('0:00.000');
+  await expect(page.getByRole('button', { name: /Suggested/ })).toHaveCount(0);
+  await page.getByRole('radio', { name: 'Detected' }).click();
+  await expect(page.getByRole('button', { name: 'Detect Beats', exact: true })).toBeVisible();
+});
+
+test('plays the fixed tempo from the chosen downbeat without overwriting an edited grid', async ({ page }) => {
+  const { editor, button, saves, errors } = await openEditor(page);
+  await button('Pin').click();
+  await button('Apply').click();
+  await expect(editor).toBeHidden();
+  await expect(page.getByRole('radio', { name: 'Edited' })).toBeChecked();
+  await page.getByRole('radio', { name: 'Fixed' }).click();
+  const mixer = (name: string) => page.getByRole('button', { name, exact: true });
+  const first = page.getByRole('textbox', { name: 'First downbeat' });
+  const tempo = page.getByRole('textbox', { name: 'Tempo BPM' });
+  await tempo.fill('150');
+  await tempo.press('Enter');
+  await first.fill('0:00.320');
+  await first.press('Enter');
+  await mixer('Smart Metronome').click();
+  await mixer('Count-In').click();
+  const clock = await watchAudioClock(page);
+  await mixer('Play').click();
+  await expect.poll(() => clock.evaluate(({ starts, clicks }) => {
+    const origin = starts[0]!;
+    return [0.32, 0.72, 1.12].every(at => clicks.some(t => Math.abs(t - origin - at) < 0.002));
+  })).toBe(true);
+  await mixer('Pause').click();
+  await mixer('Use playhead').click();
+  await expect(first).toHaveValue(/^0:0[1-7]\./);
+  await page.getByRole('radio', { name: 'Edited' }).click();
+  await mixer('Edit beat grid').click();
+  await expect(editor.locator('[data-beat="0"]')).toHaveAccessibleDescription('Pinned');
+  expect(saves).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
 test('keeps grid instructions in help and marks only pinned beats', async ({ page }) => {
   const { editor, button, saves, errors } = await openEditor(page);
   const trigger = button('Beat grid help');
@@ -112,21 +232,7 @@ test('nudges the song and click by 20 ms against the audio clock without editing
   await expect(editor.getByText(/^0:00\.000\s*\//)).toBeVisible();
 
   // Compare the scheduled audio, independent of slow frames and test-runner latency.
-  const clock = await page.evaluateHandle(() => {
-    const starts: number[] = [];
-    const clicks: number[] = [];
-    const play = AudioBufferSourceNode.prototype.start;
-    AudioBufferSourceNode.prototype.start = function (...args) {
-      if ((this.buffer?.duration ?? 0) > 7) starts.push((args[0] ?? 0) - (args[1] ?? 0));
-      play.apply(this, args);
-    };
-    const tick = OscillatorNode.prototype.start;
-    OscillatorNode.prototype.start = function (when = 0) {
-      clicks.push(when);
-      tick.call(this, when);
-    };
-    return { starts, clicks };
-  });
+  const clock = await watchAudioClock(page);
   await button('Play').click();
   await expect(button('Pause')).toBeVisible();
   await forward.click();

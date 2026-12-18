@@ -298,6 +298,50 @@
     inline-size: 11rem;
   }
 
+  .fixedControls,
+  .downbeatControls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .fixedControls {
+    --control-height: var(--control-height-sm);
+    gap: var(--space-2) var(--space-3);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border-subtle);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .fixedControls .fieldLabel {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .fixedControls input {
+    font: var(--text-xs) var(--font-mono);
+    padding-inline: var(--space-2);
+    text-align: center;
+    min-inline-size: 0;
+  }
+
+  .fixedControls .tempo { inline-size: 5rem; }
+  .fixedControls .firstDownbeat { inline-size: 7rem; }
+  .fixedControls input[aria-invalid='true'] { border-color: var(--status-danger); }
+  .fixedControls .suggestion {
+    margin-inline-start: auto;
+    color: var(--accent-primary);
+    white-space: normal;
+  }
+
+  .fixedControls .suggestion:disabled {
+    opacity: 1;
+    color: var(--text-secondary);
+  }
+
   .gridHint {
     font-size: var(--text-2xs);
     color: var(--text-muted);

@@ -214,7 +214,7 @@ export function buildCountInPlan(
 
   // A written pulse can be an eighth or a sixteenth. Apply practice speed after
   // resolving the pulse tempo so the count-in and the first bar stay in phase.
-  const bpm = anchor?.accent != null
+  const bpm = anchor?.fixed || anchor?.accent != null
     ? Math.max(1, resolvedBpm * safeRate)
     : Math.max(25, Math.min(320, resolvedBpm * safeRate));
   const beatsPerBar = Math.max(1, Math.min(32, Math.round(resolvedBeatsPerBar)));

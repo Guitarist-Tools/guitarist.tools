@@ -1,3 +1,4 @@
+import type { FixedMetronome } from '../domain/trackStudioPrefs';
 import type { Subdivision } from '../domain/types';
 import type { BeatMap, BeatMapOverrides, BeatMarker, GridAccent } from './types';
 
@@ -9,6 +10,7 @@ export interface EffectiveBeat {
   readonly localBpm: number;
   readonly beatsPerBar: number;
   readonly beatUnit?: number;
+  readonly fixed?: boolean;
   readonly unmeasured?: boolean;
   readonly accent?: GridAccent | null;
   readonly groupStart?: boolean;
@@ -38,6 +40,25 @@ const MIN_BPM = 30;
 const MAX_BPM = 300;
 const MIN_SUBDIVISION_INTERVAL_SEC = 0.08;
 const MAX_SUBDIVISION_INTERVAL_SEC = 3.0;
+
+/** Steady playback grid in source time. Always measure from beat one to avoid cumulative drift. */
+export function buildFixedBeats(
+  { bpm, firstDownbeat, beatsPerBar, beatUnit }: Omit<FixedMetronome, 'enabled'>,
+  duration: number,
+): readonly EffectiveBeat[] {
+  if (!(bpm >= MIN_BPM && bpm <= MAX_BPM && beatsPerBar >= 1 &&
+        firstDownbeat >= 0 && firstDownbeat < duration && Number.isFinite(duration))) return [];
+  const beats: EffectiveBeat[] = [];
+  for (let i = 0; ; i++) {
+    const time = firstDownbeat + i * 60 / bpm;
+    if (time >= duration) break;
+    beats.push({
+      time, barIndex: Math.floor(i / beatsPerBar), beatInBar: i % beatsPerBar + 1,
+      isDownbeat: i % beatsPerBar === 0, localBpm: bpm, beatsPerBar, beatUnit, fixed: true,
+    });
+  }
+  return beats;
+}
 
 /**
  * Filters spurious neural beat-tracker artifacts from persisted or fresh beat arrays:
@@ -268,8 +289,8 @@ export function buildScheduledClickEvents(
       });
     }
 
-    if (!beat.groupOnly && subdivision > 1 && i + 1 < effectiveBeats.length) {
-      const interval = effectiveBeats[i + 1]!.time - beat.time;
+    if (!beat.groupOnly && subdivision > 1 && (beat.fixed || i + 1 < effectiveBeats.length)) {
+      const interval = beat.fixed ? 60 / beat.localBpm : effectiveBeats[i + 1]!.time - beat.time;
       if (interval >= MIN_SUBDIVISION_INTERVAL_SEC && interval <= MAX_SUBDIVISION_INTERVAL_SEC) {
         for (let k = 1; k < subdivision; k++) {
           const subTime = beat.time + (k / subdivision) * interval;
@@ -298,6 +319,7 @@ export function findBeatStateAtTime(
   if (effectiveBeats.length === 0) return null;
 
   const idx = upperBoundBeatIndex(effectiveBeats, songTime) - 1;
+  if (idx < 0 && effectiveBeats[0]?.fixed) return null;
   // Keep a stable reference between pulses for live useSyncExternalStore readouts.
   return effectiveBeats[Math.max(0, idx)]!;
 }

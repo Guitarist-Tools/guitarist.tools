@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildEffectiveBeats,
+  buildFixedBeats,
   buildScheduledClickEvents,
   findBeatStateAtTime,
   findNearestDownbeatTime,
   sanitizeRawBeatMarkers,
 } from './beatMapMath';
+import { buildCountInPlan } from './trackCountInMath';
 import type { BeatMap } from './types';
 
 function makeVariableTempoBeatMap(): BeatMap {
@@ -35,6 +37,42 @@ function makeVariableTempoBeatMap(): BeatMap {
     segments: [],
   };
 }
+
+describe('fixed metronome', () => {
+  const fixed = { bpm: 126, firstDownbeat: 0.396, beatsPerBar: 4, beatUnit: 4 };
+
+  it('anchors every bar to the chosen time without accumulating rounded intervals', () => {
+    const beats = buildFixedBeats(fixed, 214.3867);
+    expect(beats).toHaveLength(450);
+    expect(beats[0]!.time).toBe(0.396);
+    expect(findBeatStateAtTime(beats, 0.395)).toBeNull();
+    expect(findBeatStateAtTime(beats, 0.396)).toBe(beats[0]);
+    expect(beats[448]!).toMatchObject({ barIndex: 112, beatInBar: 1, isDownbeat: true });
+    expect(beats[448]!.time).toBeCloseTo(0.396 + 448 * 60 / 126, 10);
+    expect(findNearestDownbeatTime(beats, 2.4)).toBeCloseTo(2.30076, 5);
+    expect(buildScheduledClickEvents(beats, 1, 0, 0.396)).toEqual([]);
+    expect(buildScheduledClickEvents(beats, 1, 0, 3).filter(e => e.isAccent)).toHaveLength(2);
+    expect(buildScheduledClickEvents(beats, 1, 0, 3, false).some(e => e.isAccent)).toBe(false);
+  });
+
+  it('keeps the chosen pulse in odd meters, count-ins and the last subdivision', () => {
+    const beats = buildFixedBeats({ ...fixed, bpm: 120, beatsPerBar: 7, beatUnit: 8, firstDownbeat: 0.25 }, 4.2);
+    expect(beats[7]).toMatchObject({ time: 3.75, isDownbeat: true, beatUnit: 8, barIndex: 1 });
+    expect(buildScheduledClickEvents(beats, 2, 3.7, 4.2).map(e => e.time)).toEqual([3.75, 4]);
+    const count = buildCountInPlan(beats, 0, 111, 4, 1, 0.5)!;
+    expect(count).toMatchObject({ bpm: 60, beatsPerBar: 7, leadInOffsetSec: 0.5 });
+    expect(count.clicks).toHaveLength(7);
+    const slow = buildFixedBeats({ ...fixed, bpm: 36 }, 20);
+    expect(buildCountInPlan(slow, 0, 120, 4, 1, 0.5)?.bpm).toBe(18);
+  });
+
+  it('excludes beats at the song end and rejects unusable input', () => {
+    expect(buildFixedBeats({ ...fixed, bpm: 120, firstDownbeat: 0 }, 1)).toHaveLength(2);
+    expect(buildFixedBeats(fixed, 0.396)).toEqual([]);
+    expect(buildFixedBeats({ ...fixed, bpm: 0 }, 100)).toEqual([]);
+    expect(buildFixedBeats(fixed, Infinity)).toEqual([]);
+  });
+});
 
 describe('beatMapMath', () => {
   it('interpolates subdivisions accurately across changing tempo sections', () => {

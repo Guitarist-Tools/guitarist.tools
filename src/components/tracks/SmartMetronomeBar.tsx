@@ -1,6 +1,6 @@
-import { memo, useCallback, useId, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { memo, useCallback, useId, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import type { MetronomeSound, Subdivision } from '../../domain/types';
-import { DEFAULT_TRACK_STUDIO_PREFS } from '../../domain/trackStudioPrefs';
+import { DEFAULT_TRACK_STUDIO_PREFS, type FixedMetronome } from '../../domain/trackStudioPrefs';
 import {
   beatClick,
   findBeatStateAtTime,
@@ -15,6 +15,8 @@ import type {
   TempoMultiplier,
 } from '../../tracks/types';
 import { Badge, Button, Card, ModalDialog, SegmentedControl } from '../ui/Primitives';
+import { suggestFixedTempo } from '../../tracks/suggestFixedTempo';
+import { FixedMetronomeControls } from './FixedMetronomeControls';
 import { LevelResetButton, PercentLevelInput } from './PercentLevelInput';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
@@ -22,6 +24,9 @@ import pageStyles from '../../pages/TrackExtractionPage.module.css';
 import styles from './SmartMetronomeBar.module.css';
 
 interface SmartMetronomeBarProps {
+  readonly duration: number;
+  readonly fixed?: FixedMetronome;
+  readonly onFixedChange: (next: FixedMetronome) => void;
   readonly beatMap: BeatMap | null;
   readonly effectiveBeats: readonly EffectiveBeat[];
   readonly getCurrentTime: () => number;
@@ -328,16 +333,16 @@ function MetronomeReadout({
   isPlaying,
   accentDownbeat,
 }: {
-  readonly beatMap: BeatMap;
+  readonly beatMap: BeatMap | null;
   readonly activeBeat: ActiveBeatState | null;
   readonly isPlaying: boolean;
   readonly accentDownbeat: boolean;
 }) {
   const { t } = useI18n();
-  const displayedBpm = Math.round(
-    activeBeat?.localBpm ?? beatMap.median_bpm * beatMap.overrides.tempo_multiplier,
+  const displayedBpm = activeBeat?.fixed ? activeBeat.localBpm : Math.round(
+    activeBeat?.localBpm ?? (beatMap ? beatMap.median_bpm * beatMap.overrides.tempo_multiplier : 0),
   );
-  const meter = activeBeat?.beatsPerBar ?? beatMap.dominant_beats_per_bar;
+  const meter = activeBeat?.beatsPerBar ?? beatMap?.dominant_beats_per_bar ?? 4;
   const displayedBar = (activeBeat?.barIndex ?? 0) + 1;
 
   return (
@@ -347,10 +352,10 @@ function MetronomeReadout({
         {activeBeat?.unmeasured ? t('songs.gridUnassigned') : t('songs.barMeter', {
           bar: displayedBar,
           meter,
-          unit: activeBeat?.beatUnit ?? beatMap.dominant_beat_unit ?? 4,
+          unit: activeBeat?.beatUnit ?? beatMap?.dominant_beat_unit ?? 4,
         })}
       </span>
-      {beatMap.is_variable_tempo && (
+      {!activeBeat?.fixed && beatMap?.is_variable_tempo && (
         <Badge tone="accent">
           {t('songs.dynamicBpm', {
             min: Math.round(beatMap.min_bpm),
@@ -370,6 +375,9 @@ function MetronomeReadout({
 
 /** Studio bar for AI beat detection, live tempo/bar readout, and Smart Metronome controls. */
 export const SmartMetronomeBar = memo(function SmartMetronomeBar({
+  duration,
+  fixed,
+  onFixedChange,
   beatMap,
   effectiveBeats,
   getCurrentTime,
@@ -388,10 +396,17 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
 }: SmartMetronomeBarProps) {
   const { t } = useI18n();
   const progressId = useId();
+  const markers = beatMap?.original_beats?.length ? beatMap.original_beats : beatMap?.beats;
+  const suggestion = useMemo(() => {
+    const estimate = markers && suggestFixedTempo(markers);
+    return estimate && estimate.firstDownbeat < duration ? estimate : null;
+  }, [markers, duration]);
   const [confirmRedetect, setConfirmRedetect] = useState(false);
   const showRedetect = useCallback(() => setConfirmRedetect(true), []);
   const readBeat = () => findBeatStateAtTime(effectiveBeats, getCurrentTime());
-  const activeBeat = useSyncExternalStore(subscribeTime, readBeat, readBeat);
+  const currentBeat = useSyncExternalStore(subscribeTime, readBeat, readBeat);
+  // Show the meter during the intro but don't light beat one until the click sounds.
+  const activeBeat = currentBeat ?? effectiveBeats[0] ?? null;
 
   if (isAnalyzing) {
     return (
@@ -406,7 +421,27 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
     );
   }
 
-  if (!beatMap || beatMap.beats.length === 0) {
+  const modeSelector = duration > 0 && (
+    <SegmentedControl<'grid' | 'fixed'>
+      ariaLabel={t('songs.clickMode')}
+      value={fixed?.enabled ? 'fixed' : 'grid'}
+      disabled={isLoadingBeatMap && !fixed}
+      options={[
+        { value: 'grid', label: t(beatMap?.grid ? 'songs.editedMode' : 'songs.gridDetected') },
+        { value: 'fixed', label: t('songs.fixedMode') },
+      ]}
+      onChange={mode => {
+        const enabled = mode === 'fixed';
+        if (enabled === !!fixed?.enabled) return;
+        onFixedChange(fixed ? { ...fixed, enabled } : {
+          enabled, bpm: suggestion?.bpm ?? 120, firstDownbeat: suggestion?.firstDownbeat ?? 0,
+          beatsPerBar: 4, beatUnit: 4,
+        });
+      }}
+    />
+  );
+
+  if (!fixed?.enabled && (!beatMap || beatMap.beats.length === 0)) {
     return (
       <Card className={styles.bar}>
         <div className={styles.detectPrompt}>
@@ -416,6 +451,7 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
               {t(isLoadingBeatMap ? 'songs.checkingBeatMap' : 'songs.detectBeatsDesc')}
             </span>
           </div>
+          {modeSelector}
           <Button
             variant="primary"
             size="sm"
@@ -430,8 +466,6 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
       </Card>
     );
   }
-
-  const dominantMeter = beatMap.dominant_beats_per_bar;
 
   return (
     <Card className={styles.bar}>
@@ -449,13 +483,14 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
             <span>{t('songs.smartMetronomeBtn')}</span>
           </button>
 
+          {modeSelector}
           <MetronomeReadout
             beatMap={beatMap}
             activeBeat={activeBeat}
-            isPlaying={isPlaying}
+            isPlaying={isPlaying && !!currentBeat}
             accentDownbeat={settings.accentDownbeat}
           />
-          {onEditGrid && (
+          {onEditGrid && !fixed?.enabled && (
             <Button
               variant="secondary"
               size="sm"
@@ -471,23 +506,26 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
         <BeatAudioControls
           settings={settings}
           onSettingsChange={onSettingsChange}
-          beatUnit={activeBeat?.beatUnit ?? beatMap.dominant_beat_unit ?? 4}
+          beatUnit={activeBeat?.beatUnit ?? beatMap?.dominant_beat_unit ?? 4}
           customAccents={activeBeat?.accent != null}
           groupOnly={Boolean(activeBeat?.groupOnly)}
         />
       </div>
 
-      {beatMap.grid ? (
+      {fixed?.enabled ? (
+        <FixedMetronomeControls fixed={fixed} suggestion={suggestion} duration={duration}
+          getCurrentTime={getCurrentTime} onChange={onFixedChange} />
+      ) : beatMap?.grid ? (
         <div className={styles.gridControls}>
           <Button variant="secondary" size="sm" icon="refresh" onClick={showRedetect}>
             {t('songs.redetectBeats')}
           </Button>
           <span className={styles.gridHint}>{t('songs.redetectEditedHint')}</span>
         </div>
-      ) : (
+      ) : beatMap && (
         <BeatGridAdjustmentPanel
           beatMap={beatMap}
-          meter={dominantMeter}
+          meter={beatMap.dominant_beats_per_bar}
           onUpdateOverrides={onUpdateOverrides}
           onResetOverrides={onResetOverrides}
           onRedetect={showRedetect}

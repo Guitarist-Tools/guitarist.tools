@@ -163,6 +163,8 @@ describe('StemTrackRow & SmartMetronomeBar controls', () => {
   it('shows the current written meter and protects manually edited beat maps', () => {
     const html = renderWithProviders(
       createElement(SmartMetronomeBar, {
+        duration: SAMPLE_BEAT_MAP.duration_seconds,
+        onFixedChange: () => {},
         beatMap: {
           ...SAMPLE_BEAT_MAP,
           grid: { pulses: [], meters: [], boundaries: [], section_edges: [] },
@@ -205,6 +207,8 @@ describe('StemTrackRow & SmartMetronomeBar controls', () => {
     };
     const html = renderWithProviders(
       createElement(SmartMetronomeBar, {
+        duration: SAMPLE_BEAT_MAP.duration_seconds,
+        onFixedChange: () => {},
         beatMap: SAMPLE_BEAT_MAP,
         effectiveBeats: [],
         getCurrentTime: () => 0,

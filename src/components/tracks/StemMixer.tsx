@@ -13,6 +13,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
+  type FixedMetronome,
   clampRecorderSplitRatio,
   clampSongPlaybackRate,
   clampSyncedTabZoom,
@@ -36,7 +37,7 @@ import {
   formatTrackTime,
 } from '../../tracks/audioWaveforms';
 import { BeatGridEditor } from './BeatGridEditor';
-import { buildEffectiveBeats, findNearestDownbeatTime } from '../../tracks/beatMapMath';
+import { buildEffectiveBeats, buildFixedBeats, findNearestDownbeatTime } from '../../tracks/beatMapMath';
 import {
   collectAvailableTabCandidates,
   findBestMatchingTabCandidate,
@@ -529,8 +530,24 @@ export function StemMixer({
   const [audition, setAudition] = useState<{
     map: BeatMap; loop: TrackLoopRange | null; stem: string; click: boolean;
   } | null>(null);
+  // Fixed is a playback choice. The editor and synced tab alignment keep the saved beat map.
+  const songDuration = beatState.beatMap?.duration_seconds || job.duration_seconds || durationHint;
+  const savedFixed = trackPrefs.fixedMetronomeByJobId[job.id];
+  const fixed = savedFixed && savedFixed.firstDownbeat < songDuration ? savedFixed : undefined;
+  const fixedBpm = fixed?.enabled ? fixed.bpm : undefined;
+  const { firstDownbeat, beatsPerBar, beatUnit } = fixed ?? {};
+  const playbackBeats = useMemo(() => {
+    if (!fixedBpm || firstDownbeat == null || !beatsPerBar || !beatUnit) return beatState.effectiveBeats;
+    return buildFixedBeats({ bpm: fixedBpm, firstDownbeat, beatsPerBar, beatUnit }, songDuration);
+  }, [fixedBpm, firstDownbeat, beatsPerBar, beatUnit, songDuration, beatState.effectiveBeats]);
+  const updateFixed = useCallback((next: FixedMetronome) => {
+    updateTrackStudioPrefs({
+      fixedMetronomeByJobId: { ...trackPrefs.fixedMetronomeByJobId, [job.id]: next },
+    });
+  }, [job.id, trackPrefs.fixedMetronomeByJobId, updateTrackStudioPrefs]);
+
   const listeningGrid = useMemo(() => audition ? buildEffectiveBeats(audition.map)
-    : beatState.effectiveBeats, [audition, beatState.effectiveBeats]);
+    : playbackBeats, [audition, playbackBeats]);
   const listeningSettings = useMemo<SmartMetronomeSettings>(() => audition
     ? { ...metronomeSettings, enabled: audition.click, subdivision: 1, accentDownbeat: true }
     : metronomeSettings, [audition, metronomeSettings]);
@@ -1108,16 +1125,19 @@ export function StemMixer({
     [audio.waveforms, job.stems, audio.guitarMode, audio.hasSplitGuitar, audio.mixState],
   );
 
+  const displayBpm = fixedBpm != null
+    ? Math.round(fixedBpm * audio.playbackRate * 100) / 100
+    : Math.round((job.median_bpm ?? 0) * audio.playbackRate);
   const downbeatRatios = useMemo(() => {
-    if (audio.duration <= 0 || beatState.effectiveBeats.length === 0) return undefined;
+    if (audio.duration <= 0 || playbackBeats.length === 0) return undefined;
     const ratios: number[] = [];
-    for (const beat of beatState.effectiveBeats) {
+    for (const beat of playbackBeats) {
       if (beat.isDownbeat && beat.time <= audio.duration) {
         ratios.push(beat.time / audio.duration);
       }
     }
     return ratios;
-  }, [audio.duration, beatState.effectiveBeats]);
+  }, [audio.duration, playbackBeats]);
 
   const visibleLoop = loopEnabled ? (draftLoop ?? effectiveLoopRange) : draftLoop;
   const trackDisplayMeta = useMemo(() => getTrackDisplayMetadata(job), [job]);
@@ -1141,7 +1161,7 @@ export function StemMixer({
     sessionKey: `${songPracticeSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
     getMetrics: () => {
       const speedPct = Math.round(audio.playbackRate * 100);
-      const baseBpm = beatState.beatMap?.median_bpm ?? job.median_bpm;
+      const baseBpm = fixedBpm ?? beatState.beatMap?.median_bpm ?? job.median_bpm;
       const effectiveBpm = baseBpm ? Math.round(baseBpm * audio.playbackRate) : undefined;
       const sectionDetail = chapterSelection.summaryLabel ?? resolvedSection?.label;
       const detailParts = [`${speedPct}% speed`];
@@ -1607,7 +1627,7 @@ export function StemMixer({
   const handleAddMarkerAtPlayhead = useCallback(() => {
     if (effectiveTimelineDuration <= 0) return;
     const nowTime = getAudioCurrentTime();
-    const snapBeats = snapToBars ? beatState.effectiveBeats : undefined;
+    const snapBeats = snapToBars ? playbackBeats : undefined;
     saveSongPracticeMap(job.id, (prev) => ({
       ...prev,
       markers: addSongMarkerAtTime(prev.markers, nowTime, effectiveTimelineDuration, {
@@ -1615,7 +1635,7 @@ export function StemMixer({
       }).markers,
     }));
   }, [
-    beatState.effectiveBeats,
+    playbackBeats,
     effectiveTimelineDuration,
     getAudioCurrentTime,
     job.id,
@@ -1644,7 +1664,7 @@ export function StemMixer({
   const handleMoveMarker = useCallback(
     (markerId: string, nextTimeSec: number) => {
       if (effectiveTimelineDuration <= 0 || songPracticeMap.markersLocked) return;
-      const snapBeats = snapToBars ? beatState.effectiveBeats : undefined;
+      const snapBeats = snapToBars ? playbackBeats : undefined;
       saveSongPracticeMap(job.id, (prev) => ({
         ...prev,
         markers: moveSongMarker(
@@ -1657,7 +1677,7 @@ export function StemMixer({
       }));
     },
     [
-      beatState.effectiveBeats,
+      playbackBeats,
       effectiveTimelineDuration,
       job.id,
       saveSongPracticeMap,
@@ -1676,12 +1696,12 @@ export function StemMixer({
           markerId,
           deltaBars,
           effectiveTimelineDuration,
-          beatState.effectiveBeats,
+          playbackBeats,
         ),
       }));
     },
     [
-      beatState.effectiveBeats,
+      playbackBeats,
       effectiveTimelineDuration,
       job.id,
       saveSongPracticeMap,
@@ -1909,13 +1929,13 @@ export function StemMixer({
     const extended = extendLoopStartOneBarEarlier(
       base,
       effectiveTimelineDuration,
-      beatState.effectiveBeats,
+      playbackBeats,
     );
     if (extended) {
       setLoopEnabled(true);
       setLoopRange(extended);
     }
-  }, [beatState.effectiveBeats, effectiveLoopRange, effectiveTimelineDuration]);
+  }, [playbackBeats, effectiveLoopRange, effectiveTimelineDuration]);
 
   const handleScaleLoopLength = useCallback(
     (factor: 0.5 | 2) => {
@@ -1925,14 +1945,14 @@ export function StemMixer({
         base,
         factor,
         effectiveTimelineDuration,
-        beatState.effectiveBeats,
+        playbackBeats,
       );
       if (scaled) {
         setLoopEnabled(true);
         setLoopRange(scaled);
       }
     },
-    [beatState.effectiveBeats, effectiveLoopRange, effectiveTimelineDuration],
+    [playbackBeats, effectiveLoopRange, effectiveTimelineDuration],
   );
 
   const handleResetTempAdjustment = useCallback(() => {
@@ -1951,7 +1971,7 @@ export function StemMixer({
     if (audio.duration <= 0) return;
     const nowTime = getAudioCurrentTime();
     lastPointARef.current = { jobId: job.id, time: nowTime };
-    const snapBeats = snapToBars ? beatState.effectiveBeats : undefined;
+    const snapBeats = snapToBars ? playbackBeats : undefined;
     const endTarget =
       effectiveLoopRange && nowTime < effectiveLoopRange.endTime - 0.3
         ? effectiveLoopRange.endTime
@@ -1961,7 +1981,7 @@ export function StemMixer({
   }, [
     getAudioCurrentTime,
     audio.duration,
-    beatState.effectiveBeats,
+    playbackBeats,
     handleCommitLoopRange,
     effectiveLoopRange,
     job.id,
@@ -1971,7 +1991,7 @@ export function StemMixer({
   const handleSetLoopEnd = useCallback(() => {
     if (audio.duration <= 0) return;
     const nowTime = getAudioCurrentTime();
-    const snapBeats = snapToBars ? beatState.effectiveBeats : undefined;
+    const snapBeats = snapToBars ? playbackBeats : undefined;
     const rememberedA =
       lastPointARef.current && lastPointARef.current.jobId === job.id
         ? lastPointARef.current.time
@@ -1987,7 +2007,7 @@ export function StemMixer({
   }, [
     getAudioCurrentTime,
     audio.duration,
-    beatState.effectiveBeats,
+    playbackBeats,
     handleCommitLoopRange,
     effectiveLoopRange,
     job.id,
@@ -2035,12 +2055,12 @@ export function StemMixer({
     (ratio: number, snapToBar: boolean) => {
       const rawTime = ratio * audio.duration;
       const targetTime =
-        snapToBar && beatState.effectiveBeats.length > 0
-          ? findNearestDownbeatTime(beatState.effectiveBeats, rawTime)
+        snapToBar && playbackBeats.length > 0
+          ? findNearestDownbeatTime(playbackBeats, rawTime)
           : rawTime;
       handleSongSeek(targetTime);
     },
-    [audio.duration, beatState.effectiveBeats, handleSongSeek],
+    [audio.duration, playbackBeats, handleSongSeek],
   );
 
   useScreenShortcuts('mixer', audio.isLoading || audio.loadError ? undefined : audio.togglePlay);
@@ -2313,7 +2333,7 @@ export function StemMixer({
       loopEnabled={loopEnabled}
       loopRange={visibleLoop}
       snapToBars={snapToBars}
-      effectiveBeats={beatState.effectiveBeats}
+      effectiveBeats={playbackBeats}
       downbeatRatios={downbeatRatios}
       chapters={songChapters}
       selectedChapterIds={selectedChapterIds}
@@ -2540,7 +2560,7 @@ export function StemMixer({
           {loopEnabled && (
             <SongLoopBar
               loopRange={visibleLoop}
-              effectiveBeats={beatState.effectiveBeats}
+              effectiveBeats={playbackBeats}
               isPlaying={audio.isPlaying}
               loopPass={audio.loopPass}
               snapToBars={snapToBars}
@@ -2561,7 +2581,7 @@ export function StemMixer({
             markersLocked={songPracticeMap.markersLocked}
             showMarkerMilliseconds={showMarkerMilliseconds}
             duration={effectiveTimelineDuration}
-            effectiveBeats={beatState.effectiveBeats}
+            effectiveBeats={playbackBeats}
             loopEnabled={loopEnabled}
             activeFromMarkerId={markerSelection.fromMarkerId}
             activeToMarkerId={markerSelection.toMarkerId}
@@ -2597,10 +2617,13 @@ export function StemMixer({
       >
         <SmartMetronomeBar
           beatMap={beatState.beatMap}
-          effectiveBeats={beatState.effectiveBeats}
+          duration={songDuration}
+          fixed={fixed}
+          onFixedChange={updateFixed}
+          effectiveBeats={playbackBeats}
           getCurrentTime={getAudioCurrentTime}
           subscribeTime={subscribeAudioTime}
-          isPlaying={audio.isPlaying}
+          isPlaying={audio.isPlaying && !audio.countInState}
           isLoadingBeatMap={beatState.isLoading}
           isAnalyzing={beatState.isAnalyzing}
           analysisError={beatState.error}
@@ -2789,7 +2812,7 @@ export function StemMixer({
         {loopEnabled && (
           <SongLoopBar
             loopRange={visibleLoop}
-            effectiveBeats={beatState.effectiveBeats}
+            effectiveBeats={playbackBeats}
             isPlaying={audio.isPlaying}
             loopPass={audio.loopPass}
             snapToBars={snapToBars}
@@ -2811,7 +2834,7 @@ export function StemMixer({
           markersLocked={songPracticeMap.markersLocked}
           showMarkerMilliseconds={showMarkerMilliseconds}
           duration={effectiveTimelineDuration}
-          effectiveBeats={beatState.effectiveBeats}
+          effectiveBeats={playbackBeats}
           loopEnabled={loopEnabled}
           activeFromMarkerId={markerSelection.fromMarkerId}
           activeToMarkerId={markerSelection.toMarkerId}
@@ -2841,10 +2864,13 @@ export function StemMixer({
 
       <SmartMetronomeBar
         beatMap={beatState.beatMap}
-        effectiveBeats={beatState.effectiveBeats}
+        duration={songDuration}
+        fixed={fixed}
+        onFixedChange={updateFixed}
+        effectiveBeats={playbackBeats}
         getCurrentTime={getAudioCurrentTime}
         subscribeTime={subscribeAudioTime}
-        isPlaying={audio.isPlaying}
+        isPlaying={audio.isPlaying && !audio.countInState}
         isLoadingBeatMap={beatState.isLoading}
         isAnalyzing={beatState.isAnalyzing}
         analysisError={beatState.error}
@@ -2939,10 +2965,10 @@ export function StemMixer({
                   {audio.duration > 0 && <Badge tone="neutral">{formatTrackTime(audio.duration)}</Badge>}
                 </>
               )}
-              {job.median_bpm && job.median_bpm > 0 && (
+              {displayBpm > 0 && (
                 <Badge tone={Math.abs(audio.playbackRate - 1) > 0.005 ? 'accent' : 'neutral'}>
                   <span className={`${styles.bpmMetaBadge} mono-tabular`}>
-                    {Math.round(job.median_bpm * audio.playbackRate)} BPM
+                    {displayBpm} BPM
                   </span>
                 </Badge>
               )}

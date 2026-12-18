@@ -183,7 +183,7 @@ export function BeatGridEditor({
 
   function shortcuts(e: KeyboardEvent<HTMLDialogElement>) {
     if (e.defaultPrevented || e.nativeEvent.isComposing ||
-      (e.target instanceof Element && e.target.closest('input, select, textarea, [role="radio"]'))) return;
+      (e.target instanceof Element && e.target.closest('input, select, textarea, [role="radio"], [role="slider"]'))) return;
     const key = e.key.toLowerCase();
     if (e.ctrlKey || e.metaKey) {
       if (key !== 'z') return;

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { loopTargets, setLoopEdge, snapBeatLoop, stepLoopEdge } from './beatGridLoop';
+import { loopTargets, setLoopEdge, snapBeatLoop, snapLoopEdge, stepLoopEdge } from './beatGridLoop';
 
 const pulses = [0.4, 1.12, 1.6, 2.06, 2.54, 3.02].map((time, index) => ({
   time, source_time: time, downbeat: index === 0, pinned: false,
@@ -20,6 +20,16 @@ it('expands short drags towards the moving edge and never invents an off-grid en
   expect(snapBeatLoop([0.2, 0.7, 0.9, 1.1], 0.7, 0.9)).toEqual({ start: 0.7, end: 1.1 });
   expect(snapBeatLoop([0.2, 0.7, 0.9, 1.1], 1.08, 1.1)).toEqual({ start: 0.7, end: 1.1 });
   expect(snapBeatLoop([0.35, 0.4], 0.15, 0.32)).toBeNull();
+});
+
+it('resizes one side on the grid, preserving typed times and clamping at the opposite edge', () => {
+  const range = { start: 0.77, end: 2.7 };
+  expect(snapLoopEdge(times, range, 'start', 1.51)).toEqual({ start: 1.6, end: 2.7 });
+  expect(snapLoopEdge(times, range, 'end', 2.1)).toEqual({ start: 0.77, end: 2.06 });
+  expect(snapLoopEdge(times, range, 'start', 3.6)).toEqual({ start: 2.06, end: 2.7 });
+  expect(snapLoopEdge(times, range, 'end', 0)).toEqual({ start: 0.77, end: 1.12 });
+  expect(snapLoopEdge(times, range, 'end', 4)?.end).toBe(3.6);
+  expect(snapLoopEdge(times, { start: 0, end: 0.4 }, 'start', 0.1)).toBeNull();
 });
 
 it('accepts exact timestamp edits and steps one edge without crossing the other', () => {

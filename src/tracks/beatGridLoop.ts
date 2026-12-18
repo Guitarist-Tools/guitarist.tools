@@ -36,6 +36,15 @@ export function snapBeatLoop(times: readonly number[], from: number, to: number)
   return forward ? { start: anchor, end: edge } : { start: edge, end: anchor };
 }
 
+/** Snap only the moving handle. The fixed end may be a hand-entered time between beats. */
+export function snapLoopEdge(
+  times: readonly number[], range: BeatLoop, edge: keyof BeatLoop, time: number,
+): BeatLoop | null {
+  const target = nearest(times, time, t =>
+    (edge === 'start' ? range.end - t : t - range.start) >= MIN_TRACK_LOOP_SEC);
+  return target == null ? null : { ...range, [edge]: target };
+}
+
 /** Preserve the opposite edge and any sub-millisecond precision behind a displayed beat time. */
 export function setLoopEdge(
   times: readonly number[], range: BeatLoop, edge: keyof BeatLoop, time: number,

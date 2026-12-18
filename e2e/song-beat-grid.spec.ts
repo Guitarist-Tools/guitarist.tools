@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { BeatGrid, BeatMap } from '../src/tracks/types';
 import {
   buildDeterministicWavBuffer, installDesktopHarness, MOCK_SONG_JOB_ID, MOCK_TRACKS_API_URL,
@@ -174,6 +174,51 @@ test('snaps the loop during a reverse drag and lets the musician edit both ends'
   const request = page.waitForRequest(req => req.url().endsWith('/beat-map/preview') && req.postDataJSON().reanalyze);
   await button('Re-analyze').click();
   expect((await request).postDataJSON()).not.toHaveProperty('example_start');
+  expect(saves).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
+test('drags loop handles independently without moving beats or adding undo steps', async ({ page }) => {
+  const { editor, button, saves, errors } = await openEditor(page);
+  const start = editor.getByRole('textbox', { name: 'Loop start A' });
+  const end = editor.getByRole('textbox', { name: 'Loop end B' });
+  const handleA = editor.getByRole('slider', { name: 'Loop start A' });
+  const handleB = editor.getByRole('slider', { name: 'Loop end B' });
+  const beatLabels = () => editor.locator('[data-beat]').evaluateAll(nodes =>
+    nodes.map(node => node.getAttribute('aria-label')));
+  const before = await beatLabels();
+  await start.fill('2');
+  await start.press('Enter');
+  await end.fill('6');
+  await end.press('Enter');
+
+  const drag = async (handle: Locator, beat: number, a: string, b: string) => {
+    await handle.hover();
+    const grip = await handle.boundingBox();
+    const target = await editor.locator('[data-beat="' + beat + '"]').boundingBox();
+    await page.mouse.down();
+    // Aim slightly past a beat so an unsnapped edge would have a different timestamp.
+    await page.mouse.move(target!.x + target!.width / 2 + 5, grip!.y + grip!.height / 2, { steps: 5 });
+    await expect(start).toHaveValue(a);
+    await expect(end).toHaveValue(b);
+    await page.mouse.up();
+    await expect(start).toHaveValue(a);
+    await expect(end).toHaveValue(b);
+  };
+
+  await drag(handleA, 5, '0:02.500', '0:06.000');
+  await drag(handleB, 9, '0:02.500', '0:04.500');
+  // Pull A past B. The last legal start is one beat before B.
+  await drag(handleA, 11, '0:04.000', '0:04.500');
+  await handleA.press('ArrowLeft');
+  await handleB.press('ArrowRight');
+  await handleB.press('Delete'); // A loop handle never edits the selected beat.
+  await expect(start).toHaveValue('0:03.500');
+  await expect(end).toHaveValue('0:05.000');
+  await expect(button('Loop')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button('Undo')).toBeDisabled();
+  await expect(button('Apply')).toBeDisabled();
+  expect(await beatLabels()).toEqual(before);
   expect(saves).toHaveLength(0);
   expect(errors).toEqual([]);
 });

@@ -6,8 +6,8 @@ import { formatTrackTime } from '../../tracks/audioWaveforms';
 import {
   waveEnvelope, waveTicks, waveWheel, waveWindow, zoomWaveWindow, type WaveWindow,
 } from '../../tracks/beatGridWaveformMath';
-import { loopTargets, snapBeatLoop, type BeatLoop } from '../../tracks/beatGridLoop';
-import { BeatGridLoopControls } from './BeatGridLoopControls';
+import { loopTargets, snapBeatLoop, snapLoopEdge, type BeatLoop } from '../../tracks/beatGridLoop';
+import { BeatGridLoopControls, BeatGridLoopHandles } from './BeatGridLoopControls';
 import type { BeatMarker, GridPulse } from '../../tracks/types';
 import { buildMinimapStaticLayer, compositeMinimapFrame, readTimelinePalette } from './timelineCanvasRenderer';
 import timeline from './TrackLoopTimeline.module.css';
@@ -96,7 +96,7 @@ const AudioLayers = memo(function AudioLayers({ duration, view, buffers, overvie
 });
 
 type Drag = {
-  mode: 'beat' | 'bar' | 'loop' | 'pan';
+  mode: 'beat' | 'bar' | 'loop' | 'pan' | keyof BeatLoop;
   index: number;
   startX: number;
   from: number;
@@ -312,10 +312,19 @@ export function BeatGridWaveform({
     onContext({ x, y, time, index: index != null ? Number(index) : nearLine ? nearest : null });
   };
 
+  const updateLoopEdge = (next: BeatLoop, edge: keyof BeatLoop) => {
+    onLoop(next.start, next.end);
+    const at = next[edge];
+    if (position(at) < 0 || position(at) > 1) setWindow(waveWindow(length, at - view.span / 2, view.span));
+  };
+
   const begin = (e: PointerEvent<HTMLDivElement>) => {
     if (!e.isPrimary || e.button !== 0 || e.ctrlKey || !width) return;
-    const button = (e.target as Element).closest('button');
-    const mode = e.shiftKey ? 'loop' : button?.dataset.bar ? 'bar' : button?.dataset.beat ? 'beat' : 'pan';
+    const target = e.target as Element;
+    const edge = target.closest<HTMLElement>('[data-loop-edge]')?.dataset.loopEdge;
+    const button = target.closest('button');
+    const mode = edge === 'start' || edge === 'end' ? edge :
+      e.shiftKey ? 'loop' : button?.dataset.bar ? 'bar' : button?.dataset.beat ? 'beat' : 'pan';
     const index = Number(button?.dataset.bar ?? button?.dataset.beat);
     const startX = e.clientX;
     const from = view.start + view.span * ratio(startX - e.currentTarget.getBoundingClientRect().left, width);
@@ -326,6 +335,12 @@ export function BeatGridWaveform({
 
   const dragPreview = (d: Drag, delta: number): Preview | null => {
     const time = Math.max(0, Math.min(length, d.from + delta));
+    if (d.mode === 'start' || d.mode === 'end') {
+      // Move relative to the actual edge, even if the grip is inset at the viewport limit.
+      if (!loop) return null;
+      const snapped = snapLoopEdge(stops, loop, d.mode, loop[d.mode] + delta);
+      return snapped && { time: snapped[d.mode], loop: snapped };
+    }
     if (d.mode === 'loop') {
       const snapped = snapBeatLoop(stops, d.from, time);
       return snapped && { time: time >= d.from ? snapped.end : snapped.start, loop: snapped };
@@ -364,7 +379,11 @@ export function BeatGridWaveform({
     if (!final) return;
     if (d.mode === 'beat') onMove(d.index, final.time);
     if (final.target !== undefined && final.target !== d.index) onMoveBar(d.index, final.target);
-    if (final.loop) onLoop(final.loop.start, final.loop.end);
+    if (final.loop) {
+      if (d.mode === 'start' || d.mode === 'end') {
+        if (final.loop[d.mode] !== loop?.[d.mode]) updateLoopEdge(final.loop, d.mode);
+      } else onLoop(final.loop.start, final.loop.end);
+    }
   };
 
   return (
@@ -420,6 +439,10 @@ export function BeatGridWaveform({
           {range && (
             <span className={styles.loop} style={{ left: pct(position(range.start)), width: pct((range.end - range.start) / view.span) }} />
           )}
+          {range && width > 0 && (
+            <BeatGridLoopHandles times={stops} loop={range} width={width} onChange={updateLoopEdge}
+              startX={position(range.start) * width} endX={position(range.end) * width} />
+          )}
           <div className={styles.ruler}>
             {waveTicks(view, width).map((tick) => (
               <span key={tick} style={{ left: pct(position(tick)) }}>
@@ -471,11 +494,7 @@ export function BeatGridWaveform({
             {t('timeline.follow')}
           </button>
         </div>
-        <BeatGridLoopControls times={stops} loop={range} onChange={(next, edge) => {
-          onLoop(next.start, next.end);
-          const at = next[edge];
-          if (position(at) < 0 || position(at) > 1) setWindow(waveWindow(length, at - view.span / 2, view.span));
-        }} />
+        <BeatGridLoopControls times={stops} loop={range} onChange={updateLoopEdge} />
         <span className={styles.hint}>{t('songs.gridDragHint')}</span>
       </div>
     </div>

@@ -269,6 +269,49 @@
     pointer-events: none;
   }
 
+  .loopGrip {
+    position: absolute;
+    z-index: 5;
+    /* The beat row above and time ruler below the waveform are both 24px. */
+    top: calc(50% + var(--lanes) / 2);
+    transform: translate(-50%, -50%);
+    inline-size: 36px;
+    block-size: 44px;
+    display: grid;
+    place-items: center;
+    touch-action: none;
+    cursor: ew-resize;
+    outline: none;
+  }
+
+  .gripLine {
+    position: absolute;
+    block-size: 2px;
+    background: var(--accent-primary);
+    box-shadow: 0 0 0 1px var(--surface-panel);
+    pointer-events: none;
+  }
+
+  .gripLabel {
+    position: relative;
+    display: grid;
+    place-items: center;
+    inline-size: 22px;
+    block-size: 32px;
+    border: 1px solid var(--surface-panel);
+    border-radius: var(--radius-sm);
+    color: var(--accent-contrast);
+    background: var(--accent-primary);
+    font: var(--weight-bold) var(--text-xs)/1 var(--font-mono);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 50%);
+    pointer-events: none;
+  }
+
+  .loopGrip:is(:hover, :focus-visible, :active) .gripLabel {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 1px;
+  }
+
   .loopOverview {
     position: absolute;
     inset-block-end: 0;

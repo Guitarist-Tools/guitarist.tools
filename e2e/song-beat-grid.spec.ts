@@ -62,6 +62,45 @@ async function openEditor(page: Page, scenario?: 'unchanged' | 'conflict') {
   return { editor, button, saves, errors, base };
 }
 
+test('shares song volume with the mixer while playing without changing the click or grid', async ({ page }) => {
+  const { editor, button, saves, errors } = await openEditor(page);
+  const slider = editor.getByRole('slider', { name: 'Song Vol', exact: true });
+  const volume = editor.getByRole('textbox', { name: 'Song volume percentage', exact: true });
+  const click = editor.getByRole('slider', { name: 'Click volume' });
+  const reset = button('Reset song volume to 100%');
+  await volume.fill('170');
+  await volume.press('Enter');
+  await expect(slider).toHaveValue('150');
+  await reset.click();
+  await expect(volume).toHaveValue('100');
+  await expect(reset).toBeDisabled();
+
+  await click.fill('12');
+  await slider.fill('22');
+  await expect(volume).toHaveValue('22');
+  await button('Loop').click();
+  await button('Play').click();
+  await expect(button('Pause')).toBeVisible();
+  await volume.fill('17');
+  await volume.press('Enter');
+  await expect(slider).toHaveValue('17');
+  await button('Mute song master volume').click();
+  await expect(volume).toHaveValue('0');
+  await expect(click).toHaveValue('12');
+  await button('Unmute song master volume').click();
+  await expect(slider).toHaveValue('17');
+  await expect(click).toHaveValue('12');
+  await expect(button('Pause')).toBeVisible();
+  await button('Stop').click();
+  await expect(button('Undo')).toBeDisabled();
+  await expect(button('Apply')).toBeDisabled();
+  await button('Cancel').click();
+  await expect(editor).toBeHidden();
+  await expect(page.getByRole('textbox', { name: 'Song volume percentage', exact: true })).toHaveValue('17');
+  expect(saves).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
 test('shares click volume with Smart Metronome independently of grid edits', async ({ page }) => {
   const { editor, button, saves, errors } = await openEditor(page);
   const slider = editor.getByRole('slider', { name: 'Click volume' });

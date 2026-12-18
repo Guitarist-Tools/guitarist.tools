@@ -2194,7 +2194,7 @@ export function StemMixer({
   );
 
   const masterVolumePct = Math.round(audio.masterVolume * 100);
-  const masterVolumeControl = (
+  const renderMasterVolume = (id: string, showAutoBalance = true) => (
     <div className={styles.masterVolumeControl}>
       <button
         type="button"
@@ -2211,11 +2211,11 @@ export function StemMixer({
               : 'volume_up'}
         </span>
       </button>
-      <label htmlFor={masterVolumeId} className={styles.masterVolumeLabel}>
+      <label htmlFor={id} className={styles.masterVolumeLabel}>
         {t('songs.songVol')}
       </label>
       <input
-        id={masterVolumeId}
+        id={id}
         type="range"
         min={0}
         max={150}
@@ -2243,7 +2243,7 @@ export function StemMixer({
         onReset={() => handleMasterVolumeChange(1.0)}
         resetAriaLabel={t('songs.resetSongVolAria')}
       />
-      <button
+      {showAutoBalance && <button
         type="button"
         className={`${styles.autoBalanceBtn} ${
           autoBalanceEnabled ? styles.autoBalanceBtnActive : ''
@@ -2265,9 +2265,10 @@ export function StemMixer({
             ? t('songs.autoBalanceBtn').slice(t('songs.autoBtn').length)
             : ` — ${t('songs.autoBalanceBtn')}`}
         </span>
-      </button>
+      </button>}
     </div>
   );
+  const masterVolumeControl = renderMasterVolume(masterVolumeId);
 
   const syncedTabPreviewNode = isSyncedTabOpen ? (
     <SyncedTabPreview
@@ -2873,6 +2874,7 @@ export function StemMixer({
           practice={songPracticeMap}
           chapters={songChapters}
           start={gridSession.start}
+          songVolume={renderMasterVolume(masterVolumeId + '-grid', false)}
           clickVolume={metronomeSettings.volume}
           onClickVolumeChange={volume => handleMetronomeSettingsChange({ volume })}
           onAudition={setAudition}

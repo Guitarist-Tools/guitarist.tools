@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
 import { useNavigationGuard } from '../../state/navigationGuard';
@@ -31,6 +31,7 @@ interface Props {
   practice: SongPracticeMap;
   chapters: readonly SongChapter[];
   start: number;
+  songVolume: ReactNode;
   clickVolume: number;
   onClickVolumeChange: (volume: number) => void;
   onAudition: (settings: {
@@ -51,7 +52,7 @@ const milliseconds = (seconds: number) => Math.round(seconds * 1000) / 1000;
 
 export function BeatGridEditor({
   title, job, apiBaseUrl, audio, original, practice, chapters, start,
-  clickVolume, onClickVolumeChange, onAudition, onClose,
+  songVolume, clickVolume, onClickVolumeChange, onAudition, onClose,
 }: Props) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -339,39 +340,43 @@ export function BeatGridEditor({
       )}
       <main className={styles.body} ref={body}>
         <div className={styles.transport}>
-          <Button size="sm" variant="primary" icon={audio.isPlaying ? 'pause' : 'play_arrow'}
-            onClick={audio.togglePlay}>{t(audio.isPlaying ? 'common.pause' : 'common.play')}</Button>
-          <Button size="sm" icon="stop" aria-label={t('common.stop')} onClick={() => audio.stop()} />
-          <Button size="sm" icon="repeat" aria-pressed={!!loop} onClick={toggleLoop}>
-            {t('common.loop')}
-          </Button>
-          <TransportTime audio={audio} />
-          {live && <Badge tone="accent">
-            {live.unmeasured
-              ? live.isDownbeat ? t('songs.gridBarBeat', { bar: live.barIndex + 1, beat: 1 }) : t('songs.gridUnassigned')
-              : t('songs.barMeter', { bar: live.barIndex + 1, meter: live.beatsPerBar, unit: live.beatUnit ?? 4 })}
-          </Badge>}
-          <div className={styles.end} />
-          <label>{t('common.speed')}
-            <select value={Math.round(audio.playbackRate * 100)}
-              onChange={e => audio.setPlaybackRate(Number(e.target.value) / 100)}>
-              {Array.from(new Set([50, 65, 75, 85, 100, 110, 125, Math.round(audio.playbackRate * 100)]))
-                .sort((a, b) => a - b).map(n => <option key={n} value={n}>{n}%</option>)}
-            </select>
-          </label>
-          <select aria-label={t('songs.stemsHeading')} value={stem} onChange={e => setStem(e.target.value)}>
-            <option value="">{t('songs.gridFullMix')}</option>
-            {job.stems.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select>
-          <div className={styles.clickControls}>
-            <Button size="sm" icon="timer" aria-pressed={click} onClick={() => setClick(!click)}>
-              {t('songs.clickShort')}
+          <div className={styles.row}>
+            <Button size="sm" variant="primary" icon={audio.isPlaying ? 'pause' : 'play_arrow'}
+              onClick={audio.togglePlay}>{t(audio.isPlaying ? 'common.pause' : 'common.play')}</Button>
+            <Button size="sm" icon="stop" aria-label={t('common.stop')} onClick={() => audio.stop()} />
+            <Button size="sm" icon="repeat" aria-pressed={!!loop} onClick={toggleLoop}>
+              {t('common.loop')}
             </Button>
-            <MetronomeVolume compact volume={clickVolume} onChange={onClickVolumeChange} />
+            <TransportTime audio={audio} />
+            {live && <Badge tone="accent">
+              {live.unmeasured
+                ? live.isDownbeat ? t('songs.gridBarBeat', { bar: live.barIndex + 1, beat: 1 }) : t('songs.gridUnassigned')
+                : t('songs.barMeter', { bar: live.barIndex + 1, meter: live.beatsPerBar, unit: live.beatUnit ?? 4 })}
+            </Badge>}
+            <label>{t('common.speed')}
+              <select value={Math.round(audio.playbackRate * 100)}
+                onChange={e => audio.setPlaybackRate(Number(e.target.value) / 100)}>
+                {Array.from(new Set([50, 65, 75, 85, 100, 110, 125, Math.round(audio.playbackRate * 100)]))
+                  .sort((a, b) => a - b).map(n => <option key={n} value={n}>{n}%</option>)}
+              </select>
+            </label>
           </div>
-          {!!chapters.length && <Button size="sm" aria-pressed={showGuides} onClick={() => setShowGuides(!showGuides)}>
-            {t('songs.gridGuides')}
-          </Button>}
+          <div className={styles.row}>
+            <select aria-label={t('songs.stemsHeading')} value={stem} onChange={e => setStem(e.target.value)}>
+              <option value="">{t('songs.gridFullMix')}</option>
+              {job.stems.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+            {songVolume}
+            <div className={styles.clickControls}>
+              <Button size="sm" icon="timer" aria-pressed={click} onClick={() => setClick(!click)}>
+                {t('songs.clickShort')}
+              </Button>
+              <MetronomeVolume compact volume={clickVolume} onChange={onClickVolumeChange} />
+            </div>
+            {!!chapters.length && <Button size="sm" aria-pressed={showGuides} onClick={() => setShowGuides(!showGuides)}>
+              {t('songs.gridGuides')}
+            </Button>}
+          </div>
         </div>
         <BeatGridWaveform duration={audio.duration} getCurrentTime={audio.getCurrentTime} subscribeTime={audio.subscribeTime}
           buffers={buffers} overview={overview} pulses={grid.pulses} beats={map.beats}

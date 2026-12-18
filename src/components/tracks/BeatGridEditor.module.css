@@ -112,6 +112,8 @@
   .body > * { flex-shrink: 0; }
 
   .transport {
+    --control-height: var(--control-height-sm);
+    justify-content: space-between;
     padding-block: var(--space-1);
     font-size: var(--text-xs);
   }
@@ -122,8 +124,11 @@
     gap: var(--space-2);
   }
 
+  .transport .row > div { max-inline-size: 100%; }
+  .transport input[type='range'] { min-inline-size: 0; flex-shrink: 1; }
+  .transport input[type='text'] { min-block-size: 0; }
+
   .clickControls {
-    --control-height: var(--control-height-sm);
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
@@ -131,8 +136,7 @@
   }
 
   .clickControls > button { flex-shrink: 0; }
-  .clickControls > div, .clickControls input[type='range'] { min-inline-size: 0; }
-  .clickControls input[type='text'] { min-block-size: 0; }
+  .clickControls > div { min-inline-size: 0; }
 
   .editor input,
   .editor select {
@@ -275,7 +279,6 @@
 
   @media (max-width: 58rem) {
     .inspectors { grid-template-columns: minmax(0, 1fr); }
-    .transport .end { display: none; }
     .body, .header { padding: var(--space-2); }
     .body {
       padding-block-end: calc(var(--nav-mobile-height) + var(--safe-bottom) + var(--space-2));

@@ -9,7 +9,14 @@ from fastapi.testclient import TestClient
 from app.config import AppSettings
 from app.engines.beat_grid import preview_beat_grid
 from app.engines.beat_postprocess import build_beat_map
+from app.engines.tab_extractor import (
+    STANDARD_E_TUNING,
+    ExtractionConfig,
+    _compute_median_bpm,
+    _resolve_bar_grids,
+)
 from app.engines.tab_extractor.beat_grid import build_sanitized_bar_grids
+from app.engines.tab_extractor.fretboard_viterbi import assign_fretboard_viterbi
 from app.engines.tab_extractor.tab_sync import _compute_tab_fingerprint, _load_beat_map_payload
 from app.errors import JobBusyError
 from app.main import create_app
@@ -401,6 +408,24 @@ def test_manual_two_beat_bars_are_not_merged_by_tab_extraction() -> None:
     result = _preview(detected, grid)
     bars = build_sanitized_bar_grids(result.model_dump())
     assert [bar.beats for bar in bars] == [4, 2, 2, 4, 4]
+
+
+@pytest.mark.parametrize("offset", [0, 1.75])
+def test_tab_extraction_preserves_written_meter_and_quarter_note_tempo(offset: float) -> None:
+    times = [i / 4 for i in range(14)] + [3.5, 4, 4.5, 5]
+    detected = _detected(times, [0, 7, 14], 5.5)
+    grid = BeatGrid(
+        pulses=tuple(_pulses(detected)), meters=(_meter(0, [2, 2, 3], "unit"),), boundaries=(3.5,)
+    )
+    edited = _preview(detected, grid).model_dump()
+    bars = _resolve_bar_grids(edited, 5.5 - offset, ExtractionConfig(start_sec=offset))
+    extracted = assign_fretboard_viterbi((), bars, STANDARD_E_TUNING)
+    written = [bar.to_frontend_dict() for bar in extracted]
+    expected = [(7, 8), (7, 8), (4, 4)]
+    assert [(b["beats"], b.get("beatType", 4)) for b in written] == (expected[1:] if offset else expected)
+    assert "beatType" not in written[-1]
+    assert all(b["bpm"] == 120 for b in written)
+    assert _compute_median_bpm(bars, edited) == 120
 
 
 def test_preview_save_conflict_revision_and_destructive_replacement(tmp_path: Path) -> None:

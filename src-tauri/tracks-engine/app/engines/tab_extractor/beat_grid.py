@@ -117,13 +117,16 @@ def _materialize_bar_grids(
         )
         slot_times = _interpolate_slot_times(beat_times, next_bar_start, subdivision_per_beat)
         bar_dur = max(0.05, next_bar_start - beat_times[0])
-        bpm = (len(beat_times) * 60.0) / bar_dur
+        # Beat maps count written units. Tab playback measures BPM in quarters.
+        unit = int(bar_beats[0].get("beat_unit") or 4)
+        bpm = (len(beat_times) * 60.0 * 4 / unit) / bar_dur
         grids.append(
             BarGrid(
                 bar_index=bar_idx,
                 start_sec=beat_times[0],
                 end_sec=next_bar_start,
                 beats=len(beat_times),
+                beat_unit=unit,
                 bpm=float(np.clip(bpm, 35.0, 300.0)),
                 steps_per_bar=len(beat_times) * subdivision_per_beat,
                 slot_times=tuple(slot_times),

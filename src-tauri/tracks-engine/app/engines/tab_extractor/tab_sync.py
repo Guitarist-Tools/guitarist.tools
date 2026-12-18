@@ -35,7 +35,7 @@ SYNC_HOP = 1024  # ~46.4 ms per frame (used by legacy/no-beat fallback DTW)
 SYNC_FPS = SYNC_SR / SYNC_HOP
 BEAT_SNAP_TOLERANCE_SEC = 0.075
 MIN_BAR_DURATION_SEC = 0.08
-CACHE_VERSION = "v4_measure_locked_hsmm"
+CACHE_VERSION = "v5_written_beat_intervals"
 
 
 @dataclass(frozen=True)
@@ -182,6 +182,9 @@ def synthesize_tab_sync_features(
         if raw_bpm is not None and float(raw_bpm) >= 35.0:
             current_bpm = max(35.0, min(320.0, float(raw_bpm)))
         beats = max(0.5, float(bar.get("beats") or 4.0))
+        unit = bar.get("beatType")
+        if unit in (1, 2, 4, 8, 16, 32):
+            beats *= 4 / unit
         steps_per_bar = max(1, int(bar.get("stepsPerBar") or 8))
         n_frames = max(2, int(round(beats * (60.0 / current_bpm) * fps)))
         bar_chroma = np.zeros((12, n_frames), dtype=np.float32)
@@ -602,8 +605,15 @@ def sync_tab_to_track_dir(
 
     if edited:
         # Folding fast beats or filling a gap would undo the user's corrections.
-        beat_times = np.array([b["time"] for b in raw_beats], dtype=np.float64)
-        is_db = np.array([b["is_downbeat"] for b in raw_beats], dtype=bool)
+        # HSMM consumes intervals, so close the last pulse at most one beat later.
+        # This endpoint is for alignment only, never a new click or barline.
+        times = [b["time"] for b in raw_beats]
+        downbeats = [b["is_downbeat"] for b in raw_beats]
+        if len(times) >= 2 and times[-1] < audio_dur:
+            times.append(min(audio_dur, times[-1] + (times[-1] - times[-2])))
+            downbeats.append(False)
+        beat_times = np.array(times, dtype=np.float64)
+        is_db = np.array(downbeats, dtype=bool)
     else:
         beat_times, is_db = sanitize_beat_grid(raw_beats, audio_dur)
     timings: tuple[SyncedBarTiming, ...] = ()

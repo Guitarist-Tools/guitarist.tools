@@ -19,6 +19,7 @@ import { Badge, Button, SegmentedControl } from '../ui/Primitives';
 import { BeatGridMeter } from './BeatGridMeter';
 import { BeatGridPopover, type BeatGridTarget } from './BeatGridPopover';
 import { BeatGridWaveform } from './BeatGridWaveform';
+import { MetronomeVolume } from './SmartMetronomeBar';
 import styles from './BeatGridEditor.module.css';
 
 interface Props {
@@ -30,6 +31,8 @@ interface Props {
   practice: SongPracticeMap;
   chapters: readonly SongChapter[];
   start: number;
+  clickVolume: number;
+  onClickVolumeChange: (volume: number) => void;
   onAudition: (settings: {
     map: BeatMap; loop: TrackLoopRange | null; stem: string; click: boolean;
   }) => void;
@@ -47,7 +50,8 @@ function TransportTime({ audio }: { audio: MultiTrackAudioController }) {
 const milliseconds = (seconds: number) => Math.round(seconds * 1000) / 1000;
 
 export function BeatGridEditor({
-  title, job, apiBaseUrl, audio, original, practice, chapters, start, onAudition, onClose,
+  title, job, apiBaseUrl, audio, original, practice, chapters, start,
+  clickVolume, onClickVolumeChange, onAudition, onClose,
 }: Props) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -355,9 +359,12 @@ export function BeatGridEditor({
             <option value="">{t('songs.gridFullMix')}</option>
             {job.stems.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
-          <Button size="sm" icon="timer" aria-pressed={click} onClick={() => setClick(!click)}>
-            {t('songs.clickShort')}
-          </Button>
+          <div className={styles.clickControls}>
+            <Button size="sm" icon="timer" aria-pressed={click} onClick={() => setClick(!click)}>
+              {t('songs.clickShort')}
+            </Button>
+            <MetronomeVolume compact volume={clickVolume} onChange={onClickVolumeChange} />
+          </div>
           {!!chapters.length && <Button size="sm" aria-pressed={showGuides} onClick={() => setShowGuides(!showGuides)}>
             {t('songs.gridGuides')}
           </Button>}

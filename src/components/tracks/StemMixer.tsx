@@ -2873,6 +2873,8 @@ export function StemMixer({
           practice={songPracticeMap}
           chapters={songChapters}
           start={gridSession.start}
+          clickVolume={metronomeSettings.volume}
+          onClickVolumeChange={volume => handleMetronomeSettingsChange({ volume })}
           onAudition={setAudition}
           onClose={saved => {
             audio.stop(gridSession.start);

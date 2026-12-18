@@ -62,6 +62,32 @@ async function openEditor(page: Page, scenario?: 'unchanged' | 'conflict') {
   return { editor, button, saves, errors, base };
 }
 
+test('shares click volume with Smart Metronome independently of grid edits', async ({ page }) => {
+  const { editor, button, saves, errors } = await openEditor(page);
+  const slider = editor.getByRole('slider', { name: 'Click volume' });
+  const volume = editor.getByRole('textbox', { name: 'Metronome volume percentage' });
+  await slider.fill('42');
+  await expect(volume).toHaveValue('42');
+  await volume.fill('220');
+  await volume.press('Enter');
+  await expect(slider).toHaveValue('200');
+  await button('Reset metronome volume to default').click();
+  await expect(slider).toHaveValue('100');
+  await slider.fill('55');
+  await expect(button('Undo')).toBeDisabled();
+  await expect(button('Apply')).toBeDisabled();
+  await button('Cancel').click();
+  await expect(editor).toBeHidden();
+  const studioVolume = page.getByRole('textbox', { name: 'Metronome volume percentage' });
+  await expect(studioVolume).toHaveValue('55');
+  await studioVolume.fill('36');
+  await studioVolume.press('Enter');
+  await page.getByRole('button', { name: 'Edit beat grid' }).click();
+  await expect(slider).toHaveValue('36');
+  expect(saves).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
 test('adjusts a beat, compares suggested barlines and persists only on Apply', async ({ page }) => {
   const { editor, button, saves, errors } = await openEditor(page);
   await button('Next').click();

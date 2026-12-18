@@ -122,6 +122,18 @@
     gap: var(--space-2);
   }
 
+  .clickControls {
+    --control-height: var(--control-height-sm);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    max-inline-size: min(100%, 17rem);
+  }
+
+  .clickControls > button { flex-shrink: 0; }
+  .clickControls > div, .clickControls input[type='range'] { min-inline-size: 0; }
+  .clickControls input[type='text'] { min-block-size: 0; }
+
   .editor input,
   .editor select {
     font-size: var(--text-xs);

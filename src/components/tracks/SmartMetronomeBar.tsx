@@ -97,6 +97,51 @@ function BeatPulseDots({
   );
 }
 
+export function MetronomeVolume({ volume, onChange, compact }: {
+  readonly volume: number;
+  readonly onChange: (volume: number) => void;
+  readonly compact?: boolean;
+}) {
+  const { t } = useI18n();
+  const volumeId = useId();
+  const volumePercent = Math.round(volume * 100);
+  const volumeVars = {
+    '--attr-min': 0,
+    '--attr-max': 200,
+    '--control-value': volumePercent,
+  } as CSSProperties;
+
+  return (
+    <div className={styles.volumeWrap}>
+      <label htmlFor={volumeId} className={compact ? 'sr-only' : styles.fieldLabel}>
+        {t(compact ? 'songs.clickVolume' : 'songs.volShort')}
+      </label>
+      <input
+        id={volumeId}
+        type="range"
+        className={pageStyles.studioSlider}
+        style={volumeVars}
+        min={0}
+        max={200}
+        step={1}
+        value={volumePercent}
+        aria-valuetext={t('songs.metronomeVolAria', { pct: volumePercent })}
+        onChange={event => onChange(Number(event.target.value) / 100)}
+      />
+      <PercentLevelInput
+        value={volumePercent}
+        min={0}
+        max={200}
+        defaultValue={DEFAULT_METRONOME_VOLUME_PCT}
+        ariaLabel={t('songs.metronomeVolPctAria')}
+        onCommit={pct => onChange(pct / 100)}
+        onReset={() => onChange(DEFAULT_TRACK_STUDIO_PREFS.smartMetronomeVolume)}
+        resetAriaLabel={t('songs.resetMetronomeVolAria')}
+      />
+    </div>
+  );
+}
+
 const BeatAudioControls = memo(function BeatAudioControls({
   settings,
   onSettingsChange,
@@ -111,47 +156,11 @@ const BeatAudioControls = memo(function BeatAudioControls({
   readonly onSettingsChange: (patch: Partial<SmartMetronomeSettings>) => void;
 }) {
   const { t } = useI18n();
-  const volumeId = useId();
   const soundId = useId();
-  const volumePercent = Math.round(settings.volume * 100);
-  const volumeVars = {
-    '--attr-min': 0,
-    '--attr-max': 200,
-    '--control-value': volumePercent,
-  } as CSSProperties;
 
   return (
     <div className={styles.rightGroup}>
-      <div className={styles.volumeWrap}>
-        <label htmlFor={volumeId} className={styles.fieldLabel}>
-          {t('songs.volShort')}
-        </label>
-        <input
-          id={volumeId}
-          type="range"
-          className={pageStyles.studioSlider}
-          style={volumeVars}
-          min={0}
-          max={200}
-          step={1}
-          value={volumePercent}
-          aria-valuetext={t('songs.metronomeVolAria', { pct: volumePercent })}
-          onChange={(event) => onSettingsChange({ volume: Number(event.target.value) / 100 })}
-        />
-          <PercentLevelInput
-            value={volumePercent}
-            min={0}
-            max={200}
-            defaultValue={DEFAULT_METRONOME_VOLUME_PCT}
-            ariaLabel={t('songs.metronomeVolPctAria')}
-            onCommit={(pct) => onSettingsChange({ volume: pct / 100 })}
-            onReset={() =>
-              onSettingsChange({ volume: DEFAULT_TRACK_STUDIO_PREFS.smartMetronomeVolume })
-            }
-            resetAriaLabel={t('songs.resetMetronomeVolAria')}
-          />
-        </div>
-
+      <MetronomeVolume volume={settings.volume} onChange={volume => onSettingsChange({ volume })} />
       <div className={styles.controlField}>
         <label htmlFor={soundId} className={styles.fieldLabel}>
           {t('songs.clickShort')}

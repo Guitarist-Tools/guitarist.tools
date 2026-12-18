@@ -15,6 +15,7 @@ const TRANSPORT_ERRORS: Readonly<Record<string, string>> = {
   response_too_large: 'Provider response was too large. Try importing fewer pages at a time.',
   timeout: 'Tab import timed out. Try a smaller section.',
   missing_key: 'Enter your API key again in Settings.',
+  keystore_read_failed: 'Couldn’t access the saved API key. Retry the import and allow access when prompted.',
   busy: 'Another tab import is already running. Wait for it to finish and try again.',
 };
 

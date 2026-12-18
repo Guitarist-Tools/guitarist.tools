@@ -135,7 +135,7 @@ describe('tabAiTransport', () => {
     await assertion;
   });
 
-  it('maps desktop busy and response_too_large IPC errors to specific user messages', async () => {
+  it('maps desktop IPC errors to specific user messages', async () => {
     runtimeMock.mockReturnValue({
       isDesktopApp: true,
       isMobileNativeApp: false,
@@ -148,6 +148,10 @@ describe('tabAiTransport', () => {
     invokeMock.mockRejectedValueOnce('response_too_large');
     await expect(postTabAi('gemini', 'gemini-4-hydrogen', {}, () => {}))
       .rejects.toThrow(/too large/i);
+
+    invokeMock.mockRejectedValueOnce('keystore_read_failed');
+    await expect(postTabAi('openai', 'gpt-6.1-terra', {}, () => {}))
+      .rejects.toThrow(/retry the import and allow access/i);
   });
 
   it('still completes desktop channel delivery without hanging when onChunk throws', async () => {

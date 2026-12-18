@@ -20,6 +20,7 @@ import type {
   Workout,
 } from '../domain/types';
 import type { UploadedTabSong } from '../domain/tabModel';
+import { applyTabPractice, mergeTabPractice, type TabPracticeSettings } from '../domain/tabPractice';
 import {
   normalizeAccidentalStyle,
   normalizeExercisePreferences,
@@ -376,8 +377,9 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
           diskReadable.current = true;
           webAutosavePausedRef.current = false;
           setWebAutosavePaused(false);
+          const withPractice = mergeTabPractice(normalized, latest.tabPracticeById);
           const merged = refreshStudyWorkouts(migrateStudies(
-            mergePracticeExercises(normalized, latest.exerciseLibrary, latest.exerciseVisibility,
+            mergePracticeExercises(withPractice, latest.exerciseLibrary, latest.exerciseVisibility,
               latest.exerciseOrganization, latest.exerciseNotes),
           ));
           const unchanged = stored.length === merged.studies?.length;
@@ -1050,6 +1052,11 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const setTabPractice = useCallback((tabId: string, settings: TabPracticeSettings | null) => {
+    const now = Date.now();
+    setData(prev => applyTabPractice(prev, tabId, settings, now));
+  }, []);
+
   // Only acknowledge an explicit save once its immutable revisions are durable.
   const saveStudies = useCallback(async (records: StudyLibrary, organization?: OrganizationChange) => {
     const incoming = normalizeStudies(records);
@@ -1351,6 +1358,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       applyVoiceRoutine,
       upsertTabSong,
       deleteTabSong,
+      setTabPractice,
       saveStudies,
       saveExerciseDefinition,
       removeExerciseDefinition,
@@ -1408,6 +1416,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       applyVoiceRoutine,
       upsertTabSong,
       deleteTabSong,
+      setTabPractice,
       saveStudies,
       saveExerciseDefinition,
       removeExerciseDefinition,

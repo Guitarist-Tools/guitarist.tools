@@ -4,6 +4,7 @@ import { normalizeLocale } from '../i18n/catalog';
 import { normalizeExercisePreferences, normalizeSubdivision, syncStudioSubdivision } from './exercisePrefs';
 import { normalizeOrganization } from './exerciseOrganization';
 import { normalizeExerciseNotes } from './exerciseNotes';
+import { normalizeTabPractice } from './tabPractice';
 import { normalizeExerciseLibrary, normalizeExerciseVisibility } from './exerciseLibrary';
 import { mergeStudies, migrateStudies, normalizeStudies, type StudyLibrary } from './studies';
 import { refreshStudyWorkouts } from './studyWorkouts';
@@ -343,6 +344,7 @@ export function normalizePracticeDataWithDefaults(
       ? { activeTodayWorkoutUpdatedAt }
       : { activeTodayWorkoutUpdatedAt: undefined }),
     tabSongs: Array.isArray(parsed.tabSongs) ? parsed.tabSongs : defaults.tabSongs,
+    tabPracticeById: normalizeTabPractice(parsed.tabPracticeById),
     chordSequences: normalizeChordSequences(parsed.chordSequences),
     savedRigs,
     dismissedFactoryRigIds,

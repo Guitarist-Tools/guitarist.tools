@@ -495,6 +495,35 @@ describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', ()
     }
   });
 
+  it('keeps tab practice edits made during sync and accepts newer remote settings and resets', async () => {
+    renderComponent(PracticeProvider, { children: null });
+    await flushMicrotasks();
+    const { setTabPractice, data: initial } = currentPractice();
+    expect(initial.tabPracticeById).toBeUndefined();
+    setTabPractice('a', { click: false });
+    setTabPractice('b', { backing: false });
+    currentPractice();
+
+    const remote = {
+      a: { updatedAtIso: '2000-01-01T00:00:00.000Z', settings: { speed: 50 } },
+      b: { updatedAtIso: '2099-01-01T00:00:00.000Z', settings: null },
+      c: { updatedAtIso: '2099-01-01T00:00:00.000Z', settings: { countIn: 2 } },
+    };
+    desktopStorageMocks.readDesktopDocument.mockResolvedValueOnce(JSON.stringify({ ...initial, tabPracticeById: remote }));
+    window.dispatchEvent(new Event(SYNC_RELOAD_EVENT));
+    setTabPractice('a', { click: false, speed: 90 });
+    const pending = currentPractice().data.tabPracticeById?.a;
+    await flushMicrotasks();
+    const { data } = currentPractice();
+    expect(data.tabPracticeById).toEqual({ ...remote, a: pending });
+    expect(pending?.settings).toEqual({ click: false, speed: 90 });
+    await flushPracticeToDisk();
+    const saved = desktopStorageMocks.writeDesktopDocument.mock.calls.at(-1)!;
+    expect(saved[0]).toBe('practice');
+    expect(JSON.parse(saved[1]).tabPracticeById).toEqual(data.tabPracticeById);
+    expect(loadPracticeData().tabPracticeById).toEqual(data.tabPracticeById);
+  });
+
   it('debounces typing and keeps local exercise notes entered during a sync reload', async () => {
     vi.useFakeTimers();
     installFakeBrowserGlobals();

@@ -205,6 +205,14 @@ fn merge_library_and_progress(
     );
     merged.insert("tabSongs".to_string(), Value::Array(tab_songs));
 
+    let key = "tabPracticeById";
+    if local_obj.contains_key(key) || remote_obj.contains_key(key) {
+        merged.insert(
+            key.to_string(),
+            Value::Object(merge_tab_practice(local_obj.get(key), remote_obj.get(key))),
+        );
+    }
+
     merged.insert(
         "graduatedStageIds".to_string(),
         Value::Array(merge_string_set(
@@ -252,6 +260,60 @@ fn merge_library_and_progress(
     {
         merged.insert("trackStudio".to_string(), merged_ts);
     }
+}
+
+// A simultaneous reset wins. Otherwise compare sorted JSON in JavaScript UTF-16 order.
+fn compare_resettable_json(a: &Value, b: &Value) -> std::cmp::Ordering {
+    a.is_null().cmp(&b.is_null()).then_with(|| {
+        if a == b {
+            return std::cmp::Ordering::Equal;
+        }
+        let sorted = |v: &Value| {
+            let mut copy = v.clone();
+            copy.sort_all_objects();
+            copy.to_string()
+        };
+        sorted(a).encode_utf16().cmp(sorted(b).encode_utf16())
+    })
+}
+
+/// Reader settings have their own clock. Practicing must never advance the score's timestamp.
+fn merge_tab_practice(local: Option<&Value>, remote: Option<&Value>) -> Map<String, Value> {
+    let mut records: HashMap<&str, (i64, &Value)> = HashMap::new();
+    for source in [local, remote] {
+        for (id, row) in source.and_then(Value::as_object).into_iter().flatten() {
+            let (Some(stamp), Some(settings)) = (
+                row.get("updatedAtIso")
+                    .and_then(Value::as_str)
+                    .and_then(parse_iso_timestamp_ms),
+                row.get("settings"),
+            ) else {
+                continue;
+            };
+            if id.trim().is_empty()
+                || !(settings.is_null() || settings.as_object().is_some_and(|s| !s.is_empty()))
+            {
+                continue;
+            }
+            if records.get(id.as_str()).is_none_or(|&(old_stamp, old)| {
+                stamp
+                    .cmp(&old_stamp)
+                    .then_with(|| compare_resettable_json(settings, &old["settings"]))
+                    .then_with(|| {
+                        row["updatedAtIso"]
+                            .as_str()
+                            .cmp(&old["updatedAtIso"].as_str())
+                    })
+                    .is_gt()
+            }) {
+                records.insert(id, (stamp, row));
+            }
+        }
+    }
+    records
+        .into_iter()
+        .map(|(id, (_, row))| (id.to_owned(), row.clone()))
+        .collect()
 }
 
 /// Merge tab documents, folders and transcription projects by their update times.
@@ -624,20 +686,7 @@ impl ExerciseField {
                     })
                 }
                 Self::Library => {
-                    let a = &candidate["definition"];
-                    let b = &current["definition"];
-                    a.is_null().cmp(&b.is_null()).then_with(|| {
-                        if a == b {
-                            return std::cmp::Ordering::Equal;
-                        }
-                        // Compare sorted JSON in JavaScript string (UTF-16) order.
-                        let sorted = |v: &Value| {
-                            let mut copy = v.clone();
-                            copy.sort_all_objects();
-                            copy.to_string()
-                        };
-                        sorted(a).encode_utf16().cmp(sorted(b).encode_utf16())
-                    })
+                    compare_resettable_json(&candidate["definition"], &current["definition"])
                 }
             })
             .is_gt()
@@ -1529,6 +1578,41 @@ mod tests {
             assert_eq!(merged["version"], 2);
             assert!(merged.get("geminiApiKey").is_none());
             assert!(merged.get("openaiApiKey").is_none());
+        }
+    }
+
+    #[test]
+    fn tab_practice_merges_each_tab_independently_and_preserves_resets() {
+        let before = "2026-12-01T00:00:00Z";
+        let now = "2026-12-01T00:00:00.001Z";
+        let local = json!({ "tabPracticeById": {
+            "local": {"updatedAtIso": before, "settings": {"loop": false}},
+            "speed": {"updatedAtIso": before, "settings": {"speed": 75}},
+            "reset": {"updatedAtIso": now, "settings": {"click": false}},
+            "tie": {"updatedAtIso": now, "settings": {"click": true, "backing": false}},
+            "invalid": {"updatedAtIso": "bad", "settings": null}
+        }});
+        let remote = json!({ "tabPracticeById": {
+            "remote": {"updatedAtIso": before, "settings": {"bpm": 90}},
+            "speed": {"updatedAtIso": now, "settings": {"speed": 100}},
+            "reset": {"updatedAtIso": now, "settings": null},
+            "tie": {"updatedAtIso": now, "settings": {"backing": true, "click": false}},
+            "local": {"updatedAtIso": now, "settings": false}
+        }});
+        let expected = json!({
+            "local": local["tabPracticeById"]["local"],
+            "remote": remote["tabPracticeById"]["remote"],
+            "speed": remote["tabPracticeById"]["speed"],
+            "reset": remote["tabPracticeById"]["reset"],
+            "tie": remote["tabPracticeById"]["tie"]
+        });
+        for (a, b) in [(&local, &remote), (&remote, &local)] {
+            let (merged, summary) = merge_practice_documents(a, b);
+            assert_eq!(merged["tabPracticeById"], expected);
+            assert_eq!(summary.added_tabs, 0);
+            assert_eq!(summary.changed_exercises, 0);
+            let (again, _) = merge_practice_documents(&merged, a);
+            assert_eq!(again["tabPracticeById"], expected);
         }
     }
 

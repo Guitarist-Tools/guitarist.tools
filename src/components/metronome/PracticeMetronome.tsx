@@ -5,12 +5,14 @@ import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/practiceContext';
 import { releasePointerFocus } from '../../utils/keyboardShortcuts';
 import { Button } from '../ui/Primitives';
-import { MetronomeDeck } from './MetronomeDeck';
+import { MetronomeDeck, type RegisterMetronomeTransport } from './MetronomeDeck';
 import deckStyles from './MetronomeDeck.module.css';
 import styles from '../../pages/ExercisesPage.module.css';
 
 interface Props {
   initialBpm?: number;
+  onPlayingChange?: (playing: boolean) => void;
+  onRegisterTransport?: RegisterMetronomeTransport;
   children: (beginPreview: () => AbortSignal, previewBpm?: number) => ReactNode;
 }
 
@@ -29,7 +31,7 @@ function createPreviewController() {
 }
 
 /** Only for drills without a transport. A reference preview and the click take turns. */
-export function PracticeMetronome({ initialBpm, children }: Props) {
+export function PracticeMetronome({ initialBpm, onPlayingChange, onRegisterTransport, children }: Props) {
   const { t } = useI18n();
   const { data } = usePractice();
   const panelId = useId();
@@ -64,6 +66,8 @@ export function PracticeMetronome({ initialBpm, children }: Props) {
           subdivision={subdivision} onSubdivisionChange={setSubdivision}
           soundType={sound} onSoundChange={setSound}
           onBeforeStart={preview.stop}
+          onPlayingChange={onPlayingChange}
+          onRegisterTransport={onRegisterTransport}
         />
       </div>}
     </div>

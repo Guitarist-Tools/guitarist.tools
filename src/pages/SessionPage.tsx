@@ -20,7 +20,7 @@ import { usePracticeActivityTracker, type WorkoutContext } from '../hooks/usePra
 import type { PracticeCategoryKey } from '../domain/practiceActivity';
 import { useWakeLock } from '../state/useWakeLock';
 import { Badge, Button, Card, ProgressBar } from '../components/ui/Primitives';
-import { MetronomeDeck } from '../components/metronome/MetronomeDeck';
+import { MetronomeDeck, type MetronomeTransportSetter } from '../components/metronome/MetronomeDeck';
 import { SessionBpmTrendCard } from '../components/session/SessionBpmTrendCard';
 import { SessionReferenceCard } from '../components/session/SessionReferenceCard';
 import { SessionWidgetHost } from '../components/session/SessionWidgetHost';
@@ -178,7 +178,15 @@ function ActiveBlockRunner({
   const [subdivision, setSubdivision] = useState<Subdivision>(
     () => data.lastSubdivisionByExercise[block.exerciseId] ?? data.metronomeSubdivision ?? block.subdivision,
   );
-  const [timerRunning, setTimerRunning] = useState(true);
+  const [timerRunning, setTimerRunning] = useState(false);
+  const transportSetterRef = useRef<MetronomeTransportSetter | null>(null);
+  const registerTransport = useCallback((setter: MetronomeTransportSetter | null) => {
+    transportSetterRef.current = setter;
+  }, []);
+  const handleToggleTimerRunning = useCallback((next: boolean) => {
+    setTimerRunning(next);
+    transportSetterRef.current?.(next);
+  }, []);
 
   const resolvedTuning = useMemo(
     () => resolveBlockTabTuning(block, data.guitarTuning, workoutInstrument),
@@ -283,6 +291,8 @@ function ActiveBlockRunner({
       }}
       onSoundChange={setMetronomeSound}
       onLogBpm={(loggedBpm, sub) => logBpm(block.exerciseId, loggedBpm, sub)}
+      onPlayingChange={setTimerRunning}
+      onRegisterTransport={registerTransport}
       personalBestBpm={stats.bestBpm}
       graduationBpm={block.graduationBpm}
     />
@@ -296,14 +306,19 @@ function ActiveBlockRunner({
         durationMin={block.durationMin}
         isLastStep={isLastStep}
         timerRunning={timerRunning}
-        onToggleRunning={setTimerRunning}
+        onToggleRunning={handleToggleTimerRunning}
         onComplete={onComplete}
       />
 
       {usesWidget ? (
         <>
           {referenceCard}
-          <SessionWidgetHost block={block} workoutContext={workoutContext} />
+          <SessionWidgetHost
+            block={block}
+            workoutContext={workoutContext}
+            onPlayingChange={setTimerRunning}
+            onRegisterTransport={registerTransport}
+          />
         </>
       ) : playableBlockTrack ? (
         <div className={styles.tabSessionStack}>

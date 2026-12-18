@@ -291,11 +291,7 @@ vi.mock('../audio/nativeRhythmBridge', () => ({
   updateNativeAudioParams: vi.fn().mockResolvedValue(undefined),
 }));
 
-import {
-  startNativeAudioEngine,
-  startRhythmDiagnostics,
-  stopRhythmDiagnostics,
-} from '../audio/nativeRhythmBridge';
+import { startNativeAudioEngine } from '../audio/nativeRhythmBridge';
 import { DEFAULT_GUIDE_TONES } from '../domain/guideTones';
 import { GuideTones } from './exercises/GuideTones';
 import { MobileRecordingDock } from './recordings/MobileRecordingDock';
@@ -454,43 +450,103 @@ describe('Component timer lifecycle & cleanup regressions (AUD-MEM-005)', () => 
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('NativeCoreAudioSync aborts diagnostics interval and stops diagnostics if unmounted during startRhythmDiagnostics', async () => {
-    let resolveDiag!: () => void;
-    const diagPending = new Promise<void>((r) => {
-      resolveDiag = r;
-    });
+  it('NativeCoreAudioSync syncs onPlayingChange on start/stop/unmount and omits per-exercise diagnostics UI', async () => {
     vi.mocked(startNativeAudioEngine).mockResolvedValueOnce({
       running: true,
       metronomePlaying: false,
       hal: null,
     } as never);
-    vi.mocked(startRhythmDiagnostics).mockReturnValueOnce(diagPending);
+    const onPlayingChange = vi.fn();
+    let setTransport: ((playing: boolean) => void) | null = null;
+    const onRegisterTransport = (fn: ((playing: boolean) => void) | null) => {
+      setTransport = fn;
+    };
 
-    renderComponent(NativeCoreAudioSync, {});
+    renderComponent(NativeCoreAudioSync, { onPlayingChange, onRegisterTransport });
     // Flush mount device discovery + startCoreAudio microtasks
     for (let i = 0; i < 8; i += 1) {
       await Promise.resolve();
     }
 
-    const treeAfterStart = renderComponent(NativeCoreAudioSync, {});
-    const diagBtn = collectElements(treeAfterStart).find(
+    const treeAfterStart = renderComponent(NativeCoreAudioSync, {
+      onPlayingChange,
+      onRegisterTransport,
+    });
+    const elements = collectElements(treeAfterStart);
+
+    // Record Diagnostics button must not be rendered
+    const diagBtn = elements.find(
       (el) =>
         typeof el.props.onClick === 'function' &&
         textOf(el.props.children).includes('rhythm.captureDebug'),
     );
-    expect(diagBtn).toBeDefined();
-    expect(diagBtn!.props.disabled).toBe(false);
+    expect(diagBtn).toBeUndefined();
 
-    diagBtn!.props.onClick!();
-    expect(startRhythmDiagnostics).toHaveBeenCalledTimes(1);
+    // Start metronome -> starts exercise timer; Stop -> pauses exercise timer
+    const startBtn = elements.find(
+      (el) =>
+        typeof el.props.onClick === 'function' &&
+        textOf(el.props.children).includes('common.start'),
+    );
+    expect(startBtn).toBeDefined();
+    expect(startBtn!.props.disabled).toBe(false);
 
-    // Unmount before startRhythmDiagnostics resolves
+    onPlayingChange.mockClear();
+    startBtn!.props.onClick!();
+    expect(onPlayingChange).toHaveBeenCalledWith(true);
+
+    const treePlaying = renderComponent(NativeCoreAudioSync, {
+      onPlayingChange,
+      onRegisterTransport,
+    });
+    const stopBtn = collectElements(treePlaying).find(
+      (el) =>
+        typeof el.props.onClick === 'function' &&
+        textOf(el.props.children).includes('common.stop'),
+    );
+    expect(stopBtn).toBeDefined();
+    stopBtn!.props.onClick!();
+    expect(onPlayingChange).toHaveBeenCalledWith(false);
+
+    // Reverse direction: Timer Start / Pause invokes registered transport setter to start & stop metronome
+    expect(setTransport).not.toBeNull();
+    setTransport!(true);
+    const treeFromTimerStart = renderComponent(NativeCoreAudioSync, {
+      onPlayingChange,
+      onRegisterTransport,
+    });
+    expect(
+      collectElements(treeFromTimerStart).find(
+        (el) =>
+          typeof el.props.onClick === 'function' &&
+          textOf(el.props.children).includes('common.stop'),
+      ),
+    ).toBeDefined();
+
+    setTransport!(false);
+    const treeFromTimerPause = renderComponent(NativeCoreAudioSync, {
+      onPlayingChange,
+      onRegisterTransport,
+    });
+    expect(
+      collectElements(treeFromTimerPause).find(
+        (el) =>
+          typeof el.props.onClick === 'function' &&
+          textOf(el.props.children).includes('common.start'),
+      ),
+    ).toBeDefined();
+
+    // Log BPM timer clears cleanly on unmount
+    const logBtn = collectElements(treePlaying).find(
+      (el) =>
+        typeof el.props.onClick === 'function' &&
+        textOf(el.props.children).includes('metronome.logBpm'),
+    );
+    expect(logBtn).toBeDefined();
+    logBtn!.props.onClick!();
+    expect(vi.getTimerCount()).toBe(1);
+
     unmountCurrentComponent();
-    resolveDiag();
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(stopRhythmDiagnostics).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });
 

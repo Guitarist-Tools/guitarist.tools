@@ -228,8 +228,9 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
     await gotoAppRoute(page, '#/exercises');
     await page.getByRole('button', { name: 'Gallop & Rhythm Sync', exact: true }).click();
 
-    // Desktop Gallop & Rhythm Sync renders NativeCoreAudioSync with native interface picker
-    await expect(page.getByText(/CoreAudio|Fractal Audio AM4/i).first()).toBeVisible();
+    // Desktop Gallop & Rhythm Sync renders NativeCoreAudioSync using global Rig Builder audio routing
+    await expect(page.getByRole('heading', { name: 'Gallop', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeEnabled();
     await assertLayoutAndControlGeometry(page, 'Desktop Exercises (NativeCoreAudioSync)');
 
     // Simulate a live Rust audio frame event into the webview

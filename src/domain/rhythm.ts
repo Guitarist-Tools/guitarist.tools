@@ -106,9 +106,9 @@ export const CLOSE_WINDOW_MS = 55;
 export const RHYTHM_PATTERNS: readonly RhythmPattern[] = [
   {
     id: 'gallop',
-    title: 'NWOBHM Gallop',
+    title: 'Gallop',
     shortLabel: 'Gallop (1 · & a)',
-    subtitle: 'Iron Maiden signature gallop: Down (8th), then Down-Up (two 16ths) per beat.',
+    subtitle: '',
     linkedExerciseId: 'tech-nwobhm-gallop',
     defaultBpm: 135,
     graduationBpm: 165,
@@ -253,22 +253,67 @@ export function matchAttackToTarget(
   };
 }
 
+/** Returns zeroed cumulative rhythm timing statistics for a fresh take. */
+export function createEmptyTimingStats(): RhythmTimingStats {
+  return {
+    totalHits: 0,
+    tightCount: 0,
+    closeCount: 0,
+    offCount: 0,
+    earlyCount: 0,
+    lateCount: 0,
+    tightPercent: 0,
+    onGridPercent: 0,
+    avgOffsetMs: 0,
+    currentStreak: 0,
+    bestStreak: 0,
+  };
+}
+
+/**
+ * Updates cumulative session timing stats with a single graded hit without truncating history.
+ * Tight and Close hits advance `currentStreak` and update monotonic `bestStreak`; Off-Grid hits reset `currentStreak` to 0.
+ */
+export function recordTimingHit(
+  prev: RhythmTimingStats,
+  judgment: Pick<HitJudgment, 'grade' | 'direction' | 'deltaMs'>,
+): RhythmTimingStats {
+  const totalHits = prev.totalHits + 1;
+  const tightCount = prev.tightCount + (judgment.grade === 'tight' ? 1 : 0);
+  const closeCount = prev.closeCount + (judgment.grade === 'close' ? 1 : 0);
+  const offCount = prev.offCount + (judgment.grade === 'off' ? 1 : 0);
+  const earlyCount = prev.earlyCount + (judgment.direction === 'early' ? 1 : 0);
+  const lateCount = prev.lateCount + (judgment.direction === 'late' ? 1 : 0);
+  const onGridHit = judgment.grade === 'tight' || judgment.grade === 'close';
+  const currentStreak = onGridHit ? prev.currentStreak + 1 : 0;
+  const bestStreak = Math.max(prev.bestStreak, currentStreak);
+  const prevSum = prev.avgOffsetMs * prev.totalHits;
+
+  return {
+    totalHits,
+    tightCount,
+    closeCount,
+    offCount,
+    earlyCount,
+    lateCount,
+    tightPercent: Math.round((tightCount / totalHits) * 100),
+    onGridPercent: Math.round(((tightCount + closeCount) / totalHits) * 100),
+    avgOffsetMs: Math.round((prevSum + judgment.deltaMs) / totalHits),
+    currentStreak,
+    bestStreak,
+  };
+}
+
+/** Breaks the active streak when a scheduled beat slot is missed or an unmatched stray hit occurs on a PLAY bar. */
+export function recordTimingMiss(prev: RhythmTimingStats): RhythmTimingStats {
+  if (prev.currentStreak === 0) return prev;
+  return { ...prev, currentStreak: 0 };
+}
+
 /** Aggregates timing accuracy, average early/late drift, and streak metrics from hit history. */
 export function computeTimingStats(judgments: readonly HitJudgment[]): RhythmTimingStats {
   if (judgments.length === 0) {
-    return {
-      totalHits: 0,
-      tightCount: 0,
-      closeCount: 0,
-      offCount: 0,
-      earlyCount: 0,
-      lateCount: 0,
-      tightPercent: 0,
-      onGridPercent: 0,
-      avgOffsetMs: 0,
-      currentStreak: 0,
-      bestStreak: 0,
-    };
+    return createEmptyTimingStats();
   }
 
   let tightCount = 0;

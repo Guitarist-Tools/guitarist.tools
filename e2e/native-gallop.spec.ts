@@ -77,7 +77,7 @@ test('web Gallop lights triplets between sixteenth-note slots and clears the pul
   errors.assertClean();
 });
 
-test('mobile Gallop places compact Timing right after Waveform, followed by Metronome and Audio input', async ({ browser }) => {
+test('mobile & desktop Gallop place Waveform at top, Metronome on left, Timing 2x2 grid on right without Audio input or Early/Late bar', async ({ browser }) => {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
@@ -95,15 +95,16 @@ test('mobile Gallop places compact Timing right after Waveform, followed by Metr
         els.map((el) => el.textContent?.trim() ?? ''),
       );
     await expect.poll(getHeadings).toEqual([
-      'NWOBHM Gallop',
+      'Gallop',
       'Waveform and beat grid (1 bar)',
-      'Timing',
       'Metronome',
-      'Audio input',
+      'Timing',
     ]);
+    await expect(page.getByText(/Iron Maiden/i)).toHaveCount(0);
+    await expect(page.getByText(/Early \(rushing\)/i)).toHaveCount(0);
+    await expect(page.getByText(/Late \(dragging\)/i)).toHaveCount(0);
 
-    // Idle hint is hidden on phone; all 4 Timing KPI boxes sit in one compact single-row strip
-    await expect(page.locator('[class*="telemetryIdleHint"]')).toBeHidden();
+    // All 4 Timing KPI boxes sit in one compact single-row strip on narrow portrait phone
     const getMetricTops = () =>
       page.locator('[class*="metricsGrid"] > [class*="metricBox"]').evaluateAll((els) =>
         els.map((el) => Math.round(el.getBoundingClientRect().top)),
@@ -113,22 +114,17 @@ test('mobile Gallop places compact Timing right after Waveform, followed by Metr
     expect(new Set(portraitTops).size).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 
-    // Coarse-pointer phone landscape (852x393) keeps Waveform and all 4 Timing metrics visible simultaneously
+    // Coarse-pointer phone landscape (852x393) keeps clean layout with zero horizontal overflow
     await page.setViewportSize({ width: 852, height: 393 });
     await expect.poll(getHeadings).toEqual([
-      'NWOBHM Gallop',
+      'Gallop',
       'Waveform and beat grid (1 bar)',
-      'Timing',
       'Metronome',
-      'Audio input',
+      'Timing',
     ]);
     const landscapeTops = await getMetricTops();
     expect(landscapeTops).toHaveLength(4);
     expect(new Set(landscapeTops).size).toBe(1);
-    const landscapeBottom = await page.locator('[class*="telemetryCard"]').evaluate((el) =>
-      Math.round(el.getBoundingClientRect().bottom),
-    );
-    expect(landscapeBottom).toBeLessThanOrEqual(393);
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 
     // HiDPI canvas backing store tracks compact landscape height without distortion
@@ -148,16 +144,27 @@ test('mobile Gallop places compact Timing right after Waveform, followed by Metr
     expect(landscapeCanvas.width).toBe(landscapeCanvas.expectedW);
     expect(landscapeCanvas.height).toBe(landscapeCanvas.expectedH);
 
-    // Desktop viewport keeps Timing directly under Waveform, restores idle hint, and resizes canvas back up
+    // Desktop viewport places Metronome on the left and Timing 2x2 grid on the right under Waveform
     await page.setViewportSize({ width: 1280, height: 820 });
     await expect.poll(getHeadings).toEqual([
-      'NWOBHM Gallop',
+      'Gallop',
       'Waveform and beat grid (1 bar)',
-      'Timing',
-      'Audio input',
       'Metronome',
+      'Timing',
     ]);
-    await expect(page.locator('[class*="telemetryIdleHint"]')).toBeVisible();
+    const sideBySide = await page.locator('[class*="controlGrid"]').evaluate((grid) => {
+      const [left, right] = Array.from(grid.children).map((el) => el.getBoundingClientRect());
+      return {
+        leftX: left?.left ?? 0,
+        rightX: right?.left ?? 0,
+        topDiff: Math.abs((left?.top ?? 0) - (right?.top ?? 0)),
+      };
+    });
+    expect(sideBySide.leftX).toBeLessThan(sideBySide.rightX);
+    expect(sideBySide.topDiff).toBeLessThanOrEqual(2);
+    const desktopMetricTops = await getMetricTops();
+    expect(desktopMetricTops).toHaveLength(4);
+    expect(new Set(desktopMetricTops).size).toBe(2);
     await expect.poll(() =>
       page.locator('canvas[class*="canvas"]').evaluate((el) => (el as HTMLCanvasElement).clientHeight),
     ).toBeGreaterThanOrEqual(200);
@@ -167,12 +174,9 @@ test('mobile Gallop places compact Timing right after Waveform, followed by Metr
   }
 });
 
-test('native mobile Gallop places compact Timing right after Waveform and shows live judgment on portrait & landscape', async ({ browser }) => {
+test('native Gallop grades hits into 4 Timing boxes, omits Audio interface/Diagnostics, and keeps Metronome left of Timing', async ({ browser }) => {
   const context = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    deviceScaleFactor: 2,
-    isMobile: true,
-    hasTouch: true,
+    viewport: { width: 1280, height: 820 },
   });
   const page = await context.newPage();
   try {
@@ -185,55 +189,91 @@ test('native mobile Gallop places compact Timing right after Waveform and shows 
       page.locator('[class*="wrapper"] h2, [class*="wrapper"] h3').evaluateAll((els) =>
         els.map((el) => el.textContent?.trim() ?? ''),
       );
-    await expect.poll(async () => (await getHeadings()).slice(0, 5)).toEqual([
-      'NWOBHM Gallop',
+    await expect.poll(getHeadings).toEqual([
+      'Gallop',
       'Waveform and beat grid (1 bar)',
-      'Timing',
       'Metronome',
-      'Audio interface',
+      'Timing',
     ]);
-    await expect(page.locator('[class*="telemetryIdleHint"]')).toBeHidden();
+    await expect(page.getByRole('button', { name: /Record Diagnostics|Capture 10s debug/i })).toHaveCount(0);
+    await expect(page.getByText(/Audio interface/i)).toHaveCount(0);
 
-    // Start and grade a hit to verify live ±ms judgment remains visible on phone
+    // Start and grade 2 tight hits, then an off-grid hit, verifying Streak / Best updates cleanly
     await page.getByRole('button', { name: 'Start', exact: true }).click();
     await emitTauriEvent(page, 'rhythm:step', {
       slotInBar: 0, barIndex: 0, audioTime: 1, barStartTime: 1, barDurationSec: 2,
     });
-    await emitTauriEvent(page, 'rhythm:attack', { audioTime: 1.01, rawAudioTime: 1.01, strength: 0.45 });
-    await expect(page.locator('[class*="telemetryLiveHint"]')).toBeVisible();
-    await expect(page.locator('[class*="telemetryLiveHint"]')).toContainText('+10ms');
+    await emitTauriEvent(page, 'rhythm:attack', { audioTime: 1.005, rawAudioTime: 1.005, strength: 0.45 });
+    await emitTauriEvent(page, 'rhythm:attack', { audioTime: 1.255, rawAudioTime: 1.255, strength: 0.45 });
+    await expect(page.getByRole('table', { name: 'Timing' })).toContainText('2 / 2');
+    await expect(page.getByRole('table', { name: 'Timing' })).toContainText('100%');
 
-    // Coarse-pointer native landscape (852x393) fits Waveform + Timing with live judgment inside 393px
-    await page.setViewportSize({ width: 852, height: 393 });
-    await expect.poll(async () => (await getHeadings()).slice(0, 5)).toEqual([
-      'NWOBHM Gallop',
-      'Waveform and beat grid (1 bar)',
-      'Timing',
-      'Metronome',
-      'Audio interface',
-    ]);
-    await expect(page.locator('[class*="telemetryLiveHint"]')).toBeVisible();
-    const landscapeTops = await page.locator('[class*="metricsGrid"] > [class*="metricBox"]').evaluateAll((els) =>
-      els.map((el) => Math.round(el.getBoundingClientRect().top)),
-    );
-    expect(landscapeTops).toHaveLength(4);
-    expect(new Set(landscapeTops).size).toBe(1);
-    const nativeLandscapeBottom = await page.locator('[class*="telemetryCard"]').evaluate((el) =>
-      Math.round(el.getBoundingClientRect().bottom),
-    );
-    expect(nativeLandscapeBottom).toBeLessThanOrEqual(393);
+    // A stray off-grid attack resets current streak to 0 while keeping best streak at 2
+    await emitTauriEvent(page, 'rhythm:attack', { audioTime: 1.15, rawAudioTime: 1.15, strength: 0.45 });
+    await expect(page.getByRole('table', { name: 'Timing' })).toContainText('0 / 2');
+
+    // Mobile portrait keeps zero horizontal overflow
+    await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
-
-    await page.setViewportSize({ width: 1280, height: 820 });
-    await expect.poll(async () => (await getHeadings()).slice(0, 5)).toEqual([
-      'NWOBHM Gallop',
-      'Waveform and beat grid (1 bar)',
-      'Timing',
-      'Audio interface',
-      'Metronome',
-    ]);
     errors.assertClean();
   } finally {
     await context.close();
   }
+});
+
+test('Gallop workout session bidirectionally syncs Metronome Start/Stop and Timer Start/Pause (native desktop & web)', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await installDesktopHarness(page);
+  const errors = attachErrorWatchers(page);
+
+  await page.addInitScript(() => {
+    const blocks = [
+      {
+        id: 'gallop-block',
+        exerciseId: 'tech-nwobhm-gallop',
+        title: 'Gallop',
+        category: 'gallop',
+        mode: 'timer',
+        durationMin: 5,
+        defaultBpm: 135,
+        subdivision: 4,
+        beatsPerBar: 4,
+        cues: [],
+        widget: { type: 'gallop', patternId: 'gallop', bpm: 135 },
+      },
+    ];
+    localStorage.setItem(
+      'guitarist_tools_v2_data',
+      JSON.stringify({ version: 2, customWorkouts: [{ id: 'gallop-sync-test', name: 'Gallop Sync', blocks }] }),
+    );
+  });
+
+  await gotoAppRoute(page, '#/session/gallop-sync-test');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+
+  // Starts paused: both timer and metronome wait for user action
+  await expect(button('Start Timer')).toBeVisible();
+  await expect(button('Start')).toBeEnabled();
+
+  // 1. Metronome Start -> starts timer countdown
+  await button('Start').click();
+  await expect(button('Stop')).toBeVisible();
+  await expect(button('Pause')).toBeVisible();
+
+  // 2. Timer Pause -> stops/pauses metronome
+  await button('Pause').click();
+  await expect(button('Start Timer')).toBeVisible();
+  await expect(button('Start')).toBeVisible();
+
+  // 3. Timer Start -> starts metronome
+  await button('Start Timer').click();
+  await expect(button('Pause')).toBeVisible();
+  await expect(button('Stop')).toBeVisible();
+
+  // 4. Metronome Stop -> pauses timer countdown
+  await button('Stop').click();
+  await expect(button('Start')).toBeVisible();
+  await expect(button('Start Timer')).toBeVisible();
+
+  errors.assertClean();
 });

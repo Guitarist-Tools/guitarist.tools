@@ -177,7 +177,7 @@ test.describe('Batch 5 Regression Audit (AUD-021..AUD-024)', () => {
       await landCtx.close();
     }
 
-    // 3. Desktop RhythmSyncMonitor 2-column slider alignment + StudyEditor .preview overscroll
+    // 3. Desktop RhythmSyncMonitor 2-column Metronome/Timing alignment + StudyEditor .preview overscroll
     const desktopCtx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
     try {
       const page = await desktopCtx.newPage();
@@ -186,26 +186,22 @@ test.describe('Batch 5 Regression Audit (AUD-021..AUD-024)', () => {
 
       await gotoAppRoute(page, '#/exercises?tab=gallop-sync');
       const alignment = await page.evaluate(() => {
-        const row = document.querySelector<HTMLElement>('[class*="slidersRow"]');
-        if (!row) return null;
-        const fields = Array.from(row.querySelectorAll<HTMLElement>('[class*="sliderField"]'));
-        const ranges = Array.from(row.querySelectorAll<HTMLInputElement>('input[type="range"]'));
-        const tops = Array.from(row.querySelectorAll<HTMLElement>('[class*="sliderTop"]'));
-        if (ranges.length < 2 || tops.length < 2) return null;
-        const r0 = ranges[0]!.getBoundingClientRect();
-        const r1 = ranges[1]!.getBoundingClientRect();
-        const t0 = tops[0]!.getBoundingClientRect();
-        const t1 = tops[1]!.getBoundingClientRect();
+        const grid = document.querySelector<HTMLElement>('[class*="controlGrid"]');
+        if (!grid || grid.children.length < 2) return null;
+        const left = grid.children[0]!.getBoundingClientRect();
+        const right = grid.children[1]!.getBoundingClientRect();
+        const boxes = Array.from(grid.querySelectorAll<HTMLElement>('[class*="metricBox"]'));
         return {
-          fieldCount: fields.length,
-          rangeCenterDiff: Math.abs(r0.top + r0.height / 2 - (r1.top + r1.height / 2)),
-          headerTopDiff: Math.abs(t0.top - t1.top),
-          overflows: row.scrollWidth > row.clientWidth + 1,
+          leftBeforeRight: left.left < right.left,
+          topDiff: Math.abs(left.top - right.top),
+          metricCount: boxes.length,
+          overflows: grid.scrollWidth > grid.clientWidth + 1,
         };
       });
       expect(alignment).not.toBeNull();
-      expect(alignment!.rangeCenterDiff).toBeLessThanOrEqual(4);
-      expect(alignment!.headerTopDiff).toBeLessThanOrEqual(4);
+      expect(alignment!.leftBeforeRight).toBe(true);
+      expect(alignment!.topDiff).toBeLessThanOrEqual(4);
+      expect(alignment!.metricCount).toBe(4);
       expect(alignment!.overflows).toBe(false);
 
       // StudyEditor .preview overscroll-behavior: contain

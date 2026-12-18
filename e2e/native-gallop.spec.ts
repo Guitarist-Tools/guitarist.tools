@@ -114,7 +114,7 @@ test('mobile & desktop Gallop place Waveform at top, Metronome on left, Timing 2
     expect(new Set(portraitTops).size).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 
-    // Coarse-pointer phone landscape (852x393) keeps clean layout with zero horizontal overflow
+    // Coarse-pointer phone landscape (852x393) keeps Waveform + 2x2 Timing grid visible inside 393px with zero overflow
     await page.setViewportSize({ width: 852, height: 393 });
     await expect.poll(getHeadings).toEqual([
       'Gallop',
@@ -124,7 +124,11 @@ test('mobile & desktop Gallop place Waveform at top, Metronome on left, Timing 2
     ]);
     const landscapeTops = await getMetricTops();
     expect(landscapeTops).toHaveLength(4);
-    expect(new Set(landscapeTops).size).toBe(1);
+    expect(new Set(landscapeTops).size).toBe(2);
+    const landscapeBottom = await page.locator('[class*="telemetryCard"]').evaluate((el) =>
+      Math.round(el.getBoundingClientRect().bottom),
+    );
+    expect(landscapeBottom).toBeLessThanOrEqual(393);
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 
     // HiDPI canvas backing store tracks compact landscape height without distortion
@@ -140,7 +144,7 @@ test('mobile & desktop Gallop place Waveform at top, Metronome on left, Timing 2
         expectedH: Math.round(c.clientHeight * dpr),
       };
     });
-    expect(landscapeCanvas.clientH).toBeGreaterThanOrEqual(110);
+    expect(landscapeCanvas.clientH).toBeGreaterThanOrEqual(88);
     expect(landscapeCanvas.width).toBe(landscapeCanvas.expectedW);
     expect(landscapeCanvas.height).toBe(landscapeCanvas.expectedH);
 

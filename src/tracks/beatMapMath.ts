@@ -33,8 +33,8 @@ export function beatClick(beat: ActiveBeatState, accentDownbeat = true): GridAcc
   return beat.accent ?? (accentDownbeat && beat.isDownbeat ? 'accent' : 'normal');
 }
 
-/** Suppress inaudibly dense bursts in both the live scheduler and pre-roll. */
-export const MIN_CLICK_SPACING_SEC = 0.045;
+/** Allow exactly 45 ms spacing even after subtracting floating-point clock values. */
+export const MIN_CLICK_SPACING_SEC = 0.045 - 1e-9;
 
 const MIN_BPM = 30;
 const MAX_BPM = 300;
@@ -266,6 +266,7 @@ export function buildScheduledClickEvents(
   windowStartSec: number,
   windowEndSec: number,
   accentDownbeat = true,
+  playbackRate = 1,
 ): ScheduledClickEvent[] {
   if (effectiveBeats.length === 0 || windowEndSec <= windowStartSec) return [];
 
@@ -291,7 +292,9 @@ export function buildScheduledClickEvents(
 
     if (!beat.groupOnly && subdivision > 1 && (beat.fixed || i + 1 < effectiveBeats.length)) {
       const interval = beat.fixed ? 60 / beat.localBpm : effectiveBeats[i + 1]!.time - beat.time;
-      if (interval >= MIN_SUBDIVISION_INTERVAL_SEC && interval <= MAX_SUBDIVISION_INTERVAL_SEC) {
+      // Omit subdivisions that would crowd out the next written beat at practice speed.
+      if (interval >= MIN_SUBDIVISION_INTERVAL_SEC && interval <= MAX_SUBDIVISION_INTERVAL_SEC &&
+          interval / subdivision >= MIN_CLICK_SPACING_SEC * playbackRate) {
         for (let k = 1; k < subdivision; k++) {
           const subTime = beat.time + (k / subdivision) * interval;
           if (subTime >= windowStartSec && subTime < windowEndSec) {

@@ -546,8 +546,9 @@ export function StemMixer({
     });
   }, [job.id, trackPrefs.fixedMetronomeByJobId, updateTrackStudioPrefs]);
 
-  const listeningGrid = useMemo(() => audition ? buildEffectiveBeats(audition.map)
-    : playbackBeats, [audition, playbackBeats]);
+  const auditionMap = audition?.map;
+  const listeningGrid = useMemo(() => auditionMap ? buildEffectiveBeats(auditionMap)
+    : playbackBeats, [auditionMap, playbackBeats]);
   const listeningSettings = useMemo<SmartMetronomeSettings>(() => audition
     ? { ...metronomeSettings, enabled: audition.click, subdivision: 1, accentDownbeat: true }
     : metronomeSettings, [audition, metronomeSettings]);

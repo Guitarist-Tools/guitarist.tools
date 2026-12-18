@@ -15,7 +15,7 @@ import { useMobileRecorder } from '../../recordings/useMobileRecorder';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import type { TrackMixPresetPatch } from '../../state/practiceContext';
-import { findBeatStateAtTime, type EffectiveBeat } from '../../tracks/beatMapMath';
+import { findBeatStateAtTime, type ActiveBeatState, type EffectiveBeat } from '../../tracks/beatMapMath';
 import { computeMasterWaveformPeaks } from '../../tracks/audioWaveforms';
 import {
   computeMixPresetTargets,
@@ -60,6 +60,11 @@ interface MobileStemMixerProps {
   readonly onRequestDelete?: (job: TrackJobRecord) => void;
 }
 
+function playbackBpm(beat: ActiveBeatState | null, median: number | null | undefined, rate: number) {
+  const bpm = beat?.localBpm ?? median;
+  return bpm ? bpm * rate : undefined;
+}
+
 /** Keep live meter changes local to the subtitle, away from the stem faders. */
 function MobileSongSubtitle({
   audio,
@@ -77,12 +82,12 @@ function MobileSongSubtitle({
   const { t } = useI18n();
   const readBeat = () => findBeatStateAtTime(beats, audio.getCurrentTime());
   const active = useSyncExternalStore(audio.subscribeTime, readBeat, readBeat);
-  const bpm = active?.localBpm ?? job.median_bpm;
+  const bpm = playbackBpm(active, job.median_bpm, audio.playbackRate);
   const meter = active?.beatsPerBar ?? job.dominant_beats_per_bar;
   const unit = active?.beatUnit ?? job.dominant_beat_unit ?? 4;
   const label = [
     artist,
-    bpm ? t('songs.bpmValue', { bpm: Math.round(bpm * audio.playbackRate) }) : null,
+    bpm ? t('songs.bpmValue', { bpm: Math.round(bpm) }) : null,
     !active?.unmeasured && meter ? `${meter}/${unit}` : null,
     rigName,
   ].filter(Boolean).join(' · ');
@@ -478,8 +483,6 @@ export function MobileStemMixer({
     ],
   );
 
-  const bpmNum = job.median_bpm ? Math.round(job.median_bpm * audio.playbackRate) : null;
-
   useEffect(() => {
     if (!mobileRecordingEnabled) return;
     let active = true;
@@ -630,7 +633,7 @@ export function MobileStemMixer({
         songStartSec: startSec,
         playbackRate: audio.playbackRate,
         rigName: activeRigLabel,
-        bpm: startBeat ? Math.round(startBeat.localBpm * audio.playbackRate) : bpmNum ?? undefined,
+        bpm: playbackBpm(startBeat, job.median_bpm, audio.playbackRate),
         guitarGainDb,
         backingGainDb: 0,
         stemMix,
@@ -641,7 +644,6 @@ export function MobileStemMixer({
   }, [
     audio,
     beatMapState.effectiveBeats,
-    bpmNum,
     captureMode,
     displayMeta.artist,
     displayMeta.title,
@@ -649,6 +651,7 @@ export function MobileStemMixer({
     hasAnySolo,
     job.dominant_beats_per_bar,
     job.id,
+    job.median_bpm,
     liveRig.activeRig?.name,
     loop.loopEnabled,
     loop.loopRange,
@@ -992,7 +995,12 @@ export function MobileStemMixer({
 
       <MobileClickSheet
         open={activeSheet === 'click'}
-        bpmLabel={bpmNum ? t('songs.bpmValue', { bpm: bpmNum }) : null}
+        subscribeTime={audio.subscribeTime}
+        getBpm={() => playbackBpm(
+          findBeatStateAtTime(beatMapState.effectiveBeats, audio.getCurrentTime()),
+          job.median_bpm,
+          audio.playbackRate,
+        )}
         hasBeatMap={beatMapState.effectiveBeats.length > 0}
         metronome={metronome}
         countInBars={countInBars}

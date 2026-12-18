@@ -269,7 +269,14 @@ vi.mock('../tracks/useMultiTrackAudio', () => ({
 }));
 
 vi.mock('../tracks/useTrackBeatMap', () => ({
-  useTrackBeatMap: () => ({ beatMap: null, effectiveBeats: [], isAnalyzing: false, error: null }),
+  useTrackBeatMap: () => ({
+    beatMap: null,
+    effectiveBeats: [{
+      time: 0, barIndex: 0, beatInBar: 1, beatsPerBar: 7, beatUnit: 8, isDownbeat: true, localBpm: 150.25,
+    }],
+    isAnalyzing: false,
+    error: null,
+  }),
 }));
 
 vi.mock('../tracks/useSongAutoBalance', () => ({
@@ -449,6 +456,8 @@ describe('Batch 6 AUD-025 Mobile Studio guards, confirmation resets, & count-in 
     const clickSheet = collectElements(tree).find((el) => el.type === MobileClickSheet);
     expect(clickSheet).toBeDefined();
     expect(clickSheet!.props.countInBars).toBe(1);
+    const getBpm = clickSheet!.props.getBpm as () => number;
+    expect(getBpm()).toBe(150.25);
 
     const onChangeCountIn = clickSheet!.props.onChangeCountIn as (bars: number) => void;
     onChangeCountIn(0);
@@ -468,7 +477,8 @@ describe('Batch 6 AUD-025 Mobile Studio guards, confirmation resets, & count-in 
       <I18nContext.Provider value={enCtx}>
         <MobileClickSheet
           open
-          bpmLabel="120 BPM"
+          getBpm={getBpm}
+          subscribeTime={() => () => {}}
           hasBeatMap
           metronome={{
             enabled: false,
@@ -485,6 +495,7 @@ describe('Batch 6 AUD-025 Mobile Studio guards, confirmation resets, & count-in 
         />
       </I18nContext.Provider>,
     );
+    expect(html).toContain('Smart Click · 150 BPM');
     expect(html).toContain(`role="group" aria-label="${en['songs.countInLabel']}"`);
     expect(html).toMatch(/aria-pressed="false"[^>]*>Off</);
     expect(html).toMatch(/aria-pressed="true"[^>]*>1 bar</);

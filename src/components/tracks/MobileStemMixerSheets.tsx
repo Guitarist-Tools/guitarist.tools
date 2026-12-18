@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import {
   DEFAULT_SONG_PLAYBACK_RATE,
@@ -5,6 +6,7 @@ import {
   MIN_SONG_PLAYBACK_RATE,
 } from '../../domain/trackStudioPrefs';
 import type { SmartMetronomeSettings } from '../../tracks/types';
+import type { MultiTrackAudioController } from '../../tracks/useMultiTrackAudio';
 import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
 import { PercentLevelInput } from './PercentLevelInput';
 import styles from './MobileStemMixer.module.css';
@@ -77,7 +79,8 @@ export function MobileSpeedSheet({ open, playbackRate, onChangeRate, onClose }: 
 
 interface ClickSheetProps {
   readonly open: boolean;
-  readonly bpmLabel: string | null;
+  readonly subscribeTime: MultiTrackAudioController['subscribeTime'];
+  readonly getBpm: () => number | undefined;
   readonly hasBeatMap: boolean;
   readonly metronome: SmartMetronomeSettings;
   readonly countInBars: number;
@@ -90,7 +93,8 @@ interface ClickSheetProps {
 /** Slide-up bottom sheet for Smart Click metronome and bar count-in settings. */
 export function MobileClickSheet({
   open,
-  bpmLabel,
+  subscribeTime,
+  getBpm,
   hasBeatMap,
   metronome,
   countInBars,
@@ -100,13 +104,15 @@ export function MobileClickSheet({
   onClose,
 }: ClickSheetProps) {
   const { t } = useI18n();
+  const readBpm = () => open ? getBpm() : undefined;
+  const bpm = useSyncExternalStore(subscribeTime, readBpm, readBpm);
   return (
     <MobileActionSheet
       open={open}
       onClose={onClose}
       title={
-        bpmLabel
-          ? t('songs.smartClickTitle', { bpm: bpmLabel })
+        bpm
+          ? t('songs.smartClickTitle', { bpm: t('songs.bpmValue', { bpm: Math.round(bpm) }) })
           : t('songs.smartClickFallbackTitle')
       }
     >

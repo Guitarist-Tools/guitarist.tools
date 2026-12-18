@@ -80,7 +80,7 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
 
   const clearTimers = useCallback(() => {
     if (countInTimerRef.current !== null) {
-      window.clearInterval(countInTimerRef.current);
+      window.clearTimeout(countInTimerRef.current);
       countInTimerRef.current = null;
     }
     if (pollTimerRef.current !== null) {
@@ -163,37 +163,37 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
       lastCountInBarsRef.current = countInBars;
       lastBeatsPerBarRef.current = beatsPerBar;
 
-      const totalBeats = Math.max(0, Math.round(countInBars) * Math.max(2, beatsPerBar));
+      const song = input.source === 'song_take';
+      const meter = Math.max(song ? 1 : 2, Math.round(beatsPerBar));
+      const totalBeats = Math.max(0, Math.round(countInBars) * meter);
       if (totalBeats === 0) {
         await startCaptureNow(input, gen);
         return;
       }
 
-      const bpm = Math.max(40, Math.min(260, input.bpm ?? 120));
-      const beatMs = Math.round((60 / bpm) * 1000);
-      let remaining = totalBeats;
-      setCountInBeat(remaining);
+      // A song's BPM counts written pulses at practice speed, including fast eighths.
+      const bpm = input.bpm && Number.isFinite(input.bpm) && input.bpm > 0 ? input.bpm : 120;
+      const beatMs = song ? 60_000 / bpm : Math.round(60_000 / Math.max(40, Math.min(260, bpm)));
+      const start = performance.now();
       setPhaseSync('count-in');
 
-      countInTimerRef.current = window.setInterval(() => {
-        if (sessionGenRef.current !== gen || !mountedRef.current) {
-          clearTimers();
-          return;
-        }
-        remaining -= 1;
-        if (remaining <= 0) {
-          if (countInTimerRef.current !== null) {
-            window.clearInterval(countInTimerRef.current);
-            countInTimerRef.current = null;
-          }
-          setCountInBeat(0);
+      // Anchor every tick to the same clock so delayed callbacks and rounding don't accumulate.
+      const tick = () => {
+        if (sessionGenRef.current !== gen || !mountedRef.current) return;
+        const elapsed = performance.now() - start;
+        const played = Math.floor(elapsed / beatMs);
+        setCountInBeat(Math.max(0, totalBeats - played));
+        if (played >= totalBeats) {
+          countInTimerRef.current = null;
           void startCaptureNow(input, gen);
         } else {
-          setCountInBeat(remaining);
+          const delay = Math.ceil((played + 1) * beatMs - elapsed);
+          countInTimerRef.current = window.setTimeout(tick, delay);
         }
-      }, beatMs);
+      };
+      tick();
     },
-    [clearTimers, setPhaseSync, startCaptureNow],
+    [setPhaseSync, startCaptureNow],
   );
 
   const stopRecording = useCallback(async (): Promise<RecordingTake | null> => {

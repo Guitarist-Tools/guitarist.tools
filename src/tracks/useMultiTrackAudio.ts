@@ -6,7 +6,11 @@ import {
   type NativeAudioRouteChangeEvent,
 } from '../audio/audioRouteSync';
 import { triggerMetronomeClick } from '../audio/clickSynth';
-import { isTauriRuntime, type NativeAudioDeviceList } from '../audio/nativeRhythmBridge';
+import {
+  isTauriRuntime,
+  listNativeAudioDevices,
+  type NativeAudioDeviceList,
+} from '../audio/nativeRhythmBridge';
 import {
   clampSongPlaybackRate,
   DEFAULT_SONG_PLAYBACK_RATE,
@@ -873,6 +877,13 @@ export function useMultiTrackAudio(
     };
 
     if (isTauriRuntime()) {
+      void listNativeAudioDevices()
+        .then((catalog) => {
+          if (disposed || lastDefaultOutputRef.current !== undefined) return;
+          lastDefaultOutputRef.current = catalog.outputs.find((d) => d.isDefault)?.name ?? null;
+        })
+        .catch(() => {});
+
       void import('@tauri-apps/api/event')
         .then(({ listen }) => {
           if (disposed) return;
@@ -1084,6 +1095,7 @@ export function useMultiTrackAudio(
           // transition, recycle the AudioContext once and restart cleanly on the active output device.
           if (ctx.currentTime <= startCtxTime + 0.001) {
             teardownAudioContext(true);
+            pendingSeekRef.current = null;
             ensureAudioOutputBus();
             startPlaybackRef.current(
               startOffset,
@@ -1509,6 +1521,7 @@ export function useMultiTrackAudio(
       // Await AudioContext wake-up (suspended or WebKit interrupted) before computing hardware clock timestamps.
       // Cap `ctx.resume()` with a timeout so a wedged WebKit AudioContext recycles instead of hanging silently.
       if (isAudioContextInterrupted(ctx.state)) {
+        setIsPlaying(false);
         let settled = false;
         const clearResumeTimeout = () => {
           if (resumeTimeoutTimerRef.current !== null) {
@@ -1523,6 +1536,7 @@ export function useMultiTrackAudio(
           if (playSessionIdRef.current !== sessionId) return;
           if (!fromStallRecovery) {
             teardownAudioContext(true);
+            pendingSeekRef.current = null;
             ensureAudioOutputBus();
             startPlaybackRef.current(
               startOffset,

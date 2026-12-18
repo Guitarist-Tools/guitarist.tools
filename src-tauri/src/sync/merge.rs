@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 const MAX_LOG_HISTORY: usize = 5_000;
 const MAX_SYNC_TOMBSTONES: usize = 500;
@@ -37,6 +37,7 @@ pub struct SyncMergeSummary {
     pub total_workouts: usize,
     pub total_routine_exercises: usize,
     pub added_tabs: usize,
+    pub changed_tab_practice: usize,
     pub added_folders: usize,
     pub added_rigs: usize,
     pub added_rig_assets: usize,
@@ -209,7 +210,11 @@ fn merge_library_and_progress(
     if local_obj.contains_key(key) || remote_obj.contains_key(key) {
         merged.insert(
             key.to_string(),
-            Value::Object(merge_tab_practice(local_obj.get(key), remote_obj.get(key))),
+            Value::Object(merge_tab_practice(
+                local_obj.get(key),
+                remote_obj.get(key),
+                &mut summary.changed_tab_practice,
+            )),
         );
     }
 
@@ -277,28 +282,121 @@ fn compare_resettable_json(a: &Value, b: &Value) -> std::cmp::Ordering {
     })
 }
 
+// Match Number.isInteger and the reader's bounds, including JSON numbers such as 75.0.
+fn practice_integer(raw: &Value, min: u16, max: u16) -> Option<u16> {
+    let n = raw.as_f64()?;
+    if n.fract() != 0.0 || !(f64::from(min)..=f64::from(max)).contains(&n) {
+        return None;
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "Integral value checked against u16 bounds above"
+    )]
+    Some(n as u16)
+}
+
+fn pulse_key(key: &str) -> Option<u16> {
+    let n = key.parse::<u16>().ok()?;
+    (n.to_string() == key).then_some(n)
+}
+
+fn valid_pulse_overrides(meter: &str, dots: &Value) -> bool {
+    let Some((beats, unit)) = meter.split_once('/') else {
+        return false;
+    };
+    let (Some(beats @ 1..=128), Some(unit @ (1 | 2 | 4 | 8 | 16 | 32))) =
+        (pulse_key(beats), pulse_key(unit))
+    else {
+        return false;
+    };
+    let bar_ticks = beats * 96 / unit;
+    dots.as_object().is_some_and(|dots| {
+        dots.iter().all(|(tick, state)| {
+            pulse_key(tick).is_some_and(|tick| tick < bar_ticks)
+                && matches!(state.as_str(), Some("off" | "normal" | "accent"))
+        })
+    })
+}
+
+fn reader_pattern(raw: &Value) -> Option<Value> {
+    let sound = raw.get("sound")?.as_str()?;
+    let note = raw.get("note")?.as_str()?;
+    let accent = raw.get("accent")?;
+    let overrides = raw.get("overrides")?.as_object()?;
+    if !matches!(sound, "woodblock" | "synth" | "cowbell")
+        || !matches!(
+            note,
+            "beat"
+                | "half"
+                | "dotted-quarter"
+                | "quarter"
+                | "dotted-eighth"
+                | "eighth"
+                | "dotted-sixteenth"
+                | "eighth-triplet"
+                | "sixteenth"
+                | "sixteenth-triplet"
+        )
+        || !overrides
+            .iter()
+            .all(|(meter, dots)| valid_pulse_overrides(meter, dots))
+    {
+        return None;
+    }
+    let accent = match accent.as_str() {
+        Some("group" | "bar" | "none") => accent.clone(),
+        _ => Value::from(practice_integer(accent, 1, 6)?),
+    };
+    Some(json!({ "sound": sound, "note": note, "accent": accent, "overrides": overrides }))
+}
+
+// Normalize before comparing revisions. The frontend discards rows with no usable settings.
+fn reader_settings(raw: &Value) -> Option<Value> {
+    if raw.is_null() {
+        return Some(Value::Null);
+    }
+    let mut clean = Map::new();
+    for key in ["click", "backing", "loop"] {
+        if let Some(flag) = raw[key].as_bool() {
+            clean.insert(key.to_owned(), Value::Bool(flag));
+        }
+    }
+    for (key, min, max) in [("countIn", 0, 8), ("bpm", 20, 400), ("speed", 25, 150)] {
+        if let Some(n) = practice_integer(&raw[key], min, max) {
+            clean.insert(key.to_owned(), Value::from(n));
+        }
+    }
+    if let Some(pattern) = reader_pattern(&raw["metronome"]) {
+        clean.insert("metronome".to_owned(), pattern);
+    }
+    (!clean.is_empty()).then_some(Value::Object(clean))
+}
+
 /// Reader settings have their own clock. Practicing must never advance the score's timestamp.
-fn merge_tab_practice(local: Option<&Value>, remote: Option<&Value>) -> Map<String, Value> {
-    let mut records: HashMap<&str, (i64, &Value)> = HashMap::new();
-    for source in [local, remote] {
+fn merge_tab_practice(
+    local: Option<&Value>,
+    remote: Option<&Value>,
+    changed: &mut usize,
+) -> Map<String, Value> {
+    let mut records: HashMap<&str, (i64, Value)> = HashMap::new();
+    for (source, incoming) in [(local, false), (remote, true)] {
         for (id, row) in source.and_then(Value::as_object).into_iter().flatten() {
             let (Some(stamp), Some(settings)) = (
                 row.get("updatedAtIso")
                     .and_then(Value::as_str)
                     .and_then(parse_iso_timestamp_ms),
-                row.get("settings"),
+                row.get("settings").and_then(reader_settings),
             ) else {
                 continue;
             };
-            if id.trim().is_empty()
-                || !(settings.is_null() || settings.as_object().is_some_and(|s| !s.is_empty()))
-            {
+            if id.trim().is_empty() {
                 continue;
             }
-            if records.get(id.as_str()).is_none_or(|&(old_stamp, old)| {
+            if records.get(id.as_str()).is_none_or(|(old_stamp, old)| {
                 stamp
-                    .cmp(&old_stamp)
-                    .then_with(|| compare_resettable_json(settings, &old["settings"]))
+                    .cmp(old_stamp)
+                    .then_with(|| compare_resettable_json(&settings, &old["settings"]))
                     .then_with(|| {
                         row["updatedAtIso"]
                             .as_str()
@@ -306,13 +404,17 @@ fn merge_tab_practice(local: Option<&Value>, remote: Option<&Value>) -> Map<Stri
                     })
                     .is_gt()
             }) {
-                records.insert(id, (stamp, row));
+                let clean = json!({ "updatedAtIso": row["updatedAtIso"], "settings": settings });
+                records.insert(id, (stamp, clean));
+                if incoming {
+                    *changed += 1;
+                }
             }
         }
     }
     records
         .into_iter()
-        .map(|(id, (_, row))| (id.to_owned(), row.clone()))
+        .map(|(id, (_, row))| (id.to_owned(), row))
         .collect()
 }
 
@@ -1606,13 +1708,48 @@ mod tests {
             "reset": remote["tabPracticeById"]["reset"],
             "tie": remote["tabPracticeById"]["tie"]
         });
-        for (a, b) in [(&local, &remote), (&remote, &local)] {
+        for (a, b, changes) in [(&local, &remote, 4), (&remote, &local, 1)] {
             let (merged, summary) = merge_practice_documents(a, b);
             assert_eq!(merged["tabPracticeById"], expected);
             assert_eq!(summary.added_tabs, 0);
             assert_eq!(summary.changed_exercises, 0);
-            let (again, _) = merge_practice_documents(&merged, a);
+            assert_eq!(summary.changed_tab_practice, changes);
+            let (again, repeated) = merge_practice_documents(&merged, a);
             assert_eq!(again["tabPracticeById"], expected);
+            assert_eq!(repeated.changed_tab_practice, 0);
+        }
+    }
+
+    #[test]
+    fn invalid_reader_settings_cannot_replace_a_valid_edit_or_reset() {
+        let before = "2026-12-01T00:00:00Z";
+        let now = "2026-12-01T00:00:00.001Z";
+        let pattern = json!({
+            "sound":"cowbell", "note":"eighth-triplet", "accent":2,
+            "overrides":{"7/8":{"0":"off","83":"accent"}}
+        });
+        let prior = json!({ "tabPracticeById": {
+            "a": {"updatedAtIso": before, "settings": {"speed": 75}},
+            "b": {"updatedAtIso": before, "settings": null}
+        }});
+        let mut bad = pattern.clone();
+        bad["overrides"]["7/8"]["84"] = json!("normal");
+        let mut extra = pattern.clone();
+        extra["revision"] = json!("discard");
+        let next = json!({ "tabPracticeById": {
+            "a": {"updatedAtIso": now, "settings": {"speed":"75","bpm":401,"loop":0,"countIn":1.5}},
+            "b": {"updatedAtIso": now, "settings": {"metronome": bad}},
+            "c": {"updatedAtIso": now, "cursor": 3, "settings": {
+                "speed":75.0, "countIn":0, "click":false, "backing":"yes", "metronome":extra
+            }}
+        }});
+        let mut expected = prior["tabPracticeById"].clone();
+        expected["c"] = json!({"updatedAtIso": now, "settings": {
+            "speed":75, "countIn":0, "click":false, "metronome":pattern
+        }});
+        for (a, b) in [(&prior, &next), (&next, &prior)] {
+            let (merged, _) = merge_practice_documents(a, b);
+            assert_eq!(merged["tabPracticeById"], expected);
         }
     }
 

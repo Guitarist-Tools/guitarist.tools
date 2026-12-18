@@ -15,6 +15,7 @@ interface ReaderControls {
   readonly backing: boolean;
   readonly onClickChange: (enabled: boolean) => void;
   readonly onBackingChange: (enabled: boolean) => void;
+  readonly onSpeedCommit: () => void;
   readonly onGoToStart: () => void;
 }
 
@@ -37,7 +38,7 @@ export interface StudyToolbarProps {
   readonly onStop: () => void;
   readonly onToggleLoop: () => void;
   readonly onToggleCountIn: () => void;
-  readonly onSpeedChange: (speedPct: number) => void;
+  readonly onSpeedChange: (speedPct: number, dragging?: boolean) => void;
   readonly onCreateExerciseClick?: (target: HTMLButtonElement) => void;
   readonly showChordTab?: boolean;
   readonly chordTabEnabled?: boolean;
@@ -214,7 +215,8 @@ function DesktopStudyToolbar({
             disabled={speedDisabled}
             aria-valuetext={t('songs.speedValueText', { pct: speed })}
             className={styles.speedRange}
-            onChange={(e) => onSpeedChange(Number(e.target.value))}
+            onChange={e => onSpeedChange(e.currentTarget.valueAsNumber, e.currentTarget.matches(':active'))}
+            onPointerUp={readerControls?.onSpeedCommit}
           />
           <button
             type="button"
@@ -550,7 +552,8 @@ function MobileStudyToolbar({
               disabled={speedDisabled}
               aria-valuetext={t('songs.speedValueText', { pct: speed })}
               className={styles.speedRange}
-              onChange={(e) => onSpeedChange(Number(e.target.value))}
+              onChange={e => onSpeedChange(e.currentTarget.valueAsNumber, e.currentTarget.matches(':active'))}
+              onPointerUp={readerControls?.onSpeedCommit}
             />
             <button
               type="button"

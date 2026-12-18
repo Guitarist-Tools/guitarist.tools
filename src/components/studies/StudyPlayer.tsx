@@ -14,6 +14,7 @@ import { formatTuningSummary } from '../../domain/tuning';
 import { useHarmonicAnalysis } from '../../hooks/useHarmonicAnalysis';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { useI18n } from '../../i18n/useI18n';
+import { flushPracticeToDisk } from '../../state/practiceFlush';
 import { usePractice } from '../../state/store';
 import { releasePointerFocus } from '../../utils/keyboardShortcuts';
 import { useStickyStuckState } from '../../utils/useStickyStuckState';
@@ -133,8 +134,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const { t } = useI18n();
   const { data, setTabPractice } = usePractice();
   const readerSettings = readerTabId ? data.tabPracticeById?.[readerTabId]?.settings : undefined;
-  const patchReader = useCallback((patch: TabPracticeSettings) => {
-    if (readerTabId) setTabPractice(readerTabId, { ...readerSettings, ...patch });
+  const patchReader = useCallback((patch: TabPracticeSettings, deferSave = false) => {
+    if (readerTabId) setTabPractice(readerTabId, { ...readerSettings, ...patch }, deferSave);
   }, [readerSettings, readerTabId, setTabPractice]);
   const readerScrollRef = useRef<((barIndex: number) => void) | null>(null);
   const readerPanelRef = useRef<HTMLDivElement>(null);
@@ -233,8 +234,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     else setOverride(value);
   }, [patchReader, readerTabId]);
 
-  const changeSpeed = useCallback((value: number) => {
-    if (readerTabId) patchReader({ speed: value });
+  const changeSpeed = useCallback((value: number, dragging = false) => {
+    if (readerTabId) patchReader({ speed: value }, dragging);
     else setSessionSpeed(value);
   }, [patchReader, readerTabId]);
 
@@ -661,6 +662,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
             click, backing,
             onClickChange: enabled => patchReader({ click: enabled }),
             onBackingChange: enabled => patchReader({ backing: enabled }),
+            onSpeedCommit: () => { void flushPracticeToDisk(); },
             onGoToStart: () => {
               readerScrollRef.current?.(0);
               handleJumpToPos({ bar: 0, step: 0 });

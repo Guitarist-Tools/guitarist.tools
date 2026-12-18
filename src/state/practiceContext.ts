@@ -92,7 +92,7 @@ export interface PracticeContextValue {
   applyVoiceRoutine: (workout: Workout) => void;
   upsertTabSong: (song: UploadedTabSong) => void;
   deleteTabSong: (songId: string) => void;
-  setTabPractice: (tabId: string, settings: TabPracticeSettings | null) => void;
+  setTabPractice: (tabId: string, settings: TabPracticeSettings | null, deferSave?: boolean) => void;
   organize: (change: OrganizationChange) => void;
   saveStudies: (records: StudyLibrary, organization?: OrganizationChange) => Promise<boolean>;
   saveExerciseDefinition: (definition: ExerciseDefinition) => void;

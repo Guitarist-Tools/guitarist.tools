@@ -1052,9 +1052,14 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const setTabPractice = useCallback((tabId: string, settings: TabPracticeSettings | null) => {
+  const setTabPractice = useCallback((tabId: string, settings: TabPracticeSettings | null, deferSave = false) => {
     const now = Date.now();
-    setData(prev => applyTabPractice(prev, tabId, settings, now));
+    setData(prev => {
+      const next = applyTabPractice(prev, tabId, settings, now);
+      // The LAN host reads from disk. Only a speed drag waits for release or autosave.
+      if (!deferSave && next !== prev) flushImmediatelyRef.current = true;
+      return next;
+    });
   }, []);
 
   // Only acknowledge an explicit save once its immutable revisions are durable.

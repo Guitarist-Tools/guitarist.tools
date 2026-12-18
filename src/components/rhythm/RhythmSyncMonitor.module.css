@@ -38,8 +38,9 @@
 
   .controlGrid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
     gap: var(--space-4);
+    align-items: stretch;
   }
 
   .controlCard {
@@ -366,6 +367,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+    min-inline-size: 0;
   }
 
   .scopeHeader,
@@ -493,57 +495,19 @@
     color: var(--status-danger);
   }
 
-  .biasBarWrap {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-
-  .biasLabels {
-    display: flex;
-    justify-content: space-between;
-    font-size: var(--text-xs);
-    color: var(--text-secondary);
-  }
-
-  .biasTrack {
-    position: relative;
-    block-size: 1rem;
-    border-radius: var(--radius-full);
-    background: var(--surface-sunken);
-    border: 1px solid var(--border-strong);
-  }
-
-  .biasCenter {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: 50%;
-    inline-size: 2px;
-    background: var(--status-success);
-    transform: translateX(-50%);
-  }
-
-  .biasNeedle {
-    position: absolute;
-    inset-block: 2px;
-    inline-size: 8px;
-    border-radius: var(--radius-full);
-    background: var(--accent-primary);
-    transform: translateX(-50%);
-    transition: inset-inline-start 120ms var(--ease-standard);
-  }
-
   .metricsGrid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-3);
+    flex: 1;
   }
 
   .metricBox {
     display: flex;
     flex-direction: column;
+    justify-content: center;
     gap: var(--space-1);
-    padding: var(--space-3);
+    padding: var(--space-4);
     border-radius: var(--radius-sm);
     background: var(--surface-elevated);
     border: 1px solid var(--border-subtle);
@@ -555,7 +519,7 @@
   }
 
   .metricVal {
-    font-size: var(--text-lg);
+    font-size: var(--text-xl);
     font-weight: var(--weight-extrabold);
   }
 
@@ -615,38 +579,6 @@
       margin-block-start: 0;
       font-size: var(--text-2xs);
       line-height: 1.25;
-    }
-
-    .biasBarWrap {
-      gap: var(--space-1);
-    }
-
-    .biasLabels {
-      gap: var(--space-2);
-      font-size: var(--text-2xs);
-      line-height: 1.2;
-    }
-
-    .biasLabels > span:first-child,
-    .biasLabels > span:last-child {
-      min-inline-size: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .biasLabels > span:nth-child(2) {
-      flex-shrink: 0;
-      white-space: nowrap;
-    }
-
-    .biasTrack {
-      block-size: 0.5rem;
-    }
-
-    .biasNeedle {
-      inset-block: 1px;
-      inline-size: 6px;
     }
 
     .metricsGrid {
@@ -739,37 +671,18 @@
     }
 
     .telemetryCard {
-      display: grid;
-      grid-template-columns: minmax(0, auto) minmax(8.5rem, 1fr) auto;
-      align-items: center;
-      column-gap: var(--space-3);
-      row-gap: 0.2rem;
-      padding: 0.15rem var(--space-3);
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      padding: 0.25rem var(--space-3);
     }
 
     .telemetryHeader {
-      display: contents;
-    }
-
-    .telemetryHeadCopy {
-      grid-column: 1;
-      grid-row: 1;
-    }
-
-    .biasBarWrap {
-      grid-column: 2;
-      grid-row: 1;
-      gap: 0.15rem;
-    }
-
-    .telemetryResetBtn {
-      grid-column: 3;
-      grid-row: 1;
+      align-items: center;
+      gap: var(--space-2);
     }
 
     .metricsGrid {
-      grid-column: 1 / -1;
-      grid-row: 2;
       gap: var(--space-1);
     }
 

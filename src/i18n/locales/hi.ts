@@ -322,7 +322,7 @@ export const hi: TranslationDictionary = {
   'builder.scale.blues': 'माइनर ब्लूज़',
   'builder.scale.dorian': 'डोरियन',
   'builder.scale.harmonic-minor': 'हार्मोनिक माइनर',
-  'builder.rhythm.gallop': 'NWOBHM गैलप',
+  'builder.rhythm.gallop': 'गैलप',
   'builder.rhythm.reverse-gallop': 'रिवर्स गैलप',
   'builder.rhythm.downpicking': 'Metallica डाउनपिकिंग',
   'builder.rhythm.sixteenths': '16वें नोट की ऑल्टरनेट पिकिंग',

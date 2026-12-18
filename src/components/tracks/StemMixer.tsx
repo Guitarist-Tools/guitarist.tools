@@ -118,6 +118,7 @@ import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
 import { PercentLevelInput } from './PercentLevelInput';
 import { SmartMetronomeBar } from './SmartMetronomeBar';
+import type { RegisterMetronomeTransport } from '../metronome/MetronomeDeck';
 import { SongMarkersPanel } from './SongMarkersPanel';
 import { DeleteStemDialog } from './DeleteStemDialog';
 import { StemTrackRow } from './StemTrackRow';
@@ -147,6 +148,8 @@ interface StemMixerProps {
   readonly onBeatMapDetected?: (jobId: string, beatMap: BeatMap) => void;
   readonly workoutContext?: WorkoutContext;
   readonly headingLevel?: 'h1' | 'h2';
+  readonly onPlayingChange?: (playing: boolean) => void;
+  readonly onRegisterTransport?: RegisterMetronomeTransport;
 }
 
 const FULL_VIEW_WINDOW: TimelineViewportWindow = { startRatio: 0, endRatio: 1, spanRatio: 1 };
@@ -182,6 +185,8 @@ export function StemMixer({
   onBeatMapDetected,
   workoutContext,
   headingLevel = 'h1',
+  onPlayingChange,
+  onRegisterTransport,
 }: StemMixerProps) {
   const { t } = useI18n();
   const { setGuard, guardAction } = useNavigationGuard();
@@ -543,6 +548,7 @@ export function StemMixer({
     seek: seekAudio,
     stop: stopAudio,
     play: playAudio,
+    togglePlay: togglePlayAudio,
     setMasterVolume: setAudioMasterVolume,
     setPlaybackRate: setAudioPlaybackRate,
     setVolume: setAudioStemVolume,
@@ -557,6 +563,49 @@ export function StemMixer({
   } = audio;
 
   const effectiveTimelineDuration = audio.duration > 0 ? audio.duration : durationHint;
+
+  const onPlayingChangeRef = useRef(onPlayingChange);
+  const prevSongPlayingRef = useRef(false);
+  const songPlayingRef = useRef(audio.isPlaying);
+  const playAudioRef = useRef(playAudio);
+  const togglePlayAudioRef = useRef(togglePlayAudio);
+  useEffect(() => {
+    onPlayingChangeRef.current = onPlayingChange;
+  }, [onPlayingChange]);
+  useEffect(() => {
+    songPlayingRef.current = audio.isPlaying;
+    playAudioRef.current = playAudio;
+    togglePlayAudioRef.current = togglePlayAudio;
+  }, [audio.isPlaying, playAudio, togglePlayAudio]);
+
+  useEffect(() => {
+    if (audio.isPlaying === prevSongPlayingRef.current) return;
+    prevSongPlayingRef.current = audio.isPlaying;
+    onPlayingChangeRef.current?.(audio.isPlaying);
+  }, [audio.isPlaying]);
+
+  useEffect(() => {
+    return () => {
+      if (prevSongPlayingRef.current) {
+        prevSongPlayingRef.current = false;
+        onPlayingChangeRef.current?.(false);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!onRegisterTransport) return;
+    onRegisterTransport((next) => {
+      if (next) {
+        if (!songPlayingRef.current) {
+          playAudioRef.current();
+        }
+      } else if (songPlayingRef.current) {
+        togglePlayAudioRef.current();
+      }
+    });
+    return () => onRegisterTransport(null);
+  }, [onRegisterTransport]);
 
   // Smooth multi-section playback when non-adjacent chapters are Cmd+Clicked (e.g. Intro + Solo)
   useEffect(() => {

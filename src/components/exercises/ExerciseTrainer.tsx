@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import type { CagedDrillMode } from '../fretboard/CagedStepper';
-import { CagedMetronomeDeck } from '../metronome/MetronomeDeck';
+import { CagedMetronomeDeck, type RegisterMetronomeTransport } from '../metronome/MetronomeDeck';
 import { PracticeMetronome } from '../metronome/PracticeMetronome';
 import { EXERCISE_MAP } from '../../data/exercises';
 import type { ExerciseDefinition } from '../../domain/exerciseLibrary';
@@ -77,9 +77,19 @@ interface CagedExercisePanelProps {
   readonly workoutContext?: WorkoutContext;
   readonly id: string;
   readonly title: string;
+  readonly onPlayingChange?: (playing: boolean) => void;
+  readonly onRegisterTransport?: RegisterMetronomeTransport;
 }
 
-function CagedExercisePanel({ drillMode, initialBpm, workoutContext, id, title }: CagedExercisePanelProps) {
+function CagedExercisePanel({
+  drillMode,
+  initialBpm,
+  workoutContext,
+  id,
+  title,
+  onPlayingChange,
+  onRegisterTransport,
+}: CagedExercisePanelProps) {
   const {
     data,
     logBpm,
@@ -136,6 +146,8 @@ function CagedExercisePanel({ drillMode, initialBpm, workoutContext, id, title }
           }}
           onSoundChange={setMetronomeSound}
           onLogBpm={(loggedBpm, sub) => logBpm(exerciseId, loggedBpm, sub, id.startsWith('custom-') ? title : undefined)}
+          onPlayingChange={onPlayingChange}
+          onRegisterTransport={onRegisterTransport}
           graduationBpm={cagedWarmup?.graduationBpm}
         />
       </MobileDisclosure>
@@ -161,6 +173,8 @@ interface TrainerProps {
   pattern?: RhythmPatternId;
   bpm?: number;
   workoutContext?: WorkoutContext;
+  onPlayingChange?: (playing: boolean) => void;
+  onRegisterTransport?: RegisterMetronomeTransport;
 }
 
 /** Seed legacy trainers without overwriting another exercise's saved preferences. */
@@ -197,7 +211,7 @@ function PracticeSettings({ seed, children }: { seed: Partial<ExercisePreference
 export function ExerciseTrainer(props: TrainerProps) {
   const { data } = usePractice();
   const { t } = useI18n();
-  const { definition, workoutContext, bpm, pattern } = props;
+  const { definition, workoutContext, bpm, pattern, onPlayingChange, onRegisterTransport } = props;
   const { trainer, settings } = definition;
   const customized = workoutContext || bpm !== undefined ||
     data.exerciseLibrary.some((record) => record.id === definition.id);
@@ -206,11 +220,27 @@ export function ExerciseTrainer(props: TrainerProps) {
       case 'gallop-sync': {
         const initialPatternId = pattern ?? (customized ? settings.patternId : undefined);
         const Monitor = getRuntimeCapabilities().isDesktopApp ? NativeCoreAudioSync : RhythmSyncMonitor;
-        return <Monitor initialPatternId={initialPatternId} initialBpm={bpm} workoutContext={workoutContext} />;
+        return (
+          <Monitor
+            initialPatternId={initialPatternId}
+            initialBpm={bpm}
+            workoutContext={workoutContext}
+            onPlayingChange={onPlayingChange}
+            onRegisterTransport={onRegisterTransport}
+          />
+        );
       }
       case 'scale-heatmap':
       case 'heatmap-bass':
-        return <AdvancedHeatmap settings={settings} bpm={bpm} workoutContext={workoutContext} />;
+        return (
+          <AdvancedHeatmap
+            settings={settings}
+            bpm={bpm}
+            workoutContext={workoutContext}
+            onPlayingChange={onPlayingChange}
+            onRegisterTransport={onRegisterTransport}
+          />
+        );
       case 'guide-tones':
         return <GuideTones settings={settings} bpm={bpm} workoutContext={workoutContext} />;
       case 'rhythmic-displacement':
@@ -223,24 +253,25 @@ export function ExerciseTrainer(props: TrainerProps) {
       case 'strumming':
         return <StrummingPatternsDrill workoutContext={workoutContext} />;
       case 'bending':
-        return <PracticeMetronome initialBpm={bpm}>
+        return <PracticeMetronome initialBpm={bpm} onPlayingChange={onPlayingChange} onRegisterTransport={onRegisterTransport}>
           {beginPreview => <BendingDrill beginPreview={beginPreview} workoutContext={workoutContext} />}
         </PracticeMetronome>;
       case 'legato':
-        return <PracticeMetronome initialBpm={bpm}>
+        return <PracticeMetronome initialBpm={bpm} onPlayingChange={onPlayingChange} onRegisterTransport={onRegisterTransport}>
           {(beginPreview, previewBpm) => <LegatoDrill beginPreview={beginPreview}
             previewBpm={previewBpm} workoutContext={workoutContext} />}
         </PracticeMetronome>;
       case 'caged-shapes':
       case 'classic-heatmap':
         return <CagedExercisePanel drillMode={trainer === 'caged-shapes' ? 'shapes' : 'heatmap'}
-          initialBpm={bpm} workoutContext={workoutContext} id={definition.id} title={definition.title} />;
+          initialBpm={bpm} workoutContext={workoutContext} id={definition.id} title={definition.title}
+          onPlayingChange={onPlayingChange} onRegisterTransport={onRegisterTransport} />;
       default: {
         const modes = {
           'bass-patterns': 'patterns', 'bass-arpeggios': 'arpeggios', 'bass-3nps': '3nps',
           'bass-horizontal': 'horizontal', 'bass-berklee': 'berklee',
         } as const;
-        return <PracticeMetronome initialBpm={bpm}>
+        return <PracticeMetronome initialBpm={bpm} onPlayingChange={onPlayingChange} onRegisterTransport={onRegisterTransport}>
           {(beginPreview, previewBpm) => <BassDrillPanel mode={modes[trainer]} settings={settings}
             beginPreview={beginPreview} bpm={previewBpm} workoutContext={workoutContext} />}
         </PracticeMetronome>;

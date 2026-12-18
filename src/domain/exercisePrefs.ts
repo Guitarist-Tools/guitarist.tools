@@ -1,4 +1,4 @@
-import { getDefaultNativeBufferFrames, RHYTHM_BUFFER_OPTIONS } from '../audio/nativeBufferDefaults';
+import { getDefaultExerciseBufferFrames, RHYTHM_BUFFER_OPTIONS } from '../audio/nativeBufferDefaults';
 import {
   normalizeBendStringFilter,
   type BendIntervalId,
@@ -237,7 +237,7 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     restBars: 1,
     threshold: 0.015,
     fineTrimMs: 0,
-    bufferFrames: getDefaultNativeBufferFrames(),
+    bufferFrames: getDefaultExerciseBufferFrames(),
     speedRamp: createDefaultBpmRampConfig(135, GALLOP_BPM_RAMP_BOUNDS),
   },
   callResponse: {

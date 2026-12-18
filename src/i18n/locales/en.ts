@@ -329,7 +329,7 @@ export const en = {
   'builder.scale.blues': 'Minor blues',
   'builder.scale.dorian': 'Dorian',
   'builder.scale.harmonic-minor': 'Harmonic minor',
-  'builder.rhythm.gallop': 'NWOBHM Gallop',
+  'builder.rhythm.gallop': 'Gallop',
   'builder.rhythm.reverse-gallop': 'Reverse Gallop',
   'builder.rhythm.downpicking': 'Metallica Downpicking',
   'builder.rhythm.sixteenths': '16th-Note Alternate Picking',

@@ -117,8 +117,8 @@ E|-------7-10-----------------------------------------------10-7--|`,
   /* ─── STAGE 1 TECHNIQUES (ACTIVE NOW: GALLOP, LEGATO, UNISON BENDS) ─── */
   {
     id: 'tech-nwobhm-gallop',
-    title: 'NWOBHM Gallop Endurance',
-    subtitle: 'Iron Maiden open-E & fretted gallop (D · D U D)',
+    title: 'Gallop',
+    subtitle: '',
     category: 'gallop',
     mode: 'timer',
     defaultDurationMin: 10,
@@ -133,7 +133,7 @@ E|-------7-10-----------------------------------------------10-7--|`,
       'Keep your wrist loose near the bridge saddles for a percussive, non-choked palm mute.',
       'Run 4 bars open-E, then shift across E5 → C5 → D5 → E5 without losing gallop spacing.',
     ],
-    tab: `NWOBHM Gallop Grid (PM = Palm Mute, D = Down, U = Up)
+    tab: `Gallop Grid (PM = Palm Mute, D = Down, U = Up)
   1  & a 2  & a 3  & a 4  & a | 1  & a 2  & a 3  & a 4  & a
   D  D U D  D U D  D U D  D U | D  D U D  D U D  D U D  D U
 e|----------------------------|----------------------------|

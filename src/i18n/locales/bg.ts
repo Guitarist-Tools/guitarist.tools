@@ -323,7 +323,7 @@ export const bg: TranslationDictionary = {
   'builder.scale.blues': 'Минорен блус',
   'builder.scale.dorian': 'Дорийски',
   'builder.scale.harmonic-minor': 'Хармоничен минор',
-  'builder.rhythm.gallop': 'Галоп NWOBHM',
+  'builder.rhythm.gallop': 'Галоп',
   'builder.rhythm.reverse-gallop': 'Обратен галоп',
   'builder.rhythm.downpicking': 'Даунпикинг в стил Metallica',
   'builder.rhythm.sixteenths': 'Редуващ щрих в шестнайсетини',

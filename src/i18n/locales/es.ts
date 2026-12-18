@@ -322,7 +322,7 @@ export const es: TranslationDictionary = {
   'builder.scale.blues': 'Blues menor',
   'builder.scale.dorian': 'Dórico',
   'builder.scale.harmonic-minor': 'Menor armónica',
-  'builder.rhythm.gallop': 'Galope NWOBHM',
+  'builder.rhythm.gallop': 'Galope',
   'builder.rhythm.reverse-gallop': 'Galope inverso',
   'builder.rhythm.downpicking': 'Púa hacia abajo al estilo Metallica',
   'builder.rhythm.sixteenths': 'Púa alterna en semicorcheas',

@@ -14,9 +14,8 @@ export interface CountInPlan {
   readonly beatDurationSec: number;
   readonly totalDurationSec: number;
   /**
-   * Seconds between `startSongTime` and the song's first actual beat marker so song audio
-   * begins slightly early (when `leadInOffsetSec > 0`) and Beat 1 of the song lands exactly
-   * one beat after the final count-in click with zero phase jump.
+   * Seconds to start song audio before the count-in ends. For a long fixed-tempo
+   * intro the first click can arrive whole beats later, still on the same pulse.
    */
   readonly leadInOffsetSec: number;
   readonly clicks: readonly CountInClick[];
@@ -229,7 +228,11 @@ export function buildCountInPlan(
     const firstUpcoming = effectiveBeats.find((b) => b.time >= startSongTime - 0.005);
     if (firstUpcoming) {
       const deltaReal = Math.max(0, (firstUpcoming.time - startSongTime) / safeRate);
-      if (deltaReal > 0.005 && deltaReal <= beatDurationSec * 1.15 && deltaReal < totalDurationSec - 0.05) {
+      if (firstUpcoming.fixed) {
+        // Preserve the intro. Only its fractional beat shifts the count-in.
+        const phase = deltaReal % beatDurationSec;
+        leadInOffsetSec = beatDurationSec - phase < 1e-8 ? 0 : phase;
+      } else if (deltaReal > 0.005 && deltaReal <= beatDurationSec * 1.15 && deltaReal < totalDurationSec - 0.05) {
         leadInOffsetSec = deltaReal;
       }
     }

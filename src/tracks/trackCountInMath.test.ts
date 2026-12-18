@@ -116,6 +116,17 @@ describe('trackCountInMath', () => {
     expect(songStartAt + 0.18).toBeCloseTo(plan.totalDurationSec, 5);
   });
 
+  it('keeps a fixed click in phase through a long intro at different practice speeds', () => {
+    const beats = [{ ...makeBeat(1.35, 120, 4, 0), fixed: true }];
+    for (const rate of [0.5, 1, 1.5]) {
+      const plan = buildCountInPlan(beats, 0, 120, 4, 1, rate)!;
+      const firstHit = plan.totalDurationSec - plan.leadInOffsetSec + beats[0]!.time / rate;
+      expect(firstHit / plan.beatDurationSec).toBeCloseTo(6);
+    }
+    // No steady pulse can be assumed across gaps in a detected beat map.
+    expect(buildCountInPlan([makeBeat(1.35, 120, 4, 0)], 0)!.leadInOffsetSec).toBe(0);
+  });
+
   it('scales count-in BPM, lead-in offset, and loop pass playhead cleanly at slowed-down playback rates', () => {
     const beats: EffectiveBeat[] = [makeBeat(0.2, 160, 4, 0)];
     const plan = buildCountInPlan(beats, 0, 160, 4, 1, 0.5)!;

@@ -401,10 +401,4 @@
 
   .loopPoint input[aria-invalid='true'] { color: var(--status-danger); }
   .loopPoint input:focus-visible { outline: 2px solid var(--focus-ring); }
-
-  .hint {
-    font-size: var(--text-xs);
-    line-height: var(--leading-snug);
-    color: var(--text-secondary);
-  }
 }

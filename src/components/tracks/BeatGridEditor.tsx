@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
 import { useNavigationGuard } from '../../state/navigationGuard';
@@ -41,6 +41,29 @@ interface Props {
 }
 
 const precise = (seconds: number) => formatTrackTime(seconds, { showMilliseconds: true });
+
+function BeatGridHelp() {
+  const { t } = useI18n();
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const title = t('songs.gridHelp');
+  return <>
+    <Button ref={trigger} size="sm" variant="ghost" icon="help" aria-label={title} title={title}
+      aria-haspopup="dialog" popoverTarget={id} onClick={e => e.currentTarget.focus({ preventScroll: true })} />
+    <BeatGridPopover id={id} trigger={trigger} title={title}>
+      <dl className={styles.help}>
+        <dt>{t('transcription.waveform')}</dt>
+        <dd>{t('songs.gridDragHint')}</dd>
+        <dt><span aria-hidden="true">◆</span> {t('songs.gridYes')}</dt>
+        <dd>{t('songs.gridPinHelp')}</dd>
+        <dt>{t('songs.gridOneBar')}</dt>
+        <dd>{t('songs.gridUntil')}</dd>
+        <dt>{t('songs.gridSample')}</dt>
+        <dd>{t('songs.gridLearning')}</dd>
+      </dl>
+    </BeatGridPopover>
+  </>;
+}
 
 function TransportTime({ audio }: { audio: MultiTrackAudioController }) {
   const time = useSyncExternalStore(audio.subscribeTime, audio.getCurrentTime);
@@ -258,9 +281,9 @@ export function BeatGridEditor({
         {t(pulse.downbeat ? 'songs.gridRemoveOne' : grid.rebuild_bars ? 'songs.gridPinStart' : 'songs.gridMakeOne')}
       </Button>
       {(!grid.rebuild_bars || pulse.downbeat || pulse.pinned) && (
-        <Button size="sm" aria-pressed={pulse.pinned}
+        <Button size="sm" aria-pressed={pulse.pinned} title={t('songs.gridPinHelp')}
           onClick={() => edit(setBarline(grid, selected, pulse.downbeat, !pulse.pinned))}>
-          <span aria-hidden="true">◆</span>{t(pulse.pinned ? 'songs.gridUnpin' : 'songs.gridPin')}
+          {pulse.pinned && <span aria-hidden="true">◆</span>}{t(pulse.pinned ? 'songs.gridUnpin' : 'songs.gridPin')}
         </Button>
       )}
       <Button size="sm" icon="bookmark_add" aria-pressed={hasBoundary}
@@ -290,6 +313,7 @@ export function BeatGridEditor({
       <header className={styles.header}>
         <div className={styles.title}>
           <h2 id="beat-grid-title">{t('songs.editBeatGrid')}</h2>
+          <BeatGridHelp />
           <span title={title}>{title}</span>
         </div>
         <div className={styles.row}>
@@ -396,7 +420,40 @@ export function BeatGridEditor({
           onMoveBar={(from, to) => edit(moveBarline(grid, from, to), to)}
           onSeek={seek} loop={loop ? { start: loop.startTime, end: loop.endTime } : null}
           onLoop={(a, b) => { setLoop(normalizeTrackLoopRange(a, b, audio.duration)); audio.seek(a); }}
-          guides={guides} boundaries={boundaries} playing={audio.isPlaying} />
+          guides={guides} boundaries={boundaries} playing={audio.isPlaying}>
+          <div className={styles.analysis} data-preview={reviewing}>
+            {reviewing ? <>
+              <span className={styles.proposed} role="status">◇ {t('songs.gridChanges', { count: draft.changes.length })}</span>
+              <Button size="sm" icon="chevron_left" aria-label={t('session.prevBlock')}
+                disabled={!draft.changes.length} onClick={() => jumpChange(false)} />
+              <Button size="sm" icon="chevron_right" aria-label={t('common.next')}
+                disabled={!draft.changes.length} onClick={() => jumpChange(true)} />
+              <SegmentedControl ariaLabel={t('ui.tonePreview')} value={draft.compare ? 'current' : 'proposed'}
+                options={[
+                  { value: 'current', label: t('songs.currentModelBadge') },
+                  { value: 'proposed', label: t('songs.gridProposed') },
+                ]}
+                onChange={v => draft.setCompare(v === 'current')} />
+            </> : <>
+              {loop && (
+                <label className={styles.checkbox} title={t('songs.gridLearning')}>
+                  <input type="checkbox" aria-description={t('songs.gridLearning')} checked={useExample}
+                    onChange={e => setUseExample(e.target.checked)} />
+                  {t('songs.gridSample')}
+                </label>
+              )}
+              <Button size="sm" className={styles.end} icon="auto_awesome"
+                disabled={!draft.ready} onClick={() => {
+                  setTarget(null);
+                  draft.analyze(loop && useExample ? {
+                    example_start: loop.startTime, example_end: loop.endTime,
+                  } : undefined);
+                }}>
+                {t('songs.reanalyze')}
+              </Button>
+            </>}
+          </div>
+        </BeatGridWaveform>
         {target && !locked && (
           <BeatGridPopover target={target} onClose={() => setTarget(null)}
             title={target.clear ? t('songs.gridClearBars') : target.index === null || (marker?.unmeasured && !marker.is_downbeat)
@@ -418,39 +475,6 @@ export function BeatGridEditor({
             </>}
           </BeatGridPopover>
         )}
-        <div className={styles.analysis} data-preview={reviewing}>
-          {reviewing ? <>
-            <span className={styles.proposed} role="status">◇ {t('songs.gridChanges', { count: draft.changes.length })}</span>
-            <Button size="sm" icon="chevron_left" aria-label={t('session.prevBlock')}
-              disabled={!draft.changes.length} onClick={() => jumpChange(false)} />
-            <Button size="sm" icon="chevron_right" aria-label={t('common.next')}
-              disabled={!draft.changes.length} onClick={() => jumpChange(true)} />
-            <SegmentedControl ariaLabel={t('ui.tonePreview')} value={draft.compare ? 'current' : 'proposed'}
-              options={[
-                { value: 'current', label: t('songs.currentModelBadge') },
-                { value: 'proposed', label: t('songs.gridProposed') },
-              ]}
-              onChange={v => draft.setCompare(v === 'current')} />
-          </> : <>
-            <span className={styles.legend}>◆ {t('songs.gridYes')}</span>
-            <span className={styles.fine}>{t(loop && useExample && grid.rebuild_bars ? 'songs.gridLearning' : 'songs.gridHint')}</span>
-            {loop && (
-              <label className={styles.checkbox}>
-                <input type="checkbox" checked={useExample} onChange={e => setUseExample(e.target.checked)} />
-                {t('songs.gridSample')}
-              </label>
-            )}
-            <Button size="sm" className={styles.end} icon="auto_awesome"
-              disabled={!draft.ready} onClick={() => {
-                setTarget(null);
-                draft.analyze(loop && useExample ? {
-                  example_start: loop.startTime, example_end: loop.endTime,
-                } : undefined);
-              }}>
-              {t('songs.reanalyze')}
-            </Button>
-          </>}
-        </div>
         {reviewing ? (
           <div className={styles.review}>
             {draft.changes.map(({ at, from, to, timingOnly, accentsOnly }) => (

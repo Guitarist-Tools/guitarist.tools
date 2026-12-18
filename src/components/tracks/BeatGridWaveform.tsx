@@ -1,4 +1,6 @@
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent } from 'react';
+import {
+  memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode,
+} from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { useTheme } from '../../state/useTheme';
 import { nearestPulse } from '../../tracks/beatGridEdits';
@@ -35,6 +37,7 @@ interface Props {
   guides: readonly { time: number; label: string }[];
   boundaries: readonly number[];
   playing: boolean;
+  children: ReactNode;
 }
 
 const precise = (time: number) => formatTrackTime(time, { showMilliseconds: true });
@@ -168,13 +171,15 @@ const Markers = memo(function Markers({ pulses, beats, changes, selected, onSele
         const x = width * position(pulse.time);
         const label = t('tabs.barScopeSingle', { bar: barNumber });
         const stamp = precise(pulse.time);
+        const pinned = pulse.pinned ? t('songs.gridYes') : undefined;
+        const tip = [stamp, pinned, t('tabs.dragToMove')].filter(Boolean).join(' · ');
         return (
           <div key={i} className={styles.mark} style={{ left: pct(position(pulse.time)) }}
             data-down={pulse.downbeat} data-selected={active} data-pinned={pulse.pinned} data-proposed={proposed}>
             {room >= 12 && (
               <button type="button" className={styles.bar} data-bar={i} tabIndex={-1}
                 aria-label={t('timeline.markerAtTimeAria', { label, time: stamp })}
-                title={`${label} · ${stamp} · ${t('tabs.dragToMove')}`}
+                aria-description={pinned} title={label + ' · ' + tip}
                 onClick={() => onSelect(i)}>
                 {barNumber}
                 {marker && !marker.unmeasured && room >= 72 && <span>{marker.beats_per_bar}/{marker.beat_unit ?? 4}</span>}
@@ -188,7 +193,7 @@ const Markers = memo(function Markers({ pulses, beats, changes, selected, onSele
                   t('timeline.markerAtTimeAria', {
                     label: t('songs.gridBarBeat', { bar: barNumber, beat: beatNumber }), time: stamp,
                   })}
-                title={`${stamp} · ${t('tabs.dragToMove')}`}
+                aria-description={pinned} title={tip}
                 onFocus={() => { if (!active) onSelect(i); }}
                 onClick={() => onSelect(i)}>
                 {pulse.pinned ? '◆' : proposed ? '◇' : ''}{beatNumber}
@@ -203,7 +208,7 @@ const Markers = memo(function Markers({ pulses, beats, changes, selected, onSele
 
 export function BeatGridWaveform({
   duration, subscribeTime, getCurrentTime, buffers, overview, pulses, beats, focus, proposed, selected, onSelect,
-  onMove, onMoveBar, onContext, onSeek, loop, onLoop, guides, boundaries, playing,
+  onMove, onMoveBar, onContext, onSeek, loop, onLoop, guides, boundaries, playing, children,
 }: Props) {
   const { t } = useI18n();
   const currentTime = useSyncExternalStore(subscribeTime, getCurrentTime);
@@ -493,7 +498,7 @@ export function BeatGridWaveform({
           </button>
         </div>
         <BeatGridLoopControls times={stops} loop={range} onChange={updateLoopEdge} />
-        <span className={styles.hint}>{t('songs.gridDragHint')}</span>
+        {children}
       </div>
     </div>
   );

@@ -67,7 +67,6 @@ export function BeatGridMeter({ time, beat, meter, suggestion, change, active, c
     <div className={styles.meter}>
       <div className={styles.row}>
         <strong>{t('metronome.meter')}</strong>
-        {!compact && !value.one_bar && <span className={styles.fine}>{t('songs.gridUntil')}</span>}
         <Button size="sm" className={styles.end} icon={here ? 'close' : 'add'}
           onClick={() => change(here ? undefined : value)}>
           {t(here ? 'songs.gridClear' : 'songs.gridSet')}
@@ -85,8 +84,8 @@ export function BeatGridMeter({ time, beat, meter, suggestion, change, active, c
             {TAB_BEAT_TYPES.map(unit => <option key={unit}>{unit}</option>)}
           </select>
         </div>
-        <label className={styles.checkbox}>
-          <input type="checkbox" checked={!!value.one_bar}
+        <label className={styles.checkbox} title={t('songs.gridUntil')}>
+          <input type="checkbox" aria-description={t('songs.gridUntil')} checked={!!value.one_bar}
             onChange={e => change({ ...value, spans: [], one_bar: e.target.checked })} />
           {t('songs.gridOneBar')}
         </label>

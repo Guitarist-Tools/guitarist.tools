@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
 import { getFloatingViewportBounds } from '../tabBuilder/positionPopoverFallback';
@@ -12,28 +12,34 @@ export interface BeatGridTarget {
   time: number;
 }
 
-interface Props {
-  target: BeatGridTarget;
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-}
+type Props = { title: string; children: ReactNode } & (
+  | { target: BeatGridTarget; onClose: () => void }
+  | { id: string; trigger: RefObject<HTMLButtonElement | null> }
+);
 
-/** A small editor local to the waveform. Native light dismissal keeps the parent dialog open. */
-export function BeatGridPopover({ target, title, onClose, children }: Props) {
+/** Open at a waveform position or let a native popover button toggle the panel. */
+export function BeatGridPopover(props: Props) {
+  const { title, children } = props;
+  const target = 'target' in props ? props.target : null;
+  const trigger = 'trigger' in props ? props.trigger : null;
+  const [open, setOpen] = useState(!!target);
   const { t } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    if (!open) return;
     const panel = ref.current!;
     const place = () => {
       const bounds = getFloatingViewportBounds();
       const { width, height } = panel.getBoundingClientRect();
-      const left = target.x + width > bounds.right ? target.x - width : target.x;
-      const top = target.y + height > bounds.bottom ? target.y - height : target.y;
+      const anchor = trigger?.current?.getBoundingClientRect();
+      const x = target?.x ?? anchor?.left ?? bounds.left;
+      const y = target?.y ?? anchor?.bottom ?? bounds.top;
+      const left = x + width > bounds.right ? x - width : x;
+      const top = y + height > bounds.bottom ? y - height : y;
       panel.style.left = Math.max(bounds.left, Math.min(bounds.right - width, left)) + 'px';
       panel.style.top = Math.max(bounds.top, Math.min(bounds.bottom - height, top)) + 'px';
     };
-    if (!panel.matches(':popover-open')) panel.showPopover();
+    if (target && !panel.matches(':popover-open')) panel.showPopover();
     place();
     panel.focus({ preventScroll: true });
     const observer = new ResizeObserver(place);
@@ -43,12 +49,20 @@ export function BeatGridPopover({ target, title, onClose, children }: Props) {
       window.removeEventListener('resize', place);
       observer.disconnect();
     };
-  }, [target]);
-  useViewportClearanceMaxHeight({ active: true, scrollContainerRef: ref, dependencyKey: String(target.y) });
+  }, [open, target, trigger]);
+  useViewportClearanceMaxHeight({ active: open, scrollContainerRef: ref, dependencyKey: String(target?.y) });
   return (
-    <div ref={ref} className={styles.popover} popover="auto" role="dialog" aria-label={title} tabIndex={-1}
-      onToggle={e => { if (!e.currentTarget.matches(':popover-open')) onClose(); }}
+    <div id={'id' in props ? props.id : undefined} ref={ref} className={styles.popover}
+      popover="auto" role="dialog" aria-label={title} tabIndex={-1}
+      onToggle={e => {
+        const visible = e.currentTarget.matches(':popover-open');
+        if ('trigger' in props) setOpen(visible);
+        else if (!visible) props.onClose();
+      }}
       onBlur={e => {
+        // WebKit moves focus to the dialog before a second click on the help button.
+        // Let the native popover trigger finish that click before dismissing.
+        if (trigger && (e.relatedTarget === trigger.current || e.relatedTarget instanceof HTMLDialogElement)) return;
         if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) {
           e.currentTarget.hidePopover();
         }
@@ -63,7 +77,7 @@ export function BeatGridPopover({ target, title, onClose, children }: Props) {
       <div className={styles.row}>
         <strong>{title}</strong>
         <Button className={styles.end} size="sm" variant="ghost" icon="close" aria-label={t('common.close')}
-          onClick={onClose} />
+          onClick={() => ref.current?.hidePopover()} />
       </div>
       {children}
     </div>

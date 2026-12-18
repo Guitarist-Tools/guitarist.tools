@@ -62,6 +62,46 @@ async function openEditor(page: Page, scenario?: 'unchanged' | 'conflict') {
   return { editor, button, saves, errors, base };
 }
 
+test('keeps grid instructions in help and marks only pinned beats', async ({ page }) => {
+  const { editor, button, saves, errors } = await openEditor(page);
+  const trigger = button('Beat grid help');
+  const help = editor.getByRole('dialog', { name: 'Beat grid help' });
+  const first = editor.locator('[data-beat="0"]');
+  await expect(editor).not.toContainText(/Scroll to zoom|until the next meter|Pin beat one in a few bars|◆ Pinned/,
+    { useInnerText: true });
+  await expect(editor.getByRole('checkbox', { name: 'This bar only' })).toHaveAccessibleDescription(/until the next meter/);
+  await expect(first).not.toHaveAttribute('title', /Pinned/);
+
+  await trigger.click();
+  await expect(help).toContainText('Scroll to zoom');
+  await expect(help).toContainText('◆ Pinned');
+  await expect(help).toContainText('until the next meter');
+  await expect(help).not.toContainText('Pin beat one in a few bars');
+  await page.keyboard.press('Escape');
+  await expect(help).toBeHidden();
+  await expect(editor).toBeVisible();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(help).toBeVisible();
+  await trigger.click();
+  await expect(help).toBeHidden();
+  await trigger.click();
+  await help.getByRole('button', { name: 'Close' }).click();
+  await expect(trigger).toBeFocused();
+  await expect(help).toBeHidden();
+  await expect(button('Undo')).toBeDisabled();
+
+  await button('Pin').click();
+  await expect(first).toContainText('◆');
+  await expect(first).toHaveAttribute('title', /Pinned/);
+  await expect(first).toHaveAccessibleDescription('Pinned');
+  await button('Undo').click();
+  await expect(first).not.toContainText('◆');
+  await expect(button('Apply')).toBeDisabled();
+  expect(saves).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
 test('nudges the song and click by 20 ms against the audio clock without editing beats', async ({ page }) => {
   const { editor, button, saves, errors } = await openEditor(page);
   const back = button('Nudge playback back 20 ms');

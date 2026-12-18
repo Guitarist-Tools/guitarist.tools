@@ -2905,12 +2905,13 @@ export function StemMixer({
           clickVolume={metronomeSettings.volume}
           onClickVolumeChange={volume => handleMetronomeSettingsChange({ volume })}
           onAudition={setAudition}
-          onClose={saved => {
+          onClose={(saved, stale) => {
             audio.stop(gridSession.start);
             audio.setPlaybackRate(gridSession.rate);
             setGridSession(null);
             setAudition(null);
             if (saved) beatState.acceptGrid(saved);
+            else if (stale) beatState.reload();
           }}
         />
       )}

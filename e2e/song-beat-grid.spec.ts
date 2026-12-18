@@ -25,6 +25,10 @@ async function openEditor(page: Page, scenario?: 'unchanged' | 'conflict') {
     })),
   };
   await page.route(base + '/beat-map', async route => {
+    if (route.request().method() === 'PATCH') {
+      const overrides = { ...map.overrides, ...route.request().postDataJSON() };
+      map = { ...map, overrides, revision: (map.revision ?? 0) + 1 };
+    }
     if (route.request().method() === 'PUT') {
       const { grid, revision } = route.request().postDataJSON();
       expect(revision).toBe(map.revision);
@@ -59,7 +63,12 @@ async function openEditor(page: Page, scenario?: 'unchanged' | 'conflict') {
   const editor = page.getByRole('dialog', { name: 'Edit beat grid' });
   const button = (name: string) => editor.getByRole('button', { name, exact: true });
   await expect(button('Re-analyze')).toBeEnabled();
-  return { editor, button, saves, errors, base };
+  return {
+    editor, button, saves, errors, base,
+    changeInAnotherWindow: () => {
+      map = { ...map, revision: 1, overrides: { ...map.overrides, offset_ms: 40 } };
+    },
+  };
 }
 
 function watchAudioClock(page: Page) {
@@ -351,6 +360,55 @@ test('adjusts a beat, compares suggested barlines and persists only on Apply', a
   await page.getByRole('button', { name: 'Edit beat grid' }).click();
   await expect(editor.locator('[data-bar="9"]')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('flushes pending grid adjustments when leaving the song', async ({ page }) => {
+  const { button, base } = await openEditor(page);
+  await button('Cancel').click();
+  await page.getByText('Adjust Beat Grid', { exact: true }).click();
+  const patch = page.waitForRequest(r => r.url() === base + '/beat-map' && r.method() === 'PATCH');
+  // Leave before the debounce delay, even on a slow test worker.
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await page.getByRole('button', { name: 'Shift Beat 1', exact: true }).dispatchEvent('click');
+  await page.getByRole('button', { name: 'Back to Songs', exact: true }).dispatchEvent('click');
+  expect((await patch).postDataJSON()).toEqual({ downbeat_shift: 1 });
+});
+
+test('keeps timing changes from another window when applying a local beat shift', async ({ page }) => {
+  const { editor, button, changeInAnotherWindow, saves } = await openEditor(page);
+  await button('Cancel').click();
+  changeInAnotherWindow();
+  await page.getByText('Adjust Beat Grid', { exact: true }).click();
+  await page.getByRole('button', { name: 'Shift Beat 1', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit beat grid' }).click();
+  await expect(editor.getByRole('textbox', { name: 'Time', exact: true })).toHaveValue('0:00.040');
+  await button('Pin').click();
+  await button('Apply').click();
+  await expect(editor).toBeHidden();
+  expect(saves[0]!.pulses[0]).toMatchObject({ downbeat: false, time: 0.04 });
+  expect(saves[0]!.pulses[1]).toMatchObject({ downbeat: true, time: 0.54 });
+});
+
+test('reopens the current server revision only after discarding a conflicted draft', async ({ page }) => {
+  const { editor, button, base, changeInAnotherWindow, saves } = await openEditor(page);
+  await button('Pin').click();
+  await expect(button('Apply')).toBeEnabled();
+  changeInAnotherWindow();
+  await page.route(base + '/beat-map', route => route.fulfill({
+    status: 409, json: { detail: 'Another window changed this grid.' },
+  }), { times: 1 });
+  await button('Apply').click();
+  await expect(editor.getByRole('alert')).toContainText('Another window');
+  await expect(button('Unpin')).toBeVisible();
+  await button('Cancel').click();
+  await page.getByRole('button', { name: 'Discard Changes' }).click();
+  await page.getByRole('button', { name: 'Edit beat grid' }).click();
+  await expect(editor.getByRole('textbox', { name: 'Time', exact: true })).toHaveValue('0:00.040');
+  await button('Pin').click();
+  await button('Apply').click();
+  await expect(editor).toBeHidden();
+  expect(saves[0]!.pulses[0]).toMatchObject({ pinned: true, time: 0.04 });
 });
 
 test('protects a custom meter on Back and keeps the draft after a failed save', async ({ page }) => {

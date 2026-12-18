@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildEffectiveBeats, type EffectiveBeat } from './beatMapMath';
 import {
   analyzeTrackBeatMap,
+  BeatMapConflictError,
   fetchTrackBeatMap,
   updateTrackBeatMapOverrides,
 } from './tracksApi';
@@ -17,6 +18,7 @@ export interface TrackBeatMapState {
   readonly updateOverrides: (patch: BeatMapOverridesPatch) => void;
   readonly isSavingOverrides: boolean;
   readonly acceptGrid: (map: BeatMap) => void;
+  readonly reload: () => void;
   readonly resetOverrides: () => void;
 }
 
@@ -44,6 +46,11 @@ export function useTrackBeatMap(
   const pending = useRef<BeatMapOverridesPatch>({});
   const saving = useRef(Promise.resolve());
   const patchTimerRef = useRef<number | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const reload = useCallback(() => {
+    setIsLoading(true);
+    setRefresh(count => count + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -52,7 +59,8 @@ export function useTrackBeatMap(
       .then((loaded) => {
         if (cancelled) return;
         setBeatMap(loaded);
-        setError(null);
+        if (refresh && loaded) onBeatMapReady?.(loaded);
+        if (!refresh) setError(null);
         setIsLoading(false);
       })
       .catch((err: unknown) => {
@@ -63,19 +71,45 @@ export function useTrackBeatMap(
 
     return () => {
       cancelled = true;
-      if (patchTimerRef.current !== null) {
-        window.clearTimeout(patchTimerRef.current);
-        patchTimerRef.current = null;
-      }
-      pending.current = {};
     };
-  }, [apiBaseUrl, jobId]);
+  }, [apiBaseUrl, jobId, refresh, onBeatMapReady]);
+
+  const flushPatch = useCallback(() => {
+    if (patchTimerRef.current === null) return saving.current;
+    window.clearTimeout(patchTimerRef.current);
+    patchTimerRef.current = null;
+    const changes = pending.current;
+    pending.current = {};
+    const task = saving.current.then(async () => {
+      try {
+        const saved = await updateTrackBeatMapOverrides(apiBaseUrl, jobId, changes);
+        // The server merges patches with changes from other windows. Adopt the
+        // whole revision, but never replace a newer optimistic adjustment.
+        if (saving.current === task && patchTimerRef.current === null) {
+          setBeatMap(saved);
+          setError(null);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to save changes.');
+        if (err instanceof BeatMapConflictError) reload();
+      }
+    });
+    saving.current = task;
+    void task.then(() => {
+      if (saving.current === task && patchTimerRef.current === null) setIsSavingOverrides(false);
+    });
+    return task;
+  }, [apiBaseUrl, jobId, reload]);
+
+  // Navigating back to the library must not drop the last 220 ms of changes.
+  useEffect(() => () => { void flushPatch(); }, [flushPatch]);
 
   const analyzeNow = useCallback(
     async (force = false): Promise<BeatMap | null> => {
       setIsAnalyzing(true);
       setError(null);
       try {
+        await flushPatch();
         const result = await analyzeTrackBeatMap(
           apiBaseUrl, jobId, force, beatMap?.grid ? beatMap.revision : undefined,
         );
@@ -84,12 +118,13 @@ export function useTrackBeatMap(
         return result;
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : 'Beat detection failed.');
+        if (err instanceof BeatMapConflictError) reload();
         return null;
       } finally {
         setIsAnalyzing(false);
       }
     },
-    [apiBaseUrl, jobId, onBeatMapReady, beatMap],
+    [apiBaseUrl, jobId, onBeatMapReady, beatMap, flushPatch, reload],
   );
 
   const persistPatch = useCallback(
@@ -99,27 +134,9 @@ export function useTrackBeatMap(
       }
       pending.current = { ...pending.current, ...patch };
       setIsSavingOverrides(true);
-      patchTimerRef.current = window.setTimeout(() => {
-        patchTimerRef.current = null;
-        const changes = pending.current;
-        pending.current = {};
-        const task = saving.current.then(async () => {
-          try {
-            const saved = await updateTrackBeatMapOverrides(apiBaseUrl, jobId, changes);
-            setBeatMap(current => current && !current.grid
-              ? { ...current, revision: saved.revision } : current);
-            setError(null);
-          } catch (err) {
-            setError(err instanceof Error ? err.message : 'Unable to save changes.');
-          }
-        });
-        saving.current = task;
-        void task.then(() => {
-          if (saving.current === task && patchTimerRef.current === null) setIsSavingOverrides(false);
-        });
-      }, 220);
+      patchTimerRef.current = window.setTimeout(flushPatch, 220);
     },
-    [apiBaseUrl, jobId],
+    [flushPatch],
   );
 
   const updateOverrides = useCallback(
@@ -154,6 +171,7 @@ export function useTrackBeatMap(
     analyzeNow,
     updateOverrides,
     isSavingOverrides,
+    reload,
     acceptGrid: map => {
       setBeatMap(map);
       setError(null);

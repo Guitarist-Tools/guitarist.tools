@@ -399,6 +399,16 @@ export async function fetchTrackBeatMap(
   return (await response.json()) as BeatMap;
 }
 
+export class BeatMapConflictError extends Error {}
+
+async function readBeatMapResponse<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    const message = await parseErrorMessage(response);
+    throw response.status === 409 ? new BeatMapConflictError(message) : new Error(message);
+  }
+  return response.json();
+}
+
 /** Runs on-demand AI beat tracking (Beat This! final0) for an existing extracted track. */
 export async function analyzeTrackBeatMap(
   apiBaseUrl: string,
@@ -411,10 +421,7 @@ export async function analyzeTrackBeatMap(
     `${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}/beat-map${query}`,
     { method: 'POST' },
   );
-  if (!response.ok) {
-    throw new Error(await parseErrorMessage(response));
-  }
-  return (await response.json()) as BeatMap;
+  return readBeatMapResponse(response);
 }
 
 export interface GridPreview {
@@ -445,8 +452,7 @@ export async function previewBeatGrid(
       body: JSON.stringify({ ...request, reanalyze, ...example }),
     },
   );
-  if (!response.ok) throw new Error(await parseErrorMessage(response));
-  return response.json();
+  return readBeatMapResponse(response);
 }
 
 export async function saveBeatGrid(
@@ -460,8 +466,7 @@ export async function saveBeatGrid(
       body: JSON.stringify(request),
     },
   );
-  if (!response.ok) throw new Error(await parseErrorMessage(response));
-  return response.json();
+  return readBeatMapResponse(response);
 }
 
 /** Persists user feel multiplier, downbeat phase, or timing offset overrides on a BeatMap. */
@@ -475,10 +480,7 @@ export async function updateTrackBeatMapOverrides(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
   });
-  if (!response.ok) {
-    throw new Error(await parseErrorMessage(response));
-  }
-  return (await response.json()) as BeatMap;
+  return readBeatMapResponse(response);
 }
 
 /** Synchronizes existing guitar or bass tablature bars to a separated track's real audio timeline. */

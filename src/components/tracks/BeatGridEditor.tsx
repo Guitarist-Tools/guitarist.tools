@@ -37,7 +37,7 @@ interface Props {
   onAudition: (settings: {
     map: BeatMap; loop: TrackLoopRange | null; stem: string; click: boolean;
   }) => void;
-  onClose: (saved?: BeatMap) => void;
+  onClose: (saved?: BeatMap, stale?: boolean) => void;
 }
 
 const precise = (seconds: number) => formatTrackTime(seconds, { showMilliseconds: true });
@@ -147,7 +147,7 @@ export function BeatGridEditor({
   function close() {
     if (saving) return;
     if (reviewing || draft.analyzing) draft.cancelProposal();
-    else guardAction(() => onClose());
+    else guardAction(() => onClose(undefined, draft.stale));
   }
 
   function seek(at: number) {

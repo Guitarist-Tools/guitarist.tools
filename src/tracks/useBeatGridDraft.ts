@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { initialBeatGrid, nearestPulse } from './beatGridEdits';
 import { beatGridChanges } from './beatGridReview';
-import { previewBeatGrid, saveBeatGrid, type BeatGridExample, type GridPreview } from './tracksApi';
+import { BeatMapConflictError, previewBeatGrid, saveBeatGrid, type BeatGridExample, type GridPreview } from './tracksApi';
 import type { SongPracticeMap } from './songMarkersMath';
 import type { BeatGrid, BeatMap } from './types';
 
@@ -41,6 +41,8 @@ export function useBeatGridDraft(
   const { past, entry, future } = history;
   const request = entry.grid;
   const [revision] = useState(original.revision ?? 0);
+  // Keep the stale draft intact until the user explicitly discards it.
+  const [stale, setStale] = useState(false);
   const dirty = request !== initial;
   const current = rendered?.request === request ? rendered : undefined;
   const analysis = proposal?.request === request ? proposal : undefined;
@@ -59,7 +61,9 @@ export function useBeatGridDraft(
           if (!controller.signal.aborted) deliver({ request, result, example });
         })
         .catch((error: Error) => {
-          if (!controller.signal.aborted) deliver({ request, error: error.message });
+          if (controller.signal.aborted) return;
+          if (error instanceof BeatMapConflictError) setStale(true);
+          deliver({ request, error: error.message });
         });
     }, analyzing ? 0 : 50);
     return () => {
@@ -135,6 +139,7 @@ export function useBeatGridDraft(
       onSave(saved);
       return true;
     } catch (error) {
+      if (error instanceof BeatMapConflictError) setStale(true);
       setMessage(error instanceof Error ? error.message : String(error));
       setSaving(false);
       return false;
@@ -144,7 +149,7 @@ export function useBeatGridDraft(
   return {
     grid, map, changes, cursor, setReviewTime, compare, setCompare, saving, reviewing, select,
     selected, canUndo: !!past.length, canRedo: !!future.length, step, edit,
-    dirty, save, ready, keepProposal, cancelProposal,
+    dirty, save, ready, stale, keepProposal, cancelProposal,
     analyze: (example?: BeatGridExample) => {
       if (!ready || reviewing) return;
       setMessage('');

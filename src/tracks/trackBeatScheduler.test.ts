@@ -9,15 +9,15 @@ vi.mock('../audio/clickSynth', () => ({ triggerMetronomeClick: vi.fn() }));
 function startClock(settings: Partial<SmartMetronomeSettings> = {}, rate = 1) {
   vi.useFakeTimers();
   vi.stubGlobal('window', globalThis);
+  const limiter = { connect: vi.fn(), disconnect: vi.fn(), curve: new Float32Array() };
+  const gain = { setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), setTargetAtTime: vi.fn() };
   const ctx = {
     currentTime: 0,
     createGain: () => ({
       connect: vi.fn(), disconnect: vi.fn(),
-      gain: { setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), setTargetAtTime: vi.fn() },
+      gain,
     }),
-    createDynamicsCompressor: () => ({
-      connect: vi.fn(), disconnect: vi.fn(), threshold: {}, knee: {}, ratio: {}, attack: {}, release: {},
-    }),
+    createWaveShaper: () => limiter,
   };
   const clicks: { time: number; active: boolean; beat: boolean }[] = [];
   vi.mocked(triggerMetronomeClick).mockImplementation((_ctx, _dest, time, _gain, _sound, _accent, beat) => {
@@ -25,9 +25,10 @@ function startClock(settings: Partial<SmartMetronomeSettings> = {}, rate = 1) {
     clicks.push(click);
     return { disconnect: () => { click.active = false; } } as GainNode;
   });
-  const scheduler = new TrackBeatScheduler({
+  const initial: SmartMetronomeSettings = {
     enabled: true, volume: 1, soundType: 'woodblock', accentDownbeat: true, subdivision: 1, ...settings,
-  });
+  };
+  const scheduler = new TrackBeatScheduler(initial);
   const change = (firstDownbeat: number) => scheduler.setEffectiveBeats(
     buildFixedBeats({ firstDownbeat, bpm: 300, beatsPerBar: 4, beatUnit: 4 }, 2),
   );
@@ -39,7 +40,7 @@ function startClock(settings: Partial<SmartMetronomeSettings> = {}, rate = 1) {
       vi.advanceTimersByTime(1);
     }
   };
-  return { scheduler, change, advance, audible: () => clicks.filter(click => click.active) };
+  return { scheduler, change, advance, initial, gain, limiter, audible: () => clicks.filter(click => click.active) };
 }
 
 afterEach(() => {
@@ -49,6 +50,22 @@ afterEach(() => {
 });
 
 describe('TrackBeatScheduler', () => {
+  it('passes normal clicks through at unity and limits boosted peaks without compressor lookahead', () => {
+    const { scheduler, initial, gain, limiter } = startClock();
+    const output = (sample: number, level: number) =>
+      limiter.curve[Math.round((1 + sample * level) * (limiter.curve.length - 1) / 2)]!;
+    const normal = gain.linearRampToValueAtTime.mock.calls[0]![0];
+    expect(output(0.5, normal)).toBeCloseTo(0.5);
+    expect(output(-0.5, normal)).toBeCloseTo(-0.5);
+    scheduler.updateSettings({ ...initial, volume: 2 });
+    const boosted = gain.setTargetAtTime.mock.calls[0]![0];
+    expect(output(0.25, boosted)).toBeCloseTo(0.5);
+    expect(output(0.65, boosted)).toBeGreaterThan(0.65);
+    expect(output(0.65, boosted)).toBeLessThan(1);
+    expect(output(-0.65, boosted)).toBeGreaterThan(-1);
+    scheduler.stop();
+  });
+
   it.each([0.04, 0.17])('replaces a queued click immediately when beat one moves to %s', first => {
     const { change, advance, audible, scheduler } = startClock();
     advance(10);

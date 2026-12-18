@@ -6,6 +6,18 @@ import type { SmartMetronomeSettings } from './types';
 const SCHEDULE_AHEAD_SEC = 0.12;
 const LOOKAHEAD_MS = 25;
 
+// A compressor delays the click by ~6 ms relative to stems and count-ins.
+// Scale the 0–200% gain into the shaper's [-1, 1] range, then restore it
+// linearly up to the knee and soften only the loudest peaks.
+const MAX_CLICK_GAIN = 2;
+const CLICK_LIMITER_CURVE = Float32Array.from({ length: 2049 }, (_, i) => {
+  const sample = (i / 1024 - 1) * MAX_CLICK_GAIN;
+  const peak = Math.abs(sample);
+  const knee = 0.7;
+  if (peak <= knee) return sample;
+  return Math.sign(sample) * (knee + (1 - knee) * Math.tanh((peak - knee) / (1 - knee)));
+});
+
 /**
  * Sample-accurate lookahead metronome scheduler locked to the multi-track stem AudioContext.
  * Supports variable tempo, changing meters, interpolated subdivisions, seamless hardware-synced
@@ -14,7 +26,7 @@ const LOOKAHEAD_MS = 25;
 export class TrackBeatScheduler {
   private ctx: AudioContext | null = null;
   private gainNode: GainNode | null = null;
-  private limiterNode: DynamicsCompressorNode | null = null;
+  private limiterNode: WaveShaperNode | null = null;
   private timerId: number | null = null;
   private startAtAudioTime = 0;
   private startSongOffset = 0;
@@ -44,7 +56,7 @@ export class TrackBeatScheduler {
     const previous = this.settings;
     this.settings = next;
     if (this.gainNode && this.ctx) {
-      const target = next.enabled ? next.volume : 0;
+      const target = next.enabled ? next.volume / MAX_CLICK_GAIN : 0;
       this.gainNode.gain.setTargetAtTime(target, this.ctx.currentTime, 0.01);
     }
     if (previous.enabled !== next.enabled || (previous.volume > 0) !== (next.volume > 0) ||
@@ -115,16 +127,11 @@ export class TrackBeatScheduler {
     const gainNode = ctx.createGain();
     gainNode.gain.setValueAtTime(0, ctx.currentTime);
     if (this.settings.enabled) {
-      gainNode.gain.linearRampToValueAtTime(this.settings.volume, ctx.currentTime + 0.008);
+      gainNode.gain.linearRampToValueAtTime(this.settings.volume / MAX_CLICK_GAIN, ctx.currentTime + 0.008);
     }
 
-    // Gentle peak limiter lets the user boost metronome volume up to 200% over loud mixes without digital clipping.
-    const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -3;
-    limiter.knee.value = 6;
-    limiter.ratio.value = 12;
-    limiter.attack.value = 0.001;
-    limiter.release.value = 0.04;
+    const limiter = ctx.createWaveShaper();
+    limiter.curve = CLICK_LIMITER_CURVE;
 
     gainNode.connect(limiter);
     limiter.connect(destinationNode ?? ctx.destination);

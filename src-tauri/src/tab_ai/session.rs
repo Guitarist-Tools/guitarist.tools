@@ -199,9 +199,10 @@ impl Session {
     }
 
     pub(super) fn snapshot(&self, provider: Provider, stored_for_session_only: bool) -> KeyStatus {
+        let remembered = self.is_remembered(provider);
         KeyStatus {
-            configured: self.keys.contains_key(&provider),
-            remembered: self.remembered.contains(&provider),
+            configured: self.has_key(provider) || (remembered && !self.is_hydrated(provider)),
+            remembered,
             store_available: self.store_available.unwrap_or(false),
             stored_for_session_only,
         }
@@ -238,7 +239,13 @@ impl Session {
         if self.active.len() >= MAX_ACTIVE || self.active.contains_key(id) {
             return Err("busy");
         }
-        let secret = self.keys.get(&provider).ok_or("missing_key")?;
+        let secret = self.keys.get(&provider).ok_or_else(|| {
+            if self.is_remembered(provider) {
+                "keystore_read_failed"
+            } else {
+                "missing_key"
+            }
+        })?;
         let credential = provider.credential(secret.as_str()?)?;
         let token = CancellationToken::new();
         self.active.insert(id.to_owned(), (provider, token.clone()));

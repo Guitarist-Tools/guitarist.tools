@@ -19,6 +19,7 @@ struct FakeStoreState {
     available: bool,
     faults: Faults,
     entries: HashMap<Provider, String>,
+    loads: Vec<Provider>,
     saves: usize,
     deletes: usize,
 }
@@ -52,8 +53,18 @@ impl KeyStore for FakeKeyStore {
         self.0.lock().unwrap().available
     }
 
-    fn load(&self, provider: Provider) -> Result<Option<ZeroizingString>, KeyStoreError> {
+    #[cfg(target_os = "macos")]
+    fn contains(&self, provider: Provider) -> Result<bool, KeyStoreError> {
         let state = self.0.lock().unwrap();
+        if !state.available {
+            return Err(KeyStoreError::Unavailable);
+        }
+        Ok(state.entries.contains_key(&provider))
+    }
+
+    fn load(&self, provider: Provider) -> Result<Option<ZeroizingString>, KeyStoreError> {
+        let mut state = self.0.lock().unwrap();
+        state.loads.push(provider);
         if !state.available {
             return Err(KeyStoreError::Unavailable);
         }
@@ -156,6 +167,7 @@ async fn remembered_key_hydrates_on_restart_and_forget_removes_it() {
 
     let relaunched = TabAi::with_store(store.clone());
     assert_eq!(relaunched.status(Provider::OpenAi).await, saved);
+    relaunched.ensure_hydrated(Provider::OpenAi).await;
     let (header, token) = relaunched.session().begin(Provider::OpenAi, ID).unwrap();
     assert_eq!(header, "Bearer persisted-key");
 
@@ -250,6 +262,7 @@ async fn failed_save_on_remembered_key_returns_error_without_split_brain() {
     );
     let status = app.status(Provider::Gemini).await;
     assert!(status.configured && status.remembered && status.store_available);
+    app.ensure_hydrated(Provider::Gemini).await;
     let (header, _token) = app.session().begin(Provider::Gemini, ID).unwrap();
     assert_eq!(header, "old-remembered-key");
     app.session().finish(ID);
@@ -277,12 +290,85 @@ async fn transient_load_failure_does_not_poison_hydration_or_store_availability(
     store.0.lock().unwrap().faults.load = true;
 
     let app = TabAi::with_store(store.clone());
-    let locked = app.status(Provider::OpenAi).await;
-    assert!(!locked.configured && !locked.remembered && locked.store_available);
+    app.ensure_hydrated(Provider::OpenAi).await;
+    assert!(!app.session().has_key(Provider::OpenAi));
+    assert!(!app.session().is_hydrated(Provider::OpenAi));
+    assert!(app.resolve_store_available().await);
 
     store.0.lock().unwrap().faults.load = false;
+    app.ensure_hydrated(Provider::OpenAi).await;
     let unlocked = app.status(Provider::OpenAi).await;
     assert!(unlocked.configured && unlocked.remembered && unlocked.store_available);
+    assert_eq!(store.0.lock().unwrap().loads, [Provider::OpenAi; 2]);
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn import_and_settings_do_not_read_passwords_even_after_denied_access() {
+    let store = FakeKeyStore::new(true);
+    store.seed(Provider::OpenAi, "stored-key");
+    let app = TabAi::with_store(store.clone());
+
+    assert!(app.has_key(Provider::OpenAi).await);
+    assert!(!app.has_key(Provider::Gemini).await);
+    let status = app.status(Provider::OpenAi).await;
+    assert!(status.configured && status.remembered && status.store_available);
+    assert_eq!(store.0.lock().unwrap().loads, []);
+
+    store.0.lock().unwrap().faults.load = true;
+    app.ensure_hydrated(Provider::OpenAi).await;
+    assert_eq!(
+        app.session().begin(Provider::OpenAi, ID).unwrap_err(),
+        "keystore_read_failed"
+    );
+    assert!(app.has_key(Provider::OpenAi).await);
+    assert_eq!(app.status(Provider::OpenAi).await, status);
+    assert_eq!(store.0.lock().unwrap().loads, [Provider::OpenAi]);
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn cold_replacement_failure_preserves_remembered_key_without_loading_it() {
+    let store = FakeKeyStore::new(true);
+    store.seed(Provider::OpenAi, "old-key");
+    let app = TabAi::with_store(store.clone());
+    let saved = app.status(Provider::OpenAi).await;
+    store.0.lock().unwrap().faults.save = true;
+    assert_eq!(
+        app.set_key(Provider::OpenAi, "new-key", true).await,
+        Err("keystore_save_failed")
+    );
+    assert_eq!(app.status(Provider::OpenAi).await, saved);
+    assert_eq!(store.0.lock().unwrap().loads, []);
+    assert_eq!(store.stored(Provider::OpenAi).as_deref(), Some("old-key"));
+
+    store.delete(Provider::OpenAi).unwrap();
+    app.ensure_hydrated(Provider::OpenAi).await;
+    let missing = app.status(Provider::OpenAi).await;
+    assert!(!missing.configured && !missing.remembered);
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn only_the_selected_provider_is_read_once_per_session() {
+    let store = FakeKeyStore::new(true);
+    store.seed(Provider::OpenAi, "openai-key");
+    store.seed(Provider::Gemini, "gemini-key");
+    let app = TabAi::with_store(store.clone());
+
+    for provider in [Provider::OpenAi, Provider::Gemini] {
+        assert!(app.has_key(provider).await);
+        assert!(app.status(provider).await.remembered);
+    }
+    tokio::join!(
+        app.ensure_hydrated(Provider::Gemini),
+        app.ensure_hydrated(Provider::Gemini),
+    );
+    assert!(app.has_key(Provider::Gemini).await);
+    app.ensure_hydrated(Provider::Gemini).await;
+    let (credential, _, _guard) = app.begin_request(Provider::Gemini, ID.to_owned()).unwrap();
+    assert_eq!(credential, "gemini-key");
+    assert_eq!(store.0.lock().unwrap().loads, [Provider::Gemini]);
 }
 
 #[tokio::test]
@@ -291,6 +377,7 @@ async fn corrupt_persisted_key_is_deleted_during_hydration() {
     store.seed(Provider::Gemini, "corrupt\nkey\tvalue");
 
     let app = TabAi::with_store(store.clone());
+    app.ensure_hydrated(Provider::Gemini).await;
     let status = app.status(Provider::Gemini).await;
     assert!(!status.configured && !status.remembered && status.store_available);
     assert_eq!(store.stored(Provider::Gemini), None);
@@ -339,6 +426,10 @@ async fn concurrent_forget_waits_for_in_flight_save_and_deletes_persisted_entry(
     impl KeyStore for BlockingSaveStore {
         fn is_available(&self) -> bool {
             true
+        }
+        #[cfg(target_os = "macos")]
+        fn contains(&self, provider: Provider) -> Result<bool, KeyStoreError> {
+            Ok(self.entries.lock().unwrap().contains_key(&provider))
         }
         fn load(&self, provider: Provider) -> Result<Option<ZeroizingString>, KeyStoreError> {
             Ok(self

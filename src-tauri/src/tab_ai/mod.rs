@@ -137,6 +137,7 @@ impl TabAi {
             Ok(None) => {
                 let mut session = self.session();
                 session.set_store_available_if_unknown(true);
+                session.set_remembered(provider, false);
                 session.mark_hydrated(provider);
             }
             Err(KeyStoreError::Unavailable) => {
@@ -193,15 +194,44 @@ impl TabAi {
         self.session().get_or_insert_store_available(probed)
     }
 
+    // Import and Settings enumerate every provider. Only a request for the selected
+    // provider should read its password. An existing entry still needs hydration.
+    #[cfg(target_os = "macos")]
+    async fn check_presence_locked(&self, provider: Provider) {
+        if self.session().is_hydrated(provider) {
+            return;
+        }
+        let store = Arc::clone(&self.store);
+        match tauri::async_runtime::spawn_blocking(move || store.contains(provider)).await {
+            Ok(Ok(present)) => {
+                let mut session = self.session();
+                session.set_store_available(true);
+                session.set_remembered(provider, present);
+                if !present {
+                    session.mark_hydrated(provider);
+                }
+            }
+            Ok(Err(KeyStoreError::Unavailable)) => self.session().set_store_available(false),
+            Ok(Err(KeyStoreError::Failed)) | Err(_) => {}
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    async fn check_presence_locked(&self, provider: Provider) {
+        self.ensure_hydrated_locked(provider).await;
+    }
+
     async fn status(&self, provider: Provider) -> KeyStatus {
-        self.ensure_hydrated(provider).await;
+        if !self.session().is_hydrated(provider) {
+            let _io_guard = self.keystore_lock.lock().await;
+            self.check_presence_locked(provider).await;
+        }
         let _ = self.resolve_store_available().await;
         self.session().snapshot(provider, false)
     }
 
     async fn has_key(&self, provider: Provider) -> bool {
-        self.ensure_hydrated(provider).await;
-        self.session().has_key(provider)
+        self.status(provider).await.configured
     }
 
     async fn set_key(
@@ -230,7 +260,7 @@ impl TabAi {
         trimmed: &str,
         secret: SecretKey,
     ) -> Result<KeyStatus, &'static str> {
-        self.ensure_hydrated_locked(provider).await;
+        self.check_presence_locked(provider).await;
         let was_remembered = self.session().is_remembered(provider);
         let save_result = self.save_to_store(provider, trimmed).await;
 

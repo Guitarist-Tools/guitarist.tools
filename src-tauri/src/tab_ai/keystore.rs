@@ -18,6 +18,8 @@ pub(super) enum KeyStoreError {
 
 pub(super) trait KeyStore: Send + Sync {
     fn is_available(&self) -> bool;
+    #[cfg(target_os = "macos")]
+    fn contains(&self, provider: Provider) -> Result<bool, KeyStoreError>;
     fn load(&self, provider: Provider) -> Result<Option<ZeroizingString>, KeyStoreError>;
     fn save(&self, provider: Provider, key: &str) -> Result<(), KeyStoreError>;
     fn delete(&self, provider: Provider) -> Result<(), KeyStoreError>;
@@ -47,6 +49,22 @@ pub(super) fn map_keyring_error(error: keyring::Error) -> KeyStoreError {
 impl KeyStore for OsKeyStore {
     fn is_available(&self) -> bool {
         keyring::Entry::store_status().is_ok()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn contains(&self, provider: Provider) -> Result<bool, KeyStoreError> {
+        // Initialize keyring's default store. Its macOS search returns attributes only.
+        // Even get_credential() would request the password and can trigger a prompt.
+        if !self.is_available() {
+            return Err(KeyStoreError::Unavailable);
+        }
+        let spec = std::collections::HashMap::from([
+            ("service", KEYRING_SERVICE),
+            ("user", provider.account_name()),
+        ]);
+        keyring_core::Entry::search(&spec)
+            .map(|entries| !entries.is_empty())
+            .map_err(map_keyring_error)
     }
 
     fn load(&self, provider: Provider) -> Result<Option<ZeroizingString>, KeyStoreError> {

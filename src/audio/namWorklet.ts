@@ -210,6 +210,7 @@ export class NamAudioWorkletProcessor extends AudioWorkletProcessor {
         this.instanceL = -1;
         this.instanceR = -1;
         this.port.onmessage = null;
+        this.port.close?.();
         break;
     }
   }

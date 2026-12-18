@@ -234,9 +234,10 @@ export class NamNodeController {
     try {
       this.input.disconnect();
       if (node) {
+        // Let the AudioWorklet thread receive `'dispose'` and close its own port; closing the
+        // main-thread port synchronously on the same tick can discard the message in WebKit.
         node.port.postMessage({ type: 'dispose' });
         node.port.onmessage = null;
-        node.port.close();
         node.disconnect();
       }
       this.output.disconnect();

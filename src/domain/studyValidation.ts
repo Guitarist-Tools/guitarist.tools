@@ -5,7 +5,7 @@ import { validVoicingOptions } from './sequenceVoicings';
 import { isStudyIcon } from './studyIcons';
 import { STUDIO_ACCENT_INTERVALS, STUDIO_NOTES, STUDIO_TICKS_PER_WHOLE } from './studioMetronome';
 import { MAX_TAB_ANNOTATION_LENGTH, TAB_BEAT_TYPES } from './tabModel';
-import { WHOLE, type Fraction, type Material, type Meter, type Study, type TabMaterial } from './studyTypes';
+import { WHOLE, type Fraction, type Material, type Meter, type MetronomeMaterial, type Study, type TabMaterial } from './studyTypes';
 
 function int(value: unknown, low: number, high: number): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= low && value <= high;
@@ -45,6 +45,15 @@ function pulseOverrides(value: unknown): boolean {
   });
 }
 
+export type StudyClickPattern = Pick<MetronomeMaterial, 'sound' | 'note' | 'accent' | 'overrides'>;
+
+export function validStudyClickPattern(raw: unknown): raw is StudyClickPattern {
+  const v = raw as StudyClickPattern;
+  return !!v && (v.note === 'beat' || STUDIO_NOTES.includes(v.note))
+    && (v.accent === 'group' || v.accent === 'bar' || v.accent === 'none' || STUDIO_ACCENT_INTERVALS.includes(v.accent))
+    && ['woodblock', 'synth', 'cowbell'].includes(v.sound) && pulseOverrides(v.overrides);
+}
+
 function tab(v: TabMaterial) {
   const source = v.source;
   const maxNotesPerCol = v.tuning.stringCount * 2;
@@ -77,9 +86,7 @@ export function validateMaterial(raw: unknown): raw is Material {
   switch (v.kind) {
     case 'tab': return tab(v);
     case 'metronome':
-      return (v.note === 'beat' || STUDIO_NOTES.includes(v.note))
-        && (v.accent === 'group' || v.accent === 'bar' || v.accent === 'none' || STUDIO_ACCENT_INTERVALS.includes(v.accent))
-        && ['woodblock', 'synth', 'cowbell'].includes(v.sound) && pulseOverrides(v.overrides);
+      return validStudyClickPattern(v);
     case 'scale': {
       if (!v.settings || typeof v.settings !== 'object') return false;
       const normalized = normalizeAdvancedHeatmapSettings(v.settings);

@@ -1,8 +1,11 @@
 import type { MetronomeSound } from '../domain/types';
-import type { DynamicLevel, TabBar, TabColumn, TabNote } from '../domain/tabModel';
+import {
+  getEffectiveBpmAtBar as writtenBpmAtBar,
+  type DynamicLevel, type TabBar, type TabColumn, type TabNote,
+} from '../domain/tabModel';
 import { isBlankBar, nextNonBlankBar } from '../domain/tabBars';
 import { buildPlaybackBarOrder } from '../domain/tabAuthoringOps';
-import { METRONOME_BPM_RANGE } from '../domain/studioMetronome';
+import { METRONOME_BPM_RANGE, type StudioPulseState } from '../domain/studioMetronome';
 
 const DYNAMIC_VELOCITY_MAP: Record<DynamicLevel, number> = {
   ppp: 0.36,
@@ -99,6 +102,25 @@ export interface TabMetronomeConfig {
   countInWithoutClick?: boolean;
   /** When true, replay the count-in before every loop wrap in addition to the initial start. */
   countInOnLoop?: boolean;
+}
+
+export interface TabReaderPractice {
+  readonly sourceBpm: number;
+  readonly countInBars: number;
+  /** Pulse positions are fractions of the written bar, independent of the tab grid. */
+  readonly pulsesForBar: (barIndex: number, iteration: number) => readonly {
+    readonly fraction: number;
+    readonly tick: number;
+    readonly state: StudioPulseState;
+  }[];
+}
+
+interface ReaderStep {
+  bar: TabBar;
+  step: number;
+  iteration: number;
+  start: number;
+  duration: number;
 }
 
 export const DEFAULT_TAB_METRONOME: TabMetronomeConfig = {
@@ -428,6 +450,11 @@ export class TabPlaybackEngine {
   private volume = 0.82;
   private metronome: TabMetronomeConfig = { ...DEFAULT_TAB_METRONOME };
   private metronomeSound: MetronomeSound = 'woodblock';
+  private readerPractice?: TabReaderPractice;
+  private practiceSteps: ReaderStep[] = [];
+  private practiceAttacks: Parameters<TabPlaybackEngine['pluckMidi']>[] = [];
+  private practiceTimers = new Set<number>();
+  private practiceBus: GainNode | null = null;
   private loopEnabled = false;
   private loopRange: TabLoopRange | null = null;
 
@@ -453,7 +480,8 @@ export class TabPlaybackEngine {
   public onColumnScheduled:
     | ((column: TabColumn, expectedOutputAtMs: number, iteration: number) => void)
     | null = null;
-  public onCountInBeat: ((beat: number | null, total: number, targetBar?: number) => void) | null = null;
+  public onCountInBeat: ((beat: number | null, total: number, targetBar?: number, targetStep?: number) => void) | null = null;
+  public onPracticeTick: ((tick: number) => void) | null = null;
   public onEnded: (() => void) | null = null;
   public onError: ((message: string) => void) | null = null;
   public onNamStatus: ((status: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string }) => void) | null = null;
@@ -473,6 +501,7 @@ export class TabPlaybackEngine {
     clickEnabled?: boolean;
     metronome?: TabMetronomeConfig;
     metronomeSound?: MetronomeSound;
+    readerPractice?: TabReaderPractice;
     loopEnabled: boolean;
     loopRange: TabLoopRange | null;
   }): void {
@@ -480,10 +509,17 @@ export class TabPlaybackEngine {
     this.playbackOrder = buildPlaybackBarOrder(opts.bars);
     this.backingTracks = opts.backingTracks ?? [];
     this.activeTrackInstrument = opts.activeTrackInstrument;
+    const wasMuted = this.activeTrackMuted;
+    if (opts.readerPractice && opts.activeTrackMuted && !wasMuted) this.chokeAllStrings();
     this.activeTrackMuted = Boolean(opts.activeTrackMuted);
     this.capo = Math.max(0, Math.min(12, Math.round(opts.capo ?? 0)));
     this.autoLetRing = Boolean(opts.autoLetRing);
-    this.baseBpm = Math.max(METRONOME_BPM_RANGE.min, Math.min(METRONOME_BPM_RANGE.max, opts.baseBpm));
+    const previousPractice = this.readerPractice;
+    const previousSound = this.metronomeSound;
+    const previousClick = this.metronome.enabled;
+    this.readerPractice = opts.readerPractice;
+    const bounds = opts.readerPractice ? { min: 20, max: 400 } : METRONOME_BPM_RANGE;
+    this.baseBpm = Math.max(bounds.min, Math.min(bounds.max, opts.baseBpm));
     this.speedRatio = Math.max(0.25, Math.min(1.5, opts.speedRatio));
     this.pedalboard = opts.pedalboard;
     this.volume = Math.max(0, Math.min(1, opts.volume));
@@ -501,6 +537,15 @@ export class TabPlaybackEngine {
     } else if (opts.clickEnabled !== undefined) {
       this.metronome = { enabled: opts.clickEnabled, beatsPerBar: 0, countInBeats: 0 };
     }
+    if (previousPractice && this.isPlaying && this.ctx && (
+      previousPractice.pulsesForBar !== this.readerPractice?.pulsesForBar ||
+      previousSound !== this.metronomeSound || previousClick !== this.metronome.enabled
+    )) {
+      // Slow steps can contain seconds of queued pulses. Leave notes and count-ins alone.
+      this.clearPracticePulses();
+      const now = this.ctx.currentTime;
+      for (const step of this.practiceSteps) this.schedulePracticePulses(step, now);
+    }
     this.loopEnabled = opts.loopEnabled;
     this.loopRange = opts.loopRange ? this.clampLoopRange(opts.loopRange) : null;
     if (this.isPlaying) {
@@ -514,6 +559,12 @@ export class TabPlaybackEngine {
     this.studyBaseBpm = null;
     this.studyTempoScale = null;
     this.syncPedalboardAudio();
+    if (this.readerPractice && this.isPlaying && this.ctx && wasMuted && !this.activeTrackMuted) {
+      const now = this.ctx.currentTime;
+      for (const attack of this.practiceAttacks) {
+        if (attack[1] > now) this.pluckMidi(...attack);
+      }
+    }
   }
 
   /** Synchronously updates loop bounds so an immediate `start(pos)` sees the latest loop state. */
@@ -602,14 +653,8 @@ export class TabPlaybackEngine {
         clickBus.connect(this.ctx.destination);
         this.clickBus = clickBus;
         const t0 = this.ctx.currentTime + 0.06;
-        const countInTotal = !opts?.skipCountIn ? this.getActiveCountInBeats() : 0;
-
-        if (countInTotal > 0) {
-          this.nextStepTime = this.scheduleCountInAt(t0, clampedBar);
-        } else {
-          this.onCountInBeat?.(null, 0);
-          this.nextStepTime = t0;
-        }
+        this.nextStepTime = opts?.skipCountIn ? t0 : this.scheduleCountInAt(t0, clampedBar);
+        if (this.nextStepTime === t0) this.onCountInBeat?.(null, 0);
         this.scheduleLoop();
       } catch (err) {
         if (session === this.startSessionId) {
@@ -632,6 +677,9 @@ export class TabPlaybackEngine {
     }
     this.uiTimers.forEach((id) => window.clearTimeout(id));
     this.uiTimers.clear();
+    this.clearPracticePulses();
+    this.practiceSteps = [];
+    this.practiceAttacks = [];
     if (this.clickBus) {
       try {
         if (this.ctx) {
@@ -1051,6 +1099,11 @@ export class TabPlaybackEngine {
   }
 
   private getEffectiveBpmAtBar(barIndex: number): number {
+    if (this.readerPractice) {
+      const { sourceBpm } = this.readerPractice;
+      const source = Number.isFinite(sourceBpm) && sourceBpm > 0 ? sourceBpm : this.baseBpm;
+      return writtenBpmAtBar(this.bars, source, barIndex) / source * this.baseBpm * this.speedRatio;
+    }
     if (this.studyBaseBpm !== null) {
       let rawBpm = this.studyBaseBpm;
       const scale = this.studyTempoScale ?? 1;
@@ -1095,20 +1148,28 @@ export class TabPlaybackEngine {
     return 1.0;
   }
 
-  private getActiveCountInBeats(): number {
-    const countInActive = this.metronome.enabled || Boolean(this.metronome.countInWithoutClick);
-    return countInActive ? this.metronome.countInBeats : 0;
+  private scheduleUi(time: number, notify: () => void, timers = this.uiTimers): void {
+    if (!this.ctx) return;
+    const delayMs = Math.max(0, (time - this.ctx.currentTime) * 1000);
+    const id = window.setTimeout(() => {
+      timers.delete(id);
+      if (this.isPlaying) notify();
+    }, delayMs);
+    timers.add(id);
   }
 
   private scheduleCountInAt(startTime: number, targetBarIndex: number): number {
-    const countInTotal = this.getActiveCountInBeats();
+    const targetBar = this.bars[targetBarIndex];
+    const targetStep = this.readerPractice ? this.curStep : undefined;
+    const barBeats = targetBar?.beats ?? 4;
+    const countInTotal = this.readerPractice
+      ? Math.max(0, Math.min(8, Math.round(this.readerPractice.countInBars))) * barBeats
+      : (this.metronome.enabled || this.metronome.countInWithoutClick) ? this.metronome.countInBeats : 0;
     if (!this.ctx || countInTotal <= 0) return startTime;
 
-    const targetBar = this.bars[targetBarIndex];
-    const barBeats = targetBar?.beats ?? 4;
     const beatType = targetBar?.beatType ?? 4;
     const effectiveBpm = this.getEffectiveBpmAtBar(targetBarIndex);
-    const clicksPerBar = this.metronome.beatsPerBar > 0 ? this.metronome.beatsPerBar : barBeats;
+    const clicksPerBar = !this.readerPractice && this.metronome.beatsPerBar > 0 ? this.metronome.beatsPerBar : barBeats;
     const barSec = (60 / effectiveBpm) * (barBeats * (4 / beatType));
     const clickIntervalSec = barSec / Math.max(1, clicksPerBar);
 
@@ -1116,30 +1177,57 @@ export class TabPlaybackEngine {
       const clickTime = startTime + i * clickIntervalSec;
       this.triggerClick(clickTime, i % clicksPerBar === 0);
       if (this.onCountInBeat) {
-        const beatNum = i + 1;
-        const delayMs = Math.max(0, (clickTime - this.ctx.currentTime) * 1000);
-        const id = window.setTimeout(() => {
-          this.uiTimers.delete(id);
-          if (this.isPlaying) this.onCountInBeat?.(beatNum, countInTotal, targetBarIndex);
-        }, delayMs);
-        this.uiTimers.add(id);
+        this.scheduleUi(clickTime, () => this.onCountInBeat?.(i + 1, countInTotal, targetBarIndex, targetStep));
       }
     }
 
     const entryTime = startTime + countInTotal * clickIntervalSec;
-    if (this.onCountInBeat) {
-      const clearDelayMs = Math.max(0, (entryTime - this.ctx.currentTime) * 1000);
-      const clearId = window.setTimeout(() => {
-        this.uiTimers.delete(clearId);
-        if (this.isPlaying) this.onCountInBeat?.(null, 0);
-      }, clearDelayMs);
-      this.uiTimers.add(clearId);
-    }
+    if (this.onCountInBeat) this.scheduleUi(entryTime, () => this.onCountInBeat?.(null, 0));
     return entryTime;
+  }
+
+  private beginLoopPass(): void {
+    this.loopIteration++;
+    this.attackAtStart = true;
+    if (this.readerPractice || this.metronome.countInOnLoop) {
+      this.nextStepTime = this.scheduleCountInAt(this.nextStepTime, this.curBar);
+    }
+  }
+
+  private clearPracticePulses(): void {
+    this.practiceTimers.forEach(id => window.clearTimeout(id));
+    this.practiceTimers.clear();
+    this.practiceBus?.disconnect();
+    this.practiceBus = null;
+  }
+
+  private schedulePracticePulses({ bar, step, iteration, start, duration }: ReaderStep, after = -Infinity): void {
+    if (!this.readerPractice || !this.ctx || !this.clickBus) return;
+    // Half-open steps keep pulses on a grid boundary from firing twice.
+    for (const { fraction, tick, state } of this.readerPractice.pulsesForBar(bar.index, iteration)) {
+      const offset = fraction * bar.stepsPerBar - step;
+      if (offset < -1e-9 || offset >= 1 - 1e-9) continue;
+      const time = start + Math.max(0, offset) * duration;
+      if (time <= after) continue;
+      if (this.metronome.enabled && state !== 'off') {
+        if (!this.practiceBus) {
+          this.practiceBus = this.ctx.createGain();
+          this.practiceBus.connect(this.clickBus);
+        }
+        this.triggerClick(time, state === 'accent', this.practiceBus);
+      }
+      // The panel can open after the entire step has already been scheduled.
+      this.scheduleUi(time, () => this.onPracticeTick?.(tick), this.practiceTimers);
+    }
   }
 
   private scheduleLoop(): void {
     if (!this.isPlaying || !this.ctx) return;
+    if (this.practiceSteps.length || this.practiceAttacks.length) {
+      const now = this.ctx.currentTime;
+      this.practiceSteps = this.practiceSteps.filter(step => step.start + step.duration > now);
+      this.practiceAttacks = this.practiceAttacks.filter(([, time]) => time > now);
+    }
     while (this.nextStepTime < this.ctx.currentTime + 0.12) {
       const bar = this.bars[this.curBar];
       if (!bar) {
@@ -1157,7 +1245,7 @@ export class TabPlaybackEngine {
           : bar.tempoRamp === 'accel'
             ? 1 + stepProgress * 0.22
             : 1;
-      const effectiveBpm = Math.max(25, baseBarBpm * rampFactor);
+      const effectiveBpm = this.readerPractice ? baseBarBpm * rampFactor : Math.max(25, baseBarBpm * rampFactor);
       const beats = bar.beats ?? 4;
       const beatType = bar.beatType ?? 4;
       const fermataScale = bar.fermata ? 1.4 : 1.0;
@@ -1179,6 +1267,12 @@ export class TabPlaybackEngine {
         this.scheduleColumn(bar, col, this.nextStepTime, stepSec, this.loopIteration);
       }
 
+      if (this.readerPractice) {
+        const step = { bar, step: this.curStep, iteration: this.loopIteration, start: this.nextStepTime, duration: stepSec };
+        this.practiceSteps.push(step);
+        this.schedulePracticePulses(step);
+      }
+
       const activeLoop = this.loopEnabled ? this.loopRange : null;
       this.nextStepTime += stepSec;
 
@@ -1191,11 +1285,7 @@ export class TabPlaybackEngine {
         this.curStep = activeLoop.startStep;
         const foundIdx = this.playbackOrder.indexOf(this.curBar);
         if (foundIdx >= 0) this.curOrderIdx = foundIdx;
-        this.loopIteration++;
-        this.attackAtStart = true;
-        if (this.metronome.countInOnLoop && this.getActiveCountInBeats() > 0) {
-          this.nextStepTime = this.scheduleCountInAt(this.nextStepTime, this.curBar);
-        }
+        this.beginLoopPass();
         continue;
       }
 
@@ -1212,11 +1302,7 @@ export class TabPlaybackEngine {
           if (this.loopEnabled) {
             this.curOrderIdx = 0;
             this.curBar = this.playbackOrder[0] ?? 0;
-            this.loopIteration++;
-            this.attackAtStart = true;
-            if (this.metronome.countInOnLoop && this.getActiveCountInBeats() > 0) {
-              this.nextStepTime = this.scheduleCountInAt(this.nextStepTime, this.curBar);
-            }
+            this.beginLoopPass();
             continue;
           }
           const remainingMs = Math.max(20, (this.nextStepTime - this.ctx.currentTime) * 1000);
@@ -1234,11 +1320,7 @@ export class TabPlaybackEngine {
             this.curBar = 0;
             this.curOrderIdx = 0;
             this.curStep = 0;
-            this.loopIteration++;
-            this.attackAtStart = true;
-            if (this.metronome.countInOnLoop && this.getActiveCountInBeats() > 0) {
-              this.nextStepTime = this.scheduleCountInAt(this.nextStepTime, this.curBar);
-            }
+            this.beginLoopPass();
             continue;
           }
           const remainingMs = Math.max(20, (this.nextStepTime - this.ctx.currentTime) * 1000);
@@ -1314,6 +1396,13 @@ export class TabPlaybackEngine {
     this.scheduleColumn(bar, column, time, stepSec, 0);
   }
 
+  // Retain individual onsets so unmuting partway through a strum or tremolo
+  // can restore its remaining notes without replaying the column.
+  private scheduleActiveAttack(...attack: Parameters<TabPlaybackEngine['pluckMidi']>): void {
+    if (this.readerPractice) this.practiceAttacks.push(attack);
+    if (!this.activeTrackMuted) this.pluckMidi(...attack);
+  }
+
   private scheduleColumn(
     bar: TabBar,
     col: TabColumn,
@@ -1323,7 +1412,7 @@ export class TabPlaybackEngine {
   ): void {
     if (!this.ctx) return;
 
-    if (this.metronome.enabled) {
+    if (!this.readerPractice && this.metronome.enabled) {
       const clicksPerBar = this.metronome.beatsPerBar > 0 ? this.metronome.beatsPerBar : (bar.beats ?? 4);
       const clicks = getMetronomeClicksForStep(col.stepInBar, bar.stepsPerBar, clicksPerBar);
       for (const click of clicks) {
@@ -1335,7 +1424,7 @@ export class TabPlaybackEngine {
     const attackAtStart = this.attackAtStart;
     this.attackAtStart = false;
     const rawAttackNotes = attackAtStart ? col.notes : col.notes.filter(n => !n.tied);
-    if (!this.activeTrackMuted && rawAttackNotes.length > 0) {
+    if ((!this.activeTrackMuted || this.readerPractice) && rawAttackNotes.length > 0) {
       const strokeAccent =
         col.pickStroke === 'down'
           ? 1.03
@@ -1400,7 +1489,7 @@ export class TabPlaybackEngine {
                 : beatSec / 2;
           const reps = Math.max(1, Math.min(16, Math.floor(sustainSec / Math.max(0.035, pickPeriod))));
           for (let r = 0; r < reps; r += 1) {
-            this.pluckMidi(
+            this.scheduleActiveAttack(
               soundingMidi,
               noteTime + r * pickPeriod,
               Math.max(0.05, pickPeriod * 1.1),
@@ -1413,7 +1502,7 @@ export class TabPlaybackEngine {
             );
           }
         } else {
-          this.pluckMidi(
+          this.scheduleActiveAttack(
             soundingMidi,
             noteTime,
             note.grace ? Math.min(0.08, sustainSec) : sustainSec,
@@ -1494,14 +1583,7 @@ export class TabPlaybackEngine {
     }
 
     if (this.onCursor) {
-      const delayMs = Math.max(0, (time - this.ctx.currentTime) * 1000);
-      const id = window.setTimeout(() => {
-        this.uiTimers.delete(id);
-        if (this.isPlaying) {
-          this.onCursor?.(bar.index, col.stepInBar, col, iteration);
-        }
-      }, delayMs);
-      this.uiTimers.add(id);
+      this.scheduleUi(time, () => this.onCursor?.(bar.index, col.stepInBar, col, iteration));
     }
   }
 
@@ -1918,11 +2000,11 @@ export class TabPlaybackEngine {
     src.start(time);
   }
 
-  private triggerClick(time: number, isAccent: boolean): void {
+  private triggerClick(time: number, isAccent: boolean, bus = this.clickBus): void {
     if (!this.ctx) return;
     triggerMetronomeClick(
       this.ctx,
-      this.clickBus ?? this.ctx.destination,
+      bus ?? this.ctx.destination,
       time,
       isAccent ? 0.55 : 0.36,
       this.metronomeSound,

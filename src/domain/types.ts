@@ -1,5 +1,6 @@
 import type { ChordSequence } from './chordSequence';
 import type { TabBar, UploadedTabSong } from './tabModel';
+import type { TabPracticeById } from './tabPractice';
 import type { PedalboardConfig, SavedRigPreset } from './pedalboard';
 import type { PracticeActivityEntry } from './practiceActivity';
 import type { StudyLibrary } from './studyTypes';
@@ -248,6 +249,8 @@ export interface PracticeData {
   /** Timestamp of the last `activeTodayWorkoutId` selection for two-way sync LWW resolution. */
   activeTodayWorkoutUpdatedAt?: string;
   tabSongs: UploadedTabSong[];
+  /** Practice changes sync separately from edits to the saved score. */
+  tabPracticeById?: TabPracticeById;
   chordSequences: readonly ChordSequence[];
   /** Personal exercise definitions, built-in overrides and reset/deletion records. */
   exerciseLibrary: ExerciseLibrary;

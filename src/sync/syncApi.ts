@@ -269,6 +269,9 @@ function formatSummaryDeltaParts(summary: SyncMergeSummary, t: TranslateFn): str
   if (summary.addedActivities === 0) added('sync.summary.sessions', summary.addedSessions);
   added('sync.summary.bpm', summary.addedBpmLogs);
   added('nav.tabs', summary.addedTabs);
+  if (summary.changedTabPractice) {
+    parts.push(`${t('stats.cat.tabs')} ×${summary.changedTabPractice}`);
+  }
   added('tabs.folders', summary.addedFolders);
   added('sync.summary.rigs', summary.addedRigs);
   added('sync.summary.assets', summary.addedRigAssets);

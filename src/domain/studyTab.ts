@@ -1,5 +1,6 @@
 import type { PracticeProfileId } from './modes/types';
-import { materialHeader, type Study, type TabMaterial } from './studies';
+import { materialHeader, newStudy, type Study, type TabMaterial } from './studies';
+import { defaultBeatGroups } from './studioMetronome';
 import { createEmptyBar, type CustomTabDocument, type TabEditorTrack, type TabLibraryState } from './tabBuilder';
 import { newBlankStudy } from './studyModules';
 import { getEffectiveBpmAtBar, TAB_BEAT_TYPES, type TabBar } from './tabModel';
@@ -78,6 +79,17 @@ export function tabFromDocument(
     bpm: Math.max(1, Math.min(999, Math.round(getEffectiveBpmAtBar(track.bars, doc.bpm, from - 1)))),
     bars: copyExcerpt(track.bars, from, track.bars.slice(from - 1, to)),
     source: { id: doc.id, trackId: track.id, from, to, updatedAt: doc.updatedAt },
+  };
+}
+
+/** Give the reader a meter for each bar without changing authored exercise groupings. */
+export function tabReaderStudy(tab: TabMaterial): Study {
+  return {
+    ...newStudy(tab.instrument), tab, views: ['tab'], title: tab.title, bpm: tab.bpm,
+    tuning: tab.tuning, strings: tab.tuning.midiNotes.map((_, i) => i + 1),
+    meters: tab.bars.map(({ beats = 4, beatType: unit = 4 }) => ({
+      beats, unit, groups: defaultBeatGroups(beats, unit),
+    })),
   };
 }
 

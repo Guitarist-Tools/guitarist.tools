@@ -13,6 +13,7 @@ export interface SyncMergeSummary {
   readonly totalWorkouts?: number;
   readonly totalRoutineExercises?: number;
   readonly addedTabs: number;
+  readonly changedTabPractice?: number;
   readonly addedFolders: number;
   readonly addedRigs: number;
   readonly addedRigAssets?: number;

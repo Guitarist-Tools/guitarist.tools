@@ -13,6 +13,7 @@ import type {
   Workout,
 } from '../domain/types';
 import type { UploadedTabSong } from '../domain/tabModel';
+import type { TabPracticeSettings } from '../domain/tabPractice';
 import type { StudyLibrary } from '../domain/studyTypes';
 import type { OrganizationChange } from '../domain/exerciseOrganization';
 import type { ExerciseDefinition } from '../domain/exerciseLibrary';
@@ -91,6 +92,7 @@ export interface PracticeContextValue {
   applyVoiceRoutine: (workout: Workout) => void;
   upsertTabSong: (song: UploadedTabSong) => void;
   deleteTabSong: (songId: string) => void;
+  setTabPractice: (tabId: string, settings: TabPracticeSettings | null, deferSave?: boolean) => void;
   organize: (change: OrganizationChange) => void;
   saveStudies: (records: StudyLibrary, organization?: OrganizationChange) => Promise<boolean>;
   saveExerciseDefinition: (definition: ExerciseDefinition) => void;

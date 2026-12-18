@@ -7,6 +7,7 @@ import {
   type TabLoopRange,
   type TabMetronomeConfig,
   type TabPos,
+  type TabReaderPractice,
 } from '../../audio/guitarSynth';
 import type { Study } from '../../domain/studies';
 import type { StudyRange } from '../../domain/studyTimeline';
@@ -105,6 +106,9 @@ export interface UseStudyTabPlaybackOptions {
   readonly loopRange: TabLoopRange | null;
   readonly pedalboard: PedalboardConfig;
   readonly metronomeSound: MetronomeSound;
+  readonly readerPractice?: TabReaderPractice;
+  readonly backingEnabled?: boolean;
+  readonly onPracticeTick?: (tick: number | undefined) => void;
   readonly onPassIncrement: (delta: number) => void;
   readonly onCursorUpdate: (cursor: DirectTabPlaybackCursor | null) => void;
   readonly onEnded: () => void;
@@ -125,6 +129,9 @@ export function useStudyTabPlayback({
   loopRange,
   pedalboard,
   metronomeSound,
+  readerPractice,
+  backingEnabled = true,
+  onPracticeTick,
   onPassIncrement,
   onCursorUpdate,
   onEnded,
@@ -140,6 +147,7 @@ export function useStudyTabPlayback({
   const callbacksRef = useRef({
     onPassIncrement,
     onCursorUpdate,
+    onPracticeTick,
     onEnded,
     onError,
     onLoopStateSync,
@@ -153,11 +161,12 @@ export function useStudyTabPlayback({
     callbacksRef.current = {
       onPassIncrement,
       onCursorUpdate,
+      onPracticeTick,
       onEnded,
       onError,
       onLoopStateSync,
     };
-  }, [onCursorUpdate, onEnded, onError, onLoopStateSync, onPassIncrement]);
+  }, [onCursorUpdate, onEnded, onError, onLoopStateSync, onPassIncrement, onPracticeTick]);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [hasCursor, setHasCursor] = useState(false);
@@ -178,6 +187,8 @@ export function useStudyTabPlayback({
   }, []);
 
   const emitCursorAt = useCallback((pos: TabPos) => {
+    // A seek or resume can land in a short loop entirely between pulses.
+    callbacksRef.current.onPracticeTick?.(undefined);
     const barObj = findTabBarByIndex(barsRef.current, pos.bar);
     callbacksRef.current.onCursorUpdate({
       bar: pos.bar,
@@ -194,11 +205,14 @@ export function useStudyTabPlayback({
       return;
     }
     const engine = new TabPlaybackEngine();
+    engine.onPracticeTick = tick => callbacksRef.current.onPracticeTick?.(tick);
     engine.onCursor = (bar, step, _column, iteration) => {
       countingInRef.current = false;
       publishCursor({ bar, step });
       const pass = Math.max(0, iteration);
       if (pass > lastIterationRef.current) {
+        // A lead-in can end on a pulse that never occurs inside the loop.
+        callbacksRef.current.onPracticeTick?.(undefined);
         callbacksRef.current.onPassIncrement(pass - lastIterationRef.current);
         lastIterationRef.current = pass;
       }
@@ -210,13 +224,15 @@ export function useStudyTabPlayback({
         pass,
       });
     };
-    engine.onCountInBeat = (beat, total, targetBar) => {
+    engine.onCountInBeat = (beat, total, targetBar, targetStep) => {
       if (beat === null) {
         countingInRef.current = false;
         return;
       }
       countingInRef.current = true;
       const curBar = targetBar ?? cursorPosRef.current?.bar ?? 0;
+      // Pause during a reader count-in must resume at the upcoming entrance.
+      if (beat === 1 && targetStep !== undefined) publishCursor({ bar: curBar, step: targetStep });
       callbacksRef.current.onCursorUpdate({
         bar: curBar,
         step: -1,
@@ -262,6 +278,8 @@ export function useStudyTabPlayback({
     engineRef.current.configure({
       bars: bars as TabBar[],
       activeTrackInstrument: instrument,
+      activeTrackMuted: !backingEnabled,
+      readerPractice,
       capo,
       baseBpm,
       speedRatio,
@@ -274,6 +292,8 @@ export function useStudyTabPlayback({
     });
   }, [
     bars,
+    backingEnabled,
+    readerPractice,
     baseBpm,
     capo,
     enabled,
@@ -338,6 +358,8 @@ export function useStudyTabPlayback({
         } else if (!isPlaying) {
           publishCursor(loopStart);
           emitCursorAt(loopStart);
+        } else {
+          callbacksRef.current.onPracticeTick?.(undefined);
         }
       }
     },
@@ -356,15 +378,16 @@ export function useStudyTabPlayback({
       if (nextLoopEnabled !== loopEnabled || nextLoopRange !== loopRange) {
         callbacksRef.current.onLoopStateSync(nextLoopEnabled, nextLoopRange);
       }
+      lastIterationRef.current = 0;
       publishCursor(startPos);
       engine.setLoop(nextLoopEnabled, nextLoopRange);
       emitCursorAt(startPos);
       if (isPlaying) {
-        lastIterationRef.current = 0;
-        engine.start(startPos);
+        if (readerPractice) engine.start(startPos, { skipCountIn: true });
+        else engine.start(startPos);
       }
     },
-    [emitCursorAt, isPlaying, loopEnabled, loopRange, publishCursor],
+    [emitCursorAt, isPlaying, loopEnabled, loopRange, publishCursor, readerPractice],
   );
 
   const createDefaultLoop = useCallback(

@@ -495,6 +495,70 @@ describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', ()
     }
   });
 
+  it('publishes reader edits and resets immediately but coalesces a speed drag until release', async () => {
+    vi.useFakeTimers();
+    installFakeBrowserGlobals();
+    try {
+      renderComponent(PracticeProvider, { children: null });
+      await flushMicrotasks();
+      const { setTabPractice } = currentPractice();
+      const writes = desktopStorageMocks.writeDesktopDocument.mock.calls;
+      const saved = () => JSON.parse(writes.at(-1)![1]).tabPracticeById.reader.settings;
+      setTabPractice('reader', { click: false });
+      currentPractice();
+      await flushMicrotasks();
+      expect(saved()).toEqual({ click: false });
+      // Reselecting a preset must not force the next slider update to write early.
+      setTabPractice('reader', { click: false });
+      currentPractice();
+      for (const speed of [95, 90, 85]) {
+        setTabPractice('reader', { click: false, speed }, true);
+        currentPractice();
+        await vi.advanceTimersByTimeAsync(30);
+      }
+      expect(writes).toHaveLength(1);
+      await flushPracticeToDisk();
+      expect(saved()).toEqual({ click: false, speed: 85 });
+      setTabPractice('reader', null);
+      currentPractice();
+      await flushMicrotasks();
+      expect(saved()).toBeNull();
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(writes).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps tab practice edits made during sync and accepts newer remote settings and resets', async () => {
+    renderComponent(PracticeProvider, { children: null });
+    await flushMicrotasks();
+    const { setTabPractice, data: initial } = currentPractice();
+    expect(initial.tabPracticeById).toBeUndefined();
+    setTabPractice('a', { click: false });
+    setTabPractice('b', { backing: false });
+    currentPractice();
+
+    const remote = {
+      a: { updatedAtIso: '2000-01-01T00:00:00.000Z', settings: { speed: 50 } },
+      b: { updatedAtIso: '2099-01-01T00:00:00.000Z', settings: null },
+      c: { updatedAtIso: '2099-01-01T00:00:00.000Z', settings: { countIn: 2 } },
+    };
+    desktopStorageMocks.readDesktopDocument.mockResolvedValueOnce(JSON.stringify({ ...initial, tabPracticeById: remote }));
+    window.dispatchEvent(new Event(SYNC_RELOAD_EVENT));
+    setTabPractice('a', { click: false, speed: 90 });
+    const pending = currentPractice().data.tabPracticeById?.a;
+    await flushMicrotasks();
+    const { data } = currentPractice();
+    expect(data.tabPracticeById).toEqual({ ...remote, a: pending });
+    expect(pending?.settings).toEqual({ click: false, speed: 90 });
+    await flushPracticeToDisk();
+    const saved = desktopStorageMocks.writeDesktopDocument.mock.calls.at(-1)!;
+    expect(saved[0]).toBe('practice');
+    expect(JSON.parse(saved[1]).tabPracticeById).toEqual(data.tabPracticeById);
+    expect(loadPracticeData().tabPracticeById).toEqual(data.tabPracticeById);
+  });
+
   it('debounces typing and keeps local exercise notes entered during a sync reload', async () => {
     vi.useFakeTimers();
     installFakeBrowserGlobals();

@@ -105,11 +105,100 @@ describe('Reading view playback', () => {
     engine.start({ bar: 1, step: 1 });
     await vi.advanceTimersByTimeAsync(5070);
     expect(clickTimes()).toEqual([0, 500, 1000, 2000, 2750, 3500, 4250]);
-    expect(count.mock.calls.filter(([beat]) => beat === 1)).toEqual([[1, 3, 1], [1, 4, 0]]);
+    expect(count.mock.calls.filter(([beat]) => beat === 1)).toEqual([[1, 3, 1, 1], [1, 4, 0, 3]]);
     expect(cursor.mock.calls.map(([bar, step]) => [bar, step])).toEqual([[1, 1], [0, 3]]);
     expect(tick.mock.calls).toEqual([[12]]);
     expect(pluck).not.toHaveBeenCalled();
     engine.stop();
+  });
+
+  it('restores a muted tied entrance before the count-in ends without repeating the click or cursor', async () => {
+    const bar = createEmptyBar(0, 4, 4);
+    bar.columns[2]!.notes = [{ midiNote: 69, stringIndex: 0, fret: 5, durationSteps: 1, tied: true }];
+    const engine = new TabPlaybackEngine();
+    const pluck = vi.fn(), cursor = vi.fn();
+    Object.assign(engine, { pluckMidi: pluck });
+    engine.onCursor = cursor;
+    const config = {
+      ...options, bars: [bar],
+      readerPractice: {
+        sourceBpm: 120, countInBars: 1,
+        pulsesForBar: () => [{ fraction: 0.5, tick: 48, state: 'normal' }] as const,
+      },
+    };
+    engine.configure({ ...config, activeTrackMuted: true });
+    engine.start({ bar: 0, step: 2 });
+    await vi.advanceTimersByTimeAsync(1970);
+    expect(clickTimes()).toEqual([0, 500, 1000, 1500, 2000]);
+    expect(pluck).not.toHaveBeenCalled();
+    engine.configure(config);
+    engine.configure(config);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(pluck.mock.calls.map(([midi, time]) => [midi, time])).toEqual([[69, 3.06]]);
+    expect(cursor).toHaveBeenCalledOnce();
+    expect(clickTimes()).toEqual([0, 500, 1000, 1500, 2000]);
+    engine.stop();
+  });
+
+  it('restores only future attacks when backing is switched off and on within a strum', async () => {
+    const bar = createEmptyBar(0, 4, 4);
+    bar.columns[0]!.brush = 'arpeggio-up';
+    bar.columns[0]!.notes = [
+      { midiNote: 64, stringIndex: 0, fret: 0, durationSteps: 1 },
+      { midiNote: 59, stringIndex: 1, fret: 0, durationSteps: 1 },
+    ];
+    const engine = new TabPlaybackEngine();
+    const pluck = vi.fn(), cursor = vi.fn();
+    Object.assign(engine, { pluckMidi: pluck });
+    engine.onCursor = cursor;
+    const config = {
+      ...options, bars: [bar],
+      readerPractice: {
+        sourceBpm: 120, countInBars: 0,
+        pulsesForBar: () => [{ fraction: 0, tick: 0, state: 'accent' }] as const,
+      },
+    };
+    engine.configure(config);
+    engine.start();
+    await vi.advanceTimersByTimeAsync(70);
+    expect(pluck).toHaveBeenCalledTimes(2);
+    engine.configure({ ...config, activeTrackMuted: true });
+    pluck.mockClear();
+    engine.configure(config);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(pluck.mock.calls.map(([midi, time]) => [midi, time])).toEqual([[59, 1.096]]);
+    expect(clickTimes()).toEqual([0]);
+    expect(cursor).toHaveBeenCalledOnce();
+    engine.stop();
+  });
+
+  it('follows the current pulse subscription when the panel opens mid-step', async () => {
+    const engine = new TabPlaybackEngine();
+    engine.configure({
+      ...options, bars: [createEmptyBar(0, 4, 1)],
+      readerPractice: {
+        sourceBpm: 120, countInBars: 0,
+        pulsesForBar: () => [
+          { fraction: 0, tick: 0, state: 'accent' },
+          { fraction: 0.25, tick: 24, state: 'normal' },
+          { fraction: 0.5, tick: 48, state: 'normal' },
+          { fraction: 0.75, tick: 72, state: 'off' },
+        ],
+      },
+    });
+    engine.start();
+    await vi.advanceTimersByTimeAsync(210);
+    const tick = vi.fn();
+    engine.onPracticeTick = tick;
+    await vi.advanceTimersByTimeAsync(500);
+    engine.onPracticeTick = null;
+    await vi.advanceTimersByTimeAsync(500);
+    engine.onPracticeTick = tick;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(tick.mock.calls.flat()).toEqual([24, 72]);
+    expect(clickTimes()).toEqual([0, 500, 1000]);
+    engine.stop();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('replaces future pulses in a slow step on a live edit without replaying earlier notes or ticks', async () => {

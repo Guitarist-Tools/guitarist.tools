@@ -108,7 +108,7 @@ export interface UseStudyTabPlaybackOptions {
   readonly metronomeSound: MetronomeSound;
   readonly readerPractice?: TabReaderPractice;
   readonly backingEnabled?: boolean;
-  readonly onPracticeTick?: (tick: number) => void;
+  readonly onPracticeTick?: (tick: number | undefined) => void;
   readonly onPassIncrement: (delta: number) => void;
   readonly onCursorUpdate: (cursor: DirectTabPlaybackCursor | null) => void;
   readonly onEnded: () => void;
@@ -147,6 +147,7 @@ export function useStudyTabPlayback({
   const callbacksRef = useRef({
     onPassIncrement,
     onCursorUpdate,
+    onPracticeTick,
     onEnded,
     onError,
     onLoopStateSync,
@@ -160,11 +161,12 @@ export function useStudyTabPlayback({
     callbacksRef.current = {
       onPassIncrement,
       onCursorUpdate,
+      onPracticeTick,
       onEnded,
       onError,
       onLoopStateSync,
     };
-  }, [onCursorUpdate, onEnded, onError, onLoopStateSync, onPassIncrement]);
+  }, [onCursorUpdate, onEnded, onError, onLoopStateSync, onPassIncrement, onPracticeTick]);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [hasCursor, setHasCursor] = useState(false);
@@ -185,6 +187,8 @@ export function useStudyTabPlayback({
   }, []);
 
   const emitCursorAt = useCallback((pos: TabPos) => {
+    // A seek or resume can land in a short loop entirely between pulses.
+    callbacksRef.current.onPracticeTick?.(undefined);
     const barObj = findTabBarByIndex(barsRef.current, pos.bar);
     callbacksRef.current.onCursorUpdate({
       bar: pos.bar,
@@ -201,11 +205,14 @@ export function useStudyTabPlayback({
       return;
     }
     const engine = new TabPlaybackEngine();
+    engine.onPracticeTick = tick => callbacksRef.current.onPracticeTick?.(tick);
     engine.onCursor = (bar, step, _column, iteration) => {
       countingInRef.current = false;
       publishCursor({ bar, step });
       const pass = Math.max(0, iteration);
       if (pass > lastIterationRef.current) {
+        // A lead-in can end on a pulse that never occurs inside the loop.
+        callbacksRef.current.onPracticeTick?.(undefined);
         callbacksRef.current.onPassIncrement(pass - lastIterationRef.current);
         lastIterationRef.current = pass;
       }
@@ -217,13 +224,15 @@ export function useStudyTabPlayback({
         pass,
       });
     };
-    engine.onCountInBeat = (beat, total, targetBar) => {
+    engine.onCountInBeat = (beat, total, targetBar, targetStep) => {
       if (beat === null) {
         countingInRef.current = false;
         return;
       }
       countingInRef.current = true;
       const curBar = targetBar ?? cursorPosRef.current?.bar ?? 0;
+      // Pause during a reader count-in must resume at the upcoming entrance.
+      if (beat === 1 && targetStep !== undefined) publishCursor({ bar: curBar, step: targetStep });
       callbacksRef.current.onCursorUpdate({
         bar: curBar,
         step: -1,
@@ -251,10 +260,6 @@ export function useStudyTabPlayback({
       engineRef.current = null;
     };
   }, [enabled, publishCursor]);
-
-  useEffect(() => {
-    if (engineRef.current) engineRef.current.onPracticeTick = onPracticeTick ?? null;
-  }, [enabled, onPracticeTick]);
 
   const firstBeats = Math.max(1, bars[0]?.beats || 4);
   const metronomeConfig = useMemo<TabMetronomeConfig>(
@@ -353,6 +358,8 @@ export function useStudyTabPlayback({
         } else if (!isPlaying) {
           publishCursor(loopStart);
           emitCursorAt(loopStart);
+        } else {
+          callbacksRef.current.onPracticeTick?.(undefined);
         }
       }
     },

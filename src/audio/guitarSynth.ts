@@ -452,6 +452,7 @@ export class TabPlaybackEngine {
   private metronomeSound: MetronomeSound = 'woodblock';
   private readerPractice?: TabReaderPractice;
   private practiceSteps: ReaderStep[] = [];
+  private practiceAttacks: Parameters<TabPlaybackEngine['pluckMidi']>[] = [];
   private practiceTimers = new Set<number>();
   private practiceBus: GainNode | null = null;
   private loopEnabled = false;
@@ -479,7 +480,7 @@ export class TabPlaybackEngine {
   public onColumnScheduled:
     | ((column: TabColumn, expectedOutputAtMs: number, iteration: number) => void)
     | null = null;
-  public onCountInBeat: ((beat: number | null, total: number, targetBar?: number) => void) | null = null;
+  public onCountInBeat: ((beat: number | null, total: number, targetBar?: number, targetStep?: number) => void) | null = null;
   public onPracticeTick: ((tick: number) => void) | null = null;
   public onEnded: (() => void) | null = null;
   public onError: ((message: string) => void) | null = null;
@@ -508,7 +509,8 @@ export class TabPlaybackEngine {
     this.playbackOrder = buildPlaybackBarOrder(opts.bars);
     this.backingTracks = opts.backingTracks ?? [];
     this.activeTrackInstrument = opts.activeTrackInstrument;
-    if (opts.readerPractice && opts.activeTrackMuted && !this.activeTrackMuted) this.chokeAllStrings();
+    const wasMuted = this.activeTrackMuted;
+    if (opts.readerPractice && opts.activeTrackMuted && !wasMuted) this.chokeAllStrings();
     this.activeTrackMuted = Boolean(opts.activeTrackMuted);
     this.capo = Math.max(0, Math.min(12, Math.round(opts.capo ?? 0)));
     this.autoLetRing = Boolean(opts.autoLetRing);
@@ -557,6 +559,12 @@ export class TabPlaybackEngine {
     this.studyBaseBpm = null;
     this.studyTempoScale = null;
     this.syncPedalboardAudio();
+    if (this.readerPractice && this.isPlaying && this.ctx && wasMuted && !this.activeTrackMuted) {
+      const now = this.ctx.currentTime;
+      for (const attack of this.practiceAttacks) {
+        if (attack[1] > now) this.pluckMidi(...attack);
+      }
+    }
   }
 
   /** Synchronously updates loop bounds so an immediate `start(pos)` sees the latest loop state. */
@@ -671,6 +679,7 @@ export class TabPlaybackEngine {
     this.uiTimers.clear();
     this.clearPracticePulses();
     this.practiceSteps = [];
+    this.practiceAttacks = [];
     if (this.clickBus) {
       try {
         if (this.ctx) {
@@ -1151,6 +1160,7 @@ export class TabPlaybackEngine {
 
   private scheduleCountInAt(startTime: number, targetBarIndex: number): number {
     const targetBar = this.bars[targetBarIndex];
+    const targetStep = this.readerPractice ? this.curStep : undefined;
     const barBeats = targetBar?.beats ?? 4;
     const countInTotal = this.readerPractice
       ? Math.max(0, Math.min(8, Math.round(this.readerPractice.countInBars))) * barBeats
@@ -1167,7 +1177,7 @@ export class TabPlaybackEngine {
       const clickTime = startTime + i * clickIntervalSec;
       this.triggerClick(clickTime, i % clicksPerBar === 0);
       if (this.onCountInBeat) {
-        this.scheduleUi(clickTime, () => this.onCountInBeat?.(i + 1, countInTotal, targetBarIndex));
+        this.scheduleUi(clickTime, () => this.onCountInBeat?.(i + 1, countInTotal, targetBarIndex, targetStep));
       }
     }
 
@@ -1206,15 +1216,17 @@ export class TabPlaybackEngine {
         }
         this.triggerClick(time, state === 'accent', this.practiceBus);
       }
-      if (this.onPracticeTick) this.scheduleUi(time, () => this.onPracticeTick?.(tick), this.practiceTimers);
+      // The panel can open after the entire step has already been scheduled.
+      this.scheduleUi(time, () => this.onPracticeTick?.(tick), this.practiceTimers);
     }
   }
 
   private scheduleLoop(): void {
     if (!this.isPlaying || !this.ctx) return;
-    if (this.practiceSteps.length) {
+    if (this.practiceSteps.length || this.practiceAttacks.length) {
       const now = this.ctx.currentTime;
       this.practiceSteps = this.practiceSteps.filter(step => step.start + step.duration > now);
+      this.practiceAttacks = this.practiceAttacks.filter(([, time]) => time > now);
     }
     while (this.nextStepTime < this.ctx.currentTime + 0.12) {
       const bar = this.bars[this.curBar];
@@ -1384,6 +1396,13 @@ export class TabPlaybackEngine {
     this.scheduleColumn(bar, column, time, stepSec, 0);
   }
 
+  // Retain individual onsets so unmuting partway through a strum or tremolo
+  // can restore its remaining notes without replaying the column.
+  private scheduleActiveAttack(...attack: Parameters<TabPlaybackEngine['pluckMidi']>): void {
+    if (this.readerPractice) this.practiceAttacks.push(attack);
+    if (!this.activeTrackMuted) this.pluckMidi(...attack);
+  }
+
   private scheduleColumn(
     bar: TabBar,
     col: TabColumn,
@@ -1405,7 +1424,7 @@ export class TabPlaybackEngine {
     const attackAtStart = this.attackAtStart;
     this.attackAtStart = false;
     const rawAttackNotes = attackAtStart ? col.notes : col.notes.filter(n => !n.tied);
-    if (!this.activeTrackMuted && rawAttackNotes.length > 0) {
+    if ((!this.activeTrackMuted || this.readerPractice) && rawAttackNotes.length > 0) {
       const strokeAccent =
         col.pickStroke === 'down'
           ? 1.03
@@ -1470,7 +1489,7 @@ export class TabPlaybackEngine {
                 : beatSec / 2;
           const reps = Math.max(1, Math.min(16, Math.floor(sustainSec / Math.max(0.035, pickPeriod))));
           for (let r = 0; r < reps; r += 1) {
-            this.pluckMidi(
+            this.scheduleActiveAttack(
               soundingMidi,
               noteTime + r * pickPeriod,
               Math.max(0.05, pickPeriod * 1.1),
@@ -1483,7 +1502,7 @@ export class TabPlaybackEngine {
             );
           }
         } else {
-          this.pluckMidi(
+          this.scheduleActiveAttack(
             soundingMidi,
             noteTime,
             note.grace ? Math.min(0.08, sustainSec) : sustainSec,

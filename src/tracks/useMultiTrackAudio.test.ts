@@ -427,4 +427,72 @@ describe('useMultiTrackAudio WebKit AudioWorklet & resume recovery', () => {
     expect(restarted.isPlaying).toBe(true);
     expect(restarted.loadError).toBeNull();
   });
+
+  it('recycles a stalled running AudioContext via the 350ms watchdog and keeps isPlaying in sync if the fresh context stays suspended', async () => {
+    FakeAudioContext.nextInitialState = 'running';
+
+    RenderMultiTrack('job-4');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const loaded = RenderMultiTrack('job-4');
+    expect(FakeAudioContext.instances).toHaveLength(1);
+    loaded.play();
+    expect(RenderMultiTrack('job-4').isPlaying).toBe(true);
+
+    // Keep context #1 clock frozen at 0s while making recycled context #2 start suspended & pending.
+    FakeAudioContext.nextInitialState = 'suspended';
+    FakeAudioContext.nextResumeMode = 'hang';
+
+    // After 350ms with no currentTime progress (+48ms soft-fade close), watchdog recycles to context #2 and syncs isPlaying=false while suspended.
+    vi.advanceTimersByTime(420);
+    expect(FakeAudioContext.instances).toHaveLength(2);
+    expect(FakeAudioContext.instances[0]!.close).toHaveBeenCalledTimes(1);
+    expect(RenderMultiTrack('job-4').isPlaying).toBe(false);
+  });
+
+  it('recycles AudioContext on Web mediaDevices devicechange and seamlessly resumes active playback', async () => {
+    const listeners = new Set<() => void>();
+    const originalNavigator = globalThis.navigator;
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        mediaDevices: {
+          addEventListener: (ev: string, fn: () => void) => {
+            if (ev === 'devicechange') listeners.add(fn);
+          },
+          removeEventListener: (ev: string, fn: () => void) => {
+            if (ev === 'devicechange') listeners.delete(fn);
+          },
+        },
+      },
+    });
+
+    try {
+      FakeAudioContext.nextInitialState = 'running';
+      RenderMultiTrack('job-5');
+      await Promise.resolve();
+      await Promise.resolve();
+
+      const loaded = RenderMultiTrack('job-5');
+      loaded.play();
+      // Advance context clock slightly so stall watchdog does not trip before route change.
+      FakeAudioContext.instances[0]!.currentTime = 0.5;
+      expect(RenderMultiTrack('job-5').isPlaying).toBe(true);
+      expect(listeners.size).toBe(1);
+
+      for (const fn of listeners) fn();
+      // 220ms route debounce + 48ms soft-fade close on the outgoing running AudioContext
+      vi.advanceTimersByTime(300);
+
+      expect(FakeAudioContext.instances).toHaveLength(2);
+      expect(FakeAudioContext.instances[0]!.close).toHaveBeenCalledTimes(1);
+      expect(RenderMultiTrack('job-5').isPlaying).toBe(true);
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: originalNavigator,
+      });
+    }
+  });
 });

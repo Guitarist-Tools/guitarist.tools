@@ -33,7 +33,6 @@ import { playBendReference, TargetPitchDrone } from '../../audio/bendReferenceAu
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
 import { LivePitchReadoutLeaf, LiveSignalMeter } from '../exercises/LivePitchReadout';
-import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
@@ -1212,42 +1211,6 @@ export const BendingDrill = memo(function BendingDrill({
                   </Badge>
                 )}
               />
-              {pitch.devices.length > 1 && (
-                <select
-                  className={styles.compactSelect}
-                  aria-label={t('drill.audioInputDeviceAria')}
-                  value={pitch.selectedDeviceId}
-                  onChange={(e) => pitch.selectDevice(e.target.value)}
-                >
-                  {pitch.devices.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.label}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {pitch.channelOptions.length > 0 && (
-                <select
-                  className={styles.compactSelect}
-                  aria-label={t('bend.audioChannelAria')}
-                  value={pitch.channelMode}
-                  onChange={(e) => pitch.setChannelMode(e.target.value)}
-                >
-                  {pitch.channelOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {pitch.canMonitor && (
-                <ExerciseMonitorControl
-                  enabled={pitch.monitorEnabled}
-                  gain={pitch.monitorGain}
-                  onToggle={pitch.setMonitorEnabled}
-                  onChangeGain={pitch.setMonitorGain}
-                />
-              )}
             </>
           ) : (
             <Badge tone="neutral">{t('bend.audioIdle')}</Badge>

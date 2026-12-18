@@ -322,7 +322,7 @@ export const ja: TranslationDictionary = {
   'builder.scale.blues': 'マイナー・ブルース',
   'builder.scale.dorian': 'ドリアン',
   'builder.scale.harmonic-minor': '和声短音階',
-  'builder.rhythm.gallop': 'NWOBHM ギャロップ',
+  'builder.rhythm.gallop': 'ギャロップ',
   'builder.rhythm.reverse-gallop': '逆ギャロップ',
   'builder.rhythm.downpicking': 'Metallica 風ダウンピッキング',
   'builder.rhythm.sixteenths': '16分音符のオルタネイトピッキング',

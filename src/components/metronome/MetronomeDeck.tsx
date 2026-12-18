@@ -59,6 +59,9 @@ function handleRadioGroupKeyDown<T>(
   refs[nextIdx]?.focus();
 }
 
+export type MetronomeTransportSetter = (playing: boolean) => void;
+export type RegisterMetronomeTransport = (setter: MetronomeTransportSetter | null) => void;
+
 interface DeckProps {
   title?: string;
   bpm: number;
@@ -76,6 +79,8 @@ interface DeckProps {
   graduationBpm?: number;
   enableSpaceShortcut?: boolean;
   onBeforeStart?: () => void;
+  onPlayingChange?: (playing: boolean) => void;
+  onRegisterTransport?: RegisterMetronomeTransport;
 }
 
 export type MetronomeDeckProps = DeckProps & (
@@ -238,10 +243,17 @@ export function MetronomeDeck({
   graduationBpm,
   enableSpaceShortcut = true,
   onBeforeStart,
+  onPlayingChange,
+  onRegisterTransport,
   studioPattern,
   onStudioPatternChange,
 }: MetronomeDeckProps) {
   const engineRef = useRef<MetronomeEngine | null>(null);
+  const onPlayingChangeRef = useRef(onPlayingChange);
+  const suppressNextStopNotifyRef = useRef(false);
+  useEffect(() => {
+    onPlayingChangeRef.current = onPlayingChange;
+  }, [onPlayingChange]);
   const tapTimesRef = useRef<number[]>([]);
   const justLoggedTimerRef = useRef<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -266,11 +278,20 @@ export function MetronomeDeck({
     engine.onStop = () => {
       setIsPlaying(false);
       setLastTick(null);
+      if (suppressNextStopNotifyRef.current) {
+        suppressNextStopNotifyRef.current = false;
+        return;
+      }
+      onPlayingChangeRef.current?.(false);
     };
     engineRef.current = engine;
     return () => {
+      const wasPlaying = engine.isPlaying;
       engine.onStop = null;
       engine.stop();
+      if (wasPlaying) {
+        onPlayingChangeRef.current?.(false);
+      }
       engineRef.current = null;
     };
     // Only create/destroy engine on mount/unmount; live parameters sync below.
@@ -298,17 +319,38 @@ export function MetronomeDeck({
     engineRef.current?.setBeatsPerBar(beats);
   }, [beats]);
 
+  const setPlayingState = useCallback(
+    (next: boolean, notifyParent: boolean) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      if (next) {
+        if (engine.isPlaying) return;
+        onBeforeStart?.();
+        engine.start();
+        setIsPlaying(true);
+        if (notifyParent) {
+          onPlayingChangeRef.current?.(true);
+        }
+      } else {
+        if (!engine.isPlaying) return;
+        suppressNextStopNotifyRef.current = !notifyParent;
+        engine.stop();
+      }
+    },
+    [onBeforeStart],
+  );
+
   const togglePlay = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
-    if (engine.isPlaying) {
-      engine.stop();
-    } else {
-      onBeforeStart?.();
-      engine.start();
-      setIsPlaying(true);
-    }
-  }, [onBeforeStart]);
+    setPlayingState(!engine.isPlaying, true);
+  }, [setPlayingState]);
+
+  useEffect(() => {
+    if (!onRegisterTransport) return;
+    onRegisterTransport((next) => setPlayingState(next, false));
+    return () => onRegisterTransport(null);
+  }, [onRegisterTransport, setPlayingState]);
 
   useScreenShortcuts('metronome', togglePlay, enableSpaceShortcut);
 

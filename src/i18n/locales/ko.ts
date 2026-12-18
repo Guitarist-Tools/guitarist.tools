@@ -322,7 +322,7 @@ export const ko: TranslationDictionary = {
   'builder.scale.blues': '마이너 블루스',
   'builder.scale.dorian': '도리안',
   'builder.scale.harmonic-minor': '화성 단음계',
-  'builder.rhythm.gallop': 'NWOBHM 갤럽',
+  'builder.rhythm.gallop': '갤럽',
   'builder.rhythm.reverse-gallop': '리버스 갤럽',
   'builder.rhythm.downpicking': '메탈리카식 다운피킹',
   'builder.rhythm.sixteenths': '16분음표 얼터네이트 피킹',

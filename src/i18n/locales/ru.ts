@@ -322,7 +322,7 @@ export const ru: TranslationDictionary = {
   'builder.scale.blues': 'Минорный блюз',
   'builder.scale.dorian': 'Дорийский',
   'builder.scale.harmonic-minor': 'Гармонический минор',
-  'builder.rhythm.gallop': 'Галоп NWOBHM',
+  'builder.rhythm.gallop': 'Галоп',
   'builder.rhythm.reverse-gallop': 'Обратный галоп',
   'builder.rhythm.downpicking': 'Даунпикинг Metallica',
   'builder.rhythm.sixteenths': 'Переменный штрих шестнадцатыми',

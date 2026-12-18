@@ -53,7 +53,6 @@ import {
   type StrumPracticeMode,
 } from '../../domain/strummingPatterns';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
-import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { usePractice } from '../../state/store';
 import { useI18n, type TranslateFn } from '../../i18n/useI18n';
 import { Button } from '../ui/Primitives';
@@ -1070,30 +1069,6 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
             t('drill.pressStartStrum', { name: pattern.name, target: idleTargetSummary })
           )}
         </span>
-
-        {pitch.devices.length > 1 && (
-          <select
-            className={styles.deviceSelect}
-            value={pitch.selectedDeviceId}
-            onChange={(e) => pitch.selectDevice(e.target.value)}
-            aria-label={t('drill.audioInputDeviceAria')}
-          >
-            {pitch.devices.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.label}
-              </option>
-            ))}
-          </select>
-        )}
-
-        {pitch.canMonitor && (
-          <ExerciseMonitorControl
-            enabled={pitch.monitorEnabled}
-            gain={pitch.monitorGain}
-            onToggle={pitch.setMonitorEnabled}
-            onChangeGain={pitch.setMonitorGain}
-          />
-        )}
       </div>
     </section>
   );

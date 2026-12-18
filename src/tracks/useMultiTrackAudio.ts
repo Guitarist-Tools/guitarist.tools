@@ -6,7 +6,11 @@ import {
   type NativeAudioRouteChangeEvent,
 } from '../audio/audioRouteSync';
 import { triggerMetronomeClick } from '../audio/clickSynth';
-import { isTauriRuntime, type NativeAudioDeviceList } from '../audio/nativeRhythmBridge';
+import {
+  isTauriRuntime,
+  listNativeAudioDevices,
+  type NativeAudioDeviceList,
+} from '../audio/nativeRhythmBridge';
 import {
   clampSongPlaybackRate,
   DEFAULT_SONG_PLAYBACK_RATE,
@@ -901,6 +905,13 @@ export function useMultiTrackAudio(
     };
 
     if (isTauriRuntime()) {
+      void listNativeAudioDevices()
+        .then((catalog) => {
+          if (disposed || lastDefaultOutputRef.current !== undefined) return;
+          lastDefaultOutputRef.current = catalog.outputs.find((d) => d.isDefault)?.name ?? null;
+        })
+        .catch(() => {});
+
       void import('@tauri-apps/api/event')
         .then(({ listen }) => {
           if (disposed) return;
@@ -1104,6 +1115,7 @@ export function useMultiTrackAudio(
 
       const restartOnFreshContext = (offset: number) => {
         teardownAudioContext(true);
+        pendingSeekRef.current = null;
         ensureAudioOutputBus();
         startPlaybackRef.current(offset, loopOverride, withCountIn, initialPassNumber, true);
       };
@@ -1562,6 +1574,7 @@ export function useMultiTrackAudio(
       // Await AudioContext wake-up (suspended or WebKit interrupted) before computing hardware clock timestamps.
       // Cap `ctx.resume()` with a timeout so a wedged WebKit AudioContext recycles instead of hanging silently.
       if (isAudioContextInterrupted(ctx.state)) {
+        setIsPlaying(false);
         let settled = false;
         const clearResumeTimeout = () => {
           if (resumeTimeoutTimerRef.current !== null) {

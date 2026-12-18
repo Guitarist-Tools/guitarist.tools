@@ -20,7 +20,7 @@ import { ExerciseTrainer } from '../exercises/ExerciseTrainer';
 import { AdvancedHeatmap } from '../exercises/AdvancedHeatmap';
 import { CagedStepper } from '../fretboard/CagedStepper';
 import { LegatoDrill } from '../legato/LegatoDrill';
-import { CagedMetronomeDeck } from '../metronome/MetronomeDeck';
+import { CagedMetronomeDeck, type RegisterMetronomeTransport } from '../metronome/MetronomeDeck';
 import { PracticeMetronome } from '../metronome/PracticeMetronome';
 import { NativeCoreAudioSync } from '../rhythm/NativeCoreAudioSync';
 import { RhythmSyncMonitor } from '../rhythm/RhythmSyncMonitor';
@@ -33,16 +33,22 @@ import { SessionSongWidget } from './SessionSongWidget';
 interface SessionWidgetHostProps {
   readonly block: WorkoutBlock;
   readonly workoutContext?: WorkoutContext;
+  readonly onPlayingChange?: (playing: boolean) => void;
+  readonly onRegisterTransport?: RegisterMetronomeTransport;
 }
 
 function CagedSessionWidget({
   block,
   widget,
   workoutContext,
+  onPlayingChange,
+  onRegisterTransport,
 }: {
   readonly block: WorkoutBlock;
   readonly widget: CagedWidgetConfig;
   readonly workoutContext?: WorkoutContext;
+  readonly onPlayingChange?: (playing: boolean) => void;
+  readonly onRegisterTransport?: RegisterMetronomeTransport;
 }) {
   const {
     data,
@@ -79,6 +85,8 @@ function CagedSessionWidget({
         }}
         onSoundChange={setMetronomeSound}
         onLogBpm={(loggedBpm, sub) => logBpm(block.exerciseId, loggedBpm, sub)}
+        onPlayingChange={onPlayingChange}
+        onRegisterTransport={onRegisterTransport}
         personalBestBpm={stats.bestBpm}
         graduationBpm={block.graduationBpm}
       />
@@ -113,11 +121,21 @@ function snapshotIdentity(block: WorkoutBlock): ExerciseActivityIdentity | undef
   }
 }
 
-export const SessionWidgetHost = memo(function SessionWidgetHost({ block, workoutContext }: SessionWidgetHostProps) {
+export const SessionWidgetHost = memo(function SessionWidgetHost({
+  block,
+  workoutContext,
+  onPlayingChange,
+  onRegisterTransport,
+}: SessionWidgetHostProps) {
   const identity = useMemo(() => snapshotIdentity(block), [block]);
   return (
     <ExerciseIdentity.Provider value={identity}>
-      <SessionTrainer block={block} workoutContext={workoutContext} />
+      <SessionTrainer
+        block={block}
+        workoutContext={workoutContext}
+        onPlayingChange={onPlayingChange}
+        onRegisterTransport={onRegisterTransport}
+      />
     </ExerciseIdentity.Provider>
   );
 });
@@ -137,7 +155,7 @@ function StudySessionWidget({ block, workoutContext }: SessionWidgetHostProps) {
     showNotes={block.libraryExerciseId === study.id} />;
 }
 
-function SessionTrainer({ block, workoutContext }: SessionWidgetHostProps) {
+function SessionTrainer({ block, workoutContext, onPlayingChange, onRegisterTransport }: SessionWidgetHostProps) {
   const widget: ExerciseWidgetConfig = resolveBlockWidget(block);
   const { isDesktopApp } = getRuntimeCapabilities();
 
@@ -151,6 +169,8 @@ function SessionTrainer({ block, workoutContext }: SessionWidgetHostProps) {
           definition={widget.definition}
           bpm={block.defaultBpm}
           workoutContext={workoutContext}
+          onPlayingChange={onPlayingChange}
+          onRegisterTransport={onRegisterTransport}
         />
       );
 
@@ -161,6 +181,8 @@ function SessionTrainer({ block, workoutContext }: SessionWidgetHostProps) {
           initialPatternId={widget.patternId}
           initialBpm={widget.bpm ?? block.defaultBpm}
           workoutContext={workoutContext}
+          onPlayingChange={onPlayingChange}
+          onRegisterTransport={onRegisterTransport}
         />
       ) : (
         <RhythmSyncMonitor
@@ -168,12 +190,14 @@ function SessionTrainer({ block, workoutContext }: SessionWidgetHostProps) {
           initialPatternId={widget.patternId}
           initialBpm={widget.bpm ?? block.defaultBpm}
           workoutContext={workoutContext}
+          onPlayingChange={onPlayingChange}
+          onRegisterTransport={onRegisterTransport}
         />
       );
 
     case 'bending':
       return (
-        <PracticeMetronome initialBpm={block.defaultBpm}
+        <PracticeMetronome initialBpm={block.defaultBpm} onPlayingChange={onPlayingChange} onRegisterTransport={onRegisterTransport}
           key={[
             block.id,
             widget.mode ?? 'regular',
@@ -207,7 +231,7 @@ function SessionTrainer({ block, workoutContext }: SessionWidgetHostProps) {
 
     case 'legato':
       return (
-        <PracticeMetronome initialBpm={block.defaultBpm}
+        <PracticeMetronome initialBpm={block.defaultBpm} onPlayingChange={onPlayingChange} onRegisterTransport={onRegisterTransport}
           key={`${block.id}-${widget.drillId ?? 'hammer-climb'}-${widget.baseFret ?? 7}`}>
           {(beginPreview, previewBpm) => <LegatoDrill
             beginPreview={beginPreview}
@@ -221,7 +245,16 @@ function SessionTrainer({ block, workoutContext }: SessionWidgetHostProps) {
       );
 
     case 'caged':
-      return <CagedSessionWidget key={block.id} block={block} widget={widget} workoutContext={workoutContext} />;
+      return (
+        <CagedSessionWidget
+          key={block.id}
+          block={block}
+          widget={widget}
+          workoutContext={workoutContext}
+          onPlayingChange={onPlayingChange}
+          onRegisterTransport={onRegisterTransport}
+        />
+      );
 
     case 'scale-heatmap':
       return (
@@ -230,11 +263,21 @@ function SessionTrainer({ block, workoutContext }: SessionWidgetHostProps) {
           settings={getHeatmapSettings(widget)}
           bpm={block.defaultBpm}
           workoutContext={workoutContext}
+          onPlayingChange={onPlayingChange}
+          onRegisterTransport={onRegisterTransport}
         />
       );
 
     case 'song':
-      return <SessionSongWidget key={block.id} widget={widget} workoutContext={workoutContext} />;
+      return (
+        <SessionSongWidget
+          key={block.id}
+          widget={widget}
+          workoutContext={workoutContext}
+          onPlayingChange={onPlayingChange}
+          onRegisterTransport={onRegisterTransport}
+        />
+      );
 
     case 'timer':
       return null;

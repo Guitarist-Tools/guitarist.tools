@@ -1,7 +1,8 @@
 import { TrainerMetronome } from '../metronome/TrainerMetronome';
+import type { RegisterMetronomeTransport } from '../metronome/MetronomeDeck';
 import { fourBeatPattern } from '../../audio/trainerPulse';
 import type { MetronomeMaterial } from '../../domain/studyTypes';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MetronomeEngine, type MetronomeTickInfo } from '../../audio/metronome';
 import {
   advancedHeatmapMetrics,
@@ -138,9 +139,17 @@ interface AdvancedHeatmapProps {
   readonly settings: AdvancedHeatmapSettings;
   readonly bpm?: number;
   readonly workoutContext?: WorkoutContext;
+  readonly onPlayingChange?: (playing: boolean) => void;
+  readonly onRegisterTransport?: RegisterMetronomeTransport;
 }
 
-export const AdvancedHeatmap = memo(function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatmapProps) {
+export const AdvancedHeatmap = memo(function AdvancedHeatmap({
+  settings,
+  bpm,
+  workoutContext,
+  onPlayingChange,
+  onRegisterTransport,
+}: AdvancedHeatmapProps) {
   const { t } = useI18n();
   const { data } = usePractice();
   const { instrument, effectiveFretCount: numFrets } = useWorkspaceMode();
@@ -165,6 +174,11 @@ export const AdvancedHeatmap = memo(function AdvancedHeatmap({ settings, bpm, wo
     },
   });
   const clickRef = useRef<MetronomeEngine | null>(null);
+  const onPlayingChangeRef = useRef(onPlayingChange);
+  const suppressNextStopNotifyRef = useRef(false);
+  useEffect(() => {
+    onPlayingChangeRef.current = onPlayingChange;
+  }, [onPlayingChange]);
   const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
   const [pulse, setPulse] = useState<MetronomeTickInfo>();
   const [playing, setPlaying] = useState(false);
@@ -231,10 +245,19 @@ export const AdvancedHeatmap = memo(function AdvancedHeatmap({ settings, bpm, wo
     click.onStop = () => {
       setPulse(undefined);
       setPlaying(false);
+      if (suppressNextStopNotifyRef.current) {
+        suppressNextStopNotifyRef.current = false;
+        return;
+      }
+      onPlayingChangeRef.current?.(false);
     };
     return () => {
+      const wasPlaying = click.isPlaying;
       click.onStop = null;
       click.stop();
+      if (wasPlaying) {
+        onPlayingChangeRef.current?.(false);
+      }
       clickRef.current = null;
     };
   }, []);
@@ -250,15 +273,35 @@ export const AdvancedHeatmap = memo(function AdvancedHeatmap({ settings, bpm, wo
     }
   }, [tempo, clickPattern, data.metronomeSound, data.metronomeSubdivision, playing, sessionKey]);
 
-  const toggleMetronome = () => {
+  const setMetronomePlaying = useCallback((next: boolean, notifyParent: boolean) => {
     const click = clickRef.current;
     if (!click) return;
-    if (click.isPlaying) click.stop();
-    else {
+    if (next) {
+      if (click.isPlaying) return;
       click.start();
       setPlaying(true);
+      if (notifyParent) {
+        onPlayingChangeRef.current?.(true);
+      }
+    } else {
+      if (!click.isPlaying) return;
+      suppressNextStopNotifyRef.current = !notifyParent;
+      click.stop();
     }
-  };
+  }, []);
+
+  const toggleMetronome = useCallback(() => {
+    const click = clickRef.current;
+    if (!click) return;
+    setMetronomePlaying(!click.isPlaying, true);
+  }, [setMetronomePlaying]);
+
+  useEffect(() => {
+    if (!onRegisterTransport) return;
+    onRegisterTransport((next) => setMetronomePlaying(next, false));
+    return () => onRegisterTransport(null);
+  }, [onRegisterTransport, setMetronomePlaying]);
+
   useScreenShortcuts('metronome', toggleMetronome);
 
   return (

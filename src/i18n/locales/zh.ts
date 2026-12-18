@@ -322,7 +322,7 @@ export const zh: TranslationDictionary = {
   'builder.scale.blues': '小调布鲁斯',
   'builder.scale.dorian': '多利亚',
   'builder.scale.harmonic-minor': '和声小调',
-  'builder.rhythm.gallop': 'NWOBHM 马蹄节奏',
+  'builder.rhythm.gallop': '马蹄节奏',
   'builder.rhythm.reverse-gallop': '反向马蹄节奏',
   'builder.rhythm.downpicking': 'Metallica 式连续下拨',
   'builder.rhythm.sixteenths': '十六分音符交替拨弦',

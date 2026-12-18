@@ -3,17 +3,22 @@ import {
   computeDebounceSec,
   computeMatchWindows,
   computeTimingStats,
+  createEmptyTimingStats,
   getBarPhase,
   getRhythmPattern,
   gradeHitOffset,
   isTargetSlot,
   matchAttackToTarget,
+  recordTimingHit,
+  recordTimingMiss,
   type ScheduledTarget,
 } from './rhythm';
 
 describe('rhythm pattern grid and timing grader', () => {
-  it('should map NWOBHM gallop slots to 1, &, and a on every beat', () => {
+  it('should expose Gallop with no subtitle and map its slots to 1, &, and a on every beat', () => {
     const gallop = getRhythmPattern('gallop');
+    expect(gallop.title).toBe('Gallop');
+    expect(gallop.subtitle).toBe('');
     const active = Array.from({ length: 16 }, (_, s) => isTargetSlot(gallop, s));
     expect(active).toEqual([
       true, false, true, true,
@@ -97,5 +102,39 @@ describe('rhythm pattern grid and timing grader', () => {
     expect(getBarPhase(2, 2, 1)).toEqual({ mode: 'rest', barInPhase: 1, phaseLength: 1 });
     expect(getBarPhase(3, 2, 1)).toEqual({ mode: 'play', barInPhase: 1, phaseLength: 2 });
     expect(getBarPhase(5, 4, 0).mode).toBe('play');
+  });
+
+  it('tracks cumulative hits and monotonic bestStreak past 64 hits and resets currentStreak on misses', () => {
+    let stats = createEmptyTimingStats();
+    for (let i = 0; i < 80; i += 1) {
+      stats = recordTimingHit(stats, { grade: 'tight', direction: 'on', deltaMs: 4 });
+    }
+    expect(stats.totalHits).toBe(80);
+    expect(stats.currentStreak).toBe(80);
+    expect(stats.bestStreak).toBe(80);
+    expect(stats.onGridPercent).toBe(100);
+    expect(stats.tightPercent).toBe(100);
+
+    // An off-grid hit resets currentStreak but never shrinks bestStreak
+    stats = recordTimingHit(stats, { grade: 'off', direction: 'late', deltaMs: 75 });
+    expect(stats.totalHits).toBe(81);
+    expect(stats.currentStreak).toBe(0);
+    expect(stats.bestStreak).toBe(80);
+
+    // Subsequent on-grid hits rebuild currentStreak while keeping bestStreak intact
+    for (let i = 0; i < 5; i += 1) {
+      stats = recordTimingHit(stats, { grade: 'close', direction: 'early', deltaMs: -35 });
+    }
+    expect(stats.currentStreak).toBe(5);
+    expect(stats.bestStreak).toBe(80);
+
+    // Missed target or stray attack breaks currentStreak without changing totalHits or bestStreak
+    const afterMiss = recordTimingMiss(stats);
+    expect(afterMiss.currentStreak).toBe(0);
+    expect(afterMiss.bestStreak).toBe(80);
+    expect(afterMiss.totalHits).toBe(86);
+
+    // Repeated miss when streak is already 0 is a referential no-op
+    expect(recordTimingMiss(afterMiss)).toBe(afterMiss);
   });
 });

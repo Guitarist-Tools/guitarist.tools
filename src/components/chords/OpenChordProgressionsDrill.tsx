@@ -35,7 +35,6 @@ import {
   type SpeedRampState,
 } from '../../domain/speedRamp';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
-import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { usePractice } from '../../state/store';
 import { useI18n } from '../../i18n/useI18n';
 import { Button } from '../ui/Primitives';
@@ -820,30 +819,6 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
             t('drill.pressStartChords', { style: styleLowerLabel })
           )}
         </span>
-
-        {pitch.devices.length > 1 && (
-          <select
-            className={styles.deviceSelect}
-            value={pitch.selectedDeviceId}
-            onChange={(e) => pitch.selectDevice(e.target.value)}
-            aria-label={t('drill.audioInputDeviceAria')}
-          >
-            {pitch.devices.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.label}
-              </option>
-            ))}
-          </select>
-        )}
-
-        {pitch.canMonitor && (
-          <ExerciseMonitorControl
-            enabled={pitch.monitorEnabled}
-            gain={pitch.monitorGain}
-            onToggle={pitch.setMonitorEnabled}
-            onChangeGain={pitch.setMonitorGain}
-          />
-        )}
       </div>
     </section>
   );

@@ -9,19 +9,27 @@ import { matchSongWidgetJob } from '../../tracks/songWidgetMatch';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import { useAvailableSongs } from '../../tracks/useAvailableSongs';
 import { StemMixer } from '../tracks/StemMixer';
+import type { RegisterMetronomeTransport } from '../metronome/MetronomeDeck';
 import { useI18n } from '../../i18n/useI18n';
 import { Button, Card } from '../ui/Primitives';
 
 interface SessionSongWidgetProps {
   readonly widget: SongWidgetConfig;
   readonly workoutContext?: WorkoutContext;
+  readonly onPlayingChange?: (playing: boolean) => void;
+  readonly onRegisterTransport?: RegisterMetronomeTransport;
 }
 
 /**
  * Reusable Song Player widget embedded directly inside a practice session.
  * Mounts the exact same `StemMixer` used by the Songs studio (no duplication).
  */
-export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetProps) {
+export function SessionSongWidget({
+  widget,
+  workoutContext,
+  onPlayingChange,
+  onRegisterTransport,
+}: SessionSongWidgetProps) {
   const { t } = useI18n();
   const isPhone = useIsPhone();
   const navigate = useNavigate();
@@ -158,6 +166,8 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
         initialAutoLoop={useSavedSection ? widget.autoLoop : undefined}
         initialAutoCountIn={useSavedSection ? widget.autoCountIn : undefined}
         workoutContext={workoutContext}
+        onPlayingChange={onPlayingChange}
+        onRegisterTransport={onRegisterTransport}
       />
     </div>
   );

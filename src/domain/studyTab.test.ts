@@ -1,12 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { duplicateStudy, newStudy, reviseStudy, validateMaterial, validateStudy } from './studies';
-import { resolveStudy } from './studyTimeline';
-import { blankTab, exerciseFromTab, tabFromDocument, visibleTabLibrary } from './studyTab';
+import { duplicateStudy, makeMetronome, newStudy, reviseStudy, validateMaterial, validateStudy } from './studies';
+import { resolveStudy, studyPulses } from './studyTimeline';
+import { blankTab, exerciseFromTab, tabFromDocument, tabReaderStudy, visibleTabLibrary } from './studyTab';
 import { getActiveDocumentTrack } from './tabTracks';
 import { createBlankTabDocument, createDefaultTabLibrary, createEmptyBar, updateMeasureMeta } from './tabBuilder';
 import { DEFAULT_BASS_TUNING_CONFIG } from './tuning';
 
 describe('study tab sources', () => {
+  it('counts reader accents through simple, compound and uncommon time signatures', () => {
+    const doc = createBlankTabDocument('Changing meter');
+    const track = getActiveDocumentTrack(doc);
+    track.bars = [
+      createEmptyBar(0, 3, 6), createEmptyBar(1, 6, 6, { beatType: 8 }),
+      createEmptyBar(2, 5, 5, { beatType: 16 }),
+    ];
+    const study = tabReaderStudy(tabFromDocument(doc, track));
+    const { bars } = resolveStudy(study);
+    const pattern = makeMetronome('guitar', 'Pulse', 'woodblock');
+    const accents = (accent: typeof pattern.accent) => bars.map(({ meter, elapsedTicks, elapsedGroups }) =>
+      studyPulses({ ...pattern, accent }, meter, elapsedTicks, elapsedGroups)
+        .filter(p => p.state === 'accent').map(p => p.tick));
+    expect(accents(1)).toEqual([[0, 24, 48], [0, 36], [0, 6, 12, 18, 24]]);
+    expect(accents(2)).toEqual([[0, 48], [36], [6, 18]]);
+    expect(accents('bar')).toEqual([[0], [0], [0]]);
+  });
+
   it('creates independent exercises for the selected part with its opening meter and source range', () => {
     const doc = createBlankTabDocument('Duet');
     const bars = [createEmptyBar(0, 4, 8, { bpm: 97 }), createEmptyBar(1, 7, 14), createEmptyBar(2)];

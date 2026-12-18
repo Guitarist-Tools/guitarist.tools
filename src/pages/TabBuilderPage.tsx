@@ -22,8 +22,8 @@ import {
   type TabEditorTrack,
   type TabFolder,
 } from '../domain/tabBuilder';
-import { newStudy, type Study } from '../domain/studies';
-import { exerciseFromTab, tabFromDocument, visibleTabLibrary, type TabExcerpt } from '../domain/studyTab';
+import type { Study } from '../domain/studies';
+import { exerciseFromTab, tabFromDocument, tabReaderStudy, visibleTabLibrary, type TabExcerpt } from '../domain/studyTab';
 import { findSongsFolder } from '../domain/tabLibraryMigration';
 import { recomputeBarsMidiForTuning } from '../domain/tabModel';
 import {
@@ -99,11 +99,7 @@ function TabReader({ doc, onEdit, onBack, onCreateExercise }: {
   const study = useMemo<Study | null>(() => {
     const selected = getDocumentTracks(doc).find(item => item.id === trackId) ?? getActiveDocumentTrack(doc);
     if (!selected.bars.length) return null;
-    const tab = tabFromDocument(doc, selected);
-    return {
-      ...newStudy(tab.instrument), tab, views: ['tab'], title: tab.title, bpm: tab.bpm,
-      tuning: tab.tuning, strings: tab.tuning.midiNotes.map((_, i) => i + 1),
-    };
+    return tabReaderStudy(tabFromDocument(doc, selected));
   }, [doc, trackId]);
 
   return <div className={styles.page}>

@@ -176,7 +176,8 @@ function installMacOS(tauriConf, opts) {
     allowFail: true,
   });
 
-  const configuredIdentity = tauriConf.bundle?.macOS?.signingIdentity;
+  // Re-signing a Tauri build ad hoc discards the identity Keychain trusts across updates.
+  const configuredIdentity = process.env.APPLE_SIGNING_IDENTITY?.trim() || tauriConf.bundle?.macOS?.signingIdentity;
   if (!configuredIdentity) {
     console.log('\n3. Applying local ad-hoc code signature with entitlements for seamless macOS launch...');
     const entitlementsPath = resolve(ROOT_DIR, 'src-tauri/Entitlements.plist');

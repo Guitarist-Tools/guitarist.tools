@@ -2,7 +2,7 @@ import type { MetronomeSound } from '../domain/types';
 
 /**
  * Synthesizes a single drift-free metronome click at an exact Web Audio clock timestamp.
- * Shared by both the standalone practice metronome and the Track Extraction Smart Metronome.
+ * The scheduler can disconnect the returned envelope to cancel a future click.
  */
 export function triggerMetronomeClick(
   ctx: AudioContext,
@@ -12,7 +12,7 @@ export function triggerMetronomeClick(
   soundType: MetronomeSound,
   isAccent: boolean,
   isBeat: boolean,
-): void {
+): GainNode | undefined {
   if (gain <= 0) return;
 
   const envelope = ctx.createGain();
@@ -40,7 +40,7 @@ export function triggerMetronomeClick(
     };
     osc.start(time);
     osc.stop(time + 0.06);
-    return;
+    return envelope;
   }
 
   if (soundType === 'cowbell') {
@@ -78,7 +78,7 @@ export function triggerMetronomeClick(
       osc.start(time);
       osc.stop(time + 0.1);
     }
-    return;
+    return envelope;
   }
 
   const osc = ctx.createOscillator();
@@ -98,4 +98,5 @@ export function triggerMetronomeClick(
   };
   osc.start(time);
   osc.stop(time + 0.05);
+  return envelope;
 }

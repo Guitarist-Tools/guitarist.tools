@@ -35,7 +35,12 @@ def build_beat_map(
     if len(clean_beats) < 2:
         return _empty_beat_map(duration_seconds, engine, model, analyzed_at, resolved_overrides)
 
-    clean_downbeats = _sanitize_sorted_times(downbeat_times, duration_seconds)
+    # The beat-spacing filter assumes a steady pulse. Applying it to barlines
+    # discards real short measures (e.g. 2/4 between 5/4 bars). Instead snap
+    # and deduplicate downbeats against the already cleaned pulse train.
+    clean_downbeats = sorted(
+        float(t) for t in downbeat_times if np.isfinite(t) and 0 <= t <= duration_seconds + 0.05
+    )
     downbeat_indices = _match_downbeat_indices(clean_beats, clean_downbeats)
     local_bpms = _compute_smoothed_bpms(clean_beats)
     markers = _assign_bars_and_markers(clean_beats, downbeat_indices, local_bpms)
@@ -225,7 +230,10 @@ def _build_tempo_segments(markers: Sequence[BeatMarker]) -> tuple[TempoSegment, 
     for bar in bars[1:]:
         current_bpm = _mean_bar_bpm(seg_bars)
         candidate_bpm = _mean_bar_bpm([bar])
-        same_meter = seg_bars[0][0].beats_per_bar == bar[0].beats_per_bar
+        same_meter = (
+            seg_bars[0][0].beats_per_bar == bar[0].beats_per_bar
+            and seg_bars[0][0].beat_unit == bar[0].beat_unit
+        )
         within_bpm = abs(candidate_bpm - current_bpm) < SEGMENT_BPM_DELTA_THRESHOLD
         if same_meter and within_bpm:
             seg_bars.append(bar)
@@ -251,6 +259,7 @@ def _finalize_segment(bars: Sequence[Sequence[BeatMarker]]) -> TempoSegment:
         end_bar=bars[-1][0].bar_index,
         average_bpm=round(float(np.median([m.local_bpm for m in all_markers])), 1),
         beats_per_bar=bars[0][0].beats_per_bar,
+        beat_unit=bars[0][0].beat_unit,
     )
 
 

@@ -160,6 +160,43 @@ describe('StemTrackRow & SmartMetronomeBar controls', () => {
     expect(html).not.toContain('disabled=""');
   });
 
+  it('shows the current written meter and protects manually edited beat maps', () => {
+    const html = renderWithProviders(
+      createElement(SmartMetronomeBar, {
+        duration: SAMPLE_BEAT_MAP.duration_seconds,
+        onFixedChange: () => {},
+        beatMap: {
+          ...SAMPLE_BEAT_MAP,
+          grid: { pulses: [], meters: [], boundaries: [], section_edges: [] },
+        },
+        effectiveBeats: [{
+          time: 0, barIndex: 1, beatInBar: 1, isDownbeat: true, localBpm: 200,
+          beatsPerBar: 7, beatUnit: 8, groupStart: true, groupOnly: true, accent: 'accent',
+        }],
+        getCurrentTime: () => 0,
+        subscribeTime: () => () => {},
+        isPlaying: false,
+        isLoadingBeatMap: false,
+        isAnalyzing: false,
+        analysisError: null,
+        settings: {
+          enabled: true, volume: 1, soundType: 'woodblock', subdivision: 1, accentDownbeat: true,
+        },
+        onSettingsChange: () => {},
+        onAnalyze: async () => {},
+        onEditGrid: () => {},
+        onUpdateOverrides: () => {},
+        onResetOverrides: () => {},
+      }),
+    );
+    expect(html).toContain('Bar 2 · 7/8');
+    expect(html).toContain('Group starts only');
+    expect(html).toContain('Edit beat grid');
+    expect(html).toContain('Detect beats again');
+    expect(html).not.toContain('Shift Beat 1');
+    expect(html).not.toContain('Metronome subdivision');
+  });
+
   it('renders editable metronome volume and visible sound reset button in SmartMetronomeBar', () => {
     const settings: SmartMetronomeSettings = {
       enabled: true,
@@ -170,6 +207,8 @@ describe('StemTrackRow & SmartMetronomeBar controls', () => {
     };
     const html = renderWithProviders(
       createElement(SmartMetronomeBar, {
+        duration: SAMPLE_BEAT_MAP.duration_seconds,
+        onFixedChange: () => {},
         beatMap: SAMPLE_BEAT_MAP,
         effectiveBeats: [],
         getCurrentTime: () => 0,

@@ -155,29 +155,14 @@ describe('mobile recording API lifecycle & SSR components', () => {
   });
 
   describe('Batch 4 recorder & review guards', () => {
-    const origWindow = globalThis.window;
-
     afterEach(() => {
-      Object.defineProperty(globalThis, 'window', { value: origWindow, configurable: true });
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
     });
 
-    it('preserves beatsPerBar = 3 across retryRecording count-in cycles', async () => {
-      let intervalCb: (() => void) | null = null;
-      let nextTimerId = 1;
-      const cleared: number[] = [];
-      Object.defineProperty(globalThis, 'window', {
-        value: {
-          setInterval: vi.fn((cb: () => void) => {
-            intervalCb = cb;
-            return nextTimerId++;
-          }),
-          clearInterval: vi.fn((id: number) => {
-            cleared.push(id);
-          }),
-        },
-        configurable: true,
-      });
-
+    function countInHarness() {
+      vi.useFakeTimers();
+      vi.stubGlobal('window', globalThis);
       const onRecordingStarted = vi.fn();
       let hook!: UseMobileRecorderReturn;
       function HookHarness() {
@@ -185,26 +170,46 @@ describe('mobile recording API lifecycle & SSR components', () => {
         return null;
       }
       renderToStaticMarkup(<HookHarness />);
+      return { hook, onRecordingStarted };
+    }
 
+    it('preserves beatsPerBar = 3 across retryRecording count-in cycles', async () => {
+      const { hook, onRecordingStarted } = countInHarness();
       await hook.startRecording({ source: 'rig_jam', captureMode: 'rig_di', bpm: 120 }, 1, 3);
-      expect(intervalCb).not.toBeNull();
-
-      // Restart via retryRecording before capture finishes — must keep beatsPerBar = 3 (3 ticks, NOT 4)
-      intervalCb = null;
+      await vi.advanceTimersByTimeAsync(750);
       await hook.retryRecording();
-      expect(cleared.length).toBeGreaterThanOrEqual(1);
-      expect(intervalCb).not.toBeNull();
-
-      const tick = intervalCb!;
-      // Beat 1 & Beat 2 stay in count-in; Beat 3 triggers capture start
-      tick();
-      tick();
+      await vi.advanceTimersByTimeAsync(1499);
       expect(onRecordingStarted).not.toHaveBeenCalled();
-
-      tick();
-      await new Promise((r) => setTimeout(r, 20));
+      await vi.advanceTimersByTimeAsync(1);
       expect(onRecordingStarted).toHaveBeenCalledTimes(1);
       await hook.discardRecording();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each([
+      { bpm: 300.5, bars: 2, beats: 7 },
+      { bpm: 32.5, bars: 1, beats: 1 },
+      { bpm: 126.25, bars: 2, beats: 13 },
+    ])('counts $bars × $beats written pulses at $bpm BPM without rounding each tick', async ({ bpm, bars, beats }) => {
+      const { hook, onRecordingStarted } = countInHarness();
+      await hook.startRecording({ source: 'song_take', captureMode: 'rig_mix', bpm }, bars, beats);
+      const duration = Math.ceil(bars * beats * 60_000 / bpm);
+      await vi.advanceTimersByTimeAsync(duration - 1);
+      expect(onRecordingStarted).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(onRecordingStarted).toHaveBeenCalledTimes(1);
+      await hook.discardRecording();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('cancels a pending song count-in before the next take', async () => {
+      const { hook, onRecordingStarted } = countInHarness();
+      await hook.startRecording({ source: 'song_take', captureMode: 'rig_mix', bpm: 240 }, 1, 7);
+      await vi.advanceTimersByTimeAsync(500);
+      await hook.discardRecording();
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(onRecordingStarted).not.toHaveBeenCalled();
     });
 
     it('enforces headphones / interface safety guard in ensureSongRigArmedForRecording', async () => {

@@ -16,11 +16,14 @@ from starlette.concurrency import run_in_threadpool
 from starlette.types import Receive, Scope, Send
 
 from app.config import AppSettings, supports_roformer_six_stem
+from app.engines.beat_grid import preview_beat_grid
 from app.engines.beat_tracker import BeatTracker
 from app.engines.tab_extractor.types import ExtractionStrategy, InstrumentKind
 from app.engines.torch_runtime import detect_accelerator_label
-from app.errors import FileTooLargeError, JobBusyError, JobNotFoundError, StemNotFoundError
+from app.errors import FileTooLargeError, JobBusyError, JobNotFoundError, StemNotFoundError, TracksError
 from app.models import (
+    BeatGridPreview,
+    BeatGridRequest,
     BeatMap,
     BeatMapOverridesPatch,
     JobMetadataPatch,
@@ -234,9 +237,28 @@ def build_jobs_router(
         return store.load_beat_map(job_id)
 
     @router.post("/jobs/{job_id}/beat-map", response_model=BeatMap)
-    def analyze_beat_map(job_id: str, force: bool = False) -> BeatMap:
+    def analyze_beat_map(
+        job_id: str, force: bool = False, replace_revision: int | None = None
+    ) -> BeatMap:
         """Run AI beat & downbeat analysis on demand for an existing extracted track."""
-        return worker.analyze_existing_job(job_id, force=force)
+        return worker.analyze_existing_job(job_id, force=force, replace_revision=replace_revision)
+
+    @router.post("/jobs/{job_id}/beat-map/preview", response_model=BeatGridPreview)
+    def preview_grid(job_id: str, body: BeatGridRequest) -> BeatGridPreview:
+        """Render the draft or suggest new barlines without modifying the song."""
+        return preview_beat_grid(store.load_beat_map(job_id), body)
+
+    @router.put("/jobs/{job_id}/beat-map", response_model=BeatMap)
+    def save_grid(job_id: str, body: BeatGridRequest) -> BeatMap:
+        """Commit an explicit grid only. Inference is always previewed first."""
+        if body.reanalyze:
+            raise TracksError("Preview re-analysis before saving.", 422)
+        preview = preview_grid(job_id, body)
+        if preview.conflicts:
+            raise TracksError(preview.conflicts[0], 422)
+        updated = preview.map.model_copy(update={"revision": body.revision + 1})
+        broker.publish(store.save_beat_map(job_id, updated, expected_revision=body.revision))
+        return updated
 
     @router.patch("/jobs/{job_id}/beat-map", response_model=BeatMap)
     def update_beat_map_overrides(

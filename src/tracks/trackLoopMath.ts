@@ -19,6 +19,7 @@ export interface ElapsedSongSlice {
 }
 
 export const MIN_TRACK_LOOP_SEC = 0.25;
+const LOOP_EDGE_EPSILON_SEC = 1e-9;
 
 /** Orders and clamps a loop selection to [0, duration], optionally snapping to bar downbeats. */
 export function normalizeTrackLoopRange(
@@ -156,15 +157,34 @@ export function mapElapsedToSongPosition(
   const safeElapsed = Math.max(0, elapsedSec);
   const rawPos = startOffset + safeElapsed;
 
-  if (!loopRange || loopRange.endTime <= loopRange.startTime || rawPos < loopRange.endTime) {
+  if (!loopRange || loopRange.endTime <= loopRange.startTime ||
+      rawPos < loopRange.endTime - LOOP_EDGE_EPSILON_SEC) {
     return { songTime: rawPos, passNumber: 1 };
   }
 
   const loopLen = loopRange.endTime - loopRange.startTime;
   const pastStart = rawPos - loopRange.startTime;
-  const completedLoops = Math.floor(pastStart / loopLen);
-  const songTime = loopRange.startTime + (pastStart - completedLoops * loopLen);
+  // Fractional beat periods can land a few ulps either side of the wrap.
+  // Return A exactly so half-open click windows include it and exclude B.
+  const completedLoops = Math.floor((pastStart + LOOP_EDGE_EPSILON_SEC) / loopLen);
+  const remainder = pastStart - completedLoops * loopLen;
+  const songTime = loopRange.startTime + (remainder < LOOP_EDGE_EPSILON_SEC ? 0 : remainder);
   return { songTime, passNumber: completedLoops + 1 };
+}
+
+/** Move the transport without changing either loop edge or the beat grid. */
+export function nudgeSongPosition(
+  position: number,
+  delta: number,
+  loop: TrackLoopRange | null,
+  duration: number,
+): number {
+  const target = position + delta;
+  if (loop && position >= loop.startTime && loop.endTime > loop.startTime) {
+    const span = loop.endTime - loop.startTime;
+    return target - Math.floor((target - loop.startTime) / span) * span;
+  }
+  return clamp(target, 0, duration);
 }
 
 /**
@@ -190,28 +210,20 @@ export function splitElapsedWindowForLoop(
 
   const slices: ElapsedSongSlice[] = [];
   let cursorElapsed = elapsedStart;
+  let { songTime } = mapElapsedToSongPosition(startOffset, elapsedStart, loopRange);
 
-  while (cursorElapsed < elapsedEnd - 1e-6) {
-    const { songTime } = mapElapsedToSongPosition(startOffset, cursorElapsed, loopRange);
+  while (cursorElapsed < elapsedEnd - LOOP_EDGE_EPSILON_SEC) {
     const remainingElapsed = elapsedEnd - cursorElapsed;
     const distToEnd = loopRange.endTime - songTime;
-
-    if (songTime < loopRange.endTime && distToEnd > 1e-6 && remainingElapsed > distToEnd) {
-      slices.push({
-        songStart: songTime,
-        songEnd: loopRange.endTime,
-        audioElapsedStart: cursorElapsed,
-      });
-      cursorElapsed += distToEnd;
-      continue;
-    }
-
+    const wraps = remainingElapsed >= distToEnd - LOOP_EDGE_EPSILON_SEC;
     slices.push({
       songStart: songTime,
-      songEnd: songTime + remainingElapsed,
+      songEnd: wraps ? loopRange.endTime : songTime + remainingElapsed,
       audioElapsedStart: cursorElapsed,
     });
-    break;
+    if (!wraps || cursorElapsed + distToEnd <= cursorElapsed) break;
+    cursorElapsed += distToEnd;
+    songTime = loopRange.startTime;
   }
 
   return slices;

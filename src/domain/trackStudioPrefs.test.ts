@@ -21,6 +21,7 @@ describe('trackStudioPrefs', () => {
     expect(prefs.recordedGuitarGain).toBe(DEFAULT_TRACK_STUDIO_PREFS.recordedGuitarGain);
     expect(prefs.recordedBackingGain).toBe(DEFAULT_TRACK_STUDIO_PREFS.recordedBackingGain);
     expect(prefs.trackMixByJobId).toEqual({});
+    expect(prefs.fixedMetronomeByJobId).toEqual({});
   });
 
   it('clamps out-of-range slider values and preserves valid per-track stem mixes', () => {
@@ -90,6 +91,36 @@ describe('trackStudioPrefs', () => {
     expect(prefs.smartMetronomeAccentDownbeat).toBe(false);
     expect(prefs.syncedTabOffsetByJobId).toEqual({ 'job-a': -0.15, 'job-b': 2 });
     expect(prefs.syncedTabKeyByJobId).toEqual({ 'job-a': 'tab-1' });
+  });
+
+  it('remembers Fixed mode and timing independently for each song, even with the click off', () => {
+    const fixedMetronomeByJobId = {
+      a: { enabled: true, bpm: 126, firstDownbeat: 0.396, beatsPerBar: 4, beatUnit: 4 },
+      b: { enabled: false, bpm: 92.36, firstDownbeat: 12.34, beatsPerBar: 7, beatUnit: 8 },
+    };
+    const prefs = normalizeTrackStudioPreferences({ fixedMetronomeByJobId, smartMetronomeEnabled: false });
+    expect(prefs.smartMetronomeEnabled).toBe(false);
+    expect(prefs.fixedMetronomeByJobId).toEqual(fixedMetronomeByJobId);
+    expect(normalizeTrackStudioPreferences({ smartMetronomeEnabled: true }).fixedMetronomeByJobId).toEqual({});
+  });
+
+  it('normalizes fixed timing and meter without enabling invalid or incomplete settings', () => {
+    const prefs = normalizeTrackStudioPreferences({
+      fixedMetronomeByJobId: {
+        low: { enabled: 'true', bpm: 12, firstDownbeat: -1, beatsPerBar: 0, beatUnit: 3 },
+        high: { bpm: 500, firstDownbeat: 0.1236, beatsPerBar: 99, beatUnit: 32 },
+        decimal: { bpm: 77.126, firstDownbeat: 1.2341, beatsPerBar: 6.7, beatUnit: 16 },
+        corrupt: { enabled: true, bpm: 96, firstDownbeat: Infinity },
+        missing: { firstDownbeat: 0 },
+        badTempo: { bpm: NaN, firstDownbeat: 0 },
+        empty: null,
+      },
+    });
+    expect(prefs.fixedMetronomeByJobId).toEqual({
+      low: { enabled: false, bpm: 30, firstDownbeat: 0, beatsPerBar: 1, beatUnit: 4 },
+      high: { enabled: false, bpm: 300, firstDownbeat: 0.124, beatsPerBar: 32, beatUnit: 32 },
+      decimal: { enabled: false, bpm: 77.13, firstDownbeat: 1.234, beatsPerBar: 7, beatUnit: 16 },
+    });
   });
 
   it('persists extraction upload defaults and song speed ramp with bounds clamping', () => {

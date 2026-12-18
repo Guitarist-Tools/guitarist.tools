@@ -4,6 +4,7 @@ import type { TabBar, TabTrackRole } from '../domain/tabModel';
 import { extractEmbeddedId3Artwork } from './id3Artwork';
 import type { TabSyncResult } from './tabSyncMath';
 import type {
+  BeatGrid,
   BeatMap,
   BeatMapOverridesPatch,
   ReseparateTrackOptions,
@@ -50,7 +51,8 @@ export async function subscribeTracksSetupLogs(onLog: (line: string) => void): P
 
 async function parseErrorMessage(response: Response): Promise<string> {
   try {
-    const payload = (await response.json()) as { detail?: string };
+    const payload = (await response.json()) as { detail?: string | { msg: string }[] };
+    if (Array.isArray(payload.detail)) return payload.detail.map(issue => issue.msg).join(' ');
     return payload.detail ?? `Request failed with status ${response.status}`;
   } catch {
     return `Request failed with status ${response.status}`;
@@ -397,21 +399,74 @@ export async function fetchTrackBeatMap(
   return (await response.json()) as BeatMap;
 }
 
+export class BeatMapConflictError extends Error {}
+
+async function readBeatMapResponse<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    const message = await parseErrorMessage(response);
+    throw response.status === 409 ? new BeatMapConflictError(message) : new Error(message);
+  }
+  return response.json();
+}
+
 /** Runs on-demand AI beat tracking (Beat This! final0) for an existing extracted track. */
 export async function analyzeTrackBeatMap(
   apiBaseUrl: string,
   jobId: string,
   force = false,
+  replaceRevision?: number,
 ): Promise<BeatMap> {
-  const query = force ? '?force=true' : '';
+  const query = force ? '?force=true' + (replaceRevision == null ? '' : '&replace_revision=' + replaceRevision) : '';
   const response = await fetch(
     `${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}/beat-map${query}`,
     { method: 'POST' },
   );
-  if (!response.ok) {
-    throw new Error(await parseErrorMessage(response));
-  }
-  return (await response.json()) as BeatMap;
+  return readBeatMapResponse(response);
+}
+
+export interface GridPreview {
+  readonly example_used?: boolean;
+  readonly map: BeatMap;
+  readonly conflicts: readonly string[];
+}
+
+export interface GridRequest {
+  readonly revision: number;
+  readonly grid: BeatGrid;
+}
+
+export interface BeatGridExample {
+  example_start: number;
+  example_end: number;
+}
+
+export async function previewBeatGrid(
+  apiBaseUrl: string, jobId: string, request: GridRequest, reanalyze: boolean, signal: AbortSignal,
+  example?: BeatGridExample,
+): Promise<GridPreview> {
+  const response = await fetch(
+    apiBaseUrl + '/jobs/' + encodeURIComponent(jobId) + '/beat-map/preview',
+    {
+      method: 'POST', signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...request, reanalyze, ...example }),
+    },
+  );
+  return readBeatMapResponse(response);
+}
+
+export async function saveBeatGrid(
+  apiBaseUrl: string, jobId: string, request: GridRequest,
+): Promise<BeatMap> {
+  const response = await fetchWithTimeout(
+    apiBaseUrl + '/jobs/' + encodeURIComponent(jobId) + '/beat-map',
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    },
+  );
+  return readBeatMapResponse(response);
 }
 
 /** Persists user feel multiplier, downbeat phase, or timing offset overrides on a BeatMap. */
@@ -425,10 +480,7 @@ export async function updateTrackBeatMapOverrides(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
   });
-  if (!response.ok) {
-    throw new Error(await parseErrorMessage(response));
-  }
-  return (await response.json()) as BeatMap;
+  return readBeatMapResponse(response);
 }
 
 /** Synchronizes existing guitar or bass tablature bars to a separated track's real audio timeline. */

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import json
 import numpy as np
+import pytest
 import soundfile as sf
 
 from app.engines.tab_extractor.tab_sync import (
@@ -265,6 +266,43 @@ def _build_synthetic_features_for_bars(
         "fps": fps,
         "duration_sec": total_dur,
     }
+
+
+@pytest.mark.parametrize("beats,unit,step,tail", [(4, 4, 0.5, 0), (7, 8, 0.25, 1)])
+def test_edited_grid_covers_last_written_beat(
+    tmp_path: Path, beats: int, unit: int, step: float, tail: float,
+) -> None:
+    roots = [40, 43, 45, 47]
+    bar_sec = beats * step
+    audio = _synth_guitar_riff([(m, bar_sec) for m in roots], sr=HSMM_SR, tail_silence_sec=tail)
+    sf.write(tmp_path / "guitar.wav", audio, HSMM_SR)
+    markers = [
+        {"time": i * step, "is_downbeat": i % beats == 0, "beat_unit": unit}
+        for i in range(len(roots) * beats)
+    ]
+    (tmp_path / "beat_map.json").write_text(json.dumps({
+        "grid": {"pulses": markers}, "revision": 1, "beats": markers, "dominant_beats_per_bar": beats,
+    }))
+    bars = [
+        {
+            "beats": beats, "beatType": unit, "stepsPerBar": beats,
+            "columns": [{"stepInBar": 0, "notes": [{"midiNote": m, "durationSteps": beats}]}],
+        }
+        for m in roots
+    ]
+    result = sync_tab_to_track_dir(tmp_path, bars)
+    assert [(b.start_sec, b.end_sec) for b in result.bars] == [
+        (i * bar_sec, (i + 1) * bar_sec) for i in range(len(roots))
+    ]
+    assert result.alignment_mode == "measure_locked"
+    assert result.song_measures_count == len(roots)
+
+
+def test_beat_free_tab_fallback_uses_quarter_note_bpm_for_mixed_meters() -> None:
+    _, spans = synthesize_tab_sync_features(
+        [{"beats": 4}, {"beats": 7, "beatType": 8}], default_bpm=120, fps=40
+    )
+    assert spans == [(0, 80), (80, 150)]
 
 
 def test_apply_beat_map_overrides_and_rescale_beat_grid() -> None:

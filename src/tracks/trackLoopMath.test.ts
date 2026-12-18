@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildEffectiveBeats } from './beatMapMath';
+import { buildEffectiveBeats, buildFixedBeats, buildScheduledClickEvents } from './beatMapMath';
 import {
   formatLoopBarRange,
   mapElapsedToSongPosition,
   normalizeTrackLoopRange,
+  nudgeSongPosition,
   resizeTrackLoopBoundary,
   resolveTrackPlayStart,
   resolveTrackSeekWithLoop,
@@ -39,6 +40,31 @@ function makeBeatMap(): BeatMap {
 }
 
 describe('trackLoopMath', () => {
+  it('clicks A exactly once and excludes B across fractional loop boundaries', () => {
+    const beats = buildFixedBeats({ bpm: 126, firstDownbeat: 0.396, beatsPerBar: 4, beatUnit: 4 }, 5);
+    const loop = { startTime: beats[0]!.time, endTime: beats[4]!.time };
+    const span = loop.endTime - loop.startTime;
+    for (let pass = 1; pass <= 100; pass++) {
+      const edge = pass * span;
+      for (const split of [edge - 0.01, edge, edge + 0.01]) {
+        const slices = [
+          ...splitElapsedWindowForLoop(loop.startTime, edge - 0.02, split, loop),
+          ...splitElapsedWindowForLoop(loop.startTime, split, edge + 0.02, loop),
+        ];
+        const clicks = slices.flatMap(s => buildScheduledClickEvents(beats, 1, s.songStart, s.songEnd));
+        expect(clicks.map(c => c.time)).toEqual([loop.startTime]);
+      }
+    }
+  });
+
+  it('nudges within song bounds, wrapping in both directions inside a loop', () => {
+    const loop = { startTime: 4, endTime: 6 };
+    expect(nudgeSongPosition(0, -0.02, null, 12)).toBe(0);
+    expect(nudgeSongPosition(11.99, 0.02, null, 12)).toBe(12);
+    expect(nudgeSongPosition(4.01, -0.02, loop, 12)).toBeCloseTo(5.99);
+    expect(nudgeSongPosition(5.99, 0.02, loop, 12)).toBeCloseTo(4.01);
+    expect(nudgeSongPosition(1, -0.02, loop, 12)).toBeCloseTo(0.98);
+  });
   it('normalizes reversed loop bounds and snaps to bar downbeats when requested', () => {
     const beats = buildEffectiveBeats(makeBeatMap());
     const snapped = normalizeTrackLoopRange(5.8, 2.2, 10, beats);

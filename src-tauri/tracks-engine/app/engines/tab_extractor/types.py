@@ -89,6 +89,7 @@ class BarGrid:
     bpm: float
     steps_per_bar: int
     slot_times: tuple[float, ...]
+    beat_unit: int = 4
 
 
 @dataclass(frozen=True)
@@ -163,6 +164,7 @@ class TabBarData:
     start_sec: float
     end_sec: float
     columns: tuple[TabColumnData, ...]
+    beat_unit: int = 4
 
     def to_frontend_dict(self) -> dict[str, object]:
         return {
@@ -170,6 +172,7 @@ class TabBarData:
             "barNumber": self.index + 1,
             "stepsPerBar": self.steps_per_bar,
             "beats": self.beats,
+            **({"beatType": self.beat_unit} if self.beat_unit != 4 else {}),
             "bpm": round(self.bpm, 1),
             "columns": [col.to_frontend_dict() for col in self.columns],
         }

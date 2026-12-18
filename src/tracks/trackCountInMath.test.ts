@@ -116,6 +116,17 @@ describe('trackCountInMath', () => {
     expect(songStartAt + 0.18).toBeCloseTo(plan.totalDurationSec, 5);
   });
 
+  it('keeps a fixed click in phase through a long intro at different practice speeds', () => {
+    const beats = [{ ...makeBeat(1.35, 120, 4, 0), fixed: true }];
+    for (const rate of [0.5, 1, 1.5]) {
+      const plan = buildCountInPlan(beats, 0, 120, 4, 1, rate)!;
+      const firstHit = plan.totalDurationSec - plan.leadInOffsetSec + beats[0]!.time / rate;
+      expect(firstHit / plan.beatDurationSec).toBeCloseTo(6);
+    }
+    // No steady pulse can be assumed across gaps in a detected beat map.
+    expect(buildCountInPlan([makeBeat(1.35, 120, 4, 0)], 0)!.leadInOffsetSec).toBe(0);
+  });
+
   it('scales count-in BPM, lead-in offset, and loop pass playhead cleanly at slowed-down playback rates', () => {
     const beats: EffectiveBeat[] = [makeBeat(0.2, 160, 4, 0)];
     const plan = buildCountInPlan(beats, 0, 160, 4, 1, 0.5)!;
@@ -232,5 +243,49 @@ describe('trackCountInMath', () => {
     expect(computePitchRestorerLatencySec(0.75, 48000)).toBeCloseTo(expected75, 6);
     // At 1.25x (pitchRatio = 0.8): baseDelay = 704; midDelay = 704 - 1024 * (-0.2) = 908.8
     expect(computePitchRestorerLatencySec(1.25, 48000)).toBeCloseTo(908.8 / 48000, 6);
+  });
+});
+
+describe('counting into a written meter', () => {
+  it('keeps all nine eighths in 9/8 at double speed while clicking only group starts', () => {
+    const beats = Array.from({ length: 9 }, (_, i): EffectiveBeat => ({
+      ...makeBeat(i * 0.25, 240, 9, 0),
+      beatUnit: 8,
+      isDownbeat: i === 0,
+      beatInBar: i + 1,
+      groupOnly: true,
+      groupStart: i % 3 === 0,
+      accent: i === 3 ? 'normal' : 'accent',
+    }));
+    const plan = buildCountInPlan(beats, 0, 120, 4, 2, 2)!;
+    expect(plan.totalBeats).toBe(18);
+    expect(plan.totalDurationSec).toBeCloseTo(2.25);
+    expect(plan.clicks.map(c => c.offsetSeconds)).toEqual([0, 0.375, 0.75, 1.125, 1.5, 1.875]);
+    expect(plan.clicks.map(c => c.isAccent)).toEqual([true, false, true, true, false, true]);
+    expect(getCountInLiveState(1.05, 0, plan)?.currentBeat).toBe(9);
+  });
+
+  it('keeps fast written units in phase without firing click bursts', () => {
+    const pulse: EffectiveBeat = { ...makeBeat(0, 1200, 8, 0), accent: 'accent', beatUnit: 32 };
+    const plan = buildCountInPlan([pulse], 0, 120, 4, 1, 2)!;
+    expect(plan.totalDurationSec).toBeCloseTo(0.2);
+    expect(plan.clicks.map(c => c.beatInBar)).toEqual([1, 3, 5, 7]);
+  });
+
+  it('switches count-in patterns on the new bar and keeps muted positions silent', () => {
+    const beats = [
+      makeBeat(0, 120, 4, 0),
+      ...Array.from({ length: 5 }, (_, i): EffectiveBeat => ({
+        ...makeBeat(2 + 0.25 * i, 240, 5, 1),
+        beatUnit: 8,
+        beatInBar: i + 1,
+        isDownbeat: i === 0,
+        accent: i === 2 ? 'off' : i === 3 ? 'accent' : 'normal',
+      })),
+    ];
+    const plan = buildCountInPlan(beats, 2)!;
+    expect(plan.clicks.map(c => c.beatInBar)).toEqual([1, 2, 4, 5]);
+    expect(plan.clicks.map(c => c.isAccent)).toEqual([false, false, true, false]);
+    expect(plan.totalDurationSec).toBeCloseTo(1.25);
   });
 });

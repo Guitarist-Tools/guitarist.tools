@@ -44,6 +44,14 @@ vi.mock('react', async () => {
   const actual = await vi.importActual<typeof import('react')>('react');
   return {
     ...actual,
+    useMemo: <T,>(factory: () => T, deps: readonly unknown[]) => {
+      const idx = hookState.index++;
+      const prev = hookState.slots[idx] as { value: T; deps: readonly unknown[] } | undefined;
+      if (prev && !depsChanged(prev.deps, deps)) return prev.value;
+      const value = factory();
+      hookState.slots[idx] = { value, deps };
+      return value;
+    },
     useRef: <T,>(init: T) => {
       const idx = hookState.index++;
       if (!(idx in hookState.slots)) {
@@ -90,8 +98,8 @@ vi.mock('react', async () => {
 const mockCreatePitchPreservingNode = vi.fn();
 const mockLoadAndDecodeStems = vi.fn();
 
-vi.mock('./pitchPreservingWorkletSource', () => ({
-  computePitchRestorerLatencySec: () => 0,
+vi.mock('./pitchPreservingWorkletSource', async importOriginal => ({
+  ...await importOriginal<typeof import('./pitchPreservingWorkletSource')>(),
   createPitchPreservingNode: (...args: unknown[]) => mockCreatePitchPreservingNode(...args),
 }));
 
@@ -102,6 +110,7 @@ vi.mock('./audioWaveforms', () => ({
 }));
 
 import { useMultiTrackAudio, type MultiTrackAudioController } from './useMultiTrackAudio';
+import { TrackBeatScheduler } from './trackBeatScheduler';
 
 interface FakeAudioParam {
   value: number;
@@ -128,6 +137,7 @@ class FakeAudioContext {
 
   public state: AudioContextState;
   public currentTime = 1.0;
+  public readonly starts: { when: number; offset: number }[] = [];
   public sampleRate = 48_000;
   public destination = {};
   public resume = vi.fn(() => {
@@ -176,18 +186,17 @@ class FakeAudioContext {
       onended: null as (() => void) | null,
       connect: vi.fn(),
       disconnect: vi.fn(),
-      start: vi.fn(),
+      start: (when: number, offset?: number) => {
+        // Ignore the one-frame WebKit unlock buffer.
+        if (offset !== undefined) this.starts.push({ when, offset });
+      },
       stop: vi.fn(),
     };
   }
 
-  public createDynamicsCompressor() {
+  public createWaveShaper() {
     return {
-      threshold: createFakeAudioParam(-3),
-      knee: createFakeAudioParam(6),
-      ratio: createFakeAudioParam(8),
-      attack: createFakeAudioParam(0.002),
-      release: createFakeAudioParam(0.05),
+      curve: null,
       connect: vi.fn(),
       disconnect: vi.fn(),
     };
@@ -263,6 +272,7 @@ describe('useMultiTrackAudio WebKit AudioWorklet & resume recovery', () => {
 
   afterEach(() => {
     resetHookState();
+    vi.restoreAllMocks();
     vi.useRealTimers();
     (globalThis as unknown as { AudioContext: typeof AudioContext }).AudioContext =
       originalAudioContext;
@@ -287,6 +297,41 @@ describe('useMultiTrackAudio WebKit AudioWorklet & resume recovery', () => {
 
     expect(mockCreatePitchPreservingNode).toHaveBeenCalledTimes(1);
     expect(mockCreatePitchPreservingNode).toHaveBeenCalledWith(FakeAudioContext.instances[0], 0.75);
+  });
+
+  it('keeps the click and playhead aligned when pitch correction loads during playback', async () => {
+    const rateChange = vi.spyOn(TrackBeatScheduler.prototype, 'setPlaybackRate');
+    RenderMultiTrack('slow');
+    await vi.advanceTimersByTimeAsync(0);
+    const loaded = RenderMultiTrack('slow');
+    loaded.play();
+    const ctx = FakeAudioContext.instances[0]!;
+    ctx.currentTime = ctx.starts[0]!.when + 8;
+    loaded.setPlaybackRate(0.5);
+    ctx.currentTime += 0.1;
+    await Promise.resolve();
+    // At 48 kHz the half-speed worklet adds 1,728 samples of delay.
+    const audibleAt = ctx.currentTime + 1728 / ctx.sampleRate;
+    ctx.currentTime = audibleAt + 1;
+    loaded.togglePlay();
+    expect(loaded.getCurrentTime()).toBeCloseTo(8.55, 6);
+    expect(rateChange).toHaveBeenLastCalledWith(0.5, expect.closeTo(audibleAt, 6), expect.closeTo(8.05, 6));
+    expect(ctx.starts).toHaveLength(1);
+  });
+
+  it('keeps the original clock when pitch correction is unavailable', async () => {
+    mockCreatePitchPreservingNode.mockResolvedValueOnce(null);
+    RenderMultiTrack('direct');
+    await vi.advanceTimersByTimeAsync(0);
+    const loaded = RenderMultiTrack('direct');
+    loaded.play();
+    const ctx = FakeAudioContext.instances[0]!;
+    ctx.currentTime = ctx.starts[0]!.when + 8;
+    loaded.setPlaybackRate(0.5);
+    await Promise.resolve();
+    ctx.currentTime += 1;
+    loaded.togglePlay();
+    expect(loaded.getCurrentTime()).toBeCloseTo(8.5, 6);
   });
 
   it('recycles a wedged AudioContext and launches playback when resume() hangs', async () => {
@@ -315,6 +360,39 @@ describe('useMultiTrackAudio WebKit AudioWorklet & resume recovery', () => {
     expect(recovered.isPlaying).toBe(true);
     expect(recovered.loadError).toBeNull();
   });
+
+  it.each(['stall', 'timeout', 'reject'] as const)(
+    'preserves a single live nudge when the audio clock is replaced after a %s',
+    async failure => {
+      RenderMultiTrack('nudge');
+      await vi.advanceTimersByTimeAsync(0);
+      const loaded = RenderMultiTrack('nudge');
+      loaded.play();
+      const original = FakeAudioContext.instances[0]!;
+      original.currentTime = original.starts[0]!.when + 8;
+      if (failure !== 'stall') {
+        original.state = 'suspended';
+        if (failure === 'timeout') original.resume.mockImplementation(() => new Promise<void>(() => {}));
+        else original.resume.mockRejectedValue(new Error('device changed'));
+      }
+
+      const delta = failure === 'stall' ? 0.02 : -0.02;
+      loaded.nudge(delta);
+      await vi.advanceTimersByTimeAsync(1250);
+      expect(FakeAudioContext.instances).toHaveLength(2);
+      const replacement = FakeAudioContext.instances[1]!;
+      expect(replacement.starts).toHaveLength(1);
+      const recovered = replacement.starts[0]!;
+      expect(recovered.when - replacement.currentTime).toBeLessThan(0.1);
+      if (failure === 'stall') {
+        const launched = original.starts[1]!;
+        expect(launched.offset).toBeCloseTo(8 + delta + launched.when - original.currentTime, 6);
+        expect(recovered.offset).toBeCloseTo(launched.offset, 6);
+      } else {
+        expect(recovered.offset).toBeCloseTo(8 + delta, 6);
+      }
+    },
+  );
 
   it('surfaces loadError if recycled AudioContext resume() also hangs, and clears it on next play', async () => {
     FakeAudioContext.nextInitialState = 'suspended';

@@ -215,6 +215,7 @@ def _resolve_bar_grids(
                 start_sec=max(0.0, bar.start_sec - offset),
                 end_sec=min(duration_sec, bar.end_sec - offset),
                 beats=bar.beats,
+                beat_unit=bar.beat_unit,
                 bpm=bar.bpm,
                 steps_per_bar=bar.steps_per_bar,
                 slot_times=shifted_slots,
@@ -227,7 +228,7 @@ def _compute_median_bpm(
     bar_grids: tuple[BarGrid, ...],
     beat_map: dict[str, Any] | None,
 ) -> float:
-    if beat_map and beat_map.get("median_bpm"):
+    if beat_map and beat_map.get("median_bpm") and not beat_map.get("grid"):
         return float(beat_map["median_bpm"])
     if not bar_grids:
         return 120.0

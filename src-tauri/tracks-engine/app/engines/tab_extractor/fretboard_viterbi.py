@@ -318,6 +318,7 @@ def _assemble_tab_bars(
             index=bar.bar_index,
             steps_per_bar=bar.steps_per_bar,
             beats=bar.beats,
+            beat_unit=bar.beat_unit,
             bpm=bar.bpm,
             start_sec=bar.start_sec,
             end_sec=bar.end_sec,

@@ -1,4 +1,4 @@
-import type { EffectiveBeat } from './beatMapMath';
+import { beatClick, MIN_CLICK_SPACING_SEC, type EffectiveBeat } from './beatMapMath';
 
 export interface CountInClick {
   readonly index: number;
@@ -14,9 +14,8 @@ export interface CountInPlan {
   readonly beatDurationSec: number;
   readonly totalDurationSec: number;
   /**
-   * Seconds between `startSongTime` and the song's first actual beat marker so song audio
-   * begins slightly early (when `leadInOffsetSec > 0`) and Beat 1 of the song lands exactly
-   * one beat after the final count-in click with zero phase jump.
+   * Seconds to start song audio before the count-in ends. For a long fixed-tempo
+   * intro the first click can arrive whole beats later, still on the same pulse.
    */
   readonly leadInOffsetSec: number;
   readonly clicks: readonly CountInClick[];
@@ -192,7 +191,8 @@ export function buildCountInPlan(
 
   let resolvedBpm = fallbackBpm && fallbackBpm > 0 ? fallbackBpm : DEFAULT_COUNT_IN_BPM;
   let resolvedBeatsPerBar =
-    fallbackBeatsPerBar && fallbackBeatsPerBar >= 2 ? fallbackBeatsPerBar : DEFAULT_BEATS_PER_BAR;
+    fallbackBeatsPerBar && fallbackBeatsPerBar >= 1 ? fallbackBeatsPerBar : DEFAULT_BEATS_PER_BAR;
+  let anchor: EffectiveBeat | undefined;
 
   if (effectiveBeats.length > 0) {
     // Pick the beat closest to (or immediately following) the playback start position
@@ -207,11 +207,16 @@ export function buildCountInPlan(
       if (beat.time > startSongTime + 2) break;
     }
     if (match.localBpm > 0) resolvedBpm = match.localBpm;
-    if (match.beatsPerBar >= 2) resolvedBeatsPerBar = match.beatsPerBar;
+    if (match.beatsPerBar >= 1) resolvedBeatsPerBar = match.beatsPerBar;
+    anchor = match;
   }
 
-  const bpm = Math.max(25, Math.min(320, resolvedBpm * safeRate));
-  const beatsPerBar = Math.max(2, Math.min(7, Math.round(resolvedBeatsPerBar)));
+  // A written pulse can be an eighth or a sixteenth. Apply practice speed after
+  // resolving the pulse tempo so the count-in and the first bar stay in phase.
+  const bpm = anchor?.fixed || anchor?.accent != null
+    ? Math.max(1, resolvedBpm * safeRate)
+    : Math.max(25, Math.min(320, resolvedBpm * safeRate));
+  const beatsPerBar = Math.max(1, Math.min(32, Math.round(resolvedBeatsPerBar)));
   const beatDurationSec = 60 / bpm;
   const totalBeats = beatsPerBar * countInBars;
   const totalDurationSec = totalBeats * beatDurationSec;
@@ -223,20 +228,37 @@ export function buildCountInPlan(
     const firstUpcoming = effectiveBeats.find((b) => b.time >= startSongTime - 0.005);
     if (firstUpcoming) {
       const deltaReal = Math.max(0, (firstUpcoming.time - startSongTime) / safeRate);
-      if (deltaReal > 0.005 && deltaReal <= beatDurationSec * 1.15 && deltaReal < totalDurationSec - 0.05) {
+      if (firstUpcoming.fixed) {
+        // Preserve the intro. Only its fractional beat shifts the count-in.
+        const phase = deltaReal % beatDurationSec;
+        leadInOffsetSec = beatDurationSec - phase < 1e-8 ? 0 : phase;
+      } else if (deltaReal > 0.005 && deltaReal <= beatDurationSec * 1.15 && deltaReal < totalDurationSec - 0.05) {
         leadInOffsetSec = deltaReal;
       }
     }
   }
 
+  // Group-only clicks leave silent written beats in place, preserving the full bar duration.
+  const pattern = new Map<number, EffectiveBeat>();
+  if (anchor?.accent != null || anchor?.groupOnly) {
+    for (const beat of effectiveBeats) {
+      if (beat.barIndex === anchor.barIndex) pattern.set(beat.beatInBar, beat);
+    }
+  }
   const clicks: CountInClick[] = [];
   for (let i = 0; i < totalBeats; i++) {
     const beatInBar = (i % beatsPerBar) + 1;
+    const beat = pattern.get(beatInBar);
+    const click = beat ? beatClick(beat) : beatInBar === 1 ? 'accent' : 'normal';
+    if (click === 'off' || (!beat && anchor?.groupOnly)) continue;
+    const offsetSeconds = i * beatDurationSec;
+    const previous = clicks.at(-1);
+    if (previous && offsetSeconds - previous.offsetSeconds < MIN_CLICK_SPACING_SEC) continue;
     clicks.push({
       index: i,
       beatInBar,
-      isAccent: beatInBar === 1,
-      offsetSeconds: i * beatDurationSec,
+      isAccent: click === 'accent',
+      offsetSeconds,
     });
   }
 

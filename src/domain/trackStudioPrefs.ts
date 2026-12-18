@@ -14,6 +14,18 @@ import type { Subdivision } from './types';
 
 export type TrackGuitarMixPreference = 'split' | 'combined';
 
+export const FIXED_BEAT_UNITS = [2, 4, 8, 16, 32] as const;
+
+export interface FixedMetronome {
+  /** Selects the fixed grid for this song. Click power is a separate setting. */
+  readonly enabled: boolean;
+  readonly bpm: number;
+  /** Song time in seconds. */
+  readonly firstDownbeat: number;
+  readonly beatsPerBar: number;
+  readonly beatUnit: number;
+}
+
 export interface TrackMixPreset {
   readonly masterVolume: number;
   readonly playbackRate?: number;
@@ -73,6 +85,7 @@ export interface TrackStudioPreferences {
   readonly defaultSplitGuitar: boolean;
   /** Saved Auto-Speed Ramp configuration for Songs Studio playback. */
   readonly songSpeedRamp: SpeedRampConfig;
+  readonly fixedMetronomeByJobId: Readonly<Record<string, FixedMetronome>>;
   /** Per-song Synced Tab timing nudge offset in seconds. */
   readonly syncedTabOffsetByJobId: Readonly<Record<string, number>>;
   /** Per-song manually selected tab source key. */
@@ -100,6 +113,7 @@ export const DEFAULT_TRACK_STUDIO_PREFS: TrackStudioPreferences = {
   defaultOutputFormat: 'wav',
   defaultSplitGuitar: true,
   songSpeedRamp: createDefaultPercentRampConfig(SONG_SPEED_RAMP_BOUNDS),
+  fixedMetronomeByJobId: {},
   syncedTabOffsetByJobId: {},
   syncedTabKeyByJobId: {},
   songPracticeByJobId: {},
@@ -184,10 +198,26 @@ export function normalizeTrackMixPreset(raw: unknown): TrackMixPreset | null {
   };
 }
 
+function normalizeFixedMetronome(raw: unknown): FixedMetronome | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { enabled, bpm, firstDownbeat, beatsPerBar, beatUnit } = raw as Partial<FixedMetronome>;
+  if (typeof bpm !== 'number' || !Number.isFinite(bpm) ||
+      typeof firstDownbeat !== 'number' || !Number.isFinite(firstDownbeat) ||
+      firstDownbeat > Number.MAX_SAFE_INTEGER / 1000) return null;
+  return {
+    enabled: enabled === true,
+    bpm: Math.round(clampFinite(bpm, 30, 300, 120) * 100) / 100,
+    firstDownbeat: Math.max(0, Math.round(firstDownbeat * 1000) / 1000),
+    beatsPerBar: Math.round(clampFinite(beatsPerBar, 1, 32, 4)),
+    beatUnit: FIXED_BEAT_UNITS.find(unit => unit === beatUnit) ?? 4,
+  };
+}
+
 export function normalizeTrackStudioPreferences(raw: unknown): TrackStudioPreferences {
   if (!raw || typeof raw !== 'object') {
     return {
       ...DEFAULT_TRACK_STUDIO_PREFS,
+      fixedMetronomeByJobId: {},
       syncedTabOffsetByJobId: {},
       syncedTabKeyByJobId: {},
       songPracticeByJobId: {},
@@ -211,6 +241,14 @@ export function normalizeTrackStudioPreferences(raw: unknown): TrackStudioPrefer
       if (normalized) {
         songPracticeByJobId[jobId] = normalized;
       }
+    }
+  }
+  const fixedMetronomeByJobId: Record<string, FixedMetronome> = {};
+  const fixed = candidate.fixedMetronomeByJobId;
+  if (fixed && typeof fixed === 'object' && !Array.isArray(fixed)) {
+    for (const [jobId, settings] of Object.entries(fixed)) {
+      const normalized = normalizeFixedMetronome(settings);
+      if (normalized && jobId && jobId !== '__proto__') fixedMetronomeByJobId[jobId] = normalized;
     }
   }
   const syncedTabOffsetByJobId: Record<string, number> = {};
@@ -333,6 +371,7 @@ export function normalizeTrackStudioPreferences(raw: unknown): TrackStudioPrefer
             SONG_SPEED_RAMP_BOUNDS,
           )
         : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp,
+    fixedMetronomeByJobId,
     syncedTabOffsetByJobId,
     syncedTabKeyByJobId,
     songPracticeByJobId,

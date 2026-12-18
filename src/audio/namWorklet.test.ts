@@ -4,6 +4,7 @@ const workletState = vi.hoisted(() => {
   class FakeAudioWorkletProcessor {
     public readonly port = {
       postMessage: vi.fn(),
+      close: vi.fn(),
       onmessage: null as ((event: MessageEvent) => void) | null,
     };
   }
@@ -162,5 +163,20 @@ describe('NamAudioWorkletProcessor stereo fade symmetry (AUD-008)', () => {
     }
     expect(outL[0]).toBe(0);
     expect(Math.abs(outL[64]!)).toBeGreaterThan(0);
+  });
+
+  it('closes its port and stops processing on dispose', async () => {
+    const processor = await createInitializedProcessor();
+    const port = processor.port as unknown as {
+      onmessage: ((ev: MessageEvent) => void) | null;
+      close: ReturnType<typeof vi.fn>;
+    };
+
+    port.onmessage?.({ data: { type: 'dispose' } } as MessageEvent);
+
+    expect(port.close).toHaveBeenCalledTimes(1);
+    expect(port.onmessage).toBeNull();
+    expect(workletState.fakeNamModule.dispose).toHaveBeenCalledTimes(1);
+    expect(processor.process([[new Float32Array(128)]], [[new Float32Array(128)]])).toBe(false);
   });
 });

@@ -48,6 +48,8 @@ import {
 import { isAudioContextInterrupted } from './recordingUtils';
 
 const ATOMIC_START_LEAD_SEC = 0.03;
+const PITCH_RESTORER_BYPASS_EPSILON = 0.002;
+const RESUME_TIMEOUT_MS = 1200;
 
 export interface TrackAudioOutputBus {
   readonly ctx: AudioContext;
@@ -392,6 +394,7 @@ export function useMultiTrackAudio(
   const loopLookaheadTimerRef = useRef<number | null>(null);
   const pendingRateResyncTimerRef = useRef<number | null>(null);
   const stallWatchdogTimerRef = useRef<number | null>(null);
+  const resumeTimeoutTimerRef = useRef<number | null>(null);
   const routeRecycleTimerRef = useRef<number | null>(null);
   const lastDefaultOutputRef = useRef<string | null | undefined>(undefined);
   const startPlaybackRef = useRef<
@@ -471,6 +474,10 @@ export function useMultiTrackAudio(
     if (stallWatchdogTimerRef.current !== null) {
       window.clearTimeout(stallWatchdogTimerRef.current);
       stallWatchdogTimerRef.current = null;
+    }
+    if (resumeTimeoutTimerRef.current !== null) {
+      window.clearTimeout(resumeTimeoutTimerRef.current);
+      resumeTimeoutTimerRef.current = null;
     }
     loopPassesRef.current = [];
     loopCountInPlanRef.current = null;
@@ -560,6 +567,42 @@ export function useMultiTrackAudio(
     }
   }, [mixState, guitarMode, stems, hasSplitGuitar]);
 
+  const ensurePitchRestorer = useCallback(
+    (targetCtx: AudioContext, targetStemBus: GainNode, targetMixBus: GainNode) => {
+      if (pitchInitCtxRef.current === targetCtx) return;
+      pitchInitCtxRef.current = targetCtx;
+      void createPitchPreservingNode(targetCtx, playbackRateRef.current).then((node) => {
+        if (
+          !node ||
+          audioContextRef.current !== targetCtx ||
+          Math.abs(playbackRateRef.current - 1) < PITCH_RESTORER_BYPASS_EPSILON
+        ) {
+          if (audioContextRef.current === targetCtx && pitchInitCtxRef.current === targetCtx) {
+            pitchInitCtxRef.current = null;
+          }
+          try {
+            node?.port.postMessage({ type: 'dispose' });
+            node?.disconnect();
+          } catch {
+            // Ignore teardown race.
+          }
+          return;
+        }
+        const ratioParam = node.parameters.get('pitchRatio');
+        ratioParam?.setValueAtTime(1 / playbackRateRef.current, targetCtx.currentTime);
+        try {
+          targetStemBus.disconnect(targetMixBus);
+        } catch {
+          // Already disconnected.
+        }
+        targetStemBus.connect(node);
+        node.connect(targetMixBus);
+        pitchRestorerRef.current = node;
+      });
+    },
+    [],
+  );
+
   const ensureAudioOutputBus = useCallback((): TrackAudioOutputBus => {
     let ctx = audioContextRef.current;
     if (!ctx) {
@@ -629,35 +672,13 @@ export function useMultiTrackAudio(
       stemInputBus.connect(mixOutputBus);
       stemInputBusRef.current = stemInputBus;
     }
-    if (pitchInitCtxRef.current !== ctx) {
-      pitchInitCtxRef.current = ctx;
-      const targetCtx = ctx;
-      const targetStemBus = stemInputBus;
-      const targetMixBus = mixOutputBus;
-      void createPitchPreservingNode(targetCtx, playbackRateRef.current).then((node) => {
-        if (!node || audioContextRef.current !== targetCtx) {
-          try {
-            node?.port.postMessage({ type: 'dispose' });
-            node?.disconnect();
-          } catch {
-            // Ignore teardown race.
-          }
-          return;
-        }
-        const ratioParam = node.parameters.get('pitchRatio');
-        ratioParam?.setValueAtTime(1 / playbackRateRef.current, targetCtx.currentTime);
-        try {
-          targetStemBus.disconnect(targetMixBus);
-        } catch {
-          // Already disconnected.
-        }
-        targetStemBus.connect(node);
-        node.connect(targetMixBus);
-        pitchRestorerRef.current = node;
-      });
+    // Keep 1.0x playback directly connected (`stemInputBus -> mixOutputBus`) without an
+    // AudioWorkletNode in the path; lazily splice WSOLA pitch restoration only when speed != 1.0x.
+    if (Math.abs(playbackRateRef.current - 1) >= PITCH_RESTORER_BYPASS_EPSILON) {
+      ensurePitchRestorer(ctx, stemInputBus, mixOutputBus);
     }
     return { ctx, mixOutputBus };
-  }, []);
+  }, [ensurePitchRestorer]);
 
   const setMasterVolume = useCallback((volume: number) => {
     const clamped = Math.max(0, Math.min(1.5, volume));
@@ -1080,6 +1101,7 @@ export function useMultiTrackAudio(
 
         const buffers = decodedRef.current?.audio.buffers;
         if (!buffers) return;
+        setLoadError(null);
         const stemDestination = stemInputBusRef.current ?? mixOutputBus;
         const rate = playbackRateRef.current;
         activePlaybackRateRef.current = rate;
@@ -1484,19 +1506,56 @@ export function useMultiTrackAudio(
       // Synchronously unlock WebKit/iOS AudioContext inside the Play gesture before async resume
       unlockAudioContextSynchronously(ctx);
 
-      // Await AudioContext wake-up (suspended or WebKit interrupted) before computing hardware clock timestamps
+      // Await AudioContext wake-up (suspended or WebKit interrupted) before computing hardware clock timestamps.
+      // Cap `ctx.resume()` with a timeout so a wedged WebKit AudioContext recycles instead of hanging silently.
       if (isAudioContextInterrupted(ctx.state)) {
-        void ctx.resume().then(launch).catch((err: unknown) => {
-          if (playSessionIdRef.current === sessionId) {
-            isPlayingRef.current = false;
-            setIsPlaying(false);
-            setLoadError(
-              err instanceof Error
-                ? `Audio output could not resume: ${err.message}`
-                : 'Audio output could not resume. Tap Play again.',
-            );
+        let settled = false;
+        const clearResumeTimeout = () => {
+          if (resumeTimeoutTimerRef.current !== null) {
+            window.clearTimeout(resumeTimeoutTimerRef.current);
+            resumeTimeoutTimerRef.current = null;
           }
-        });
+        };
+        const handleResumeFailure = (err?: unknown) => {
+          if (settled) return;
+          settled = true;
+          clearResumeTimeout();
+          if (playSessionIdRef.current !== sessionId) return;
+          if (!fromStallRecovery) {
+            teardownAudioContext(true);
+            ensureAudioOutputBus();
+            startPlaybackRef.current(
+              startOffset,
+              loopOverride,
+              withCountIn,
+              initialPassNumber,
+              true,
+            );
+            return;
+          }
+          isPlayingRef.current = false;
+          setIsPlaying(false);
+          setLoadError(
+            err instanceof Error
+              ? `Audio output could not resume: ${err.message}`
+              : 'Audio output could not resume. Tap Play again.',
+          );
+        };
+        resumeTimeoutTimerRef.current = window.setTimeout(() => {
+          resumeTimeoutTimerRef.current = null;
+          handleResumeFailure(new Error('AudioContext resume timed out.'));
+        }, RESUME_TIMEOUT_MS);
+        void ctx
+          .resume()
+          .then(() => {
+            if (settled) return;
+            settled = true;
+            clearResumeTimeout();
+            launch();
+          })
+          .catch((err: unknown) => {
+            handleResumeFailure(err);
+          });
       } else {
         launch();
       }
@@ -1644,6 +1703,13 @@ export function useMultiTrackAudio(
       setPlaybackRateState(clamped);
 
       if (ctx) {
+        if (
+          Math.abs(clamped - 1) >= PITCH_RESTORER_BYPASS_EPSILON &&
+          stemInputBusRef.current &&
+          mixOutputBusRef.current
+        ) {
+          ensurePitchRestorer(ctx, stemInputBusRef.current, mixOutputBusRef.current);
+        }
         const now = ctx.currentTime;
         const prevActiveRate = activePlaybackRateRef.current;
         const oldLatencySec = getStemPipelineLatencySec(ctx, prevActiveRate);
@@ -1847,7 +1913,13 @@ export function useMultiTrackAudio(
         }
       }
     },
-    [getStemPipelineLatencySec, resolveCurrentSongPosition, startPlaybackFrom, stopActiveSources],
+    [
+      ensurePitchRestorer,
+      getStemPipelineLatencySec,
+      resolveCurrentSongPosition,
+      startPlaybackFrom,
+      stopActiveSources,
+    ],
   );
 
   const setVolume = useCallback((stemId: string, volume: number) => {

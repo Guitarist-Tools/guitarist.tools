@@ -388,6 +388,105 @@ pub fn verify_f32_virtual_format(device_id: AudioDeviceID, is_input: bool) -> bo
     true
 }
 
+/// Minimum buffer size requested on a separate physical output device in split-device mode.
+/// Matches Web Audio's 128-frame render quantum (~2.67 ms at 48 kHz) so macOS `WKWebView` /
+/// `WebKit.GPU` song playback sharing that output device does not starve or go silent.
+pub const SPLIT_OUTPUT_MIN_BUFFER_FRAMES: u32 = 128;
+
+/// Minimum buffer size requested for silent `meter_only` input capture (~5.33 ms at 48 kHz).
+pub const METER_ONLY_MIN_BUFFER_FRAMES: u32 = 256;
+
+/// Returns the buffer frame size to request on a separate physical output sub-device.
+#[must_use]
+pub const fn resolve_split_output_buffer_frames(requested_frames: u32) -> u32 {
+    if requested_frames < SPLIT_OUTPUT_MIN_BUFFER_FRAMES {
+        SPLIT_OUTPUT_MIN_BUFFER_FRAMES
+    } else {
+        requested_frames
+    }
+}
+
+/// Returns the buffer frame size to request for silent `meter_only` input-only capture.
+#[must_use]
+pub const fn resolve_meter_only_buffer_frames(requested_frames: u32) -> u32 {
+    if requested_frames < METER_ONLY_MIN_BUFFER_FRAMES {
+        METER_ONLY_MIN_BUFFER_FRAMES
+    } else {
+        requested_frames
+    }
+}
+
+/// RAII guard that restores physical CoreAudio devices' original
+/// `kAudioDevicePropertyBufferFrameSize` when the stream stops or fails to start.
+///
+/// `coreaudiod` retains per-process buffer-size overrides for the lifetime of the client process,
+/// so failing to restore leaves the output hardware pinned at ultra-low frame sizes (e.g. 32
+/// frames) for subsequent `WKWebView` `AudioContext` playback until app restart.
+pub struct BufferFrameSizeGuard {
+    restores: Vec<(AudioDeviceID, u32)>,
+}
+
+impl BufferFrameSizeGuard {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            restores: Vec::new(),
+        }
+    }
+
+    /// Snapshots `device_id`'s current buffer frame size so it will be restored on drop if
+    /// mutated directly or indirectly (for example via CoreAudio aggregate propagation).
+    pub fn capture(&mut self, device_id: AudioDeviceID) {
+        if let Some(prev_frames) = get_u32_prop(
+            device_id,
+            kAudioDevicePropertyBufferFrameSize,
+            kAudioObjectPropertyScopeGlobal,
+        )
+        .filter(|&v| v > 0)
+        {
+            self.record_capture(device_id, prev_frames);
+        }
+    }
+
+    /// Captures the device's current buffer frame size, applies `requested_frames`, and schedules
+    /// restoration of the original size on drop.
+    pub fn apply(
+        &mut self,
+        device_id: AudioDeviceID,
+        requested_frames: u32,
+    ) -> Result<u32, String> {
+        self.capture(device_id);
+        set_buffer_frame_size(device_id, requested_frames)
+    }
+
+    fn record_capture(&mut self, device_id: AudioDeviceID, prev_frames: u32) {
+        if prev_frames > 0 && !self.restores.iter().any(|&(id, _)| id == device_id) {
+            self.restores.push((device_id, prev_frames));
+        }
+    }
+}
+
+impl Default for BufferFrameSizeGuard {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for BufferFrameSizeGuard {
+    fn drop(&mut self) {
+        for &(device_id, prev_frames) in &self.restores {
+            let current = get_u32_prop(
+                device_id,
+                kAudioDevicePropertyBufferFrameSize,
+                kAudioObjectPropertyScopeGlobal,
+            );
+            if current != Some(prev_frames) {
+                let _ = set_buffer_frame_size(device_id, prev_frames);
+            }
+        }
+    }
+}
+
 /// Requests `requested_frames` (clamped to the device's hardware range) and returns the active size.
 pub fn set_buffer_frame_size(
     device_id: AudioDeviceID,
@@ -622,5 +721,53 @@ pub fn configure_stream_usage(
             total_bytes as u32,
             usage_ptr.cast(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_output_buffer_frames_enforces_webkit_quantum_floor() {
+        assert_eq!(resolve_split_output_buffer_frames(8), 128);
+        assert_eq!(resolve_split_output_buffer_frames(16), 128);
+        assert_eq!(resolve_split_output_buffer_frames(32), 128);
+        assert_eq!(resolve_split_output_buffer_frames(64), 128);
+        assert_eq!(resolve_split_output_buffer_frames(128), 128);
+        assert_eq!(resolve_split_output_buffer_frames(256), 256);
+        assert_eq!(resolve_split_output_buffer_frames(512), 512);
+    }
+
+    #[test]
+    fn meter_only_buffer_frames_avoids_ultra_low_latency_polling() {
+        assert_eq!(resolve_meter_only_buffer_frames(32), 256);
+        assert_eq!(resolve_meter_only_buffer_frames(128), 256);
+        assert_eq!(resolve_meter_only_buffer_frames(256), 256);
+        assert_eq!(resolve_meter_only_buffer_frames(512), 512);
+    }
+
+    #[test]
+    fn buffer_frame_size_guard_deduplicates_and_preserves_original_size() {
+        let mut guard = BufferFrameSizeGuard::new();
+        // Zero frames are ignored as invalid readings.
+        guard.record_capture(10, 0);
+        assert_eq!(guard.restores, Vec::<(AudioDeviceID, u32)>::new());
+
+        // First capture records the true pre-rig buffer size unconditionally so indirect
+        // aggregate propagation is also restored on drop.
+        guard.record_capture(10, 512);
+        assert_eq!(guard.restores, vec![(10, 512)]);
+
+        // Subsequent captures on the same device must not overwrite the original 512.
+        guard.record_capture(10, 32);
+        assert_eq!(guard.restores, vec![(10, 512)]);
+
+        // Distinct physical devices are tracked independently (including a 128-frame output).
+        guard.record_capture(20, 128);
+        assert_eq!(guard.restores, vec![(10, 512), (20, 128)]);
+
+        // Clear restores before dropping so the unit test never calls CoreAudio on fake IDs.
+        guard.restores.clear();
     }
 }

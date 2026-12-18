@@ -37,6 +37,10 @@ A blank exercise starts with no modules, click or count-in. You can save just a 
 - **Modules → Metronome** saves the pattern with the exercise. It can be the only module.
 - **Practice metronome** adds a temporary click for the current session. Open **Metronome** on an exercise with a saved pattern to adjust it for this run.
 
+In **My Tabs → Reading view**, **Click** and **Play backing** stay visible. Expand **Practice metronome** to edit pulses or reset practice settings. Paired devices sync the mix, pattern, sound, count-in, loop toggle, BPM and speed for each tab across its parts. The score stays unchanged.
+
+Tap a note to start there or a bar number to start on its first beat. **Pause** keeps your place. **Stop** returns to the loop start or the beginning. **Go to start** returns to the first bar and keeps any loop for later in the pass. Reopening starts fresh with no range selected.
+
 Choose a note value, accent pattern and sound. Tap a dot to cycle through normal, accented and silent. The click follows the playhead through tempo changes, pauses and loops. Use **Click** and **Play backing** to mute either part independently.
 
 Press **Space** to play or pause an exercise, or to start or stop a standalone click. The workout timer runs independently. In **Call & Response**, Space taps the beat. Press **?** for shortcuts on the current screen.

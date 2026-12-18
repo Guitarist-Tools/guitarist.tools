@@ -117,7 +117,7 @@ function TabReader({ doc, onEdit, onBack, onCreateExercise }: {
         <Button icon="edit" size="sm" onClick={() => onEdit(track.id)}>{t('ui.editTab')}</Button>
       </>} />
     <Suspense fallback={t('common.loading')}>
-      {study ? <StudyPlayer key={track.id} study={study} preview shortcutScope="player"
+      {study ? <StudyPlayer key={track.id} study={study} readerTabId={doc.id} preview shortcutScope="player"
         onCreateExercise={({ from, to }) => onCreateExercise(track, { startBar: from, endBar: to })} />
         : t('studyTab.noTrack')}
     </Suspense>

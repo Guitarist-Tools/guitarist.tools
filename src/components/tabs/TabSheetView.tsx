@@ -1,6 +1,6 @@
 import { useSavedTunings } from '../../state/practiceContext';
 import { useI18n } from '../../i18n/useI18n';
-import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { TabBar, TabColumn } from '../../domain/tabModel';
 import { resolveTabBarNumber } from '../../domain/tabBars';
 import {
@@ -39,6 +39,7 @@ const SHEET_BASE_ROW_HEIGHT_PX = 13.12; // matches --staff-row: 0.82rem
 const SHEET_STAFF_PADDING_X_PX = 2; // matches padding-inline: 0.12rem
 
 interface TabSheetViewProps {
+  revealBarRef?: React.Ref<(barIndex: number) => void>;
   bars: readonly TabBar[];
   bpm: number;
   tuning?: GuitarTuningConfig;
@@ -863,6 +864,7 @@ export const TabSheetView = memo(function TabSheetView({
   zoom = 1,
   showTopMeta = true,
   autoScrollMode = 'nearest',
+  revealBarRef,
   onDraftLoopRangeChange,
   onLoopRangeChange,
   onJumpToPos,
@@ -1024,6 +1026,19 @@ export const TabSheetView = memo(function TabSheetView({
       : 0;
 
   const virtualRangeRef = useRef({ startIdx: renderStart, endIdx: renderEnd });
+  // A stopped cursor normally allows free scrolling. An explicit transport command
+  // should reveal its destination even when that system is no longer mounted.
+  useImperativeHandle(revealBarRef, () => (barIndex) => {
+    const scroller = sheetRef.current?.closest<HTMLElement>('[data-tab-scroll-viewport]');
+    const system = barToSystemIdx.get(barIndex);
+    if (!scroller || system === undefined) return;
+    const row = sheetRef.current?.querySelector<HTMLElement>(`[data-system-idx="${system}"]`);
+    const top = row
+      ? scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+      : virtualLayout?.offsets[system] ?? 0;
+    scroller.scrollTop = system === 0 ? 0 : Math.max(0, top - 8);
+  }, [barToSystemIdx, virtualLayout]);
+
   useEffect(() => {
     virtualRangeRef.current = { startIdx: renderStart, endIdx: renderEnd };
   }, [renderStart, renderEnd]);

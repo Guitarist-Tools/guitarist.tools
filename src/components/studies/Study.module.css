@@ -1,4 +1,12 @@
 @layer components {
+  .readerPanel {
+    max-block-size: var(--mobile-drawer-max-block-size,
+      calc(100dvh - var(--nav-mobile-height) - var(--safe-bottom) - 12rem));
+    overflow-y: auto;
+    padding: 0.25rem;
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
   .editor, .stack {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

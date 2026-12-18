@@ -2,11 +2,21 @@ import { memo, useEffect, useId, useRef, useState, type KeyboardEvent, type Reac
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { useI18n } from '../../i18n/useI18n';
 import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
+import { releasePointerFocus } from '../../utils/keyboardShortcuts';
+import { Switch } from '../ui/Primitives';
 import styles from './StudyToolbar.module.css';
 
 const SPEED_PRESETS = [50, 75, 90, 100] as const;
 const MIN_SPEED_PCT = 25;
 const MAX_SPEED_PCT = 150;
+
+interface ReaderControls {
+  readonly click: boolean;
+  readonly backing: boolean;
+  readonly onClickChange: (enabled: boolean) => void;
+  readonly onBackingChange: (enabled: boolean) => void;
+  readonly onGoToStart: () => void;
+}
 
 export interface StudyToolbarProps {
   readonly running: boolean;
@@ -21,6 +31,7 @@ export interface StudyToolbarProps {
   readonly metronomeExpanded: boolean;
   readonly tempoInput: ReactNode;
   readonly metronomeButton: ReactNode;
+  readonly readerControls?: ReaderControls;
   readonly showCreateExercise: boolean;
   readonly onPlayPause: () => void;
   readonly onStop: () => void;
@@ -35,6 +46,39 @@ export interface StudyToolbarProps {
   readonly heatmapEnabled?: boolean;
   readonly onHeatmapChange?: (checked: boolean) => void;
   readonly loopButtonRef?: React.RefObject<HTMLButtonElement | null>;
+}
+
+function GoToStartButton({ onClick }: { onClick: () => void }) {
+  const { t } = useI18n();
+  const label = t('tabs.goToStart');
+  return (
+    <button
+      type="button"
+      className={`${styles.tbBtn} ${styles.startBtn}`}
+      aria-label={label}
+      title={label}
+      onClick={event => {
+        releasePointerFocus(event);
+        onClick();
+      }}
+    >
+      <span className="material-symbols-outlined" aria-hidden="true">first_page</span>
+    </button>
+  );
+}
+
+function ReaderMix({ click, backing, onClickChange, onBackingChange }: ReaderControls) {
+  const { t } = useI18n();
+  const clickLabel = t('metronome.click');
+  const backingLabel = t('study.backing');
+  return (
+    <div className={styles.readerMix}>
+      <Switch checked={click} onChange={onClickChange} ariaLabel={clickLabel}
+        onLabel={clickLabel} offLabel={clickLabel} />
+      <Switch checked={backing} onChange={onBackingChange} ariaLabel={backingLabel}
+        onLabel={backingLabel} offLabel={backingLabel} />
+    </div>
+  );
 }
 
 function CountInToggleButton({
@@ -94,6 +138,7 @@ function DesktopStudyToolbar({
   metronomeExpanded,
   tempoInput,
   metronomeButton,
+  readerControls,
   showCreateExercise,
   onPlayPause,
   onStop,
@@ -149,64 +194,8 @@ function DesktopStudyToolbar({
     return () => bar.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  return (
-    <div
-      ref={toolbarRef}
-      role="toolbar"
-      aria-label={t('tabStrip.playerControlsAria')}
-      className={styles.desktopToolbar}
-      {...({ focusgroup: 'toolbar wrap' } as Record<string, string>)}
-    >
-      {/* Group 1 — Transport */}
-      <div role="group" aria-label={t('tabStrip.transportClusterAria')} className={styles.cluster}>
-        <button
-          type="button"
-          className={`${styles.tbBtn} ${styles.tbBtnPrimary}`}
-          onClick={onPlayPause}
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">
-            {running ? 'pause' : 'play_arrow'}
-          </span>
-          <span>{t(running ? 'common.pause' : 'common.play')}</span>
-        </button>
-
-        <button
-          type="button"
-          className={styles.tbBtn}
-          aria-disabled={!canStop}
-          onClick={() => {
-            if (canStop) onStop();
-          }}
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">
-            stop
-          </span>
-          <span>{t('common.stop')}</span>
-        </button>
-
-        <button
-          ref={loopButtonRef}
-          type="button"
-          className={styles.tbBtn}
-          aria-pressed={looping}
-          aria-disabled={loopDisabled || undefined}
-          onClick={() => {
-            if (!loopDisabled) onToggleLoop();
-          }}
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">
-            repeat
-          </span>
-          <span>{t(looping ? 'songs.loopOn' : 'common.loop')}</span>
-        </button>
-
-        <CountInToggleButton countInBars={countInBars} onToggleCountIn={onToggleCountIn} />
-
-        {metronomeButton}
-      </div>
-
-      <span className={styles.divider} role="separator" aria-orientation="vertical" />
-
+  const actions = (
+    <>
       {/* Group 2 — Tempo & Speed */}
       <div role="group" aria-label={t('tabStrip.tempoClusterAria')} className={styles.cluster}>
         {!metronomeExpanded && tempoInput}
@@ -297,6 +286,72 @@ function DesktopStudyToolbar({
           )}
         </div>
       )}
+    </>
+  );
+
+  return (
+    <div
+      ref={toolbarRef}
+      role="toolbar"
+      aria-label={t('tabStrip.playerControlsAria')}
+      className={styles.desktopToolbar}
+      {...({ focusgroup: 'toolbar wrap' } as Record<string, string>)}
+    >
+      {/* Group 1 — Transport */}
+      <div role="group" aria-label={t('tabStrip.transportClusterAria')} className={styles.cluster}>
+        <button
+          type="button"
+          className={`${styles.tbBtn} ${styles.tbBtnPrimary}`}
+          onClick={onPlayPause}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            {running ? 'pause' : 'play_arrow'}
+          </span>
+          <span>{t(running ? 'common.pause' : 'common.play')}</span>
+        </button>
+
+        <button
+          type="button"
+          className={styles.tbBtn}
+          aria-disabled={!canStop}
+          onClick={() => {
+            if (canStop) onStop();
+          }}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            stop
+          </span>
+          <span>{t('common.stop')}</span>
+        </button>
+
+        {readerControls && <GoToStartButton onClick={readerControls.onGoToStart} />}
+
+        <button
+          ref={loopButtonRef}
+          type="button"
+          className={styles.tbBtn}
+          aria-pressed={looping}
+          aria-disabled={loopDisabled || undefined}
+          onClick={() => {
+            if (!loopDisabled) onToggleLoop();
+          }}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            repeat
+          </span>
+          <span>{t(looping ? 'songs.loopOn' : 'common.loop')}</span>
+        </button>
+
+        <CountInToggleButton countInBars={countInBars} onToggleCountIn={onToggleCountIn} />
+
+        {metronomeButton}
+      </div>
+
+      {readerControls && <ReaderMix {...readerControls} />}
+
+      {!readerControls && <span className={styles.divider} role="separator" aria-orientation="vertical" />}
+
+      {readerControls ? <div className={styles.readerActions}>{actions}</div> : actions}
     </div>
   );
 }
@@ -314,6 +369,7 @@ function MobileStudyToolbar({
   metronomeExpanded,
   tempoInput,
   metronomeButton,
+  readerControls,
   showCreateExercise,
   onPlayPause,
   onStop,
@@ -359,6 +415,19 @@ function MobileStudyToolbar({
     controlsBtnRef.current?.focus({ preventScroll: true });
   };
 
+  const speedPill = (
+    <button
+      type="button"
+      className={`${styles.tbBtn} ${styles.mobileSpeedPill} ${controlsOpen || isSpeedModified ? styles.tbBtnActive : ''}`}
+      aria-expanded={controlsOpen}
+      aria-controls={controlsOpen ? drawerId : undefined}
+      aria-label={`${t('common.speed')} ${speed}% · ${Math.round(effectiveTempo)} BPM`}
+      onClick={() => setControlsOpen((prev) => !prev)}
+    >
+      <span>{speed}%</span>
+    </button>
+  );
+
   return (
     <div
       ref={(node) => {
@@ -371,17 +440,18 @@ function MobileStudyToolbar({
       <div
         role="toolbar"
         aria-label={t('tabStrip.playerControlsAria')}
-        className={styles.mobileEssentialRow}
+        className={`${styles.mobileEssentialRow} ${readerControls ? styles.readerTransport : ''}`}
       >
         <button
           type="button"
           className={`${styles.tbBtn} ${styles.tbBtnPrimary} ${styles.mobilePlayBtn}`}
+          aria-label={t(running ? 'common.pause' : 'common.play')}
           onClick={onPlayPause}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             {running ? 'pause' : 'play_arrow'}
           </span>
-          <span>{t(running ? 'common.pause' : 'common.play')}</span>
+          <span className={styles.playLabel}>{t(running ? 'common.pause' : 'common.play')}</span>
         </button>
 
         <button
@@ -397,6 +467,8 @@ function MobileStudyToolbar({
             stop
           </span>
         </button>
+
+        {readerControls && <GoToStartButton onClick={readerControls.onGoToStart} />}
 
         <button
           ref={loopButtonRef}
@@ -416,16 +488,7 @@ function MobileStudyToolbar({
 
         <CountInToggleButton countInBars={countInBars} onToggleCountIn={onToggleCountIn} compact />
 
-        <button
-          type="button"
-          className={`${styles.tbBtn} ${styles.mobileSpeedPill} ${controlsOpen || isSpeedModified ? styles.tbBtnActive : ''}`}
-          aria-expanded={controlsOpen}
-          aria-controls={controlsOpen ? drawerId : undefined}
-          aria-label={`${t('common.speed')} ${speed}% · ${Math.round(effectiveTempo)} BPM`}
-          onClick={() => setControlsOpen((prev) => !prev)}
-        >
-          <span>{speed}%</span>
-        </button>
+        {!readerControls && speedPill}
 
         <button
           ref={controlsBtnRef}
@@ -443,8 +506,11 @@ function MobileStudyToolbar({
       </div>
 
       <div className={styles.mobileSubRow}>
+        {readerControls && metronomeButton}
         {!metronomeExpanded && tempoInput}
-        {metronomeButton}
+        {!readerControls && metronomeButton}
+        {readerControls && <ReaderMix {...readerControls} />}
+        {readerControls && speedPill}
         {showChordTab && onChordTabChange && (
           <label className={styles.tbToggleLabel}>
             <input

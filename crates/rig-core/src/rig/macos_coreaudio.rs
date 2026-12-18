@@ -34,9 +34,10 @@ use super::engine::{
     reset_meters_for_start, retire,
 };
 use super::macos_coreaudio_hal::{
-    PrivateAggregateGuard, configure_stream_usage, create_private_aggregate, device_channel_count,
-    find_device_id_for_direction, find_duplex_device_id_by_name, get_nominal_sample_rate,
-    get_u32_prop, set_buffer_frame_size, verify_f32_virtual_format,
+    BufferFrameSizeGuard, PrivateAggregateGuard, configure_stream_usage, create_private_aggregate,
+    device_channel_count, find_device_id_for_direction, find_duplex_device_id_by_name,
+    get_nominal_sample_rate, get_u32_prop, resolve_meter_only_buffer_frames,
+    resolve_split_output_buffer_frames, set_buffer_frame_size, verify_f32_virtual_format,
 };
 use crate::devices::{DEFAULT_BUFFER_FRAMES, is_guitar_interface_or_modeler, select_device};
 use crate::hal::query_hal_latency;
@@ -55,13 +56,17 @@ struct CallbackState {
     meters: Arc<Meters>,
 }
 
-/// Active full-duplex macOS CoreAudio HAL `IOProc` stream.
+/// Active full-duplex (or input-only `meter_only`) macOS CoreAudio HAL `IOProc` stream.
 pub struct MacosCoreAudioStream {
     io_device_id: AudioDeviceID,
     proc_id: AudioDeviceIOProcID,
     watched_devices: Vec<AudioDeviceID>,
     listener_meters_ptr: *const Meters,
+    // Field drop order matters: `Drop::drop` stops/destroys the IOProc first, then `_aggregate`
+    // destroys any private aggregate device, and finally `_buffer_guard` restores physical device
+    // buffer frame sizes back to their pre-rig values.
     _aggregate: Option<PrivateAggregateGuard>,
+    _buffer_guard: BufferFrameSizeGuard,
     state_ptr: *mut CallbackState,
 }
 
@@ -323,12 +328,14 @@ unsafe extern "C" fn hal_io_proc(
     _in_output_time: *const AudioTimeStamp,
     in_client_data: *mut c_void,
 ) -> OSStatus {
-    if out_output_data.is_null() || in_client_data.is_null() {
+    if in_client_data.is_null() {
         return 0;
     }
 
-    // SAFETY: `out_output_data` is non-null and owned by CoreAudio for the callback duration.
-    unsafe { zero_output_buffers(out_output_data) };
+    if !out_output_data.is_null() {
+        // SAFETY: `out_output_data` is non-null and owned by CoreAudio for the callback duration.
+        unsafe { zero_output_buffers(out_output_data) };
+    }
 
     // SAFETY: `in_client_data` points to `CallbackState` kept alive until `AudioDeviceDestroyIOProcID`.
     let state = unsafe { &mut *in_client_data.cast::<CallbackState>() };
@@ -337,7 +344,8 @@ unsafe extern "C" fn hal_io_proc(
         apply_rig_command(&mut state.chain, &state.meters, &state.garbage_tx, cmd);
     }
 
-    // SAFETY: Both `AudioBufferList` pointers are valid for the duration of this callback.
+    // SAFETY: `out_output_data` is checked for null inside `buffer_list_frames` (it may be null on
+    // input-only `meter_only` callbacks) and otherwise remains valid for the callback duration.
     let out_frames = unsafe { buffer_list_frames(out_output_data) };
     // SAFETY: `in_input_data` is checked for null inside `buffer_list_frames`.
     let in_frames = unsafe { buffer_list_frames(in_input_data) };
@@ -369,13 +377,17 @@ unsafe extern "C" fn hal_io_proc(
             std::slice::from_raw_parts(addr_of!((*in_input_data).mBuffers).cast::<AudioBuffer>(), n)
         }
     };
-    // SAFETY: `out_output_data` is non-null with `mNumberBuffers` contiguous `AudioBuffer`s.
-    let out_buffers: &[AudioBuffer] = unsafe {
-        let n = (*out_output_data).mNumberBuffers as usize;
-        std::slice::from_raw_parts(
-            addr_of!((*out_output_data).mBuffers).cast::<AudioBuffer>(),
-            n,
-        )
+    let out_buffers: &[AudioBuffer] = if out_output_data.is_null() {
+        &[]
+    } else {
+        // SAFETY: `out_output_data` is non-null with `mNumberBuffers` contiguous `AudioBuffer`s.
+        unsafe {
+            let n = (*out_output_data).mNumberBuffers as usize;
+            std::slice::from_raw_parts(
+                addr_of!((*out_output_data).mBuffers).cast::<AudioBuffer>(),
+                n,
+            )
+        }
     };
 
     let selected_in = (state.meters.input_channel.load(Ordering::Relaxed) as usize)
@@ -572,13 +584,212 @@ fn resolve_hal_pair(cfg: &LiveRigStartConfig) -> Result<ResolvedHalPair, String>
     })
 }
 
-/// Opens a native full-duplex CoreAudio HAL stream on macOS (`0.0 ms` FIFO cushion).
+struct ResolvedHalInput {
+    input: cpal::Device,
+    in_name: String,
+    in_dev_id: AudioDeviceID,
+    in_channels: u16,
+}
+
+fn resolve_hal_input_only(cfg: &LiveRigStartConfig) -> Result<ResolvedHalInput, String> {
+    let host = cpal::default_host();
+    let input = select_device(
+        host.input_devices().map_err(|e| e.to_string())?,
+        cfg.input_device.as_deref(),
+        host.default_input_device(),
+    )
+    .ok_or_else(|| "No CoreAudio input found.".to_string())?;
+    let in_name = input
+        .description()
+        .map_or_else(|_| "Input".into(), |d| d.name().to_string());
+    let in_dev_id = find_device_id_for_direction(&in_name, true)
+        .ok_or_else(|| format!("CoreAudio HAL input device '{in_name}' not found"))?;
+    let in_channels = device_channel_count(in_dev_id, true);
+    if in_channels == 0 {
+        return Err("Selected CoreAudio input device exposes zero input channels.".into());
+    }
+    Ok(ResolvedHalInput {
+        input,
+        in_name,
+        in_dev_id,
+        in_channels,
+    })
+}
+
+struct HalIoProcSetup {
+    io_device_id: AudioDeviceID,
+    in_channels: usize,
+    out_channel_offset: usize,
+    out_channels: usize,
+    sample_rate: u32,
+    watched_devices: Vec<AudioDeviceID>,
+    aggregate: Option<PrivateAggregateGuard>,
+    buffer_guard: BufferFrameSizeGuard,
+}
+
+fn start_hal_ioproc(
+    setup: HalIoProcSetup,
+    meters: &Arc<Meters>,
+    garbage_tx: Sender<Garbage>,
+) -> Result<(MacosCoreAudioStream, Sender<RigCommand>), String> {
+    let (rig_tx, rig_rx) = bounded::<RigCommand>(32);
+    let state_ptr = Box::into_raw(Box::new(CallbackState {
+        in_channel_offset: 0,
+        in_channels: setup.in_channels,
+        out_channel_offset: setup.out_channel_offset,
+        out_channels: setup.out_channels,
+        left: vec![0.0; MAX_BLOCK],
+        right: vec![0.0; MAX_BLOCK],
+        dry_scratch: vec![0.0; MAX_BLOCK],
+        chain: RigChain::new(setup.sample_rate as f32),
+        rig_rx,
+        garbage_tx,
+        meters: Arc::clone(meters),
+    }));
+
+    let mut proc_id: AudioDeviceIOProcID = None;
+    // SAFETY: `setup.io_device_id` is a valid CoreAudio device, `hal_io_proc` is a valid C
+    // callback, and `state_ptr` remains valid until `Drop` destroys the IOProc.
+    let status = unsafe {
+        AudioDeviceCreateIOProcID(
+            setup.io_device_id,
+            Some(hal_io_proc),
+            state_ptr.cast(),
+            &raw mut proc_id,
+        )
+    };
+    if status != 0 || proc_id.is_none() {
+        // SAFETY: `proc_id` was not created, so no callback holds `state_ptr`.
+        unsafe { drop(Box::from_raw(state_ptr)) };
+        return Err(format!(
+            "CoreAudio AudioDeviceCreateIOProcID failed (OSStatus {status})"
+        ));
+    }
+
+    if let Some(ref agg) = setup.aggregate {
+        configure_stream_usage(setup.io_device_id, proc_id, true, 0, agg.in_stream_count);
+        configure_stream_usage(
+            setup.io_device_id,
+            proc_id,
+            false,
+            agg.out_stream_start,
+            agg.out_stream_count,
+        );
+    }
+
+    let listener_meters_ptr = Arc::into_raw(Arc::clone(meters));
+    // SAFETY: `listener_meters_ptr` points to an `Arc<Meters>` kept alive until `Drop` removes
+    // all property listeners and reclaims it via `Arc::from_raw`.
+    unsafe {
+        for &dev_id in &setup.watched_devices {
+            add_device_listeners(dev_id, listener_meters_ptr.cast_mut().cast());
+        }
+    }
+
+    let stream = MacosCoreAudioStream {
+        io_device_id: setup.io_device_id,
+        proc_id,
+        watched_devices: setup.watched_devices,
+        listener_meters_ptr,
+        _aggregate: setup.aggregate,
+        _buffer_guard: setup.buffer_guard,
+        state_ptr,
+    };
+
+    // SAFETY: `stream` owns `io_device_id` and `proc_id`; any failure drops `stream` cleanly.
+    let start_status = unsafe { AudioDeviceStart(stream.io_device_id, stream.proc_id) };
+    if start_status != 0 {
+        return Err(format!(
+            "CoreAudio AudioDeviceStart failed (OSStatus {start_status})"
+        ));
+    }
+
+    Ok((stream, rig_tx))
+}
+
+const fn requested_buffer_frames(cfg: &LiveRigStartConfig) -> u32 {
+    if cfg.buffer_frames == 0 {
+        DEFAULT_BUFFER_FRAMES
+    } else {
+        cfg.buffer_frames
+    }
+}
+
+fn try_open_macos_meter_only_stream(
+    cfg: &LiveRigStartConfig,
+    meters: &Arc<Meters>,
+    garbage_tx: Sender<Garbage>,
+) -> Result<(MacosCoreAudioStream, LiveRigStatus, Sender<RigCommand>), String> {
+    let resolved = resolve_hal_input_only(cfg)?;
+    if !verify_f32_virtual_format(resolved.in_dev_id, true) {
+        return Err("CoreAudio HAL input device does not expose f32 virtual PCM format.".into());
+    }
+
+    let req_frames = requested_buffer_frames(cfg);
+    let mut buffer_guard = BufferFrameSizeGuard::new();
+    let actual_frames = buffer_guard.apply(
+        resolved.in_dev_id,
+        resolve_meter_only_buffer_frames(req_frames),
+    )?;
+    let sample_rate = get_nominal_sample_rate(resolved.in_dev_id).unwrap_or(48_000);
+
+    reset_meters_for_start(meters, actual_frames, 0, cfg);
+
+    let (stream, rig_tx) = start_hal_ioproc(
+        HalIoProcSetup {
+            io_device_id: resolved.in_dev_id,
+            in_channels: usize::from(resolved.in_channels),
+            out_channel_offset: 0,
+            out_channels: 0,
+            sample_rate,
+            watched_devices: vec![resolved.in_dev_id],
+            aggregate: None,
+            buffer_guard,
+        },
+        meters,
+        garbage_tx,
+    )?;
+
+    let in_selection = crate::device_catalog::device_selection_id(&resolved.input)
+        .unwrap_or_else(|| resolved.in_name.clone());
+    let live_status = LiveRigStatus {
+        running: true,
+        driver_id: "coreaudio-hal".into(),
+        input_is_interface: is_guitar_interface_or_modeler(&resolved.in_name),
+        input_device: Some(in_selection),
+        output_device: None,
+        sample_rate,
+        buffer_frames: actual_frames,
+        input_channels: resolved.in_channels,
+        output_channels: 0,
+        ..LiveRigStatus::default()
+    };
+
+    Ok((stream, live_status, rig_tx))
+}
+
+/// Opens a native full-duplex CoreAudio HAL stream on macOS (`0.0 ms` FIFO cushion),
+/// or a lightweight input-only HAL stream when `cfg.meter_only` is set so output devices
+/// shared with `WKWebView` are never touched.
 pub(super) fn try_open_macos_coreaudio_stream(
     cfg: &LiveRigStartConfig,
     meters: &Arc<Meters>,
     garbage_tx: Sender<Garbage>,
 ) -> Result<(MacosCoreAudioStream, LiveRigStatus, Sender<RigCommand>), String> {
+    if cfg.meter_only {
+        return try_open_macos_meter_only_stream(cfg, meters, garbage_tx);
+    }
+
     let pair = resolve_hal_pair(cfg)?;
+    // Declare `buffer_guard` BEFORE creating `aggregate` so on any early error return Rust's
+    // reverse-order local drop destroys `aggregate` first and restores physical device buffer sizes
+    // second (matching `MacosCoreAudioStream` field drop order).
+    let mut buffer_guard = BufferFrameSizeGuard::new();
+    buffer_guard.capture(pair.in_dev_id);
+    if pair.out_dev_id != pair.in_dev_id {
+        buffer_guard.capture(pair.out_dev_id);
+    }
+
     let (aggregate, io_device_id, out_channel_offset) = if pair.in_dev_id == pair.out_dev_id {
         (None, pair.in_dev_id, 0usize)
     } else {
@@ -594,68 +805,27 @@ pub(super) fn try_open_macos_coreaudio_stream(
         return Err("CoreAudio HAL device does not expose f32 virtual PCM format.".into());
     }
 
-    let req_frames = if cfg.buffer_frames == 0 {
-        DEFAULT_BUFFER_FRAMES
+    let req_frames = requested_buffer_frames(cfg);
+    let actual_frames = if pair.in_dev_id == pair.out_dev_id {
+        buffer_guard.apply(io_device_id, req_frames)?
     } else {
-        cfg.buffer_frames
-    };
-    if pair.in_dev_id != pair.out_dev_id {
-        // CoreAudio aggregate devices do not always propagate buffer size to secondary sub-devices;
-        // set both physical sub-devices explicitly so output never stays stuck at its 512-frame default.
+        // Lower input to `req_frames` and configure the private aggregate first, then enforce the
+        // >= 128-frame floor on the separate physical output device AFTER configuring `io_device_id`
+        // so CoreAudio aggregate propagation can never re-clamp MacBook Speakers/Headphones below
+        // Web Audio's 128-frame render quantum. Both physical devices are restored on drop.
         let _ = set_buffer_frame_size(pair.in_dev_id, req_frames);
-        let _ = set_buffer_frame_size(pair.out_dev_id, req_frames);
-    }
-    let actual_frames = set_buffer_frame_size(io_device_id, req_frames)?;
+        let actual = set_buffer_frame_size(io_device_id, req_frames)?;
+        let _ = set_buffer_frame_size(
+            pair.out_dev_id,
+            resolve_split_output_buffer_frames(req_frames),
+        );
+        actual
+    };
     let sample_rate = get_nominal_sample_rate(io_device_id)
         .or_else(|| get_nominal_sample_rate(pair.in_dev_id))
         .unwrap_or(48_000);
 
     reset_meters_for_start(meters, actual_frames, 0, cfg);
-
-    let (rig_tx, rig_rx) = bounded::<RigCommand>(32);
-    let state_ptr = Box::into_raw(Box::new(CallbackState {
-        in_channel_offset: 0,
-        in_channels: usize::from(pair.in_channels),
-        out_channel_offset,
-        out_channels: usize::from(pair.out_channels),
-        left: vec![0.0; MAX_BLOCK],
-        right: vec![0.0; MAX_BLOCK],
-        dry_scratch: vec![0.0; MAX_BLOCK],
-        chain: RigChain::new(sample_rate as f32),
-        rig_rx,
-        garbage_tx,
-        meters: Arc::clone(meters),
-    }));
-
-    let mut proc_id: AudioDeviceIOProcID = None;
-    // SAFETY: `io_device_id` is a valid CoreAudio device, `hal_io_proc` is a valid C callback,
-    // and `state_ptr` remains valid until `Drop` destroys the IOProc.
-    let status = unsafe {
-        AudioDeviceCreateIOProcID(
-            io_device_id,
-            Some(hal_io_proc),
-            state_ptr.cast(),
-            &raw mut proc_id,
-        )
-    };
-    if status != 0 || proc_id.is_none() {
-        // SAFETY: `proc_id` was not created, so no callback holds `state_ptr`.
-        unsafe { drop(Box::from_raw(state_ptr)) };
-        return Err(format!(
-            "CoreAudio AudioDeviceCreateIOProcID failed (OSStatus {status})"
-        ));
-    }
-
-    if let Some(ref agg) = aggregate {
-        configure_stream_usage(io_device_id, proc_id, true, 0, agg.in_stream_count);
-        configure_stream_usage(
-            io_device_id,
-            proc_id,
-            false,
-            agg.out_stream_start,
-            agg.out_stream_count,
-        );
-    }
 
     let mut watched_devices = vec![pair.in_dev_id];
     if pair.out_dev_id != pair.in_dev_id {
@@ -666,31 +836,21 @@ pub(super) fn try_open_macos_coreaudio_stream(
     if aggregate.is_some() && !watched_devices.contains(&io_device_id) {
         watched_devices.push(io_device_id);
     }
-    let listener_meters_ptr = Arc::into_raw(Arc::clone(meters));
-    // SAFETY: `listener_meters_ptr` points to an `Arc<Meters>` kept alive until `Drop` removes
-    // all property listeners and reclaims it via `Arc::from_raw`.
-    unsafe {
-        for &dev_id in &watched_devices {
-            add_device_listeners(dev_id, listener_meters_ptr.cast_mut().cast());
-        }
-    }
 
-    let stream = MacosCoreAudioStream {
-        io_device_id,
-        proc_id,
-        watched_devices,
-        listener_meters_ptr,
-        _aggregate: aggregate,
-        state_ptr,
-    };
-
-    // SAFETY: `stream` owns `io_device_id` and `proc_id`; any failure drops `stream` cleanly.
-    let start_status = unsafe { AudioDeviceStart(stream.io_device_id, stream.proc_id) };
-    if start_status != 0 {
-        return Err(format!(
-            "CoreAudio AudioDeviceStart failed (OSStatus {start_status})"
-        ));
-    }
+    let (stream, rig_tx) = start_hal_ioproc(
+        HalIoProcSetup {
+            io_device_id,
+            in_channels: usize::from(pair.in_channels),
+            out_channel_offset,
+            out_channels: usize::from(pair.out_channels),
+            sample_rate,
+            watched_devices,
+            aggregate,
+            buffer_guard,
+        },
+        meters,
+        garbage_tx,
+    )?;
 
     let live_status = build_coreaudio_status(
         &pair.input,

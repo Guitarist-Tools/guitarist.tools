@@ -954,6 +954,7 @@ export class PedalboardAudioChain {
   private readonly ctx: AudioContext;
   public readonly input: GainNode;
   public readonly masterGain: GainNode;
+  private readonly preLimiterGain: GainNode;
   private readonly outputGate: GainNode;
   private readonly limiter: DynamicsCompressorNode;
   private readonly namController: NamNodeController;
@@ -975,6 +976,9 @@ export class PedalboardAudioChain {
     this.input.channelCount = 2;
     this.input.channelCountMode = 'explicit';
     this.namController = new NamNodeController(ctx);
+    // Clean +6 dB post-cab makeup gain before the -3 dBFS safety limiter to match mastered songs
+    this.preLimiterGain = ctx.createGain();
+    this.preLimiterGain.gain.value = 10 ** (6 / 20);
     this.limiter = ctx.createDynamicsCompressor();
     this.limiter.threshold.value = -3;
     this.limiter.knee.value = 6;
@@ -987,10 +991,11 @@ export class PedalboardAudioChain {
     this.masterGain = ctx.createGain();
     this.masterGain.gain.value = 0.78;
 
+    this.preLimiterGain.connect(this.limiter);
     this.limiter.connect(this.outputGate);
     this.outputGate.connect(this.masterGain);
     this.masterGain.connect(ctx.destination);
-    this.input.connect(this.limiter);
+    this.input.connect(this.preLimiterGain);
   }
 
   public setNamStatusListener(
@@ -1096,7 +1101,7 @@ export class PedalboardAudioChain {
       cursor = stage.output;
       this.activeDisposables.push(stage.dispose);
     }
-    cursor.connect(this.limiter);
+    cursor.connect(this.preLimiterGain);
     if (wasOpen) {
       if (this.gateDipTimerId !== null) window.clearTimeout(this.gateDipTimerId);
       this.gateDipTimerId = window.setTimeout(() => {
@@ -1170,6 +1175,7 @@ export class PedalboardAudioChain {
       this.teardownChain();
       this.namController.dispose();
       try {
+        this.preLimiterGain.disconnect();
         this.limiter.disconnect();
         this.outputGate.disconnect();
         this.masterGain.disconnect();

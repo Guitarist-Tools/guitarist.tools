@@ -164,6 +164,17 @@ pub struct LiveRigStatus {
     pub os_input_gain: Option<OsInputGainInfo>,
 }
 
+/// Active hardware routing captured when suspending `LiveRigEngine` for an external host.
+///
+/// Allows the external host (e.g. `CoreAudioEngine` during exercises) to preserve the user's live
+/// input/output devices whenever its own start config leaves either side unspecified (`None`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SuspendedRigRouting {
+    pub was_running: bool,
+    pub input_device: Option<String>,
+    pub output_device: Option<String>,
+}
+
 /// Hardware telemetry provided by an external audio host (such as the exercise rhythm/pitch
 /// engine) while it owns the physical audio streams and runs [`ExternalRigProcessor`] inline.
 #[derive(Debug, Clone)]
@@ -991,7 +1002,7 @@ impl LiveRigEngine {
     /// Closes `LiveRigEngine`'s own hardware streams BEFORE an external audio host opens streams
     /// on the same device, while preserving `RigState` and `running` status so the Global Rig
     /// hands off seamlessly without stream contention or spurious buffer errors.
-    pub fn suspend_hardware_for_external_host(&self) {
+    pub fn suspend_hardware_for_external_host(&self) -> SuspendedRigRouting {
         self.inner.lifecycle_gen.fetch_add(1, Ordering::AcqRel);
         let _lifecycle = self
             .inner
@@ -1002,16 +1013,52 @@ impl LiveRigEngine {
             *in_progress = true;
         }
         if self.inner.external_host_active.load(Ordering::Acquire) {
-            if let Ok(mut info_slot) = self.inner.external_host_info.lock() {
-                *info_slot = None;
-            }
+            let prev_info = self
+                .inner
+                .external_host_info
+                .lock()
+                .ok()
+                .and_then(|mut slot| slot.take());
             if let Ok(mut slot) = self.inner.rig_tx.lock() {
                 *slot = None;
             }
-            return;
+            let was_running = self.inner.hosted_running.load(Ordering::Acquire);
+            let (input_device, output_device) = if was_running {
+                prev_info.map_or_else(
+                    || {
+                        self.inner
+                            .last_start_cfg
+                            .lock()
+                            .ok()
+                            .and_then(|g| {
+                                g.as_ref()
+                                    .map(|c| (c.input_device.clone(), c.output_device.clone()))
+                            })
+                            .unwrap_or((None, None))
+                    },
+                    |info| (info.input_device, info.output_device),
+                )
+            } else {
+                (None, None)
+            };
+            return SuspendedRigRouting {
+                was_running,
+                input_device,
+                output_device,
+            };
         }
-        let was_running = self.inner.snapshot_status().running;
+        let status = self.inner.snapshot_status();
+        let was_running = status.running;
         let was_open = self.inner.meters.output_open.load(Ordering::Relaxed);
+        let routing = if was_running {
+            SuspendedRigRouting {
+                was_running: true,
+                input_device: status.input_device,
+                output_device: status.output_device,
+            }
+        } else {
+            SuspendedRigRouting::default()
+        };
         self.inner
             .hosted_running
             .store(was_running, Ordering::Release);
@@ -1037,6 +1084,7 @@ impl LiveRigEngine {
             .meters
             .stream_failed
             .store(false, Ordering::Relaxed);
+        routing
     }
 
     /// Creates a real-time-safe [`ExternalRigProcessor`] and its paired command sender for an
@@ -2597,8 +2645,9 @@ mod tests {
             .expect("set pedals");
 
         // Exercise engine suspends hardware and attaches an inline ExternalRigProcessor.
-        engine.suspend_hardware_for_external_host();
-        let (mut processor, tx) = engine.create_external_processor(48_000);
+        let idle_routing = engine.suspend_hardware_for_external_host();
+        assert_eq!(idle_routing, SuspendedRigRouting::default());
+        let (_first_processor, tx) = engine.create_external_processor(48_000);
         engine.activate_external_host(
             tx,
             ExternalHostInfo {
@@ -2629,6 +2678,32 @@ mod tests {
         assert_eq!(started.sample_rate, 48_000);
         assert_eq!(started.buffer_frames, 128);
         assert!(started.input_is_interface);
+
+        // Re-suspending while hosted returns the active input/output devices so another
+        // exercise transition preserves the guitarist's headphones/interface routing.
+        let re_suspended = engine.suspend_hardware_for_external_host();
+        assert_eq!(
+            re_suspended,
+            SuspendedRigRouting {
+                was_running: true,
+                input_device: Some("iRig USB".into()),
+                output_device: Some("iRig USB".into()),
+            }
+        );
+        let (mut processor, tx) = engine.create_external_processor(48_000);
+        engine.activate_external_host(
+            tx,
+            ExternalHostInfo {
+                input_device: Some("iRig USB".into()),
+                output_device: Some("iRig USB".into()),
+                input_is_interface: true,
+                sample_rate: 48_000,
+                buffer_frames: 128,
+                input_channels: 1,
+                output_channels: 2,
+                hardware_latency_ms: 8.5,
+            },
+        );
 
         engine.set_output_open(true);
         assert!(engine.is_monitoring_active());

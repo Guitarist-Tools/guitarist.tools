@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialPracticeData, normalizePracticeData, serializePracticeMetadata } from '../state/storage';
+import { parseBackup, serializeBackup } from './backup';
+import { createDefaultTabLibrary } from './tabBuilder';
+import { applyTabPractice, mergeTabPractice, normalizeTabPractice } from './tabPractice';
+
+const stamp = '2026-12-01T00:00:00.000Z';
+const now = Date.parse(stamp);
+const pattern = {
+  sound: 'cowbell', accent: 'group', note: 'eighth', overrides: { '7/8': { 0: 'off', 48: 'accent' } },
+} as const;
+
+describe('tab reader settings', () => {
+  it('round-trips through practice metadata and backups without modifying the score or study library', () => {
+    const library = createDefaultTabLibrary();
+    const id = library.tabs[0]!.id;
+    const initial = createInitialPracticeData();
+    const settings = { click: false, backing: true, countIn: 0, loop: false, bpm: 110, speed: 75, metronome: pattern };
+    const first = applyTabPractice(initial, id, settings, now);
+    const saved = first.tabPracticeById?.[id]?.settings;
+    const faster = applyTabPractice(first, id, { ...saved, speed: 90 }, now);
+    expect(faster.tabPracticeById?.[id]?.settings?.metronome).toBe(saved?.metronome);
+    const data = applyTabPractice(first, 'other', null, now);
+    expect(first.studies).toBe(initial.studies);
+    expect(first.exercisePrefs).toBe(initial.exercisePrefs);
+    expect(data.tabPracticeById).toEqual({
+      [id]: { updatedAtIso: stamp, settings }, other: { updatedAtIso: stamp, settings: null },
+    });
+    const restored = normalizePracticeData(JSON.parse(serializePracticeMetadata(data)));
+    expect(restored.tabPracticeById).toEqual(data.tabPracticeById);
+    const backup = serializeBackup(data, library);
+    expect(JSON.parse(backup).tabLibrary).toEqual(library);
+    const result = parseBackup(backup, initial);
+    expect(result.ok && result.data.tabPracticeById).toEqual(data.tabPracticeById);
+    const legacy = parseBackup(serializeBackup(initial, library), data);
+    expect(legacy.ok && legacy.data.tabPracticeById).toBeUndefined();
+  });
+
+  it('drops invalid fields and prevents score, UI and metronome material metadata from entering the map', () => {
+    const badPattern = { ...pattern, overrides: { '7/8': { 84: 'off' } } };
+    const entries = normalizeTabPractice({
+      a: { updatedAtIso: stamp, settings: { click: false, backing: 'yes', loop: 0, bpm: 401, speed: 10,
+        countIn: -1, metronome: badPattern, signature: '3/4', cursor: 4 } },
+      b: { updatedAtIso: stamp, settings: { metronome: { ...pattern, id: 'source', revision: 'tmp' } } },
+      c: { updatedAtIso: stamp, settings: { speed: '75' } },
+      d: { updatedAtIso: 'bad', settings: null },
+      e: { updatedAtIso: stamp },
+      '': { updatedAtIso: stamp, settings: null },
+    });
+    expect(entries).toEqual({
+      a: { updatedAtIso: stamp, settings: { click: false } },
+      b: { updatedAtIso: stamp, settings: { metronome: pattern } },
+    });
+  });
+
+  it('keeps a stable revision for unchanged settings and advances local edits past a faster clock', () => {
+    const initial = createInitialPracticeData();
+    const saved = applyTabPractice(initial, 'a', { loop: false, speed: 75 }, now);
+    expect(applyTabPractice(saved, 'a', { speed: 75, loop: false }, now + 50)).toBe(saved);
+    const reset = applyTabPractice(saved, 'a', null, now - 10);
+    expect(reset.tabPracticeById?.a).toEqual({ updatedAtIso: new Date(now + 1).toISOString(), settings: null });
+    expect(mergeTabPractice(reset, saved.tabPracticeById)).toBe(reset);
+    expect(mergeTabPractice(saved, reset.tabPracticeById)).toEqual(reset);
+  });
+
+  it('breaks simultaneous edits like paired sync, with reset first and then sorted JSON', () => {
+    const initial = createInitialPracticeData();
+    const a = applyTabPractice(initial, 'tie', { click: true, backing: false }, now);
+    const b = applyTabPractice(initial, 'tie', { backing: true, click: false }, now);
+    const reset = applyTabPractice(initial, 'tie', null, now);
+    expect(mergeTabPractice(a, b.tabPracticeById)).toEqual(b);
+    expect(mergeTabPractice(b, a.tabPracticeById)).toBe(b);
+    expect(mergeTabPractice(reset, b.tabPracticeById)).toBe(reset);
+    expect(mergeTabPractice(b, reset.tabPracticeById)).toEqual(reset);
+  });
+});

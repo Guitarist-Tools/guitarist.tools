@@ -43,6 +43,13 @@ const BEAT_GROUPS: Readonly<Record<StudioMeter, readonly number[]>> = {
   '3/8': [1, 1, 1], '6/8': [3, 3], '7/8': [2, 2, 3], '9/8': [3, 3, 3], '12/8': [3, 3, 3, 3],
 };
 
+/** Use Studio's accents when a score supplies only a time signature. */
+export function defaultBeatGroups(beats: number, unit: number): number[] {
+  const key = beats + '/' + unit;
+  const meter = STUDIO_METERS.find(value => value === key);
+  return meter ? [...BEAT_GROUPS[meter]] : Array.from({ length: beats }, () => 1);
+}
+
 export function studioBarTicks(meter: StudioMeter): number {
   const unit = meter.endsWith('/8') ? 12 : STUDIO_TICKS_PER_QUARTER;
   return Number.parseInt(meter, 10) * unit;

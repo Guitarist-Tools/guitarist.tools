@@ -146,6 +146,8 @@ describe('device sync utilities', () => {
     };
     expect(formatSyncSummary({ ...summary, changedExercises: 2 }, { ...summary, changedExercises: 1 }))
       .toBe('Received (Exercise Library ×2) · Sent (Exercise Library ×1)');
+    expect(formatSyncSummary({ ...summary, changedTabPractice: 1 }, { ...summary, changedTabPractice: 2 }))
+      .toBe('Received (Tabs Practice ×1) · Sent (Tabs Practice ×2)');
   });
 
   it('localizes changes received and sent during the same sync', () => {

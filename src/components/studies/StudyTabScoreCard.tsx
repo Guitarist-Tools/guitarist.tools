@@ -23,6 +23,7 @@ export interface StudyTabScoreCardProps {
   readonly loopRange: TabLoopRange | null;
   readonly isPlaying: boolean;
   readonly contained?: boolean;
+  readonly readerScrollRef?: React.Ref<(barIndex: number) => void>;
   readonly headerTools?: ReactNode;
   readonly onLoopRangeChange: (next: TabLoopRange) => void;
   readonly onJumpToPos: (pos: TabPos) => void;
@@ -42,6 +43,7 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
   loopRange,
   isPlaying,
   contained = false,
+  readerScrollRef,
   headerTools,
   onLoopRangeChange,
   onJumpToPos,
@@ -74,7 +76,15 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
       }
     };
 
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    // Changing the available score height can resize the observed controls.
+    // Apply their next measurement outside the current observer delivery.
+    let frame: number | undefined;
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
+      frame ??= window.requestAnimationFrame(() => {
+        frame = undefined;
+        measure();
+      });
+    }) : null;
     const card = viewport.parentElement;
     if (observer) {
       if (headerRef.current) observer.observe(headerRef.current);
@@ -89,6 +99,7 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
     window.visualViewport?.addEventListener('resize', measure);
     return () => {
       observer?.disconnect();
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
       window.removeEventListener('resize', measure);
       window.visualViewport?.removeEventListener('resize', measure);
     };
@@ -107,7 +118,9 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
             ·
           </span>
           <span className={styles.scoreHint}>
-            {loopEnabled ? t('ui.dragLoop') : t('ui.seek')}
+            {readerScrollRef
+              ? t(loopEnabled ? 'tabs.readerSeekLoop' : 'tabs.readerSeek')
+              : t(loopEnabled ? 'ui.dragLoop' : 'ui.seek')}
           </span>
         </div>
 
@@ -129,6 +142,14 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
         data-contained={contained ? 'true' : undefined}
         role="region"
         aria-label={t('study.bars')}
+        tabIndex={readerScrollRef ? -1 : undefined}
+        onClickCapture={readerScrollRef ? event => {
+          // Loop sweeps prevent default pointer focus. Space after a click should
+          // play the score, even if the last focused control was a switch.
+          if (event.detail && !(event.target as Element).closest('[data-loop-handle]')) {
+            event.currentTarget.focus({ preventScroll: true });
+          }
+        } : undefined}
       >
         <TabSheetView
           bars={tab.bars}
@@ -143,6 +164,7 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
           zoom={zoom}
           showTopMeta={false}
           autoScrollMode="container-top"
+          revealBarRef={readerScrollRef}
           onLoopRangeChange={onLoopRangeChange}
           onJumpToPos={onJumpToPos}
         />

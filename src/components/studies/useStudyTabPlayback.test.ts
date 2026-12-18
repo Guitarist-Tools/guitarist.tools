@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialPracticeData } from '../../state/storage';
 import { makeMetronome, newStudy } from '../../domain/studies';
 import { blankTab } from '../../domain/studyTab';
-import type { TabLoopRange, TabPos } from '../../audio/guitarSynth';
+import { resolveStudy } from '../../domain/studyTimeline';
+import { tabReaderPulses } from './tabReaderPulses';
+import type { TabLoopRange, TabPlaybackEngine, TabPos } from '../../audio/guitarSynth';
 
 type EffectEntry = {
   deps?: readonly unknown[];
@@ -87,8 +89,9 @@ vi.mock('react', async () => {
 });
 
 interface MockEngineInstance {
+  onPracticeTick: TabPlaybackEngine['onPracticeTick'];
   onCursor: ((bar: number, step: number, column: unknown, iteration: number) => void) | null;
-  onCountInBeat: ((beat: number | null, total: number, targetBar?: number) => void) | null;
+  onCountInBeat: TabPlaybackEngine['onCountInBeat'];
   onEnded: (() => void) | null;
   onError: ((message: string) => void) | null;
   configure: ReturnType<typeof vi.fn>;
@@ -105,8 +108,9 @@ vi.mock('../../audio/guitarSynth', async () => {
     '../../audio/guitarSynth',
   );
   class MockTabPlaybackEngine implements MockEngineInstance {
+    onPracticeTick: TabPlaybackEngine['onPracticeTick'] = null;
     onCursor: ((bar: number, step: number, column: unknown, iteration: number) => void) | null = null;
-    onCountInBeat: ((beat: number | null, total: number, targetBar?: number) => void) | null = null;
+    onCountInBeat: TabPlaybackEngine['onCountInBeat'] = null;
     onEnded: (() => void) | null = null;
     onError: ((message: string) => void) | null = null;
     configure = vi.fn();
@@ -144,6 +148,22 @@ function makeTabStudy(barCount = 4) {
 }
 
 describe('useStudyTabPlayback helpers', () => {
+  it('aligns subdivisions to the written score after a mixed-meter seek or loop', () => {
+    const study = makeTabStudy(2);
+    study.tab!.bars[0] = { ...study.tab!.bars[0]!, beats: 7, beatType: 8 };
+    const pulses = tabReaderPulses(resolveStudy(study), {
+      ...makeMetronome('guitar', 'Pulse', 'woodblock'), note: 'quarter', accent: 'bar',
+      overrides: { '4/4': { 36: 'off', 60: 'accent' } },
+    });
+    expect(pulses(0, 0).filter(p => p.state !== 'off').map(p => p.fraction)).toEqual([0, 2/7, 4/7, 6/7]);
+    expect(pulses(1, 0).filter(p => p.state !== 'off')).toEqual([
+      { tick: 12, fraction: 1/8, state: 'normal' },
+      { tick: 60, fraction: 5/8, state: 'accent' },
+      { tick: 84, fraction: 7/8, state: 'normal' },
+    ]);
+    expect(pulses(1, 3)).toEqual(pulses(1, 0));
+  });
+
   it('enables direct TabPlaybackEngine for pure tab exercises and falls back for hybrid or custom metronome studies', () => {
     const pureTab = makeTabStudy(4);
     expect(canUseDirectTabEngine(pureTab, false)).toBe(true);
@@ -299,6 +319,82 @@ describe('useStudyTabPlayback hook lifecycle', () => {
     const api = RunStudyTabPlayback(opts);
     const loopFromBar2 = api.createDefaultLoop(2);
     expect(loopFromBar2?.startBar).toBe(2);
+  });
+
+  it('keeps a reader seek through mix changes, seeks live without a new count-in and stops at the loop start', () => {
+    const readerPractice = { sourceBpm: 120, countInBars: 1, pulsesForBar: () => [] };
+    const loopRange = { startBar: 2, startStep: 4, endBar: 3, endStep: 7 };
+    const opts = makeOptions({ readerPractice, loopRange, countInBars: 1 });
+    const engineOptions = { ...opts, backingEnabled: false, metronomeSound: 'cowbell' as const };
+    let api = RunStudyTabPlayback(opts);
+    const target = { bar: 2, step: 6 };
+    api.jumpToPos(target);
+    api = RunStudyTabPlayback(engineOptions);
+    const engine = mockEngines[0]!;
+    expect(engine.configure).toHaveBeenLastCalledWith(expect.objectContaining({
+      activeTrackMuted: true, metronomeSound: 'cowbell', readerPractice,
+    }));
+    api.startOrResume();
+    expect(engine.start).toHaveBeenLastCalledWith(target);
+    api = RunStudyTabPlayback(engineOptions);
+    api.jumpToPos({ bar: 0, step: 0 });
+    expect(engine.start).toHaveBeenLastCalledWith({ bar: 0, step: 0 }, { skipCountIn: true });
+    expect(opts.onLoopStateSync).not.toHaveBeenCalled();
+    api.stop();
+    api.startOrResume();
+    expect(engine.start).toHaveBeenLastCalledWith({ bar: 2, step: 4 });
+    expect(mockEngines).toHaveLength(1);
+  });
+
+  it('clears the previous beat when playback moves into a loop between pulses', () => {
+    const onPracticeTick = vi.fn();
+    const opts = makeOptions({
+      readerPractice: { sourceBpm: 120, countInBars: 0, pulsesForBar: () => [] },
+      onPracticeTick,
+    });
+    const range = { startBar: 0, startStep: 1, endBar: 0, endStep: 2 };
+    let api = RunStudyTabPlayback(opts);
+    api.startOrResume();
+    const engine = mockEngines[0]!;
+    engine.onPracticeTick?.(72);
+    expect(onPracticeTick).toHaveBeenLastCalledWith(72);
+    api.pause();
+    api.applyLoopChange(true, range);
+    api = RunStudyTabPlayback({ ...opts, loopEnabled: true, loopRange: range });
+    api.startOrResume();
+    expect(onPracticeTick).toHaveBeenLastCalledWith(undefined);
+    expect(engine.start).toHaveBeenLastCalledWith({ bar: 0, step: 1 });
+    engine.onPracticeTick?.(0);
+    api.jumpToPos({ bar: 0, step: 2 });
+    expect(onPracticeTick).toHaveBeenLastCalledWith(undefined);
+    api.jumpToPos({ bar: 0, step: 0 });
+    engine.onPracticeTick?.(0);
+    engine.onCursor?.(0, 1, null, 1);
+    expect(onPracticeTick).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('resumes from the exact reader target when paused during the initial or loop count-in', () => {
+    const onCursorUpdate = vi.fn();
+    const opts = makeOptions({
+      readerPractice: { sourceBpm: 120, countInBars: 1, pulsesForBar: () => [] },
+      countInBars: 1, onCursorUpdate,
+      loopRange: { startBar: 1, startStep: 3, endBar: 2, endStep: 6 },
+    });
+    const api = RunStudyTabPlayback(opts);
+    const engine = mockEngines[0]!;
+    api.jumpToPos({ bar: 2, step: 4 });
+    api.startOrResume();
+    engine.onCountInBeat?.(1, 4, 2, 4);
+    api.pause();
+    api.startOrResume();
+    expect(engine.start).toHaveBeenLastCalledWith({ bar: 2, step: 4 });
+    engine.onCursor?.(2, 6, null, 0);
+    engine.onCountInBeat?.(1, 4, 1, 3);
+    engine.onCountInBeat?.(2, 4, 1, 3);
+    api.pause();
+    expect(onCursorUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ bar: 1, step: 3 }));
+    api.startOrResume();
+    expect(engine.start).toHaveBeenLastCalledWith({ bar: 1, step: 3 });
   });
 
   it('configures independent count-in clicks when clickEnabled is false and clears count on pause', () => {

@@ -8,14 +8,26 @@ import {
   buildTopMissedTargets,
   computeSampleStdDev,
   type PracticeActivityMetrics,
+  type RhythmSubdivisionKey,
+  type SubdivisionTimingStat,
 } from './practiceActivity';
 
 const MAX_OFFSET_SAMPLES = 600;
+const SUBDIVISION_ORDER: readonly RhythmSubdivisionKey[] = ['1', 'e', '&', 'a'];
+
+interface SubdivisionBucket {
+  attempts: number;
+  hits: number;
+  tightHits: number;
+  offsetSum: number;
+  offsetCount: number;
+}
 
 export interface RhythmHitInput {
   readonly grade: 'tight' | 'close' | 'off';
   readonly deltaMs?: number | null;
   readonly slotLabel?: string;
+  readonly subdivisionKey?: RhythmSubdivisionKey;
 }
 
 export class RhythmTelemetryAccumulator {
@@ -29,7 +41,9 @@ export class RhythmTelemetryAccumulator {
   private streak = 0;
   private bestStreak = 0;
   private peakBpm = 0;
+  private completedBars = 0;
   private missedSlots = new Map<string, number>();
+  private subdivisions = new Map<RhythmSubdivisionKey, SubdivisionBucket>();
 
   public reset(initialBpm = 0): void {
     this.offsets = [];
@@ -42,7 +56,9 @@ export class RhythmTelemetryAccumulator {
     this.streak = 0;
     this.bestStreak = 0;
     this.peakBpm = initialBpm;
+    this.completedBars = 0;
     this.missedSlots.clear();
+    this.subdivisions.clear();
   }
 
   public noteBpm(bpm: number): void {
@@ -51,7 +67,21 @@ export class RhythmTelemetryAccumulator {
     }
   }
 
+  public recordCompletedBar(): void {
+    this.completedBars += 1;
+  }
+
+  private getOrCreateSubdivision(key: RhythmSubdivisionKey): SubdivisionBucket {
+    let bucket = this.subdivisions.get(key);
+    if (!bucket) {
+      bucket = { attempts: 0, hits: 0, tightHits: 0, offsetSum: 0, offsetCount: 0 };
+      this.subdivisions.set(key, bucket);
+    }
+    return bucket;
+  }
+
   public recordHit(input: RhythmHitInput): void {
+    const isOnGrid = input.grade === 'tight' || input.grade === 'close';
     if (input.grade === 'tight') {
       this.tightCount += 1;
       this.streak += 1;
@@ -68,15 +98,52 @@ export class RhythmTelemetryAccumulator {
       }
     }
 
-    if (input.deltaMs !== undefined && input.deltaMs !== null && Number.isFinite(input.deltaMs)) {
-      this.offsetSum += input.deltaMs;
+    const hasFiniteDelta =
+      input.deltaMs !== undefined && input.deltaMs !== null && Number.isFinite(input.deltaMs);
+    if (hasFiniteDelta) {
+      const delta = input.deltaMs as number;
+      this.offsetSum += delta;
       this.offsetCount += 1;
-      if (input.deltaMs < 0) this.earlyCount += 1;
+      if (delta < 0) this.earlyCount += 1;
       if (this.offsets.length >= MAX_OFFSET_SAMPLES) {
         this.offsets.shift();
       }
-      this.offsets.push(input.deltaMs);
+      this.offsets.push(delta);
     }
+
+    if (input.subdivisionKey) {
+      const bucket = this.getOrCreateSubdivision(input.subdivisionKey);
+      bucket.attempts += 1;
+      if (isOnGrid) bucket.hits += 1;
+      if (input.grade === 'tight') bucket.tightHits += 1;
+      if (hasFiniteDelta) {
+        bucket.offsetSum += input.deltaMs as number;
+        bucket.offsetCount += 1;
+      }
+    }
+  }
+
+  /** Records a missed target slot or stray off-grid strum without an attack timing delta. */
+  public recordMiss(slotLabel?: string, subdivisionKey?: RhythmSubdivisionKey): void {
+    this.recordHit({ grade: 'off', deltaMs: null, slotLabel, subdivisionKey });
+  }
+
+  private buildSubdivisionStats(): Partial<Record<RhythmSubdivisionKey, SubdivisionTimingStat>> | undefined {
+    if (this.subdivisions.size === 0) return undefined;
+    const out: Partial<Record<RhythmSubdivisionKey, SubdivisionTimingStat>> = {};
+    for (const key of SUBDIVISION_ORDER) {
+      const bucket = this.subdivisions.get(key);
+      if (!bucket || bucket.attempts <= 0) continue;
+      out[key] = {
+        attempts: bucket.attempts,
+        hits: bucket.hits,
+        tightHits: bucket.tightHits,
+        ...(bucket.offsetCount > 0
+          ? { avgOffsetMs: Math.round((bucket.offsetSum / bucket.offsetCount) * 10) / 10 }
+          : {}),
+      };
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
   }
 
   public toMetrics(currentBpm: number): Partial<PracticeActivityMetrics> {
@@ -86,9 +153,14 @@ export class RhythmTelemetryAccumulator {
     const peakCandidate = Math.max(this.peakBpm, safeBpm ?? 0);
     const peakBpm = peakCandidate > 0 ? peakCandidate : undefined;
     if (attempts === 0) {
-      return { bpm: safeBpm, peakBpm };
+      return {
+        bpm: safeBpm,
+        peakBpm,
+        ...(this.completedBars > 0 ? { completedCycles: this.completedBars } : {}),
+      };
     }
 
+    const subdivisionStats = this.buildSubdivisionStats();
     return {
       bpm: safeBpm,
       peakBpm,
@@ -97,6 +169,7 @@ export class RhythmTelemetryAccumulator {
       misses: this.offCount,
       attempts,
       bestStreak: this.bestStreak > 0 ? this.bestStreak : undefined,
+      ...(this.completedBars > 0 ? { completedCycles: this.completedBars } : {}),
       avgTimingOffsetMs:
         this.offsetCount > 0
           ? Math.round((this.offsetSum / this.offsetCount) * 10) / 10
@@ -108,6 +181,7 @@ export class RhythmTelemetryAccumulator {
           ? Math.round((this.earlyCount / this.offsetCount) * 1000) / 10
           : undefined,
       missedTargets: buildTopMissedTargets(this.missedSlots),
+      ...(subdivisionStats ? { subdivisionStats } : {}),
     };
   }
 }

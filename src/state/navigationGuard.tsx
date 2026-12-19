@@ -21,6 +21,8 @@ export interface UnsavedNavigationGuard {
   readonly message: string;
   readonly keepLabel?: string;
   readonly discardLabel?: string;
+  readonly saveLabel?: string;
+  readonly hideDiscard?: boolean;
   readonly onSave?: (() => boolean | void | Promise<boolean | void>) | null;
   readonly onDiscard: () => void;
 }
@@ -289,12 +291,14 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
             <Button variant="secondary" autoFocus onClick={handleKeepEditing}>
               {guard?.keepLabel ?? t('guard.keepEditing')}
             </Button>
-            <Button variant="danger" onClick={handleDiscardAndProceed}>
-              {guard?.discardLabel ?? t('guard.discardChanges')}
-            </Button>
+            {!(guard?.hideDiscard && guard?.onSave) && (
+              <Button variant="danger" onClick={handleDiscardAndProceed}>
+                {guard?.discardLabel ?? t('guard.discardChanges')}
+              </Button>
+            )}
             {guard?.onSave && (
               <Button variant="primary" icon="save" onClick={handleSaveAndProceed}>
-                {t('guard.saveAndLeave')}
+                {guard.saveLabel ?? t('guard.saveAndLeave')}
               </Button>
             )}
           </>

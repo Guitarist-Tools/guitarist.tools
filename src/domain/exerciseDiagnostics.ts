@@ -4,7 +4,7 @@
  */
 
 import type { ExerciseTabId } from './exercisesCatalog';
-import type { PracticeActivityEntry } from './practiceActivity';
+import type { PracticeActivityEntry, RhythmSubdivisionKey } from './practiceActivity';
 import {
   exerciseCopyId,
   meanOf,
@@ -15,6 +15,29 @@ import {
   type SpeedAccuracyFrontier,
 } from './exerciseAnalytics';
 
+export interface SubdivisionDiagnostic {
+  readonly key: RhythmSubdivisionKey;
+  readonly attempts: number;
+  readonly hits: number;
+  readonly tightHits: number;
+  readonly accuracyPct: number;
+  readonly tightHitPct: number;
+  readonly avgOffsetMs: number | null;
+}
+
+export interface RhythmProgressionSummary {
+  readonly runCount: number;
+  readonly accuracyDeltaPct: number | null;
+  readonly tightHitDeltaPct: number | null;
+  /** Positive means timing jitter/spread shrank (tighter consistency). */
+  readonly stdDevImprovementMs: number | null;
+  /** Positive means |timing offset| moved closer to 0 ms. */
+  readonly offsetImprovementMs: number | null;
+  readonly bpmDelta: number | null;
+  readonly subdivisions: readonly SubdivisionDiagnostic[];
+  readonly weakestSubdivision: SubdivisionDiagnostic | null;
+}
+
 export interface TimingDiagnosticProfile {
   readonly runCount: number;
   readonly avgOffsetMs: number;
@@ -24,6 +47,11 @@ export interface TimingDiagnosticProfile {
   readonly direction: 'early' | 'late' | 'centered';
   /** Positive means |offset| decreased (tighter) from early runs to recent runs. */
   readonly improvementMs: number | null;
+  /** Positive means timing spread/jitter decreased from early runs to recent runs. */
+  readonly stdDevImprovementMs: number | null;
+  /** Positive means tight-hit share increased from early runs to recent runs. */
+  readonly tightHitDeltaPct: number | null;
+  readonly subdivisions: readonly SubdivisionDiagnostic[];
   readonly primaryExerciseId: ExerciseTabId | null;
 }
 
@@ -93,6 +121,112 @@ function findPrimaryExercise(entries: readonly PracticeActivityEntry[]): Exercis
   return topId;
 }
 
+const SUBDIVISION_KEYS: readonly RhythmSubdivisionKey[] = ['1', 'e', '&', 'a'];
+
+/** Aggregates per-subdivision (`1`, `e`, `&`, `a`) accuracy, tight pocket %, and average drift across runs. */
+export function buildSubdivisionBreakdown(
+  entries: readonly PracticeActivityEntry[],
+): SubdivisionDiagnostic[] {
+  const agg = new Map<
+    RhythmSubdivisionKey,
+    { attempts: number; hits: number; tightHits: number; weightedOffsetSum: number; offsetWeight: number }
+  >();
+
+  for (const entry of entries) {
+    const stats = entry.metrics.subdivisionStats;
+    if (!stats) continue;
+    for (const key of SUBDIVISION_KEYS) {
+      const s = stats[key];
+      if (!s || s.attempts <= 0) continue;
+      let bucket = agg.get(key);
+      if (!bucket) {
+        bucket = { attempts: 0, hits: 0, tightHits: 0, weightedOffsetSum: 0, offsetWeight: 0 };
+        agg.set(key, bucket);
+      }
+      bucket.attempts += s.attempts;
+      bucket.hits += s.hits;
+      bucket.tightHits += s.tightHits;
+      if (s.avgOffsetMs !== undefined && Number.isFinite(s.avgOffsetMs)) {
+        const weight = Math.max(1, s.hits);
+        bucket.weightedOffsetSum += s.avgOffsetMs * weight;
+        bucket.offsetWeight += weight;
+      }
+    }
+  }
+
+  const out: SubdivisionDiagnostic[] = [];
+  for (const key of SUBDIVISION_KEYS) {
+    const b = agg.get(key);
+    if (!b || b.attempts <= 0) continue;
+    out.push({
+      key,
+      attempts: b.attempts,
+      hits: b.hits,
+      tightHits: b.tightHits,
+      accuracyPct: Math.round((b.hits / b.attempts) * 100),
+      tightHitPct: Math.round((b.tightHits / b.attempts) * 100),
+      avgOffsetMs: b.offsetWeight > 0 ? round1(b.weightedOffsetSum / b.offsetWeight) : null,
+    });
+  }
+  return out;
+}
+
+function halfSplitDelta(values: readonly number[], minCount = 2): number | null {
+  if (values.length < minCount) return null;
+  const split = Math.floor(values.length / 2);
+  if (split <= 0 || split >= values.length) return null;
+  return round1((meanOf(values.slice(split)) ?? 0) - (meanOf(values.slice(0, split)) ?? 0));
+}
+
+/** Computes strumming & timing progression deltas and per-stroke breakdown for a rhythm item drill-down. */
+export function buildRhythmProgressionSummary(
+  entries: readonly PracticeActivityEntry[],
+): RhythmProgressionSummary | null {
+  const chron = [...entries].sort((a, b) => Date.parse(a.endedAtIso) - Date.parse(b.endedAtIso));
+  const accs = chron
+    .map((e) => e.metrics.accuracyPct)
+    .filter((v): v is number => v !== undefined && Number.isFinite(v));
+  const tights = chron
+    .map((e) => e.metrics.tightHitPct)
+    .filter((v): v is number => v !== undefined && Number.isFinite(v));
+  const stdDevs = chron
+    .map((e) => e.metrics.timingStdDevMs)
+    .filter((v): v is number => v !== undefined && Number.isFinite(v));
+  const absOffsets = chron
+    .map((e) => e.metrics.avgTimingOffsetMs)
+    .filter((v): v is number => v !== undefined && Number.isFinite(v))
+    .map(Math.abs);
+  const bpms = chron
+    .map((e) => e.metrics.peakBpm ?? e.metrics.bpm)
+    .filter((v): v is number => v !== undefined && Number.isFinite(v));
+  const subdivisions = buildSubdivisionBreakdown(chron);
+
+  const hasTimingData =
+    tights.length > 0 || stdDevs.length > 0 || absOffsets.length > 0 || subdivisions.length > 0;
+  if (!hasTimingData) return null;
+
+  const stdDelta = halfSplitDelta(stdDevs, 2);
+  const offsetDelta = halfSplitDelta(absOffsets, 2);
+  const playedTargetSubs = subdivisions.filter((s) => s.attempts >= 3 && s.hits > 0);
+  const weakestSubdivision =
+    playedTargetSubs.length >= 2
+      ? [...playedTargetSubs].sort(
+          (a, b) => a.accuracyPct - b.accuracyPct || a.tightHitPct - b.tightHitPct,
+        )[0] ?? null
+      : null;
+
+  return {
+    runCount: chron.length,
+    accuracyDeltaPct: halfSplitDelta(accs, 2),
+    tightHitDeltaPct: halfSplitDelta(tights, 2),
+    stdDevImprovementMs: stdDelta !== null ? round1(-stdDelta) : null,
+    offsetImprovementMs: offsetDelta !== null ? round1(-offsetDelta) : null,
+    bpmDelta: halfSplitDelta(bpms, 2),
+    subdivisions,
+    weakestSubdivision,
+  };
+}
+
 function buildTimingProfile(chron: readonly PracticeActivityEntry[]): TimingDiagnosticProfile | null {
   const timingEntries = chron.filter((e) => e.metrics.avgTimingOffsetMs !== undefined);
   if (timingEntries.length === 0) return null;
@@ -117,6 +251,10 @@ function buildTimingProfile(chron: readonly PracticeActivityEntry[]): TimingDiag
     improvementMs = round1(earlyAbs - recentAbs);
   }
 
+  const stdRawDelta = halfSplitDelta(stdDevs, 4);
+  const stdDevImprovementMs = stdRawDelta !== null ? round1(-stdRawDelta) : null;
+  const tightHitDeltaPct = halfSplitDelta(tights, 4);
+
   return {
     runCount: timingEntries.length,
     avgOffsetMs,
@@ -125,6 +263,9 @@ function buildTimingProfile(chron: readonly PracticeActivityEntry[]): TimingDiag
     avgEarlyHitPct: earlies.length > 0 ? round1(meanOf(earlies)!) : null,
     direction: avgOffsetMs <= -6 ? 'early' : avgOffsetMs >= 6 ? 'late' : 'centered',
     improvementMs,
+    stdDevImprovementMs,
+    tightHitDeltaPct,
+    subdivisions: buildSubdivisionBreakdown(timingEntries),
     primaryExerciseId: findPrimaryExercise(timingEntries),
   };
 }

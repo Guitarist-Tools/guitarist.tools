@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { buildSpeedAccuracyFrontier } from '../../domain/exerciseAnalytics';
-import { buildWeakSpotHotspots } from '../../domain/exerciseDiagnostics';
+import {
+  buildRhythmProgressionSummary,
+  buildWeakSpotHotspots,
+} from '../../domain/exerciseDiagnostics';
 import { formatLoggedDuration } from '../../domain/routineStats';
 import type { PracticeActivityEntry } from '../../domain/practiceActivity';
 import type { PracticeItemSummary } from '../../domain/statisticsAnalytics';
 import { Badge, Button, Card } from '../ui/Primitives';
 import { DrilldownTrendChart, type DrilldownTrendLabels } from './DrilldownTrendChart';
+import {
+  RhythmProgressionCard,
+  type RhythmProgressionLabels,
+} from './RhythmProgressionCard';
 import { SpeedAccuracyChart, type SpeedAccuracyLabels } from './SpeedAccuracyChart';
 import { SortableStatsTable, type SortableColumn } from './SortableStatsTable';
 import styles from './PracticeItemDrilldown.module.css';
@@ -52,6 +59,9 @@ interface PracticeItemDrilldownProps {
     readonly best: string;
     readonly trendMetrics: DrilldownTrendLabels;
     readonly speedAccuracyLabels: SpeedAccuracyLabels;
+    readonly rhythmProgression?: RhythmProgressionLabels;
+    readonly tightShort?: string;
+    readonly streakShort?: string;
   };
   readonly onBack: () => void;
   readonly onPracticeNow?: () => void;
@@ -95,6 +105,10 @@ export function PracticeItemDrilldown({
   );
   const itemHotspots = useMemo(
     () => buildWeakSpotHotspots(summary.entries, 6),
+    [summary.entries],
+  );
+  const rhythmProgression = useMemo(
+    () => buildRhythmProgressionSummary(summary.entries),
     [summary.entries],
   );
 
@@ -161,6 +175,19 @@ export function PracticeItemDrilldown({
               <Badge tone="neutral">
                 {e.metrics.avgTimingOffsetMs >= 0 ? '+' : ''}
                 {e.metrics.avgTimingOffsetMs.toFixed(0)}ms
+              </Badge>
+            )}
+            {e.metrics.timingStdDevMs !== undefined && (
+              <Badge tone="neutral">±{e.metrics.timingStdDevMs.toFixed(0)}ms</Badge>
+            )}
+            {e.metrics.tightHitPct !== undefined && (
+              <Badge tone={e.metrics.tightHitPct >= 75 ? 'success' : 'neutral'}>
+                {Math.round(e.metrics.tightHitPct)}% {labels.tightShort ?? labels.tightHits}
+              </Badge>
+            )}
+            {e.metrics.bestStreak !== undefined && e.metrics.bestStreak >= 3 && (
+              <Badge tone="neutral">
+                {e.metrics.bestStreak} {labels.streakShort ?? labels.bestStreak}
               </Badge>
             )}
             {e.metrics.avgPitchErrorCents !== undefined && (
@@ -373,6 +400,13 @@ export function PracticeItemDrilldown({
             ))}
           </div>
         </div>
+      )}
+
+      {rhythmProgression && labels.rhythmProgression && (
+        <RhythmProgressionCard
+          progression={rhythmProgression}
+          labels={labels.rhythmProgression}
+        />
       )}
 
       <div>

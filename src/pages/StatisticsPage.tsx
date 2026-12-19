@@ -268,10 +268,14 @@ function ClassicStatisticsPage() {
         : data.sessions.filter((s) => (s.instrument ?? 'guitar') === effectiveInstrumentFilter),
     [data.sessions, effectiveInstrumentFilter],
   );
+  const scopedActivities = useMemo(
+    () => filterActivitiesByInstrument(data.practiceActivities, effectiveInstrumentFilter),
+    [data.practiceActivities, effectiveInstrumentFilter],
+  );
   const needsWorkoutsAnalytics = activeTab === 'workouts';
   const routineStats = useMemo(
-    () => buildAllRoutineStats(scopedWorkouts, scopedSessions),
-    [scopedWorkouts, scopedSessions],
+    () => buildAllRoutineStats(scopedWorkouts, scopedSessions, scopedActivities),
+    [scopedWorkouts, scopedSessions, scopedActivities],
   );
   const scopedBpmLogs = useMemo(
     () => (needsWorkoutsAnalytics ? filterBpmLogsByInstrument(data.bpmLogs, effectiveInstrumentFilter) : []),
@@ -776,6 +780,18 @@ function ClassicStatisticsPage() {
               minUnit: t('common.min'),
             },
             speedAccuracyLabels: analyticsLabels.frontier,
+            rhythmProgression: {
+              title: t('stats.rhythm.progressionTitle'),
+              subdivisionTitle: t('stats.rhythm.subdivisionTitle'),
+              onGrid: t('rhythm.onGrid'),
+              tightHits: t('stats.metric.tightHits'),
+              tighterBy: (ms) => t('stats.rhythm.tighterBy', { ms }),
+              looserBy: (ms) => t('stats.rhythm.looserBy', { ms }),
+              weakestStroke: (slot) => t('stats.rhythm.weakestStroke', { slot }),
+              tightShort: t('stats.rhythm.tightShort'),
+            },
+            tightShort: t('stats.rhythm.tightShort'),
+            streakShort: t('stats.rhythm.streakShort'),
           }}
           onBack={() => setDrilldownState(null)}
           onPracticeNow={selectedSummary.route ? () => navigate(selectedSummary.route!) : undefined}
@@ -1017,11 +1033,14 @@ function ClassicStatisticsPage() {
                   pb: t('stats.kpi.pb'),
                   latest: t('stats.kpi.latest'),
                   goal: t('stats.kpi.goal'),
+                  tightShort: t('stats.rhythm.tightShort'),
+                  drillIn: t('stats.drillIn'),
                 }}
                 onSetActiveToday={setActiveTodayWorkout}
                 onEditWorkout={(id) => navigate(`/workouts?id=${encodeURIComponent(id)}`)}
                 onRunWorkout={(id) => navigate(`/session/${id}`)}
                 onInspectWorkout={handleInspectWorkout}
+                onInspectItem={openItemDrilldown}
                 onOpenBuilder={() => navigate('/workouts')}
               />
             </div>
@@ -1048,6 +1067,7 @@ function ClassicStatisticsPage() {
                   colActions: t('stats.col.actions'),
                   deleteEntry: t('common.delete'),
                   tagGuitarIn: t('stats.tag.guitarIn'),
+                  tightShort: t('stats.rhythm.tightShort'),
                   formatInWorkout: (name) => t('stats.inWorkout', { name }),
                 }}
                 onClearDayFilter={() => setDayFilterKey(null)}

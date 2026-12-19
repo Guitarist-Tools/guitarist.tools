@@ -101,6 +101,16 @@ export function TimingPitchDiagnosticsPanel({
                         {labels.improvedBy(`${timing.improvementMs.toFixed(1)} ms`)}
                       </Badge>
                     )}
+                    {timing.stdDevImprovementMs !== null && timing.stdDevImprovementMs >= 2 && (
+                      <Badge tone="success">
+                        {labels.improvedBy(`±${timing.stdDevImprovementMs.toFixed(1)} ms`)}
+                      </Badge>
+                    )}
+                    {timing.tightHitDeltaPct !== null && timing.tightHitDeltaPct >= 4 && (
+                      <Badge tone="success">
+                        +{Math.round(timing.tightHitDeltaPct)}% {labels.timingTightHits}
+                      </Badge>
+                    )}
                   </div>
                 </div>
 
@@ -143,6 +153,13 @@ export function TimingPitchDiagnosticsPanel({
                   {timing.avgTightHitPct !== null && (
                     <span>
                       {labels.timingTightHits}: {Math.round(timing.avgTightHitPct)}%
+                    </span>
+                  )}
+                  {timing.subdivisions.length > 0 && (
+                    <span>
+                      {timing.subdivisions
+                        .map((s) => `${s.key}: ${s.accuracyPct}%`)
+                        .join(' · ')}
                     </span>
                   )}
                 </div>

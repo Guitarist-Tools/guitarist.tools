@@ -7,12 +7,68 @@ on:
     tags:
       - 'v*.*.*'
   workflow_dispatch:
+    inputs:
+      ios_ipa_only:
+        description: Build only an unsigned iPhone/iPad IPA for local signing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  build-ipa:
+    name: Build unsigned iOS device IPA
+    if: github.event_name == 'workflow_dispatch' && inputs.ios_ipa_only
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Prepare iOS device build
+        run: |
+          rustup show active-toolchain
+          rustup target add aarch64-apple-ios
+          npm ci
+          brew install xcodegen
+          mkdir -p src-tauri/gen/apple/Externals src-tauri/gen/apple/assets
+          (cd src-tauri/gen/apple && xcodegen generate)
+      - name: Build for iPhone and iPad
+        run: |
+          xcodebuild \
+            -project src-tauri/gen/apple/guitarist-tools-desktop.xcodeproj \
+            -scheme guitarist-tools-desktop_iOS \
+            -configuration release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Check device bundle and package unsigned IPA
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/DerivedData/Build/Products/release-iphoneos/Guitarist Tools.app"
+          executable=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
+          test -x "$app/$executable"
+          test -s "$app/assets/app.html"
+          test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
+          mkdir -p "$RUNNER_TEMP/Payload"
+          ditto "$app" "$RUNNER_TEMP/Payload/Guitarist Tools.app"
+          ditto -c -k --keepParent "$RUNNER_TEMP/Payload" Guitarist.Tools_unsigned.ipa
+          unzip -tq Guitarist.Tools_unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guitarist-tools-ios-unsigned
+          path: Guitarist.Tools_unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
+
   build-ios:
+    if: ${{ !inputs.ios_ipa_only }}
     name: Build iOS App (CoreAudio Low-Latency)
     runs-on: macos-15
     steps:
@@ -52,6 +108,7 @@ jobs:
           if-no-files-found: error
 
   build-android:
+    if: ${{ !inputs.ios_ipa_only }}
     name: Build Android APK & AAB (AAudio Low-Latency)
     runs-on: ubuntu-latest
     steps:

@@ -329,17 +329,35 @@ test.describe('Batch 3 UX & State Consistency Audits', () => {
     await page.getByRole('button', { name: 'Exit', exact: true }).click();
     await expect(page).toHaveURL(/\/app\.html#\/$/);
 
-    // 6. Completing a block triggers session exit guard on sidebar and Cmd+K switches
+    // 6. Completing a block triggers session exit guard with Save & Exit that preserves partial progress
     await gotoAppRoute(page, '#/session/daily');
     await page.getByRole('button', { name: 'Done & Next', exact: true }).click();
     const sidebar = page.getByRole('complementary', { name: 'Studio navigation' });
     await sidebar.getByRole('link', { name: 'Exercises', exact: true }).click();
     const exitDialog = page.getByRole('dialog');
     await expect(exitDialog).toContainText('Exit practice session?');
-    await expect(exitDialog.getByRole('button', { name: 'Save & Leave' })).toHaveCount(0);
+    await expect(exitDialog).toContainText('1 /');
+    await expect(exitDialog).toContainText('saved to your statistics');
+    await expect(exitDialog.getByRole('button', { name: 'Save & Exit' })).toBeVisible();
     await exitDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(exitDialog).toBeHidden();
     await expect(page).toHaveURL(/#\/session\/daily$/);
+
+    // Browsing steps without practicing must not inflate the practiced block count
+    const stepButtons = page.getByRole('navigation', { name: 'Workout exercises' }).getByRole('button');
+    if ((await stepButtons.count()) >= 3) {
+      await stepButtons.nth(2).click();
+    }
+
+    // Confirming Save & Exit saves the incomplete routine session into Statistics
+    await sidebar.getByRole('link', { name: 'Statistics', exact: true }).click();
+    await expect(exitDialog).toBeVisible();
+    await expect(exitDialog).toContainText('1 /');
+    await exitDialog.getByRole('button', { name: 'Save & Exit', exact: true }).click();
+    await expect(page).toHaveURL(/#\/statistics$/);
+    await expect(page.getByText(/Saved practice progress \(1\//i)).toBeVisible();
+    await page.getByRole('tab', { name: /Activity Log/i }).click();
+    await expect(page.getByRole('table')).toContainText('Routine');
 
     errors.assertClean();
   });

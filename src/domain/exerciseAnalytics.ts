@@ -36,6 +36,7 @@ export interface ExerciseMasteryCard {
   readonly breakdownBpm: number | null;
   readonly avgTimingOffsetMs: number | null;
   readonly avgTimingStdDevMs: number | null;
+  readonly avgTightHitPct: number | null;
   readonly avgPitchErrorCents: number | null;
   readonly avgLegatoPurityPct: number | null;
   readonly peakNotesPerSec: number | null;
@@ -174,18 +175,36 @@ function computeProgressionTrend(
 ): { trend: ProgressionTrend; accuracyDeltaPct: number | null } {
   if (chronological.length === 0) return { trend: 'unexplored', accuracyDeltaPct: null };
   const graded = collectNumbers(chronological, (e) => e.metrics.accuracyPct);
+  let accuracyDeltaPct: number | null = null;
   if (graded.length >= 4) {
     const split = Math.floor(graded.length / 2);
-    const delta = round1((meanOf(graded.slice(split)) ?? 0) - (meanOf(graded.slice(0, split)) ?? 0));
-    if (delta >= 4) return { trend: 'improving', accuracyDeltaPct: delta };
-    if (delta <= -4) return { trend: 'declining', accuracyDeltaPct: delta };
-    return { trend: 'steady', accuracyDeltaPct: delta };
+    accuracyDeltaPct = round1((meanOf(graded.slice(split)) ?? 0) - (meanOf(graded.slice(0, split)) ?? 0));
+    if (accuracyDeltaPct >= 4) return { trend: 'improving', accuracyDeltaPct };
+    if (accuracyDeltaPct <= -4) return { trend: 'declining', accuracyDeltaPct };
   }
+
+  // Detect real strumming/pocket tightening even when BPM or broad on-grid accuracy stays steady
+  const tightHits = collectNumbers(chronological, (e) => e.metrics.tightHitPct);
+  if (tightHits.length >= 4) {
+    const split = Math.floor(tightHits.length / 2);
+    const tightDelta = round1((meanOf(tightHits.slice(split)) ?? 0) - (meanOf(tightHits.slice(0, split)) ?? 0));
+    if (tightDelta >= 5) return { trend: 'improving', accuracyDeltaPct: accuracyDeltaPct ?? tightDelta };
+    if (tightDelta <= -5) return { trend: 'declining', accuracyDeltaPct: accuracyDeltaPct ?? tightDelta };
+  }
+
+  const stdDevs = collectNumbers(chronological, (e) => e.metrics.timingStdDevMs);
+  if (stdDevs.length >= 4) {
+    const split = Math.floor(stdDevs.length / 2);
+    const stdImprovement = round1((meanOf(stdDevs.slice(0, split)) ?? 0) - (meanOf(stdDevs.slice(split)) ?? 0));
+    if (stdImprovement >= 3) return { trend: 'improving', accuracyDeltaPct };
+    if (stdImprovement <= -3) return { trend: 'declining', accuracyDeltaPct };
+  }
+
   const bpms = collectNumbers(chronological, (e) => e.metrics.peakBpm ?? e.metrics.bpm);
   if (bpms.length >= 3 && bpms[bpms.length - 1]! - bpms[0]! >= 5) {
-    return { trend: 'improving', accuracyDeltaPct: null };
+    return { trend: 'improving', accuracyDeltaPct };
   }
-  return { trend: 'steady', accuracyDeltaPct: null };
+  return { trend: 'steady', accuracyDeltaPct };
 }
 
 function computeExerciseMasteryScore(params: {
@@ -346,6 +365,7 @@ function summarizeExerciseCard(
   const targets = collectNumbers(chron, (e) => e.metrics.targetBpm);
   const timings = collectNumbers(chron, (e) => e.metrics.avgTimingOffsetMs);
   const stdDevs = collectNumbers(chron, (e) => e.metrics.timingStdDevMs);
+  const tightHits = collectNumbers(chron, (e) => e.metrics.tightHitPct);
   const pitches = collectNumbers(chron, (e) => e.metrics.avgPitchErrorCents);
   const purities = collectNumbers(chron, (e) => e.metrics.legatoPurityPct);
   const npsList = collectNumbers(chron, (e) => e.metrics.peakNotesPerSec);
@@ -390,6 +410,7 @@ function summarizeExerciseCard(
     breakdownBpm: frontier.breakdownBpm,
     avgTimingOffsetMs: timings.length > 0 ? round1(meanOf(timings)!) : null,
     avgTimingStdDevMs,
+    avgTightHitPct: tightHits.length > 0 ? round1(meanOf(tightHits)!) : null,
     avgPitchErrorCents: pitches.length > 0 ? round1(meanOf(pitches)!) : null,
     avgLegatoPurityPct: purities.length > 0 ? round1(meanOf(purities)!) : null,
     peakNotesPerSec: npsList.length > 0 ? Math.max(...npsList) : null,

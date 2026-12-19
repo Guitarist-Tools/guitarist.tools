@@ -102,8 +102,8 @@ export default function TodayPage() {
   );
   const exactMinutes = todayWorkout ? getWorkoutExactDurationMin(todayWorkout) : 0;
   const todayStats = useMemo(
-    () => (todayWorkout ? getRoutinePlayStats(todayWorkout.id, data.sessions) : null),
-    [todayWorkout, data.sessions],
+    () => (todayWorkout ? getRoutinePlayStats(todayWorkout.id, data.sessions, data.practiceActivities) : null),
+    [todayWorkout, data.sessions, data.practiceActivities],
   );
   const unifiedFeed = useMemo(() => buildUnifiedActivityFeed(data), [data]);
   const streak = useMemo(() => computeUnifiedStreaks(unifiedFeed).currentStreakDays, [unifiedFeed]);
@@ -112,8 +112,8 @@ export default function TodayPage() {
   const savedHistory = useMemo(() => {
     const visible = filterWorkoutsByInstrument(data.customWorkouts, activeInstrument, mode.profile.id);
     visible.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-    return indexRoutines(visible, data.sessions, [], t('builder.untitledRoutine'));
-  }, [data.customWorkouts, data.sessions, activeInstrument, mode.profile.id, t]);
+    return indexRoutines(visible, data.sessions, [], t('builder.untitledRoutine'), data.practiceActivities);
+  }, [data.customWorkouts, data.sessions, data.practiceActivities, activeInstrument, mode.profile.id, t]);
   const historyRows = useMemo(() => routineSearchKey(routineQuery).length > 0 && savedHistory.length > 1
     ? searchRoutines(savedHistory, routineQuery, 'recent', locale)
     : savedHistory.map(entry => ({ entry, match: null })), [savedHistory, routineQuery, locale]);

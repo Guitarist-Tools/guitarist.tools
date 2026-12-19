@@ -42,6 +42,11 @@ function buildSeedActivities(): unknown[] {
         tightHitPct: 68,
         earlyHitPct: 72,
         missedTargets: { 'Beat 2&': 4, 'Beat 4a': 2 },
+        subdivisionStats: {
+          '1': { attempts: 36, hits: 35, tightHits: 30, avgOffsetMs: -4 },
+          '&': { attempts: 36, hits: 31, tightHits: 22, avgOffsetMs: -14 },
+          a: { attempts: 28, hits: 22, tightHits: 16, avgOffsetMs: -20 },
+        },
         usedGuitarInput: true,
       },
     },
@@ -129,6 +134,11 @@ function buildSeedActivities(): unknown[] {
         timingStdDevMs: 11,
         tightHitPct: 86,
         earlyHitPct: 55,
+        subdivisionStats: {
+          '1': { attempts: 36, hits: 36, tightHits: 34, avgOffsetMs: -2 },
+          '&': { attempts: 36, hits: 34, tightHits: 30, avgOffsetMs: -6 },
+          a: { attempts: 28, hits: 24, tightHits: 22, avgOffsetMs: -10 },
+        },
         usedGuitarInput: true,
       },
     },
@@ -306,6 +316,9 @@ test.describe('Exercise Progression Statistics & Pattern Insights', () => {
       await firstDetailsBtn.click();
       await expect(page.getByRole('heading', { name: 'Gallop 16ths' })).toBeVisible();
       await expect(page.getByText('Tight Hits').first()).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Strumming & Timing Progression' })).toBeVisible();
+      await expect(page.getByText('Beat Subdivision Breakdown')).toBeVisible();
+      await expect(page.getByText('Focus stroke: a')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Timing Jitter' })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Speed vs. accuracy' })).toBeVisible();
 

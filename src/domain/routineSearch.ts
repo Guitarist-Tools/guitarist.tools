@@ -1,4 +1,5 @@
 import { SONG_MAP } from '../data/songs';
+import type { PracticeActivityEntry } from './practiceActivity';
 import { getRoutinePlayStats, getWorkoutExactDurationMin } from './routineStats';
 import type { SessionRecord, Workout, WorkoutBlock } from './types';
 
@@ -64,6 +65,7 @@ export function indexRoutines(
   sessions: readonly SessionRecord[],
   pinnedIds: readonly string[] = [],
   untitled = '',
+  activities: readonly PracticeActivityEntry[] = [],
 ): RoutineEntry[] {
   const pinned = new Set(pinnedIds);
   const history = new Map<string, SessionRecord[]>();
@@ -72,9 +74,20 @@ export function indexRoutines(
     if (group) group.push(session);
     else history.set(session.workoutId, [session]);
   }
+  const activityHistory = new Map<string, PracticeActivityEntry[]>();
+  for (const act of activities) {
+    if (!act.workoutId) continue;
+    const group = activityHistory.get(act.workoutId);
+    if (group) group.push(act);
+    else activityHistory.set(act.workoutId, [act]);
+  }
 
   return workouts.map((workout) => {
-    const { playCount, lastPlayedIso } = getRoutinePlayStats(workout.id, history.get(workout.id) ?? []);
+    const { playCount, lastPlayedIso } = getRoutinePlayStats(
+      workout.id,
+      history.get(workout.id) ?? [],
+      activityHistory.get(workout.id) ?? [],
+    );
     const validLastPlayedIso =
       lastPlayedIso && Number.isFinite(Date.parse(lastPlayedIso)) ? lastPlayedIso : null;
     const displayName = workout.name.trim() || untitled;

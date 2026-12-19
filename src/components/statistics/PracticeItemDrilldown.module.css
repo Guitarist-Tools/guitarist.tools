@@ -124,4 +124,117 @@
     color: var(--status-danger);
     font-weight: var(--weight-semibold);
   }
+
+  .rhythmCard {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--surface-panel);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .rhythmHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .rhythmHeader .subHeading {
+    margin-block-end: 0;
+  }
+
+  .deltaStrip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .subdivWrap {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .subdivLabel {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    font-weight: var(--weight-medium);
+  }
+
+  .subdivGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+    gap: var(--space-2);
+  }
+
+  .subdivTile {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .subdivTileWeak {
+    border-color: var(--accent-primary);
+  }
+
+  .subdivTop {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .subdivKey {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+  }
+
+  .subdivPct {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+  }
+
+  .subdivTrack {
+    inline-size: 100%;
+    block-size: 0.35rem;
+    border-radius: 999px;
+    background: var(--surface-sunken);
+    overflow: hidden;
+  }
+
+  .subdivFill {
+    block-size: 100%;
+    border-radius: 999px;
+  }
+
+  .subdivGood {
+    background: var(--status-success);
+  }
+
+  .subdivMid {
+    background: var(--accent-primary);
+  }
+
+  .subdivLow {
+    background: var(--status-danger);
+  }
+
+  .subdivMeta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1);
+    font-size: var(--text-2xs);
+    color: var(--text-secondary);
+  }
 }

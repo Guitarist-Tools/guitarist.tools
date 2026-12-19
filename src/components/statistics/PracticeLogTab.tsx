@@ -25,6 +25,7 @@ interface PracticeLogTabProps {
     readonly colActions: string;
     readonly deleteEntry: string;
     readonly tagGuitarIn: string;
+    readonly tightShort?: string;
     readonly formatInWorkout: (name: string) => string;
   };
   readonly onClearDayFilter: () => void;
@@ -142,6 +143,14 @@ export function PracticeLogTab({
               <Badge tone="neutral">
                 {e.metrics.avgTimingOffsetMs >= 0 ? '+' : ''}
                 {e.metrics.avgTimingOffsetMs.toFixed(0)}ms
+              </Badge>
+            )}
+            {e.metrics.timingStdDevMs !== undefined && (
+              <Badge tone="neutral">±{e.metrics.timingStdDevMs.toFixed(0)}ms</Badge>
+            )}
+            {e.metrics.tightHitPct !== undefined && (
+              <Badge tone={e.metrics.tightHitPct >= 75 ? 'success' : 'neutral'}>
+                {Math.round(e.metrics.tightHitPct)}% {labels.tightShort ?? 'tight'}
               </Badge>
             )}
             {e.metrics.avgPitchErrorCents !== undefined && (

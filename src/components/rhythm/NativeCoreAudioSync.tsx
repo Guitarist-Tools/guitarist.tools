@@ -10,8 +10,7 @@ import { useIsPhone } from '../../hooks/useIsPhone';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import { ExerciseIdentity, usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { deriveAudioInputConfig } from '../../domain/dspConfig';
-import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
-import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
+import { GallopTelemetryTracker } from '../../domain/gallopTelemetry';
 import type { MetronomeSound } from '../../domain/types';
 import {
   BAR_CYCLE_PRESETS,
@@ -169,7 +168,7 @@ export function NativeCoreAudioSync({
   const lastRampBarRef = useRef(0);
   const recentAccuracyRef = useRef<number | null>(null);
   const updateBpmRef = useRef<(next: number) => void>(() => {});
-  const telemetryRef = useRef<RhythmTelemetryAccumulator>(new RhythmTelemetryAccumulator());
+  const telemetryRef = useRef<GallopTelemetryTracker>(new GallopTelemetryTracker());
   const playBars = savedGallop.playBars;
   const restBars = savedGallop.restBars;
   const [barPhase, setBarPhase] = useState<BarPhaseInfo>({
@@ -300,6 +299,7 @@ export function NativeCoreAudioSync({
     barGradesRef.current.clear();
     canvasStateRef.current.samples = [];
     canvasStateRef.current.markers = [];
+    telemetryRef.current.onPauseOrStop();
   }, [clearPulseTimers]);
 
   const startCoreAudio = useCallback(
@@ -529,6 +529,7 @@ export function NativeCoreAudioSync({
             step.audioTime - target.audioTime > maxLateSec
           ) {
             missedTargetIdsRef.current.add(target.id);
+            telemetryRef.current.onTargetExpired(target);
             missedAny = true;
           }
         }
@@ -661,16 +662,19 @@ export function NativeCoreAudioSync({
           }
           setSessionStats((prev) => recordTimingHit(prev, judgment));
           setRecentJudgments((prev) => [...prev.slice(-(MAX_RECENT_JUDGMENTS - 1)), judgment]);
-          telemetryRef.current.recordHit({
-            grade: judgment.grade,
-            deltaMs: judgment.deltaMs,
-            slotLabel:
-              judgment.grade === 'off' ? `Beat ${formatSixteenthSlotLabel(judgment.slotInBar)}` : undefined,
-          });
+          telemetryRef.current.onAttackMatched(judgment, cs.barDurationSec);
         } else if (!cs.isRestBar) {
-          // Ignore stray noise or string muting during REST bars; break streak on stray off-grid hits during PLAY bars
+          // Ignore stray noise or string muting during REST bars; break streak and log stray off-grid hits during PLAY bars
+          const nearestSlot = Math.round(barFrac * SLOTS_PER_BAR) % SLOTS_PER_BAR;
           cs.markers.push({ barFraction: barFrac, barIndex: cs.barIndex, grade: 'off', deltaMs: null });
           setSessionStats(recordTimingMiss);
+          telemetryRef.current.onStrayAttack(
+            ev.audioTime,
+            cs.barIndex,
+            nearestSlot,
+            isTargetSlot(patternRef.current, nearestSlot),
+            cs.barDurationSec,
+          );
         }
       },
       onRecovered: (status) => {
@@ -741,9 +745,11 @@ export function NativeCoreAudioSync({
       }
       if (next) {
         resetBarClock();
+        telemetryRef.current.noteBpm(liveParamsRef.current.bpm);
       } else {
         clearPulseTimers();
         setActiveSlot(-1);
+        telemetryRef.current.onPauseOrStop();
       }
       void setNativeMetronomeRunning(next);
     },
@@ -901,6 +907,7 @@ export function NativeCoreAudioSync({
     }
     barGradesRef.current.clear();
     canvasStateRef.current.markers = [];
+    telemetryRef.current.onPauseOrStop();
   }, []);
 
   const timingCard = <TimingTelemetryCard stats={sessionStats} onReset={handleResetTiming} />;

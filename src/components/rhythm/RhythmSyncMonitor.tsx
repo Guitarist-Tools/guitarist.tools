@@ -7,8 +7,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncE
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import { ExerciseIdentity, usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
-import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
-import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
+import { GallopTelemetryTracker } from '../../domain/gallopTelemetry';
 import type { MetronomeSound } from '../../domain/types';
 import {
   computeDebounceSec,
@@ -142,7 +141,7 @@ export function RhythmSyncMonitor({
   const [recentJudgments, setRecentJudgments] = useState<HitJudgment[]>([]);
   const [justLogged, setJustLogged] = useState(false);
   const justLoggedTimerRef = useRef<number | null>(null);
-  const telemetryRef = useRef<RhythmTelemetryAccumulator>(new RhythmTelemetryAccumulator());
+  const telemetryRef = useRef<GallopTelemetryTracker>(new GallopTelemetryTracker());
 
   const metronomeRef = useRef<MetronomeEngine | null>(null);
   const scheduledTargetsRef = useRef<ScheduledTarget[]>([]);
@@ -244,6 +243,7 @@ export function RhythmSyncMonitor({
           nowAudioTime - target.audioTime > maxLateSec
         ) {
           missedTargetIdsRef.current.add(target.id);
+          telemetryRef.current.onTargetExpired(target);
           missedAny = true;
         }
       }
@@ -313,6 +313,7 @@ export function RhythmSyncMonitor({
       setPulse(undefined);
       setActiveSlot(-1);
       canvasStateRef.current.isPlaying = false;
+      telemetryRef.current.onPauseOrStop();
       if (suppressNextStopNotifyRef.current) {
         suppressNextStopNotifyRef.current = false;
         return;
@@ -381,13 +382,9 @@ export function RhythmSyncMonitor({
         setSlotGrades((prev) => ({ ...prev, [judgment.slotInBar]: judgment.grade }));
         setSessionStats((prev) => recordTimingHit(prev, judgment));
         setRecentJudgments((prev) => [...prev.slice(-(MAX_RECENT_JUDGMENTS - 1)), judgment]);
-        telemetryRef.current.recordHit({
-          grade: judgment.grade,
-          deltaMs: judgment.deltaMs,
-          slotLabel:
-            judgment.grade === 'off' ? `Beat ${formatSixteenthSlotLabel(judgment.slotInBar)}` : undefined,
-        });
+        telemetryRef.current.onAttackMatched(judgment, cs.barDurationSec);
       } else {
+        const nearestSlot = Math.round(barFrac * SLOTS_PER_BAR) % SLOTS_PER_BAR;
         cs.markers.push({
           barFraction: barFrac,
           barIndex: cs.barIndex,
@@ -395,6 +392,13 @@ export function RhythmSyncMonitor({
           deltaMs: null,
         });
         setSessionStats(recordTimingMiss);
+        telemetryRef.current.onStrayAttack(
+          compensatedAudioTime,
+          cs.barIndex,
+          nearestSlot,
+          isTargetSlot(patternRef.current, nearestSlot),
+          cs.barDurationSec,
+        );
       }
     });
 
@@ -439,6 +443,7 @@ export function RhythmSyncMonitor({
       canvasStateRef.current.samples = [];
       canvasStateRef.current.markers = [];
       const startAt = engine.start();
+      telemetryRef.current.onPauseOrStop();
       telemetryRef.current.noteBpm(engine.tempo);
       lastRampBarRef.current = 0;
       canvasStateRef.current.barIndex = 0;
@@ -593,6 +598,7 @@ export function RhythmSyncMonitor({
       }
     }
     canvasStateRef.current.markers = [];
+    telemetryRef.current.onPauseOrStop();
   }, []);
 
   const timingCard = <TimingTelemetryCard stats={sessionStats} onReset={handleResetTiming} />;

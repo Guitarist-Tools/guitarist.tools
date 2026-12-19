@@ -96,10 +96,14 @@ export interface PracticeItemSummary {
 
 export interface UnifiedBpmRecord {
   exerciseId: string;
+  itemId?: string;
   title: string;
   bestBpm: number;
   latestBpm: number;
   targetBpm?: number;
+  avgAccuracyPct?: number | null;
+  avgTightHitPct?: number | null;
+  avgTimingStdDevMs?: number | null;
   logCount: number;
   history: BpmLogEntry[];
 }
@@ -745,6 +749,18 @@ export function buildUnifiedBpmRecords(
   }
 
   const grouped = new Map<string, BpmLogEntry[]>();
+  const qualityAgg = new Map<
+    string,
+    {
+      itemId: string;
+      accSum: number;
+      accCount: number;
+      tightSum: number;
+      tightCount: number;
+      stdSum: number;
+      stdCount: number;
+    }
+  >();
   for (const log of bpmLogs) {
     const key = idAlias.get(log.exerciseId) ?? log.exerciseId;
     const list = grouped.get(key);
@@ -761,6 +777,25 @@ export function buildUnifiedBpmRecords(
         title: act.subtitle ? `${act.title} · ${act.subtitle}` : act.title,
         targetBpm: act.metrics.targetBpm,
       });
+    }
+    let qa = qualityAgg.get(key);
+    if (!qa) {
+      qa = { itemId: act.itemId, accSum: 0, accCount: 0, tightSum: 0, tightCount: 0, stdSum: 0, stdCount: 0 };
+      qualityAgg.set(key, qa);
+    } else {
+      qa.itemId = act.itemId;
+    }
+    if (act.metrics.accuracyPct !== undefined) {
+      qa.accSum += act.metrics.accuracyPct;
+      qa.accCount += 1;
+    }
+    if (act.metrics.tightHitPct !== undefined) {
+      qa.tightSum += act.metrics.tightHitPct;
+      qa.tightCount += 1;
+    }
+    if (act.metrics.timingStdDevMs !== undefined) {
+      qa.stdSum += act.metrics.timingStdDevMs;
+      qa.stdCount += 1;
     }
     const synthetic: BpmLogEntry = {
       id: `act-${act.id}`,
@@ -783,6 +818,7 @@ export function buildUnifiedBpmRecords(
       if (item.bpm > bestBpm) bestBpm = item.bpm;
     }
     const meta = exerciseMeta.get(exerciseId);
+    const qa = qualityAgg.get(exerciseId);
     // A deleted copy may only have manual logs. Keep its last title instead of a UUID.
     const [, tab, copy] = exerciseId.split(':');
     const fallback = tab && copy?.startsWith('custom-')
@@ -790,10 +826,14 @@ export function buildUnifiedBpmRecords(
       : undefined;
     records.push({
       exerciseId,
+      ...(qa ? { itemId: qa.itemId } : {}),
       title: meta?.title ?? fallback ?? exerciseId,
       bestBpm,
       latestBpm: history[history.length - 1]!.bpm,
       targetBpm: meta?.targetBpm,
+      ...(qa && qa.accCount > 0 ? { avgAccuracyPct: Math.round((qa.accSum / qa.accCount) * 10) / 10 } : {}),
+      ...(qa && qa.tightCount > 0 ? { avgTightHitPct: Math.round((qa.tightSum / qa.tightCount) * 10) / 10 } : {}),
+      ...(qa && qa.stdCount > 0 ? { avgTimingStdDevMs: Math.round((qa.stdSum / qa.stdCount) * 10) / 10 } : {}),
       logCount: history.length,
       history,
     });

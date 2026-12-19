@@ -20,6 +20,7 @@ import { usePracticeActivityTracker, type WorkoutContext } from '../hooks/usePra
 import type { PracticeCategoryKey } from '../domain/practiceActivity';
 import { useWakeLock } from '../state/useWakeLock';
 import { Badge, Button, Card, ProgressBar } from '../components/ui/Primitives';
+import { showAppToast } from '../components/ui/AppToast';
 import { MetronomeDeck, type MetronomeTransportSetter } from '../components/metronome/MetronomeDeck';
 import { SessionBpmTrendCard } from '../components/session/SessionBpmTrendCard';
 import { SessionReferenceCard } from '../components/session/SessionReferenceCard';
@@ -154,6 +155,7 @@ interface BlockRunnerProps {
   workoutContext: WorkoutContext;
   workoutInstrument: InstrumentFamily;
   isLastStep: boolean;
+  onActivityStarted: () => void;
   onComplete: () => void;
 }
 
@@ -162,6 +164,7 @@ function ActiveBlockRunner({
   workoutContext,
   workoutInstrument,
   isLastStep,
+  onActivityStarted,
   onComplete,
 }: BlockRunnerProps) {
   const {
@@ -183,10 +186,20 @@ function ActiveBlockRunner({
   const registerTransport = useCallback((setter: MetronomeTransportSetter | null) => {
     transportSetterRef.current = setter;
   }, []);
-  const handleToggleTimerRunning = useCallback((next: boolean) => {
-    setTimerRunning(next);
-    transportSetterRef.current?.(next);
-  }, []);
+  const handlePlayingChange = useCallback(
+    (next: boolean) => {
+      setTimerRunning(next);
+      if (next) onActivityStarted();
+    },
+    [onActivityStarted],
+  );
+  const handleToggleTimerRunning = useCallback(
+    (next: boolean) => {
+      handlePlayingChange(next);
+      transportSetterRef.current?.(next);
+    },
+    [handlePlayingChange],
+  );
 
   const resolvedTuning = useMemo(
     () => resolveBlockTabTuning(block, data.guitarTuning, workoutInstrument),
@@ -291,7 +304,7 @@ function ActiveBlockRunner({
       }}
       onSoundChange={setMetronomeSound}
       onLogBpm={(loggedBpm, sub) => logBpm(block.exerciseId, loggedBpm, sub)}
-      onPlayingChange={setTimerRunning}
+      onPlayingChange={handlePlayingChange}
       onRegisterTransport={registerTransport}
       personalBestBpm={stats.bestBpm}
       graduationBpm={block.graduationBpm}
@@ -316,7 +329,7 @@ function ActiveBlockRunner({
           <SessionWidgetHost
             block={block}
             workoutContext={workoutContext}
-            onPlayingChange={setTimerRunning}
+            onPlayingChange={handlePlayingChange}
             onRegisterTransport={registerTransport}
           />
         </>
@@ -405,10 +418,27 @@ function SessionRunner({
 
   const [stepIndex, setStepIndex] = useState(initialStep);
   const [completedIds, setCompletedIds] = useState<Set<string>>(() => new Set());
+  const [practicedIds, setPracticedIds] = useState<Set<string>>(() => new Set());
   const [startedAtMs] = useState<number>(() => Date.now());
   const [finishedSummary, setFinishedSummary] = useState<{ elapsedMin: number; completedCount: number } | null>(null);
   const stepStripRef = useRef<HTMLElement | null>(null);
   const summaryHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const completedIdsRef = useRef<Set<string>>(completedIds);
+  const practicedIdsRef = useRef<Set<string>>(practicedIds);
+  const finishedSummaryRef = useRef(finishedSummary);
+  const sessionSavedRef = useRef(false);
+
+  useEffect(() => {
+    completedIdsRef.current = completedIds;
+  }, [completedIds]);
+
+  useEffect(() => {
+    practicedIdsRef.current = practicedIds;
+  }, [practicedIds]);
+
+  useEffect(() => {
+    finishedSummaryRef.current = finishedSummary;
+  }, [finishedSummary]);
 
   useEffect(() => {
     if (finishedSummary) {
@@ -418,8 +448,52 @@ function SessionRunner({
 
   const safeStepIndex = clampSessionStepIndex(stepIndex, workout.blocks.length);
   const activeBlock = workout.blocks[safeStepIndex]!;
+  const activeBlockIdRef = useRef(activeBlock.id);
+  useEffect(() => {
+    activeBlockIdRef.current = activeBlock.id;
+  }, [activeBlock.id]);
+
   const workoutInstrument: InstrumentFamily =
     workout.instrument ?? data.workspaceMode?.instrument ?? 'guitar';
+
+  const markBlockPracticed = useCallback((blockId: string) => {
+    setPracticedIds((prev) => {
+      if (prev.has(blockId)) return prev;
+      const next = new Set(prev);
+      next.add(blockId);
+      practicedIdsRef.current = next;
+      return next;
+    });
+  }, []);
+
+  // Track a monotonic fingerprint of matching workout activities since startedAtMs so
+  // browsing other steps in SessionStepStrip never falsely marks unpracticed blocks.
+  const sessionActivityFingerprint = useMemo(() => {
+    const activities = data.practiceActivities ?? [];
+    let count = 0;
+    let totalSec = 0;
+    let latestEndMs = 0;
+    for (const entry of activities) {
+      if (entry.workoutId !== workout.id) continue;
+      const endMs = Date.parse(entry.endedAtIso);
+      if (!Number.isFinite(endMs) || endMs < startedAtMs) continue;
+      count += 1;
+      totalSec += entry.durationSec;
+      if (endMs > latestEndMs) latestEndMs = endMs;
+    }
+    return count > 0 ? `${count}:${totalSec}:${latestEndMs}` : '';
+  }, [data.practiceActivities, startedAtMs, workout.id]);
+  const lastActivityFingerprintRef = useRef('');
+
+  useEffect(() => {
+    if (
+      sessionActivityFingerprint &&
+      sessionActivityFingerprint !== lastActivityFingerprintRef.current
+    ) {
+      lastActivityFingerprintRef.current = sessionActivityFingerprint;
+      markBlockPracticed(activeBlockIdRef.current);
+    }
+  }, [sessionActivityFingerprint, markBlockPracticed]);
 
   useEffect(() => {
     const activePill = stepStripRef.current?.querySelector<HTMLElement>('[aria-current="step"]');
@@ -439,7 +513,53 @@ function SessionRunner({
     }
   }, [navigate]);
 
-  const hasInProgressSession = completedIds.size > 0 && finishedSummary === null;
+  const savePartialSession = useCallback((): { saved: boolean; count: number } => {
+    if (sessionSavedRef.current || finishedSummaryRef.current !== null) {
+      return { saved: false, count: 0 };
+    }
+    const touched = new Set<string>([...completedIdsRef.current, ...practicedIdsRef.current]);
+    if (touched.size === 0) return { saved: false, count: 0 };
+    sessionSavedRef.current = true;
+    const elapsedSec = Math.max(1, Math.round((Date.now() - startedAtMs) / 1000));
+    recordSession({
+      workoutId: workout.id,
+      workoutName: workout.name,
+      durationSec: elapsedSec,
+      completedBlockIds: Array.from(touched),
+      instrument: workout.instrument ?? data.workspaceMode?.instrument ?? 'guitar',
+    });
+    return { saved: true, count: touched.size };
+  }, [
+    data.workspaceMode?.instrument,
+    recordSession,
+    startedAtMs,
+    workout.id,
+    workout.instrument,
+    workout.name,
+  ]);
+
+  const savePartialSessionRef = useRef(savePartialSession);
+  useEffect(() => {
+    savePartialSessionRef.current = savePartialSession;
+  }, [savePartialSession]);
+
+  // Auto-save partial session progress only on actual tab close, refresh, or component unmount
+  useEffect(() => {
+    const flushPartial = () => {
+      savePartialSessionRef.current();
+    };
+    window.addEventListener('pagehide', flushPartial);
+    return () => {
+      window.removeEventListener('pagehide', flushPartial);
+      flushPartial();
+    };
+  }, []);
+
+  const touchedCount = useMemo(
+    () => new Set([...completedIds, ...practicedIds]).size,
+    [completedIds, practicedIds],
+  );
+  const hasInProgressSession = touchedCount > 0 && finishedSummary === null;
   useEffect(() => {
     if (!hasInProgressSession) {
       setGuard(null);
@@ -448,18 +568,43 @@ function SessionRunner({
     setGuard({
       isDirty: true,
       title: t('session.exitConfirmTitle'),
-      message: `${completedIds.size} / ${workout.blocks.length} ${t('common.exercises')} — ${workout.name}. ${t('session.exitConfirmBody')}`,
+      message: `${touchedCount} / ${workout.blocks.length} ${t('common.exercises')} — ${workout.name}. ${t('session.exitConfirmBody')}`,
       keepLabel: t('common.cancel'),
-      discardLabel: t('session.exit'),
-      onSave: null,
-      onDiscard: () => setGuard(null),
+      saveLabel: t('session.saveAndExit'),
+      hideDiscard: true,
+      onSave: () => {
+        const res = savePartialSession();
+        setGuard(null);
+        if (res.saved) {
+          showAppToast({
+            tone: 'success',
+            message: t('session.progressSavedToast', {
+              done: res.count,
+              total: workout.blocks.length,
+            }),
+          });
+        }
+      },
+      onDiscard: () => {
+        savePartialSession();
+        setGuard(null);
+      },
     });
     return () => setGuard(null);
-  }, [completedIds.size, hasInProgressSession, setGuard, t, workout.blocks.length, workout.name]);
+  }, [
+    hasInProgressSession,
+    savePartialSession,
+    setGuard,
+    t,
+    touchedCount,
+    workout.blocks.length,
+    workout.name,
+  ]);
 
   const handleCompleteAndNext = useCallback(() => {
     const nextDone = new Set(completedIds);
     nextDone.add(activeBlock.id);
+    completedIdsRef.current = nextDone;
     setCompletedIds(nextDone);
 
     if (safeStepIndex < workout.blocks.length - 1) {
@@ -467,17 +612,21 @@ function SessionRunner({
       return;
     }
 
+    const allTouched = new Set<string>([...nextDone, ...practicedIdsRef.current]);
     const elapsedSec = Math.max(60, Math.round((Date.now() - startedAtMs) / 1000));
-    recordSession({
-      workoutId: workout.id,
-      workoutName: workout.name,
-      durationSec: elapsedSec,
-      completedBlockIds: Array.from(nextDone),
-      instrument: workout.instrument ?? data.workspaceMode?.instrument ?? 'guitar',
-    });
+    if (!sessionSavedRef.current) {
+      sessionSavedRef.current = true;
+      recordSession({
+        workoutId: workout.id,
+        workoutName: workout.name,
+        durationSec: elapsedSec,
+        completedBlockIds: Array.from(allTouched),
+        instrument: workout.instrument ?? data.workspaceMode?.instrument ?? 'guitar',
+      });
+    }
     setFinishedSummary({
       elapsedMin: Math.max(1, Math.round(elapsedSec / 60)),
-      completedCount: nextDone.size,
+      completedCount: allTouched.size,
     });
   }, [
     activeBlock.id,
@@ -583,6 +732,7 @@ function SessionRunner({
         workoutContext={workoutContext}
         workoutInstrument={workoutInstrument}
         isLastStep={safeStepIndex >= workout.blocks.length - 1}
+        onActivityStarted={() => markBlockPracticed(activeBlock.id)}
         onComplete={handleCompleteAndNext}
       />
     </div>

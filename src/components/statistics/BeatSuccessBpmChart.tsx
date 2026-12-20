@@ -139,60 +139,84 @@ export function BeatSuccessBpmChart({
         {plotted.length > 1 && <path d={accLineD} className={styles.successLinePath} />}
         {plotted.length > 1 && <path d={bpmLineD} className={styles.bpmLinePath} />}
 
+        <g aria-hidden="true">
+          {plotted.map((item, idx) => {
+            const colHalfW =
+              plotted.length === 1
+                ? PLOT_W / 2
+                : Math.min(28, PLOT_W / (2 * (plotted.length - 1)));
+            const hitLeft = Math.max(PAD_LEFT, item.x - colHalfW);
+            const hitRight = Math.min(PAD_LEFT + PLOT_W, item.x + colHalfW);
+            return (
+              <rect
+                key={`hit-${item.pt.id}-${idx}`}
+                x={hitLeft}
+                y={PAD_TOP}
+                width={Math.max(0.5, hitRight - hitLeft)}
+                height={PLOT_H}
+                fill="transparent"
+                className={styles.hitArea}
+                onMouseEnter={() => onSelectIndex(idx)}
+                onClick={() => onSelectIndex(idx)}
+              />
+            );
+          })}
+        </g>
+
+        <g aria-hidden="true">
+          {plotted.map((item, idx) => {
+            const isActive = idx === clampedActiveIdx;
+            return (
+              <polygon
+                key={`bpm-${item.pt.id}-${idx}`}
+                points={buildDiamondPoints(item.x, item.bpmY, isActive ? 5.5 : 4)}
+                className={isActive ? styles.bpmMarkerActive : styles.bpmMarker}
+                onMouseEnter={() => onSelectIndex(idx)}
+                onClick={() => onSelectIndex(idx)}
+              />
+            );
+          })}
+        </g>
+
         {plotted.map((item, idx) => {
           const isActive = idx === clampedActiveIdx;
-          const showLabel =
-            idx === 0 || idx === plotted.length - 1 || idx === Math.floor(plotted.length / 2);
           const summaryText = formatBeatSuccessPointSummary(
             item.pt,
             item.dateLabel,
             onGridLabel,
             tightShortLabel,
           );
-          const colHalfW =
-            plotted.length === 1
-              ? PLOT_W / 2
-              : Math.max(12, Math.min(28, PLOT_W / (2 * (plotted.length - 1))));
-          const hitLeft = Math.max(PAD_LEFT, item.x - colHalfW);
-          const hitRight = Math.min(PAD_LEFT + PLOT_W, item.x + colHalfW);
           return (
-            <g key={`${item.pt.id}-${idx}`}>
-              <rect
-                x={hitLeft}
-                y={PAD_TOP}
-                width={Math.max(8, hitRight - hitLeft)}
-                height={PLOT_H}
-                fill="transparent"
-                className={styles.hitArea}
-                aria-hidden="true"
-                onMouseEnter={() => onSelectIndex(idx)}
-                onClick={() => onSelectIndex(idx)}
-              />
-              <polygon
-                points={buildDiamondPoints(item.x, item.bpmY, isActive ? 5.5 : 4)}
-                className={isActive ? styles.bpmMarkerActive : styles.bpmMarker}
-                aria-hidden="true"
-                onMouseEnter={() => onSelectIndex(idx)}
-                onClick={() => onSelectIndex(idx)}
-              />
-              <circle
-                cx={item.x}
-                cy={item.accY}
-                r={isActive ? 5 : 3.5}
-                className={isActive ? styles.successDotActive : styles.successDot}
-                role="img"
-                tabIndex={0}
-                aria-label={summaryText}
-                onMouseEnter={() => onSelectIndex(idx)}
-                onFocus={() => onSelectIndex(idx)}
-                onClick={() => onSelectIndex(idx)}
-              />
-              {showLabel && (
-                <text x={item.x} y={CHART_H - 6} textAnchor="middle" className={styles.axisText}>
-                  {item.dateLabel}
-                </text>
-              )}
-            </g>
+            <circle
+              key={`acc-${item.pt.id}-${idx}`}
+              cx={item.x}
+              cy={item.accY}
+              r={isActive ? 5 : 3.5}
+              className={isActive ? styles.successDotActive : styles.successDot}
+              role="img"
+              tabIndex={0}
+              aria-label={summaryText}
+              onMouseEnter={() => onSelectIndex(idx)}
+              onFocus={() => onSelectIndex(idx)}
+              onClick={() => onSelectIndex(idx)}
+            />
+          );
+        })}
+
+        {plotted.map((item, idx) => {
+          const showLabel =
+            idx === 0 || idx === plotted.length - 1 || idx === Math.floor(plotted.length / 2);
+          if (!showLabel) return null;
+          return (
+            <text
+              key={`lbl-${item.pt.id}-${idx}`}
+              x={item.x}
+              y={CHART_H - 6}
+              textAnchor="middle"
+              className={styles.axisText}
+            >
+              {item.dateLabel}
+            </text>
           );
         })}
       </svg>

@@ -1835,6 +1835,8 @@ where
                 let bar_dur_sec = (60.0 / bpm) * 4.0;
                 let samples_per_tick = bar_dur_sec * sr / f64::from(TICKS_PER_BAR);
                 let is_loopback = params.loopback_active.load(Ordering::Relaxed);
+                // Match the web trainer's default mix while preserving the calibration ping.
+                let click_gain = if is_loopback { 1.0 } else { 0.85 };
                 external_rig.apply_commands();
                 let rig_active = !is_loopback && external_rig.is_active();
                 let dry_monitor_active =
@@ -1910,7 +1912,7 @@ where
                                 fire_ping_at_start = false;
                             }
                             advance_rhythm(frame_idx, &mut click_voice);
-                            let click_sample = click_voice.next_sample(sr_f32);
+                            let click_sample = click_voice.next_sample(sr_f32) * click_gain;
                             if channels == 1 {
                                 let mono = soft_limit_monitor(
                                     click_sample + f32::midpoint(wet_l[i], wet_r[i]),
@@ -1934,7 +1936,7 @@ where
                                 fire_ping_at_start = false;
                             }
                             advance_rhythm(frame_idx, &mut click_voice);
-                            let click_sample = click_voice.next_sample(sr_f32);
+                            let click_sample = click_voice.next_sample(sr_f32) * click_gain;
                             let guitar_sample = monitor_drain.next_sample(
                                 &monitor_ring,
                                 dry_monitor_active,

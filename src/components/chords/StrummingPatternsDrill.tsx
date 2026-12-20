@@ -425,14 +425,14 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
         if (slotIdx === 0) clickBar++;
         if (clickPatternRef.current) {
           playTrainerPulses(ctx, clickBus, clickPatternRef.current, 4, slotTime,
-            2 * eighthSec, slotIdx * 12, 12, clickBar, 0.4, showPulse);
+            2 * eighthSec, slotIdx * 12, 12, clickBar, 0.6, showPulse);
         } else if (slotIdx % 2 === 0) {
           const isAccent = slotIdx === 0;
           triggerMetronomeClick(
             ctx,
             clickBus,
             slotTime,
-            isAccent ? 0.62 : 0.4,
+            0.6,
             soundRef.current,
             isAccent,
             true,

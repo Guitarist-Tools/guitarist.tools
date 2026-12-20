@@ -1,102 +1,77 @@
 import type { MetronomeSound } from '../domain/types';
+import woodAccent from '../../crates/rig-core/assets/metronome/woodblock-accent.wav?inline';
+import woodBeat from '../../crates/rig-core/assets/metronome/woodblock-beat.wav?inline';
+import woodSubdivision from '../../crates/rig-core/assets/metronome/woodblock-subdivision.wav?inline';
+import clickAccent from '../../crates/rig-core/assets/metronome/synth-accent.wav?inline';
+import clickBeat from '../../crates/rig-core/assets/metronome/synth-beat.wav?inline';
+import clickSubdivision from '../../crates/rig-core/assets/metronome/synth-subdivision.wav?inline';
+import bellAccent from '../../crates/rig-core/assets/metronome/cowbell-accent.wav?inline';
+import bellBeat from '../../crates/rig-core/assets/metronome/cowbell-beat.wav?inline';
+import bellSubdivision from '../../crates/rig-core/assets/metronome/cowbell-subdivision.wav?inline';
+
+const voices = {
+  woodblock: { accent: woodAccent, beat: woodBeat, subdivision: woodSubdivision },
+  synth: { accent: clickAccent, beat: clickBeat, subdivision: clickSubdivision },
+  cowbell: { accent: bellAccent, beat: bellBeat, subdivision: bellSubdivision },
+};
+
+const buffers = new WeakMap<AudioContext, Map<string, AudioBuffer>>();
+
+// Inline the same mono PCM16 WAVs as rig-core. Synchronous decoding keeps the first
+// count-in on time, including when a stalled output is replaced during playback.
+function clickBuffer(ctx: AudioContext, url: string): AudioBuffer {
+  let bank = buffers.get(ctx);
+  if (!bank) {
+    bank = new Map();
+    buffers.set(ctx, bank);
+  }
+  const cached = bank.get(url);
+  if (cached) return cached;
+
+  const wav = atob(url.slice(url.indexOf(',') + 1));
+  // scripts/render-metronome.mjs writes a fixed 44-byte header and 48 kHz samples.
+  const buffer = ctx.createBuffer(1, (wav.length - 44) / 2, 48_000);
+  const samples = buffer.getChannelData(0);
+  for (let i = 0, offset = 44; i < samples.length; i++, offset += 2) {
+    const value = wav.charCodeAt(offset) | (wav.charCodeAt(offset + 1) << 8);
+    samples[i] = (value >= 0x8000 ? value - 0x10000 : value) / 32768;
+  }
+  bank.set(url, buffer);
+  return buffer;
+}
 
 /**
- * Synthesizes a single drift-free metronome click at an exact Web Audio clock timestamp.
- * The scheduler can disconnect the returned envelope to cancel a future click.
+ * Schedule one click on the player's clock. Volume is the player's mix level.
+ * The sample already includes the relative emphasis. Disconnect the returned
+ * gain to cancel a future click without cutting off earlier ones.
  */
 export function triggerMetronomeClick(
   ctx: AudioContext,
   destination: AudioNode,
   time: number,
-  gain: number,
+  volume: number,
   soundType: MetronomeSound,
   isAccent: boolean,
   isBeat: boolean,
 ): GainNode | undefined {
-  if (gain <= 0) return;
-
-  const envelope = ctx.createGain();
-  envelope.connect(destination);
-
-  if (soundType === 'woodblock') {
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(isAccent ? 1480 : isBeat ? 1120 : 880, time);
-    osc.frequency.exponentialRampToValueAtTime(
-      isAccent ? 740 : isBeat ? 560 : 440,
-      time + 0.015,
-    );
-    envelope.gain.setValueAtTime(gain * 0.65, time);
-    envelope.gain.exponentialRampToValueAtTime(0.001, time + 0.055);
-    osc.connect(envelope);
-    osc.onended = () => {
-      osc.onended = null;
-      try {
-        osc.disconnect();
-        envelope.disconnect();
-      } catch {
-        // Already disconnected during context teardown.
-      }
-    };
-    osc.start(time);
-    osc.stop(time + 0.06);
-    return envelope;
-  }
-
-  if (soundType === 'cowbell') {
-    const ratio = isAccent ? 1.2 : isBeat ? 1.0 : 0.85;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.Q.value = 3;
-    filter.frequency.value = 800 * ratio;
-    filter.connect(envelope);
-    envelope.gain.setValueAtTime(gain * 0.35, time);
-    envelope.gain.exponentialRampToValueAtTime(0.001, time + 0.08);
-    let remaining = 2;
-    for (const freq of [540, 800]) {
-      const osc = ctx.createOscillator();
-      osc.type = 'square';
-      osc.frequency.value = freq * ratio;
-      osc.connect(filter);
-      osc.onended = () => {
-        osc.onended = null;
-        try {
-          osc.disconnect();
-        } catch {
-          // Already disconnected.
-        }
-        remaining -= 1;
-        if (remaining === 0) {
-          try {
-            filter.disconnect();
-            envelope.disconnect();
-          } catch {
-            // Already disconnected.
-          }
-        }
-      };
-      osc.start(time);
-      osc.stop(time + 0.1);
-    }
-    return envelope;
-  }
-
-  const osc = ctx.createOscillator();
-  osc.type = 'triangle';
-  osc.frequency.value = isAccent ? 1050 : isBeat ? 800 : 600;
-  envelope.gain.setValueAtTime(gain * 0.6, time);
-  envelope.gain.exponentialRampToValueAtTime(0.001, time + 0.045);
-  osc.connect(envelope);
-  osc.onended = () => {
-    osc.onended = null;
-    try {
-      osc.disconnect();
-      envelope.disconnect();
-    } catch {
-      // Already disconnected during context teardown.
-    }
+  if (volume <= 0) return;
+  const level = isAccent ? 'accent' : isBeat ? 'beat' : 'subdivision';
+  const buffer = clickBuffer(ctx, voices[soundType]?.[level] ?? voices.woodblock[level]);
+  // A late scheduler refill must never replay a burst of overdue attacks.
+  const now = ctx.currentTime;
+  if (time + buffer.duration <= now) return;
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(volume, time);
+  source.connect(gain);
+  gain.connect(destination);
+  source.onended = () => {
+    source.onended = null;
+    source.disconnect();
+    gain.disconnect();
   };
-  osc.start(time);
-  osc.stop(time + 0.05);
-  return envelope;
+  if (time < now) source.start(now, now - time);
+  else source.start(time);
+  return gain;
 }

@@ -6,7 +6,6 @@ import {
   studioPulses,
 } from '../domain/studioMetronome';
 import type { MetronomeMaterial } from '../domain/studyTypes';
-import { allPulsesNormal } from '../domain/metronomeGroups';
 import { fourBeatPattern } from './trainerPulse';
 
 const MAX_CYCLE_BARS = 15;
@@ -28,10 +27,10 @@ export function nativeRhythmPulses(value?: MetronomeMaterial): number[] {
   let bar = 0;
   do {
     const pulses = Array<number>(STUDIO_TICKS_PER_WHOLE).fill(0);
-    const grid = studioPulses(pattern, bar);
-    const uniform = allPulsesNormal(grid, pattern.overrides);
-    for (const { tick, main, state } of grid) {
-      if (state !== 'off') pulses[tick] = state === 'accent' ? 3 : uniform || main ? 2 : 1;
+    // As in Studio, every normal dot is a beat, including offbeats. Only the
+    // simple subdivision mode (no pulse cycle) uses the softer subdivision.
+    for (const { tick, state } of studioPulses(pattern, bar)) {
+      if (state !== 'off') pulses[tick] = state === 'accent' ? 3 : 2;
     }
     cycle.push(...pulses);
     bar++;

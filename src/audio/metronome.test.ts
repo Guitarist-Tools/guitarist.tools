@@ -26,22 +26,15 @@ function createMockAudioContext() {
       buses.push(node);
       return node;
     }),
-    createOscillator: vi.fn(() => ({
-      type: 'sine',
-      frequency: {
-        value: 0,
-        setValueAtTime: vi.fn(),
-        exponentialRampToValueAtTime: vi.fn(),
-      },
+    createBuffer: vi.fn((_channels: number, length: number) => {
+      const samples = new Float32Array(length);
+      return { duration: length / 48_000, getChannelData: () => samples };
+    }),
+    createBufferSource: vi.fn(() => ({
+      buffer: null as AudioBuffer | null,
       connect: vi.fn(),
+      disconnect: vi.fn(),
       start: vi.fn(),
-      stop: vi.fn(),
-    })),
-    createBiquadFilter: vi.fn(() => ({
-      type: 'bandpass',
-      Q: { value: 1 },
-      frequency: { value: 800 },
-      connect: vi.fn(),
     })),
   };
 
@@ -135,7 +128,7 @@ describe('MetronomeEngine', () => {
     expect(steps.mock.calls.length - before).toBeLessThanOrEqual(3);
     expect(steps.mock.calls[before]![0]).toMatchObject({ tick: before, barIndex: 0 });
     expect(steps.mock.calls[before]![0].audioTime).toBeGreaterThan(mockCtx.currentTime);
-    expect(mockCtx.createOscillator).toHaveBeenCalledOnce();
+    expect(mockCtx.createBufferSource).toHaveBeenCalledOnce();
     engine.stop();
   });
 
@@ -167,13 +160,16 @@ describe('MetronomeEngine', () => {
     const downbeat = engine.start();
     vi.advanceTimersByTime(1000);
 
-    const oscillators = mockCtx.createOscillator.mock.results.map(({ value }) => value);
-    expect(oscillators).toHaveLength(5);
-    for (const [index, osc] of oscillators.entries()) {
-      expect(osc.start.mock.calls[0]![0]).toBeCloseTo(downbeat + (index + 1) / 6, 8);
+    const sources = mockCtx.createBufferSource.mock.results.map(({ value }) => value);
+    expect(sources).toHaveLength(5);
+    for (const [index, source] of sources.entries()) {
+      expect(source.start.mock.calls[0]![0]).toBeCloseTo(downbeat + (index + 1) / 6, 8);
     }
-    expect(oscillators.map((osc) => osc.frequency.setValueAtTime.mock.calls[0]![0]))
-      .toEqual([1120, 1480, 1480, 1120, 1120]);
+    const [beat, accent] = sources;
+    expect(beat.buffer).not.toBe(accent.buffer);
+    expect(sources.map(source => source.buffer)).toEqual([
+      beat.buffer, accent.buffer, accent.buffer, beat.buffer, beat.buffer,
+    ]);
     expect(onTick.mock.calls.map(([info]) => info.studioTick)).toEqual([0, 12, 24, 36, 48, 60]);
     expect(onTick.mock.calls[0]![0]).toMatchObject({ barIndex: 0, isBeat: true, isAccent: false });
   });
@@ -190,15 +186,15 @@ describe('MetronomeEngine', () => {
     vi.advanceTimersByTime(600);
     engine.setStudioPattern({ ...pattern, overrides: { 48: 'off' } });
     vi.advanceTimersByTime(1000);
-    const times = mockCtx.createOscillator.mock.results.map(({ value }) => value.start.mock.calls[0]![0]);
+    const times = mockCtx.createBufferSource.mock.results.map(({ value }) => value.start.mock.calls[0]![0]);
     expect(times).toHaveLength(3);
     expect(times[0]).toBeCloseTo(downbeat, 8);
     expect(times[1]).toBeCloseTo(downbeat + 0.5, 8);
     expect(times[2]).toBeCloseTo(downbeat + 1.5, 8);
     engine.stop();
     engine.start();
-    const restarted = mockCtx.createOscillator.mock.results.at(-1)!.value;
-    expect(restarted.frequency.setValueAtTime.mock.calls[0]![0]).toBe(1480);
+    const restarted = mockCtx.createBufferSource.mock.results.at(-1)!.value;
+    expect(restarted.buffer).toBe(mockCtx.createBufferSource.mock.results[0]!.value.buffer);
   });
 
   it('ignores non-finite tempo, beatsPerBar, and volume values without corrupting state (AUD-039)', () => {

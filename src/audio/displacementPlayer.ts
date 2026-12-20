@@ -70,10 +70,10 @@ export function startDisplacementPlayer(
       const activePattern = countIn ? countPattern : pattern;
       if (activePattern) {
         playTrainerPulses(ctx, target, activePattern, meter, when, 4 * clock.stepMs / 1000,
-          step.slot % clock.bar * ticksPerStep, ticksPerStep, countIn ? 0 : Math.floor(index / clock.bar), .29);
+          step.slot % clock.bar * ticksPerStep, ticksPerStep, countIn ? 0 : Math.floor(index / clock.bar), .5);
       } else if (step.click) {
         const accent = step.click === 2;
-        triggerMetronomeClick(ctx, target, when, accent ? 0.5 : 0.29, pattern?.sound ?? sound, accent, true);
+        triggerMetronomeClick(ctx, target, when, 0.5, pattern?.sound ?? sound, accent, true);
       }
       if (step.chug) triggerCallGuitarChug(ctx, backing, when, step.chug === 2);
     }

@@ -77,7 +77,7 @@ test('web Gallop lights triplets between sixteenth-note slots and clears the pul
   errors.assertClean();
 });
 
-test('mobile & desktop Gallop place Waveform at top, Metronome on left, Timing 2x2 grid on right without Audio input or Early/Late bar', async ({ browser }) => {
+test('mobile & desktop Gallop place Waveform at top, Timing stats directly below Waveform, and Metronome underneath', async ({ browser }) => {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
@@ -97,34 +97,49 @@ test('mobile & desktop Gallop place Waveform at top, Metronome on left, Timing 2
     await expect.poll(getHeadings).toEqual([
       'Gallop',
       'Waveform and beat grid (1 bar)',
-      'Metronome',
       'Timing',
+      'Metronome',
     ]);
     await expect(page.getByText(/Iron Maiden/i)).toHaveCount(0);
     await expect(page.getByText(/Early \(rushing\)/i)).toHaveCount(0);
     await expect(page.getByText(/Late \(dragging\)/i)).toHaveCount(0);
 
-    // All 4 Timing KPI boxes sit in one compact single-row strip on narrow portrait phone
+    // All 4 Timing KPI boxes sit in one compact single-row strip directly below Waveform on portrait phone
     const getMetricTops = () =>
       page.locator('[class*="metricsGrid"] > [class*="metricBox"]').evaluateAll((els) =>
         els.map((el) => Math.round(el.getBoundingClientRect().top)),
       );
+    const getCardVerticalOrder = () =>
+      page.evaluate(() => {
+        const scope = document.querySelector<HTMLElement>('[class*="scopeCard"]')?.getBoundingClientRect();
+        const timing = document.querySelector<HTMLElement>('[class*="telemetryCard"]')?.getBoundingClientRect();
+        const metronome = document.querySelector<HTMLElement>('[class*="controlCard"]')?.getBoundingClientRect();
+        return {
+          scopeBottom: Math.round(scope?.bottom ?? 0),
+          timingTop: Math.round(timing?.top ?? 0),
+          timingBottom: Math.round(timing?.bottom ?? 0),
+          metronomeTop: Math.round(metronome?.top ?? 0),
+        };
+      });
+    const portraitOrder = await getCardVerticalOrder();
+    expect(portraitOrder.timingTop).toBeGreaterThanOrEqual(portraitOrder.scopeBottom - 1);
+    expect(portraitOrder.metronomeTop).toBeGreaterThanOrEqual(portraitOrder.timingBottom - 1);
     const portraitTops = await getMetricTops();
     expect(portraitTops).toHaveLength(4);
     expect(new Set(portraitTops).size).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 
-    // Coarse-pointer phone landscape (852x393) keeps Waveform + 2x2 Timing grid visible inside 393px with zero overflow
+    // Coarse-pointer phone landscape (852x393) keeps Waveform + 4-column Timing strip visible inside 393px with zero overflow
     await page.setViewportSize({ width: 852, height: 393 });
     await expect.poll(getHeadings).toEqual([
       'Gallop',
       'Waveform and beat grid (1 bar)',
-      'Metronome',
       'Timing',
+      'Metronome',
     ]);
     const landscapeTops = await getMetricTops();
     expect(landscapeTops).toHaveLength(4);
-    expect(new Set(landscapeTops).size).toBe(2);
+    expect(new Set(landscapeTops).size).toBe(1);
     const landscapeBottom = await page.locator('[class*="telemetryCard"]').evaluate((el) =>
       Math.round(el.getBoundingClientRect().bottom),
     );
@@ -148,27 +163,20 @@ test('mobile & desktop Gallop place Waveform at top, Metronome on left, Timing 2
     expect(landscapeCanvas.width).toBe(landscapeCanvas.expectedW);
     expect(landscapeCanvas.height).toBe(landscapeCanvas.expectedH);
 
-    // Desktop viewport places Metronome on the left and Timing 2x2 grid on the right under Waveform
+    // Desktop viewport keeps Timing 4-column grid directly under Waveform and Metronome beneath Timing
     await page.setViewportSize({ width: 1280, height: 820 });
     await expect.poll(getHeadings).toEqual([
       'Gallop',
       'Waveform and beat grid (1 bar)',
-      'Metronome',
       'Timing',
+      'Metronome',
     ]);
-    const sideBySide = await page.locator('[class*="controlGrid"]').evaluate((grid) => {
-      const [left, right] = Array.from(grid.children).map((el) => el.getBoundingClientRect());
-      return {
-        leftX: left?.left ?? 0,
-        rightX: right?.left ?? 0,
-        topDiff: Math.abs((left?.top ?? 0) - (right?.top ?? 0)),
-      };
-    });
-    expect(sideBySide.leftX).toBeLessThan(sideBySide.rightX);
-    expect(sideBySide.topDiff).toBeLessThanOrEqual(2);
+    const desktopOrder = await getCardVerticalOrder();
+    expect(desktopOrder.timingTop).toBeGreaterThanOrEqual(desktopOrder.scopeBottom - 1);
+    expect(desktopOrder.metronomeTop).toBeGreaterThanOrEqual(desktopOrder.timingBottom - 1);
     const desktopMetricTops = await getMetricTops();
     expect(desktopMetricTops).toHaveLength(4);
-    expect(new Set(desktopMetricTops).size).toBe(2);
+    expect(new Set(desktopMetricTops).size).toBe(1);
     await expect.poll(() =>
       page.locator('canvas[class*="canvas"]').evaluate((el) => (el as HTMLCanvasElement).clientHeight),
     ).toBeGreaterThanOrEqual(200);
@@ -178,7 +186,7 @@ test('mobile & desktop Gallop place Waveform at top, Metronome on left, Timing 2
   }
 });
 
-test('native Gallop grades hits into 4 Timing boxes, omits Audio interface/Diagnostics, and keeps Metronome left of Timing', async ({ browser }) => {
+test('native Gallop grades hits into 4 Timing boxes directly below Waveform, omits Audio interface/Diagnostics, and places Metronome below Timing', async ({ browser }) => {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 820 },
   });
@@ -196,8 +204,8 @@ test('native Gallop grades hits into 4 Timing boxes, omits Audio interface/Diagn
     await expect.poll(getHeadings).toEqual([
       'Gallop',
       'Waveform and beat grid (1 bar)',
-      'Metronome',
       'Timing',
+      'Metronome',
     ]);
     await expect(page.getByRole('button', { name: /Record Diagnostics|Capture 10s debug/i })).toHaveCount(0);
     await expect(page.getByText(/Audio interface/i)).toHaveCount(0);

@@ -1557,6 +1557,7 @@ export const zh: TranslationDictionary = {
   'stats.tag.guitarIn': '吉他输入',
   'stats.tag.loop': '循环',
   'stats.tag.ramp': '渐快',
+  'stats.metric.beatSuccessBpm': '节拍命中率与 BPM',
   'stats.metric.accuracy': '准确度',
   'stats.metric.speed': '速度',
   'stats.metric.timing': '节奏偏差',

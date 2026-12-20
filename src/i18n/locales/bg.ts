@@ -1573,6 +1573,7 @@ export const bg: TranslationDictionary = {
   'stats.tag.guitarIn': 'Вход китара',
   'stats.tag.loop': 'Цикъл',
   'stats.tag.ramp': 'Ускорение',
+  'stats.metric.beatSuccessBpm': 'Успех в ритъма и BPM',
   'stats.metric.accuracy': 'Точност',
   'stats.metric.speed': 'Скорост',
   'stats.metric.timing': 'Отклонение в ритъма',

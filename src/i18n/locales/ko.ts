@@ -1557,6 +1557,7 @@ export const ko: TranslationDictionary = {
   'stats.tag.guitarIn': '기타 입력',
   'stats.tag.loop': '루프',
   'stats.tag.ramp': '속도 상승',
+  'stats.metric.beatSuccessBpm': '박자 성공률 및 BPM',
   'stats.metric.accuracy': '정확도',
   'stats.metric.speed': '속도',
   'stats.metric.timing': '타이밍 오차',

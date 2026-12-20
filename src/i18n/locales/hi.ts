@@ -1557,6 +1557,7 @@ export const hi: TranslationDictionary = {
   'stats.tag.guitarIn': 'गिटार इनपुट',
   'stats.tag.loop': 'लूप',
   'stats.tag.ramp': 'रैंप',
+  'stats.metric.beatSuccessBpm': 'बीट सफलता और BPM',
   'stats.metric.accuracy': 'सटीकता',
   'stats.metric.speed': 'गति',
   'stats.metric.timing': 'टाइमिंग अंतर',

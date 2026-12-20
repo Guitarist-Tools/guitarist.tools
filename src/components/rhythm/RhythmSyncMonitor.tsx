@@ -880,10 +880,9 @@ export function RhythmSyncMonitor({
         </div>
       </Card>
 
-      <div className={styles.controlGrid}>
-        {metronomeCard}
-        {timingCard}
-      </div>
+      {timingCard}
+
+      {metronomeCard}
     </div>
   );
 }

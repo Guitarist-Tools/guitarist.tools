@@ -1557,6 +1557,7 @@ export const ja: TranslationDictionary = {
   'stats.tag.guitarIn': 'ギター入力',
   'stats.tag.loop': 'ループ',
   'stats.tag.ramp': 'ランプ',
+  'stats.metric.beatSuccessBpm': 'ビート命中率とBPM',
   'stats.metric.accuracy': '正確度',
   'stats.metric.speed': '速度',
   'stats.metric.timing': 'タイミング誤差',

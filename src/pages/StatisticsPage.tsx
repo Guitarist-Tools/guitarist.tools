@@ -766,6 +766,9 @@ function ClassicStatisticsPage() {
             latest: t('stats.kpi.latest'),
             best: t('stats.kpi.best'),
             trendMetrics: {
+              beatSuccessBpm: t('stats.metric.beatSuccessBpm'),
+              onGrid: t('rhythm.onGrid'),
+              tightShort: t('stats.rhythm.tightShort'),
               accuracy: t('stats.metric.accuracy'),
               bpm: 'BPM',
               speed: t('stats.metric.speed'),

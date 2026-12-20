@@ -1557,6 +1557,7 @@ export const ru: TranslationDictionary = {
   'stats.tag.guitarIn': 'Вход гитары',
   'stats.tag.loop': 'Петля',
   'stats.tag.ramp': 'Разгон',
+  'stats.metric.beatSuccessBpm': 'Попадание в бит и BPM',
   'stats.metric.accuracy': 'Точность',
   'stats.metric.speed': 'Скорость',
   'stats.metric.timing': 'Смещение ритма',

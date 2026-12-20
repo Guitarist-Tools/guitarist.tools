@@ -349,12 +349,9 @@ test.describe('Batch 2 Accessibility & Offline Icon Font Regression Gate', () =>
 
     // Open Synced Tabs, enable Loop, and sweep across Bar 1 -> Bar 2 to mount TabSheetView loop handles
     await page.getByRole('button', { name: /Synced Tabs/i }).first().click();
-    const tabSelect = page.getByLabel('Tab Source');
-    await expect(tabSelect).toBeVisible();
-    const targetOption = await tabSelect.locator('option', { hasText: 'Loop Handle Keyboard Study' }).first().getAttribute('value');
-    if (targetOption) {
-      await tabSelect.selectOption(targetOption);
-    }
+    await page.getByRole('button', { name: /^Tab Source/ }).click();
+    await page.getByRole('combobox', { name: /Search tabs/ }).fill('Loop Handle Keyboard Study');
+    await page.getByRole('option', { name: /Loop Handle Keyboard Study/ }).click();
 
     const loopSwitch = page.getByRole('switch', { name: /Loop/i }).first();
     if (await loopSwitch.isVisible()) {

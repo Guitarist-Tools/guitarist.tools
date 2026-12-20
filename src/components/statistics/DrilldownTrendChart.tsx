@@ -352,6 +352,7 @@ export function DrilldownTrendChart({ entries, locale, labels }: DrilldownTrendC
                 aria-label={`${pt.label}: ${activeMetric.formatValue(pt.value, labels)}`}
                 onMouseEnter={() => setHoveredIdx(idx)}
                 onFocus={() => setHoveredIdx(idx)}
+                onClick={() => setHoveredIdx(idx)}
               />
               {showLabel && (
                 <text x={pt.x} y={CHART_H - 6} textAnchor="middle" className={styles.axisText}>

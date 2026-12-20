@@ -218,8 +218,7 @@ function buildSeedActivities(): unknown[] {
   ];
 }
 
-async function seedExerciseStatistics(page: Page): Promise<void> {
-  const activities = buildSeedActivities();
+async function seedExerciseStatistics(page: Page, activities = buildSeedActivities()): Promise<void> {
   await page.addInitScript(
     ({ key, practiceActivities }: { key: string; practiceActivities: unknown[] }) => {
       window.localStorage.setItem(
@@ -240,6 +239,33 @@ async function seedExerciseStatistics(page: Page): Promise<void> {
 const THEMES: readonly ThemeMode[] = ['dark', 'light'];
 
 test.describe('Exercise Progression Statistics & Pattern Insights', () => {
+  test('a dense beat-success chart selects the run under the pointer', async ({ page }) => {
+    await stubExternalNetwork(page);
+    const now = Date.now();
+    const runs = Array.from({ length: 80 }, (_, i) => {
+      const endedAtIso = new Date(now - (80 - i) * 3_600_000).toISOString();
+      return {
+        id: `run-${i}`,
+        source: 'exercise',
+        category: 'rhythm',
+        exerciseType: 'gallop-sync',
+        itemId: 'exercise:gallop-sync:gallop',
+        title: 'Gallop 16ths',
+        startedAtIso: endedAtIso,
+        endedAtIso,
+        durationSec: 120,
+        metrics: { bpm: 100 + i, accuracyPct: 90 },
+      };
+    });
+    await seedExerciseStatistics(page, runs);
+    await gotoAppRoute(page, '#/statistics');
+    await page.getByRole('tab', { name: /Exercises/i }).click();
+    await page.getByRole('button', { name: 'Details' }).first().click();
+    const points = page.locator('svg[aria-label="Beat Success & BPM"] circle');
+    await expect(points).toHaveCount(runs.length);
+    await points.nth(40).click();
+    await expect(page.getByText(/90% On-Grid.*140 BPM/)).toBeVisible();
+  });
   for (const theme of THEMES) {
     test(`Overview Radar, Exercises Mastery/Frontier/Diagnostics, and Drilldown pass WCAG AA (${theme})`, async ({
       page,

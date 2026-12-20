@@ -1,4 +1,7 @@
 import { memo, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import type { SavedRigPreset } from '../../domain/pedalboard';
+import { isPlayableTabPreset } from '../../domain/tabPlaybackRig';
+import type { TabPlaybackRig } from '../../domain/tabPractice';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { useI18n } from '../../i18n/useI18n';
 import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
@@ -13,8 +16,11 @@ const MAX_SPEED_PCT = 150;
 interface ReaderControls {
   readonly click: boolean;
   readonly backing: boolean;
+  readonly playbackRig: TabPlaybackRig;
+  readonly savedRigs: readonly SavedRigPreset[];
   readonly onClickChange: (enabled: boolean) => void;
   readonly onBackingChange: (enabled: boolean) => void;
+  readonly onPlaybackRigChange: (choice: TabPlaybackRig) => void;
   readonly onSpeedCommit: () => void;
   readonly onGoToStart: () => void;
 }
@@ -68,16 +74,37 @@ function GoToStartButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-function ReaderMix({ click, backing, onClickChange, onBackingChange }: ReaderControls) {
+function ReaderMix({
+  click, backing, playbackRig, savedRigs, onClickChange, onBackingChange, onPlaybackRigChange,
+}: ReaderControls) {
   const { t } = useI18n();
   const clickLabel = t('metronome.click');
   const backingLabel = t('study.backing');
+  const presets = savedRigs.filter(isPlayableTabPreset);
+  const missing = playbackRig.startsWith('preset:') && !presets.some(rig => playbackRig === `preset:${rig.id}`);
   return (
     <div className={styles.readerMix}>
       <Switch checked={click} onChange={onClickChange} ariaLabel={clickLabel}
         onLabel={clickLabel} offLabel={clickLabel} />
       <Switch checked={backing} onChange={onBackingChange} ariaLabel={backingLabel}
         onLabel={backingLabel} offLabel={backingLabel} />
+      <label className={styles.playbackRig}>
+        {t('tabs.playbackRig')}
+        <select value={playbackRig} onChange={event => onPlaybackRigChange(event.currentTarget.value as TabPlaybackRig)}>
+          <option value="global">{t('tabs.followGlobal')}</option>
+          <option value="clean">{t('tabs.cleanPlayback')}</option>
+          {missing && <option disabled value={playbackRig}>{t('tabs.missingPlaybackRig')}</option>}
+          {[false, true].map(factory => {
+            const rigs = presets.filter(rig => Boolean(rig.isFactory) === factory);
+            const group = factory ? 'rig.factoryPresets' : 'rig.userPresets';
+            return rigs.length > 0 && (
+              <optgroup key={group} label={t(group)}>
+                {rigs.map(rig => <option key={rig.id} value={`preset:${rig.id}`}>{rig.name}</option>)}
+              </optgroup>
+            );
+          })}
+        </select>
+      </label>
     </div>
   );
 }

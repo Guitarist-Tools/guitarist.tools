@@ -2,10 +2,14 @@ import { revisionTime } from './exerciseLibrary';
 import { validMeterGroups, validStudyClickPattern, type StudyClickPattern } from './studyValidation';
 import type { PracticeData } from './types';
 
+export type TabPlaybackRig = 'global' | 'clean' | `preset:${string}`;
+
 /** Reader overrides shared by all parts of one saved tab. */
 export interface TabPracticeSettings {
   click?: boolean;
   backing?: boolean;
+  /** Older tabs follow the global rig unless a playback choice is saved. */
+  playbackRig?: TabPlaybackRig;
   countIn?: number;
   loop?: boolean;
   bpm?: number;
@@ -26,6 +30,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+function isPlaybackRig(value: unknown): value is TabPlaybackRig {
+  if (value === 'global' || value === 'clean') return true;
+  if (typeof value !== 'string' || !value.startsWith('preset:')) return false;
+  // Match Rust's Unicode whitespace check and preserve the original preset ID.
+  return /\P{White_Space}/u.test(value.slice('preset:'.length));
+}
+
 function readSettings(raw: unknown, prior?: TabPracticeSettings | null): TabPracticeSettings | null | undefined {
   if (raw === null) return null;
   if (!isRecord(raw)) return undefined;
@@ -33,6 +44,7 @@ function readSettings(raw: unknown, prior?: TabPracticeSettings | null): TabPrac
   for (const key of ['click', 'backing', 'loop'] as const) {
     if (typeof raw[key] === 'boolean') result[key] = raw[key];
   }
+  if (isPlaybackRig(raw.playbackRig)) result.playbackRig = raw.playbackRig;
   for (const [key, min, max] of [['countIn', 0, 8], ['bpm', 20, 400], ['speed', 25, 150]] as const) {
     const value = raw[key];
     if (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max) result[key] = value;

@@ -159,6 +159,7 @@
 
   .readerMix {
     display: inline-flex;
+    flex-grow: 1;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1) var(--space-3);
@@ -168,6 +169,33 @@
   .readerMix label {
     flex-wrap: nowrap;
     gap: var(--space-1);
+  }
+
+  .playbackRig {
+    display: inline-flex;
+    align-items: center;
+    flex: 1 1 15rem;
+    min-inline-size: 0;
+    max-inline-size: min(23rem, 100%);
+    overflow-wrap: anywhere;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+  }
+
+  .playbackRig select {
+    flex: 1;
+    min-inline-size: min(7rem, 55%);
+    min-block-size: var(--target-size);
+    font-size: inherit;
+  }
+
+  .mobileSubRow .readerMix {
+    display: contents;
+  }
+
+  .mobileSubRow .playbackRig {
+    flex-basis: 12rem;
   }
 
   /* Speed cluster matching TabBuilder & TabPlayer */

@@ -9,6 +9,7 @@ import { isBlankStudy } from '../../domain/studyModules';
 import { clickBars, resolveStudy, selectedTones, studyMeterAt, ticks, type StudyRange, type StudyTimeline } from '../../domain/studyTimeline';
 import { resolveStudyBarCounter } from '../../domain/tabBars';
 import type { TabBar } from '../../domain/tabModel';
+import { resolveTabPlaybackRig } from '../../domain/tabPlaybackRig';
 import type { TabPracticeSettings } from '../../domain/tabPractice';
 import { formatTuningSummary } from '../../domain/tuning';
 import { useHarmonicAnalysis } from '../../hooks/useHarmonicAnalysis';
@@ -134,6 +135,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const { t } = useI18n();
   const { data, setTabPractice } = usePractice();
   const readerSettings = readerTabId ? data.tabPracticeById?.[readerTabId]?.settings : undefined;
+  const playbackRig = readerSettings?.playbackRig ?? 'global';
   const patchReader = useCallback((patch: TabPracticeSettings, deferSave = false) => {
     if (readerTabId) setTabPractice(readerTabId, { ...readerSettings, ...patch }, deferSave);
   }, [readerSettings, readerTabId, setTabPractice]);
@@ -298,7 +300,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     countInBars,
     loopEnabled: looping,
     loopRange: effectiveLoopRange,
-    pedalboard: data.pedalboard,
+    pedalboard: readerTabId ? resolveTabPlaybackRig(data, source.instrument, playbackRig) : data.pedalboard,
     metronomeSound: readerPattern?.sound ?? data.metronomeSound,
     readerPractice,
     backingEnabled: readerTabId ? backing : undefined,
@@ -658,9 +660,10 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           tempoInput={tempoInput}
           metronomeButton={metronomeButton}
           readerControls={readerTabId ? {
-            click, backing,
+            click, backing, playbackRig, savedRigs: data.savedRigs,
             onClickChange: enabled => patchReader({ click: enabled }),
             onBackingChange: enabled => patchReader({ backing: enabled }),
+            onPlaybackRigChange: choice => patchReader({ playbackRig: choice }),
             onSpeedCommit: () => { void flushPracticeToDisk(); },
             onGoToStart: () => {
               readerScrollRef.current?.(0);
@@ -685,7 +688,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       </div>
     ),
     [
-      analysis, backing, canStop, changeSpeed, click, countInBars, editing, effectiveTempo,
+      analysis, backing, canStop, changeSpeed, click, countInBars, data.savedRigs, editing, effectiveTempo, playbackRig,
       handleCreateExerciseClick, handleJumpToPos, handlePlayPause, patchReader, readerTabId,
       handleToggleCountIn, handleToggleLoop, isPlaying, looping, metronomeButton, metronomeExpanded, onCreateExercise,
       preview, running, showChordTab, speed, stopAll, study.harmony, tempoInput, useDirectEngine,

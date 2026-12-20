@@ -97,7 +97,9 @@ export class NamNodeController {
         return;
       }
 
-      if (namCfg.activeProfileId !== this.loadedProfileId) {
+      // A different in-flight capture may already be on its way to the worklet.
+      // Supersede it even when switching back to the last confirmed profile.
+      if (namCfg.activeProfileId !== this.loadedProfileId || this.loadingProfileId !== null) {
         const targetProfileId = namCfg.activeProfileId;
         const seq = ++this.loadSeq;
         const loadTask = (async () => {

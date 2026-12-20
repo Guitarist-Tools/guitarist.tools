@@ -195,6 +195,64 @@ test('regroups matching bars and parts of one tab and resets without editing the
   errors.assertClean();
 });
 
+test('overrides the playback rig per tab without switching live input', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await openReader(page, { rig: true });
+  const rig = page.getByRole('combobox', { name: 'Playback rig' });
+  const live = page.getByRole('region', { name: 'Active global rig' });
+  const backing = page.getByRole('switch', { name: 'Play backing' });
+  await expect(rig).toHaveValue('global');
+  await expect(live).toContainText('Modern Metal');
+  await rig.selectOption('clean');
+  await expect(live).toContainText('Modern Metal');
+  await backing.click();
+  await rig.selectOption({ label: 'British Crunch (AC10 NAM)' });
+  await expect(backing).not.toBeChecked();
+  await expect(live).toContainText('Modern Metal');
+  await live.getByRole('button', { name: 'Bypass' }).click();
+  await expect(live).toHaveCount(0);
+  await backing.click();
+  await page.getByLabel('Part', { exact: true }).selectOption('rhythm');
+  await expect(rig).toHaveValue('preset:british-ac10');
+  await expect.poll(() => page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('guitarist_tools_v2_data')!);
+    return [data.globalRigEnabled, data.activeRigId, data.tabPracticeById?.reader?.settings?.playbackRig];
+  })).toEqual([false, 'metal-5153', 'preset:british-ac10']);
+  await page.reload();
+  await expect(rig).toHaveValue('preset:british-ac10');
+  await expect(live).toHaveCount(0);
+  await gotoAppRoute(page, '#/tabs?tab=second&view=read');
+  await expect(rig).toHaveValue('global');
+  await gotoAppRoute(page, '#/tabs?tab=reader&view=read');
+  await button(page, 'Metronome').click();
+  await button(page, 'Reset practice settings').click();
+  await expect(rig).toHaveValue('global');
+  errors.assertClean();
+});
+
+test('starts click-only and loads the selected rig only when backing comes in', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await openReader(page);
+  const resources: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (/\/(nam|samples\/guitar-di)\//.test(path)) resources.push(path);
+  });
+  const backing = page.getByRole('switch', { name: 'Play backing' });
+  await backing.click();
+  await button(page, 'Count-In').click();
+  await button(page, 'Play').click();
+  await waitForPlayhead(page, 0, 0);
+  await page.getByRole('combobox', { name: 'Playback rig' }).selectOption('preset:metal-5153');
+  await waitForPlayhead(page, 0, 2);
+  expect(resources).toEqual([]);
+  await backing.click();
+  await expect.poll(() => resources.some(path => path.endsWith('/nam/models/5153.nam'))).toBe(true);
+  await expect(page.getByRole('region', { name: 'Active global rig' })).toHaveCount(0);
+  await button(page, 'Stop').click();
+  errors.assertClean();
+});
+
 test('reader remembers the mix and tempo across parts without editing the tab', async ({ page }) => {
   const errors = attachErrorWatchers(page);
   await openReader(page);

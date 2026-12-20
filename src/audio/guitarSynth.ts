@@ -509,8 +509,6 @@ export class TabPlaybackEngine {
     this.playbackOrder = buildPlaybackBarOrder(opts.bars);
     this.backingTracks = opts.backingTracks ?? [];
     this.activeTrackInstrument = opts.activeTrackInstrument;
-    const wasMuted = this.activeTrackMuted;
-    if (opts.readerPractice && opts.activeTrackMuted && !wasMuted) this.chokeAllStrings();
     this.activeTrackMuted = Boolean(opts.activeTrackMuted);
     this.capo = Math.max(0, Math.min(12, Math.round(opts.capo ?? 0)));
     this.autoLetRing = Boolean(opts.autoLetRing);
@@ -558,12 +556,21 @@ export class TabPlaybackEngine {
     this.studyBarSeconds = opts.studyBarSeconds;
     this.studyBaseBpm = null;
     this.studyTempoScale = null;
-    this.syncPedalboardAudio();
-    if (this.readerPractice && this.isPlaying && this.ctx && wasMuted && !this.activeTrackMuted) {
+    if (this.readerPractice && this.activeTrackMuted) {
+      // A driven amp can produce sound even with no scheduled notes.
+      this.chokeAllStrings();
+      this.disposeGuitarChain();
+      return;
+    }
+    if (this.readerPractice && !this.isPlaying) return;
+    if (this.readerPractice && this.ctx && !this.chain) {
+      this.openPlaybackGate();
       const now = this.ctx.currentTime;
       for (const attack of this.practiceAttacks) {
         if (attack[1] > now) this.pluckMidi(...attack);
       }
+    } else {
+      this.syncPedalboardAudio();
     }
   }
 
@@ -598,7 +605,7 @@ export class TabPlaybackEngine {
     this.stop();
     const session = ++this.startSessionId;
     this.ensureAudioGraph();
-    if (!this.ctx || !this.chain) {
+    if (!this.ctx) {
       this.onError?.('Web Audio could not initialize on this device.');
       this.onEnded?.();
       return;
@@ -615,7 +622,7 @@ export class TabPlaybackEngine {
           this.awaitWithCap(this.chain?.waitUntilReady(), 4000),
           this.awaitWithCap(this.sampleBank?.preload(), 900),
         ]);
-        if (!(await this.waitForRunningAudioClock(session)) || !this.ctx) {
+        if (!(await this.waitForRunningAudioClock(session)) || !this.ctx || session !== this.startSessionId) {
           if (session === this.startSessionId) {
             this.onError?.('Audio output could not resume. Tap Play again to retry.');
             this.onEnded?.();
@@ -639,7 +646,7 @@ export class TabPlaybackEngine {
         this.attackAtStart = true;
         this.loopIteration = 0;
         this.isPlaying = true;
-        this.chain?.setOutputGate(true, 0.008);
+        this.openPlaybackGate();
         this.setSecondaryBusGate(true, 0.008);
         if (this.clickBus) {
           try {
@@ -738,10 +745,15 @@ export class TabPlaybackEngine {
     this.studyBarSeconds = undefined;
     this.studyBaseBpm = null;
     this.studyTempoScale = null;
-    this.chain?.dispose();
-    this.chain = null;
+    this.disposeGuitarChain();
     this.disposeSecondaryBus();
     this.pluckCache.clear();
+  }
+
+  private disposeGuitarChain(): void {
+    this.chain?.dispose();
+    this.chain = null;
+    this.sampleBank = null;
   }
 
   private setSecondaryBusGate(open: boolean, rampSec: number): void {
@@ -1020,26 +1032,33 @@ export class TabPlaybackEngine {
    * of an audition or tab playback from being clipped during CoreAudio/worklet wake-up.
    */
   private async waitForRunningAudioClock(session: number): Promise<boolean> {
-    if (session !== this.startSessionId || !this.ctx || !this.chain) return false;
+    if (session !== this.startSessionId || !this.ctx) return false;
     if (this.ctx.state !== 'running') {
       await this.awaitWithCap(this.ctx.resume(), 1500);
     }
-    if (session !== this.startSessionId || !this.ctx || !this.chain) return false;
+    if (session !== this.startSessionId || !this.ctx) return false;
     const startClock = this.ctx.currentTime;
     if (startClock < 0.05) {
       const deadline = performance.now() + 180;
       while (this.ctx.currentTime <= startClock + 0.02 && performance.now() < deadline) {
         await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
-        if (session !== this.startSessionId || !this.ctx || !this.chain) return false;
+        if (session !== this.startSessionId || !this.ctx) return false;
       }
     }
     return this.ctx.state !== 'closed';
   }
 
+  private openPlaybackGate(): void {
+    // The reader's backing or rig can change while start() waits for the audio clock.
+    if (this.readerPractice) this.ensureAudioGraph();
+    this.chain?.setOutputGate(true, 0.008);
+  }
+
   private ensureAudioGraph(): void {
     if (!this.ctx || !this.chain) {
-      const ctx = getSharedAudioContext();
+      const ctx = this.ctx && this.ctx.state !== 'closed' ? this.ctx : getSharedAudioContext();
       this.ctx = ctx;
+      if (this.readerPractice && this.activeTrackMuted) return;
       this.chain = new PedalboardAudioChain(ctx);
       this.sampleBank = getGuitarDiSampleBank(ctx);
       void this.sampleBank.preload();

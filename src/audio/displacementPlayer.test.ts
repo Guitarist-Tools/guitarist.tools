@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { SEVEN_EIGHT_RIFF } from '../domain/displacement';
 import { DisplacementScore } from '../domain/displacementPlayback';
 import { makeMetronome } from '../domain/studies';
+import { withStudyGroups } from '../domain/studyMetronome';
 import { getSharedAudioContext } from './audioContext';
 import { triggerCallGuitarChug } from './callResponseSynth';
 import { triggerMetronomeClick } from './clickSynth';
@@ -84,7 +85,9 @@ it('follows 7/8 through echo scoring with a continuous triplet pulse and one cou
   player.onset(performance.now(), false);
   advance(5600);
   const clicks = vi.mocked(triggerMetronomeClick).mock.calls;
-  expect(clicks.filter(([, bus]) => Object.is(bus, main))).toHaveLength(7);
+  const count = clicks.filter(([, bus]) => Object.is(bus, main));
+  expect(count).toHaveLength(11);
+  count.forEach(([, , time], i) => expect(time).toBeCloseTo(0.08 + i / 6, 8));
   const audible = clicks.filter(([, bus]) => Object.is(bus, pulse));
   expect(audible).toHaveLength(24);
   audible.forEach(([, , time, , voice], index) => {
@@ -93,5 +96,29 @@ it('follows 7/8 through echo scoring with a continuous triplet pulse and one cou
   });
   expect(score.cycles).toBe(1);
   expect(score.results[0]).toBe('tight');
+  player.stop();
+});
+
+it.each([
+  { groups: [3, 2, 2], beats: [0, 3, 5], accents: [0, 3, 5] },
+  { groups: '0' as const, beats: [0, 1, 2, 3, 4, 5, 6], accents: [0, 2, 4] },
+])('keeps the written 7/8 count and entrance with grouping $groups and Click off', ({ groups, beats, accents }) => {
+  const { main, pulse, advance } = mockTransport();
+  const pattern = withStudyGroups(makeMetronome('guitar', 'Odd meter', 'synth'),
+    { beats: 7, unit: 8, groups: [2, 2, 3] }, groups);
+  const frame = vi.fn();
+  const player = startDisplacementPlayer(
+    SEVEN_EIGHT_RIFF, 120, 'woodblock', false, new DisplacementScore(), frame, pattern,
+  );
+  advance(1820);
+  expect(frame).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'count', slot: 13 }));
+  advance(1840);
+  expect(frame).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'play', slot: 0, bar: 0 }));
+  const count = vi.mocked(triggerMetronomeClick).mock.calls.filter(([, bus]) => Object.is(bus, main));
+  expect(count.map(call => call[2])).toEqual(beats.map(beat => expect.closeTo(0.08 + beat / 4)));
+  expect(count.map(call => call[5])).toEqual(beats.map(beat => accents.includes(beat)));
+  expect(count.every(call => call[4] === 'synth')).toBe(true);
+  expect(pulse.gain.value).toBe(0);
+  expect(vi.mocked(triggerCallGuitarChug).mock.calls[0]![2]).toBeCloseTo(1.83);
   player.stop();
 });

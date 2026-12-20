@@ -15,6 +15,11 @@ export function trainerPulses(pattern: MetronomeMaterial, beats: number | Meter,
   return pulsesForMeter({ ...pattern, overrides }, meter, elapsedTicks, elapsedGroups);
 }
 
+/** Preview the first bar. A fully muted pattern keeps the trainer's regular count-in. */
+export function trainerCountInPattern(beats: number | Meter, pattern?: MetronomeMaterial) {
+  return pattern && trainerPulses(pattern, beats, 0).some(pulse => pulse.state !== 'off') ? pattern : undefined;
+}
+
 export interface TrainerPulsePosition { bar: number; tick: number }
 
 /** Use the trainer's existing cleanup set for visual cues between scoring slots. */

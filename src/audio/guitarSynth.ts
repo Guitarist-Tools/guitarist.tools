@@ -1181,26 +1181,39 @@ export class TabPlaybackEngine {
     const targetBar = this.bars[targetBarIndex];
     const targetStep = this.readerPractice ? this.curStep : undefined;
     const barBeats = targetBar?.beats ?? 4;
+    const countInBars = this.readerPractice ? Math.max(0, Math.min(8, Math.round(this.readerPractice.countInBars))) : 0;
     const countInTotal = this.readerPractice
-      ? Math.max(0, Math.min(8, Math.round(this.readerPractice.countInBars))) * barBeats
+      ? countInBars * barBeats
       : (this.metronome.enabled || this.metronome.countInWithoutClick) ? this.metronome.countInBeats : 0;
     if (!this.ctx || countInTotal <= 0) return startTime;
 
     const beatType = targetBar?.beatType ?? 4;
     const effectiveBpm = this.getEffectiveBpmAtBar(targetBarIndex);
-    const clicksPerBar = !this.readerPractice && this.metronome.beatsPerBar > 0 ? this.metronome.beatsPerBar : barBeats;
+    const beatsPerBar = !this.readerPractice && this.metronome.beatsPerBar > 0 ? this.metronome.beatsPerBar : barBeats;
     const barSec = (60 / effectiveBpm) * (barBeats * (4 / beatType));
-    const clickIntervalSec = barSec / Math.max(1, clicksPerBar);
+    const beatSec = barSec / Math.max(1, beatsPerBar);
 
-    for (let i = 0; i < countInTotal; i++) {
-      const clickTime = startTime + i * clickIntervalSec;
-      this.triggerClick(clickTime, i % clicksPerBar === 0);
-      if (this.onCountInBeat) {
-        this.scheduleUi(clickTime, () => this.onCountInBeat?.(i + 1, countInTotal, targetBarIndex, targetStep));
+    // Repeat the entrance bar's actual clicks, even when the in-playback click is muted.
+    const pulses = this.readerPractice?.pulsesForBar(targetBarIndex, this.loopIteration)
+      .filter(pulse => pulse.state !== 'off');
+    if (pulses?.length) {
+      for (let bar = 0; bar < countInBars; bar++) {
+        for (const { fraction, state } of pulses) {
+          this.triggerClick(startTime + (bar + fraction) * barSec, state === 'accent');
+        }
       }
     }
 
-    const entryTime = startTime + countInTotal * clickIntervalSec;
+    // Count down written beats. They also keep an entirely silent grid audible.
+    for (let i = 0; i < countInTotal; i++) {
+      const beatTime = startTime + i * beatSec;
+      if (!pulses?.length) this.triggerClick(beatTime, i % beatsPerBar === 0);
+      if (this.onCountInBeat) {
+        this.scheduleUi(beatTime, () => this.onCountInBeat?.(i + 1, countInTotal, targetBarIndex, targetStep));
+      }
+    }
+
+    const entryTime = startTime + countInTotal * beatSec;
     if (this.onCountInBeat) this.scheduleUi(entryTime, () => this.onCountInBeat?.(null, 0));
     return entryTime;
   }

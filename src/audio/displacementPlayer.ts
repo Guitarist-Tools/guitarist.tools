@@ -11,7 +11,7 @@ import { STUDIO_TICKS_PER_QUARTER } from '../domain/studioMetronome';
 import { getSharedAudioContext, unlockAudioContextSynchronously } from './audioContext';
 import { triggerCallGuitarChug } from './callResponseSynth';
 import { triggerMetronomeClick } from './clickSynth';
-import { playTrainerPulses, trainerPulses } from './trainerPulse';
+import { playTrainerPulses, trainerCountInPattern, trainerPulses } from './trainerPulse';
 
 const ticksPerStep = STUDIO_TICKS_PER_QUARTER / 4;
 
@@ -45,6 +45,7 @@ export function startDisplacementPlayer(
 
   const clock = createPhraseClock(phrase, bpm);
   const meter = displacementMeter(phrase);
+  const countPattern = trainerCountInPattern(meter, pattern);
   const grader = new PhraseGrader(phrase, clock, score);
   const origin = ctx.currentTime + 0.08 + clock.barMs / 1000;
   const elapsed = () => (ctx.currentTime - origin - (ctx.outputLatency || 0)) * 1000;
@@ -63,13 +64,15 @@ export function startDisplacementPlayer(
       const when = origin + scheduleIndex * clock.stepMs / 1000;
       const index = scheduleIndex++;
       const step = clock.stepAt(index);
-      if (pattern && index >= 0) {
-        playTrainerPulses(ctx, pulse, pattern, meter, when, 4 * clock.stepMs / 1000,
-          index % clock.bar * ticksPerStep, ticksPerStep, Math.floor(index / clock.bar), .29);
+      const countIn = step.phase === 'count';
+      const target = countIn ? bus : pulse;
+      const activePattern = countIn ? countPattern : pattern;
+      if (activePattern) {
+        playTrainerPulses(ctx, target, activePattern, meter, when, 4 * clock.stepMs / 1000,
+          step.slot % clock.bar * ticksPerStep, ticksPerStep, countIn ? 0 : Math.floor(index / clock.bar), .29);
       } else if (step.click) {
         const accent = step.click === 2;
-        const countIn = step.phase === 'count';
-        triggerMetronomeClick(ctx, countIn ? bus : pulse, when, accent ? 0.5 : 0.29, pattern?.sound ?? sound, accent, true);
+        triggerMetronomeClick(ctx, target, when, accent ? 0.5 : 0.29, pattern?.sound ?? sound, accent, true);
       }
       if (step.chug) triggerCallGuitarChug(ctx, backing, when, step.chug === 2);
     }

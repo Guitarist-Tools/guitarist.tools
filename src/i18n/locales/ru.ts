@@ -1131,6 +1131,7 @@ export const ru: TranslationDictionary = {
   'metronome.accentPattern': 'Акценты',
   'metronome.barAccent': 'Первая доля такта',
   'metronome.noAccent': 'Без акцентов',
+  'metronome.groupShortcuts': 'Разделяйте группы запятыми или знаком +.\n1 — По одной группе на долю\nx — Все щелчки без акцентов\n0 — Отключить все щелчки',
   'metronome.everyBeat': 'Каждая доля',
   'metronome.everyBeats': 'Через каждые {count} доли',
   'metronome.pulsePattern': 'Ритмический рисунок',

@@ -1146,6 +1146,7 @@ export const bg: TranslationDictionary = {
   'metronome.accentPattern': 'Акценти',
   'metronome.barAccent': 'Първо време',
   'metronome.noAccent': 'Без акцент',
+  'metronome.groupShortcuts': 'Разделяйте групите със запетаи или +.\n1 — По една група за всяко време\nx — Всички удари без акценти\n0 — Заглушаване на всички удари',
   'metronome.everyBeat': 'Всяко време',
   'metronome.everyBeats': 'На всеки {count} времена',
   'metronome.pulsePattern': 'Схема на пулса',

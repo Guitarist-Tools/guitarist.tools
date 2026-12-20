@@ -1152,6 +1152,7 @@ export const en = {
   'metronome.accentPattern': 'Accent pattern',
   'metronome.barAccent': 'Bar downbeat',
   'metronome.noAccent': 'None',
+  'metronome.groupShortcuts': 'Use commas or + between groups.\n1 — One group per beat\nx — All pulses without accents\n0 — Silence all pulses',
   'metronome.everyBeat': 'Every beat',
   'metronome.everyBeats': 'Every {count} beats',
   'metronome.pulsePattern': 'Pulse pattern',

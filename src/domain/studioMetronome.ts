@@ -1,3 +1,4 @@
+import { validBeatGroups } from './beatGroups';
 import type { Subdivision } from './types';
 
 export const METRONOME_BPM_RANGE = { min: 30, max: 300 } as const;
@@ -19,11 +20,14 @@ export const STUDIO_NOTE_TICKS: Readonly<Record<StudioNote, number>> = {
 export const STUDIO_ACCENT_INTERVALS = [1, 2, 3, 4, 5, 6] as const;
 export type StudioAccent = 'bar' | 'none' | (typeof STUDIO_ACCENT_INTERVALS)[number];
 export type StudioPulseState = 'off' | 'normal' | 'accent';
+/** 'on' forces a click between fixed notes while its emphasis follows the accent cycle. */
+export type PulseOverride = StudioPulseState | 'on';
 export interface StudioMetronomePattern {
   readonly meter: StudioMeter;
+  readonly groups?: readonly number[];
   readonly note: StudioNote;
   readonly accent: StudioAccent;
-  readonly overrides: Readonly<Record<number, StudioPulseState>>;
+  readonly overrides: Readonly<Record<number, PulseOverride>>;
 }
 export interface StudioPulse {
   readonly tick: number;
@@ -68,9 +72,9 @@ function greatestCommonDivisor(a: number, b: number): number {
 
 function defaultPulseState(
   noteTicks: number, accent: StudioAccent | 'group', tick: number, main: boolean,
-  elapsedTicks: number, groupIndex: number,
+  elapsedTicks: number, groupIndex: number, forceOn: boolean,
 ): StudioPulseState {
-  if ((elapsedTicks + tick) % noteTicks !== 0) return 'off';
+  if (!forceOn && (elapsedTicks + tick) % noteTicks !== 0) return 'off';
   const emphasized = accent === 'bar' ? tick === 0 : accent === 'group' ? main
     : typeof accent === 'number' && main && groupIndex % accent === 0;
   return emphasized ? 'accent' : 'normal';
@@ -79,8 +83,8 @@ function defaultPulseState(
 interface PulseMeter { unit: number; groups: readonly number[] }
 interface PulseSettings { note: StudioNote | 'beat'; accent: StudioAccent | 'group' }
 
-function studioMeter(meter: StudioMeter): PulseMeter {
-  return { unit: meter.endsWith('/8') ? 8 : 4, groups: BEAT_GROUPS[meter] };
+export function studioMeter({ meter, groups }: StudioMetronomePattern): PulseMeter {
+  return { unit: meter.endsWith('/8') ? 8 : 4, groups: groups ?? BEAT_GROUPS[meter] };
 }
 
 /** Greatest common divisor of all written bar tick lengths in a set of meters. */
@@ -117,15 +121,14 @@ export function pulseDefaults({ note, accent }: PulseSettings, meters: readonly 
     const varies = typeof accent === 'number' && group >= 0 && !alwaysAccent
       && group % greatestCommonDivisor(groupStride, accent) === 0;
     const stableState = alwaysOff ? 'off' : !alwaysOn || varies ? undefined : alwaysAccent ? 'accent' : 'normal';
-    return { alwaysOn, alwaysAccent, stableState };
+    return { alwaysOn, alwaysAccent, varies, stableState };
   };
 }
 
 /** Show a stable row, including every position a continuous note value can reach across bars. */
 export function studioPulses(pattern: StudioMetronomePattern, barIndex = 0): StudioPulse[] {
-  const { meter } = pattern;
-  const signature = studioMeter(meter);
-  return pulsesForMeter(pattern, signature, studioBarTicks(meter) * barIndex, signature.groups.length * barIndex);
+  const signature = studioMeter(pattern);
+  return pulsesForMeter(pattern, signature, studioBarTicks(pattern.meter) * barIndex, signature.groups.length * barIndex);
 }
 
 /** Pulse positions are local to the bar. Fixed notes and accent intervals cross barlines. */
@@ -150,7 +153,10 @@ export function pulsesForMeter(
     for (; tick < end; tick++) {
       if (tick % unit !== 0 && tick % grid !== 0 && overrides[tick] === undefined) continue;
       const main = tick === beatStart;
-      const state = overrides[tick] ?? defaultPulseState(noteTicks, accent, tick, main, phase, elapsedGroups + beatIndex);
+      const edit = overrides[tick];
+      const state = edit === 'on' || edit === undefined
+        ? defaultPulseState(noteTicks, accent, tick, main, phase, elapsedGroups + beatIndex, edit === 'on')
+        : edit;
       pulses.push({ tick, main, beatIndex, state });
     }
   }
@@ -182,7 +188,7 @@ export function withStudioPulseState(
 ): StudioMetronomePattern {
   const pulse = studioPulses(pattern).find((item) => item.tick === tick);
   if (!pulse) return pattern;
-  const meter = studioMeter(pattern.meter);
+  const meter = studioMeter(pattern);
   const { stableState } = pulseDefaults(pattern, [meter])(meter, tick);
   const overrides = { ...pattern.overrides };
   if (stableState === nextState) delete overrides[tick];
@@ -192,15 +198,15 @@ export function withStudioPulseState(
 
 /** Change emphasis without undoing the player's edits to which pulses sound. */
 export function withStudioAccent(pattern: StudioMetronomePattern, accent: StudioAccent): StudioMetronomePattern {
-  const meter = studioMeter(pattern.meter);
+  const meter = studioMeter(pattern);
   const defaults = pulseDefaults({ note: pattern.note, accent }, [meter]);
-  const overrides: Record<number, StudioPulseState> = {};
+  const overrides: Record<number, PulseOverride> = {};
   for (const { tick } of studioPulses(pattern)) {
     const state = pattern.overrides[tick];
     if (state === undefined) continue;
-    const { alwaysOn, alwaysAccent } = defaults(meter, tick);
+    const { alwaysOn, alwaysAccent, varies } = defaults(meter, tick);
     if (state === 'off') overrides[tick] = 'off';
-    else if (!alwaysOn) overrides[tick] = alwaysAccent ? 'accent' : 'normal';
+    else if (!alwaysOn) overrides[tick] = pattern.groups && varies ? 'on' : alwaysAccent ? 'accent' : 'normal';
   }
   return { ...pattern, accent, overrides };
 }
@@ -224,12 +230,15 @@ export function normalizeStudioPattern(
   const note = STUDIO_NOTES.find((option) => option === input.note) ?? studioNoteForSubdivision(fallbackSub);
   const accent = input.accent === 'none' ? 'none'
     : STUDIO_ACCENT_INTERVALS.find((interval) => interval === input.accent) ?? 'bar';
-  const overrides: Record<number, StudioPulseState> = {};
-  const pattern: StudioMetronomePattern = { meter, note, accent, overrides };
+  const overrides: Record<number, PulseOverride> = {};
+  const pattern: StudioMetronomePattern = {
+    meter, note, accent, overrides,
+    ...(validBeatGroups(input.groups, Number.parseInt(meter, 10)) ? { groups: [...input.groups] } : {}),
+  };
   if (input.overrides && typeof input.overrides === 'object' && !Array.isArray(input.overrides)) {
     for (const { tick } of studioPulses(pattern)) {
       const value = input.overrides[tick];
-      if (value === 'normal' || value === 'off' || value === 'accent') overrides[tick] = value;
+      if (value === 'normal' || value === 'off' || value === 'accent' || value === 'on') overrides[tick] = value;
     }
   }
   return pattern;

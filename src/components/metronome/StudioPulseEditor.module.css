@@ -135,6 +135,38 @@
     min-inline-size: 0;
   }
 
+  .grouping {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) auto;
+    justify-content: start;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .grouping label {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+  }
+
+  .grouping input {
+    min-inline-size: 0;
+    inline-size: 9rem;
+    max-inline-size: 100%;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .grouping small {
+    font-size: inherit;
+    font-weight: var(--weight-regular);
+  }
+
   .editor .settings select {
     inline-size: 100%;
     font: inherit;

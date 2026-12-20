@@ -4,7 +4,7 @@ import {
   studyCollection, validateMaterial, validateStudy, type MetronomeMaterial, type Study,
 } from './studies';
 import { blankTab } from './studyTab';
-import { withStudyAccent, withStudyPulseState, studyTickStride } from './studyMetronome';
+import { withStudyGroups, withStudyAccent, withStudyPulseState, studyTickStride } from './studyMetronome';
 import { detachModuleViews } from './studyModules';
 import { resolveStudy, studyBarFrames, studyPulses } from './studyTimeline';
 import { resolveWorkoutStudy, studyWidget } from './studyWorkouts';
@@ -18,6 +18,38 @@ function frames(source: Study, pattern: MetronomeMaterial, pass = 0) {
 }
 
 describe('exercise metronome', () => {
+  it('applies group starts, fill and silence to the selected meter only', () => {
+    const seven = { beats: 7, unit: 8, groups: [2, 2, 3] };
+    const score = { ...study, meters: [seven, study.meters[0]!] };
+    const pattern = { ...metronome, accent: 'bar' as const, overrides: {
+      '7/8': { 12: 'accent', 36: 'off' }, '4/4': { 24: 'off' },
+    } as const };
+    const states = (value: MetronomeMaterial) => studyPulses(value, seven).map(p => p.state);
+    const grouped = withStudyGroups(pattern, seven, [3, 2, 2], score);
+    expect(states(grouped)).toEqual(['accent', 'off', 'off', 'normal', 'off', 'normal', 'off']);
+    const full = withStudyGroups(grouped, seven, 'x', score);
+    expect(states(full)).toEqual(Array(7).fill('normal'));
+    const silent = withStudyGroups(full, seven, '0', score);
+    expect(states(silent)).toEqual(Array(7).fill('off'));
+    expect(silent.groupsByMeter).toEqual({ '7/8': [3, 2, 2] });
+    expect(silent.overrides['4/4']).toEqual(pattern.overrides['4/4']);
+    expect(withStudyGroups(silent, seven, [3, 2, 2], score)).toEqual(grouped);
+    expect(validateMaterial(grouped)).toBe(true);
+    expect(validateMaterial({ ...grouped, groupsByMeter: { '7/8': [3, 2] } })).toBe(false);
+  });
+
+  it('keeps group starts audible between fixed notes and counts accent intervals across passes', () => {
+    const seven = { beats: 7, unit: 8, groups: [2, 2, 3] };
+    const score = { ...study, meters: [seven] };
+    const fixed = withStudyGroups({ ...metronome, note: 'quarter' }, seven, [3, 2, 2], score);
+    for (const pass of [0, 1]) {
+      expect(frames(score, fixed, pass).filter(f => f.click === 2).map(f => f.beat)).toEqual([0, 3, 5]);
+    }
+    const grouped = withStudyGroups({ ...metronome, accent: 3 }, seven, [4, 3], score);
+    expect(frames(score, grouped).filter(f => f.click === 2).map(f => f.beat)).toEqual([0]);
+    expect(frames(score, grouped, 1).filter(f => f.click === 2).map(f => f.beat)).toEqual([4]);
+  });
+
   it('removes restored pulse overrides and applies new accents to all written meters while keeping rests', () => {
     const four = study.meters[0]!;
     const seven = { beats: 7, unit: 8, groups: [3, 2, 2] };

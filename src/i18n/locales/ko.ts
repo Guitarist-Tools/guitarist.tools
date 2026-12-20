@@ -1131,6 +1131,7 @@ export const ko: TranslationDictionary = {
   'metronome.accentPattern': '악센트 패턴',
   'metronome.barAccent': '마디의 첫 박',
   'metronome.noAccent': '없음',
+  'metronome.groupShortcuts': '쉼표나 +로 그룹을 구분하세요.\n1 — 한 박씩 그룹으로 묶기\nx — 강세 없이 모든 박 재생\n0 — 모든 박 음소거',
   'metronome.everyBeat': '매 박',
   'metronome.everyBeats': '{count}박마다',
   'metronome.pulsePattern': '박 패턴',

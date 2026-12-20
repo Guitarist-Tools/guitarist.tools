@@ -1131,6 +1131,7 @@ export const hi: TranslationDictionary = {
   'metronome.accentPattern': 'ज़ोर का क्रम',
   'metronome.barAccent': 'पहली मात्रा',
   'metronome.noAccent': 'कोई नहीं',
+  'metronome.groupShortcuts': 'समूहों के बीच कॉमा या + लगाएँ।\n1 — हर मात्रा के लिए एक समूह\nx — सभी पल्स बिना ज़ोर के\n0 — सभी पल्स की आवाज़ बंद करें',
   'metronome.everyBeat': 'हर मात्रा पर',
   'metronome.everyBeats': 'हर {count} मात्रा पर',
   'metronome.pulsePattern': 'मात्राओं का क्रम',

@@ -1131,6 +1131,7 @@ export const pt: TranslationDictionary = {
   'metronome.accentPattern': 'Padrão de acentos',
   'metronome.barAccent': 'Primeiro tempo',
   'metronome.noAccent': 'Nenhum',
+  'metronome.groupShortcuts': 'Separe os grupos com vírgulas ou +.\n1 — Um grupo por tempo\nx — Todos os pulsos sem acentos\n0 — Silenciar todos os pulsos',
   'metronome.everyBeat': 'Cada tempo',
   'metronome.everyBeats': 'A cada {count} tempos',
   'metronome.pulsePattern': 'Padrão de pulsos',

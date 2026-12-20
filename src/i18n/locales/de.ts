@@ -1131,6 +1131,7 @@ export const de: TranslationDictionary = {
   'metronome.accentPattern': 'Akzentmuster',
   'metronome.barAccent': 'Taktanfang',
   'metronome.noAccent': 'Keine',
+  'metronome.groupShortcuts': 'Trenne die Gruppen mit Kommas oder +.\n1 — Eine Gruppe pro Schlag\nx — Alle Pulse ohne Betonung\n0 — Alle Pulse stummschalten',
   'metronome.everyBeat': 'Jeder Schlag',
   'metronome.everyBeats': 'Alle {count} Schläge',
   'metronome.pulsePattern': 'Pulsfolge',

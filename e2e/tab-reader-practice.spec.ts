@@ -11,21 +11,27 @@ const waitForPlayhead = (page: Page, bar: number, step: number) =>
   page.waitForFunction(selector => document.querySelector(selector)?.getAttribute('data-playhead') === 'true',
     column(bar, step), { polling: 'raf', timeout: 5000 });
 
-async function openReader(page: Page, count = 6, rig = false, theme: 'manuscript' | 'studio' = 'manuscript') {
+async function openReader(page: Page, { count = 6, rig = false, theme = 'manuscript', meter = '4/4' }: {
+  count?: number; rig?: boolean; theme?: 'manuscript' | 'studio'; meter?: 'mixed' | '7/8' | '4/4';
+} = {}) {
   await stubExternalNetwork(page);
-  await page.addInitScript(({ count, rig, theme }) => {
+  await page.addInitScript(({ count, rig, theme, meter }) => {
     if (localStorage.getItem('guitarist_tools_v2_data')) return;
     localStorage.setItem('guitarist_tools_v2_data', JSON.stringify({
       version: 2, workspaceMode: { instrument: 'guitar', profile: 'advanced' }, globalRigEnabled: rig,
     }));
     localStorage.setItem('color-scheme', theme);
-    const bars = Array.from({ length: count }, (_, index) => ({
-      index, barNumber: index + 1, beats: 4, beatType: 4, stepsPerBar: 8,
-      columns: Array.from({ length: 8 }, (_, stepInBar) => ({
-        id: index + '-' + stepInBar, barIndex: index, stepInBar, isPalmMuted: false,
-        notes: [{ stringIndex: 1, fret: stepInBar, midiNote: 59 + stepInBar, durationSteps: 1 }],
-      })),
-    }));
+    const bars = Array.from({ length: count }, (_, index) => {
+      const signature = meter === '7/8' || (meter === 'mixed' && index % 2 === 0)
+        ? { beats: 7, beatType: 8, stepsPerBar: 7 } : { beats: 4, beatType: 4, stepsPerBar: 8 };
+      return {
+        index, barNumber: index + 1, ...signature,
+        columns: Array.from({ length: signature.stepsPerBar }, (_, stepInBar) => ({
+          id: index + '-' + stepInBar, barIndex: index, stepInBar, isPalmMuted: false,
+          notes: [{ stringIndex: 1, fret: stepInBar, midiNote: 59 + stepInBar, durationSteps: 1 }],
+        })),
+      };
+    });
     const now = new Date().toISOString();
     const tab = {
       id: 'reader', title: 'Reading practice', bpm: 60, artist: '', folderId: null,
@@ -38,10 +44,150 @@ async function openReader(page: Page, count = 6, rig = false, theme: 'manuscript
     localStorage.setItem('guitarist_tools_tab_library_fallback_v1', JSON.stringify({
       version: 1, folders: [], tabs: [{ ...tab, ...parts }, { ...tab, id: 'second', title: 'Other tab', bars: bars.slice(0, 1) }],
     }));
-  }, { count, rig, theme });
+  }, { count, rig, theme, meter });
   await gotoAppRoute(page, '#/tabs?tab=reader&view=read');
   await expect(button(page, 'Metronome')).toBeVisible();
 }
+
+test('moves just the group clicks from 1, 3, 5 to 1, 4, 6 and keeps the other dots silent', async ({ page }) => {
+  await openReader(page, { meter: 'mixed' });
+  const panel = button(page, 'Metronome');
+  await panel.click();
+  for (const pulse of [2, 4, 6, 7]) {
+    await button(page, 'Pulse ' + pulse + ', Normal').click();
+    await button(page, 'Pulse ' + pulse + ', Accent').click();
+  }
+  const states = () => page.locator('[data-tick]').evaluateAll(dots => dots.map(dot => dot.getAttribute('data-state')));
+  expect(await states()).toEqual(['accent', 'off', 'normal', 'off', 'normal', 'off', 'off']);
+  const field = page.getByRole('textbox', { name: 'Accent groups' });
+  await field.fill('3,2,2');
+  await field.blur();
+  const expected = ['accent', 'off', 'off', 'normal', 'off', 'normal', 'off'];
+  expect(await states()).toEqual(expected);
+  await page.reload();
+  await panel.click();
+  await expect(field).toHaveValue('3+2+2');
+  expect(await states()).toEqual(expected);
+
+  const accent = page.getByLabel('Accent pattern');
+  await field.fill('x');
+  await field.press('Enter');
+  expect(await states()).toEqual(Array(7).fill('normal'));
+  await expect(accent).toHaveValue('custom');
+  await accent.selectOption('bar');
+  expect(await states()).toEqual(['accent', ...Array(6).fill('normal')]);
+  await field.fill('0');
+  await field.blur();
+  expect(await states()).toEqual(Array(7).fill('off'));
+  await expect(field).toHaveValue('3+2+2');
+  await field.press('Enter');
+  expect(await states()).toEqual(expected);
+});
+
+test('alternates accents across successive 7/8 bars with three clicks and Every 2 beats', async ({ page }) => {
+  await openReader(page, { meter: '7/8' });
+  const panel = button(page, 'Metronome');
+  await panel.click();
+  await page.getByLabel('Note value').selectOption('quarter');
+  const field = page.getByRole('textbox', { name: 'Accent groups' });
+  await field.fill('3,2,2');
+  await field.press('Enter');
+  await page.getByLabel('Accent pattern').selectOption('2');
+  await page.reload();
+  await panel.click();
+  const states = () => page.locator('[data-tick]').evaluateAll(dots => dots.map(dot => dot.getAttribute('data-state')));
+  const first = ['accent', 'off', 'off', 'normal', 'off', 'accent', 'off'];
+  expect(await states()).toEqual(first);
+  await lane(page, 1, 0).click();
+  expect(await states()).toEqual(['normal', 'off', 'off', 'accent', 'off', 'normal', 'off']);
+  await lane(page, 2, 0).click();
+  expect(await states()).toEqual(first);
+});
+
+test('1 then Every 3 beats counts individual eighth notes through three 7/8 bars', async ({ page }) => {
+  await openReader(page, { meter: '7/8' });
+  await button(page, 'Metronome').click();
+  const field = page.getByRole('textbox', { name: 'Accent groups' });
+  for (const invalid of ['3', '11', '5']) {
+    await field.fill(invalid);
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await field.press('Enter');
+    await expect(field).toHaveValue('2+2+3');
+  }
+  await field.fill('1');
+  await field.press('Enter');
+  await expect(field).toHaveValue('1+1+1+1+1+1+1');
+  await page.getByLabel('Accent pattern').selectOption('3');
+  for (const [bar, accents] of [[1, 4, 7], [3, 6], [2, 5], [1, 4, 7]].entries()) {
+    await lane(page, bar, 0).click();
+    const states = await page.locator('[data-tick]').evaluateAll(dots => dots.map(dot => dot.getAttribute('data-state')));
+    expect(states).toEqual(Array.from({ length: 7 }, (_, i) => accents.includes(i + 1) ? 'accent' : 'normal'));
+  }
+});
+
+test('keeps an unfinished grouping attached to its meter as the playhead crosses a barline', async ({ page }) => {
+  await openReader(page, { meter: 'mixed' });
+  await button(page, 'Count-In').click();
+  await button(page, 'Metronome').click();
+  const field = page.getByRole('textbox', { name: 'Accent groups' });
+  await button(page, 'Play').click();
+  await field.fill('3,2');
+  await waitForPlayhead(page, 1, 1);
+  await expect(field).toBeFocused();
+  await field.pressSequentially(',2');
+  await field.press('Enter');
+  await expect(field).toHaveValue('1+1+1+1');
+  await button(page, 'Stop').click();
+  await expect(field).toHaveValue('3+2+2');
+});
+
+test('regroups matching bars and parts of one tab and resets without editing the score', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await openReader(page, { count: 3, meter: 'mixed' });
+  const score = () => page.evaluate(() => localStorage.getItem('guitarist_tools_tab_library_fallback_v1'));
+  const original = await score();
+  const panel = button(page, 'Metronome');
+  const field = page.getByRole('textbox', { name: 'Accent groups', exact: true });
+  const dots = page.locator('[data-pulse-group]');
+  await panel.click();
+  await expect(field).toHaveValue('2+2+3');
+  await page.getByLabel('Accent pattern').selectOption('group');
+  await field.fill('3,2');
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('2+2+3', { exact: true })).toBeVisible();
+  await field.pressSequentially(',2');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('3,2,2');
+  await field.press('Enter');
+  await expect(field).toHaveValue('3+2+2');
+  await expect(page.getByText('3+2+2', { exact: true })).toBeVisible();
+  expect(await dots.evaluateAll(groups => groups.map(g => g.childElementCount))).toEqual([3, 2, 2]);
+  for (const pulse of [1, 4, 6]) await expect(button(page, 'Pulse ' + pulse + ', Accent')).toBeVisible();
+  await lane(page, 1, 0).click();
+  await expect(field).toHaveValue('1+1+1+1');
+  await field.fill('2+2');
+  await field.blur();
+  await expect(field).toHaveValue('2+2');
+  await lane(page, 2, 1).click();
+  await expect(field).toHaveValue('3+2+2');
+  await field.fill('0,7');
+  await field.blur();
+  await expect(field).toHaveValue('3+2+2');
+  await page.getByLabel('Part', { exact: true }).selectOption('rhythm');
+  await panel.click();
+  await expect(field).toHaveValue('3+2+2');
+  await page.reload();
+  await panel.click();
+  await expect(field).toHaveValue('3+2+2');
+  await lane(page, 1, 0).click();
+  await expect(field).toHaveValue('2+2');
+  await button(page, 'Reset practice settings').click();
+  await expect(field).toHaveValue('1+1+1+1');
+  await lane(page, 0, 0).click();
+  await expect(field).toHaveValue('2+2+3');
+  expect(await score()).toBe(original);
+  errors.assertClean();
+});
 
 test('reader remembers the mix and tempo across parts without editing the tab', async ({ page }) => {
   const errors = attachErrorWatchers(page);
@@ -172,13 +318,26 @@ test.describe('phone reader', () => {
   for (const theme of ['manuscript', 'studio'] as const) {
     test(`both panels stay usable on a multipart tab after rotation (${theme})`, async ({ page }) => {
       const errors = attachErrorWatchers(page);
-      await openReader(page, 6, true, theme);
+      await openReader(page, { rig: true, theme });
       await expect(page.getByRole('region', { name: 'Active global rig' })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Reading practice' })).toBeVisible();
       await expect(page.getByLabel('Part', { exact: true })).toBeVisible();
       await page.getByText('Click', { exact: true }).tap();
       await button(page, 'Metronome').tap();
       await button(page, 'Controls').tap();
+      const field = page.getByRole('textbox', { name: 'Accent groups' });
+      const help = button(page, 'Accent groups help');
+      const tip = page.getByRole('tooltip');
+      await expect(tip).toBeHidden();
+      await help.tap();
+      await expect(tip).toBeInViewport();
+      await expect(tip).toContainText('1 — One group per beat');
+      await help.tap();
+      await expect(tip).toBeHidden();
+      await field.tap();
+      await field.fill('2,2');
+      await field.press('Enter');
+      await expect(field).toHaveValue('2+2');
       await expectResetReachable(page);
       await page.setViewportSize({ width: 852, height: 393 });
       await page.evaluate(() => document.documentElement.style.setProperty('--safe-bottom', '21px'));
@@ -194,7 +353,7 @@ test.describe('phone reader', () => {
 
   test('keeps the last control above navigation and returns from bar 300', async ({ page }) => {
     const errors = attachErrorWatchers(page);
-    await openReader(page, 300, true);
+    await openReader(page, { count: 300, rig: true });
     await expect(page.getByRole('region', { name: 'Active global rig' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Reading practice' })).toBeVisible();
     const panel = button(page, 'Metronome');
@@ -206,7 +365,11 @@ test.describe('phone reader', () => {
     await button(page, 'Hide').tap();
     await panel.tap();
     const viewport = page.locator('[data-tab-scroll-viewport]');
-    await viewport.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    // WebKit can resize the virtualized viewport after the disclosure closes.
+    await expect(async () => {
+      await viewport.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await expect(lane(page, 299, 2)).toBeInViewport({ timeout: 500 });
+    }).toPass({ timeout: 4000 });
     await lane(page, 299, 2).tap();
     await expect(page.getByText('Bar 300 / 300')).toBeVisible();
     await button(page, 'Go to start').tap();

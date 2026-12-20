@@ -136,12 +136,6 @@ export function defaultGroups(beats: number, unit: number): number[] {
   return [beats];
 }
 
-export function parseGroups(text: string, beats: number): number[] | null {
-  if (!/^\s*\d+(\s*\+\s*\d+)*\s*$/.test(text)) return null;
-  const sizes = text.split('+').map(Number);
-  return sizes.every(n => n > 0) && sizes.reduce((a, b) => a + b, 0) === beats ? sizes : null;
-}
-
 export function patternFor(groups: readonly number[]): GridMeter['accents'] {
   return groups.flatMap(n => Array.from({ length: n }, (_, i) => i ? 'normal' as const : 'accent' as const));
 }

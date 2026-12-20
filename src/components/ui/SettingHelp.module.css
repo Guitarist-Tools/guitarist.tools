@@ -1,0 +1,45 @@
+@layer components {
+  .helpButton {
+    display: grid;
+    place-items: center;
+    justify-self: start;
+    min-inline-size: var(--target-size);
+    padding: 0;
+    border-radius: var(--control-radius);
+    color: var(--text-secondary);
+    --icon-size: 1rem;
+  }
+  .helpButton:is(:hover, :focus-visible) {
+    background: var(--surface-raised);
+    color: var(--text-primary);
+  }
+  .tooltip {
+    margin: auto;
+    inline-size: max-content;
+    max-inline-size: min(20rem, calc(100vi - 2rem - var(--safe-left) - var(--safe-right)));
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+    background: var(--surface-panel);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-regular);
+    line-height: 1.45;
+    white-space: pre-line;
+  }
+  .tooltip:not([popover]) {
+    grid-column: 1 / -1;
+    inline-size: auto;
+    max-inline-size: 100%;
+    margin: 0;
+  }
+  @supports (position-area: block-start) {
+    .tooltip[popover] {
+      inset: auto;
+      margin: 0 var(--space-3);
+      position-area: block-start;
+      position-try-fallbacks: flip-block;
+    }
+  }
+}

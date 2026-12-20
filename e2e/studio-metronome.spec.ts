@@ -105,6 +105,74 @@ test('Studio edits pulse states by keyboard and restores the pattern with the cl
   await expect(deck.locator('[data-tempo-note="quarter"]')).toBeVisible();
 });
 
+test('Studio remembers 7/8 accent groups and can silence, fill and restore the group clicks', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/tools?tool=metronome');
+  const deck = page.getByRole('region', { name: 'Metronome', exact: true });
+  const meter = deck.getByRole('combobox', { name: 'Time signature' });
+  const accent = deck.getByRole('combobox', { name: 'Accent pattern' });
+  const groups = deck.getByRole('textbox', { name: 'Accent groups', exact: true });
+  const pattern = deck.getByRole('group', { name: 'Pulse pattern' });
+  const sizes = () => pattern.locator('[data-pulse-group]').evaluateAll(rows => rows.map(row => row.childElementCount));
+  const states = () => pattern.getByRole('button').evaluateAll(dots => dots.map(dot => dot.dataset.state));
+
+  await meter.selectOption('7/8');
+  await expect(groups).toHaveValue('2+2+3');
+  const help = deck.getByRole('button', { name: 'Accent groups help' });
+  const tip = deck.getByRole('tooltip');
+  await expect(tip).toBeHidden();
+  await help.hover();
+  await expect(tip).toContainText('1 — One group per beat');
+  await expect(tip).toContainText('x — All pulses without accents');
+  await expect(tip).toContainText('0 — Silence all pulses');
+  await groups.hover();
+  await groups.focus();
+  await expect(tip).toBeHidden();
+  await groups.press('Tab');
+  await expect(help).toBeFocused();
+  await expect(tip).toBeVisible();
+  await help.press('Escape');
+  await expect(tip).toBeHidden();
+  await groups.selectText();
+  await groups.pressSequentially('3,2,2');
+  await expect(groups).toHaveValue('3,2,2');
+  await groups.press('Enter');
+  await expect(groups).toHaveValue('3+2+2');
+  expect(await sizes()).toEqual([3, 2, 2]);
+  await expect(accent).toHaveValue('bar');
+  expect(await states()).toEqual(['accent', 'off', 'off', 'normal', 'off', 'normal', 'off']);
+
+  await accent.selectOption('1');
+  const accented = ['accent', 'off', 'off', 'accent', 'off', 'accent', 'off'];
+  expect(await states()).toEqual(accented);
+  await page.reload();
+  await expect(meter).toHaveValue('7/8');
+  await expect(groups).toHaveValue('3+2+2');
+  expect(await sizes()).toEqual([3, 2, 2]);
+  expect(await states()).toEqual(accented);
+
+  for (const [command, state] of [['x', 'normal'], ['0', 'off']] as const) {
+    await groups.fill(command);
+    await groups.press('Enter');
+    expect(await states()).toEqual(Array(7).fill(state));
+    expect(await sizes()).toEqual([3, 2, 2]);
+  }
+  await groups.selectText();
+  await groups.pressSequentially('3+2+2');
+  await groups.blur();
+  expect((await states()).flatMap((state, i) => state === 'off' ? [] : [i + 1])).toEqual([1, 4, 6]);
+  await groups.fill('1');
+  await groups.press('Enter');
+  await accent.selectOption('3');
+  expect(await sizes()).toEqual(Array(7).fill(1));
+  expect(await states()).toEqual(['accent', 'normal', 'normal', 'accent', 'normal', 'normal', 'accent']);
+  await meter.selectOption('6/8');
+  await expect(groups).toHaveValue('3+3');
+  await meter.selectOption('7/8');
+  await expect(groups).toHaveValue('2+2+3');
+  expect(await sizes()).toEqual([2, 2, 3]);
+});
+
 test('Every beat accents the main pulses and remembers a manually muted beat', async ({ page }) => {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/tools?tool=metronome');

@@ -1131,6 +1131,7 @@ export const zh: TranslationDictionary = {
   'metronome.accentPattern': '重音模式',
   'metronome.barAccent': '每小节第一拍',
   'metronome.noAccent': '无',
+  'metronome.groupShortcuts': '用英文逗号（,）或 + 分隔各组。\n1 — 每拍一组\nx — 播放所有拍点，不加重音\n0 — 将所有拍点静音',
   'metronome.everyBeat': '每一拍',
   'metronome.everyBeats': '每 {count} 拍',
   'metronome.pulsePattern': '节拍模式',

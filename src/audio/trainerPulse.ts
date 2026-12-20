@@ -1,14 +1,16 @@
+import { allPulsesNormal, clickMeter } from '../domain/metronomeGroups';
 import { pulsesForMeter, STUDIO_TICKS_PER_QUARTER, STUDIO_TICKS_PER_WHOLE, type StudioMetronomePattern } from '../domain/studioMetronome';
 import type { Meter, MetronomeMaterial } from '../domain/studyTypes';
 import { triggerMetronomeClick } from './clickSynth';
 
-export function trainerMeter(beats: number | Meter, bar: number) {
-  const meter = typeof beats === 'number' ? { beats, unit: 4, groups: Array<number>(beats).fill(1) } : beats;
+export function trainerMeter(beats: number | Meter, bar: number, pattern?: MetronomeMaterial) {
+  const base = typeof beats === 'number' ? { beats, unit: 4, groups: Array<number>(beats).fill(1) } : beats;
+  const meter = clickMeter(base, pattern?.groupsByMeter);
   return { meter, elapsedTicks: bar * meter.beats * STUDIO_TICKS_PER_WHOLE / meter.unit, elapsedGroups: bar * meter.groups.length };
 }
 
 export function trainerPulses(pattern: MetronomeMaterial, beats: number | Meter, bar: number) {
-  const { meter, elapsedTicks, elapsedGroups } = trainerMeter(beats, bar);
+  const { meter, elapsedTicks, elapsedGroups } = trainerMeter(beats, bar, pattern);
   const overrides = pattern.overrides[meter.beats + '/' + meter.unit] ?? {};
   return pulsesForMeter({ ...pattern, overrides }, meter, elapsedTicks, elapsedGroups);
 }
@@ -33,13 +35,15 @@ export function playTrainerPulses(
   bar: number, volume = 0.4, onPulse?: (pulse: TrainerPulsePosition, time: number) => void,
 ) {
   const pulses = trainerPulses(pattern, beats, bar);
+  const key = typeof beats === 'number' ? beats + '/4' : beats.beats + '/' + beats.unit;
+  const uniform = allPulsesNormal(pulses, pattern.overrides[key] ?? {});
   for (const { tick, main, state } of pulses) {
     if (tick < startTick || tick >= startTick + tickCount) continue;
     const time = startTime + (tick - startTick) / STUDIO_TICKS_PER_QUARTER * secondsPerBeat;
     onPulse?.({ bar, tick }, time);
     if (state === 'off') continue;
     const accent = state === 'accent';
-    triggerMetronomeClick(ctx, bus, time, volume * (accent ? 1.5 : 1), pattern.sound, accent, main);
+    triggerMetronomeClick(ctx, bus, time, volume * (accent ? 1.5 : 1), pattern.sound, accent, uniform || main);
   }
 }
 
@@ -48,6 +52,7 @@ export function fourBeatPattern(value?: MetronomeMaterial): StudioMetronomePatte
   if (!value) return;
   return {
     meter: '4/4',
+    groups: value.groupsByMeter?.['4/4'],
     note: value.note === 'beat' ? 'quarter' : value.note,
     accent: value.accent === 'group' ? 1 : value.accent,
     overrides: value.overrides['4/4'] ?? {},

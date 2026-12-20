@@ -3,7 +3,7 @@ import type { ChordSequence } from './chordSequence';
 import type { InstrumentFamily } from './modes/types';
 import type { VoicingOptions } from './sequenceVoicings';
 import type { StudyIcon } from './studyIcons';
-import type { StudioAccent, StudioNote, StudioPulseState } from './studioMetronome';
+import type { PulseOverride, StudioAccent, StudioNote } from './studioMetronome';
 import type { TabBar } from './tabModel';
 import type { GuitarTuningConfig } from './tuning';
 import type { MetronomeSound } from './types';
@@ -70,8 +70,10 @@ export interface MetronomeMaterial extends MaterialHeader {
   note: StudioNote | 'beat';
   accent: StudioAccent | 'group';
   sound: MetronomeSound;
+  /** Optional click grouping for each signature, independent of the written arrangement. */
+  groupsByMeter?: Readonly<Record<string, number[]>>;
   /** Local Studio ticks by written meter, so editing 7/8 leaves 4/4 intact. */
-  overrides: Record<string, Record<number, StudioPulseState>>;
+  overrides: Record<string, Record<number, PulseOverride>>;
 }
 export interface TabMaterial extends MaterialHeader {
   kind: 'tab';

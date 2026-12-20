@@ -6,7 +6,7 @@ import { buildVariationRows, createVariationPlan, withVariations, type Variation
 import { formatChordNote, formatFretTab } from '../../domain/chordCatalog';
 import { makeMetronome, type MetronomeMaterial, type Pulse, type Study } from '../../domain/studies';
 import { isBlankStudy } from '../../domain/studyModules';
-import { resolveStudy, selectedTones, studyMeterAt, ticks, type StudyRange, type StudyTimeline } from '../../domain/studyTimeline';
+import { clickBars, resolveStudy, selectedTones, studyMeterAt, ticks, type StudyRange, type StudyTimeline } from '../../domain/studyTimeline';
 import { resolveStudyBarCounter } from '../../domain/tabBars';
 import type { TabBar } from '../../domain/tabModel';
 import type { TabPracticeSettings } from '../../domain/tabPractice';
@@ -181,9 +181,9 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     if (!readerTabId) return;
     return {
       ...makeMetronome(source.instrument, t('tools.metronome'), data.metronomeSound),
-      accent: 'bar', ...readerSettings?.metronome,
+      accent: 'bar', ...readerSettings?.metronome, groupsByMeter: readerSettings?.groupsByMeter,
     };
-  }, [data.metronomeSound, readerSettings?.metronome, readerTabId, source.instrument, t]);
+  }, [data.metronomeSound, readerSettings?.groupsByMeter, readerSettings?.metronome, readerTabId, source.instrument, t]);
 
   const practicePattern =
     source.metronome && practiceOverride?.revision !== source.revision
@@ -534,8 +534,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     [],
   );
 
-  const changeReaderPattern = useCallback(({ sound, note, accent, overrides }: MetronomeMaterial) => {
-    patchReader({ metronome: { sound, note, accent, overrides } });
+  const changeReaderPattern = useCallback(({ sound, note, accent, overrides, groupsByMeter }: MetronomeMaterial) => {
+    patchReader({ groupsByMeter, metronome: { sound, note, accent, overrides } });
   }, [patchReader]);
   const handleMetronomePatternChange = readerTabId ? changeReaderPattern : onMetronomeChange ?? setPracticePattern;
 
@@ -585,9 +585,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const activeBarIndex = useDirectEngine
     ? (directCursor?.bar ?? from)
     : (cursor?.bar ?? hybridSeekPos?.bar ?? from);
-  const currentBar =
-    timeline.bars.find((b) => b.index === activeBarIndex) ??
-    timeline.bars[Math.max(0, activeBarIndex - from)];
+  const bars = clickBars(timeline, metronome);
+  const currentBar = bars.find(b => b.index === activeBarIndex) ?? bars[Math.max(0, activeBarIndex - from)];
   const meter =
     currentBar && currentBar.index === activeBarIndex
       ? currentBar.meter

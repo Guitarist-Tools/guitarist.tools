@@ -1131,6 +1131,7 @@ export const ja: TranslationDictionary = {
   'metronome.accentPattern': 'アクセント',
   'metronome.barAccent': '小節の頭',
   'metronome.noAccent': 'なし',
+  'metronome.groupShortcuts': 'グループは半角のカンマ（,）または + で区切ります。\n1 — 1拍ごとにグループ化\nx — すべてのパルスをアクセントなしで鳴らす\n0 — すべてのパルスをミュート',
   'metronome.everyBeat': '毎拍',
   'metronome.everyBeats': '{count}拍ごと',
   'metronome.pulsePattern': '拍のパターン',

@@ -9,6 +9,10 @@ import { createEmptyBar } from '../domain/tabBars';
 import { triggerMetronomeClick } from './clickSynth';
 import { TabPlaybackEngine } from './guitarSynth';
 
+vi.mock('./playbackOutput', async () => ({
+  acquirePlaybackOutput: (await import('./audioContext')).getSharedAudioContext,
+  releasePlaybackOutput: vi.fn(),
+}));
 vi.mock('./audioContext', () => ({
   isAudioContextInterrupted: () => false,
   unlockAudioContextSynchronously: vi.fn(),

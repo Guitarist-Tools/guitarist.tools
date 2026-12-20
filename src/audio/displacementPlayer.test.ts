@@ -40,6 +40,24 @@ function mockTransport() {
   return { ctx, main, pulse, backing, advance };
 }
 
+it('aligns the count, first cue and tap with the device timestamp without adding latency twice', () => {
+  const { ctx, advance } = mockTransport();
+  Object.assign(ctx, {
+    baseLatency: 0.02, outputLatency: 0.07,
+    getOutputTimestamp: () => ({ contextTime: ctx.currentTime - 0.18, performanceTime: performance.now() }),
+  });
+  const frame = vi.fn(), score = new DisplacementScore();
+  const player = startDisplacementPlayer(SEVEN_EIGHT_RIFF, 120, 'woodblock', true, score, frame);
+  advance(2000);
+  expect(frame).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'count', slot: 13 }));
+  advance(2020);
+  expect(frame).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'play', slot: 0 }));
+  player.onset(performance.now() - 10, false);
+  advance(2300);
+  expect(score.results[0]).toBe('tight');
+  player.stop();
+});
+
 it('schedules 7/8 calls on the audio clock with silent responses, independent click and immediate stop', () => {
   const { ctx, main, pulse, backing, advance } = mockTransport();
   const player = startDisplacementPlayer(

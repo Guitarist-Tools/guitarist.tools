@@ -1,12 +1,34 @@
+import { OutputCues } from './playbackClock';
 import { expect, it, vi } from 'vitest';
 import { makeMetronome } from '../domain/studies';
 import { withStudyGroups } from '../domain/studyMetronome';
 import { nativeRhythmPulses } from './nativeRhythmPulses';
 import { studioPulses } from '../domain/studioMetronome';
 import { triggerMetronomeClick } from './clickSynth';
-import { fourBeatPattern, playTrainerPulses, trainerMeter, trainerPulses } from './trainerPulse';
+import { fourBeatPattern, playTrainerPulses, trainerMeter, trainerPulseDisplay, trainerPulses } from './trainerPulse';
 
 vi.mock('./clickSynth', () => ({ triggerMetronomeClick: vi.fn() }));
+
+it('waits for the output device if its delay increases after a pulse is queued', () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', { setTimeout, clearTimeout });
+  try {
+    const ctx = { get currentTime() { return performance.now() / 1000; }, outputLatency: 0.05 };
+    const timers = new OutputCues();
+    const show = vi.fn();
+    const pulse = { bar: 0, tick: 12 };
+    trainerPulseDisplay(timers, show, ctx as AudioContext)(pulse, 0.25);
+    ctx.outputLatency = 0.15;
+    vi.advanceTimersByTime(350);
+    expect(show).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(55);
+    expect(show).toHaveBeenCalledExactlyOnceWith(pulse);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
 
 it('plays x with a single unaccented voice in web and native trainers', () => {
   const meter = { beats: 4, unit: 4, groups: [1, 1, 1, 1] };

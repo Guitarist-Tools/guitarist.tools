@@ -27,6 +27,22 @@ function mockTransport() {
   return { ctx, main, clicks };
 }
 
+it('anchors the response window to the audible click without shifting scheduled audio', () => {
+  const { ctx } = mockTransport();
+  vi.advanceTimersByTime(100);
+  Object.assign(ctx, {
+    currentTime: 5, baseLatency: 0.02, outputLatency: 0.08,
+    getOutputTimestamp: () => ({ contextTime: 4.84, performanceTime: performance.now() }),
+  });
+  const round = scheduleCallResponseCycle({
+    ctx, bpm: 120, bars: 1, slots: [], accentSlots: [], includeCountIn: true,
+    clickEnabled: true, clickSound: 'synth',
+  });
+  expect(round.responseStartAudio).toBeCloseTo(9.08);
+  expect(round.responseStartPerfMs - performance.now()).toBeCloseTo(4240);
+  round.cancel();
+});
+
 it('mutes the queued call and response independently of the count-in and keeps the triplet grid', () => {
   const { ctx, main, clicks } = mockTransport();
   const round = scheduleCallResponseCycle({

@@ -48,8 +48,13 @@ function createMockAudioContext() {
   return { mockCtx, buses };
 }
 
+vi.mock('./playbackOutput', async () => ({
+  acquirePlaybackOutput: (await import('./audioContext')).getSharedAudioContext,
+  releasePlaybackOutput: vi.fn(),
+}));
 vi.mock('./audioContext', () => ({
   getSharedAudioContext: vi.fn(),
+  unlockAudioContextSynchronously: vi.fn(),
 }));
 
 import { getSharedAudioContext } from './audioContext';
@@ -115,6 +120,23 @@ describe('MetronomeEngine', () => {
     engine.onStep = onStep;
     engine.start();
     expect(onStep).toHaveBeenCalledWith(expect.objectContaining({ barDurationSec: 4 * 60 / 63 }));
+  });
+
+  it('does not burst or repeat a downbeat after a long gap in the scheduler', () => {
+    const { mockCtx } = createMockAudioContext();
+    vi.mocked(getSharedAudioContext).mockReturnValue(mockCtx as unknown as AudioContext);
+    const engine = new MetronomeEngine({ tempo: 120 });
+    const steps = vi.fn();
+    engine.onStep = steps;
+    engine.start();
+    const before = steps.mock.calls.length;
+    mockCtx.currentTime += 90;
+    vi.advanceTimersByTime(25);
+    expect(steps.mock.calls.length - before).toBeLessThanOrEqual(3);
+    expect(steps.mock.calls[before]![0]).toMatchObject({ tick: before, barIndex: 0 });
+    expect(steps.mock.calls[before]![0].audioTime).toBeGreaterThan(mockCtx.currentTime);
+    expect(mockCtx.createOscillator).toHaveBeenCalledOnce();
+    engine.stop();
   });
 
   it('caps Studio clicks at 300 BPM', () => {

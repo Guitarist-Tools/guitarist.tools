@@ -3,7 +3,9 @@ import {
   METRONOME_BPM_RANGE, STUDIO_NOTE_TICKS, studioBarTicks, studioPulses, studioTempoNote,
   type StudioMetronomePattern, type StudioPulse,
 } from '../domain/studioMetronome';
-import { getSharedAudioContext } from './audioContext';
+import { getSharedAudioContext, unlockAudioContextSynchronously } from './audioContext';
+import { audioOutputTime, OutputCues, watchAudioClock } from './playbackClock';
+import { acquirePlaybackOutput, releasePlaybackOutput } from './playbackOutput';
 import { triggerMetronomeClick } from './clickSynth';
 
 export const TICKS_PER_BEAT = 12;
@@ -63,12 +65,14 @@ export function stopAllWebMetronomes(): void {
 export class MetronomeEngine {
   private audioContext: AudioContext | null = null;
   private outputBus: GainNode | null = null;
+  private stalled?: () => boolean;
+  private retried = false;
   private currentTick = 0;
   private barIndex = 0;
   private barStartAudioTime = 0;
   private nextNoteTime = 0;
   private timerId: number | null = null;
-  private uiTimeouts = new Set<number>();
+  private cues = new OutputCues();
   private studio: {
     pattern: StudioMetronomePattern;
     ticksPerTempoBeat: number;
@@ -109,16 +113,27 @@ export class MetronomeEngine {
   public start(): number {
     if (this.isPlaying) return this.barStartAudioTime;
     claimActiveWebMetronome(this);
-    this.audioContext = getSharedAudioContext();
-    if (this.audioContext.state === 'suspended') {
-      void this.audioContext.resume();
+    this.retried = false;
+    this.isPlaying = true;
+    try {
+      return this.startClock();
+    } catch {
+      this.clearOutput(true);
+      this.stop();
+      return 0;
     }
+  }
+
+  private startClock(): number {
+    // Step consumers schedule backing and grade input against the shared clock.
+    this.audioContext = this.onStep ? getSharedAudioContext() : acquirePlaybackOutput(this);
+    unlockAudioContextSynchronously(this.audioContext);
+    this.stalled = watchAudioClock(this.audioContext);
     const bus = this.audioContext.createGain();
     bus.gain.setValueAtTime(1, this.audioContext.currentTime);
     bus.connect(this.audioContext.destination);
     this.outputBus = bus;
 
-    this.isPlaying = true;
     this.currentTick = 0;
     this.barIndex = 0;
     this.refreshStudioBar();
@@ -132,12 +147,16 @@ export class MetronomeEngine {
     const wasPlaying = this.isPlaying;
     this.isPlaying = false;
     releaseActiveWebMetronome(this);
+    this.clearOutput();
+    if (wasPlaying) this.onStop?.();
+  }
+
+  private clearOutput(stalled = false): void {
     if (this.timerId !== null) {
       window.clearTimeout(this.timerId);
       this.timerId = null;
     }
-    this.uiTimeouts.forEach((id) => window.clearTimeout(id));
-    this.uiTimeouts.clear();
+    this.cues.clear();
     if (this.outputBus) {
       try {
         if (this.audioContext) {
@@ -149,9 +168,12 @@ export class MetronomeEngine {
       }
       this.outputBus = null;
     }
-    if (wasPlaying) {
-      this.onStop?.();
-    }
+    this.stalled = undefined;
+    releasePlaybackOutput(this, stalled);
+  }
+
+  public getOutputAudioTime(): number {
+    return this.audioContext ? audioOutputTime(this.audioContext) : 0;
   }
 
   public getCurrentAudioTime(): number {
@@ -208,6 +230,26 @@ export class MetronomeEngine {
 
   private scheduleLoop(): void {
     if (!this.isPlaying || !this.audioContext) return;
+    if (this.stalled?.()) {
+      this.clearOutput(true);
+      if (!this.onStep && !this.retried) {
+        this.retried = true;
+        try {
+          this.startClock();
+          return;
+        } catch {
+          // The host refused a fresh output. Reset the transport for the next tap.
+        }
+      }
+      this.stop();
+      return;
+    }
+    // A backgrounded timer can miss an entire passage. Never play queued beats in a burst.
+    if (this.nextNoteTime < this.audioContext.currentTime - SCHEDULE_AHEAD_SEC) {
+      const gap = this.audioContext.currentTime + 0.06 - this.nextNoteTime;
+      this.nextNoteTime += gap;
+      this.barStartAudioTime += gap;
+    }
     while (this.nextNoteTime < this.audioContext.currentTime + SCHEDULE_AHEAD_SEC) {
       this.scheduleTick(this.currentTick, this.nextNoteTime);
       this.advanceTick();
@@ -268,12 +310,7 @@ export class MetronomeEngine {
 
   private schedulePulse(audioTime: number, info: MetronomeTickInfo, audible: boolean): void {
     if (this.onTick && this.audioContext) {
-      const delayMs = Math.max(0, (audioTime - this.audioContext.currentTime) * 1000);
-      const id = window.setTimeout(() => {
-        this.uiTimeouts.delete(id);
-        this.onTick?.(info);
-      }, delayMs);
-      this.uiTimeouts.add(id);
+      this.cues.schedule(this.audioContext, audioTime, () => this.onTick?.(info));
     }
 
     if (!audible || this.volume <= 0) return;

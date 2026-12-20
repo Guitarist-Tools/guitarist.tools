@@ -23,6 +23,8 @@ import {
   isAudioContextInterrupted,
   unlockAudioContextSynchronously,
 } from './audioContext';
+import { audioOutputTime, OutputCues, watchAudioClock } from './playbackClock';
+import { acquirePlaybackOutput, releasePlaybackOutput } from './playbackOutput';
 import { triggerMetronomeClick } from './clickSynth';
 import { getGuitarDiSampleBank, type GuitarDiSampleBank } from './guitarSampleBank';
 import type { InstrumentFamily } from '../domain/modes/types';
@@ -453,7 +455,7 @@ export class TabPlaybackEngine {
   private readerPractice?: TabReaderPractice;
   private practiceSteps: ReaderStep[] = [];
   private practiceAttacks: Parameters<TabPlaybackEngine['pluckMidi']>[] = [];
-  private practiceTimers = new Set<number>();
+  private practiceTimers = new OutputCues();
   private practiceBus: GainNode | null = null;
   private loopEnabled = false;
   private loopRange: TabLoopRange | null = null;
@@ -465,6 +467,10 @@ export class TabPlaybackEngine {
   private studyBaseBpm: number | null = null;
   private studyTempoScale: number | null = null;
   private startSessionId = 0;
+  private stalled?: () => boolean;
+  private retried = false;
+  private restartAt?: { position: TabPos; iteration: number; countIn: boolean; order: number };
+  private endAt?: number;
   private loopIteration = 0;
   private playbackOrder: number[] = [];
   private curOrderIdx = 0;
@@ -472,7 +478,7 @@ export class TabPlaybackEngine {
   private curStep = 0;
   private nextStepTime = 0;
   private timerId: number | null = null;
-  private uiTimers = new Set<number>();
+  private uiTimers = new OutputCues();
 
   public onCursor:
     | ((barIndex: number, stepInBar: number, column: TabColumn, iteration: number) => void)
@@ -482,7 +488,7 @@ export class TabPlaybackEngine {
     | null = null;
   public onCountInBeat: ((beat: number | null, total: number, targetBar?: number, targetStep?: number) => void) | null = null;
   public onPracticeTick: ((tick: number) => void) | null = null;
-  public onEnded: (() => void) | null = null;
+  public onEnded: ((reason?: 'error') => void) | null = null;
   public onError: ((message: string) => void) | null = null;
   public onNamStatus: ((status: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string }) => void) | null = null;
 
@@ -601,34 +607,34 @@ export class TabPlaybackEngine {
   }
 
   public start(fromPos?: TabPos, opts?: { skipCountIn?: boolean }): void {
+    this.retried = false;
+    this.loopIteration = 0;
+    this.play(fromPos, opts?.skipCountIn);
+  }
+
+  private play(fromPos?: TabPos, skipCountIn = false, order?: number): void {
     if (this.bars.length === 0) return;
     this.stop();
     const session = ++this.startSessionId;
-    this.ensureAudioGraph();
-    if (!this.ctx) {
-      this.onError?.('Web Audio could not initialize on this device.');
-      this.onEnded?.();
-      return;
-    }
-    // Synchronously unlock WebKit/iOS AudioContext inside the tap/click gesture before async awaits.
-    unlockAudioContextSynchronously(this.ctx);
-
     void (async () => {
       try {
-        if (this.ctx && (isAudioContextInterrupted(this.ctx.state) || this.ctx.state !== 'running')) {
-          await this.awaitWithCap(this.ctx.resume(), 1500);
+        const ctx = acquirePlaybackOutput(this);
+        unlockAudioContextSynchronously(ctx);
+        this.ensureAudioGraph(ctx);
+        // A muted backing track must not hold the click behind model and sample loading.
+        if (!this.activeTrackMuted || this.backingTracks.length) {
+          await Promise.all([
+            this.awaitWithCap(this.chain?.waitUntilReady(), 4000),
+            this.awaitWithCap(this.sampleBank?.preload(), 900),
+          ]);
         }
-        await Promise.all([
-          this.awaitWithCap(this.chain?.waitUntilReady(), 4000),
-          this.awaitWithCap(this.sampleBank?.preload(), 900),
-        ]);
-        if (!(await this.waitForRunningAudioClock(session)) || !this.ctx || session !== this.startSessionId) {
-          if (session === this.startSessionId) {
-            this.onError?.('Audio output could not resume. Tap Play again to retry.');
-            this.onEnded?.();
-          }
+        if (session !== this.startSessionId) return;
+        const readyAt = ctx.currentTime;
+        if (!(await this.waitForRunningAudioClock(session))) {
+          if (session === this.startSessionId) this.recoverClock(fromPos, skipCountIn);
           return;
         }
+        if (session !== this.startSessionId || this.ctx !== ctx) return;
 
         const startPos: TabPos =
           fromPos ??
@@ -639,50 +645,67 @@ export class TabPlaybackEngine {
         const clampedBar = Math.max(0, Math.min(this.bars.length - 1, startPos.bar));
         const maxStep = Math.max(0, (this.bars[clampedBar]?.stepsPerBar ?? 8) - 1);
         this.playbackOrder = buildPlaybackBarOrder(this.bars);
-        const foundOrderIdx = this.playbackOrder.indexOf(clampedBar);
+        const foundOrderIdx = order !== undefined && this.playbackOrder[order] === clampedBar
+          ? order : this.playbackOrder.indexOf(clampedBar);
         this.curOrderIdx = foundOrderIdx >= 0 ? foundOrderIdx : 0;
         this.curBar = clampedBar;
         this.curStep = Math.max(0, Math.min(maxStep, startPos.step));
         this.attackAtStart = true;
-        this.loopIteration = 0;
+        this.restartAt = { position: startPos, iteration: this.loopIteration, countIn: !skipCountIn, order: this.curOrderIdx };
         this.isPlaying = true;
+        this.stalled = watchAudioClock(ctx);
         this.openPlaybackGate();
         this.setSecondaryBusGate(true, 0.008);
-        if (this.clickBus) {
-          try {
-            this.clickBus.disconnect();
-          } catch {
-            // Ignore
-          }
-        }
-        const clickBus = this.ctx.createGain();
-        clickBus.gain.setValueAtTime(1, this.ctx.currentTime);
-        clickBus.connect(this.ctx.destination);
+        const clickBus = ctx.createGain();
+        clickBus.gain.setValueAtTime(1, ctx.currentTime);
+        clickBus.connect(ctx.destination);
         this.clickBus = clickBus;
-        const t0 = this.ctx.currentTime + 0.06;
-        this.nextStepTime = opts?.skipCountIn ? t0 : this.scheduleCountInAt(t0, clampedBar);
+        const t0 = Math.max(readyAt + 0.06, ctx.currentTime + 0.04);
+        this.nextStepTime = skipCountIn ? t0 : this.scheduleCountInAt(t0, clampedBar);
         if (this.nextStepTime === t0) this.onCountInBeat?.(null, 0);
         this.scheduleLoop();
       } catch (err) {
+        // Let the caller finish setting the transport to Playing, even if
+        // context creation failed synchronously inside the Play gesture.
+        await Promise.resolve();
         if (session === this.startSessionId) {
           this.stop();
           const detail = err instanceof Error ? err.message : 'Unable to start audio playback.';
           this.onError?.(detail);
-          this.onEnded?.();
+          this.onEnded?.('error');
         }
       }
     })();
   }
 
+  private recoverClock(fromPos?: TabPos, skipCountIn = false): void {
+    const restart = this.restartAt;
+    this.clearPlayback(true);
+    if (this.retried) {
+      this.onError?.('Audio output could not resume. Tap Play again to retry.');
+      this.onEnded?.('error');
+      return;
+    }
+    this.retried = true;
+    if (restart) this.loopIteration = restart.iteration;
+    this.play(restart?.position ?? fromPos, restart ? !restart.countIn : skipCountIn, restart?.order);
+  }
+
   public stop(): void {
+    this.clearPlayback(false);
+  }
+
+  private clearPlayback(stalled: boolean): void {
     this.startSessionId++;
+    this.stalled = undefined;
+    this.restartAt = undefined;
+    this.endAt = undefined;
     this.isPlaying = false;
     this.onCountInBeat?.(null, 0);
     if (this.timerId !== null) {
       window.clearTimeout(this.timerId);
       this.timerId = null;
     }
-    this.uiTimers.forEach((id) => window.clearTimeout(id));
     this.uiTimers.clear();
     this.clearPracticePulses();
     this.practiceSteps = [];
@@ -704,6 +727,7 @@ export class TabPlaybackEngine {
     this.chain?.setOutputGate(false, 0.018);
     this.setSecondaryBusGate(false, 0.018);
     this.chokeAllStrings();
+    releasePlaybackOutput(this, stalled);
   }
 
   private chokeAllStrings(): void {
@@ -745,7 +769,12 @@ export class TabPlaybackEngine {
     this.studyBarSeconds = undefined;
     this.studyBaseBpm = null;
     this.studyTempoScale = null;
+    this.disposeAudioGraph();
+  }
+
+  private disposeAudioGraph(): void {
     this.disposeGuitarChain();
+    this.ctx = null;
     this.disposeSecondaryBus();
     this.pluckCache.clear();
   }
@@ -1026,37 +1055,30 @@ export class TabPlaybackEngine {
     }
   }
 
-  /**
-   * Ensures the shared AudioContext is running and—on a cold startup—has actually started
-   * advancing its hardware audio clock before scheduling note 1, preventing the first notes
-   * of an audition or tab playback from being clipped during CoreAudio/worklet wake-up.
-   */
+  // Check progress even for a warm WebView. resume() can hang or report
+  // "running" while currentTime remains frozen at the last rendered sample.
   private async waitForRunningAudioClock(session: number): Promise<boolean> {
-    if (session !== this.startSessionId || !this.ctx) return false;
-    if (this.ctx.state !== 'running') {
-      await this.awaitWithCap(this.ctx.resume(), 1500);
+    const ctx = this.ctx;
+    if (session !== this.startSessionId || !ctx) return false;
+    const initial = ctx.currentTime;
+    const deadline = performance.now() + 750;
+    while (performance.now() < deadline && ctx.state !== 'closed') {
+      await new Promise<void>(resolve => window.setTimeout(resolve, 16));
+      if (session !== this.startSessionId || this.ctx !== ctx) return false;
+      if (ctx.state === 'running' && ctx.currentTime > initial) return true;
     }
-    if (session !== this.startSessionId || !this.ctx) return false;
-    const startClock = this.ctx.currentTime;
-    if (startClock < 0.05) {
-      const deadline = performance.now() + 180;
-      while (this.ctx.currentTime <= startClock + 0.02 && performance.now() < deadline) {
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
-        if (session !== this.startSessionId || !this.ctx) return false;
-      }
-    }
-    return this.ctx.state !== 'closed';
+    return false;
   }
 
   private openPlaybackGate(): void {
     // The reader's backing or rig can change while start() waits for the audio clock.
-    if (this.readerPractice) this.ensureAudioGraph();
+    if (this.readerPractice && this.ctx) this.ensureAudioGraph(this.ctx);
     this.chain?.setOutputGate(true, 0.008);
   }
 
-  private ensureAudioGraph(): void {
+  private ensureAudioGraph(ctx = this.ctx && this.ctx.state !== 'closed' ? this.ctx : getSharedAudioContext()): void {
+    if (this.ctx && this.ctx !== ctx) this.disposeAudioGraph();
     if (!this.ctx || !this.chain) {
-      const ctx = this.ctx && this.ctx.state !== 'closed' ? this.ctx : getSharedAudioContext();
       this.ctx = ctx;
       if (this.readerPractice && this.activeTrackMuted) return;
       this.chain = new PedalboardAudioChain(ctx);
@@ -1169,12 +1191,9 @@ export class TabPlaybackEngine {
 
   private scheduleUi(time: number, notify: () => void, timers = this.uiTimers): void {
     if (!this.ctx) return;
-    const delayMs = Math.max(0, (time - this.ctx.currentTime) * 1000);
-    const id = window.setTimeout(() => {
-      timers.delete(id);
+    timers.schedule(this.ctx, time, () => {
       if (this.isPlaying) notify();
-    }, delayMs);
-    timers.add(id);
+    });
   }
 
   private scheduleCountInAt(startTime: number, targetBarIndex: number): number {
@@ -1204,12 +1223,17 @@ export class TabPlaybackEngine {
       }
     }
 
+    const entrance = { position: { bar: targetBarIndex, step: this.curStep }, iteration: this.loopIteration,
+      countIn: true, order: this.curOrderIdx };
     // Count down written beats. They also keep an entirely silent grid audible.
     for (let i = 0; i < countInTotal; i++) {
       const beatTime = startTime + i * beatSec;
       if (!pulses?.length) this.triggerClick(beatTime, i % beatsPerBar === 0);
       if (this.onCountInBeat) {
-        this.scheduleUi(beatTime, () => this.onCountInBeat?.(i + 1, countInTotal, targetBarIndex, targetStep));
+        this.scheduleUi(beatTime, () => {
+          if (i === 0) this.restartAt = entrance;
+          this.onCountInBeat?.(i + 1, countInTotal, targetBarIndex, targetStep);
+        });
       }
     }
 
@@ -1227,7 +1251,6 @@ export class TabPlaybackEngine {
   }
 
   private clearPracticePulses(): void {
-    this.practiceTimers.forEach(id => window.clearTimeout(id));
     this.practiceTimers.clear();
     this.practiceBus?.disconnect();
     this.practiceBus = null;
@@ -1255,11 +1278,27 @@ export class TabPlaybackEngine {
 
   private scheduleLoop(): void {
     if (!this.isPlaying || !this.ctx) return;
+    if (this.stalled?.()) {
+      // The scheduler points ahead. Resume from the last displayed column instead.
+      this.recoverClock();
+      return;
+    }
+    if (this.endAt !== undefined) {
+      if (audioOutputTime(this.ctx) >= this.endAt) {
+        this.stop();
+        this.onEnded?.();
+      } else {
+        this.timerId = window.setTimeout(() => this.scheduleLoop(), 10);
+      }
+      return;
+    }
     if (this.practiceSteps.length || this.practiceAttacks.length) {
       const now = this.ctx.currentTime;
       this.practiceSteps = this.practiceSteps.filter(step => step.start + step.duration > now);
       this.practiceAttacks = this.practiceAttacks.filter(([, time]) => time > now);
     }
+    // Do not fire a backlog of simultaneous attacks when a hidden WebView wakes up.
+    if (this.nextStepTime < this.ctx.currentTime - 0.12) this.nextStepTime = this.ctx.currentTime + 0.06;
     while (this.nextStepTime < this.ctx.currentTime + 0.12) {
       const bar = this.bars[this.curBar];
       if (!bar) {
@@ -1337,14 +1376,8 @@ export class TabPlaybackEngine {
             this.beginLoopPass();
             continue;
           }
-          const remainingMs = Math.max(20, (this.nextStepTime - this.ctx.currentTime) * 1000);
-          const id = window.setTimeout(() => {
-            this.uiTimers.delete(id);
-            this.stop();
-            this.onEnded?.();
-          }, remainingMs);
-          this.uiTimers.add(id);
-          return;
+          this.endAt = this.nextStepTime;
+          break;
         }
         this.curBar++;
         if (this.curBar >= this.bars.length) {
@@ -1355,14 +1388,8 @@ export class TabPlaybackEngine {
             this.beginLoopPass();
             continue;
           }
-          const remainingMs = Math.max(20, (this.nextStepTime - this.ctx.currentTime) * 1000);
-          const id = window.setTimeout(() => {
-            this.uiTimers.delete(id);
-            this.stop();
-            this.onEnded?.();
-          }, remainingMs);
-          this.uiTimers.add(id);
-          return;
+          this.endAt = this.nextStepTime;
+          break;
         }
         this.curOrderIdx = resolvePlaybackOrderIndex(
           this.playbackOrder,
@@ -1601,10 +1628,7 @@ export class TabPlaybackEngine {
 
     // Notify low-latency tab matcher only for newly attacked notes (never penalize holding a tie!)
     if (this.onColumnScheduled && attackNotes.length > 0) {
-      const outputLatSec =
-        ((this.ctx as AudioContext & { outputLatency?: number }).outputLatency ?? 0) +
-        (this.ctx.baseLatency ?? 0);
-      const expectedOutputAtMs = performance.now() + (time - this.ctx.currentTime + outputLatSec) * 1000;
+      const expectedOutputAtMs = performance.now() + (time - audioOutputTime(this.ctx)) * 1000;
       const soundingNotes = this.capo === 0 ? attackNotes :
         attackNotes.map((note) => ({ ...note, midiNote: note.midiNote + this.capo }));
       this.onColumnScheduled(
@@ -1615,7 +1639,11 @@ export class TabPlaybackEngine {
     }
 
     if (this.onCursor) {
-      this.scheduleUi(time, () => this.onCursor?.(bar.index, col.stepInBar, col, iteration));
+      const order = this.curOrderIdx;
+      this.scheduleUi(time, () => {
+        this.restartAt = { position: { bar: bar.index, step: col.stepInBar }, iteration, countIn: false, order };
+        this.onCursor?.(bar.index, col.stepInBar, col, iteration);
+      });
     }
   }
 

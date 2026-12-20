@@ -8,6 +8,7 @@ import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/use
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
 import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
 import { getSharedAudioContext } from '../../audio/audioContext';
+import { audioOutputTime } from '../../audio/playbackClock';
 import type { TrainerPulsePosition } from '../../audio/trainerPulse';
 import {
   scheduleCallResponseCycle,
@@ -302,7 +303,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
 
       const tick = () => {
         if (runIdRef.current !== myRunId || !isRunningRef.current) return;
-        const now = ctx.currentTime;
+        const now = audioOutputTime(ctx);
         // Draw scheduled subdivisions on the existing RAF, independent of sixteenth-note grading.
         if (nextPulse < timings.pulses.length && timings.pulses[nextPulse]!.time <= now) {
           while (nextPulse < timings.pulses.length && timings.pulses[nextPulse]!.time <= now) nextPulse++;
@@ -314,7 +315,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
             phaseRef.current = 'count-in';
             setPhase('count-in');
           }
-          const beatIdx = Math.max(1, Math.min(4, Math.floor((now - timings.countInStartAudio) / beatSec) + 1));
+          const beatIdx = Math.max(0, Math.min(4, Math.floor((now - timings.countInStartAudio) / beatSec) + 1));
           updateCountInBeat(beatIdx);
           updateActiveSlot(-1);
         } else if (now < timings.responseStartAudio) {
@@ -812,7 +813,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
 
           <div className={styles.phaseStepper} role="group" aria-label={t('exercises.tab.callResponse')}>
             <span className={`${styles.phasePill} ${phase === 'count-in' ? styles.phasePillActive : ''}`}>
-              {phase === 'count-in' ? `${countInBeat}/4` : t('callResp.phase.countIn')}
+              {phase === 'count-in' && countInBeat > 0 ? `${countInBeat}/4` : t('callResp.phase.countIn')}
             </span>
             <span className={`${styles.phasePill} ${phase === 'call' ? styles.phasePillCall : ''}`}>
               {t('callResp.phase.call')}

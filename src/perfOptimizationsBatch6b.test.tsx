@@ -276,6 +276,7 @@ vi.mock('./audio/audioContext', () => ({
     get currentTime() {
       return mockAudioNowSec;
     },
+    outputLatency: 0.1,
     destination: {},
     resume: vi.fn().mockResolvedValue(undefined),
   }),
@@ -809,19 +810,22 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
     expect(snapCommits() - beforeBeatCommits).toBe(2);
     expect(snapAttempts() - beforeBeatAttempts).toBe(2);
 
-    // Advance into beat 2 and fire 4 frames inside beat 2 -> commits beat 2 ONLY ONCE
+    // The render head crosses beat two 100 ms before it reaches the device.
     const beforeBeat2Commits = snapCommits();
+    mockAudioNowSec = 0.55;
+    rafQueue.shift()!.cb(100);
+    expect(snapCommits() - beforeBeat2Commits).toBe(0);
     for (let i = 0; i < 4; i += 1) {
-      mockAudioNowSec = 0.55 + i * 0.05;
+      mockAudioNowSec = 0.65 + i * 0.05;
       const tick = rafQueue.shift()!.cb;
-      tick(100 + i * 16);
+      tick(116 + i * 16);
     }
     expect(snapCommits() - beforeBeat2Commits).toBe(1);
 
     // Advance into call phase slot 3 and run 5 ticks inside slot 3 -> commits only phase, beat=0, slot=3 once
     const beforeCallCommits = snapCommits();
     for (let i = 0; i < 5; i += 1) {
-      mockAudioNowSec = 2.0 + 3 * 0.125 + i * 0.01;
+      mockAudioNowSec = 2.1 + 3 * 0.125 + i * 0.01;
       const tick = rafQueue.shift()!.cb;
       tick(200 + i * 16);
     }

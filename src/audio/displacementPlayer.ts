@@ -11,6 +11,7 @@ import { STUDIO_TICKS_PER_QUARTER } from '../domain/studioMetronome';
 import { getSharedAudioContext, unlockAudioContextSynchronously } from './audioContext';
 import { triggerCallGuitarChug } from './callResponseSynth';
 import { triggerMetronomeClick } from './clickSynth';
+import { audioOutputTime } from './playbackClock';
 import { playTrainerPulses, trainerCountInPattern, trainerPulses } from './trainerPulse';
 
 const ticksPerStep = STUDIO_TICKS_PER_QUARTER / 4;
@@ -48,7 +49,7 @@ export function startDisplacementPlayer(
   const countPattern = trainerCountInPattern(meter, pattern);
   const grader = new PhraseGrader(phrase, clock, score);
   const origin = ctx.currentTime + 0.08 + clock.barMs / 1000;
-  const elapsed = () => (ctx.currentTime - origin - (ctx.outputLatency || 0)) * 1000;
+  const elapsed = () => (audioOutputTime(ctx) - origin) * 1000;
   let scheduleIndex = -clock.bar;
   let visibleIndex: number | undefined;
   let visibleBar = -1, visibleTick: number | undefined;

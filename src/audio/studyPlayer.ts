@@ -1,4 +1,5 @@
 import { getSharedAudioContext, unlockAudioContextSynchronously } from './audioContext';
+import { audioOutputTime } from './playbackClock';
 import { TabPlaybackEngine } from './guitarSynth';
 import { triggerMetronomeClick } from './clickSynth';
 import { resolveStudy, studyBarFrames, ticks, type StudyFrame, type StudyRange, type StudyTimeline } from '../domain/studyTimeline';
@@ -166,6 +167,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   let horizon = -Infinity;
   let end = Infinity;
   let pausedAt: number | undefined;
+  let resumedAt = -Infinity;
   let stopped = false;
   let ended = false;
   let timer: number | undefined;
@@ -196,12 +198,15 @@ export function playStudy(study: Study, range: StudyRange | undefined,
     }
   }
 
+  function outputTimeMs(when: number) {
+    return performance.now() + (when - audioOutputTime(ctx)) * 1000;
+  }
+
   function schedule(item: QueuedFrame, late = false) {
     const { when, frame } = item;
     if (frame.change !== undefined && onChord) {
       const chord = item.cursor.timeline.occurrences[frame.occurrence!]!.chord;
-      const atMs = performance.now() + (when + (ctx.outputLatency || 0) - ctx.currentTime) * 1000;
-      onChord(frame.change, chord.symbol, atMs, chord.chord.rootPc);
+      onChord(frame.change, chord.symbol, outputTimeMs(when), chord.chord.rootPc);
     }
     if (late) return;
     scheduleClick(item);
@@ -253,7 +258,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
 
   // Schedule sound and chord attribution ahead, publish visuals on the output clock.
   function pump() {
-    const now = ctx.currentTime, latency = ctx.outputLatency || 0;
+    const now = ctx.currentTime;
     // Resume shifts existing notes beyond the usual horizon by the restart delay.
     horizon = Math.max(horizon, now + .15);
     while (end === Infinity) {
@@ -293,8 +298,9 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       if (next.start + next.timeline.bars[next.barIndex]!.at > now) break;
       scheduledBars.shift();
     }
-    publish(now - latency);
-    if (now - latency >= end) {
+    const audible = audioOutputTime(ctx);
+    publish(audible);
+    if (audible >= end) {
       ended = true;
       if (timer !== undefined) {
         window.clearInterval(timer);
@@ -345,7 +351,8 @@ export function playStudy(study: Study, range: StudyRange | undefined,
     },
     setMix(next: StudyMix) {
       if (stopped) return;
-      const now = pausedAt ?? ctx.currentTime;
+      // A live edit in the restart delay must not rebuild already rendered beats.
+      const now = Math.max(pausedAt ?? ctx.currentTime, resumedAt);
       const previous = mix;
       mix = { ...next, countIn: next.countIn ?? previous.countIn };
       const changedPattern = previous.metronome !== next.metronome;
@@ -374,8 +381,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
     pause() {
       if (stopped || pausedAt !== undefined) return;
       pausedAt = ctx.currentTime;
-      // Already rendered audio stays in the output buffer. Replay only future events.
-      publish(pausedAt);
+      publish(audioOutputTime(ctx));
       stopTimerAndBuses();
       tab?.stop();
     },
@@ -385,15 +391,27 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       bus = ctx.createGain();
       backingBus = ctx.createGain();
       connectBuses();
-      const delta = ctx.currentTime + .08 - pausedAt;
+      const renderedThrough = Math.max(pausedAt, resumedAt);
+      resumedAt = ctx.currentTime + .08;
+      const delta = resumedAt - renderedThrough;
       pausedAt = undefined;
       start += delta;
       horizon += delta;
       for (const bar of scheduledBars) bar.start += delta;
-      end += delta;
-      const active = visible?.timeline.occurrences[visible.occurrence ?? 0]?.chord;
-      if (visible && !visible.count && active) onChord?.(visible.chord, active.symbol, performance.now(), active.chord.rootPc);
+      if (end > renderedThrough) end += delta;
+      // Buffered notes still reach the speakers. Keep their original visual
+      // deadlines and resume harmony from the last rendered chord.
+      let position = visible;
       for (const item of pending) {
+        if (item.when > renderedThrough) break;
+        position = item.cursor;
+      }
+      const active = position?.timeline.occurrences[position.occurrence ?? 0]?.chord;
+      if (position && !position.count && active && resumedAt < end) {
+        onChord?.(position.chord, active.symbol, outputTimeMs(resumedAt), active.chord.rootPc);
+      }
+      for (const item of pending) {
+        if (item.when <= renderedThrough) continue;
         item.when += delta;
         schedule(item);
       }

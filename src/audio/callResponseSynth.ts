@@ -4,6 +4,7 @@ import { playTrainerPulses, trainerCountInPattern, type TrainerPulsePosition } f
 import type { InstrumentFamily } from '../domain/modes/types';
 import type { MetronomeSound } from '../domain/types';
 import { triggerMetronomeClick } from './clickSynth';
+import { audioOutputTime } from './playbackClock';
 
 /**
  * Synthesizes a tight, percussive guitar chug (E2+B2) or bass pocket thump (E1+E2) at an exact
@@ -193,7 +194,7 @@ export function scheduleCallResponseCycle(opts: {
 
   // Convert responseStartAudio into performance.now() domain for live onset comparison
   const perfNow = performance.now();
-  const audioNow = ctx.currentTime;
+  const audioNow = audioOutputTime(ctx);
   const responseStartPerfMs = perfNow + (responseStartAudio - audioNow) * 1000;
 
   return {

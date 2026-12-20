@@ -279,6 +279,7 @@ export const AdvancedHeatmap = memo(function AdvancedHeatmap({
     if (next) {
       if (click.isPlaying) return;
       click.start();
+      if (!click.isPlaying) return;
       setPlaying(true);
       if (notifyParent) {
         onPlayingChangeRef.current?.(true);

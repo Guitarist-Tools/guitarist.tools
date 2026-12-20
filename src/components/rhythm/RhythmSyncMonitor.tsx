@@ -29,6 +29,8 @@ import {
 import { MetronomeEngine, type MetronomeStepInfo } from '../../audio/metronome';
 import { deriveAudioInputConfig } from '../../domain/dspConfig';
 import { rhythmInput } from '../../audio/rhythmInput';
+import { getSharedAudioContext } from '../../audio/audioContext';
+import { OutputCues } from '../../audio/playbackClock';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
@@ -159,7 +161,7 @@ export function RhythmSyncMonitor({
     threshold: inputSnap.threshold,
     samples: [],
     markers: [],
-    getCurrentAudioTime: () => metronomeRef.current?.getCurrentAudioTime() ?? 0,
+    getCurrentAudioTime: () => metronomeRef.current?.getOutputAudioTime() ?? 0,
   });
 
   useEffect(() => {
@@ -211,13 +213,7 @@ export function RhythmSyncMonitor({
 
   // Mount persistent MetronomeEngine & audio-clock scheduler
   useEffect(() => {
-    const slotTimers = new Set<number>();
-    const clearSlotTimers = () => {
-      for (const tid of slotTimers) {
-        window.clearTimeout(tid);
-      }
-      slotTimers.clear();
-    };
+    const slots = new OutputCues();
     const engine = new MetronomeEngine({
       tempo: bpm,
       beatsPerBar: 4,
@@ -296,19 +292,17 @@ export function RhythmSyncMonitor({
         });
       }
 
-      const delayMs = Math.max(0, (step.audioTime - engine.getCurrentAudioTime()) * 1000);
-      const tid = window.setTimeout(() => {
-        slotTimers.delete(tid);
+      // The input matcher and this metronome share the same Web Audio clock.
+      slots.schedule(getSharedAudioContext(), step.audioTime, () => {
         if (!engine.isPlaying) return;
         setActiveSlot(slotInBar);
         if (slotInBar === 0) {
           setSlotGrades({});
         }
-      }, delayMs);
-      slotTimers.add(tid);
+      });
     };
     engine.onStop = () => {
-      clearSlotTimers();
+      slots.clear();
       setIsPlaying(false);
       setPulse(undefined);
       setActiveSlot(-1);
@@ -326,7 +320,7 @@ export function RhythmSyncMonitor({
       const wasPlaying = engine.isPlaying;
       engine.onStop = null;
       engine.stop();
-      clearSlotTimers();
+      slots.clear();
       if (wasPlaying) {
         onPlayingChangeRef.current?.(false);
       }
@@ -443,6 +437,7 @@ export function RhythmSyncMonitor({
       canvasStateRef.current.samples = [];
       canvasStateRef.current.markers = [];
       const startAt = engine.start();
+      if (!engine.isPlaying) return;
       telemetryRef.current.onPauseOrStop();
       telemetryRef.current.noteBpm(engine.tempo);
       lastRampBarRef.current = 0;
@@ -591,7 +586,7 @@ export function RhythmSyncMonitor({
     setRecentJudgments([]);
     setSlotGrades({});
     // Mark already-past targets so pre-Reset expired slots cannot immediately break the next streak.
-    const nowAudio = canvasStateRef.current.getCurrentAudioTime();
+    const nowAudio = metronomeRef.current?.getCurrentAudioTime() ?? 0;
     for (const target of scheduledTargetsRef.current) {
       if (target.audioTime <= nowAudio) {
         missedTargetIdsRef.current.add(target.id);

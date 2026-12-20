@@ -2,13 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { SONG_SPEED_RAMP_BOUNDS } from './speedRamp';
 import {
   clampRecorderSplitRatio,
+  clampSongPitchSemitones,
   clampSyncedTabZoom,
   DEFAULT_RECORDER_SPLIT_RATIO,
+  DEFAULT_SONG_PITCH_SEMITONES,
   DEFAULT_SYNCED_TAB_ZOOM,
   DEFAULT_TRACK_STUDIO_PREFS,
+  formatSemitoneShift,
   MAX_RECORDER_SPLIT_RATIO,
+  MAX_SONG_PITCH_SEMITONES,
   MAX_SYNCED_TAB_ZOOM,
   MIN_RECORDER_SPLIT_RATIO,
+  MIN_SONG_PITCH_SEMITONES,
   MIN_SYNCED_TAB_ZOOM,
   normalizeTrackStudioPreferences,
 } from './trackStudioPrefs';
@@ -167,5 +172,28 @@ describe('trackStudioPrefs', () => {
     expect(invalid.songSpeedRamp.startValue).toBe(SONG_SPEED_RAMP_BOUNDS.min);
     expect(invalid.songSpeedRamp.targetValue).toBe(SONG_SPEED_RAMP_BOUNDS.max);
     expect(invalid.songSpeedRamp.stepValue).toBe(1);
+  });
+
+  it('clamps, formats, and persists per-song pitchSemitones independently', () => {
+    expect(clampSongPitchSemitones(-2.4)).toBe(-2);
+    expect(clampSongPitchSemitones(19)).toBe(MAX_SONG_PITCH_SEMITONES);
+    expect(clampSongPitchSemitones(-19)).toBe(MIN_SONG_PITCH_SEMITONES);
+    expect(clampSongPitchSemitones(Number.NaN)).toBe(DEFAULT_SONG_PITCH_SEMITONES);
+    expect(Object.is(clampSongPitchSemitones(-0), 0)).toBe(true);
+    expect(formatSemitoneShift(-2)).toBe('-2 st');
+    expect(formatSemitoneShift(0)).toBe('0 st');
+    expect(formatSemitoneShift(3)).toBe('+3 st');
+
+    const prefs = normalizeTrackStudioPreferences({
+      trackMixByJobId: {
+        'song-eb': { masterVolume: 1, pitchSemitones: -1, stemVolumes: {} },
+        'song-d': { masterVolume: 0.9, playbackRate: 0.85, pitchSemitones: -2.2, stemVolumes: {} },
+        'song-bad': { masterVolume: 1, pitchSemitones: Number.NaN, stemVolumes: {} },
+      },
+    });
+    expect(prefs.trackMixByJobId['song-eb']?.pitchSemitones).toBe(-1);
+    expect(prefs.trackMixByJobId['song-d']?.pitchSemitones).toBe(-2);
+    expect(prefs.trackMixByJobId['song-d']?.playbackRate).toBe(0.85);
+    expect(prefs.trackMixByJobId['song-bad']?.pitchSemitones).toBeUndefined();
   });
 });

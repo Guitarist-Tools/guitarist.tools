@@ -109,6 +109,10 @@ vi.mock('./audioWaveforms', () => ({
   loadAndDecodeStems: (...args: unknown[]) => mockLoadAndDecodeStems(...args),
 }));
 
+import {
+  computeEffectivePitchRatio,
+  computePitchRestorerLatencySec,
+} from './pitchPreservingWorkletSource';
 import { useMultiTrackAudio, type MultiTrackAudioController } from './useMultiTrackAudio';
 import { TrackBeatScheduler } from './trackBeatScheduler';
 
@@ -116,6 +120,7 @@ interface FakeAudioParam {
   value: number;
   setValueAtTime: ReturnType<typeof vi.fn>;
   linearRampToValueAtTime: ReturnType<typeof vi.fn>;
+  exponentialRampToValueAtTime: ReturnType<typeof vi.fn>;
   setTargetAtTime: ReturnType<typeof vi.fn>;
   cancelScheduledValues: ReturnType<typeof vi.fn>;
 }
@@ -125,6 +130,7 @@ function createFakeAudioParam(initial = 1): FakeAudioParam {
     value: initial,
     setValueAtTime: vi.fn(),
     linearRampToValueAtTime: vi.fn(),
+    exponentialRampToValueAtTime: vi.fn(),
     setTargetAtTime: vi.fn(),
     cancelScheduledValues: vi.fn(),
   };
@@ -173,7 +179,14 @@ class FakeAudioContext {
   }
 
   public createBuffer(channels: number, length: number, sampleRate: number) {
-    return { numberOfChannels: channels, length, sampleRate, duration: length / sampleRate };
+    const channelData = Array.from({ length: channels }, () => new Float32Array(length));
+    return {
+      numberOfChannels: channels,
+      length,
+      sampleRate,
+      duration: length / sampleRate,
+      getChannelData: (index: number) => channelData[index] ?? new Float32Array(length),
+    };
   }
 
   public createBufferSource() {
@@ -201,6 +214,18 @@ class FakeAudioContext {
       disconnect: vi.fn(),
     };
   }
+
+  public createOscillator() {
+    return {
+      type: 'sine' as OscillatorType,
+      frequency: createFakeAudioParam(440),
+      onended: null as (() => void) | null,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+    };
+  }
 }
 
 const STEMS: readonly StemMetadata[] = [
@@ -225,10 +250,26 @@ const METRONOME: SmartMetronomeSettings = {
   accentDownbeat: true,
 };
 
-function RenderMultiTrack(jobId: string): MultiTrackAudioController {
+function RenderMultiTrack(
+  jobId: string,
+  initialMixPreset?: import('../domain/trackStudioPrefs').TrackMixPreset,
+  activeLoopRange: import('./trackLoopMath').TrackLoopRange | null = null,
+  countInBars = 0,
+): MultiTrackAudioController {
   hookState.index = 0;
   hookState.effectIndex = 0;
-  const ctrl = useMultiTrackAudio('http://127.0.0.1:9999/api', jobId, STEMS, [], METRONOME);
+  const ctrl = useMultiTrackAudio(
+    'http://127.0.0.1:9999/api',
+    jobId,
+    STEMS,
+    [],
+    METRONOME,
+    activeLoopRange,
+    countInBars,
+    120,
+    4,
+    initialMixPreset,
+  );
   flushEffects();
   return ctrl;
 }
@@ -296,7 +337,199 @@ describe('useMultiTrackAudio WebKit AudioWorklet & resume recovery', () => {
     await Promise.resolve();
 
     expect(mockCreatePitchPreservingNode).toHaveBeenCalledTimes(1);
-    expect(mockCreatePitchPreservingNode).toHaveBeenCalledWith(FakeAudioContext.instances[0], 0.75);
+    expect(mockCreatePitchPreservingNode).toHaveBeenCalledWith(
+      FakeAudioContext.instances[0],
+      0.75,
+      'song',
+      0,
+    );
+  });
+
+  it('transposes song pitch without altering playback speed and keeps metronome latency-aligned', async () => {
+    const rateChange = vi.spyOn(TrackBeatScheduler.prototype, 'setPlaybackRate');
+    const ratioParam = createFakeAudioParam(1);
+    mockCreatePitchPreservingNode.mockResolvedValue({
+      parameters: new Map([['pitchRatio', ratioParam]]),
+      port: { postMessage: vi.fn() },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    });
+
+    RenderMultiTrack('pitch-job');
+    await vi.advanceTimersByTimeAsync(0);
+    const loaded = RenderMultiTrack('pitch-job');
+    loaded.play();
+    const ctx = FakeAudioContext.instances[0]!;
+    ctx.currentTime = ctx.starts[0]!.when + 5;
+
+    // Shift down 2 semitones at 1.0x speed: worklet splices in, speed remains 1.0x, beat clock re-anchors.
+    loaded.setPitchSemitones(-2);
+    await Promise.resolve();
+
+    expect(mockCreatePitchPreservingNode).toHaveBeenCalledWith(ctx, 1, 'song', -2);
+    expect(RenderMultiTrack('pitch-job').pitchSemitones).toBe(-2);
+    expect(RenderMultiTrack('pitch-job').playbackRate).toBe(1);
+    expect(ratioParam.setValueAtTime).toHaveBeenCalledWith(
+      expect.closeTo(Math.pow(2, -2 / 12), 5),
+      ctx.currentTime,
+    );
+    expect(rateChange).toHaveBeenLastCalledWith(
+      1,
+      expect.any(Number),
+      expect.closeTo(5, 4),
+      true,
+    );
+    // Live pitch change updates the pitchRatio AudioParam in place without restarting sources.
+    loaded.setPitchSemitones(3);
+    expect(ratioParam.setTargetAtTime).toHaveBeenCalledWith(
+      expect.closeTo(Math.pow(2, 3 / 12), 5),
+      ctx.currentTime,
+      0.015,
+    );
+    expect(ctx.starts).toHaveLength(1);
+  });
+
+  it('re-anchors accurately when resetting pitch back to 0 st (negative latency delta) and on rapid consecutive steps', async () => {
+    const rateChange = vi.spyOn(TrackBeatScheduler.prototype, 'setPlaybackRate');
+    const ratioParam = createFakeAudioParam(1);
+    mockCreatePitchPreservingNode.mockResolvedValue({
+      parameters: new Map([['pitchRatio', ratioParam]]),
+      port: { postMessage: vi.fn() },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    });
+
+    RenderMultiTrack('rapid-pitch');
+    await vi.advanceTimersByTimeAsync(0);
+    const loaded = RenderMultiTrack('rapid-pitch');
+    loaded.play();
+    const ctx = FakeAudioContext.instances[0]!;
+    const initialStart = ctx.starts[0]!.when;
+
+    // Rapid steps during startup lead window (now < startedAtContextTime): must preserve full lead + latency.
+    loaded.setPitchSemitones(1);
+    await Promise.resolve();
+    loaded.setPitchSemitones(2);
+    loaded.setPitchSemitones(3);
+    const lat3 = computePitchRestorerLatencySec(1, ctx.sampleRate, 'song', 3);
+    expect(rateChange).toHaveBeenLastCalledWith(
+      1,
+      expect.closeTo(initialStart + lat3, 6),
+      expect.closeTo(0, 6),
+      true,
+    );
+
+    // Advance into playback, then reset back to 0 st (negative latency delta = -lat3).
+    ctx.currentTime = initialStart + lat3 + 4;
+    loaded.setPitchSemitones(0);
+    expect(rateChange).toHaveBeenLastCalledWith(
+      1,
+      expect.closeTo(ctx.currentTime - lat3, 6),
+      expect.closeTo(4, 6),
+      true,
+    );
+    expect(ctx.starts).toHaveLength(1);
+  });
+
+  it('restarts count-in cleanly on pitch shift during count-in and schedules repeated loop Pass 2 with updated latency', async () => {
+    const ratioParam = createFakeAudioParam(1);
+    mockCreatePitchPreservingNode.mockResolvedValue({
+      parameters: new Map([['pitchRatio', ratioParam]]),
+      port: { postMessage: vi.fn() },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    });
+
+    // 1. Non-loop count-in: changing pitch mid-count-in restarts with new latency so clicks & stems stay locked.
+    RenderMultiTrack('countin-pitch', undefined, null, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    const loadedNonLoop = RenderMultiTrack('countin-pitch', undefined, null, 1);
+    loadedNonLoop.play();
+    const ctx1 = FakeAudioContext.instances[0]!;
+    expect(ctx1.starts).toHaveLength(1);
+    const firstStemStart = ctx1.starts[0]!.when;
+    // Halfway through the 2s count-in at 120 BPM
+    ctx1.currentTime += 0.5;
+    loadedNonLoop.setPitchSemitones(-2);
+    await Promise.resolve();
+    expect(ctx1.starts.length).toBeGreaterThanOrEqual(2);
+    const restartedStemStart = ctx1.starts.at(-1)!.when;
+    expect(restartedStemStart).toBeGreaterThan(firstStemStart);
+
+    // 2. Repeated count-in loop: transposing mid-Pass 1 schedules Pass 2 with live latency (not stale 0).
+    resetHookState();
+    FakeAudioContext.instances = [];
+    const loop = { startTime: 0, endTime: 4 };
+    RenderMultiTrack('loop-pitch', undefined, loop, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    const loadedLoop = RenderMultiTrack('loop-pitch', undefined, loop, 1);
+    loadedLoop.play();
+    const ctx2 = FakeAudioContext.instances[0]!;
+    // Advance past the 2s count-in into Pass 1 active audio, then transpose to -2 st.
+    ctx2.currentTime = ctx2.starts[0]!.when + 1.0;
+    loadedLoop.setPitchSemitones(-2);
+    await Promise.resolve();
+    const latNeg2 = computePitchRestorerLatencySec(1, ctx2.sampleRate, 'song', -2);
+    // Advance near end of Pass 1 so maintainPasses schedules Pass 2.
+    ctx2.currentTime = ctx2.starts[0]!.when + 3.8;
+    vi.advanceTimersByTime(60);
+    expect(ctx2.starts.length).toBeGreaterThanOrEqual(2);
+    const pass2StemStart = ctx2.starts.at(-1)!.when;
+    // Pass 2 song audio starts after Pass 1 songEndAt (initialStart + 4 + latNeg2) + 2s count-in,
+    // and its stem source starts `latNeg2` earlier -> exactly `initialStart + 6`!
+    expect(pass2StemStart).toBeCloseTo(ctx2.starts[0]!.when + 6, 4);
+    expect(latNeg2).toBeGreaterThan(0.01);
+  });
+
+  it('cancels rate and pitch back to unity bypass (0.5x at -12 st => pitchRatio 1.0, 0 latency)', async () => {
+    expect(computeEffectivePitchRatio(0.5, -12)).toBeCloseTo(1, 6);
+    expect(computePitchRestorerLatencySec(0.5, 48_000, 'song', -12)).toBe(0);
+
+    RenderMultiTrack('unity-cancel', {
+      masterVolume: 1,
+      playbackRate: 0.5,
+      pitchSemitones: -12,
+      stemVolumes: {},
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mockCreatePitchPreservingNode).not.toHaveBeenCalled();
+  });
+
+  it('restores saved per-song pitchSemitones from initialMixPreset and combines with playbackRate', async () => {
+    const ratioParam = createFakeAudioParam(1);
+    mockCreatePitchPreservingNode.mockResolvedValue({
+      parameters: new Map([['pitchRatio', ratioParam]]),
+      port: { postMessage: vi.fn() },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    });
+
+    RenderMultiTrack('saved-pitch', {
+      masterVolume: 1,
+      playbackRate: 0.75,
+      pitchSemitones: -2,
+      stemVolumes: {},
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    const loaded = RenderMultiTrack('saved-pitch', {
+      masterVolume: 1,
+      playbackRate: 0.75,
+      pitchSemitones: -2,
+      stemVolumes: {},
+    });
+    expect(loaded.pitchSemitones).toBe(-2);
+    expect(loaded.playbackRate).toBe(0.75);
+    expect(mockCreatePitchPreservingNode).toHaveBeenCalledWith(
+      FakeAudioContext.instances[0],
+      0.75,
+      'song',
+      -2,
+    );
+    expect(ratioParam.setValueAtTime).toHaveBeenCalledWith(
+      expect.closeTo(Math.pow(2, -2 / 12) / 0.75, 5),
+      expect.any(Number),
+    );
   });
 
   it('keeps the click and playhead aligned when pitch correction loads during playback', async () => {
@@ -315,7 +548,12 @@ describe('useMultiTrackAudio WebKit AudioWorklet & resume recovery', () => {
     ctx.currentTime = audibleAt + 1;
     loaded.togglePlay();
     expect(loaded.getCurrentTime()).toBeCloseTo(8.55, 6);
-    expect(rateChange).toHaveBeenLastCalledWith(0.5, expect.closeTo(audibleAt, 6), expect.closeTo(8.05, 6));
+    expect(rateChange).toHaveBeenLastCalledWith(
+      0.5,
+      expect.closeTo(audibleAt, 6),
+      expect.closeTo(8.05, 6),
+      true,
+    );
     expect(ctx.starts).toHaveLength(1);
   });
 

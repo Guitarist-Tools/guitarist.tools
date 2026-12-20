@@ -103,6 +103,7 @@ export default function ShortcutHelpDialog({ scopes, onClose }: {
           { keys: '+ / −', label: t('shortcuts.zoom') },
           { keys: '0', label: t('shortcuts.zoomReset') },
           { keys: '[ / ]', label: t('common.speed') },
+          { keys: '⌥↓ / ⌥↑', label: t('songs.pitch') },
         ] });
         break;
     }

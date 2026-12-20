@@ -15,10 +15,12 @@ import {
 import {
   type FixedMetronome,
   clampRecorderSplitRatio,
+  clampSongPitchSemitones,
   clampSongPlaybackRate,
   clampSyncedTabZoom,
   DEFAULT_RECORDER_SPLIT_RATIO,
   DEFAULT_SONG_PLAYBACK_RATE,
+  formatSemitoneShift,
   MAX_RECORDER_SPLIT_RATIO,
   MAX_SONG_PLAYBACK_RATE,
   MIN_RECORDER_SPLIT_RATIO,
@@ -121,6 +123,7 @@ import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
 import { PercentLevelInput } from './PercentLevelInput';
 import { SmartMetronomeBar } from './SmartMetronomeBar';
+import { SongPitchControl } from './SongPitchControl';
 import type { RegisterMetronomeTransport } from '../metronome/MetronomeDeck';
 import { SongMarkersPanel } from './SongMarkersPanel';
 import { DeleteStemDialog } from './DeleteStemDialog';
@@ -242,6 +245,7 @@ export function StemMixer({
       ...(base?.stemSolo ? { stemSolo: base.stemSolo } : {}),
       ...(base?.autoBalance !== undefined ? { autoBalance: base.autoBalance } : {}),
       ...(base?.guitarMode ? { guitarMode: base.guitarMode } : {}),
+      ...(base?.pitchSemitones !== undefined ? { pitchSemitones: base.pitchSemitones } : {}),
       playbackRate: clampSongPlaybackRate(initialPlaybackRate),
     };
   }, [initialPlaybackRate, job.id, trackPrefs.trackMixByJobId]);
@@ -581,6 +585,7 @@ export function StemMixer({
     togglePlay: togglePlayAudio,
     setMasterVolume: setAudioMasterVolume,
     setPlaybackRate: setAudioPlaybackRate,
+    setPitchSemitones: setAudioPitchSemitones,
     setVolume: setAudioStemVolume,
     toggleMute: toggleStemMute,
     toggleSolo: toggleStemSolo,
@@ -725,6 +730,7 @@ export function StemMixer({
   const pendingMixPatchRef = useRef<{
     masterVolume?: number;
     playbackRate?: number;
+    pitchSemitones?: number;
     guitarMode?: GuitarMixMode;
     autoBalance?: boolean;
     stemVolumes?: Record<string, number>;
@@ -749,6 +755,7 @@ export function StemMixer({
       patch: {
         masterVolume?: number;
         playbackRate?: number;
+        pitchSemitones?: number;
         guitarMode?: GuitarMixMode;
         autoBalance?: boolean;
         stemVolumes?: Record<string, number>;
@@ -835,6 +842,15 @@ export function StemMixer({
       scheduleMixPresetSave({ autoBalance: next }, true);
     }
   }, [audio.masterVolume, autoBalanceEnabled, scheduleMixPresetSave, setAudioMasterVolume]);
+
+  const handlePitchSemitonesChange = useCallback(
+    (next: number) => {
+      const clamped = clampSongPitchSemitones(next);
+      setAudioPitchSemitones(clamped);
+      scheduleMixPresetSave({ pitchSemitones: clamped }, true);
+    },
+    [setAudioPitchSemitones, scheduleMixPresetSave],
+  );
 
   const handlePlaybackRateChange = useCallback(
     (next: number) => {
@@ -2143,6 +2159,12 @@ export function StemMixer({
       } else if (event.altKey && event.key === 'ArrowLeft' && songPracticeMap.sections.length > 0) {
         event.preventDefault();
         handleStepSection(-1);
+      } else if (event.altKey && event.key === 'ArrowUp' && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault();
+        handlePitchSemitonesChange(audio.pitchSemitones + 1);
+      } else if (event.altKey && event.key === 'ArrowDown' && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault();
+        handlePitchSemitonesChange(audio.pitchSemitones - 1);
       } else if ((event.key === '+' || event.key === '=') && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
         handleStepZoom('in');
@@ -2163,6 +2185,7 @@ export function StemMixer({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    audio.pitchSemitones,
     audio.playbackRate,
     handleToggleLoop,
     handleAddMarkerAtPlayhead,
@@ -2172,6 +2195,7 @@ export function StemMixer({
     songPracticeMap.sections.length,
     handleStepZoom,
     handleZoomChange,
+    handlePitchSemitonesChange,
     handlePlaybackRateChange,
   ]);
 
@@ -2262,6 +2286,14 @@ export function StemMixer({
         resetTitle={t('songs.resetSpeedTitle')}
       />
     </div>
+  );
+
+  const pitchControl = (
+    <SongPitchControl
+      semitones={audio.pitchSemitones}
+      disabled={audio.isLoading}
+      onChange={handlePitchSemitonesChange}
+    />
   );
 
   const masterVolumePct = Math.round(audio.masterVolume * 100);
@@ -2560,6 +2592,7 @@ export function StemMixer({
         </div>
 
         {speedSliderControl}
+        {pitchControl}
         {timelineNode}
       </Card>
 
@@ -2833,6 +2866,8 @@ export function StemMixer({
               onResetRamp={handleResetSpeedRamp}
             />
 
+            {pitchControl}
+
             {masterVolumeControl}
 
             {audio.hasSplitGuitar && (
@@ -3022,6 +3057,13 @@ export function StemMixer({
                 <Badge tone={Math.abs(audio.playbackRate - 1) > 0.005 ? 'accent' : 'neutral'}>
                   <span className={`${styles.bpmMetaBadge} mono-tabular`}>
                     {displayBpm} BPM
+                  </span>
+                </Badge>
+              )}
+              {audio.pitchSemitones !== 0 && (
+                <Badge tone="accent">
+                  <span className="mono-tabular">
+                    {formatSemitoneShift(audio.pitchSemitones, t('songs.pitchUnit'))}
                   </span>
                 </Badge>
               )}

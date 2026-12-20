@@ -43,14 +43,17 @@ pub struct SyncMergeSummary {
     pub added_rig_assets: usize,
     pub added_chord_sequences: usize,
     pub changed_exercises: usize,
+    pub changed_saved_tunings: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved_tuning_limit: Option<usize>,
+    pub changed_instrument_preferences: bool,
+    pub instrument_sync_unavailable: bool,
 }
 
 /// Merges a `local` and `remote` `practice.json` document into a single unified document.
 ///
-/// Device-local UI/audio preferences (`workspaceMode`, `leftHandedMode`, `guitarTuning`, `locale`)
-/// remain anchored to `local`, while all progress, statistics, routines (and their exercises),
-/// rigs, chord sequences, and song markers are unioned / LWW-merged so both devices end up with
-/// complete combined history.
+/// Library data (including saved tunings) always merges. Appearance, audio and other
+/// preferences stay local. Instrument settings are negotiated separately by paired peers.
 pub fn merge_practice_documents(local: &Value, remote: &Value) -> (Value, SyncMergeSummary) {
     let mut summary = SyncMergeSummary::default();
     let mut merged_document = local.clone();
@@ -74,6 +77,10 @@ pub fn merge_practice_documents(local: &Value, remote: &Value) -> (Value, SyncMe
     merge_logs_and_activities(&mut merged, local_obj, remote_obj, &mut summary);
     merge_routines_section(&mut merged, local_obj, remote_obj, &mut summary);
     merge_library_and_progress(&mut merged, local_obj, remote_obj, &mut summary);
+    match super::saved_tunings::merge_saved_tunings(&mut merged, local_obj, remote_obj) {
+        Ok(changed) => summary.changed_saved_tunings = changed,
+        Err(limit) => summary.saved_tuning_limit = Some(limit),
+    }
 
     (Value::Object(merged), summary)
 }
@@ -525,7 +532,7 @@ const fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 
 /// Parses an ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SS[.fff...](Z|+HH:MM|-HH:MM)`) into UTC epoch
 /// milliseconds, matching TypeScript `Date.parse` validation for canonical sync timestamps.
-fn parse_iso_timestamp_ms(iso: &str) -> Option<i64> {
+pub(super) fn parse_iso_timestamp_ms(iso: &str) -> Option<i64> {
     let bytes = iso.as_bytes();
     if bytes.len() < 20 {
         return None;
@@ -840,7 +847,10 @@ fn merge_exercise_revisions<'a>(
     records.into_iter().map(|(_, record)| record).collect()
 }
 
-fn merge_tombstone_map(local: Option<&Value>, remote: Option<&Value>) -> HashMap<String, String> {
+pub(super) fn merge_tombstone_map(
+    local: Option<&Value>,
+    remote: Option<&Value>,
+) -> HashMap<String, String> {
     let mut combined: HashMap<String, String> = HashMap::new();
     for source in [local, remote] {
         if let Some(obj) = source.and_then(Value::as_object) {
@@ -868,7 +878,7 @@ fn merge_tombstone_map(local: Option<&Value>, remote: Option<&Value>) -> HashMap
     combined
 }
 
-fn tombstones_to_json_map(tombstones: &HashMap<String, String>) -> Map<String, Value> {
+pub(super) fn tombstones_to_json_map(tombstones: &HashMap<String, String>) -> Map<String, Value> {
     let mut pairs: Vec<(&String, &String)> = tombstones.iter().collect();
     pairs.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
     let mut out = Map::new();

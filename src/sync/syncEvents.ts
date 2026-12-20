@@ -19,6 +19,10 @@ export interface SyncMergeSummary {
   readonly addedRigAssets?: number;
   readonly addedChordSequences: number;
   readonly changedExercises?: number;
+  readonly changedInstrumentPreferences?: boolean;
+  readonly changedSavedTunings?: boolean;
+  readonly savedTuningLimit?: number;
+  readonly instrumentSyncUnavailable?: boolean;
 }
 
 /** Dispatches an in-app reload event so PracticeProvider and TabLibrary hydrate merged disk state. */

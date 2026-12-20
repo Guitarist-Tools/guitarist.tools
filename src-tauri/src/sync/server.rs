@@ -29,7 +29,7 @@ use super::http::{
     is_safe_segment, percent_decode, read_bounded_body, read_http_request_head,
     stream_body_to_file, stream_file_response, write_cors_preflight, write_json_response,
 };
-use super::merge::{merge_practice_documents, merge_tab_libraries};
+use super::merge::{SyncMergeSummary, merge_practice_documents, merge_tab_libraries};
 use super::rig_assets::{
     build_desktop_rigs_catalog, content_type_for_kind, resolve_rig_asset_file,
 };
@@ -64,6 +64,33 @@ struct PairRequest {
 struct MergeRequest {
     practice: Option<Value>,
     tab_library: Option<Value>,
+    #[serde(default)]
+    sync_instrument_preferences: bool,
+    instrument_sync_base: Option<Value>,
+}
+
+impl MergeRequest {
+    fn merge_practice(
+        &self,
+        host: Value,
+        enabled_id: Option<String>,
+    ) -> (Value, SyncMergeSummary, Option<String>) {
+        let session = enabled_id.filter(|_| self.sync_instrument_preferences);
+        let Some(client) = self.practice.as_ref().filter(|p| p.is_object()) else {
+            return (host, SyncMergeSummary::default(), session);
+        };
+        let (mut merged, mut summary) = merge_practice_documents(&host, client);
+        if let Some(id) = &session {
+            summary.changed_instrument_preferences = super::instrument::merge_on_host(
+                &mut merged,
+                &host,
+                client,
+                self.instrument_sync_base.as_ref(),
+                id,
+            );
+        }
+        (merged, summary, session)
+    }
 }
 
 /// Summary of an extracted Desktop song advertised to paired mobile devices.
@@ -638,49 +665,42 @@ fn handle_merge(
         return;
     };
 
-    let merge_result = storage.with_document_lock(
-        || -> Result<(Value, Value, super::merge::SyncMergeSummary), String> {
-            let local_practice = storage.read_practice_unlocked()?.unwrap_or(Value::Null);
-            let local_tabs = storage
-                .read_document_unlocked("tab-library")
-                .ok()
-                .flatten()
-                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                .unwrap_or(Value::Null);
+    let merge_result = storage.with_document_lock(|| -> Result<_, String> {
+        let local_practice = storage.read_practice_unlocked()?.unwrap_or(Value::Null);
+        let local_tabs = storage
+            .read_document_unlocked("tab-library")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .unwrap_or(Value::Null);
 
-            let (merged_practice, mut summary) = match req.practice {
-                Some(ref remote_p) if !remote_p.is_null() => {
-                    merge_practice_documents(&local_practice, remote_p)
-                }
-                _ => (local_practice, super::merge::SyncMergeSummary::default()),
-            };
+        let (merged_practice, mut summary, instrument_sync_id) = req.merge_practice(
+            local_practice,
+            super::read_sync_config(storage).instrument_sync_id,
+        );
+        let (merged_tabs, added_tabs, added_folders) = match req.tab_library {
+            Some(ref remote_t) if !remote_t.is_null() => merge_tab_libraries(&local_tabs, remote_t),
+            _ => (local_tabs, 0, 0),
+        };
+        summary.added_tabs = added_tabs;
+        summary.added_folders = added_folders;
 
-            let (merged_tabs, added_tabs, added_folders) = match req.tab_library {
-                Some(ref remote_t) if !remote_t.is_null() => {
-                    merge_tab_libraries(&local_tabs, remote_t)
-                }
-                _ => (local_tabs, 0, 0),
-            };
-            summary.added_tabs = added_tabs;
-            summary.added_folders = added_folders;
+        if merged_practice.is_object() {
+            let serialized = serde_json::to_string(&merged_practice)
+                .map_err(|e| format!("Failed serializing merged practice: {e}"))?;
+            storage.write_document_unlocked("practice", &serialized)?;
+        }
+        if merged_tabs.is_object() {
+            let serialized = serde_json::to_string(&merged_tabs)
+                .map_err(|e| format!("Failed serializing merged tab library: {e}"))?;
+            storage.write_document_unlocked("tab-library", &serialized)?;
+        }
 
-            if merged_practice.is_object() {
-                let serialized = serde_json::to_string(&merged_practice)
-                    .map_err(|e| format!("Failed serializing merged practice: {e}"))?;
-                storage.write_document_unlocked("practice", &serialized)?;
-            }
-            if merged_tabs.is_object() {
-                let serialized = serde_json::to_string(&merged_tabs)
-                    .map_err(|e| format!("Failed serializing merged tab library: {e}"))?;
-                storage.write_document_unlocked("tab-library", &serialized)?;
-            }
+        Ok((merged_practice, merged_tabs, summary, instrument_sync_id))
+    });
 
-            Ok((merged_practice, merged_tabs, summary))
-        },
-    );
-
-    let (merged_practice, merged_tabs, summary) = match merge_result {
-        Ok(triple) => triple,
+    let (merged_practice, merged_tabs, summary, instrument_sync_id) = match merge_result {
+        Ok(result) => result,
         Err(err) => {
             write_json_response(
                 stream,
@@ -714,6 +734,7 @@ fn handle_merge(
         "OK",
         &json!({
             "practice": merged_practice,
+            "instrumentSyncId": instrument_sync_id,
             "tabLibrary": merged_tabs,
             "summary": summary,
         }),
@@ -1064,6 +1085,39 @@ mod tests {
     };
     use crate::storage::DesktopStorage;
     use crate::sync::http::{read_http_request, write_json_response};
+
+    #[test]
+    fn old_clients_and_one_sided_consent_never_enable_instrument_sync() {
+        let host = json!({
+            "workspaceMode":{"instrument":"guitar","profile":"classic"},
+            "guitarTuning":{"stringCount":6,"presetId":"6-standard","midiNotes":[64,59,55,50,45,40]}
+        });
+        let mut client = host.clone();
+        client["workspaceMode"]["profile"] = json!("advanced");
+        let mut payload = json!({"practice":client});
+        for (opt_in, enabled) in [
+            (None, true),
+            (Some(false), true),
+            (Some(true), false),
+            (Some(true), true),
+        ] {
+            if let Some(choice) = opt_in {
+                payload["syncInstrumentPreferences"] = json!(choice);
+                payload["instrumentSyncBase"] = json!({"id":"host", "preferences":host});
+            }
+            let request: super::MergeRequest =
+                serde_json::from_value(payload.clone()).expect("request");
+            let (merged, summary, id) =
+                request.merge_practice(host.clone(), enabled.then(|| "host".into()));
+            let accepted = enabled && opt_in == Some(true);
+            assert_eq!(id.is_some(), accepted);
+            assert_eq!(summary.changed_instrument_preferences, accepted);
+            assert_eq!(
+                merged["workspaceMode"],
+                if accepted { &client } else { &host }["workspaceMode"]
+            );
+        }
+    }
 
     fn make_temp_dir(prefix: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(

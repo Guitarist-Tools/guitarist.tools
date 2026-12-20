@@ -4,9 +4,11 @@ import { parseBackup, serializeBackup } from './backup';
 import { switchInstrumentWorkspace } from './modes/workspace';
 import { customTabToPdfDocument, tabTrackToPdfDocument, uploadedSongToPdfDocument } from './pdf/types';
 import {
+  applySavedTunings,
   MAX_SAVED_TUNINGS,
   MAX_SAVED_TUNING_ID_LENGTH,
   MAX_SAVED_TUNING_NAME_LENGTH,
+  mergePendingSavedTunings,
   normalizeSavedTunings,
   resizeDraftTuning,
   savedTuningNameTaken,
@@ -32,6 +34,42 @@ const seven: SavedTuning = {
 };
 
 describe('saved tunings', () => {
+  it('stamps only changed presets, advances past peer clocks and backs up deletions', () => {
+    const data = { ...createInitialPracticeData(), savedTunings: [seven] };
+    const second = { id: 'two', name: 'Lower', tuning: setTuningStringMidi(seven.tuning, 6, 28) };
+    const added = applySavedTunings(data, [seven, second], 1_000);
+    expect(added.savedTunings).toEqual([seven, { ...second, updatedAtIso: new Date(1_000).toISOString() }]);
+    const renamed = applySavedTunings(added, [seven, { ...second, name: 'Low' }], 500);
+    expect(renamed.savedTunings?.[1]?.updatedAtIso).toBe(new Date(1_001).toISOString());
+    const removed = applySavedTunings(renamed, [{ ...seven, name: 'First' }], 500);
+    expect(removed.deletedSavedTuningIds).toEqual({ two: new Date(1_002).toISOString() });
+    const backup = parseBackup(serializeBackup(removed), createInitialPracticeData());
+    if (!backup.ok) throw new Error(backup.error);
+    expect(backup.data.savedTunings).toEqual(removed.savedTunings);
+    expect(backup.data.deletedSavedTuningIds).toEqual(removed.deletedSavedTuningIds);
+  });
+
+  it('preserves unsaved edits and deletions on sync reload without reviving stale rows', () => {
+    const original = applySavedTunings(createInitialPracticeData(), [seven], 1_000);
+    const changed = applySavedTunings(original, [{ ...seven, tuning: setTuningStringMidi(seven.tuning, 6, 28) }], 2_000);
+    const removed = applySavedTunings(original, [], 2_000);
+    expect(mergePendingSavedTunings(original, changed).savedTunings).toEqual(changed.savedTunings);
+    expect(mergePendingSavedTunings(changed, original)).toBe(changed);
+    expect(mergePendingSavedTunings(changed, removed).savedTunings).toEqual([]);
+    expect(mergePendingSavedTunings(removed, changed)).toBe(removed);
+    expect(mergePendingSavedTunings(removed, applySavedTunings(removed, [seven], 500)).savedTunings)
+      .toEqual([{ ...seven, updatedAtIso: new Date(2_001).toISOString() }]);
+  });
+
+  it('keeps independently added presets with the same name but different pitches on reload', () => {
+    const disk = applySavedTunings(createInitialPracticeData(), [seven], 1_000);
+    const other = { ...seven, id: 'other', tuning: setTuningStringMidi(seven.tuning, 6, 28) };
+    const pending = applySavedTunings(createInitialPracticeData(), [other], 2_000);
+    expect(mergePendingSavedTunings(disk, pending).savedTunings?.map(row => row.name)).toEqual(['Low F', 'Low F (2)']);
+    const hydrated = normalizePracticeData({ ...disk, savedTunings: [seven, { ...other, name: 'Low Ｆ' }] });
+    expect(hydrated.savedTunings?.map(row => row.name)).toEqual(['Low F', 'Low Ｆ (2)']);
+  });
+
   it('round-trips F standard without the high Eb through practice storage, workspaces and JSON backups', () => {
     const data = { ...createInitialPracticeData(), guitarTuning: seven.tuning, savedTunings: [seven] };
     const fromDisk = normalizePracticeData(JSON.parse(serializePracticeMetadata(data)));

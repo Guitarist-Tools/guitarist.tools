@@ -280,8 +280,10 @@ export interface PracticeData {
   metronomeSubdivision: Subdivision;
   lastSubdivisionByExercise: Record<string, Subdivision>;
   guitarTuning: GuitarTuningConfig;
-  /** Named presets on this device, shared by instrument workspaces and included in backups. */
+  /** Named presets shared by instrument workspaces, paired devices and backups. */
   savedTunings?: readonly SavedTuning[];
+  /** Deletion timestamps prevent a stale peer from restoring removed presets. */
+  deletedSavedTuningIds?: Record<string, string>;
   /** Orthogonal instrument (`guitar | bass`) and theory profile (`classic | advanced`) workspace mode. */
   workspaceMode?: WorkspaceModeState;
   /** Optional explicit neck fret count override (`22 | 24`); omitted uses automatic mode/tuning default. */

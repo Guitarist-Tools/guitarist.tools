@@ -31,11 +31,15 @@ npm run tauri:ios:dev -- --open
 npm run tauri:ios:build
 ```
 
-## Two-Way Computer ↔ iPhone Pairing & Sync
-1. Connect your computer (Mac/Windows/Linux) and iPhone to the same local Wi-Fi network.
-2. On your **Computer**, open **Settings → Pair & Sync with Computer** and click **Start Pairing Server** to display your LAN address, 6-digit PIN, and QR code.
-3. On your **iPhone**, open **Settings → Pair & Sync with Computer** (or **Studio → Songs → Pair & Sync Songs**), enter the computer's Wi-Fi address and 6-digit PIN, and tap **Pair with Computer**.
-4. Tap **Sync Progress & Stats** at any time for conflict-free two-way merging of all statistics, practice logs, routines, tabs, chord sequences, and rigs, or download extracted multi-stem songs directly onto your iPhone for offline playback in **Song Studio**.
+## Pair & Sync with a computer
+1. Connect the computer and phone or iPad to the same Wi-Fi network.
+2. On the computer, open **Settings → Sync** and select **Start pairing**.
+3. On the phone or iPad, open **Settings → Sync**. Scan the QR code or enter the computer address and six-digit PIN, then select **Pair with computer**.
+4. Tap **Sync now** to merge statistics, practice logs, routines, tabs, chord sequences, rigs and saved tuning presets. Download songs separately for offline playback.
+
+**Sync instrument preferences** is off by default. Enable it on both devices to share the instrument, Classic/Advanced mode, tuning, fret count and handedness. The first sync uses the computer’s setup. Later syncs combine edits from either device. If both changed the same setting, the computer wins. Appearance and audio settings stay local.
+
+Saved tuning presets sync even when this option is off. If the combined library would exceed 100 presets, both devices keep their own lists.
 
 ### Android (`.apk` / `.aab`)
 Prerequisites: Android SDK (API 35), Android NDK, and Java 21.

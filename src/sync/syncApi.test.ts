@@ -150,6 +150,36 @@ describe('device sync utilities', () => {
       .toBe('Received (Tabs Practice ×1) · Sent (Tabs Practice ×2)');
   });
 
+  it('reports preferences and saved tunings separately, even when preference sync is unavailable', () => {
+    const summary = {
+      addedActivities: 0, totalActivities: 0, addedBpmLogs: 0, addedSessions: 0,
+      addedWorkouts: 0, addedTabs: 0, addedFolders: 0, addedRigs: 0, addedChordSequences: 0,
+    };
+    const preferences = { ...summary, changedInstrumentPreferences: true };
+    const tunings = { ...summary, changedSavedTunings: true };
+    const unavailable = { ...summary, instrumentSyncUnavailable: true };
+    const warning = 'To sync instrument preferences, update the app and enable the option on both devices.';
+
+    expect(formatSyncSummary(preferences, tunings))
+      .toBe('Received (Instrument and fretboard) · Sent (Saved tunings)');
+    expect(formatSyncSummary(tunings, preferences))
+      .toBe('Received (Saved tunings) · Sent (Instrument and fretboard)');
+    expect(formatSyncSummary(unavailable)).toBe(warning);
+    expect(formatSyncSummary(unavailable, tunings)).toBe(`Sent (Saved tunings) · ${warning}`);
+  });
+
+  it('reports a skipped tuning library once, whether the limit comes from this device or its peer', () => {
+    const summary = {
+      addedActivities: 0, totalActivities: 0, addedBpmLogs: 0, addedSessions: 0,
+      addedWorkouts: 0, addedTabs: 0, addedFolders: 0, addedRigs: 0, addedChordSequences: 0,
+    };
+    const skipped = { ...summary, savedTuningLimit: 100 };
+    const warning = 'Skipped saved tunings because the combined library exceeds 100 presets.';
+    expect(formatSyncSummary(skipped)).toBe(warning);
+    expect(formatSyncSummary({ ...summary, addedWorkouts: 1 }, skipped)).toBe(`Received (Routines +1) · ${warning}`);
+    expect(formatSyncSummary(skipped, { ...skipped, savedTuningLimit: 120 })).toBe(warning);
+  });
+
   it('localizes changes received and sent during the same sync', () => {
     const summary = {
       addedActivities: 0, totalActivities: 0, addedBpmLogs: 0, addedSessions: 0,

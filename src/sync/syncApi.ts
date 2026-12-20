@@ -40,6 +40,7 @@ export interface DeviceSyncStatus {
   readonly syncedTracksApiUrl: string | null;
   readonly syncedSongCount: number;
   readonly autoSyncRecordings?: boolean;
+  readonly syncInstrumentPreferences?: boolean;
 }
 
 export interface LocalSyncSnapshot {
@@ -175,6 +176,12 @@ export async function setAutoSyncRecordings(enabled: boolean): Promise<DeviceSyn
   return invoke<DeviceSyncStatus>('set_auto_sync_recordings', { enabled });
 }
 
+export async function setSyncInstrumentPreferences(enabled: boolean): Promise<DeviceSyncStatus | null> {
+  if (!isTauriRuntime()) return null;
+  const invoke = await getInvoke();
+  return invoke<DeviceSyncStatus>('set_sync_instrument_preferences', { enabled });
+}
+
 export async function startDevicePairingServer(): Promise<DeviceSyncStatus> {
   const invoke = await getInvoke();
   return invoke<DeviceSyncStatus>('start_device_pairing_server');
@@ -279,6 +286,8 @@ function formatSummaryDeltaParts(summary: SyncMergeSummary, t: TranslateFn): str
   if (summary.changedExercises) {
     parts.push(`${t('ui.exerciseLibrary')} ×${summary.changedExercises}`);
   }
+  if (summary.changedInstrumentPreferences) parts.push(t('settings.workspace.title'));
+  if (summary.changedSavedTunings) parts.push(t('settings.tuning.saved'));
   return parts;
 }
 
@@ -290,10 +299,14 @@ export function formatSyncSummary(
 ): string {
   const received = formatSummaryDeltaParts(summary, t).join(' · ');
   const sent = pushedSummary ? formatSummaryDeltaParts(pushedSummary, t).join(' · ') : '';
-  if (received || sent) {
+  const unavailable = summary.instrumentSyncUnavailable || pushedSummary?.instrumentSyncUnavailable;
+  const limit = summary.savedTuningLimit ?? pushedSummary?.savedTuningLimit;
+  if (received || sent || unavailable || limit) {
     return [
       received && t('sync.summary.received', { items: received }),
       sent && t('sync.summary.sent', { items: sent }),
+      unavailable && t('sync.instrumentSyncUnavailable'),
+      limit && t('sync.savedTuningLimit', { limit }),
     ].filter(Boolean).join(' · ');
   }
 

@@ -2343,6 +2343,7 @@ export function StemMixer({
   const syncedTabPreviewNode = isSyncedTabOpen ? (
     <SyncedTabPreview
       candidates={tabCandidates}
+      library={tabLibrary}
       selectedKey={selectedTabKey}
       autoMatchedKey={autoTabMatch?.candidate.key ?? null}
       activeSync={tabAlignment.activeSync}

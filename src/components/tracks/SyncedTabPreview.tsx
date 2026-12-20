@@ -1,6 +1,7 @@
 import { useI18n } from '../../i18n/useI18n';
 import { memo, useCallback, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { TabLoopRange, TabPos } from '../../audio/guitarSynth';
+import type { TabLibraryState } from '../../domain/tabBuilder';
 import { resolveTabBarCounter } from '../../domain/tabBars';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { clampSyncedTabZoom } from '../../domain/trackStudioPrefs';
@@ -19,11 +20,13 @@ import type { PlaybackTimeListener } from '../../tracks/useMultiTrackAudio';
 import { TabSheetView } from '../tabs/TabSheetView';
 import { TabZoomControl } from '../tabs/TabZoomControl';
 import { Badge, Button, Card } from '../ui/Primitives';
+import { SyncedTabPicker } from './SyncedTabPicker';
 import styles from './SyncedTabPreview.module.css';
 
 const EMPTY_MATCH_MAP: Record<string, 'hit' | 'miss'> = {};
 
 interface SyncedTabPreviewProps {
+  readonly library: TabLibraryState;
   readonly candidates: readonly SyncedTabCandidate[];
   readonly selectedKey: string;
   readonly autoMatchedKey: string | null;
@@ -186,6 +189,7 @@ const SyncedTabSheetContent = memo(function SyncedTabSheetContent({
 
 export const SyncedTabPreview = memo(function SyncedTabPreview({
   candidates,
+  library,
   selectedKey,
   autoMatchedKey,
   activeSync,
@@ -436,31 +440,21 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
           <label htmlFor={selectId} className={styles.selectLabel}>
             {t('syncedTab.tabSource')}
           </label>
-          <select
+          <SyncedTabPicker
+            key={isPhone ? 'sheet' : 'popover'}
             id={selectId}
-            className={styles.select}
-            value={selectedKey}
-            onChange={(e) => {
+            library={library}
+            candidates={candidates}
+            selected={selectedTab}
+            autoMatchedKey={autoMatchedKey}
+            isPhone={isPhone}
+            onSelect={(key) => {
+              if (key === selectedKey) return;
               onClearSyncError();
               onUserOffsetSecChange(0);
-              onSelectKey(e.target.value);
+              onSelectKey(key);
             }}
-          >
-            {candidates.length === 0 ? (
-              <option value="">{t('syncedTab.noTabsOption')}</option>
-            ) : (
-              <>
-                {!selectedKey && <option value="">{t('syncedTab.chooseTabOption')}</option>}
-                {candidates.map((cand) => (
-                  <option key={cand.key} value={cand.key}>
-                    {cand.title}
-                    {cand.artist ? ` — ${cand.artist}` : ''} · {cand.trackName} (
-                    {t('syncedTab.barsCount', { count: cand.bars.length })})
-                  </option>
-                ))}
-              </>
-            )}
-          </select>
+          />
         </div>
 
         {selectedTab && (

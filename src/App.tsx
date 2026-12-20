@@ -1,6 +1,8 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { PracticeProvider } from './state/store';
+import { PracticeProvider, usePractice } from './state/store';
+import { readLastScreen, saveLastScreen } from './state/lastScreen';
+import { isTauriRuntime } from './audio/nativeRhythmBridge';
 import { getRuntimeCapabilities } from './audio/runtimeCapabilities';
 import { I18nProvider } from './i18n/I18nProvider';
 import { useI18n } from './i18n/useI18n';
@@ -34,6 +36,39 @@ function TabBuilderRedirect() {
   return <Navigate to={`/tabs${location.search}`} replace />;
 }
 
+function AppStartup({ children }: { children: ReactNode }) {
+  return (
+    <PracticeProvider>
+      {isTauriRuntime() ? <NativeLaunch>{children}</NativeLaunch> : children}
+    </PracticeProvider>
+  );
+}
+
+function NativeLaunch({ children }: { children: ReactNode }) {
+  const { data } = usePractice();
+  const location = useLocation();
+  // Only the initial, unaddressed WebView launch should redirect. A link to #/ means Today.
+  const [launch] = useState(() => window.location.hash ? null : {
+    location, target: readLastScreen(data),
+  });
+  const redirect = launch?.location === location && launch.target !== '/';
+  const { pathname, search } = location;
+  useLayoutEffect(() => {
+    if (!redirect) saveLastScreen(pathname + search);
+  }, [redirect, pathname, search]);
+
+  // React can still be loading the next page when the WebView closes.
+  useLayoutEffect(() => {
+    const saveOnExit = () => {
+      if (window.location.hash) saveLastScreen(window.location.hash.slice(1));
+    };
+    window.addEventListener('pagehide', saveOnExit);
+    return () => window.removeEventListener('pagehide', saveOnExit);
+  }, []);
+
+  return redirect ? <Navigate to={launch.target} replace /> : children;
+}
+
 function I18nSuspenseFallback() {
   const { t } = useI18n();
   return (
@@ -48,7 +83,7 @@ export function App() {
   const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
 
   return (
-    <PracticeProvider>
+    <AppStartup>
       <I18nProvider>
         <NavigationGuardProvider>
           {isDesktopApp && !isMobileNativeApp && (
@@ -86,7 +121,7 @@ export function App() {
           </ShortcutHelpProvider>
         </NavigationGuardProvider>
       </I18nProvider>
-    </PracticeProvider>
+    </AppStartup>
   );
 }
 

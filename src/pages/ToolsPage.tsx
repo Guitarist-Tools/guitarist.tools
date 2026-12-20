@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import { FretboardExplorer } from '../components/fretboard/FretboardExplorer';
 import { MetronomeDeck } from '../components/metronome/MetronomeDeck';
 import { ChromaticTuner } from '../components/tuner/ChromaticTuner';
@@ -67,7 +68,7 @@ export default function ToolsPage() {
   const togglePanel = (panel: ToolsPanelId) => {
     if (isPhone) {
       setPhonePanel(panel);
-      if (searchParams.has('tool')) {
+      if (isTauriRuntime() || searchParams.has('tool')) {
         const next = new URLSearchParams(searchParams);
         next.set('tool', panel);
         setSearchParams(next, { replace: true });

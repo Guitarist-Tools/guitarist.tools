@@ -9,7 +9,7 @@ interface TimingTelemetryCardProps {
   readonly onReset: () => void;
 }
 
-/** Displays On-Grid %, Tight %, Streak / Best, and Hits Graded in a clean 2x2 grid. */
+/** Displays On-Grid %, Tight %, Streak / Best, and Hits Graded directly below the waveform. */
 export const TimingTelemetryCard = memo(function TimingTelemetryCard({
   stats,
   onReset,

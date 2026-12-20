@@ -319,6 +319,10 @@ test.describe('Exercise Progression Statistics & Pattern Insights', () => {
       await expect(page.getByRole('heading', { name: 'Strumming & Timing Progression' })).toBeVisible();
       await expect(page.getByText('Beat Subdivision Breakdown')).toBeVisible();
       await expect(page.getByText('Focus stroke: a')).toBeVisible();
+      const beatSuccessPill = page.getByRole('button', { name: 'Beat Success & BPM' });
+      await expect(beatSuccessPill).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('svg[aria-label="Beat Success & BPM"]')).toBeVisible();
+      await expect(page.getByText(/94% On-Grid.*138→142 BPM/)).toBeVisible();
       await expect(page.getByRole('button', { name: 'Timing Jitter' })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Speed vs. accuracy' })).toBeVisible();
 
@@ -421,6 +425,10 @@ test.describe('Exercise Progression Statistics & Pattern Insights', () => {
     await page.getByRole('tab', { name: /Exercises/i }).click();
     await expect(page.getByRole('heading', { name: 'Exercise progress (9)' })).toBeVisible();
     await assertLayoutAndControlGeometry(page, 'Mobile Statistics Exercises');
+
+    await page.getByRole('button', { name: 'Details' }).first().click();
+    await expect(page.locator('svg[aria-label="Beat Success & BPM"]')).toBeVisible();
+    await assertLayoutAndControlGeometry(page, 'Mobile Statistics Gallop Drilldown');
 
     errors.assertClean();
   });

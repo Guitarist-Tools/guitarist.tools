@@ -1,9 +1,17 @@
 import { useMemo, useState } from 'react';
+import {
+  buildBeatSuccessBpmSeries,
+  formatBeatSuccessPointSummary,
+} from '../../domain/beatSuccessTrend';
 import type { PracticeActivityEntry } from '../../domain/practiceActivity';
 import { useI18n } from '../../i18n/useI18n';
+import { BeatSuccessBpmChart } from './BeatSuccessBpmChart';
 import styles from './DrilldownTrendChart.module.css';
 
 export interface DrilldownTrendLabels {
+  readonly beatSuccessBpm: string;
+  readonly onGrid: string;
+  readonly tightShort: string;
   readonly accuracy: string;
   readonly bpm: string;
   readonly speed: string;
@@ -18,8 +26,14 @@ export interface DrilldownTrendLabels {
   readonly minUnit: string;
 }
 
+type SingleMetricId = keyof Omit<
+  DrilldownTrendLabels,
+  'minUnit' | 'beatSuccessBpm' | 'onGrid' | 'tightShort'
+>;
+type TrendMetricId = 'beatSuccessBpm' | SingleMetricId;
+
 interface TrendMetricDef {
-  readonly id: keyof Omit<DrilldownTrendLabels, 'minUnit'>;
+  readonly id: SingleMetricId;
   readonly unit: string;
   readonly read: (e: PracticeActivityEntry) => number | null;
   readonly referenceValue?: (entries: readonly PracticeActivityEntry[]) => number | null;
@@ -127,33 +141,68 @@ const PAD_BOTTOM = 26;
 const PLOT_W = CHART_W - PAD_LEFT - PAD_RIGHT;
 const PLOT_H = CHART_H - PAD_TOP - PAD_BOTTOM;
 
+function computeSingleDomain(
+  metricId: SingleMetricId,
+  rawValues: readonly number[],
+): { minVal: number; maxVal: number } {
+  let minVal = Math.min(...rawValues);
+  let maxVal = Math.max(...rawValues);
+  if (
+    metricId === 'accuracy' ||
+    metricId === 'tightHits' ||
+    metricId === 'legatoPurity' ||
+    metricId === 'coverage'
+  ) {
+    return { minVal: Math.min(minVal, 40), maxVal: 100 };
+  }
+  if (minVal === maxVal) {
+    return { minVal: Math.max(0, minVal - 10), maxVal: maxVal + 10 };
+  }
+  const pad = (maxVal - minVal) * 0.12;
+  minVal = metricId === 'timing' ? minVal - pad : Math.max(0, minVal - pad);
+  maxVal = maxVal + pad;
+  return { minVal, maxVal };
+}
+
 export function DrilldownTrendChart({ entries, locale, labels }: DrilldownTrendChartProps) {
   const { t } = useI18n();
-  const availableMetrics = useMemo(
-    () =>
-      METRIC_DEFS.filter((def) => {
-        if (def.id === 'duration') return entries.length > 0;
-        return entries.some((e) => def.read(e) !== null);
-      }),
-    [entries],
-  );
+  const beatSeries = useMemo(() => buildBeatSuccessBpmSeries(entries), [entries]);
 
-  const [selectedMetricId, setSelectedMetricId] = useState<string | null>(null);
+  const availablePills = useMemo<readonly TrendMetricId[]>(() => {
+    const singleIds = METRIC_DEFS.filter((def) =>
+      def.id === 'duration' ? entries.length > 0 : entries.some((e) => def.read(e) !== null),
+    ).map((def) => def.id);
+    return beatSeries.points.length > 0 ? ['beatSuccessBpm', ...singleIds] : singleIds;
+  }, [beatSeries.points.length, entries]);
+
+  const [selectedMetricId, setSelectedMetricId] = useState<TrendMetricId | null>(null);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
-  const activeMetric =
-    availableMetrics.find((m) => m.id === selectedMetricId) ?? availableMetrics[0] ?? null;
+  const activeMetricId =
+    selectedMetricId && availablePills.includes(selectedMetricId)
+      ? selectedMetricId
+      : availablePills[0] ?? null;
 
   const dateFmt = useMemo(
     () => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }),
     [locale],
   );
 
-  const points = useMemo(() => {
-    if (!activeMetric) return [];
+  const beatDateLabels = useMemo(
+    () => beatSeries.points.map((pt) => dateFmt.format(new Date(pt.iso))),
+    [beatSeries.points, dateFmt],
+  );
+
+  const singleMetric = useMemo(
+    () => METRIC_DEFS.find((m) => m.id === activeMetricId) ?? null,
+    [activeMetricId],
+  );
+
+  const singlePoints = useMemo(() => {
+    if (!singleMetric) return [];
     const list: Array<{ label: string; value: number; iso: string }> = [];
     for (const e of entries) {
-      const val = activeMetric.read(e);
+      const val = singleMetric.read(e);
       if (val === null) continue;
       list.push({
         label: dateFmt.format(new Date(e.endedAtIso)),
@@ -162,45 +211,89 @@ export function DrilldownTrendChart({ entries, locale, labels }: DrilldownTrendC
       });
     }
     return list;
-  }, [activeMetric, entries, dateFmt]);
+  }, [singleMetric, entries, dateFmt]);
 
-  if (!activeMetric || points.length === 0) return null;
+  if (!activeMetricId) return null;
 
-  const refVal = activeMetric.referenceValue?.(entries) ?? null;
-  const rawValues = points.map((p) => p.value);
-  if (refVal !== null) rawValues.push(refVal);
+  const isDualMode = activeMetricId === 'beatSuccessBpm';
+  if (isDualMode && beatSeries.points.length === 0) return null;
+  if (!isDualMode && (!singleMetric || singlePoints.length === 0)) return null;
 
-  let minVal = Math.min(...rawValues);
-  let maxVal = Math.max(...rawValues);
-  if (
-    activeMetric.id === 'accuracy' ||
-    activeMetric.id === 'tightHits' ||
-    activeMetric.id === 'legatoPurity' ||
-    activeMetric.id === 'coverage'
-  ) {
-    minVal = Math.min(minVal, 40);
-    maxVal = 100;
-  } else if (minVal === maxVal) {
-    minVal = Math.max(0, minVal - 10);
-    maxVal = maxVal + 10;
-  } else {
-    const pad = (maxVal - minVal) * 0.12;
-    minVal = activeMetric.id === 'timing' ? minVal - pad : Math.max(0, minVal - pad);
-    maxVal = maxVal + pad;
+  const pillRow = (
+    <div className={styles.pills} role="group" aria-label={t('stats.trendMetricAria')}>
+      {availablePills.map((id) => (
+        <button
+          key={id}
+          type="button"
+          className={`${styles.pill} ${id === activeMetricId ? styles.pillActive : ''}`}
+          aria-pressed={id === activeMetricId}
+          onClick={() => {
+            setSelectedMetricId(id);
+            setHoveredIdx(null);
+          }}
+        >
+          {labels[id]}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (isDualMode) {
+    const dualIdx =
+      hoveredIdx !== null && hoveredIdx < beatSeries.points.length
+        ? hoveredIdx
+        : beatSeries.points.length - 1;
+    const activeBeatPt = beatSeries.points[dualIdx]!;
+    const activeBeatDate = beatDateLabels[dualIdx] ?? '';
+    return (
+      <div className={styles.wrap}>
+        <div className={styles.header}>
+          {pillRow}
+          <div className={`${styles.readout} mono-tabular`} aria-live="polite">
+            <span className={styles.readoutVal}>
+              {formatBeatSuccessPointSummary(
+                activeBeatPt,
+                activeBeatDate,
+                labels.onGrid,
+                labels.tightShort,
+              )}
+            </span>
+          </div>
+        </div>
+
+        <BeatSuccessBpmChart
+          series={beatSeries}
+          dateLabels={beatDateLabels}
+          activeIndex={dualIdx}
+          ariaLabel={labels.beatSuccessBpm}
+          onGridLabel={labels.onGrid}
+          bpmLabel={labels.bpm}
+          tightShortLabel={labels.tightShort}
+          onSelectIndex={setHoveredIdx}
+        />
+      </div>
+    );
   }
 
+  const activeMetric = singleMetric!;
+  const refVal = activeMetric.referenceValue?.(entries) ?? null;
+  const rawValues = singlePoints.map((p) => p.value);
+  if (refVal !== null) rawValues.push(refVal);
+  const { minVal, maxVal } = computeSingleDomain(activeMetric.id, rawValues);
+
   const toX = (idx: number) =>
-    points.length === 1 ? PAD_LEFT + PLOT_W / 2 : PAD_LEFT + (idx / (points.length - 1)) * PLOT_W;
+    singlePoints.length === 1
+      ? PAD_LEFT + PLOT_W / 2
+      : PAD_LEFT + (idx / (singlePoints.length - 1)) * PLOT_W;
   const toY = (val: number) =>
     PAD_TOP + PLOT_H - ((val - minVal) / Math.max(0.0001, maxVal - minVal)) * PLOT_H;
 
-  const coords = points.map((p, idx) => ({ ...p, x: toX(idx), y: toY(p.value) }));
+  const coords = singlePoints.map((p, idx) => ({ ...p, x: toX(idx), y: toY(p.value) }));
   const lineD = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
   const areaD =
     coords.length > 1
       ? `${lineD} L ${coords[coords.length - 1]!.x.toFixed(1)} ${(PAD_TOP + PLOT_H).toFixed(1)} L ${coords[0]!.x.toFixed(1)} ${(PAD_TOP + PLOT_H).toFixed(1)} Z`
       : '';
-
   const activePoint =
     hoveredIdx !== null ? coords[hoveredIdx] ?? coords[coords.length - 1]! : coords[coords.length - 1]!;
   const refY = refVal !== null ? toY(refVal) : null;
@@ -208,23 +301,7 @@ export function DrilldownTrendChart({ entries, locale, labels }: DrilldownTrendC
   return (
     <div className={styles.wrap}>
       <div className={styles.header}>
-        <div className={styles.pills} role="group" aria-label={t('stats.trendMetricAria')}>
-          {availableMetrics.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={`${styles.pill} ${m.id === activeMetric.id ? styles.pillActive : ''}`}
-              aria-pressed={m.id === activeMetric.id}
-              onClick={() => {
-                setSelectedMetricId(m.id);
-                setHoveredIdx(null);
-              }}
-            >
-              {labels[m.id]}
-            </button>
-          ))}
-        </div>
-
+        {pillRow}
         <div className={`${styles.readout} mono-tabular`} aria-live="polite">
           {activePoint.label} ·{' '}
           <span className={styles.readoutVal}>
@@ -237,7 +314,7 @@ export function DrilldownTrendChart({ entries, locale, labels }: DrilldownTrendC
         className={styles.svg}
         viewBox={`0 0 ${CHART_W} ${CHART_H}`}
         role="group"
-        aria-label={`${labels[activeMetric.id]}`}
+        aria-label={labels[activeMetric.id]}
       >
         {[0, 0.5, 1].map((ratio) => {
           const val = minVal + (maxVal - minVal) * ratio;

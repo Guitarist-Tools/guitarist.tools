@@ -1557,6 +1557,7 @@ export const pt: TranslationDictionary = {
   'stats.tag.guitarIn': 'Entrada guitarra',
   'stats.tag.loop': 'Loop',
   'stats.tag.ramp': 'Rampa',
+  'stats.metric.beatSuccessBpm': 'Acerto no tempo e BPM',
   'stats.metric.accuracy': 'Precisão',
   'stats.metric.speed': 'Velocidade',
   'stats.metric.timing': 'Desvio rítmico',

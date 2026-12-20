@@ -140,7 +140,11 @@ export function PracticeItemDrilldown({
         mono: true,
         renderCell: (e) => {
           const parts: string[] = [];
-          if (e.metrics.bpm) parts.push(`${e.metrics.bpm} BPM`);
+          if (e.metrics.bpm && e.metrics.peakBpm && e.metrics.peakBpm > e.metrics.bpm) {
+            parts.push(`${e.metrics.bpm}→${e.metrics.peakBpm} BPM`);
+          } else if (e.metrics.peakBpm ?? e.metrics.bpm) {
+            parts.push(`${e.metrics.peakBpm ?? e.metrics.bpm} BPM`);
+          }
           if (e.metrics.speedPct) parts.push(`${e.metrics.speedPct}%`);
           if (e.metrics.peakNotesPerSec) parts.push(`${e.metrics.peakNotesPerSec} n/s`);
           return parts.length > 0 ? parts.join(' · ') : '—';

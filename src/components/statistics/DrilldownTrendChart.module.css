@@ -7,9 +7,10 @@
   }
 
   .header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
     gap: var(--space-2);
   }
 
@@ -44,28 +45,15 @@
   }
 
   .readout {
-    min-inline-size: 10.5rem;
-    text-align: end;
-    white-space: nowrap;
-    flex-shrink: 0;
+    max-inline-size: 100%;
+    text-align: start;
+    overflow-wrap: anywhere;
     font-size: var(--text-xs);
     color: var(--text-secondary);
     padding: 0.2rem 0.55rem;
     border-radius: var(--radius-sm);
     background: var(--surface-elevated);
     border: 1px solid var(--border-subtle);
-  }
-
-  @container (width < 460px) {
-    .header {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .readout {
-      justify-self: start;
-      text-align: start;
-      min-inline-size: 0;
-    }
   }
 
   .readoutVal {
@@ -128,8 +116,114 @@
   }
 
   .dot:focus-visible,
-  .dotActive:focus-visible {
+  .dotActive:focus-visible,
+  .successDot:focus-visible,
+  .successDotActive:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
+  }
+
+  .dualWrap {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .dualLegend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .legendItem {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .swatchSuccess {
+    inline-size: 0.6rem;
+    block-size: 0.6rem;
+    border-radius: 999px;
+    background: var(--status-success);
+  }
+
+  .swatchBpm {
+    inline-size: 0.55rem;
+    block-size: 0.55rem;
+    background: var(--accent-primary);
+    rotate: 45deg;
+  }
+
+  .netBpmPill {
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    background: var(--surface-panel);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-semibold);
+  }
+
+  .guideLine {
+    stroke: var(--border-strong);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
+  }
+
+  .hitArea {
+    cursor: pointer;
+  }
+
+  .successAreaPath {
+    fill: color-mix(in srgb, var(--status-success) 13%, transparent);
+  }
+
+  .successLinePath {
+    fill: none;
+    stroke: var(--status-success);
+    stroke-width: 2.25;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .successDot {
+    fill: var(--surface-panel);
+    stroke: var(--status-success);
+    stroke-width: 2;
+    cursor: pointer;
+  }
+
+  .successDotActive {
+    fill: var(--status-success);
+    stroke: var(--surface-panel);
+    stroke-width: 2;
+    cursor: pointer;
+  }
+
+  .bpmLinePath {
+    fill: none;
+    stroke: var(--accent-primary);
+    stroke-width: 2;
+    stroke-dasharray: 5 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .bpmMarker {
+    fill: var(--surface-panel);
+    stroke: var(--accent-primary);
+    stroke-width: 1.75;
+    cursor: pointer;
+  }
+
+  .bpmMarkerActive {
+    fill: var(--accent-primary);
+    stroke: var(--surface-panel);
+    stroke-width: 1.75;
+    cursor: pointer;
   }
 }

@@ -1583,6 +1583,7 @@ export const en = {
   'stats.tag.guitarIn': 'Guitar In',
   'stats.tag.loop': 'Loop',
   'stats.tag.ramp': 'Ramp',
+  'stats.metric.beatSuccessBpm': 'Beat Success & BPM',
   'stats.metric.accuracy': 'Accuracy',
   'stats.metric.speed': 'Speed',
   'stats.metric.timing': 'Timing Offset',

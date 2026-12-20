@@ -77,13 +77,12 @@ function watchAudioClock(page: Page) {
     const clicks: number[] = [];
     const play = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
-      if ((this.buffer?.duration ?? 0) > 7) starts.push((args[0] ?? 0) - (args[1] ?? 0));
+      const buffer = this.buffer;
+      if (buffer && buffer.duration > 7) starts.push((args[0] ?? 0) - (args[1] ?? 0));
+      // Ignore the one-frame unlock buffer and the song stems.
+      if (buffer?.numberOfChannels === 1 && buffer.sampleRate === 48_000 &&
+          [2400, 2880, 4800].includes(buffer.length)) clicks.push(args[0] ?? 0);
       play.apply(this, args);
-    };
-    const tick = OscillatorNode.prototype.start;
-    OscillatorNode.prototype.start = function (when = 0) {
-      clicks.push(when);
-      tick.call(this, when);
     };
     return { starts, clicks };
   });

@@ -72,3 +72,16 @@ it('keeps dotted quarters continuous through eighth-note scoring slots and displ
   expect(cues).toEqual(Array.from({ length: 16 }, (_, i) => i / 4));
   expect(vi.mocked(triggerMetronomeClick).mock.calls.map(call => call[2])).toEqual([0, .75, 1.5, 2.25, 3, 3.75]);
 });
+
+it('uses identical offbeats on web and native for the same eighth-note grid', () => {
+  const pattern = { ...makeMetronome('guitar', 'Eighths', 'synth'), note: 'eighth' as const, accent: 'bar' as const };
+  const clicks = vi.mocked(triggerMetronomeClick);
+  clicks.mockClear();
+  playTrainerPulses({} as AudioContext, {} as AudioNode, pattern, 4, 0, 0.5, 0, 96, 0);
+  const web = clicks.mock.calls.map(([, , time, volume, , accent, beat]) => {
+    expect(volume).toBe(0.4);
+    return [time * 48, accent ? 3 : beat ? 2 : 1];
+  });
+  expect(web).toEqual([[0, 3], [12, 2], [24, 2], [36, 2], [48, 2], [60, 2], [72, 2], [84, 2]]);
+  expect(nativeRhythmPulses(pattern).flatMap((level, tick) => level ? [[tick, level]] : [])).toEqual(web);
+});

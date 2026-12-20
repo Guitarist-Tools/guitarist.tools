@@ -47,18 +47,24 @@ class FakeContext extends EventTarget {
     ? Promise.reject(new Error('interrupted'))
     : new Promise<void>(() => {}));
   async close() { this.state = 'closed'; }
-  createBuffer() { return {}; }
-  createBufferSource() { return { connect: vi.fn(), start: vi.fn() }; }
+  createBuffer(_channels: number, length: number) {
+    return { length, duration: length / 48_000, getChannelData: () => new Float32Array(length) };
+  }
+  createBufferSource() {
+    const source = {
+      buffer: null as AudioBuffer | null,
+      connect: vi.fn(), disconnect: vi.fn(),
+      start: (at: number) => {
+        // The one-frame buffer only wakes the output.
+        if (source.buffer && source.buffer.length > 1) this.clicks.push(at);
+      },
+    };
+    return source;
+  }
   createGain() {
     return {
       connect: vi.fn(), disconnect: vi.fn(),
       gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), cancelScheduledValues: vi.fn() },
-    };
-  }
-  createOscillator() {
-    return {
-      frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
-      connect: vi.fn(), stop: vi.fn(), start: (at: number) => this.clicks.push(at),
     };
   }
 }

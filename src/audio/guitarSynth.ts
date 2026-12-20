@@ -2066,7 +2066,7 @@ export class TabPlaybackEngine {
       this.ctx,
       bus ?? this.ctx.destination,
       time,
-      isAccent ? 0.55 : 0.36,
+      0.55,
       this.metronomeSound,
       isAccent,
       true,

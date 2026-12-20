@@ -300,7 +300,7 @@ function scheduleCountInClicks(
       ctx,
       destination,
       Math.max(now, clickTime),
-      click.isAccent ? 1.0 : 0.78,
+      1,
       settings.soundType,
       click.isAccent,
       true,

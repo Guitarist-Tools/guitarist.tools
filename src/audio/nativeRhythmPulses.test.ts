@@ -14,24 +14,24 @@ describe('nativeRhythmPulses', () => {
     expect(silent).toEqual(Array(96).fill(0));
   });
 
-  it('sends custom accents, subdivisions and normal beats between graded slots', () => {
+  it('sends custom accents and even normal pulses between graded slots', () => {
     const pulses = nativeRhythmPulses({ ...pattern, note: 'eighth-triplet', accent: 'bar',
       overrides: { '4/4': { 0: 'off', 16: 'accent' } } });
     expect(pulses.slice(0, 25).flatMap((level, tick) => level ? [[tick, level]] : []))
-      .toEqual([[8, 1], [16, 3], [24, 2]]);
+      .toEqual([[8, 2], [16, 3], [24, 2]]);
   });
 
   it('completes the accent cycle in groups while retaining four quarter-note slots', () => {
     const pulses = nativeRhythmPulses({ ...pattern, accent: 2, groupsByMeter: { '4/4': [2, 1, 1] } });
     expect(pulses).toHaveLength(2 * 96);
-    expect(pulses.filter(level => level !== 0)).toEqual([3, 1, 2, 3, 2, 1, 3, 2]);
+    expect(pulses.filter(level => level !== 0)).toEqual([3, 2, 2, 3, 2, 2, 3, 2]);
   });
 
   it('continues dotted notes across bars and fits every Studio cycle in the native buffer', () => {
     const pulses = nativeRhythmPulses({ ...pattern, note: 'dotted-quarter', accent: 5 });
     expect(pulses).toHaveLength(15 * 96);
     expect(pulses[96]).toBe(0);
-    expect(pulses[108]).toBe(1);
+    expect(pulses[108]).toBe(2);
     expect(pulses[360]).toBe(3);
     for (const note of STUDIO_NOTES) for (const accent of STUDIO_ACCENT_INTERVALS) {
       expect(nativeRhythmPulses({ ...pattern, note, accent }).length).toBeLessThanOrEqual(15 * 96);

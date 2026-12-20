@@ -359,9 +359,9 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
         if (isAccent) clickBar++;
         if (clickPatternRef.current) {
           playTrainerPulses(ctx, clickBus, clickPatternRef.current, totalBeats, beatTime,
-            beatDurationSec, (beatNum - 1) * 24, 24, clickBar, 0.4, showPulse);
+            beatDurationSec, (beatNum - 1) * 24, 24, clickBar, 0.6, showPulse);
         } else {
-          triggerMetronomeClick(ctx, clickBus, beatTime, isAccent ? 0.62 : 0.4, soundRef.current, isAccent, true);
+          triggerMetronomeClick(ctx, clickBus, beatTime, 0.6, soundRef.current, isAccent, true);
         }
 
         uiTimersRef.current.schedule(ctx, beatTime, () => {

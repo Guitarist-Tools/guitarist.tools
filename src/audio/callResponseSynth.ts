@@ -156,11 +156,11 @@ export function scheduleCallResponseCycle(opts: {
   if (includeCountIn) {
     const pattern = trainerCountInPattern(4, opts.clickPattern);
     if (pattern) {
-      playTrainerPulses(ctx, cycleBus, pattern, 4, countInStartAudio, beatSec, 0, STUDIO_TICKS_PER_WHOLE, 0, 0.48);
+      playTrainerPulses(ctx, cycleBus, pattern, 4, countInStartAudio, beatSec, 0, STUDIO_TICKS_PER_WHOLE, 0, 0.72);
     } else {
       for (let b = 0; b < 4; b++) {
         triggerMetronomeClick(ctx, cycleBus, countInStartAudio + b * beatSec,
-          b === 0 ? 0.72 : 0.52, clickSound, b === 0, true);
+          0.72, clickSound, b === 0, true);
       }
     }
   }
@@ -175,11 +175,11 @@ export function scheduleCallResponseCycle(opts: {
     }
     for (let b = 0; b < bars * 4; b++) {
       const accent = b % 4 === 0;
-      triggerMetronomeClick(ctx, clickBus, start + b * beatSec, accent ? volume * 1.5 : volume, clickSound, accent, true);
+      triggerMetronomeClick(ctx, clickBus, start + b * beatSec, volume, clickSound, accent, true);
     }
   }
 
-  pulsePhase(callStartAudio, 0, 0.24);
+  pulsePhase(callStartAudio, 0, 0.36);
   for (const slot of slots) {
     triggerCallGuitarChug(
       ctx,
@@ -190,7 +190,7 @@ export function scheduleCallResponseCycle(opts: {
     );
   }
 
-  pulsePhase(responseStartAudio, bars, 0.32);
+  pulsePhase(responseStartAudio, bars, 0.48);
 
   // Convert responseStartAudio into performance.now() domain for live onset comparison
   const perfNow = performance.now();

@@ -316,13 +316,8 @@ export class MetronomeEngine {
     if (!audible || this.volume <= 0) return;
     // Studio gives every normal dot the same sound. Legacy exercise subdivisions are quieter.
     const fullBeat = info.studioTick !== undefined || info.isBeat;
-    const gain = info.isAccent ? this.volume : fullBeat ? this.volume * 0.78 : this.volume * 0.38;
-    this.triggerClick(audioTime, gain, info.isAccent, fullBeat);
-  }
-
-  private triggerClick(time: number, gain: number, isAccent: boolean, isBeat: boolean): void {
     const ctx = this.audioContext;
     if (!ctx) return;
-    triggerMetronomeClick(ctx, this.outputBus ?? ctx.destination, time, gain, this.soundType, isAccent, isBeat);
+    triggerMetronomeClick(ctx, this.outputBus ?? ctx.destination, audioTime, this.volume, this.soundType, info.isAccent, fullBeat);
   }
 }

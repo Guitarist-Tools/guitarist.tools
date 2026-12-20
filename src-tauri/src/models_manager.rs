@@ -234,7 +234,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         id: "beat_this",
         name: "Beat This! (final0)",
         category: "core-separation",
-        description: "AI variable-tempo beat & downbeat detector for Smart Metronome and bar sync.",
+        description: "Detects beats and downbeats to keep the Metronome and bar count in sync with tempo changes.",
         approx_size_mb: 78,
         recommended: true,
         platform_support: PlatformSupport::All,

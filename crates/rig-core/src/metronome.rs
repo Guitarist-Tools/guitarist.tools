@@ -1,4 +1,4 @@
-//! Shared zero-allocation metronome click synthesizer, master tempo clock, and musical note
+//! Shared zero-allocation metronome sample player, master tempo clock, and musical note
 //! durations for BPM-synced effects.
 //!
 //! Used by both `rig-core` (standalone `rig-egui` / native live rig) and `src-tauri`'s rhythm
@@ -344,15 +344,62 @@ pub struct MetronomeStatus {
     pub beat_phase: f32,
 }
 
-/// Zero-allocation woodblock/click oscillator rendered directly inside the audio output callback.
+// The web player uses the same mono PCM16 WAVs. Each tier includes its own gain.
+const CLICK_WAVS: [[&[u8]; 3]; 3] = [
+    [
+        include_bytes!("../assets/metronome/woodblock-subdivision.wav"),
+        include_bytes!("../assets/metronome/woodblock-beat.wav"),
+        include_bytes!("../assets/metronome/woodblock-accent.wav"),
+    ],
+    [
+        include_bytes!("../assets/metronome/synth-subdivision.wav"),
+        include_bytes!("../assets/metronome/synth-beat.wav"),
+        include_bytes!("../assets/metronome/synth-accent.wav"),
+    ],
+    [
+        include_bytes!("../assets/metronome/cowbell-subdivision.wav"),
+        include_bytes!("../assets/metronome/cowbell-beat.wav"),
+        include_bytes!("../assets/metronome/cowbell-accent.wav"),
+    ],
+];
+const CLICK_RATE: f64 = 48_000.0;
+const WAV_HEADER: usize = 44;
+
+#[derive(Clone, Copy)]
+struct Click {
+    frames: &'static [[u8; 2]],
+    position: f64,
+    step: f64,
+}
+
+impl Click {
+    const SILENT: Self = Self {
+        frames: &[],
+        position: 0.0,
+        step: 0.0,
+    };
+
+    fn next_sample(&mut self) -> Option<f32> {
+        let index = self.position as usize;
+        let first = f32::from(i16::from_le_bytes(*self.frames.get(index)?));
+        let next = self.frames.get(index + 1).copied().unwrap_or_default();
+        let second = f32::from(i16::from_le_bytes(next));
+        let fraction = (self.position - index as f64) as f32;
+        self.position += self.step;
+        Some((first + (second - first) * fraction) / 32_768.0)
+    }
+}
+
+// A 100 ms bell can span 12 ticks of the 96-tick trainer grid at 300 BPM.
+const MAX_CLICKS: usize = 12;
+
+/// Mix click tails in the output callback without allocating or reading files.
 pub struct ClickVoice {
-    remaining_samples: u32,
-    total_samples: u32,
-    phase: f32,
-    start_freq: f32,
-    end_freq: f32,
-    gain: f32,
-    is_chirp: bool,
+    clicks: [Click; MAX_CLICKS],
+    active: usize,
+    ping_remaining: u32,
+    ping_total: u32,
+    ping_phase: f32,
 }
 
 impl Default for ClickVoice {
@@ -364,89 +411,57 @@ impl Default for ClickVoice {
 impl ClickVoice {
     pub const fn new() -> Self {
         Self {
-            remaining_samples: 0,
-            total_samples: 1,
-            phase: 0.0,
-            start_freq: 1100.0,
-            end_freq: 550.0,
-            gain: 0.0,
-            is_chirp: false,
+            clicks: [Click::SILENT; MAX_CLICKS],
+            active: 0,
+            ping_remaining: 0,
+            ping_total: 0,
+            ping_phase: 0.0,
         }
     }
 
     /// Triggers a click voice with 3-tier dynamic hierarchy: 2 = bar accent, 1 = beat, 0 = subdivision.
     pub fn trigger_click(&mut self, sample_rate: f32, click_tier: u8, sound_kind: u8) {
-        let dur_sec = if sound_kind == 2 {
-            0.065
-        } else if click_tier == 0 {
-            0.028
-        } else {
-            0.042
+        let tiers = CLICK_WAVS
+            .get(usize::from(sound_kind))
+            .unwrap_or(&CLICK_WAVS[0]);
+        let wav = tiers.get(usize::from(click_tier)).unwrap_or(&tiers[0]);
+        self.ping_remaining = 0;
+        // Keep newest first so only the oldest tail is dropped if the pool fills.
+        self.active = (self.active + 1).min(MAX_CLICKS);
+        self.clicks[..self.active].rotate_right(1);
+        self.clicks[0] = Click {
+            frames: wav[WAV_HEADER..].as_chunks::<2>().0,
+            position: 0.0,
+            step: CLICK_RATE / f64::from(sample_rate.max(1.0)),
         };
-        self.total_samples = (sample_rate * dur_sec).max(16.0) as u32;
-        self.remaining_samples = self.total_samples;
-        self.phase = 0.0;
-        self.is_chirp = false;
-        self.gain = match click_tier {
-            2 => 0.68,
-            1 => 0.46,
-            _ => 0.24,
-        };
-        match sound_kind {
-            1 => {
-                self.start_freq = match click_tier {
-                    2 => 1120.0,
-                    1 => 840.0,
-                    _ => 640.0,
-                };
-                self.end_freq = self.start_freq;
-            }
-            2 => {
-                self.start_freq = match click_tier {
-                    2 => 980.0,
-                    1 => 780.0,
-                    _ => 620.0,
-                };
-                self.end_freq = self.start_freq * 0.92;
-            }
-            _ => {
-                self.start_freq = match click_tier {
-                    2 => 1520.0,
-                    1 => 1140.0,
-                    _ => 880.0,
-                };
-                self.end_freq = self.start_freq * 0.5;
-            }
-        }
     }
 
     /// Fires a razor-sharp 3ms high-frequency impulse burst used by the loopback ping latency test.
     pub fn trigger_loopback_ping(&mut self, sample_rate: f32) {
-        self.total_samples = (sample_rate * 0.003).max(24.0) as u32;
-        self.remaining_samples = self.total_samples;
-        self.phase = 0.0;
-        self.start_freq = 2800.0;
-        self.end_freq = 4200.0;
-        self.gain = 0.85;
-        self.is_chirp = true;
+        self.active = 0;
+        self.ping_total = (sample_rate * 0.003).max(24.0) as u32;
+        self.ping_remaining = self.ping_total;
+        self.ping_phase = 0.0;
     }
 
     pub fn next_sample(&mut self, sample_rate: f32) -> f32 {
-        if self.remaining_samples == 0 {
-            return 0.0;
+        if self.ping_remaining > 0 {
+            let progress = 1.0 - self.ping_remaining as f32 / self.ping_total as f32;
+            let freq = 2800.0 + 1400.0 * progress;
+            self.ping_phase = (self.ping_phase + TAU * freq / sample_rate) % TAU;
+            self.ping_remaining -= 1;
+            return self.ping_phase.sin() * (1.0 - progress).powf(0.8) * 0.85;
         }
-        let progress = 1.0 - (self.remaining_samples as f32 / self.total_samples as f32);
-        let freq = self.start_freq + (self.end_freq - self.start_freq) * progress;
-        self.phase = (self.phase + TAU * freq / sample_rate) % TAU;
-
-        let env = if self.is_chirp {
-            (1.0 - progress).powf(0.8)
-        } else {
-            (-progress * 6.0).exp()
-        };
-
-        self.remaining_samples -= 1;
-        self.phase.sin() * env * self.gain
+        let mut mix = 0.0;
+        let mut active = 0;
+        for (i, click) in self.clicks[..self.active].iter_mut().enumerate() {
+            if let Some(sample) = click.next_sample() {
+                mix += sample;
+                active = i + 1;
+            }
+        }
+        self.active = active;
+        mix
     }
 }
 
@@ -600,6 +615,78 @@ impl MetronomeEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matches_every_pcm_frame_and_level_at_48_khz() {
+        for (sound, length) in [
+            (ClickSound::Wood, 2880),
+            (ClickSound::Synth, 2400),
+            (ClickSound::Cowbell, 4800),
+        ] {
+            let mut previous_peak = 0.0;
+            for tier in 0..=2 {
+                let wav = CLICK_WAVS[usize::from(sound.as_code())][usize::from(tier)];
+                assert_eq!(&wav[20..24], &[1, 0, 1, 0]); // PCM, mono
+                assert_eq!(&wav[24..28], &48_000_u32.to_le_bytes());
+                assert_eq!(&wav[34..40], b"\x10\x00data");
+                assert_eq!(wav.len(), WAV_HEADER + 2 * length);
+                let frames = wav[WAV_HEADER..].as_chunks::<2>().0;
+                assert_eq!(frames[0], [0, 0]);
+                assert_eq!(frames[length - 1], [0, 0]);
+
+                let mut voice = ClickVoice::new();
+                voice.trigger_click(48_000.0, tier, sound.as_code());
+                let mut peak = 0.0_f32;
+                for &frame in frames {
+                    let sample = voice.next_sample(48_000.0);
+                    let expected = f32::from(i16::from_le_bytes(frame)) / 32_768.0;
+                    assert_eq!(sample.to_bits(), expected.to_bits());
+                    peak = peak.max(sample.abs());
+                }
+                assert!(peak > previous_peak);
+                previous_peak = peak;
+                assert_eq!(voice.next_sample(48_000.0).to_bits(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn interpolates_between_frames_and_preserves_timing_at_other_device_rates() {
+        let render = |rate: u32| {
+            let mut voice = ClickVoice::new();
+            voice.trigger_click(rate as f32, 1, ClickSound::Synth.as_code());
+            (0..=rate / 20)
+                .map(|_| voice.next_sample(rate as f32))
+                .collect::<Vec<_>>()
+        };
+        let original = render(48_000);
+        let doubled = render(96_000);
+        for (i, pair) in original.windows(2).enumerate() {
+            assert_eq!(doubled[2 * i].to_bits(), pair[0].to_bits());
+            assert!((doubled[2 * i + 1] - pair[0].midpoint(pair[1])).abs() < 1e-6);
+        }
+        let converted = render(44_100);
+        for (i, &sample) in converted.iter().step_by(147).enumerate() {
+            assert!((sample - original[160 * i]).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn overlaps_click_tails_but_clears_them_for_the_three_ms_loopback_ping() {
+        let mut voice = ClickVoice::new();
+        voice.trigger_click(48_000.0, 2, ClickSound::Cowbell.as_code());
+        let _ = voice.next_sample(48_000.0);
+        voice.trigger_click(48_000.0, 1, ClickSound::Wood.as_code());
+        // The new voice starts at zero. Only the previous bell is audible on this frame.
+        assert!(voice.next_sample(48_000.0).abs() > 0.01);
+        voice.trigger_loopback_ping(48_000.0);
+        let first = (TAU * 2800.0 / 48_000.0).sin() * 0.85;
+        assert!((voice.next_sample(48_000.0) - first).abs() < 1e-6);
+        for _ in 1..144 {
+            let _ = voice.next_sample(48_000.0);
+        }
+        assert_eq!(voice.next_sample(48_000.0).to_bits(), 0);
+    }
 
     #[test]
     fn note_duration_math_matches_expected_milliseconds_at_120_bpm() {

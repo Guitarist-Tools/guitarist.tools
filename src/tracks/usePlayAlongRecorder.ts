@@ -1619,7 +1619,7 @@ export function usePlayAlongRecorder(
         ctx,
         clickGain,
         startAt + i * beatIntervalSec,
-        isAccent ? 1.0 : 0.78,
+        1,
         'woodblock',
         isAccent,
         true,

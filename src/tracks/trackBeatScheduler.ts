@@ -235,12 +235,11 @@ export class TrackBeatScheduler {
         this.lastScheduledAudioTime = scheduledAt;
 
         const { isAccent } = event;
-        const relativeGain = isAccent ? 1.0 : event.isBeat ? 0.78 : 0.38;
         const envelope = triggerMetronomeClick(
           this.ctx,
           this.gainNode,
           scheduledAt,
-          relativeGain,
+          1,
           this.settings.soundType,
           isAccent,
           event.isBeat,

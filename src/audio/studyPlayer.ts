@@ -91,7 +91,8 @@ function sound(ctx: AudioContext, bus: GainNode, frame: StudyFrame, time: number
   const { attack, pitches } = frame;
   const muted = attack?.direction === 'mute';
   if (muted || !pitches?.length) {
-    if (attack) triggerMetronomeClick(ctx, bus, time, attack.accent ? .7 : .36, 'woodblock', !!attack.accent, true);
+    // Backing percussion has its own dynamics. Undo the normal click's baked-in level.
+    if (attack) triggerMetronomeClick(ctx, bus, time, attack.accent ? .7 : .36 / .78, 'woodblock', !!attack.accent, true);
     return;
   }
   const voices = [...pitches].sort((a,b) => attack?.direction === 'up' ? b-a : a-b);
@@ -177,7 +178,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
     const voice = mix.metronome?.sound ?? metronomeSound;
     if (!frame.click || (!cursor.count && !mix.click)) return;
     const accent = frame.click === 2;
-    triggerMetronomeClick(ctx, bus, when, cursor.count ? .44 : accent ? .4 : .19, voice, accent, true);
+    triggerMetronomeClick(ctx, bus, when, cursor.count ? .44 : .4, voice, accent, true);
   }
 
   function scheduleBacking({ when, cursor, frame }: QueuedFrame) {

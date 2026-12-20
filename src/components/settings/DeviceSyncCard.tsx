@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import { formatStorageBytes } from '../../state/desktopStorage';
@@ -19,6 +19,7 @@ import {
   listRemoteRigs,
   listRemoteSongs,
   pairWithDesktop,
+  setSyncInstrumentPreferences,
   startDevicePairingServer,
   stopDevicePairingServer,
   subscribeSongSyncProgress,
@@ -47,7 +48,7 @@ import type { RecordingTake } from '../../recordings/mobileRecordingTypes';
 import type { TrackJobRecord } from '../../tracks/types';
 import { showAppToast } from '../ui/AppToast';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
-import { Badge, Button, Card, ModalDialog, ProgressBar } from '../ui/Primitives';
+import { Badge, Button, Card, ModalDialog, ProgressBar, Switch } from '../ui/Primitives';
 import { QrPairScannerSheet } from './QrPairScannerSheet';
 import { RemoteRigsSection } from './RemoteRigsSection';
 import styles from './DeviceSyncCard.module.css';
@@ -114,6 +115,7 @@ export function DeviceSyncCard({
   const { t } = useI18n();
   const { data, webAutosavePaused } = usePractice();
   const caps = getRuntimeCapabilities();
+  const instrumentSyncId = useId();
   const isNative = caps.isDesktopApp;
   const isMobileRole = caps.isMobileNativeApp || forceMobileClientPreview;
 
@@ -358,6 +360,18 @@ export function DeviceSyncCard({
     }
   };
 
+  const handleInstrumentSync = async (enabled: boolean) => {
+    setBusyAction('instrument');
+    setError(null);
+    try {
+      setStatus(await setSyncInstrumentPreferences(enabled));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleTwoWaySync = async () => {
     if (webAutosavePaused) {
       setError(t('practice.autosavePaused'));
@@ -566,6 +580,26 @@ export function DeviceSyncCard({
 
       {scopeOverview}
       {lastSyncBanner}
+
+      {isNative && status && (
+        <div>
+          <div className={styles.songsHeader}>
+            <Subheading className={styles.songsTitle} id={instrumentSyncId}>
+              {t('sync.instrumentPreferences')}
+            </Subheading>
+            <Switch
+              checked={status.syncInstrumentPreferences ?? false}
+              disabled={busyAction !== null}
+              ariaLabelledBy={instrumentSyncId}
+              ariaDescribedBy={`${instrumentSyncId}-help`}
+              onChange={handleInstrumentSync}
+            />
+          </div>
+          <p className={styles.subtitle} id={`${instrumentSyncId}-help`}>
+            {t('sync.instrumentPreferencesHelp')}
+          </p>
+        </div>
+      )}
 
       {/* Desktop Host Mode: Allow iPhone / Android to pair and sync two-way */}
       {!isMobileRole && isNative && (

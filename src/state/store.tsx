@@ -48,7 +48,7 @@ import {
   type TrackStudioPreferences,
 } from '../domain/trackStudioPrefs';
 import { normalizeGuitarTuning, type GuitarTuningConfig } from '../domain/tuning';
-import { normalizeSavedTunings, type SavedTuning } from '../domain/savedTunings';
+import { applySavedTunings, mergePendingSavedTunings, type SavedTuning } from '../domain/savedTunings';
 import {
   DEFAULT_WORKSPACE_MODE,
   normalizeWorkspaceMode,
@@ -109,6 +109,8 @@ export { useExerciseNote, useExerciseNotesSnapshot, useHasExerciseNote, usePract
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
+
+type InstrumentEdit = (state: PracticeData) => PracticeData;
 
 export function PracticeProvider({ children }: { children: ReactNode }) {
   const [rawData, setData] = useState<PracticeData>(createInitialPracticeData);
@@ -192,6 +194,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const autosaveIdleRef = useRef<number | null>(null);
   const suppressNextDiskWriteRef = useRef(false);
   const flushImmediatelyRef = useRef(false);
+  const pendingInstrumentEdits = useRef(new Set<InstrumentEdit[]>());
   useLayoutEffect(() => {
     rawDataRef.current = rawData;
     desktopReadyRef.current = desktopReady;
@@ -367,9 +370,12 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       // stale pre-sync React state can never overwrite freshly merged `practice.json`.
       cancelScheduledAutosave();
       // Every merge must enqueue a read, even during a previous asset import.
+      const edits: InstrumentEdit[] = [];
+      pendingInstrumentEdits.current.add(edits);
       try {
         await onDisk(async () => {
           const diskJson = await readDesktopDocument('practice');
+          pendingInstrumentEdits.current.delete(edits);
           if (!active || !diskJson) return;
           const parsed = JSON.parse(diskJson) as Partial<PracticeData>;
           const latest = latestDataRef.current;
@@ -378,7 +384,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
           diskReadable.current = true;
           webAutosavePausedRef.current = false;
           setWebAutosavePaused(false);
-          const withPractice = mergeTabPractice(normalized, latest.tabPracticeById);
+          const withEdits = edits.reduce((state, edit) => edit(state), normalized);
+          const withPractice = mergeTabPractice(mergePendingSavedTunings(withEdits, latest), latest.tabPracticeById);
           const merged = refreshStudyWorkouts(migrateStudies(
             mergePracticeExercises(withPractice, latest.exerciseLibrary, latest.exerciseVisibility,
               latest.exerciseOrganization, latest.exerciseNotes),
@@ -394,6 +401,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
           .finally(() => { assetReload = undefined; });
         await assetReload;
       } catch {
+        pendingInstrumentEdits.current.delete(edits);
         // Ignore malformed disk read; keep in-memory state intact.
       }
     };
@@ -672,35 +680,43 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const setGuitarTuning = useCallback((guitarTuning: GuitarTuningConfig) => {
+  // A write queued behind a sync reload sees the new snapshot. Replay just the
+  // actions taken while reading it, keeping neck edits on their original instrument.
+  const editInstrument = useCallback((edit: InstrumentEdit, onCurrentInstrument = false) => {
+    const family = latestDataRef.current.workspaceMode?.instrument ?? 'guitar';
+    for (const edits of pendingInstrumentEdits.current) {
+      edits.push(onCurrentInstrument ? state => edit(switchInstrumentWorkspace(state, family)) : edit);
+    }
     setData((prev) => {
-      const activeInstrument = prev.workspaceMode?.instrument ?? 'guitar';
-      return { ...prev, guitarTuning: normalizeGuitarTuning(guitarTuning, activeInstrument) };
-    });
-  }, []);
-
-  const setSavedTunings = useCallback((next: readonly SavedTuning[]) => {
-    const savedTunings = normalizeSavedTunings(next);
-    setData(prev => ({ ...prev, savedTunings }));
-  }, []);
-
-  const setWorkspaceInstrument = useCallback((instrument: InstrumentFamily) => {
-    setData((prev) => {
-      const next = switchInstrumentWorkspace(prev, instrument);
-      if (next !== prev) {
-        flushImmediatelyRef.current = true;
-      }
+      const next = edit(prev);
+      if (next !== prev) flushImmediatelyRef.current = true;
       return next;
     });
   }, []);
 
-  const setPracticeProfile = useCallback((profile: PracticeProfileId) => {
-    setData((prev) => applyPracticeProfile(prev, profile));
+  const setGuitarTuning = useCallback((guitarTuning: GuitarTuningConfig) => {
+    editInstrument((prev) => {
+      const activeInstrument = prev.workspaceMode?.instrument ?? 'guitar';
+      return { ...prev, guitarTuning: normalizeGuitarTuning(guitarTuning, activeInstrument) };
+    }, true);
+  }, [editInstrument]);
+
+  const setSavedTunings = useCallback((next: readonly SavedTuning[]) => {
+    const now = Date.now();
+    setData(prev => applySavedTunings(prev, next, now));
   }, []);
 
+  const setWorkspaceInstrument = useCallback((instrument: InstrumentFamily) => {
+    editInstrument((prev) => switchInstrumentWorkspace(prev, instrument));
+  }, [editInstrument]);
+
+  const setPracticeProfile = useCallback((profile: PracticeProfileId) => {
+    editInstrument((prev) => applyPracticeProfile(prev, profile));
+  }, [editInstrument]);
+
   const setFretCountOverride = useCallback((override: FretCountOption | undefined) => {
-    setData((prev) => applyFretCountOverride(prev, override));
-  }, []);
+    editInstrument((prev) => applyFretCountOverride(prev, override), true);
+  }, [editInstrument]);
 
   const setCountInEnabled = useCallback((countInEnabled: boolean) => {
     setData((prev) => {
@@ -1275,8 +1291,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setLeftHandedMode = useCallback((enabled: boolean) => {
-    setData((prev) => (prev.leftHandedMode === enabled ? prev : { ...prev, leftHandedMode: enabled }));
-  }, []);
+    editInstrument((prev) => (prev.leftHandedMode === enabled ? prev : { ...prev, leftHandedMode: enabled }));
+  }, [editInstrument]);
 
   const setExperimentalAiJam = useCallback((enabled: boolean) => {
     setData((prev) =>

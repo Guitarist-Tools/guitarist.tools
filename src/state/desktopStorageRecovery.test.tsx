@@ -103,6 +103,7 @@ vi.mock('react', async () => {
   };
   return {
     ...actual,
+    useId: () => `mock-id-${nextSlot()}`,
     useState: <T,>(initial: T | (() => T)) => {
       const idx = nextSlot();
       if (!(idx in hookRuntime.slots)) {
@@ -197,6 +198,7 @@ const syncApiMocks = vi.hoisted(() => ({
     pairedHost: '192.168.1.50:47832',
     pairedDeviceName: 'Studio Mac',
     isPaired: true,
+    syncInstrumentPreferences: false,
     lastSyncIso: null,
     syncedTracksApiUrl: null,
     syncedSongCount: 0,
@@ -206,6 +208,7 @@ const syncApiMocks = vi.hoisted(() => ({
   forgetPairedClients: vi.fn(),
   pairWithDesktop: vi.fn(),
   unpairDesktop: vi.fn(),
+  setSyncInstrumentPreferences: vi.fn(),
   syncProgressTwoWay: vi.fn(),
   listRemoteSongs: vi.fn(async () => []),
   listRemoteRigs: vi.fn(async () => []),
@@ -360,17 +363,19 @@ describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', ()
     ctx.setSavedTunings([entry]);
     const saved = currentPractice();
     expect(saved.data.guitarTuning).toBe(ctx.data.guitarTuning);
-    expect(saved.data.savedTunings).toEqual([entry]);
+    expect(saved.data.savedTunings).toEqual([{ ...entry, updatedAtIso: expect.any(String) }]);
     await flushPracticeToDisk();
-    expect(loadPracticeData().savedTunings).toEqual([entry]);
+    expect(loadPracticeData().savedTunings).toEqual(saved.data.savedTunings);
 
     saved.setGuitarTuning(tuning);
     saved.setSavedTunings([]);
     expect(currentPractice().data.guitarTuning).toEqual(tuning);
     expect(currentPractice().data.savedTunings).toEqual([]);
+    expect(currentPractice().data.deletedSavedTuningIds?.[entry.id]).toBeDefined();
     ctx.setSavedTunings([entry]);
     ctx.resetStatisticsOnly();
-    expect(currentPractice().data.savedTunings).toEqual([entry]);
+    expect(currentPractice().data.savedTunings).toEqual([{ ...entry, updatedAtIso: expect.any(String) }]);
+    expect(currentPractice().data.deletedSavedTuningIds).toBeUndefined();
     ctx.resetAllData();
     expect(currentPractice().data.savedTunings).toEqual([]);
   });
@@ -528,6 +533,43 @@ describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', ()
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('flushes instrument edits immediately and keeps edits made during a sync reload', async () => {
+    renderComponent(PracticeProvider, { children: null });
+    await flushMicrotasks();
+    const ctx = currentPractice();
+    ctx.setFretCountOverride(22);
+    currentPractice();
+    await flushMicrotasks();
+    const writes = desktopStorageMocks.writeDesktopDocument.mock.calls;
+    expect(JSON.parse(writes.at(-1)![1]).fretCountOverride).toBe(22);
+
+    const tuning = { stringCount: 7, presetId: 'custom', midiNotes: [58, 54, 49, 44, 39, 34, 29] } as const;
+    const remote = { ...ctx.data, activeStageId: 'stage-2', fretCountOverride: 22 };
+    desktopStorageMocks.readDesktopDocument.mockResolvedValueOnce(JSON.stringify(remote));
+    window.dispatchEvent(new Event(SYNC_RELOAD_EVENT));
+    ctx.setPracticeProfile('advanced');
+    ctx.setLeftHandedMode(true);
+    ctx.setGuitarTuning(tuning);
+    ctx.setFretCountOverride(undefined);
+    currentPractice();
+    await flushMicrotasks();
+    const { data } = currentPractice();
+    expect(data).toMatchObject({
+      workspaceMode: { instrument: 'guitar', profile: 'advanced' },
+      leftHandedMode: true, guitarTuning: tuning, activeStageId: 'stage-2',
+    });
+    expect(data.fretCountOverride).toBeUndefined();
+    await flushPracticeToDisk();
+    const saved = JSON.parse(writes.at(-1)![1]);
+    expect(saved.guitarTuning).toEqual(tuning);
+    expect(saved).not.toHaveProperty('fretCountOverride');
+
+    desktopStorageMocks.readDesktopDocument.mockResolvedValueOnce(JSON.stringify(remote));
+    window.dispatchEvent(new Event(SYNC_RELOAD_EVENT));
+    await flushMicrotasks();
+    expect(currentPractice().data.guitarTuning).toEqual(remote.guitarTuning);
   });
 
   it('keeps tab practice edits made during sync and accepts newer remote settings and resets', async () => {

@@ -1,9 +1,11 @@
 import type { InstrumentFamily } from './modes/types';
+import type { PracticeData } from './types';
 import {
   changeTuningStringCount,
   inferTuningInstrument,
   MIN_OPEN_STRING_MIDI,
   normalizeGuitarTuning,
+  sameTuning,
   type GuitarStringCount,
   type GuitarTuningConfig,
 } from './tuning';
@@ -13,6 +15,8 @@ export interface SavedTuning {
   readonly id: string;
   readonly name: string;
   readonly tuning: GuitarTuningConfig;
+  /** Legacy presets have no clock until the first edit. */
+  readonly updatedAtIso?: string;
 }
 
 export interface DraftTuningResizeResult {
@@ -56,7 +60,7 @@ function readTuning(raw: unknown): GuitarTuningConfig | undefined {
 }
 
 /** Validates, deduplicates, and caps persisted custom tunings loaded from storage or backups. */
-export function normalizeSavedTunings(raw: unknown): readonly SavedTuning[] {
+export function normalizeSavedTunings(raw: unknown, resolveNameConflicts = false): readonly SavedTuning[] {
   if (!Array.isArray(raw)) return [];
   const saved: SavedTuning[] = [];
   const ids = new Set<string>();
@@ -66,20 +70,75 @@ export function normalizeSavedTunings(raw: unknown): readonly SavedTuning[] {
     if (saved.length >= MAX_SAVED_TUNINGS) break;
     if (!isRecord(entry) || typeof entry.id !== 'string' || typeof entry.name !== 'string') continue;
     const id = entry.id.trim();
-    const name = entry.name.trim();
+    let name = entry.name.trim();
     if (!id || id.length > MAX_SAVED_TUNING_ID_LENGTH || ids.has(id)) continue;
     if (!name || name.length > MAX_SAVED_TUNING_NAME_LENGTH) continue;
     const tuning = readTuning(entry.tuning);
     if (!tuning) continue;
-    const label = nameKey(name, tuning);
     const notes = `${inferTuningInstrument(tuning)}:${tuning.midiNotes.join(',')}`;
-    if (names.has(label) || pitches.has(notes)) continue;
+    if (pitches.has(notes)) continue;
+    if (resolveNameConflicts) {
+      const base = name;
+      for (let i = 2; names.has(nameKey(name, tuning)); i++) {
+        const suffix = ` (${i})`;
+        name = base.slice(0, MAX_SAVED_TUNING_NAME_LENGTH - suffix.length).replace(/[\uD800-\uDBFF]$/, '') + suffix;
+      }
+    }
+    const label = nameKey(name, tuning);
+    if (names.has(label)) continue;
     ids.add(id);
     names.add(label);
     pitches.add(notes);
-    saved.push({ id, name, tuning });
+    const time = typeof entry.updatedAtIso === 'string' ? Date.parse(entry.updatedAtIso) : NaN;
+    saved.push({ id, name, tuning, ...(Number.isFinite(time) ? { updatedAtIso: new Date(time).toISOString() } : {}) });
   }
   return saved;
+}
+
+/** Stamp only edited presets, including deletions, so an offline device can't undo another edit. */
+export function applySavedTunings(data: PracticeData, next: readonly SavedTuning[], nowMs: number): PracticeData {
+  const prior = new Map(data.savedTunings?.map(row => [row.id, row]));
+  const deleted = new Map(Object.entries(data.deletedSavedTuningIds ?? {}));
+  const stamp = (id: string, row?: SavedTuning) => new Date(Math.max(
+    nowMs, (Date.parse(row?.updatedAtIso ?? '') || 0) + 1, (Date.parse(deleted.get(id) ?? '') || 0) + 1,
+  )).toISOString();
+  const savedTunings = normalizeSavedTunings(next).map(row => {
+    const old = prior.get(row.id);
+    prior.delete(row.id);
+    if (old && row.name === old.name && sameTuning(row.tuning, old.tuning)) return old;
+    const updatedAtIso = stamp(row.id, old);
+    deleted.delete(row.id);
+    return { ...row, updatedAtIso };
+  });
+  for (const [id, old] of prior) deleted.set(id, stamp(id, old));
+  return { ...data, savedTunings, deletedSavedTuningIds: deleted.size ? Object.fromEntries(deleted) : undefined };
+}
+
+/** A sync reload can race the debounced save. Keep only newer local edits over the merged disk state. */
+export function mergePendingSavedTunings(disk: PracticeData, pending: PracticeData): PracticeData {
+  const rows = new Map(disk.savedTunings?.map(row => [row.id, row]));
+  const deleted = new Map(Object.entries(disk.deletedSavedTuningIds ?? {}));
+  let changed = false;
+  for (const [id, time] of Object.entries(pending.deletedSavedTuningIds ?? {})) {
+    if (time <= (deleted.get(id) ?? '') || time < (rows.get(id)?.updatedAtIso ?? '')) continue;
+    rows.delete(id);
+    deleted.set(id, time);
+    changed = true;
+  }
+  for (const row of pending.savedTunings ?? []) {
+    if (!row.updatedAtIso || row.updatedAtIso <= (rows.get(row.id)?.updatedAtIso ?? '')
+      || row.updatedAtIso <= (deleted.get(row.id) ?? '')) continue;
+    rows.set(row.id, row);
+    deleted.delete(row.id);
+    changed = true;
+  }
+  if (!changed) return disk;
+  const latest = [...rows.values()].sort((a, b) => (b.updatedAtIso ?? '').localeCompare(a.updatedAtIso ?? ''));
+  return {
+    ...disk,
+    savedTunings: normalizeSavedTunings(latest, true),
+    deletedSavedTuningIds: deleted.size ? Object.fromEntries(deleted) : undefined,
+  };
 }
 
 /**

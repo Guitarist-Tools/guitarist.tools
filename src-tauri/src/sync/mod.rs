@@ -8,9 +8,11 @@
 //!   and serves them offline via a local loopback media server so Song Studio works natively.
 
 pub mod http;
+mod instrument;
 pub mod local_tracks;
 pub mod merge;
 pub mod rig_assets;
+mod saved_tunings;
 pub mod server;
 
 use std::collections::HashSet;
@@ -58,11 +60,18 @@ pub struct PersistedSyncConfig {
     pub preferred_server_port: Option<u16>,
     pub last_sync_iso: Option<String>,
     pub auto_sync_recordings: bool,
+    // Only present while opted in. Changing the ID invalidates clients' old baselines.
+    instrument_sync_id: Option<String>,
+    instrument_sync_base: Option<Value>,
 }
 
 /// Complete sync status snapshot returned to the Settings / Song Studio / Jam UI.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "The wire format reports independent host, pairing and sync options"
+)]
 pub struct DeviceSyncStatus {
     pub server_running: bool,
     pub server_host: Option<String>,
@@ -78,6 +87,7 @@ pub struct DeviceSyncStatus {
     pub synced_tracks_api_url: Option<String>,
     pub synced_song_count: usize,
     pub auto_sync_recordings: bool,
+    pub sync_instrument_preferences: bool,
 }
 
 /// Live progress event emitted while downloading song stems from the paired computer.
@@ -198,6 +208,7 @@ impl DeviceSyncManager {
             synced_tracks_api_url,
             synced_song_count,
             auto_sync_recordings: cfg.auto_sync_recordings,
+            sync_instrument_preferences: cfg.instrument_sync_id.is_some(),
         }
     }
 
@@ -398,6 +409,7 @@ impl DeviceSyncManager {
             cfg.paired_host = Some(clean_host);
             cfg.paired_device_name = Some(desktop_name);
             cfg.paired_token = Some(token);
+            cfg.instrument_sync_base = None;
         })?;
 
         Ok(self.status(storage))
@@ -415,6 +427,22 @@ impl DeviceSyncManager {
         Ok(self.status(storage))
     }
 
+    /// Store the local opt-in separately so a practice backup cannot enable it.
+    pub fn set_sync_instrument_preferences(
+        &self,
+        storage: &Arc<DesktopStorage>,
+        enabled: bool,
+    ) -> Result<DeviceSyncStatus, String> {
+        let session = enabled.then(generate_hex_token).transpose()?;
+        update_sync_config(storage, |cfg| {
+            if cfg.instrument_sync_id.is_some() != enabled {
+                cfg.instrument_sync_id = session;
+                cfg.instrument_sync_base = None;
+            }
+        })?;
+        Ok(self.status(storage))
+    }
+
     /// Clears the saved paired computer credentials on this device.
     pub fn unpair_desktop(
         &self,
@@ -424,6 +452,7 @@ impl DeviceSyncManager {
             cfg.paired_host = None;
             cfg.paired_device_name = None;
             cfg.paired_token = None;
+            cfg.instrument_sync_base = None;
         })?;
         Ok(self.status(storage))
     }
@@ -462,6 +491,8 @@ impl DeviceSyncManager {
             Some(&json!({
                 "practice": local_practice,
                 "tabLibrary": local_tabs,
+                "syncInstrumentPreferences": cfg.instrument_sync_id.is_some(),
+                "instrumentSyncBase": cfg.instrument_sync_base,
             })),
         )?;
         if code != 200 {
@@ -477,12 +508,14 @@ impl DeviceSyncManager {
             .cloned()
             .and_then(|v| serde_json::from_value(v).ok());
 
+        let mut baseline = None;
         // Atomically re-read local disk state and merge the computer's unified state back into local
         // while keeping this device's local UI prefs and any concurrent edits intact.
         let (final_practice, mut local_summary) =
             storage.with_document_lock(|| -> Result<(Value, SyncMergeSummary), String> {
-                let latest_local_practice =
-                    storage.read_practice_unlocked()?.unwrap_or(local_practice);
+                let latest_local_practice = storage
+                    .read_practice_unlocked()?
+                    .unwrap_or_else(|| local_practice.clone());
                 let latest_local_tabs = storage
                     .read_document_unlocked("tab-library")
                     .ok()
@@ -490,12 +523,25 @@ impl DeviceSyncManager {
                     .and_then(|s| serde_json::from_str::<Value>(&s).ok())
                     .unwrap_or(local_tabs);
 
-                let (final_practice, mut local_summary) = match resp.get("practice") {
+                let (mut final_practice, mut local_summary) = match resp.get("practice") {
                     Some(remote_p) if remote_p.is_object() => {
                         merge_practice_documents(&latest_local_practice, remote_p)
                     }
-                    _ => (latest_local_practice, SyncMergeSummary::default()),
+                    _ => (latest_local_practice.clone(), SyncMergeSummary::default()),
                 };
+                let current = read_sync_config(storage);
+                if cfg.instrument_sync_id.is_some()
+                    && cfg.instrument_sync_id == current.instrument_sync_id
+                    && current.paired_token.as_ref() == Some(&token)
+                {
+                    baseline = instrument::receive(
+                        &mut final_practice,
+                        &latest_local_practice,
+                        &local_practice,
+                        &resp,
+                        &mut local_summary,
+                    );
+                }
                 let (final_tabs, added_tabs, added_folders) = match resp.get("tabLibrary") {
                     Some(remote_t) if remote_t.is_object() => {
                         merge_tab_libraries(&latest_local_tabs, remote_t)
@@ -526,10 +572,19 @@ impl DeviceSyncManager {
         }
 
         let synced_at = now_iso_utc();
-        let _ = update_sync_config(storage, |persisted| {
-            persisted.last_sync_iso = Some(synced_at.clone());
+        let saved_config = update_sync_config(storage, |persisted| {
+            if persisted.paired_token.as_ref() == Some(&token) {
+                persisted.last_sync_iso = Some(synced_at.clone());
+                if persisted.instrument_sync_id == cfg.instrument_sync_id {
+                    persisted.instrument_sync_base = baseline;
+                }
+            }
         });
         let _ = app.emit("sync:data-updated", &local_summary);
+        // The next sync needs this snapshot to distinguish edits from conflicts.
+        if cfg.instrument_sync_id.is_some() {
+            saved_config?;
+        }
 
         Ok(TwoWaySyncResult {
             synced_at_iso: synced_at,
@@ -1212,6 +1267,46 @@ mod tests {
         let storage =
             Arc::new(DesktopStorage::new(cfg_dir, data_dir, false).expect("desktop storage"));
         (storage, root)
+    }
+
+    #[test]
+    fn instrument_consent_persists_and_stale_baselines_are_cleared() {
+        let (storage, root) = make_temp_storage("gt_instrument_sync");
+        let manager = DeviceSyncManager::new();
+        assert!(!manager.status(&storage).sync_instrument_preferences);
+        manager
+            .set_sync_instrument_preferences(&storage, true)
+            .expect("enable");
+        assert!(
+            DeviceSyncManager::new()
+                .status(&storage)
+                .sync_instrument_preferences
+        );
+        let enabled = super::update_sync_config(&storage, |cfg| {
+            cfg.instrument_sync_base = Some(json!({"id":"old"}));
+        })
+        .expect("seed baseline");
+        manager
+            .set_sync_instrument_preferences(&storage, true)
+            .expect("unchanged");
+        assert_eq!(
+            read_sync_config(&storage).instrument_sync_base,
+            enabled.instrument_sync_base
+        );
+        manager.unpair_desktop(&storage).expect("unpair");
+        assert!(read_sync_config(&storage).instrument_sync_base.is_none());
+        manager
+            .set_sync_instrument_preferences(&storage, false)
+            .expect("disable");
+        assert!(!manager.status(&storage).sync_instrument_preferences);
+        manager
+            .set_sync_instrument_preferences(&storage, true)
+            .expect("re-enable");
+        assert_ne!(
+            read_sync_config(&storage).instrument_sync_id,
+            enabled.instrument_sync_id
+        );
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

@@ -842,6 +842,21 @@ async fn set_auto_sync_recordings(
 }
 
 #[tauri::command]
+async fn set_sync_instrument_preferences(
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+    enabled: bool,
+) -> Result<DeviceSyncStatus, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        sync_mgr.set_sync_instrument_preferences(&storage, enabled)
+    })
+    .await
+    .map_err(|e| format!("Failed updating instrument sync: {e}"))?
+}
+
+#[tauri::command]
 async fn pair_with_desktop(
     storage: State<'_, Arc<DesktopStorage>>,
     sync_mgr: State<'_, Arc<DeviceSyncManager>>,
@@ -1302,6 +1317,7 @@ pub fn run() {
             stop_jam_session,
             get_device_sync_status,
             set_auto_sync_recordings,
+            set_sync_instrument_preferences,
             start_device_pairing_server,
             stop_device_pairing_server,
             pair_with_desktop,

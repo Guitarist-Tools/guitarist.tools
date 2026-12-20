@@ -1,0 +1,37 @@
+import type { MetronomeSound } from '../../domain/types';
+import { useI18n } from '../../i18n/useI18n';
+import { SegmentedControl } from '../ui/Primitives';
+import { metronomeFrame, metronomeWeight } from './metronomeIcon';
+
+export function MetronomeIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={metronomeFrame} />
+      <path d={metronomeWeight} strokeWidth="3" />
+    </svg>
+  );
+}
+
+interface SoundPickerProps {
+  value: MetronomeSound;
+  onChange: (sound: MetronomeSound) => void;
+  disabled?: boolean;
+}
+
+export function MetronomeSoundPicker({ value, onChange, disabled }: SoundPickerProps) {
+  const { t } = useI18n();
+  return (
+    <SegmentedControl<MetronomeSound>
+      ariaLabel={t('metronome.sound')}
+      options={[
+        { value: 'woodblock', label: t('metronome.wood') },
+        { value: 'synth', label: t('metronome.click') },
+        { value: 'cowbell', label: t('metronome.bell') },
+      ]}
+      value={value}
+      disabled={disabled}
+      onChange={next => { if (next !== value) onChange(next); }}
+    />
+  );
+}

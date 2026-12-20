@@ -128,11 +128,11 @@ test.describe('Song Studio exact numeric level inputs & resets (#131)', () => {
     await expect(songVolReset).toBeDisabled();
     await expect(resetMixBtn).toBeDisabled();
 
-    // 4. Smart Metronome volume (0-200%) & sound reset
+    // 4. Metronome volume (0-200%) & sound reset
     const metVolInput = page.getByRole('textbox', { name: 'Metronome volume percentage' });
     await expect(metVolInput).toBeVisible();
     const metVolReset = page.getByRole('button', { name: 'Reset metronome volume to default' });
-    const metSoundSelect = page.getByLabel('Click');
+    const metSound = page.getByRole('radiogroup', { name: 'Metronome sound' });
     const metSoundReset = page.getByRole('button', { name: 'Reset metronome sound to default' });
 
     await expect(metVolInput).toHaveValue('100');
@@ -150,7 +150,8 @@ test.describe('Song Studio exact numeric level inputs & resets (#131)', () => {
     await metVolInput.press('Enter');
     await expect(metVolInput).toHaveValue('200');
 
-    await metSoundSelect.selectOption('cowbell');
+    await expect(metSound.getByRole('radio')).toHaveText(['Wood', 'Click', 'Bell']);
+    await metSound.getByRole('radio', { name: 'Bell' }).click();
     await expect(metSoundReset).toBeEnabled();
 
     await metVolReset.click();
@@ -158,7 +159,7 @@ test.describe('Song Studio exact numeric level inputs & resets (#131)', () => {
     await expect(metVolReset).toBeDisabled();
 
     await metSoundReset.click();
-    await expect(metSoundSelect).toHaveValue('woodblock');
+    await expect(metSound.getByRole('radio', { name: 'Wood' })).toBeChecked();
     await expect(metSoundReset).toBeDisabled();
 
     await assertLayoutAndControlGeometry(page, 'Song Studio exact levels (desktop dark)');
@@ -216,8 +217,8 @@ test.describe('Song Studio exact numeric level inputs & resets (#131)', () => {
       await expect(songVolInput).toHaveValue('100');
       await expect(bassInput).toHaveValue('100');
 
-      // Expand "Smart Metronome" disclosure and verify volume input & sound reset
-      await page.locator('summary', { hasText: /Smart Metronome/i }).click();
+      // Expand "Metronome" disclosure and verify volume input & sound reset
+      await page.locator('summary', { hasText: /Metronome/i }).click();
       const metVolInput = page.getByRole('textbox', { name: 'Metronome volume percentage' });
       await expect(metVolInput).toBeVisible();
       await metVolInput.click();

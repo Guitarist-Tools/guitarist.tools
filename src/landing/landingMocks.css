@@ -636,7 +636,7 @@
     block-size: 100%;
   }
 
-  /* Smart Metronome Card */
+  /* Metronome Card */
   .gms-metro-card {
     display: flex;
     flex-direction: column;
@@ -710,15 +710,6 @@
   .gms-field-lbl {
     font-size: 0.66rem;
     color: var(--text-muted);
-  }
-
-  .gms-select-pill {
-    padding: 0.18rem 0.55rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-elevated);
-    color: var(--text-primary);
-    font-size: 0.68rem;
   }
 
   .gms-adjust-grid {

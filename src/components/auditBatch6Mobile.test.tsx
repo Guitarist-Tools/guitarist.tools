@@ -489,13 +489,16 @@ describe('Batch 6 AUD-025 Mobile Studio guards, confirmation resets, & count-in 
           }}
           countInBars={1}
           onToggleClick={() => undefined}
+          onChangeSound={() => undefined}
           onChangeVolume={() => undefined}
           onChangeCountIn={() => undefined}
           onClose={() => undefined}
         />
       </I18nContext.Provider>,
     );
-    expect(html).toContain('Smart Click · 150 BPM');
+    expect(html).toContain('Metronome · 150 BPM');
+    expect(html).toContain(`aria-label="${en['metronome.sound']}"`);
+    expect(html).toContain('Bell');
     expect(html).toContain(`role="group" aria-label="${en['songs.countInLabel']}"`);
     expect(html).toMatch(/aria-pressed="false"[^>]*>Off</);
     expect(html).toMatch(/aria-pressed="true"[^>]*>1 bar</);

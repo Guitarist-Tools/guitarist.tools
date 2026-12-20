@@ -4,6 +4,7 @@ import { clickMeter } from '../../domain/metronomeGroups';
 import { studyPulses } from '../../domain/studyTimeline';
 import { meterKey, studyTickStride, withStudyAccent, withStudyGroups, withStudyPulseState, writtenMeters } from '../../domain/studyMetronome';
 import { useI18n } from '../../i18n/useI18n';
+import { MetronomeSoundPicker } from '../metronome/MetronomeControls';
 import { PulseControls } from '../metronome/StudioPulseEditor';
 import deck from '../metronome/MetronomeDeck.module.css';
 
@@ -16,12 +17,11 @@ interface Props {
   elapsedGroups?: number;
   activeTick?: number;
   disabled?: boolean;
+  hideSound?: boolean;
   expanded?: boolean;
 }
 
-const sounds = { woodblock: 'metronome.wood', synth: 'metronome.click', cowbell: 'metronome.bell' } as const;
-
-export const StudyMetronome = memo(function StudyMetronome({ value, meter, study, elapsedTicks, elapsedGroups, activeTick, expanded, onChange, disabled }: Props) {
+export const StudyMetronome = memo(function StudyMetronome({ value, meter, study, elapsedTicks, elapsedGroups, activeTick, expanded, onChange, disabled, hideSound }: Props) {
   const { t } = useI18n();
   const tickStride = useMemo(() => studyTickStride(study, meter), [study, meter]);
   const pulses = useMemo(() => studyPulses(value, meter, elapsedTicks, elapsedGroups, tickStride),
@@ -33,15 +33,10 @@ export const StudyMetronome = memo(function StudyMetronome({ value, meter, study
       onPulse={(tick, state) => onChange(withStudyPulseState(value, meter, tick, state, study))}
       grouping={{ ...clickMeter(meter, value.groupsByMeter), overrides: value.overrides[meterKey(meter)] ?? {},
         onApply: (entry, target) => onChange(withStudyGroups(value, target, entry, study)) }}
-      settings={<label>
+      settings={!hideSound && <div>
         {t('metronome.sound')}
-        <select value={value.sound} disabled={disabled} onChange={event => {
-          const sound = event.target.value;
-          if (sound === 'woodblock' || sound === 'synth' || sound === 'cowbell') onChange({ ...value, sound });
-        }}>
-          {Object.entries(sounds).map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}
-        </select>
-      </label>} />
+        <MetronomeSoundPicker value={value.sound} disabled={disabled} onChange={sound => onChange({ ...value, sound })} />
+      </div>} />
   </div>;
 });
 

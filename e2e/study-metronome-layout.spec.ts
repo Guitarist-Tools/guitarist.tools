@@ -12,7 +12,7 @@ test('exercise tempo, multipliers and nudges stay separate on narrow touch scree
     }));
   });
   await gotoAppRoute(page, '#/exercises?tab=study-guitar-articulation');
-  await page.getByRole('button', { name: 'Practice metronome', exact: true }).tap();
+  await page.getByRole('button', { name: 'Metronome', exact: true }).tap();
   const tempo = page.getByRole('spinbutton', { name: 'Tempo (BPM) · 1/4' });
   for (const width of [450, 320]) {
     await page.setViewportSize({ width, height: 852 });

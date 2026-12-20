@@ -14,13 +14,22 @@ test('native Gallop sends Studio pulses without changing sixteenth-note grading'
     return patches.findLast(pulses => pulses !== undefined);
   };
 
-  await button('Practice metronome').click();
+  await button('Metronome').click();
   const notes = page.getByRole('combobox', { name: 'Note value' });
   await notes.selectOption('eighth-triplet');
   await page.locator('button[data-tick="8"]').click();
   await expect.poll(async () => (await lastPulses())?.slice(0, 9)).toEqual([3, 0, 0, 0, 0, 0, 0, 0, 3]);
   await expect(button('Start')).toBeEnabled();
   await page.getByRole('main').press('Space');
+  await expect(notes).toBeDisabled();
+  const sound = page.getByRole('radiogroup', { name: 'Metronome sound' });
+  await expect(sound).toHaveCount(1);
+  await expect(page.getByRole('combobox', { name: 'Metronome sound' })).toHaveCount(0);
+  await sound.getByRole('radio', { name: 'Bell' }).click();
+  await expect.poll(async () => (await getTauriInvocations(page))
+    .filter(call => call.cmd === 'update_audio_params')
+    .map(call => (call.args?.patch as { soundType?: string })?.soundType)
+    .findLast(value => value !== undefined)).toBe('cowbell');
   await expect(notes).toBeDisabled();
   await emitTauriEvent(page, 'rhythm:step', {
     slotInBar: 0, barIndex: 0, audioTime: 1, barStartTime: 1, barDurationSec: 2,
@@ -54,8 +63,8 @@ test('native Gallop sends Studio pulses without changing sixteenth-note grading'
   await button('Stop').click();
   await page.getByRole('radiogroup', { name: 'Click Subdivision' }).getByRole('radio').first().click();
   await expect.poll(lastPulses).toEqual([]);
-  await expect(button('Practice metronome')).toHaveAttribute('aria-expanded', 'false');
-  await button('Practice metronome').click();
+  await expect(button('Metronome')).toHaveAttribute('aria-expanded', 'false');
+  await button('Metronome').click();
   await expect(notes).toHaveValue('half');
   errors.assertClean();
 });
@@ -65,7 +74,7 @@ test('web Gallop lights triplets between sixteenth-note slots and clears the pul
   const errors = attachErrorWatchers(page);
   await gotoAppRoute(page, '#/exercises?tab=gallop-sync');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
-  await button('Practice metronome').click();
+  await button('Metronome').click();
   await page.getByRole('combobox', { name: 'Note value' }).selectOption('eighth-triplet');
   await button('Start').click();
   await page.waitForFunction(() => {

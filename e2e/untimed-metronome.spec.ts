@@ -16,7 +16,7 @@ for (const [trainer, preview] of [
     }
     await gotoAppRoute(page, '#/exercises?tab=' + trainer);
     const button = (name: string) => page.getByRole('button', { name, exact: true });
-    const practice = button('Practice metronome');
+    const practice = button('Metronome');
     const meter = page.getByRole('combobox', { name: 'Time signature' });
     const tempo = page.getByRole('slider', { name: 'Tempo slider in BPM' });
     await expect(practice).toHaveAttribute('aria-expanded', 'false');

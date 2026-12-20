@@ -323,10 +323,9 @@ export const AdvancedHeatmap = memo(function AdvancedHeatmap({
           <span>BPM</span>
           <Button
             icon={playing ? 'stop' : 'play_arrow'}
-            aria-pressed={playing}
             onClick={toggleMetronome}
           >
-            {t('tools.metronome')}
+            {t(playing ? 'common.stop' : 'common.start')}
           </Button>
           <Button
             variant="primary"

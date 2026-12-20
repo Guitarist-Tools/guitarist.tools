@@ -115,6 +115,7 @@ import {
   type SpeedRampState,
 } from '../../domain/speedRamp';
 import { showAppToast } from '../ui/AppToast';
+import { MetronomeIcon } from '../metronome/MetronomeControls';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
@@ -2662,8 +2663,8 @@ export function StemMixer({
       </MobileDisclosure>
 
       <MobileDisclosure
-        label={t('songs.smartMetronomeBtn')}
-        icon="timer"
+        label={t('tools.metronome')}
+        icon={<MetronomeIcon />}
         summaryHint={metronomeSettings.enabled ? t('common.on') : t('common.off')}
       >
         <SmartMetronomeBar

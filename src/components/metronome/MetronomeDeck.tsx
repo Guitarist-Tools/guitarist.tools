@@ -15,6 +15,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { releasePointerFocus } from '../../utils/keyboardShortcuts';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { Button, Card } from '../ui/Primitives';
+import { MetronomeSoundPicker } from './MetronomeControls';
 import { MetronomeTempoControls } from './MetronomeTempoControls';
 import { StudioPulseEditor } from './StudioPulseEditor';
 import styles from './MetronomeDeck.module.css';
@@ -24,12 +25,6 @@ const SUBDIVISIONS: readonly { value: Subdivision; labelKey: TranslationKey; sho
   { value: 2, labelKey: 'metronome.eighth', short: '1/8' },
   { value: 3, labelKey: 'metronome.triplet', short: '1/8T' },
   { value: 4, labelKey: 'metronome.sixteenth', short: '1/16' },
-];
-
-const SOUNDS: readonly { value: MetronomeSound; labelKey: TranslationKey }[] = [
-  { value: 'woodblock', labelKey: 'metronome.wood' },
-  { value: 'synth', labelKey: 'metronome.click' },
-  { value: 'cowbell', labelKey: 'metronome.bell' },
 ];
 
 const { min: minBpm, max: maxBpm } = METRONOME_BPM_RANGE;
@@ -143,7 +138,6 @@ const MetronomeConfigRow = memo(function MetronomeConfigRow({
 }) {
   const { t } = useI18n();
   const subdivisionRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const soundRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   return (
     <div className={styles.configRow}>
@@ -194,32 +188,7 @@ const MetronomeConfigRow = memo(function MetronomeConfigRow({
           </label>
         )}
 
-        <div className={styles.chipGroup} role="radiogroup" aria-label={t('metronome.sound')}>
-          {SOUNDS.map((snd, idx) => {
-            const isSelected = soundType === snd.value;
-            return (
-              <button
-                key={snd.value}
-                ref={(el) => {
-                  soundRefs.current[idx] = el;
-                }}
-                type="button"
-                role="radio"
-                aria-checked={isSelected}
-                tabIndex={isSelected ? 0 : -1}
-                className={`${styles.chip} ${isSelected ? styles.chipActive : ''}`}
-                onClick={() => onSoundChange(snd.value)}
-                onKeyDown={(e) =>
-                  handleRadioGroupKeyDown(e, idx, SOUNDS, soundRefs.current, (next) =>
-                    onSoundChange(next.value),
-                  )
-                }
-              >
-                {t(snd.labelKey)}
-              </button>
-            );
-          })}
-        </div>
+        <MetronomeSoundPicker value={soundType} onChange={onSoundChange} />
       </div>
     </div>
   );

@@ -173,7 +173,7 @@ test('plays the fixed tempo from the chosen downbeat without overwriting an edit
   await tempo.press('Enter');
   await first.fill('0:00.320');
   await first.press('Enter');
-  await mixer('Smart Metronome').click();
+  await mixer('Metronome').click();
   await mixer('Count-In').click();
   const clock = await watchAudioClock(page);
   await mixer('Play').click();
@@ -303,7 +303,7 @@ test('shares song volume with the mixer while playing without changing the click
   expect(errors).toEqual([]);
 });
 
-test('shares click volume with Smart Metronome independently of grid edits', async ({ page }) => {
+test('shares click volume with Metronome independently of grid edits', async ({ page }) => {
   const { editor, button, saves, errors } = await openEditor(page);
   const slider = editor.getByRole('slider', { name: 'Click volume' });
   const volume = editor.getByRole('textbox', { name: 'Metronome volume percentage' });

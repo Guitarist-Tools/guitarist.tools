@@ -8,6 +8,7 @@ import {
 import type { SmartMetronomeSettings } from '../../tracks/types';
 import type { MultiTrackAudioController } from '../../tracks/useMultiTrackAudio';
 import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
+import { MetronomeSoundPicker } from '../metronome/MetronomeControls';
 import { PercentLevelInput } from './PercentLevelInput';
 import styles from './MobileStemMixer.module.css';
 
@@ -85,12 +86,13 @@ interface ClickSheetProps {
   readonly metronome: SmartMetronomeSettings;
   readonly countInBars: number;
   readonly onToggleClick: () => void;
+  readonly onChangeSound: (sound: SmartMetronomeSettings['soundType']) => void;
   readonly onChangeVolume: (vol: number) => void;
   readonly onChangeCountIn: (bars: number) => void;
   readonly onClose: () => void;
 }
 
-/** Slide-up bottom sheet for Smart Click metronome and bar count-in settings. */
+/** Slide-up bottom sheet for metronome and bar count-in settings. */
 export function MobileClickSheet({
   open,
   subscribeTime,
@@ -99,6 +101,7 @@ export function MobileClickSheet({
   metronome,
   countInBars,
   onToggleClick,
+  onChangeSound,
   onChangeVolume,
   onChangeCountIn,
   onClose,
@@ -110,16 +113,14 @@ export function MobileClickSheet({
     <MobileActionSheet
       open={open}
       onClose={onClose}
-      title={
-        bpm
-          ? t('songs.smartClickTitle', { bpm: t('songs.bpmValue', { bpm: Math.round(bpm) }) })
-          : t('songs.smartClickFallbackTitle')
-      }
+      title={bpm
+        ? `${t('tools.metronome')} · ${t('songs.bpmValue', { bpm: Math.round(bpm) })}`
+        : t('tools.metronome')}
     >
       <div className={styles.sheetSection}>
         <div className={styles.sheetToggleRow}>
           <span className={styles.sheetLabel}>
-            {hasBeatMap ? t('songs.smartBeatSyncedClick') : t('songs.beatMapUnavailable')}
+            {hasBeatMap ? t('songs.clickShort') : t('songs.beatMapUnavailable')}
           </span>
           <button
             type="button"
@@ -130,6 +131,11 @@ export function MobileClickSheet({
           >
             {metronome.enabled ? t('common.on') : t('common.off')}
           </button>
+        </div>
+
+        <div className={styles.sheetToggleRow}>
+          <span className={styles.sheetLabel}>{t('metronome.sound')}</span>
+          <MetronomeSoundPicker value={metronome.soundType} onChange={onChangeSound} />
         </div>
 
         <div className={styles.sheetSliderRow}>

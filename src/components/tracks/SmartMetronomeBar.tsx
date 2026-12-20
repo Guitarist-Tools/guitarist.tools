@@ -15,11 +15,11 @@ import type {
   TempoMultiplier,
 } from '../../tracks/types';
 import { Badge, Button, Card, ModalDialog, SegmentedControl } from '../ui/Primitives';
+import { MetronomeIcon, MetronomeSoundPicker } from '../metronome/MetronomeControls';
 import { suggestFixedTempo } from '../../tracks/suggestFixedTempo';
 import { FixedMetronomeControls } from './FixedMetronomeControls';
 import { LevelResetButton, PercentLevelInput } from './PercentLevelInput';
 import { useI18n } from '../../i18n/useI18n';
-import type { TranslationKey } from '../../i18n/locales/en';
 import pageStyles from '../../pages/TrackExtractionPage.module.css';
 import styles from './SmartMetronomeBar.module.css';
 
@@ -57,12 +57,6 @@ const DEFAULT_METRONOME_SOUND: MetronomeSound = 'woodblock';
 const DEFAULT_METRONOME_VOLUME_PCT = Math.round(
   DEFAULT_TRACK_STUDIO_PREFS.smartMetronomeVolume * 100,
 );
-
-const SOUND_OPTIONS: readonly { readonly value: MetronomeSound; readonly labelKey: TranslationKey }[] = [
-  { value: 'woodblock', labelKey: 'songs.soundWoodblock' },
-  { value: 'synth', labelKey: 'songs.soundSynth' },
-  { value: 'cowbell', labelKey: 'songs.soundCowbell' },
-];
 
 function AnalysisErrorBanner({ message }: { readonly message: string }) {
   return (
@@ -161,31 +155,12 @@ const BeatAudioControls = memo(function BeatAudioControls({
   readonly onSettingsChange: (patch: Partial<SmartMetronomeSettings>) => void;
 }) {
   const { t } = useI18n();
-  const soundId = useId();
 
   return (
     <div className={styles.rightGroup}>
       <MetronomeVolume volume={settings.volume} onChange={volume => onSettingsChange({ volume })} />
       <div className={styles.controlField}>
-        <label htmlFor={soundId} className={styles.fieldLabel}>
-          {t('songs.clickShort')}
-        </label>
-        <select
-          id={soundId}
-          className={`${styles.compactSelect} ${
-            settings.soundType !== DEFAULT_METRONOME_SOUND ? styles.compactSelectModified : ''
-          }`}
-          value={settings.soundType}
-          onChange={(event) =>
-            onSettingsChange({ soundType: event.target.value as MetronomeSound })
-          }
-        >
-          {SOUND_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {t(opt.labelKey)}
-            </option>
-          ))}
-        </select>
+        <MetronomeSoundPicker value={settings.soundType} onChange={soundType => onSettingsChange({ soundType })} />
         <LevelResetButton
           disabled={settings.soundType === DEFAULT_METRONOME_SOUND}
           ariaLabel={t('songs.resetMetronomeSoundAria')}
@@ -446,7 +421,7 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
       <Card className={styles.bar}>
         <div className={styles.detectPrompt}>
           <div className={styles.detectCopy}>
-            <span className={styles.detectTitle}>{t('songs.smartMetronomeHeading')}</span>
+            <span className={styles.detectTitle}>{t('tools.metronome')}</span>
             <span className={styles.detectSub}>
               {t(isLoadingBeatMap ? 'songs.checkingBeatMap' : 'songs.detectBeatsDesc')}
             </span>
@@ -477,10 +452,8 @@ export const SmartMetronomeBar = memo(function SmartMetronomeBar({
             aria-pressed={settings.enabled}
             onClick={() => onSettingsChange({ enabled: !settings.enabled })}
           >
-            <span className="material-symbols-outlined" aria-hidden="true">
-              {settings.enabled ? 'volume_up' : 'music_note'}
-            </span>
-            <span>{t('songs.smartMetronomeBtn')}</span>
+            <MetronomeIcon />
+            <span>{t('tools.metronome')}</span>
           </button>
 
           {modeSelector}

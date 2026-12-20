@@ -50,6 +50,7 @@ import {
 } from './MobileStemMixerSheets';
 import { MobileVerticalFader } from './MobileVerticalFader';
 import { MobileWaveformBar } from './MobileWaveformBar';
+import { MetronomeIcon } from '../metronome/MetronomeControls';
 import styles from './MobileStemMixer.module.css';
 
 interface MobileStemMixerProps {
@@ -971,16 +972,15 @@ export function MobileStemMixer({
 
             <button
               type="button"
-              className={`${styles.dockPill} ${metronome.enabled || countInBars > 0 ? styles.dockPillActive : ''}`}
+              className={`${styles.dockPill} ${metronome.enabled ? styles.dockPillActive : ''}`}
               aria-haspopup="dialog"
+              title={t('tools.metronome')}
               aria-expanded={activeSheet === 'click'}
               onClick={() => setActiveSheet('click')}
             >
-              <span className="material-symbols-outlined" aria-hidden="true">timer</span>
-              <span>{metronome.enabled ? t('common.on') : t('songs.clickShort')}</span>
-              <span className="sr-only">
-                {metronome.enabled ? t('songs.metronomeClickSr') : t('songs.metronomeSr')}
-              </span>
+              <MetronomeIcon />
+              <span className="sr-only">{t('tools.metronome')} </span>
+              <span>{t(metronome.enabled ? 'common.on' : 'common.off')}</span>
             </button>
           </>
         )}
@@ -1005,6 +1005,7 @@ export function MobileStemMixer({
         metronome={metronome}
         countInBars={countInBars}
         onToggleClick={() => setMetronome((prev) => ({ ...prev, enabled: !prev.enabled }))}
+        onChangeSound={soundType => setMetronome(prev => ({ ...prev, soundType }))}
         onChangeVolume={(volume) => setMetronome((prev) => ({ ...prev, volume }))}
         onChangeCountIn={handleChangeCountIn}
         onClose={() => setActiveSheet(null)}

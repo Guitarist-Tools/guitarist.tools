@@ -16,13 +16,18 @@ vi.mock('./audioContext', () => ({
     }),
   }),
 }));
-vi.mock('./guitarSampleBank', () => ({ getGuitarDiSampleBank: () => ({ preload: async () => {} }) }));
+const rig = vi.hoisted(() => ({
+  create: vi.fn(), preload: vi.fn(async () => {}), rebuild: vi.fn(), setOutputGate: vi.fn(), dispose: vi.fn(),
+}));
+vi.mock('./guitarSampleBank', () => ({ getGuitarDiSampleBank: () => ({ preload: rig.preload }) }));
 vi.mock('./pedalboardGraph', () => ({
   PedalboardAudioChain: class {
+    constructor() { rig.create(); }
     setVolume = vi.fn();
-    setOutputGate = vi.fn();
+    setOutputGate = rig.setOutputGate;
     setNamStatusListener = vi.fn();
-    rebuild = vi.fn();
+    rebuild = rig.rebuild;
+    dispose = rig.dispose;
     waitUntilReady = async () => {};
   },
 }));
@@ -109,6 +114,8 @@ describe('Reading view playback', () => {
     expect(cursor.mock.calls.map(([bar, step]) => [bar, step])).toEqual([[1, 1], [0, 3]]);
     expect(tick.mock.calls).toEqual([[12]]);
     expect(pluck).not.toHaveBeenCalled();
+    expect(rig.create).not.toHaveBeenCalled();
+    expect(rig.preload).not.toHaveBeenCalled();
     engine.stop();
   });
 
@@ -131,8 +138,11 @@ describe('Reading view playback', () => {
     await vi.advanceTimersByTimeAsync(1970);
     expect(clickTimes()).toEqual([0, 500, 1000, 1500, 2000]);
     expect(pluck).not.toHaveBeenCalled();
+    expect(rig.create).not.toHaveBeenCalled();
     engine.configure(config);
     engine.configure(config);
+    expect(rig.create).toHaveBeenCalledOnce();
+    expect(rig.setOutputGate).toHaveBeenCalledWith(true, expect.any(Number));
     await vi.advanceTimersByTimeAsync(100);
     expect(pluck.mock.calls.map(([midi, time]) => [midi, time])).toEqual([[69, 3.06]]);
     expect(cursor).toHaveBeenCalledOnce();
@@ -163,13 +173,45 @@ describe('Reading view playback', () => {
     await vi.advanceTimersByTimeAsync(70);
     expect(pluck).toHaveBeenCalledTimes(2);
     engine.configure({ ...config, activeTrackMuted: true });
+    expect(rig.dispose).toHaveBeenCalledOnce();
     pluck.mockClear();
     engine.configure(config);
+    expect(rig.create).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(100);
     expect(pluck.mock.calls.map(([midi, time]) => [midi, time])).toEqual([[59, 1.096]]);
     expect(clickTimes()).toEqual([0]);
     expect(cursor).toHaveBeenCalledOnce();
     engine.stop();
+  });
+
+  it('uses the latest backing choice if toggled during asynchronous startup', async () => {
+    const engine = new TabPlaybackEngine();
+    const config = {
+      ...options, bars: [createEmptyBar(0, 4, 4)],
+      readerPractice: {
+        sourceBpm: 120, countInBars: 0,
+        pulsesForBar: () => [{ fraction: 0, tick: 0, state: 'accent' }] as const,
+      },
+    };
+    engine.configure(config);
+    engine.start();
+    engine.configure({ ...config, activeTrackMuted: true });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(rig.dispose).toHaveBeenCalledOnce();
+    expect(rig.setOutputGate).not.toHaveBeenCalled();
+    expect(clickTimes()).toEqual([0]);
+    engine.stop();
+
+    const pedalboard = { ...options.pedalboard, pedals: [] };
+    engine.start();
+    engine.configure({ ...config, pedalboard });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(rig.rebuild).toHaveBeenLastCalledWith(pedalboard);
+    expect(rig.setOutputGate).toHaveBeenCalledWith(true, expect.any(Number));
+    expect(clickTimes()).toEqual([0, 100]);
+    engine.stop();
+    engine.configure(config);
+    expect(rig.rebuild).toHaveBeenCalledTimes(2);
   });
 
   it('follows the current pulse subscription when the panel opens mid-step', async () => {

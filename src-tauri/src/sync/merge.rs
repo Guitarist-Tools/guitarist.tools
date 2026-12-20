@@ -383,6 +383,14 @@ fn reader_settings(raw: &Value) -> Option<Value> {
             clean.insert(key.to_owned(), Value::Bool(flag));
         }
     }
+    if let Some(rig) = raw["playbackRig"].as_str()
+        && (matches!(rig, "global" | "clean")
+            || rig
+                .strip_prefix("preset:")
+                .is_some_and(|id| !id.trim().is_empty()))
+    {
+        clean.insert("playbackRig".to_owned(), Value::from(rig));
+    }
     for (key, min, max) in [("countIn", 0, 8), ("bpm", 20, 400), ("speed", 25, 150)] {
         if let Some(n) = practice_integer(&raw[key], min, max) {
             clean.insert(key.to_owned(), Value::from(n));
@@ -1752,6 +1760,34 @@ mod tests {
             let (again, repeated) = merge_practice_documents(&merged, a);
             assert_eq!(again["tabPracticeById"], expected);
             assert_eq!(repeated.changed_tab_practice, 0);
+        }
+    }
+
+    #[test]
+    fn tab_playback_rigs_sync_by_id_and_ignore_invalid_choices() {
+        let before = "2026-12-01T00:00:00Z";
+        let now = "2026-12-01T00:00:00.001Z";
+        let prior = json!({ "tabPracticeById": {
+            "a": {"updatedAtIso": before, "settings": {"playbackRig": "preset:user:1"}},
+            "b": {"updatedAtIso": before, "settings": {"playbackRig": "clean"}}
+        }});
+        let next = json!({ "tabPracticeById": {
+            "a": {"updatedAtIso": now, "settings": {"playbackRig": "preset: \t"}},
+            "b": {"updatedAtIso": now, "settings": {"playbackRig": "global"}},
+            "c": {"updatedAtIso": now, "settings": {"playbackRig": "clean", "backing": false}},
+            "d": {"updatedAtIso": now, "settings": {"playbackRig": "preset:"}},
+            "e": {"updatedAtIso": now, "settings": {"playbackRig": "other"}},
+            "f": {"updatedAtIso": now, "settings": {"playbackRig": true, "click": false}}
+        }});
+        let expected = json!({
+            "a": prior["tabPracticeById"]["a"],
+            "b": next["tabPracticeById"]["b"],
+            "c": next["tabPracticeById"]["c"],
+            "f": {"updatedAtIso": now, "settings": {"click": false}}
+        });
+        for (a, b) in [(&prior, &next), (&next, &prior)] {
+            let (merged, _) = merge_practice_documents(a, b);
+            assert_eq!(merged["tabPracticeById"], expected);
         }
     }
 

@@ -37,7 +37,11 @@ A blank exercise starts with no modules, click or count-in. You can save just a 
 - **Modules → Metronome** saves the pattern with the exercise. It can be the only module.
 - **Practice metronome** adds a temporary click for the current session. Open **Metronome** on an exercise with a saved pattern to adjust it for this run.
 
-In **My Tabs → Reading view**, **Click** and **Play backing** stay visible. Expand **Metronome** to edit pulses or reset practice settings. Paired devices sync the mix, pattern, accent groups, sound, count-in, loop toggle, BPM and speed for each tab across its parts. The score stays unchanged.
+In **My Tabs → Reading view**, turn off **Play backing** to silence the written part and its effects. **Click**, count-in and live monitoring work independently.
+
+**Playback rig** defaults to **Follow global**. The part plays clean when the global rig is off and uses the live rig’s settings when it’s on. Choose **Clean** or a preset to override that sound for this tab without changing your live input. If a preset is missing on a paired device, the part plays clean until the preset is available.
+
+Expand **Metronome** to edit pulses or reset practice settings. Paired devices sync the mix, playback rig choice, pattern, accent groups, sound, count-in, loop toggle, BPM and speed for each tab across its parts. The score stays unchanged.
 
 **Accent groups** works the same in **Tools → Metronome**, the tab reader and exercise metronomes. In 7/8, type `3,2,2` or `3+2+2` and press Enter or leave the field. Only pulses 1, 4 and 6 sound. This replaces dot edits for that time signature. An incomplete or invalid grouping leaves playback unchanged.
 

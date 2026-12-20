@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialPracticeData, normalizePracticeData, serializePracticeMetadata } from '../state/storage';
 import { parseBackup, serializeBackup } from './backup';
 import { createDefaultTabLibrary } from './tabBuilder';
-import { applyTabPractice, mergeTabPractice, normalizeTabPractice } from './tabPractice';
+import { applyTabPractice, mergeTabPractice, normalizeTabPractice, type TabPracticeSettings } from './tabPractice';
 
 const stamp = '2026-12-01T00:00:00.000Z';
 const now = Date.parse(stamp);
@@ -15,8 +15,9 @@ describe('tab reader settings', () => {
     const library = createDefaultTabLibrary();
     const id = library.tabs[0]!.id;
     const initial = createInitialPracticeData();
-    const settings = {
+    const settings: TabPracticeSettings = {
       click: false, backing: true, countIn: 0, loop: false, bpm: 110, speed: 75, metronome: pattern,
+      playbackRig: 'preset:user:1',
       groupsByMeter: { '7/8': [3, 2, 2], '5/4': [2, 3] },
     };
     const first = applyTabPractice(initial, id, settings, now);
@@ -38,6 +39,19 @@ describe('tab reader settings', () => {
     expect(result.ok && result.data.tabPracticeById).toEqual(data.tabPracticeById);
     const legacy = parseBackup(serializeBackup(initial, library), data);
     expect(legacy.ok && legacy.data.tabPracticeById).toBeUndefined();
+  });
+
+  it('keeps explicit playback choices and ignores invalid rigs without losing the mix', () => {
+    for (const playbackRig of ['global', 'clean', 'preset:user:1']) {
+      const row = { updatedAtIso: stamp, settings: { playbackRig } };
+      expect(normalizeTabPractice({ a: row })).toEqual({ a: row });
+    }
+    for (const playbackRig of ['preset:', 'preset: \t', 'preset:\u0085', 'other', true, null]) {
+      expect(normalizeTabPractice({
+        a: { updatedAtIso: stamp, settings: { playbackRig } },
+        b: { updatedAtIso: stamp, settings: { playbackRig, click: false } },
+      })).toEqual({ b: { updatedAtIso: stamp, settings: { click: false } } });
+    }
   });
 
   it('keeps only valid groupings keyed by a canonical time signature', () => {

@@ -37,8 +37,15 @@ export function RoutineSwitcher({
   const list = useRef<HTMLUListElement>(null);
   const toggledPin = useRef<HTMLButtonElement | null>(null);
   const entries = useMemo(
-    () => indexRoutines(workouts, data.sessions, data.pinnedRoutineIds, t('builder.untitledRoutine')),
-    [workouts, data.sessions, data.pinnedRoutineIds, t],
+    () =>
+      indexRoutines(
+        workouts,
+        data.sessions,
+        data.pinnedRoutineIds,
+        t('builder.untitledRoutine'),
+        data.practiceActivities,
+      ),
+    [workouts, data.sessions, data.pinnedRoutineIds, data.practiceActivities, t],
   );
   const results = useMemo(() => searchRoutines(entries, query, sort, locale), [entries, query, sort, locale]);
   const terms = routineSearchKey(query).split(' ').filter(Boolean);

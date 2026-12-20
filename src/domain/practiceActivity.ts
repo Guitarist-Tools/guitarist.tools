@@ -18,6 +18,19 @@ export type PracticeCategoryKey =
   | 'songs'
   | 'workout';
 
+export type RhythmSubdivisionKey = '1' | 'e' | '&' | 'a';
+
+export interface SubdivisionTimingStat {
+  /** Total expected or stray attempts evaluated on this beat subdivision. */
+  attempts: number;
+  /** On-grid hits (`tight` + `close`). */
+  hits: number;
+  /** Tight studio-pocket hits (`<= 25ms`). */
+  tightHits: number;
+  /** Average signed timing offset in ms for matched hits on this subdivision. */
+  avgOffsetMs?: number;
+}
+
 export interface PracticeActivityMetrics {
   /** Revision pinned at the start of this study run. */
   studyRevision?: string;
@@ -71,6 +84,8 @@ export interface PracticeActivityMetrics {
   usedSpeedRamp?: boolean;
   /** Top weak/missed specific targets in this run (e.g., chord name, beat slot, bend interval). */
   missedTargets?: Record<string, number>;
+  /** Per-subdivision rhythm timing accuracy and drift (1, e, &, a) for gallop & strumming drills. */
+  subdivisionStats?: Partial<Record<RhythmSubdivisionKey, SubdivisionTimingStat>>;
   /** Human-readable contextual note (pattern, interval, section, tuning, etc.). */
   detail?: string;
 }
@@ -159,6 +174,43 @@ function sanitizeMissedTargets(raw: unknown): Record<string, number> | undefined
 }
 
 const SIXTEENTH_SUB_LABELS = ['', 'e', '&', 'a'] as const;
+const VALID_SUBDIVISION_KEYS: readonly RhythmSubdivisionKey[] = ['1', 'e', '&', 'a'];
+
+/** Maps a 0-based 16th-note bar slot (0..15) to its beat subdivision key ("1", "e", "&", or "a"). */
+export function formatSubdivisionKey(slotInBar: number): RhythmSubdivisionKey {
+  const normalized = ((Math.floor(slotInBar) % 4) + 4) % 4;
+  return VALID_SUBDIVISION_KEYS[normalized] ?? '1';
+}
+
+function sanitizeSubdivisionStats(
+  raw: unknown,
+): Partial<Record<RhythmSubdivisionKey, SubdivisionTimingStat>> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const input = raw as Record<string, unknown>;
+  const out: Partial<Record<RhythmSubdivisionKey, SubdivisionTimingStat>> = {};
+  let count = 0;
+
+  for (const key of VALID_SUBDIVISION_KEYS) {
+    const entry = input[key];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const rec = entry as Record<string, unknown>;
+    const attempts = cleanFinite(rec.attempts, 1, 100_000);
+    if (attempts === undefined) continue;
+    const roundedAttempts = Math.round(attempts);
+    const hits = Math.round(cleanFinite(rec.hits, 0, roundedAttempts) ?? 0);
+    const tightHits = Math.round(cleanFinite(rec.tightHits, 0, hits) ?? 0);
+    const avgOffsetMs = cleanFinite(rec.avgOffsetMs, -500, 500);
+    out[key] = {
+      attempts: roundedAttempts,
+      hits,
+      tightHits,
+      ...(avgOffsetMs !== undefined ? { avgOffsetMs: Math.round(avgOffsetMs * 10) / 10 } : {}),
+    };
+    count += 1;
+  }
+
+  return count > 0 ? out : undefined;
+}
 
 /** Formats a 0-based 16th-note bar slot (0..15) as musical count notation ("1", "1e", "1&", "1a", ...). */
 export function formatSixteenthSlotLabel(slotInBar: number): string {
@@ -279,6 +331,9 @@ export function sanitizePracticeMetrics(raw: unknown): PracticeActivityMetrics {
 
   const missedTargets = sanitizeMissedTargets(m.missedTargets);
   if (missedTargets) out.missedTargets = missedTargets;
+
+  const subdivisionStats = sanitizeSubdivisionStats(m.subdivisionStats);
+  if (subdivisionStats) out.subdivisionStats = subdivisionStats;
 
   const detail = cleanOptionalString(m.detail, 140);
   if (detail) out.detail = detail;

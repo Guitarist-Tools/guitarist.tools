@@ -8,6 +8,7 @@ import {
 } from './exerciseAnalytics';
 import {
   buildExercisePatternInsights,
+  buildRhythmProgressionSummary,
   buildTimingPitchDiagnostics,
   buildWeakSpotHotspots,
 } from './exerciseDiagnostics';
@@ -137,6 +138,10 @@ describe('practiceActivity extended telemetry sanitization & helpers', () => {
         tightHitPct: 76.4,
         earlyHitPct: 112,
         missedTargets: { ...rawTargets, '': 5, BadNeg: -4 },
+        subdivisionStats: {
+          '1': { attempts: 20, hits: 19, tightHits: 16, avgOffsetMs: -3.26 },
+          a: { attempts: 20, hits: 14, tightHits: 8, avgOffsetMs: 14.84 },
+        },
       },
     });
     expect(clean).not.toBeNull();
@@ -146,6 +151,10 @@ describe('practiceActivity extended telemetry sanitization & helpers', () => {
     expect(Object.keys(clean!.metrics.missedTargets ?? {})).toHaveLength(12);
     expect(clean!.metrics.missedTargets?.Chord15).toBe(16);
     expect(clean!.metrics.missedTargets?.BadNeg).toBeUndefined();
+    expect(clean!.metrics.subdivisionStats).toEqual({
+      '1': { attempts: 20, hits: 19, tightHits: 16, avgOffsetMs: -3.3 },
+      a: { attempts: 20, hits: 14, tightHits: 8, avgOffsetMs: 14.8 },
+    });
 
     const base = createInitialPracticeData();
     const raw = serializeBackup({ ...base, practiceActivities: [clean!] });
@@ -156,6 +165,7 @@ describe('practiceActivity extended telemetry sanitization & helpers', () => {
       expect(m.timingStdDevMs).toBe(18.5);
       expect(m.tightHitPct).toBe(76.4);
       expect(m.missedTargets?.Chord15).toBe(16);
+      expect(m.subdivisionStats?.a).toEqual({ attempts: 20, hits: 14, tightHits: 8, avgOffsetMs: 14.8 });
     }
   });
 });
@@ -490,5 +500,85 @@ describe('exerciseDiagnostics & pattern coaching insights', () => {
       buildPracticeItemSummaries(bendOnly),
     );
     expect(overviewInsights.some((i) => i.kind === 'pitch-tendency')).toBe(true);
+  });
+
+  it('detects gallop strumming progression from tight-hit & timing-spread tightening even at steady BPM', () => {
+    const steadyBpmGallops = [
+      makeEntry({
+        id: 'g1',
+        endedAtIso: '2026-12-01T10:00:00.000Z',
+        metrics: {
+          bpm: 140,
+          accuracyPct: 86,
+          tightHitPct: 48,
+          timingStdDevMs: 24,
+          avgTimingOffsetMs: -6,
+          subdivisionStats: {
+            '1': { attempts: 40, hits: 39, tightHits: 30, avgOffsetMs: -2 },
+            '&': { attempts: 40, hits: 36, tightHits: 22, avgOffsetMs: -6 },
+            a: { attempts: 40, hits: 28, tightHits: 10, avgOffsetMs: -14 },
+          },
+        },
+      }),
+      makeEntry({
+        id: 'g2',
+        endedAtIso: '2026-12-03T10:00:00.000Z',
+        metrics: {
+          bpm: 140,
+          accuracyPct: 87,
+          tightHitPct: 54,
+          timingStdDevMs: 20,
+          avgTimingOffsetMs: -5,
+          subdivisionStats: {
+            '1': { attempts: 40, hits: 39, tightHits: 32, avgOffsetMs: -1 },
+            '&': { attempts: 40, hits: 37, tightHits: 24, avgOffsetMs: -4 },
+            a: { attempts: 40, hits: 30, tightHits: 14, avgOffsetMs: -11 },
+          },
+        },
+      }),
+      makeEntry({
+        id: 'g3',
+        endedAtIso: '2026-12-05T10:00:00.000Z',
+        metrics: {
+          bpm: 140,
+          accuracyPct: 88,
+          tightHitPct: 72,
+          timingStdDevMs: 14,
+          avgTimingOffsetMs: -3,
+        },
+      }),
+      makeEntry({
+        id: 'g4',
+        endedAtIso: '2026-12-07T10:00:00.000Z',
+        metrics: {
+          bpm: 140,
+          accuracyPct: 89,
+          tightHitPct: 80,
+          timingStdDevMs: 11,
+          avgTimingOffsetMs: -2,
+        },
+      }),
+    ];
+
+    const overview = buildExerciseMasteryOverview(
+      steadyBpmGallops,
+      steadyBpmGallops,
+      now,
+      new Set(['gallop-sync']),
+    );
+    expect(overview.exercises[0]?.trend).toBe('improving');
+    expect(overview.exercises[0]?.avgTightHitPct).toBe(63.5);
+
+    const progression = buildRhythmProgressionSummary(steadyBpmGallops);
+    expect(progression).not.toBeNull();
+    expect(progression!.tightHitDeltaPct).toBe(25);
+    expect(progression!.stdDevImprovementMs).toBe(9.5);
+    expect(progression!.weakestSubdivision?.key).toBe('a');
+    expect(progression!.weakestSubdivision?.accuracyPct).toBe(73);
+
+    const diag = buildTimingPitchDiagnostics(steadyBpmGallops);
+    expect(diag.timing?.stdDevImprovementMs).toBe(9.5);
+    expect(diag.timing?.tightHitDeltaPct).toBe(25);
+    expect(diag.timing?.subdivisions.map((s) => s.key)).toEqual(['1', '&', 'a']);
   });
 });

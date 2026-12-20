@@ -388,7 +388,7 @@ export default function WorkoutsPage() {
   });
 
   const activeStats = selectedWorkout
-    ? getRoutinePlayStats(selectedWorkout.id, data.sessions)
+    ? getRoutinePlayStats(selectedWorkout.id, data.sessions, data.practiceActivities)
     : null;
   const activeExactMin = selectedWorkout ? getWorkoutExactDurationMin(selectedWorkout) : 0;
   const isSelectedToday = Boolean(

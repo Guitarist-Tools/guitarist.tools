@@ -39,11 +39,14 @@ interface WorkoutsStatsTabProps {
     readonly pb: string;
     readonly latest: string;
     readonly goal: string;
+    readonly tightShort?: string;
+    readonly drillIn?: string;
   };
   readonly onSetActiveToday: (workoutId: string) => void;
   readonly onEditWorkout: (workoutId: string) => void;
   readonly onRunWorkout: (workoutId: string) => void;
   readonly onInspectWorkout: (workoutId: string) => void;
+  readonly onInspectItem?: (itemId: string) => void;
   readonly onOpenBuilder: () => void;
 }
 
@@ -58,6 +61,7 @@ export function WorkoutsStatsTab({
   onEditWorkout,
   onRunWorkout,
   onInspectWorkout,
+  onInspectItem,
   onOpenBuilder,
 }: WorkoutsStatsTabProps) {
   const columns = useMemo<SortableColumn<RoutinePlayStats>[]>(
@@ -198,18 +202,47 @@ export function WorkoutsStatsTab({
           <p className={styles.sectionSub}>{labels.noBpmLogs}</p>
         ) : (
           <ul className={styles.list}>
-            {bpmRecords.map((rec) => (
-              <li key={rec.exerciseId} className={styles.listRow}>
-                <div>
-                  <div className={styles.rowTitle}>{rec.title}</div>
-                  <div className={`${styles.rowMeta} mono-tabular`}>
-                    {labels.pb} {rec.bestBpm} BPM · {labels.latest} {rec.latestBpm} BPM · {rec.logCount}×
-                    {rec.targetBpm ? ` · ${labels.goal} ${rec.targetBpm} BPM` : ''}
+            {bpmRecords.map((rec) => {
+              const canInspect = Boolean(rec.itemId && onInspectItem);
+              return (
+                <li key={rec.exerciseId} className={styles.listRow}>
+                  <div>
+                    {canInspect ? (
+                      <button
+                        type="button"
+                        className={styles.rowTitleBtn}
+                        onClick={() => onInspectItem!(rec.itemId!)}
+                      >
+                        {rec.title}
+                      </button>
+                    ) : (
+                      <div className={styles.rowTitle}>{rec.title}</div>
+                    )}
+                    <div className={`${styles.rowMeta} mono-tabular`}>
+                      {labels.pb} {rec.bestBpm} BPM · {labels.latest} {rec.latestBpm} BPM · {rec.logCount}×
+                      {rec.targetBpm ? ` · ${labels.goal} ${rec.targetBpm} BPM` : ''}
+                      {rec.avgAccuracyPct != null ? ` · ${Math.round(rec.avgAccuracyPct)}%` : ''}
+                      {rec.avgTightHitPct != null
+                        ? ` · ${Math.round(rec.avgTightHitPct)}% ${labels.tightShort ?? 'tight'}`
+                        : ''}
+                      {rec.avgTimingStdDevMs != null ? ` · ±${rec.avgTimingStdDevMs.toFixed(0)}ms` : ''}
+                    </div>
                   </div>
-                </div>
-                <BpmSparkline entries={rec.history} targetBpm={rec.targetBpm} />
-              </li>
-            ))}
+                  <div className={styles.actionsCell}>
+                    <BpmSparkline entries={rec.history} targetBpm={rec.targetBpm} />
+                    {canInspect && labels.drillIn && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => onInspectItem!(rec.itemId!)}
+                      >
+                        {labels.drillIn}
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </Card>

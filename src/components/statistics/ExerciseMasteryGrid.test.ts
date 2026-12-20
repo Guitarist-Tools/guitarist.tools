@@ -79,6 +79,7 @@ function makeCard(overrides: Partial<ExerciseMasteryCard>): ExerciseMasteryCard 
     breakdownBpm: null,
     avgTimingOffsetMs: null,
     avgTimingStdDevMs: null,
+    avgTightHitPct: null,
     avgPitchErrorCents: null,
     avgLegatoPurityPct: null,
     peakNotesPerSec: null,

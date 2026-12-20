@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { groupPulseEdits } from './metronomeGroups';
 import {
   DEFAULT_STUDIO_METRONOME_PATTERN, STUDIO_METERS, STUDIO_NOTES, STUDIO_NOTE_TICKS,
-  normalizeStudioPattern, studioBarTicks, studioNotesPerBeat, studioPulses, studioTempoNote,
+  normalizeStudioPattern, studioBarTicks, studioMeter, studioNotesPerBeat, studioPulses, studioTempoNote,
   withStudioAccent, withStudioPulseState,
   type StudioMeter, type StudioMetronomePattern,
 } from './studioMetronome';
@@ -25,6 +26,46 @@ describe('Studio pulse grid', () => {
       for (let tick = 0; tick < studioBarTicks(meter); tick += 12) {
         expect(pulses.some((pulse) => pulse.tick === tick)).toBe(true);
       }
+    }
+  });
+
+  it('keeps custom groups through reloads, pulse edits and accent changes', () => {
+    const p = normalizeStudioPattern({ meter: '7/8', groups: [3, 2, 2], note: 'eighth', accent: 1 });
+    expect(studioMeter(p)).toEqual({ unit: 8, groups: [3, 2, 2] });
+    expect(studioPulses(p).filter(pulse => pulse.state === 'accent').map(pulse => pulse.tick))
+      .toEqual([0, 36, 60]);
+    const muted = withStudioPulseState(p, 36, 'off');
+    expect(withStudioPulseState(muted, 36, 'accent')).toEqual(p);
+    const sparse = { ...p, note: 'half', accent: 'none', overrides: { 24: 'accent', 36: 'normal' } } as const;
+    expect(withStudioAccent(sparse, 1).overrides).toEqual({ 24: 'normal', 36: 'accent' });
+  });
+
+  it('retains every other accent across 7/8 bars even when the note value is a quarter', () => {
+    const groups = [3, 2, 2];
+    const p = pattern({ meter: '7/8', groups, note: 'quarter', accent: 2 });
+    const apply = (entry: number[] | 'x') => ({ ...p, overrides: groupPulseEdits(entry, p, studioMeter(p)) });
+    const grouped = normalizeStudioPattern(apply(groups));
+    const filled = withStudioAccent(apply('x'), 2);
+    for (const value of [grouped, filled]) {
+      const accents = (bar: number) => studioPulses(value, bar).filter(p => p.state === 'accent').map(p => p.tick);
+      expect(accents(0)).toEqual([0, 60]);
+      expect(accents(1)).toEqual([36]);
+    }
+  });
+
+  it('carries interval accents across the custom number of groups per bar', () => {
+    const p = pattern({ meter: '6/8', groups: [2, 2, 2], note: 'eighth', accent: 2 });
+    const accents = (bar: number) => studioPulses(p, bar).filter(p => p.state === 'accent').map(p => p.tick);
+    expect(accents(0)).toEqual([0, 48]);
+    expect(accents(1)).toEqual([24]);
+  });
+
+  it('discards malformed saved groups while keeping the meter and dot edits', () => {
+    const p = pattern({ meter: '7/8', note: 'eighth', overrides: { 12: 'off' } });
+    for (const groups of [null, '3+2+2', [], [7, 0], [8, -1], [1.5, 5.5], ['7'], [3, 2], [4, 4]]) {
+      const saved = normalizeStudioPattern({ ...p, groups });
+      expect(saved).toEqual(p);
+      expect(studioMeter(saved).groups).toEqual([2, 2, 3]);
     }
   });
 

@@ -16,7 +16,7 @@ import {
   guideTarget,
 } from '../../domain/guideTonesPractice';
 import type { PracticeActivityMetrics } from '../../domain/practiceActivity';
-import { METRONOME_BPM_RANGE } from '../../domain/studioMetronome';
+import { METRONOME_BPM_RANGE, STUDIO_TICKS_PER_QUARTER } from '../../domain/studioMetronome';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { useI18n } from '../../i18n/useI18n';
@@ -248,13 +248,16 @@ export const GuideTones = memo(function GuideTones({ settings, bpm = 80, workout
     };
     engine.setStudioPattern(fourBeatPattern(clickPattern));
     engine.onTick = info => {
-      const { beatIndex, studioTick, isBeat } = info;
+      const { studioTick } = info;
+      let beatIndex = info.beatIndex;
       if (studioTick !== undefined) {
         setPulse((prev) =>
           prev?.barIndex === info.barIndex && prev?.studioTick === studioTick ? prev : info,
         );
-      }
-      if (!isBeat) return;
+        // The count-in always shows four quarters, even when the click groups them.
+        if (studioTick % STUDIO_TICKS_PER_QUARTER !== 0) return;
+        beatIndex = studioTick / STUDIO_TICKS_PER_QUARTER;
+      } else if (!info.isBeat) return;
       setBeat(beatIndex);
       if (beatIndex !== 0 || bar === 0) return;
       const next = (bar - 1) % targets.length;

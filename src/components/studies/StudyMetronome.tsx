@@ -1,7 +1,8 @@
 import { memo, useMemo, useState } from 'react';
 import type { Meter, MetronomeMaterial, Study } from '../../domain/studyTypes';
+import { clickMeter } from '../../domain/metronomeGroups';
 import { studyPulses } from '../../domain/studyTimeline';
-import { meterKey, studyTickStride, withStudyAccent, withStudyPulseState, writtenMeters } from '../../domain/studyMetronome';
+import { meterKey, studyTickStride, withStudyAccent, withStudyGroups, withStudyPulseState, writtenMeters } from '../../domain/studyMetronome';
 import { useI18n } from '../../i18n/useI18n';
 import { PulseControls } from '../metronome/StudioPulseEditor';
 import deck from '../metronome/MetronomeDeck.module.css';
@@ -30,6 +31,8 @@ export const StudyMetronome = memo(function StudyMetronome({ value, meter, study
       accent={value.accent} onAccent={accent => onChange(withStudyAccent(value, meter, accent, study))}
       note={value.note} onNote={note => onChange({ ...value, note, overrides: {} })}
       onPulse={(tick, state) => onChange(withStudyPulseState(value, meter, tick, state, study))}
+      grouping={{ ...clickMeter(meter, value.groupsByMeter), overrides: value.overrides[meterKey(meter)] ?? {},
+        onApply: (entry, target) => onChange(withStudyGroups(value, target, entry, study)) }}
       settings={<label>
         {t('metronome.sound')}
         <select value={value.sound} disabled={disabled} onChange={event => {

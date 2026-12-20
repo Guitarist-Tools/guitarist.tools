@@ -1,9 +1,40 @@
 import { expect, it, vi } from 'vitest';
 import { makeMetronome } from '../domain/studies';
+import { withStudyGroups } from '../domain/studyMetronome';
+import { nativeRhythmPulses } from './nativeRhythmPulses';
+import { studioPulses } from '../domain/studioMetronome';
 import { triggerMetronomeClick } from './clickSynth';
-import { playTrainerPulses } from './trainerPulse';
+import { fourBeatPattern, playTrainerPulses, trainerMeter, trainerPulses } from './trainerPulse';
 
 vi.mock('./clickSynth', () => ({ triggerMetronomeClick: vi.fn() }));
+
+it('plays x with a single unaccented voice in web and native trainers', () => {
+  const meter = { beats: 4, unit: 4, groups: [1, 1, 1, 1] };
+  const p = withStudyGroups(makeMetronome('guitar', 'Pulse', 'woodblock'), meter, [3, 1]);
+  const full = withStudyGroups(p, meter, 'x');
+  playTrainerPulses({} as AudioContext, {} as AudioNode, full, 4, 0, 0.5, 0, 96, 0);
+  const clicks = vi.mocked(triggerMetronomeClick);
+  expect(clicks.mock.calls.map(call => call.slice(3))).toEqual(Array(4).fill([0.4, 'woodblock', false, true]));
+  clicks.mockClear();
+  expect(nativeRhythmPulses(full).filter(Boolean)).toEqual([2, 2, 2, 2]);
+});
+
+it('uses the custom grouping for this meter without changing the phrase or its timing', () => {
+  const pattern = { ...makeMetronome('guitar', 'Odd meter', 'woodblock'), groupsByMeter: { '7/8': [3, 2, 2] } };
+  const phrase = { beats: 7, unit: 8, groups: [2, 2, 3] };
+  expect(trainerPulses(pattern, phrase, 0).filter(p => p.state === 'accent').map(p => p.tick))
+    .toEqual([0, 36, 60]);
+  expect(phrase.groups).toEqual([2, 2, 3]);
+  expect(trainerMeter(4, 2, pattern)).toEqual(trainerMeter(4, 2));
+});
+
+it('keeps interval accents in phase across the Studio and trainer clocks', () => {
+  const pattern = { ...makeMetronome('guitar', 'Grouped', 'synth'), accent: 2 as const, groupsByMeter: { '4/4': [2, 1, 1] } };
+  expect(trainerMeter(4, 1, pattern)).toMatchObject({ elapsedTicks: 96, elapsedGroups: 3 });
+  const pulses = trainerPulses(pattern, 4, 1);
+  expect(pulses.map(p => p.state)).toEqual(['normal', 'normal', 'accent', 'normal']);
+  expect(studioPulses(fourBeatPattern(pattern)!, 1)).toEqual(pulses);
+});
 
 it('keeps dotted quarters continuous through eighth-note scoring slots and displays silent dots', () => {
   const pattern = { ...makeMetronome('guitar', 'Dotted', 'cowbell'), note: 'dotted-quarter' as const };

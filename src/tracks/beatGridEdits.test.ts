@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   changeMeter, clearBars, defaultGroups, findMeterConflict, initialBeatGrid, insertPulse, meterAt, moveBarline, movePulse,
-  parseBeatTime, parseGroups, patternFor, removePulse, setBarline,
+  parseBeatTime, patternFor, removePulse, setBarline,
 } from './beatGridEdits';
 import type { BeatGrid, BeatMap, GridMeter } from './types';
 
@@ -106,14 +106,11 @@ describe('manual beat corrections', () => {
     expect(draft.pulses[1]).toMatchObject({ time: 1.012, source_time: 1 });
     expect(draft.section_edges).toEqual([1, 3]);
   });
-  it('validates timestamps, custom grouping and group accents', () => {
+  it('validates timestamps and assigns default group accents', () => {
     expect(parseBeatTime('1:03.053')).toBe(63.053);
     expect(parseBeatTime('63.053')).toBe(63.053);
     expect(parseBeatTime('1:60')).toBeNull();
     expect(parseBeatTime('')).toBeNull();
-    expect(parseGroups('3 + 2 + 2', 7)).toEqual([3, 2, 2]);
-    expect(parseGroups('2+2+2', 7)).toBeNull();
-    expect(parseGroups('0+7', 7)).toBeNull();
     expect(defaultGroups(6, 8)).toEqual([3, 3]);
     expect(patternFor(defaultGroups(7, 8))).toEqual(['accent','normal','accent','normal','accent','normal','normal']);
   });

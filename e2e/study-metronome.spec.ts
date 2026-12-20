@@ -98,6 +98,51 @@ test('save a metronome by itself, open its compact grid and pause a single trans
   await expect.poll(history).toMatchObject([{ id: take.id, metrics: { completedCycles: 2, bpm: 160 } }]);
 });
 
+test('saved exercise keeps group clicks and lets the player fill, mute and restore them', async ({ page }) => {
+  await gotoAppRoute(page, '#/exercises');
+  const { button, field, pulses, combo } = controls(page);
+  const groups = page.getByRole('textbox', { name: 'Accent groups', exact: true });
+  const states = () => pulses.first().getByRole('button').evaluateAll(dots => dots.map(dot => dot.dataset.state));
+  const enter = async (text: string) => {
+    await groups.fill(text);
+    await groups.press('Enter');
+  };
+
+  await button('New exercise').click();
+  await field('Exercise title').fill('Grouped quarters');
+  await button('Metronome').click();
+  const accent = combo('Accent pattern');
+  await expect(accent.locator('option:checked')).toHaveText('Every group');
+  await expect(accent.locator('option')).toHaveText([
+    'Bar downbeat', 'None', 'Every group', 'Every 2 groups', 'Every 3 groups',
+    'Every 4 groups', 'Every 5 groups', 'Every 6 groups',
+  ]);
+  await enter('3,1');
+  await expect(groups).toHaveValue('3+1');
+  expect(await states()).toEqual(['accent', 'off', 'off', 'accent']);
+  await accent.selectOption('bar');
+  const downbeat = ['accent', 'off', 'off', 'normal'];
+  expect(await states()).toEqual(downbeat);
+  await button('Save').first().click();
+  await expect(button('Grouped quarters')).toBeVisible();
+
+  await page.reload();
+  await button('Grouped quarters').click();
+  await expect(pulses).toHaveAttribute('data-compact', 'true');
+  expect(await states()).toEqual(downbeat);
+  await button('Metronome').click();
+  await expect(groups).toHaveValue('3+1');
+  for (const [command, state] of [['x', 'normal'], ['0', 'off']] as const) {
+    await enter(command);
+    expect(await states()).toEqual(Array(4).fill(state));
+    await enter('3+1');
+    expect(await states()).toEqual(downbeat);
+  }
+  await enter('1');
+  await expect(groups).toHaveValue('1+1+1+1');
+  expect(await states()).toEqual(['accent', 'normal', 'normal', 'normal']);
+});
+
 test('practice accessory follows 9/8 displacement without changing its saved settings', async ({ page }) => {
   await gotoAppRoute(page, '#/exercises?tab=study-guitar-displacement');
   const { button, field, pulses, combo } = controls(page);

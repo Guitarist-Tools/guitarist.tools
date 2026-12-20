@@ -1,3 +1,4 @@
+import { clickMeter } from './metronomeGroups';
 import type { TabColumn } from './tabModel';
 import { DEFAULT_ADVANCED_HEATMAP, resolveAdvancedHeatmap } from './advancedHeatmap';
 import { fallbackChordPitches, formatChordSymbol, getChordIntervalLabel, voicedIntervals, type ChordSpec } from './chordCatalog';
@@ -281,9 +282,32 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
   }
   const written = s.tab ? s.tab.bars.map((_, i) => studyMeterAt(s, i)) : s.meters;
   const tickStride = meterTickStride(written);
-  return { duration, frames, offset, position, response, chords, occurrences, scale, bars, tickStride, tab: transposeTab(s.tab, offset) };
+  return { pass, duration, frames, offset, position, response, chords, occurrences, scale, bars, tickStride, tab: transposeTab(s.tab, offset) };
 }
 export type StudyTimeline = ReturnType<typeof resolveStudy>;
+
+// A live click edit can change the number of groups in earlier bars. Recount once
+// per pass without recompiling the score or regenerating randomized notes.
+const groupedBars = new WeakMap<StudyTimeline, {
+  groups: MetronomeMaterial['groupsByMeter']; bars: StudyBar[];
+}>();
+
+export function clickBars(timeline: StudyTimeline, pattern?: MetronomeMaterial): StudyBar[] {
+  const groups = pattern?.groupsByMeter;
+  if (!groups) return timeline.bars;
+  const cached = groupedBars.get(timeline);
+  if (cached?.groups === groups) return cached.bars;
+  let total = 0;
+  const bars = timeline.bars.map(bar => {
+    const meter = clickMeter(bar.meter, groups);
+    const elapsedGroups = total;
+    total += meter.groups.length;
+    return { ...bar, meter, elapsedGroups };
+  });
+  if (timeline.pass) for (const bar of bars) bar.elapsedGroups += timeline.pass * total;
+  groupedBars.set(timeline, { groups, bars });
+  return bars;
+}
 
 export function studyPulses(
   pattern: MetronomeMaterial,
@@ -293,13 +317,13 @@ export function studyPulses(
   tickStride?: number,
 ) {
   const overrides = pattern.overrides[meter.beats + '/' + meter.unit] ?? {};
-  return pulsesForMeter({ ...pattern, overrides }, meter, elapsedTicks, elapsedGroups, tickStride);
+  return pulsesForMeter({ ...pattern, overrides }, clickMeter(meter, pattern.groupsByMeter), elapsedTicks, elapsedGroups, tickStride);
 }
 
 /** Keep the extra pulse grid bounded to one bar. A live edit never regenerates
  * random melodies, repositions a chord change, or adds a second beat click. */
 export function studyBarFrames(timeline: StudyTimeline, index: number, pattern?: MetronomeMaterial): StudyFrame[] {
-  const bar = timeline.bars[index]!;
+  const bar = clickBars(timeline, pattern)[index]!;
   const frames = timeline.frames.slice(bar.firstFrame, timeline.bars[index + 1]?.firstFrame);
   if (!pattern) return frames;
   const pulses = studyPulses(pattern, bar.meter, bar.elapsedTicks, bar.elapsedGroups, timeline.tickStride);

@@ -23,7 +23,7 @@ const materialFields = {
   melody: ['mode', 'values'],
   harmony: ['sequence', 'sequenceId', 'durations', 'source', 'showChordTab', 'voicingOptions', 'variationCycles'],
   scale: ['settings'],
-  metronome: ['note', 'accent', 'sound', 'overrides'],
+  metronome: ['note', 'accent', 'sound', 'overrides', 'groupsByMeter'],
   tab: ['tuning', 'capo', 'bpm', 'bars', 'source'],
 } as const;
 const kinds = Object.keys(materialFields) as Material['kind'][];

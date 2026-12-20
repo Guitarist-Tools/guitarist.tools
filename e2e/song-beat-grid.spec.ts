@@ -411,6 +411,26 @@ test('reopens the current server revision only after discarding a conflicted dra
   expect(saves[0]!.pulses[0]).toMatchObject({ pinned: true, time: 0.04 });
 });
 
+test('accepts comma groups without losing focus or overwriting manual accents on a format change', async ({ page }) => {
+  const { editor, button } = await openEditor(page);
+  await editor.getByRole('combobox', { name: 'Time signature' }).selectOption('7');
+  const groups = editor.getByRole('textbox', { name: 'Accent groups', exact: true });
+  await groups.fill('3,2,2');
+  await expect(groups).toBeFocused();
+  await expect(groups).toHaveValue('3,2,2');
+  await expect(button('Pulse 4, Accent')).toBeVisible();
+  await groups.press('Enter');
+  await expect(groups).toHaveValue('3+2+2');
+  await button('Pulse 2, Normal').click();
+  await groups.fill('3,2+2');
+  await groups.blur();
+  await expect(button('Pulse 2, Accent')).toBeVisible();
+  await groups.fill('3,,4');
+  await expect(groups).toHaveAccessibleDescription('Use positive numbers that add up to 7.');
+  await groups.press('Escape');
+  await expect(groups).toHaveValue('3+2+2');
+});
+
 test('protects a custom meter on Back and keeps the draft after a failed save', async ({ page }) => {
   const { editor, button, saves, errors, base } = await openEditor(page);
   await editor.getByRole('combobox', { name: 'Time signature' }).selectOption('7');

@@ -95,7 +95,7 @@ export const TrainerMetronome = memo(function TrainerMetronome({
           expanded
           disabled={disabled}
           activeTick={pattern ? tick : undefined}
-          {...trainerMeter(beats, bar)}
+          {...trainerMeter(beats, bar, activeValue)}
           onChange={onChange}
         />
       </div>

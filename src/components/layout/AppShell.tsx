@@ -25,6 +25,7 @@ import { showAppToast } from '../ui/AppToast';
 import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
 import { MobileImmersiveContext } from './mobileImmersiveContext';
+import { SidebarTooltip } from './SidebarTooltip';
 import { useHasShortcutScope, useOpenShortcutHelp } from './shortcutHelpContext';
 import { TabImportProvider } from '../tabs/TabImportProvider';
 import { UpdateBanner } from './UpdateBanner';
@@ -430,7 +431,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           className={styles.quickJumpBtn}
           onClick={() => setPaletteOpen(true)}
           aria-label={sidebarCollapsed ? t('nav.quickJump') : undefined}
-          title={`${t('nav.quickJump')} (${QUICK_JUMP_SHORTCUT.accessibleLabel})`}
+          aria-keyshortcuts={isMacKeyboard ? 'Meta+K' : 'Control+K'}
+          title={sidebarCollapsed ? undefined : `${t('nav.quickJump')} (${QUICK_JUMP_SHORTCUT.accessibleLabel})`}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             search
@@ -452,7 +454,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                     key={item.to}
                     to={item.to}
                     end={item.end}
-                    title={sidebarCollapsed ? t(item.labelKey) : undefined}
                     aria-label={sidebarCollapsed ? t(item.labelKey) : undefined}
                     onClick={(e) => handleGuardedNavClick(e, item.to)}
                     className={({ isActive }) => `${styles.sideLink} ${isActive ? styles.sideLinkActive : ''}`}
@@ -476,7 +477,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             className={styles.sideLink}
             onClick={openShortcutHelp}
             aria-label={sidebarCollapsed ? t('shortcuts.title') : undefined}
-            title={`${t('shortcuts.title')} (?)`}
+            aria-keyshortcuts="?"
+            title={sidebarCollapsed ? undefined : `${t('shortcuts.title')} (?)`}
           >
             <span className="material-symbols-outlined" aria-hidden="true">keyboard</span>
             <span className={styles.sideLinkLabel}>{t('shortcuts.title')}</span>
@@ -490,7 +492,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-expanded={!sidebarCollapsed}
             aria-controls="primary-sidebar-nav"
             aria-keyshortcuts={isMacKeyboard ? 'Meta+\\' : 'Control+\\'}
-            title={`${sidebarToggleLabel} (${SIDEBAR_SHORTCUT})`}
+            title={sidebarCollapsed ? undefined : `${sidebarToggleLabel} (${SIDEBAR_SHORTCUT})`}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
               {sidebarCollapsed ? 'left_panel_open' : 'left_panel_close'}
@@ -499,6 +501,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <kbd className={styles.quickJumpKbd} aria-hidden="true">{SIDEBAR_SHORTCUT}</kbd>
           </button>
         </div>
+        {sidebarCollapsed && <SidebarTooltip sidebarRef={sidebarRef} />}
       </aside>
 
       <div className={styles.contentColumn}>

@@ -1,6 +1,75 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { installDesktopHarness } from './desktop-harness';
 import { gotoAppRoute, stubExternalNetwork } from './helpers';
+
+test('collapsed labels appear after 200 ms on hover without shifting content', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await page.clock.install();
+  await gotoAppRoute(page, '#/settings');
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  const sidebar = page.locator('aside');
+  const tooltip = sidebar.getByRole('tooltip');
+  const scales = sidebar.getByRole('link', { name: 'Scale Explorer' });
+  await sidebar.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await expect(sidebar.locator('[title]')).toHaveCount(0);
+  const contentWidth = () => page.locator('main').evaluate((el) => el.clientWidth);
+  const before = await contentWidth();
+
+  await scales.hover();
+  await page.clock.runFor(199);
+  await expect(tooltip).toBeHidden();
+  await page.clock.runFor(1);
+  await expect(tooltip).toHaveText('Scale Explorer');
+  expect(await contentWidth()).toBe(before);
+  await tooltip.hover();
+  await expect(tooltip).toBeVisible();
+  await sidebar.getByRole('link', { name: 'Chords' }).hover();
+  await page.clock.runFor(199);
+  await expect(tooltip).toBeHidden();
+  await page.clock.runFor(1);
+  await expect(tooltip).toHaveText('Chords');
+  await page.keyboard.press('Escape');
+  await expect(tooltip).toBeHidden();
+  await scales.hover();
+  await page.mouse.move(500, 300);
+  await page.clock.runFor(500);
+  await expect(tooltip).toBeHidden();
+  await sidebar.getByRole('button', { name: 'Expand sidebar' }).click();
+  await scales.hover();
+  await page.clock.runFor(500);
+  await expect(tooltip).toBeHidden();
+});
+
+test('desktop sidebar shows keyboard labels immediately and follows scrolling', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await installDesktopHarness(page);
+  await page.clock.install();
+  await page.setViewportSize({ width: 1100, height: 400 });
+  await gotoAppRoute(page, '#/settings');
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  const sidebar = page.locator('aside');
+  const tooltip = sidebar.getByRole('tooltip');
+  await sidebar.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await page.mouse.move(500, 300);
+  await sidebar.getByRole('button', { name: 'Expand sidebar' }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(tooltip).toContainText('Keyboard shortcuts');
+  await expect(tooltip.locator('kbd')).toBeVisible();
+  const settings = sidebar.getByRole('link', { name: 'Settings' });
+  // WebKit can omit links from the tab order depending on system preferences.
+  await settings.focus();
+  await expect(tooltip).toHaveText('Settings');
+  await expect(tooltip).toBeInViewport({ ratio: 1 });
+  const nav = sidebar.getByRole('navigation', { name: 'Primary' });
+  await nav.evaluate((el) => { el.scrollTop = 0; });
+  await expect(tooltip).toBeHidden();
+  await settings.scrollIntoViewIfNeeded();
+  await expect(tooltip).toHaveText('Settings');
+  await page.keyboard.press('Escape');
+  await expect(tooltip).toBeHidden();
+  await expect(settings).toBeFocused();
+});
 
 test('collapsing the sidebar fits all 24 frets and survives navigation and reload', async ({ page }) => {
   await stubExternalNetwork(page);

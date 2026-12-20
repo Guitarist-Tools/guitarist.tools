@@ -361,7 +361,12 @@ describe('TabPlaybackEngine count-in on loop wrap', () => {
         timerId: number | null;
       };
 
-      const clock = { currentTime: 0 };
+      const started = Date.now();
+      let scheduledTime = 0;
+      const clock = {
+        get currentTime() { return scheduledTime + (vi.isFakeTimers() ? (Date.now() - started) / 1000 : 0); },
+        set currentTime(time: number) { scheduledTime = time; },
+      };
       internal.ctx = clock;
       internal.isPlaying = true;
       internal.curBar = loopRange ? loopRange.startBar : 0;

@@ -7,11 +7,14 @@ import { startSequence } from '../domain/chordSequenceDraft';
 import { fromSequence } from '../domain/studies';
 import { prepareVariations } from '../domain/studyVariations';
 import { blankTab } from '../domain/studyTab';
+import { withStudyGroups } from '../domain/studyMetronome';
 
+const output = vi.hoisted(() => ({ delay: 0 }));
 vi.mock('./audioContext', () => ({
   unlockAudioContextSynchronously: vi.fn(),
   getSharedAudioContext: () => ({
     get currentTime() { return Date.now() / 1000; },
+    getOutputTimestamp: () => ({ contextTime: Date.now() / 1000 - output.delay, performanceTime: performance.now() }),
     createGain: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
   }),
 }));
@@ -34,6 +37,7 @@ const audibleFrom = (ms: number) => clicks().filter(([, bus, when]) =>
 
 describe('single study clock', () => {
   beforeEach(() => {
+    output.delay = 0;
     vi.useFakeTimers({ now: 0 });
     vi.stubGlobal('window', { setInterval, clearInterval });
   });
@@ -68,6 +72,140 @@ describe('single study clock', () => {
     expect(tab.bars).toHaveLength(3);
     transport.stop();
     expect(tabAudio.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts in a selected 7/8 passage with the same 3+2+2 clicks and accents as playback on each loop', () => {
+    const meter = { beats: 7, unit: 8, groups: [2, 2, 3] };
+    const score = { ...study, meters: [...study.meters, meter], countIn: 2 };
+    const pattern = withStudyGroups({ ...metronome, accent: 'bar' }, meter, [3, 2, 2], score);
+    const frame = vi.fn<(cursor: Cursor) => void>();
+    const transport = playStudy({ ...score, metronome: pattern, tab: blankTab(score, 'Loop') },
+      { from: 1, to: 1 }, options, frame, vi.fn());
+    vi.advanceTimersByTime(6700);
+    // Two lead-in bars, one played bar, then the first lead-in bar of the next pass.
+    expect(times()).toEqual([80, 830, 1330, 1830, 2580, 3080, 3580, 4330, 4830, 5330, 6080, 6580]);
+    expect(clicks().map(call => call[5])).toEqual(Array(4).fill([true, false, false]).flat());
+    expect(frame.mock.calls.slice(0, 14).map(([c]) => c.count)).toEqual(Array.from({ length: 14 }, (_, i) => 14 - i));
+    expect(frame.mock.calls[14]![0]).toMatchObject({ pass: 0, bar: 1, step: 0 });
+    expect(tabAudio.playStudyColumn.mock.calls[0]![2]).toBeCloseTo(3.58);
+    transport.stop();
+  });
+
+  it('keeps custom count-in subdivisions and muted beats when the playback click is disabled', () => {
+    const pattern = { ...metronome, note: 'eighth' as const, accent: 'bar' as const,
+      overrides: { '4/4': { 0: 'off', 12: 'accent', 24: 'off' } } as const };
+    const frame = vi.fn<(cursor: Cursor) => void>();
+    const transport = playStudy({ ...study, click: false, metronome: pattern }, undefined, options, frame, vi.fn());
+    vi.advanceTimersByTime(3800);
+    expect(times()).toEqual([330, 830, 1080, 1330, 1580, 1830]);
+    expect(clicks().map(call => call[5])).toEqual([true, false, false, false, false, false]);
+    expect(frame.mock.calls.slice(0, 4).map(([c]) => c.count)).toEqual([4, 3, 2, 1]);
+    transport.stop();
+  });
+
+  it('falls back to written beats for the count-in alone when all pulses are muted', () => {
+    const pattern = withStudyGroups(metronome, study.meters[0]!, '0');
+    const transport = playStudy({ ...study, metronome: pattern }, undefined, options, vi.fn(), vi.fn());
+    vi.advanceTimersByTime(3800);
+    expect(times()).toEqual([80, 580, 1080, 1580]);
+    expect(clicks().map(call => call[5])).toEqual([true, false, false, false]);
+    transport.stop();
+  });
+
+  it('rebuilds pending clicks on both sides of the count-in boundary after a live group edit', () => {
+    const transport = playStudy({ ...study, metronome: { ...metronome, note: 'sixteenth' } },
+      undefined, options, vi.fn(), vi.fn());
+    vi.advanceTimersByTime(1940);
+    expect(times().slice(-2)).toEqual([1955, 2080]);
+    transport.setMix({ ...study, metronome: withStudyGroups(metronome, study.meters[0]!, [2, 2]) });
+    vi.advanceTimersByTime(1100);
+    expect(audibleFrom(1940)).toEqual([[2080, 'cowbell'], [3080, 'cowbell']]);
+    transport.stop();
+  });
+
+  it('tracks changing device latency through a grouped count-in, mixed meters, chord boundaries and the end', () => {
+    vi.advanceTimersByTime(1000);
+    output.delay = .18;
+    const meter = { beats: 7, unit: 8, groups: [2, 2, 3] };
+    const score = { ...study, meters: [meter, { beats: 3, unit: 4, groups: [1, 1, 1] }],
+      loop: false, backing: false };
+    const pattern = withStudyGroups(metronome, meter, [3, 2, 2], score);
+    const harmony = fromSequence(score, startSequence('minor-ii-v', score.tuning, 'Cadence', 24));
+    const frame = vi.fn<(cursor: Cursor) => void>();
+    const done = vi.fn(), chord = vi.fn();
+    const transport = playStudy({ ...score, metronome: pattern, harmony }, undefined, options, frame, done, chord);
+    vi.advanceTimersByTime(240);
+    expect(times()).toEqual([1080]);
+    expect(frame).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(40);
+    expect(frame).toHaveBeenLastCalledWith(expect.objectContaining({ count: 7 }));
+    output.delay = .26;
+    vi.advanceTimersByTime(1780);
+    expect(frame).toHaveBeenLastCalledWith(expect.objectContaining({ count: 1 }));
+    expect(chord.mock.calls[0]![2]).toBeCloseTo(3090);
+    vi.advanceTimersByTime(60);
+    expect(frame).toHaveBeenLastCalledWith(expect.objectContaining({ bar: 0, beat: 0, occurrence: 0 }));
+    vi.advanceTimersByTime(1680);
+    expect(frame).toHaveBeenLastCalledWith(expect.objectContaining({ bar: 0, beat: 6 }));
+    expect(chord.mock.calls[1]![2]).toBeCloseTo(4840);
+    vi.advanceTimersByTime(60);
+    expect(frame).toHaveBeenLastCalledWith(expect.objectContaining({ bar: 1, beat: 0, occurrence: 1 }));
+    vi.advanceTimersByTime(1440);
+    expect(times()).toEqual([1080, 1830, 2330, 2830, 3580, 4080, 4580, 5080, 5580]);
+    expect(done).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(80);
+    expect(done).toHaveBeenCalledOnce();
+    transport.stop();
+  });
+
+  it('holds the audible cursor on pause and never repeats clicks already rendered into the output buffer', () => {
+    vi.advanceTimersByTime(1000);
+    output.delay = .3;
+    const frame = vi.fn<(cursor: Cursor) => void>();
+    const transport = playStudy(study, undefined, options, frame, vi.fn());
+    vi.advanceTimersByTime(600);
+    transport.pause();
+    expect(times()).toEqual([1080, 1580]);
+    expect(frame.mock.calls.map(([cursor]) => cursor.count)).toEqual([4]);
+    vi.advanceTimersByTime(50);
+    transport.resume();
+    // Rebuilding the grid during the restart delay must not replay the buffered beat.
+    transport.setMix({ ...study, metronome: { ...metronome } });
+    vi.advanceTimersByTime(200);
+    expect(frame).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(60);
+    expect(frame).toHaveBeenLastCalledWith(expect.objectContaining({ count: 3 }));
+    vi.advanceTimersByTime(640);
+    expect(times()).toEqual([1080, 1580, 2210]);
+    expect(frame.mock.calls.map(([cursor]) => cursor.count)).toEqual([4, 3, 2]);
+    transport.stop();
+  });
+
+  it('resumes from the last rendered chord and lets a buffered ending finish during a pause', () => {
+    vi.advanceTimersByTime(1000);
+    output.delay = .3;
+    const harmony = fromSequence(study, startSequence('minor-ii-v', study.tuning, 'Cadence', 24));
+    harmony.durations = [[1, 4], [1, 4]];
+    const frame = vi.fn<(cursor: Cursor) => void>();
+    const done = vi.fn(), chord = vi.fn();
+    const transport = playStudy({ ...study, countIn: 0, loop: false, backing: false, harmony },
+      undefined, options, frame, done, chord);
+    vi.advanceTimersByTime(600);
+    transport.pause();
+    expect(frame).toHaveBeenLastCalledWith(expect.objectContaining({ chord: 0 }));
+    vi.advanceTimersByTime(50);
+    transport.resume();
+    expect(chord.mock.calls.at(-1)![0]).toBe(1);
+    expect(chord.mock.calls.at(-1)![2]).toBeCloseTo(2030);
+    vi.advanceTimersByTime(1600);
+    expect(times()).toEqual([1080, 1580, 2210, 2710]);
+    expect(done).not.toHaveBeenCalled();
+    transport.pause();
+    vi.advanceTimersByTime(500);
+    transport.resume();
+    expect(done).toHaveBeenCalledOnce();
+    expect(times()).toHaveLength(4);
+    transport.stop();
   });
 
   it('pauses mid-bar and resumes in place without restarting the count-in or pass', () => {

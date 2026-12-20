@@ -1,4 +1,5 @@
 import { getSharedAudioContext, unlockAudioContextSynchronously } from './audioContext';
+import { audioOutputTime } from './playbackClock';
 import { TabPlaybackEngine } from './guitarSynth';
 import { triggerMetronomeClick } from './clickSynth';
 import { resolveStudy, studyBarFrames, ticks, type StudyFrame, type StudyRange, type StudyTimeline } from '../domain/studyTimeline';
@@ -111,8 +112,8 @@ function sound(ctx: AudioContext, bus: GainNode, frame: StudyFrame, time: number
 }
 
 type StudyMix = Pick<Study, 'click' | 'metronome' | 'backing'> & { readonly countIn?: number };
-interface QueuedFrame { when: number; cursor: Cursor; frame?: StudyFrame }
-interface ScheduledBar { timeline: StudyTimeline; pass: number; barIndex: number; start: number }
+interface QueuedFrame { when: number; cursor: Cursor; frame: StudyFrame }
+interface ScheduledBar { timeline: StudyTimeline; pass: number; barIndex: number; start: number; countBars: number }
 
 export function playStudy(study: Study, range: StudyRange | undefined,
   { metronomeSound, pedalboard }: Pick<PracticeData, 'metronomeSound' | 'pedalboard'>,
@@ -131,7 +132,15 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   let through = 0;
   const compile = () => withVariations(study, resolveStudy(study, pass, range), plan);
   let timeline = compile();
-  let frames = studyBarFrames(timeline, barIndex, mix.metronome);
+  function framesForBar({ timeline, barIndex, countBars }: ScheduledBar): StudyFrame[] {
+    const frames = studyBarFrames(timeline, barIndex, mix.metronome);
+    if (!countBars) return frames;
+    // Repeat the entrance bar's pulse grid without playing its notes or chord changes.
+    // A fully muted grid still gets a count-in on the written beats.
+    const silent = !frames.some(frame => frame.click);
+    return frames.filter(frame => frame.beat !== undefined || frame.click)
+      .map(({ at, bar, beat, click }) => ({ at, bar, beat, click: silent ? beat === 0 ? 2 : 1 : click }));
+  }
   function connectBuses() {
     bus.connect(ctx.destination);
     backingBus.connect(ctx.destination);
@@ -146,20 +155,19 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       baseBpm: study.bpm, speedRatio: 1, volume: .8, pedalboard, loopEnabled: false, loopRange: null, clickEnabled: false });
     tab.startStudyPlayback(bars, study.bpm, study.tab.bpm);
   }
-  const { meter, rate } = timeline.bars[0]!;
-  let spacing = ticks([1, meter.unit]) * rate;
-  let countBeatsPerBar = meter.beats;
-  let count = study.countIn * countBeatsPerBar;
-  let start = ctx.currentTime + .08 + count * spacing;
+  let countBars = study.countIn;
+  let start = ctx.currentTime + .08;
   const initial: Cursor = { timeline, pass, bar: range?.from ?? 0, beat: 0, pulse: -1, chord: 0, step: -1, notes: [] };
   let cursor = initial;
   const pending: QueuedFrame[] = [];
   // A 150 ms lookahead can straddle a barline or a loop. Retain only the bars
   // in that window so a pulse edit can reuse the exact randomized score.
-  const scheduledBars: ScheduledBar[] = [{ timeline, pass, barIndex, start }];
+  const scheduledBars: ScheduledBar[] = [{ timeline, pass, barIndex, start, countBars }];
+  let frames = framesForBar(scheduledBars[0]!);
   let horizon = -Infinity;
   let end = Infinity;
   let pausedAt: number | undefined;
+  let resumedAt = -Infinity;
   let stopped = false;
   let ended = false;
   let timer: number | undefined;
@@ -167,15 +175,12 @@ export function playStudy(study: Study, range: StudyRange | undefined,
 
   function scheduleClick({ when, cursor, frame }: QueuedFrame) {
     const voice = mix.metronome?.sound ?? metronomeSound;
-    if (!frame) {
-      triggerMetronomeClick(ctx, bus, when, .44, voice, cursor.count! % countBeatsPerBar === 0, true);
-    } else if (frame.click && mix.click) {
-      triggerMetronomeClick(ctx, bus, when, frame.click === 2 ? .4 : .19, voice, frame.click === 2, true);
-    }
+    if (!frame.click || (!cursor.count && !mix.click)) return;
+    const accent = frame.click === 2;
+    triggerMetronomeClick(ctx, bus, when, cursor.count ? .44 : accent ? .4 : .19, voice, accent, true);
   }
 
   function scheduleBacking({ when, cursor, frame }: QueuedFrame) {
-    if (!frame) return;
     const { timeline } = cursor;
     if (!timeline.response && mix.backing) {
       if (frame.pitches || frame.attack) sound(ctx, backingBus, frame, when);
@@ -193,23 +198,33 @@ export function playStudy(study: Study, range: StudyRange | undefined,
     }
   }
 
+  function outputTimeMs(when: number) {
+    return performance.now() + (when - audioOutputTime(ctx)) * 1000;
+  }
+
   function schedule(item: QueuedFrame, late = false) {
     const { when, frame } = item;
-    if (frame?.change !== undefined && onChord) {
+    if (frame.change !== undefined && onChord) {
       const chord = item.cursor.timeline.occurrences[frame.occurrence!]!.chord;
-      const atMs = performance.now() + (when + (ctx.outputLatency || 0) - ctx.currentTime) * 1000;
-      onChord(frame.change, chord.symbol, atMs, chord.chord.rootPc);
+      onChord(frame.change, chord.symbol, outputTimeMs(when), chord.chord.rootPc);
     }
     if (late) return;
     scheduleClick(item);
     scheduleBacking(item);
   }
 
-  function enqueue(frame: StudyFrame, { timeline, pass, start }: ScheduledBar) {
-    cursor = { timeline, pass, bar: frame.bar, beat: frame.beat ?? cursor.beat, pulse: frame.pulse ?? cursor.pulse,
-      step: frame.column ?? cursor.step, chord: frame.change ?? cursor.chord, notes: frame.pitches ?? cursor.notes,
-      occurrence: frame.occurrence ?? cursor.occurrence,
-      metronomeTick: frame.metronomeTick ?? cursor.metronomeTick };
+  function enqueue(frame: StudyFrame, { timeline, pass, start, countBars }: ScheduledBar) {
+    if (countBars) {
+      // Subdivisions may click between written beats without advancing the countdown.
+      if (frame.beat !== undefined) {
+        cursor = { ...initial, timeline, pass, bar: frame.bar, count: countBars * timeline.bars[0]!.meter.beats - frame.beat };
+      }
+    } else {
+      cursor = { timeline, pass, bar: frame.bar, beat: frame.beat ?? cursor.beat, pulse: frame.pulse ?? cursor.pulse,
+        step: frame.column ?? cursor.step, chord: frame.change ?? cursor.chord, notes: frame.pitches ?? cursor.notes,
+        occurrence: frame.occurrence ?? cursor.occurrence,
+        metronomeTick: frame.metronomeTick ?? cursor.metronomeTick };
+    }
     if (plan && frame.occurrence !== undefined) {
       through = Math.max(through, timeline.occurrences[frame.occurrence]!.iteration);
     }
@@ -219,32 +234,23 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   }
 
   function rebuildPulses(now: number) {
-    const first = pending.findIndex(item => item.frame && item.when > now);
-    const futureCountIns: QueuedFrame[] = [];
-    if (first !== -1) {
-      for (const removed of pending.splice(first)) {
-        if (!removed.frame && removed.when > now) futureCountIns.push(removed);
-      }
-    }
+    const first = pending.findIndex(item => item.when > now);
+    if (first !== -1) pending.splice(first);
     cursor = pending.at(-1)?.cursor ?? visible ?? initial;
     for (const bar of scheduledBars) {
-      frames = studyBarFrames(bar.timeline, bar.barIndex, mix.metronome);
+      frames = framesForBar(bar);
       index = 0;
       while (index < frames.length && bar.start + frames[index]!.at <= horizon) {
         const frame = frames[index++]!;
         if (bar.start + frame.at > now) enqueue(frame, bar);
       }
     }
-    if (futureCountIns.length) {
-      pending.push(...futureCountIns);
-      pending.sort((a, b) => a.when - b.when);
-    }
   }
 
   function publish(until: number) {
     let current;
     while (pending.length && pending[0]!.when <= until) current = pending.shift()!;
-    if (current) {
+    if (current && current.cursor !== visible) {
       visible = current.cursor;
       onFrame(visible);
     }
@@ -252,49 +258,34 @@ export function playStudy(study: Study, range: StudyRange | undefined,
 
   // Schedule sound and chord attribution ahead, publish visuals on the output clock.
   function pump() {
-    const now = ctx.currentTime, latency = ctx.outputLatency || 0;
+    const now = ctx.currentTime;
     // Resume shifts existing notes beyond the usual horizon by the restart delay.
     horizon = Math.max(horizon, now + .15);
     while (end === Infinity) {
-      if (count > 0) {
-        const when = start - count * spacing;
-        if (when > horizon) break;
-        const item = { when, cursor: { ...cursor, count } };
-        if (when >= now - .02) schedule(item);
-        pending.push(item);
-        count--;
-        continue;
-      }
       const frame = frames[index];
       if (!frame) {
         const nextBar = timeline.bars[barIndex + 1];
-        if (start + (nextBar?.at ?? timeline.duration) > horizon) break;
-        if (nextBar) {
+        const boundary = start + (nextBar?.at ?? timeline.duration);
+        if (boundary > horizon) break;
+        if (countBars) {
+          start = boundary;
+          countBars--;
+        } else if (nextBar) {
           barIndex++;
         } else {
           if (!study.loop && pass + 1 >= study.repeats * (study.echo ? 2 : 1)) {
             end = start + timeline.duration;
             break;
           }
-          const loopEnd = start + timeline.duration;
+          start = boundary;
           pass++;
           timeline = compile();
           barIndex = 0;
-          const nextFirstBar = timeline.bars[0]!;
-          const loopCountInBars = mix.countIn ?? study.countIn;
-          if (study.loop && !timeline.response && loopCountInBars > 0) {
-            spacing = ticks([1, nextFirstBar.meter.unit]) * nextFirstBar.rate;
-            countBeatsPerBar = nextFirstBar.meter.beats;
-            count = loopCountInBars * countBeatsPerBar;
-            start = loopEnd + count * spacing;
-            cursor = { ...initial, timeline, pass, bar: range?.from ?? nextFirstBar.index };
-          } else {
-            start = loopEnd;
-          }
+          countBars = study.loop && !timeline.response ? mix.countIn ?? study.countIn : 0;
         }
         index = 0;
-        scheduledBars.push({ timeline, pass, barIndex, start });
-        frames = studyBarFrames(timeline, barIndex, mix.metronome);
+        scheduledBars.push({ timeline, pass, barIndex, start, countBars });
+        frames = framesForBar(scheduledBars.at(-1)!);
         continue;
       }
       const when = start + frame.at;
@@ -307,8 +298,9 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       if (next.start + next.timeline.bars[next.barIndex]!.at > now) break;
       scheduledBars.shift();
     }
-    publish(now - latency);
-    if (now - latency >= end) {
+    const audible = audioOutputTime(ctx);
+    publish(audible);
+    if (audible >= end) {
       ended = true;
       if (timer !== undefined) {
         window.clearInterval(timer);
@@ -344,8 +336,8 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       const last = timeline.occurrences.at(-1);
       if (last && last.iteration > through) {
         timeline = withVariations(study, timeline, plan);
-        frames = studyBarFrames(timeline, barIndex, mix.metronome);
         for (const bar of scheduledBars) if (bar.pass === pass) bar.timeline = timeline;
+        frames = framesForBar(scheduledBars.at(-1)!);
         for (const item of pending) {
           if (item.cursor.pass === pass) item.cursor = { ...item.cursor, timeline };
         }
@@ -359,13 +351,14 @@ export function playStudy(study: Study, range: StudyRange | undefined,
     },
     setMix(next: StudyMix) {
       if (stopped) return;
-      const now = pausedAt ?? ctx.currentTime;
+      // A live edit in the restart delay must not rebuild already rendered beats.
+      const now = Math.max(pausedAt ?? ctx.currentTime, resumedAt);
       const previous = mix;
       mix = { ...next, countIn: next.countIn ?? previous.countIn };
       const changedPattern = previous.metronome !== next.metronome;
       const changedClick = changedPattern || previous.click !== next.click;
       if (pausedAt === undefined && changedClick && pending.some(item =>
-        item.when > now && (!item.frame || (previous.click && item.frame.click)))) {
+        item.when > now && item.frame.click && (item.cursor.count || previous.click))) {
         bus.disconnect();
         bus = ctx.createGain();
         bus.connect(ctx.destination);
@@ -388,8 +381,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
     pause() {
       if (stopped || pausedAt !== undefined) return;
       pausedAt = ctx.currentTime;
-      // Already rendered audio stays in the output buffer. Replay only future events.
-      publish(pausedAt);
+      publish(audioOutputTime(ctx));
       stopTimerAndBuses();
       tab?.stop();
     },
@@ -399,15 +391,27 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       bus = ctx.createGain();
       backingBus = ctx.createGain();
       connectBuses();
-      const delta = ctx.currentTime + .08 - pausedAt;
+      const renderedThrough = Math.max(pausedAt, resumedAt);
+      resumedAt = ctx.currentTime + .08;
+      const delta = resumedAt - renderedThrough;
       pausedAt = undefined;
       start += delta;
       horizon += delta;
       for (const bar of scheduledBars) bar.start += delta;
-      end += delta;
-      const active = visible?.timeline.occurrences[visible.occurrence ?? 0]?.chord;
-      if (visible && !visible.count && active) onChord?.(visible.chord, active.symbol, performance.now(), active.chord.rootPc);
+      if (end > renderedThrough) end += delta;
+      // Buffered notes still reach the speakers. Keep their original visual
+      // deadlines and resume harmony from the last rendered chord.
+      let position = visible;
       for (const item of pending) {
+        if (item.when > renderedThrough) break;
+        position = item.cursor;
+      }
+      const active = position?.timeline.occurrences[position.occurrence ?? 0]?.chord;
+      if (position && !position.count && active && resumedAt < end) {
+        onChord?.(position.chord, active.symbol, outputTimeMs(resumedAt), active.chord.rootPc);
+      }
+      for (const item of pending) {
+        if (item.when <= renderedThrough) continue;
         item.when += delta;
         schedule(item);
       }

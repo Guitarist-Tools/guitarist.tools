@@ -4,6 +4,7 @@ import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/use
 import { formatEighthSlotLabel } from '../../domain/practiceActivity';
 import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
 import { getSharedAudioContext } from '../../audio/audioContext';
+import { audioOutputTime, OutputCues } from '../../audio/playbackClock';
 import { TrainerMetronome } from '../metronome/TrainerMetronome';
 import { playTrainerPulses, trainerPulseDisplay, type TrainerPulsePosition } from '../../audio/trainerPulse';
 import type { MetronomeMaterial } from '../../domain/studies';
@@ -183,7 +184,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
   const speedRampStateRef = useRef(speedRampState);
 
   const schedulerTimerRef = useRef<number | null>(null);
-  const uiTimersRef = useRef<Set<number>>(new Set());
+  const uiTimersRef = useRef(new OutputCues());
   const nextEighthTimeRef = useRef(0);
   const scheduledSlotRef = useRef(0); // 0..7
   const barSlotTimesMsRef = useRef<number[]>([]);
@@ -290,7 +291,6 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
       window.clearTimeout(schedulerTimerRef.current);
       schedulerTimerRef.current = null;
     }
-    uiTimersRef.current.forEach((id) => window.clearTimeout(id));
     uiTimersRef.current.clear();
   }, []);
 
@@ -439,15 +439,11 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
           );
         }
 
-        const delayMs = Math.max(0, (slotTime - ctx.currentTime) * 1000);
-        const barStartPerfMs = performance.now() + delayMs;
-        const timerId = window.setTimeout(() => {
-          uiTimersRef.current.delete(timerId);
-          if (!cancelled) {
-            handleSlotEnter(slotIdx, barStartPerfMs, eighthMs);
-          }
-        }, delayMs);
-        uiTimersRef.current.add(timerId);
+        uiTimersRef.current.schedule(ctx, slotTime, () => {
+          if (cancelled) return;
+          const slotPerfMs = performance.now() + (slotTime - audioOutputTime(ctx)) * 1000;
+          handleSlotEnter(slotIdx, slotPerfMs, eighthMs);
+        });
 
         nextEighthTimeRef.current += eighthSec;
         scheduledSlotRef.current = (scheduledSlotRef.current + 1) % 8;

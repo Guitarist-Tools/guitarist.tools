@@ -1,9 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { tabReaderPulses } from '../components/studies/tabReaderPulses';
 import { createDefaultPedalboard } from '../domain/pedalboard';
+import { makeMetronome, newStudy } from '../domain/studies';
+import { withStudyGroups } from '../domain/studyMetronome';
+import { blankTab } from '../domain/studyTab';
+import { resolveStudy } from '../domain/studyTimeline';
 import { createEmptyBar } from '../domain/tabBars';
 import { triggerMetronomeClick } from './clickSynth';
 import { TabPlaybackEngine } from './guitarSynth';
 
+vi.mock('./playbackOutput', async () => ({
+  acquirePlaybackOutput: (await import('./audioContext')).getSharedAudioContext,
+  releasePlaybackOutput: vi.fn(),
+}));
 vi.mock('./audioContext', () => ({
   isAudioContextInterrupted: () => false,
   unlockAudioContextSynchronously: vi.fn(),
@@ -86,7 +95,39 @@ describe('Reading view playback', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('counts in at the selected 3/8 then the 4/4 loop start with Click and backing muted', async () => {
+  it.each([true, false])('counts in 3+2+2 at the selected 7/8 bar and each loop entrance (Click %s)', async clickEnabled => {
+    const study = newStudy('guitar');
+    const seven = { beats: 7, unit: 8, groups: [2, 2, 3] };
+    study.meters.push(seven);
+    study.bpm = 120;
+    study.tab = blankTab(study, 'Grouped count-in');
+    const pattern = withStudyGroups({
+      ...makeMetronome('guitar', 'Click', 'cowbell'), accent: 'bar',
+    }, seven, [3, 2, 2], study);
+    const engine = new TabPlaybackEngine();
+    const count = vi.fn(), cursor = vi.fn();
+    engine.onCountInBeat = count;
+    engine.onCursor = cursor;
+    engine.configure({
+      ...options, bars: study.tab.bars, clickEnabled, loopEnabled: true,
+      loopRange: { startBar: 1, startStep: 0, endBar: 1, endStep: 13 },
+      readerPractice: {
+        sourceBpm: study.bpm, countInBars: 1, pulsesForBar: tabReaderPulses(resolveStudy(study), pattern),
+      },
+    });
+    engine.start();
+    await vi.advanceTimersByTimeAsync(5150);
+    expect(clickTimes()).toEqual([0, 750, 1250, ...(clickEnabled ? [1750, 2500, 3000] : []), 3500, 4250, 4750]);
+    expect(vi.mocked(triggerMetronomeClick).mock.calls.map(call => call[5])).toEqual(
+      Array.from({ length: clickEnabled ? 3 : 2 }, () => [true, false, false]).flat(),
+    );
+    const beats = Array.from({ length: 7 }, (_, i) => [i + 1, 7, 1, 0]);
+    expect(count.mock.calls.filter(([beat]) => beat !== null)).toEqual([...beats, ...beats]);
+    expect(cursor).toHaveBeenCalledTimes(14);
+    engine.stop();
+  });
+
+  it('falls back to written beats for muted grids at the selected 3/8 and the 4/4 loop entrance', async () => {
     const bars = [
       createEmptyBar(0, 4, 4, { bpm: 120 }),
       createEmptyBar(1, 3, 3, { beatType: 8, bpm: 90 }),
@@ -104,7 +145,7 @@ describe('Reading view playback', () => {
       loopEnabled: true, loopRange: { startBar: 0, startStep: 3, endBar: 1, endStep: 1 },
       readerPractice: {
         sourceBpm: 120, countInBars: 1,
-        pulsesForBar: () => [{ fraction: 1 / 3, tick: 12, state: 'accent' }],
+        pulsesForBar: () => [{ fraction: 1 / 3, tick: 12, state: 'off' }],
       },
     });
     engine.start({ bar: 1, step: 1 });
@@ -129,14 +170,18 @@ describe('Reading view playback', () => {
     const config = {
       ...options, bars: [bar],
       readerPractice: {
-        sourceBpm: 120, countInBars: 1,
-        pulsesForBar: () => [{ fraction: 0.5, tick: 48, state: 'normal' }] as const,
+        sourceBpm: 120, countInBars: 2,
+        pulsesForBar: () => [
+          { fraction: 0, tick: 0, state: 'off' },
+          { fraction: 0.125, tick: 12, state: 'accent' },
+          { fraction: 0.5, tick: 48, state: 'normal' },
+        ] as const,
       },
     };
     engine.configure({ ...config, activeTrackMuted: true });
     engine.start({ bar: 0, step: 2 });
-    await vi.advanceTimersByTimeAsync(1970);
-    expect(clickTimes()).toEqual([0, 500, 1000, 1500, 2000]);
+    await vi.advanceTimersByTimeAsync(3970);
+    expect(clickTimes()).toEqual([250, 1000, 2250, 3000, 4000]);
     expect(pluck).not.toHaveBeenCalled();
     expect(rig.create).not.toHaveBeenCalled();
     engine.configure(config);
@@ -144,9 +189,9 @@ describe('Reading view playback', () => {
     expect(rig.create).toHaveBeenCalledOnce();
     expect(rig.setOutputGate).toHaveBeenCalledWith(true, expect.any(Number));
     await vi.advanceTimersByTimeAsync(100);
-    expect(pluck.mock.calls.map(([midi, time]) => [midi, time])).toEqual([[69, 3.06]]);
+    expect(pluck.mock.calls.map(([midi, time]) => [midi, time])).toEqual([[69, expect.closeTo(5.06, 6)]]);
     expect(cursor).toHaveBeenCalledOnce();
-    expect(clickTimes()).toEqual([0, 500, 1000, 1500, 2000]);
+    expect(clickTimes()).toEqual([250, 1000, 2250, 3000, 4000]);
     engine.stop();
   });
 

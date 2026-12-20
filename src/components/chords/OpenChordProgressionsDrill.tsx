@@ -3,6 +3,7 @@ import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import { getSharedAudioContext } from '../../audio/audioContext';
+import { OutputCues } from '../../audio/playbackClock';
 import { TrainerMetronome } from '../metronome/TrainerMetronome';
 import { playTrainerPulses, trainerPulseDisplay, type TrainerPulsePosition } from '../../audio/trainerPulse';
 import type { MetronomeMaterial } from '../../domain/studies';
@@ -141,7 +142,7 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
   const lastWrongClearAtRef = useRef(0);
 
   const schedulerTimerRef = useRef<number | null>(null);
-  const uiTimersRef = useRef<Set<number>>(new Set());
+  const uiTimersRef = useRef(new OutputCues());
   const nextBeatTimeRef = useRef(0);
   const scheduledBeatRef = useRef(0);
 
@@ -258,7 +259,6 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
       window.clearTimeout(schedulerTimerRef.current);
       schedulerTimerRef.current = null;
     }
-    uiTimersRef.current.forEach((id) => window.clearTimeout(id));
     uiTimersRef.current.clear();
   }, []);
 
@@ -364,14 +364,9 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
           triggerMetronomeClick(ctx, clickBus, beatTime, isAccent ? 0.62 : 0.4, soundRef.current, isAccent, true);
         }
 
-        const delayMs = Math.max(0, (beatTime - ctx.currentTime) * 1000);
-        const timerId = window.setTimeout(() => {
-          uiTimersRef.current.delete(timerId);
-          if (!cancelled) {
-            handleBeatBoundary(beatNum);
-          }
-        }, delayMs);
-        uiTimersRef.current.add(timerId);
+        uiTimersRef.current.schedule(ctx, beatTime, () => {
+          if (!cancelled) handleBeatBoundary(beatNum);
+        });
 
         nextBeatTimeRef.current += beatDurationSec;
         scheduledBeatRef.current = (scheduledBeatRef.current + 1) % totalBeats;

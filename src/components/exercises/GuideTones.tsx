@@ -3,6 +3,7 @@ import { fourBeatPattern } from '../../audio/trainerPulse';
 import type { MetronomeMaterial } from '../../domain/studyTypes';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getSharedAudioContext } from '../../audio/audioContext';
+import { audioOutputTime } from '../../audio/playbackClock';
 import { scheduleGuideChord } from '../../audio/guideToneBacking';
 import { MetronomeEngine, type MetronomeTickInfo } from '../../audio/metronome';
 import { transposeChordSpec } from '../../domain/chordTranspose';
@@ -235,12 +236,12 @@ export const GuideTones = memo(function GuideTones({ settings, bpm = 80, workout
     bus.connect(ctx.destination);
     backingBus.current = bus;
     let bar = 0;
-    let downbeatMs = 0;
+    let downbeatTime = 0;
     let closeTimer: number | undefined;
     engine.onStep = ({ tick, barIndex, audioTime, barDurationSec }) => {
       if (tick !== 0) return;
       bar = barIndex;
-      downbeatMs = performance.now() + (audioTime - ctx.currentTime) * 1000;
+      downbeatTime = audioTime;
       if (bar > 0 && bus.gain.value > 0) {
         const chord = value.chords[(bar - 1) % targets.length]!;
         scheduleGuideChord(ctx, bus, transposeChordSpec(chord.spec, value.transpose), audioTime, barDurationSec);
@@ -265,6 +266,7 @@ export const GuideTones = memo(function GuideTones({ settings, bpm = 80, workout
       setIndex(next);
       setResult(null);
       if (!canGrade.current) return;
+      const downbeatMs = performance.now() + (downbeatTime - audioOutputTime(ctx)) * 1000;
       session.current.begin(targets[next]!, downbeatMs);
       window.clearTimeout(closeTimer);
       closeTimer = window.setTimeout(() => {
@@ -289,6 +291,7 @@ export const GuideTones = memo(function GuideTones({ settings, bpm = 80, workout
     setIndex(-1);
     setResult(null);
     engine.start();
+    if (!engine.isPlaying) return;
     setPlaying(true);
   };
   const togglePlay = () => playing ? clock.current?.stop() : start();

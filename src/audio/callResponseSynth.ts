@@ -1,8 +1,10 @@
+import { STUDIO_TICKS_PER_WHOLE } from '../domain/studioMetronome';
 import type { MetronomeMaterial } from '../domain/studyTypes';
-import { playTrainerPulses, type TrainerPulsePosition } from './trainerPulse';
+import { playTrainerPulses, trainerCountInPattern, type TrainerPulsePosition } from './trainerPulse';
 import type { InstrumentFamily } from '../domain/modes/types';
 import type { MetronomeSound } from '../domain/types';
 import { triggerMetronomeClick } from './clickSynth';
+import { audioOutputTime } from './playbackClock';
 
 /**
  * Synthesizes a tight, percussive guitar chug (E2+B2) or bass pocket thump (E1+E2) at an exact
@@ -150,18 +152,16 @@ export function scheduleCallResponseCycle(opts: {
   const autoCleanupMs = Math.max(250, Math.ceil((responseEndAudio - ctx.currentTime + 0.5) * 1000));
   cleanupTimer = window.setTimeout(cancel, autoCleanupMs);
 
-  // 1. Count-in clicks (always audible during count-in so player locks onto tempo)
+  // Bypass the Click toggle during the count. The display still counts four beats.
   if (includeCountIn) {
-    for (let b = 0; b < 4; b++) {
-      triggerMetronomeClick(
-        ctx,
-        cycleBus,
-        countInStartAudio + b * beatSec,
-        b === 0 ? 0.72 : 0.52,
-        clickSound,
-        b === 0,
-        true,
-      );
+    const pattern = trainerCountInPattern(4, opts.clickPattern);
+    if (pattern) {
+      playTrainerPulses(ctx, cycleBus, pattern, 4, countInStartAudio, beatSec, 0, STUDIO_TICKS_PER_WHOLE, 0, 0.48);
+    } else {
+      for (let b = 0; b < 4; b++) {
+        triggerMetronomeClick(ctx, cycleBus, countInStartAudio + b * beatSec,
+          b === 0 ? 0.72 : 0.52, clickSound, b === 0, true);
+      }
     }
   }
 
@@ -169,7 +169,7 @@ export function scheduleCallResponseCycle(opts: {
     if (opts.clickPattern) {
       for (let bar = 0; bar < bars; bar++) {
         playTrainerPulses(ctx, clickBus, opts.clickPattern, 4, start + bar * 4 * beatSec, beatSec,
-          0, 96, bar + barOffset, volume, (pulse, time) => pulses.push({ ...pulse, time }));
+          0, STUDIO_TICKS_PER_WHOLE, bar + barOffset, volume, (pulse, time) => pulses.push({ ...pulse, time }));
       }
       return;
     }
@@ -194,7 +194,7 @@ export function scheduleCallResponseCycle(opts: {
 
   // Convert responseStartAudio into performance.now() domain for live onset comparison
   const perfNow = performance.now();
-  const audioNow = ctx.currentTime;
+  const audioNow = audioOutputTime(ctx);
   const responseStartPerfMs = perfNow + (responseStartAudio - audioNow) * 1000;
 
   return {

@@ -168,18 +168,22 @@ vi.mock('../audio/metronome', () => ({
     public setSubdivision = vi.fn();
     public setStudioPattern = vi.fn();
     public getCurrentAudioTime = vi.fn(() => 1.0);
+    public getOutputAudioTime = vi.fn(() => 0.9);
   },
   stopAllWebMetronomes: vi.fn(),
 }));
 
 vi.mock('../audio/audioContext', () => ({
   getSharedAudioContext: vi.fn(() => ({
-    currentTime: 1.0,
+    get currentTime() { return 1 + performance.now() / 1000; },
+    outputLatency: 0.1,
     state: 'running',
     destination: {},
     createGain: () => ({ gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() }),
   })),
 }));
+
+vi.mock('../audio/clickSynth', () => ({ triggerMetronomeClick: vi.fn() }));
 
 vi.mock('../audio/guideToneBacking', () => ({
   scheduleGuideChord: vi.fn(),
@@ -225,6 +229,7 @@ vi.mock('../i18n/useI18n', () => ({
 }));
 
 const mockLogBpm = vi.fn();
+const updateExercisePrefs = vi.fn();
 vi.mock('../state/store', () => ({
   usePractice: vi.fn(() => ({
     data: createInitialPracticeData(),
@@ -232,7 +237,7 @@ vi.mock('../state/store', () => ({
     rememberExerciseBpm: vi.fn(),
     setMetronomeSound: vi.fn(),
     setMetronomeSubdivision: vi.fn(),
-    updateExercisePrefs: vi.fn(),
+    updateExercisePrefs,
   })),
 }));
 
@@ -264,6 +269,7 @@ vi.mock('../audio/rhythmInput', () => {
 });
 
 vi.mock('../audio/nativeRhythmBridge', () => ({
+  isTauriRuntime: () => false,
   clampMonitorGain: (v: number) => v,
   hydrateNativeAudioPrefsFromDesktop: vi.fn().mockResolvedValue(null),
   listNativeAudioDevices: vi.fn().mockResolvedValue({
@@ -293,6 +299,10 @@ vi.mock('../audio/nativeRhythmBridge', () => ({
 
 import { startNativeAudioEngine } from '../audio/nativeRhythmBridge';
 import { DEFAULT_GUIDE_TONES } from '../domain/guideTones';
+import { GuideToneSession } from '../domain/guideTonesPractice';
+import { OpenChordProgressionsDrill } from './chords/OpenChordProgressionsDrill';
+import { StrummingPatternsDrill } from './chords/StrummingPatternsDrill';
+import chordStyles from './chords/OpenChordProgressionsDrill.module.css';
 import { GuideTones } from './exercises/GuideTones';
 import { MobileRecordingDock } from './recordings/MobileRecordingDock';
 import { NativeCoreAudioSync } from './rhythm/NativeCoreAudioSync';
@@ -353,7 +363,25 @@ describe('Component timer lifecycle & cleanup regressions (AUD-MEM-005)', () => 
     vi.clearAllMocks();
   });
 
+  it.each([
+    { drill: OpenChordProgressionsDrill, active: chordStyles.beatDotActive },
+    { drill: StrummingPatternsDrill, active: chordStyles.strumSlotActive },
+  ])('highlights $active when the scheduled click reaches the device', ({ drill, active }) => {
+    const view = () => collectElements(renderComponent(drill, {}));
+    const highlighted = () => view().some(el => String(el.props.className).split(' ').includes(active!));
+    view().find(el => textOf(el.props.children) === 'common.start')!.props.onClick!();
+    view();
+    // 60 ms lookahead and 100 ms output delay.
+    vi.advanceTimersByTime(120);
+    expect(highlighted()).toBe(false);
+    vi.advanceTimersByTime(50);
+    expect(highlighted()).toBe(true);
+    unmountCurrentComponent();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('GuideTones clears closeTimer on rapid re-triggers, stop, and unmount with zero leaked timers', () => {
+    const begin = vi.spyOn(GuideToneSession.prototype, 'begin');
     const tree = renderComponent(GuideTones, { settings: DEFAULT_GUIDE_TONES });
     const startBtn = collectElements(tree).find(
       (el) => typeof el.props.onClick === 'function' && textOf(el.props.children).includes('common.start'),
@@ -376,6 +404,8 @@ describe('Component timer lifecycle & cleanup regressions (AUD-MEM-005)', () => 
       });
       engine.onTick?.({ isAccent: true, isBeat: true, isSubdivision: false, beatIndex: 0 });
     }
+    expect(begin).toHaveBeenNthCalledWith(1, expect.anything(), expect.closeTo(1100));
+    begin.mockRestore();
     expect(vi.getTimerCount()).toBe(1);
 
     // Stopping clears the pending closeTimer immediately
@@ -426,6 +456,8 @@ describe('Component timer lifecycle & cleanup regressions (AUD-MEM-005)', () => 
       barStartAudioTime: 1.0,
       barDurationSec: 2.0,
     });
+    // The render head reaches the step at 1000 ms, the device at 1100 ms.
+    vi.advanceTimersByTime(1050);
     expect(vi.getTimerCount()).toBe(2);
 
     unmountCurrentComponent();

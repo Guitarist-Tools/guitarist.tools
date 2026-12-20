@@ -241,9 +241,9 @@ export function useStudyTabPlayback({
         count: Math.max(1, total - beat + 1),
       });
     };
-    engine.onEnded = () => {
+    engine.onEnded = (reason) => {
       countingInRef.current = false;
-      callbacksRef.current.onPassIncrement(1);
+      if (reason !== 'error') callbacksRef.current.onPassIncrement(1);
       setIsPlaying(false);
       publishCursor(null);
       callbacksRef.current.onCursorUpdate(null);

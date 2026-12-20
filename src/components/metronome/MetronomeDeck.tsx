@@ -327,6 +327,7 @@ export function MetronomeDeck({
         if (engine.isPlaying) return;
         onBeforeStart?.();
         engine.start();
+        if (!engine.isPlaying) return;
         setIsPlaying(true);
         if (notifyParent) {
           onPlayingChangeRef.current?.(true);

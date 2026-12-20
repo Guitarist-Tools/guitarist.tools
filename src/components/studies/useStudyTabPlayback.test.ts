@@ -93,7 +93,7 @@ interface MockEngineInstance {
   onPracticeTick: TabPlaybackEngine['onPracticeTick'];
   onCursor: ((bar: number, step: number, column: unknown, iteration: number) => void) | null;
   onCountInBeat: TabPlaybackEngine['onCountInBeat'];
-  onEnded: (() => void) | null;
+  onEnded: TabPlaybackEngine['onEnded'];
   onError: ((message: string) => void) | null;
   configure: ReturnType<typeof vi.fn>;
   setLoop: ReturnType<typeof vi.fn>;
@@ -112,7 +112,7 @@ vi.mock('../../audio/guitarSynth', async () => {
     onPracticeTick: TabPlaybackEngine['onPracticeTick'] = null;
     onCursor: ((bar: number, step: number, column: unknown, iteration: number) => void) | null = null;
     onCountInBeat: TabPlaybackEngine['onCountInBeat'] = null;
-    onEnded: (() => void) | null = null;
+    onEnded: TabPlaybackEngine['onEnded'] = null;
     onError: ((message: string) => void) | null = null;
     configure = vi.fn();
     setLoop = vi.fn();
@@ -304,6 +304,17 @@ describe('useStudyTabPlayback hook lifecycle', () => {
       ...overrides,
     };
   }
+
+  it('does not count a failed output startup as a completed practice pass', () => {
+    const opts = makeOptions();
+    RunStudyTabPlayback(opts).startOrResume();
+    const engine = mockEngines[0]!;
+    engine.onError?.('No output');
+    engine.onEnded?.('error');
+    expect(RunStudyTabPlayback(opts).isPlaying).toBe(false);
+    expect(opts.onError).toHaveBeenCalledOnce();
+    expect(opts.onPassIncrement).not.toHaveBeenCalled();
+  });
 
   it('tracks 0-based loop iterations and resets pass tracking on applyLoopChange and jumpToPos restarts', () => {
     const onPassIncrement = vi.fn();

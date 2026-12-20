@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/practiceContext';
 import { releasePointerFocus } from '../../utils/keyboardShortcuts';
 import { Button } from '../ui/Primitives';
+import { MetronomeIcon } from './MetronomeControls';
 import { MetronomeDeck, type RegisterMetronomeTransport } from './MetronomeDeck';
 import deckStyles from './MetronomeDeck.module.css';
 import styles from '../../pages/ExercisesPage.module.css';
@@ -52,12 +53,15 @@ export function PracticeMetronome({ initialBpm, onPlayingChange, onRegisterTrans
   return <div className={styles.cagedStack}>
     <div className={deckStyles.disclosureStack}>
       <div className={deckStyles.disclosureActions}>
-        <Button size="sm" icon="tune" variant="ghost" aria-expanded={expanded}
+        <Button size="sm" variant="ghost" aria-expanded={expanded}
           aria-controls={expanded ? panelId : undefined}
           onClick={event => {
             if (!expanded) releasePointerFocus(event);
             setExpanded(!expanded);
-          }}>{t('study.practiceMetronome')}</Button>
+          }}>
+          <MetronomeIcon />
+          {t('tools.metronome')}
+        </Button>
       </div>
       {expanded && <div id={panelId}>
         <MetronomeDeck

@@ -2,6 +2,7 @@ import { Suspense, useCallback, useMemo, useState, type ReactNode } from 'react'
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import type { CagedDrillMode } from '../fretboard/CagedStepper';
 import { CagedMetronomeDeck, type RegisterMetronomeTransport } from '../metronome/MetronomeDeck';
+import { MetronomeIcon } from '../metronome/MetronomeControls';
 import { PracticeMetronome } from '../metronome/PracticeMetronome';
 import { EXERCISE_MAP } from '../../data/exercises';
 import type { ExerciseDefinition } from '../../domain/exerciseLibrary';
@@ -130,7 +131,7 @@ function CagedExercisePanel({
       <MobileDisclosure
         label={t('tools.metronome')}
         summaryHint={`${bpm} BPM`}
-        icon="speed"
+        icon={<MetronomeIcon />}
       >
         <CagedMetronomeDeck
           bpm={bpm}

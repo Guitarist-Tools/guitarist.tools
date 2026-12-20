@@ -45,21 +45,21 @@
 
   .cardTop {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--space-3);
     min-inline-size: 0;
   }
 
-  .cardTop > :first-child,
+  .cardTop > :first-child {
+    flex: 1 1 11rem;
+    min-inline-size: 0;
+  }
+
   .cardHeadCopy {
     min-inline-size: 0;
     flex: 1;
-  }
-
-  .cardTop > :last-child {
-    flex-shrink: 0;
   }
 
   .cardHeading {

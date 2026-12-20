@@ -24,6 +24,7 @@ import { ExerciseNotes } from '../exercises/ExerciseNotes';
 import { Fretboard } from '../fretboard/Fretboard';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import deck from '../metronome/MetronomeDeck.module.css';
+import { MetronomeIcon } from '../metronome/MetronomeControls';
 import { MetronomeTempoControls } from '../metronome/MetronomeTempoControls';
 import { Button, Card } from '../ui/Primitives';
 import HarmonicReview from './HarmonicReview';
@@ -621,17 +622,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
         aria-controls={metronome && (!readerTabId || metronomeExpanded) ? metronomePanelId : undefined}
         onClick={toggleMetronome}
       >
-        {readerTabId ? (
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M10 3h4l5.5 18h-15L10 3Zm-4 14h12M11 17l9-13" />
-            <path d="m14.5 9 4 2.75" strokeWidth="3" />
-          </svg>
-        ) : <span className="material-symbols-outlined" aria-hidden="true">tune</span>}
-        <span>{t(readerTabId || source.metronome ? 'tools.metronome' : 'study.practiceMetronome')}</span>
+        <MetronomeIcon />
+        <span>{t('tools.metronome')}</span>
       </button>
     ),
-    [metronome, metronomeExpanded, metronomePanelId, onMetronomeChange, readerTabId, source.metronome, t, toggleMetronome],
+    [metronome, metronomeExpanded, metronomePanelId, onMetronomeChange, readerTabId, t, toggleMetronome],
   );
 
   const tempoInput = useMemo(
@@ -802,7 +797,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
                   )}
                   {practicePattern && !source.metronome && (
                     <Button variant="ghost" size="sm" icon="close"
-                      aria-label={t('settings.models.remove') + ' · ' + t('study.practiceMetronome')}
+                      aria-label={t('settings.models.remove') + ' · ' + t('tools.metronome')}
                       onClick={handleRemoveMetronome} />
                   )}
                   {practicePattern && source.metronome && (

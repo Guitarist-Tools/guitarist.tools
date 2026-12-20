@@ -35,7 +35,7 @@ A blank exercise starts with no modules, click or count-in. You can save just a 
 - Use the **Show** switches in each module to change the preview and player. Hiding a view leaves the music in place.
 - In **Rhythm**, **Shift (steps)** moves the repeating pattern against the click. With eighth-note steps, `+1` starts it an eighth later and `-1` an eighth earlier. Steps wrap around.
 - **Modules → Metronome** saves the pattern with the exercise. It can be the only module.
-- **Practice metronome** adds a temporary click for the current session. Open **Metronome** on an exercise with a saved pattern to adjust it for this run.
+- **Metronome** in the player lets you add a temporary click or adjust the saved pattern for this run. **Reset** restores the saved pattern.
 
 In **My Tabs → Reading view**, turn off **Play backing** to silence the written part and its effects. **Click**, count-in and live monitoring work independently.
 

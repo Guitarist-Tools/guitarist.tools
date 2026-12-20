@@ -7,6 +7,7 @@ import { usePractice } from '../../state/store';
 import { releasePointerFocus } from '../../utils/keyboardShortcuts';
 import { StudyMetronome } from '../studies/StudyMetronome';
 import { Button } from '../ui/Primitives';
+import { MetronomeIcon } from './MetronomeControls';
 import styles from './MetronomeDeck.module.css';
 
 interface Props {
@@ -17,6 +18,7 @@ interface Props {
   onChange: (pattern: MetronomeMaterial) => void;
   onClear?: () => void;
   disabled?: boolean;
+  hideSound?: boolean;
   initialNote?: MetronomeMaterial['note'];
 }
 
@@ -28,6 +30,7 @@ export const TrainerMetronome = memo(function TrainerMetronome({
   onChange,
   onClear,
   disabled,
+  hideSound,
   initialNote = 'beat',
 }: Props) {
   const { t } = useI18n();
@@ -60,7 +63,6 @@ export const TrainerMetronome = memo(function TrainerMetronome({
       <Button
         ref={toggleRef}
         size="sm"
-        icon="tune"
         variant="ghost"
         disabled={disabled && !pattern}
         aria-expanded={visible}
@@ -70,7 +72,8 @@ export const TrainerMetronome = memo(function TrainerMetronome({
           setExpanded(!visible);
         }}
       >
-        {t('study.practiceMetronome')}
+        <MetronomeIcon />
+        {t('tools.metronome')}
       </Button>
       {pattern && onClear && (
         <Button
@@ -78,7 +81,7 @@ export const TrainerMetronome = memo(function TrainerMetronome({
           icon="close"
           variant="ghost"
           disabled={disabled}
-          aria-label={`${t('settings.models.remove')} · ${t('study.practiceMetronome')}`}
+          aria-label={`${t('settings.models.remove')} · ${t('tools.metronome')}`}
           title={t('common.reset')}
           onClick={() => {
             onClear();
@@ -93,6 +96,7 @@ export const TrainerMetronome = memo(function TrainerMetronome({
         <StudyMetronome
           value={activeValue}
           expanded
+          hideSound={hideSound}
           disabled={disabled}
           activeTick={pattern ? tick : undefined}
           {...trainerMeter(beats, bar, activeValue)}

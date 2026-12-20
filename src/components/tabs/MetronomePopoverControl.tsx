@@ -3,6 +3,7 @@ import type { TabMetronomeConfig } from '../../audio/guitarSynth';
 import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import { useI18n } from '../../i18n/useI18n';
 import { positionFloatingPopoverFallback } from '../tabBuilder/positionPopoverFallback';
+import { MetronomeIcon } from '../metronome/MetronomeControls';
 import styles from './MetronomePopoverControl.module.css';
 
 const BEAT_PRESETS = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
@@ -73,10 +74,8 @@ export function MetronomePopoverControl({
           onClick={toggleEnabled}
           title={value.enabled ? t('tabMet.turnOffTitle') : t('tabMet.turnOnTitle')}
         >
-          <span className="material-symbols-outlined" aria-hidden="true">
-            timer
-          </span>
-          <span>{t('tabs.metronome')}</span>
+          <MetronomeIcon />
+          <span>{t('tools.metronome')}</span>
         </button>
 
         <button
@@ -112,7 +111,7 @@ export function MetronomePopoverControl({
           aria-label={isOpen ? t('tabMet.settingsAria') : undefined}
         >
           <div className={styles.panelHeader}>
-            <span className={styles.panelTitle}>{t('tabMet.panelTitle')}</span>
+            <span className={styles.panelTitle}>{t('tools.metronome')}</span>
             <button
               type="button"
               className={`${styles.statusChip} ${value.enabled ? styles.statusChipOn : ''}`}

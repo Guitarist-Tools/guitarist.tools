@@ -38,7 +38,7 @@ describe('linked study session notes', () => {
   it.each([
     { state: 'loading', studies: undefined, message: en['common.loading'], block: linked },
     { state: 'missing', studies: [], message: en['exercises.library.none'], block: { ...linked, subtitle: 'Fingerstyle' } },
-    { state: 'available', studies: [score], message: en['study.practiceMetronome'], block: linked },
+    { state: 'available', studies: [score], message: en['tools.metronome'], block: linked },
   ])('shows one description and personal note when the score is $state', ({ studies, message, block }) => {
     const data = createInitialPracticeData();
     data.studies = studies;

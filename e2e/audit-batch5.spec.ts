@@ -245,7 +245,7 @@ test.describe('Batch 5 Regression Audit (AUD-021..AUD-024)', () => {
     expect(studySpeedAria).toContain('100%');
     expect(studySpeedAria!.length).toBeGreaterThan('100%'.length);
 
-    const studyMetBtn = page.getByRole('button', { name: /Practice metronome|^Metronome$/i }).first();
+    const studyMetBtn = page.getByRole('button', { name: /^Metronome$/i }).first();
     await expect(studyMetBtn).toHaveAttribute('aria-expanded', 'false');
     expect(await studyMetBtn.getAttribute('aria-pressed')).toBeNull();
 

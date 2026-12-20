@@ -4,6 +4,7 @@ import { computeBarColumnGeometry } from '../domain/tabSheetLayout';
 import type { TabBar } from '../domain/tabModel';
 import {
   attachProportionalStage,
+  metronomeIconHtml,
   renderAppSidebarHtml,
   resolveMockText,
   subscribeMockLocale,
@@ -435,7 +436,7 @@ export function mountTabsEditorMock(
                 <span data-i18n="mock.common.loop">Loop</span>
               </span>
               <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled gm-desktop-only" aria-disabled="true">
-                <span class="material-symbols-outlined" aria-hidden="true">timer</span>
+                ${metronomeIconHtml}
                 <span data-i18n="mock.tabs.metronome">Metronome</span>
               </span>
               <span class="gmt-select-box gmt-select-static gm-mono gm-desktop-only">4 beats <span class="gm-badge gm-badge-indigo">+4</span> ▾</span>

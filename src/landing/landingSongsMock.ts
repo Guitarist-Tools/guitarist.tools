@@ -12,6 +12,7 @@ import type { TimelineViewportWindow } from '../tracks/timelineViewportMath';
 import type { LandingTranslationKey } from '../i18n/landing/en';
 import {
   attachProportionalStage,
+  metronomeIconHtml,
   renderAppSidebarHtml,
   resolveMockText,
   subscribeMockLocale,
@@ -333,13 +334,13 @@ export function mountSongsStudioMock(
             </div>
           </div>
 
-          <!-- Smart Metronome Card -->
+          <!-- Metronome Card -->
           <div class="gm-panel gms-metro-card gm-desktop-only">
             <div class="gms-metro-row">
               <div class="gms-metro-left">
                 <span class="gm-ui-btn gm-ui-btn-static">
-                  <span class="material-symbols-outlined" aria-hidden="true">music_note</span>
-                  <span data-i18n="mock.songs.smartMetronome">Smart Metronome</span>
+                  ${metronomeIconHtml}
+                  <span data-i18n="mock.tabs.metronome">Metronome</span>
                 </span>
                 <span class="gms-metro-bpm gm-mono" data-songs-bpm>${DEMO_SONG_META.baseBpm} BPM</span>
                 <span class="gms-metro-bar gm-mono">
@@ -361,8 +362,11 @@ export function mountSongsStudioMock(
                   <input type="range" min="0" max="100" value="100" class="gms-slider" style="--slider-pct:100%" data-metro-vol aria-label="Metronome volume" />
                   <span class="gms-vol-pct gm-mono" data-metro-vol-val>100%</span>
                 </div>
-                <span class="gms-field-lbl" data-i18n="mock.songs.click">Click</span>
-                <span class="gms-select-pill" data-i18n="mock.songs.woodblock">Woodblock</span>
+                <div class="gms-zoom-capsule">
+                  <span class="gms-zoom-btn gms-zoom-static is-active" data-i18n="mock.songs.wood">Wood</span>
+                  <span class="gms-zoom-btn gms-zoom-static" data-i18n="mock.songs.click">Click</span>
+                  <span class="gms-zoom-btn gms-zoom-static" data-i18n="mock.songs.bell">Bell</span>
+                </div>
                 <div class="gms-zoom-capsule" aria-hidden="true">
                   <span class="gms-zoom-btn gms-zoom-static is-active">1/4</span>
                   <span class="gms-zoom-btn gms-zoom-static">1/8</span>

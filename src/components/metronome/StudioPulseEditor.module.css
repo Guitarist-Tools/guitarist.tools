@@ -124,7 +124,7 @@
     margin-block-start: var(--space-1);
   }
 
-  .editor .settings label {
+  .editor .settings > :is(label, div) {
     display: grid;
     font-size: var(--text-xs);
     color: var(--text-secondary);
@@ -170,6 +170,19 @@
   .editor .settings select {
     inline-size: 100%;
     font: inherit;
+  }
+
+  .settings:has(> div) {
+    --control-height: var(--control-height-md);
+  }
+
+  .settings > div {
+    justify-items: start;
+  }
+
+  @container studio-deck (24.25rem <= width < 40rem) {
+    .settings:has(> div) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .settings > div { grid-column: 1 / -1; }
   }
 
   @container studio-deck (width < 24.25rem) {

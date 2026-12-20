@@ -6,7 +6,7 @@ for (const trainer of ['open-chords', 'barre-chords', 'strumming', 'call-respons
     const errors = attachErrorWatchers(page);
     await stubExternalNetwork(page);
     await gotoAppRoute(page, '#/exercises?tab=' + trainer);
-    const panel = page.getByRole('button', { name: 'Practice metronome', exact: true });
+    const panel = page.getByRole('button', { name: 'Metronome', exact: true });
     await panel.click();
     await page.getByRole('combobox', { name: 'Note value' }).selectOption('eighth-triplet');
     const pulses = page.getByRole('group', { name: 'Pulse pattern' });
@@ -24,6 +24,7 @@ for (const trainer of ['open-chords', 'barre-chords', 'strumming', 'call-respons
         await page.getByRole('main').press('Space');
         await expect(start).toBeVisible();
         await start.click();
+        await expect(page.getByRole('radiogroup', { name: 'Metronome sound' }).getByRole('radio', { name: 'Bell' })).toBeDisabled();
       } else {
         await page.keyboard.press('Space');
       }
@@ -62,10 +63,15 @@ test('TrainerMetronome does not mutate Gallop radios on open and restores focus 
   const errors = attachErrorWatchers(page);
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/exercises?tab=gallop-sync');
-  const panel = page.getByRole('button', { name: 'Practice metronome', exact: true });
+  const panel = page.getByRole('button', { name: 'Metronome', exact: true });
   const radios = page.getByRole('radiogroup', { name: 'Click Subdivision' }).getByRole('radio');
+  await expect(panel.locator('svg[aria-hidden="true"]')).toBeVisible();
+  const sound = page.getByRole('radiogroup', { name: 'Metronome sound' });
+  await sound.getByRole('radio', { name: 'Click' }).click();
   // Opening and closing without editing preserves the active Gallop subdivision radio.
   await panel.click();
+  await expect(sound).toHaveCount(1);
+  await expect(page.getByRole('combobox', { name: 'Metronome sound' })).toHaveCount(0);
   await expect(radios.locator('xpath=self::*[@aria-checked="true"]')).toHaveCount(1);
   await panel.click();
   await expect(radios.locator('xpath=self::*[@aria-checked="true"]')).toHaveCount(1);
@@ -73,10 +79,13 @@ test('TrainerMetronome does not mutate Gallop radios on open and restores focus 
   // Editing activates the custom pattern and shows the Remove button; clicking Remove restores radio & focus.
   await panel.click();
   await page.getByRole('combobox', { name: 'Note value' }).selectOption('eighth-triplet');
+  await sound.getByRole('radio', { name: 'Bell' }).click();
+  await expect(sound.getByRole('radio', { name: 'Bell' })).toBeChecked();
   await expect(radios.locator('xpath=self::*[@aria-checked="true"]')).toHaveCount(0);
-  const removeBtn = page.getByRole('button', { name: 'Remove · Practice metronome', exact: true });
+  const removeBtn = page.getByRole('button', { name: 'Remove · Metronome', exact: true });
   await expect(removeBtn).toBeVisible();
   await removeBtn.click();
+  await expect(sound.getByRole('radio', { name: 'Click' })).toBeChecked();
   await expect(removeBtn).toHaveCount(0);
   await expect(panel).toBeFocused();
   await expect(radios.locator('xpath=self::*[@aria-checked="true"]')).toHaveCount(1);

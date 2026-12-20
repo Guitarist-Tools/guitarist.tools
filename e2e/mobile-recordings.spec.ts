@@ -235,6 +235,17 @@ test.describe('Mobile Recording Studio UX & Controls', () => {
     await expect(page).toHaveURL(/#\/track-extraction\?song=job-e2e-neon-riff$/);
     await expect(page.getByRole('button', { name: 'Back to Songs', exact: true })).toBeVisible();
 
+    const metronome = page.getByRole('button', { name: 'Metronome Off', exact: true });
+    await metronome.click();
+    const panel = page.getByRole('dialog', { name: /Metronome/ });
+    const bell = panel.getByRole('radio', { name: 'Bell' });
+    await bell.click();
+    await expect(bell).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('Escape');
+    await metronome.click();
+    await expect(bell).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('Escape');
+
     await page.goBack();
     await expect(page).toHaveURL(/#\/track-extraction$/);
     await expect(songRow).toBeVisible();

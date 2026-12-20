@@ -47,7 +47,7 @@ test('Space follows the active workout player and leaves the countdown alone', a
   // Starting the metronome starts the exercise timer; stopping it pauses the timer (and vice versa).
   await steps.getByRole('button', { name: /Hammer-ons/ }).click();
   await expect(button('Start Timer')).toBeVisible();
-  await button('Practice metronome').click();
+  await button('Metronome').click();
   await page.keyboard.press('Space');
   await expect(button('Stop')).toBeVisible();
   await expect(button('Pause')).toBeVisible();
@@ -125,18 +125,18 @@ test('CAGED Heatmap and Scale Heatmap bidirectionally sync Metronome and Timer S
   // 2. Scale Heatmap (AdvancedHeatmap): Metronome <-> Timer Start/Pause
   await steps.getByRole('button', { name: /Scale Heatmap/ }).click();
   await expect(button('Start Timer')).toBeVisible();
-  const metBtn = button('Metronome');
-  await expect(metBtn).toHaveAttribute('aria-pressed', 'false');
-  await metBtn.click();
-  await expect(metBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(button('Metronome')).toHaveAttribute('aria-expanded', 'false');
+  await expect(button('Start')).toBeVisible();
+  await button('Start').click();
+  await expect(button('Stop')).toBeVisible();
   await expect(button('Pause')).toBeVisible();
   await button('Pause').click();
-  await expect(metBtn).toHaveAttribute('aria-pressed', 'false');
+  await expect(button('Start')).toBeVisible();
   await expect(button('Start Timer')).toBeVisible();
   await button('Start Timer').click();
-  await expect(metBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(button('Stop')).toBeVisible();
   await expect(button('Pause')).toBeVisible();
-  await metBtn.click();
-  await expect(metBtn).toHaveAttribute('aria-pressed', 'false');
+  await button('Stop').click();
+  await expect(button('Start')).toBeVisible();
   await expect(button('Start Timer')).toBeVisible();
 });

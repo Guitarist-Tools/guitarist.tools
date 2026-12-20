@@ -1,4 +1,5 @@
 import { TrainerMetronome } from '../metronome/TrainerMetronome';
+import { MetronomeSoundPicker } from '../metronome/MetronomeControls';
 import type { RegisterMetronomeTransport } from '../metronome/MetronomeDeck';
 import { fourBeatPattern, type TrainerPulsePosition } from '../../audio/trainerPulse';
 import type { MetronomeMaterial } from '../../domain/studyTypes';
@@ -8,7 +9,6 @@ import { useIsPhone } from '../../hooks/useIsPhone';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import { ExerciseIdentity, usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { GallopTelemetryTracker } from '../../domain/gallopTelemetry';
-import type { MetronomeSound } from '../../domain/types';
 import {
   computeDebounceSec,
   computeMatchWindows,
@@ -31,7 +31,6 @@ import { deriveAudioInputConfig } from '../../domain/dspConfig';
 import { rhythmInput } from '../../audio/rhythmInput';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { OutputCues } from '../../audio/playbackClock';
-import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
@@ -49,12 +48,6 @@ import { SpeedRampControl } from '../ui/SpeedRampControl';
 import { RhythmSyncCanvas, type RhythmCanvasStateRef } from './RhythmSyncCanvas';
 import { TimingTelemetryCard } from './TimingTelemetryCard';
 import styles from './RhythmSyncMonitor.module.css';
-
-const SOUNDS: readonly { value: MetronomeSound; labelKey: TranslationKey }[] = [
-  { value: 'woodblock', labelKey: 'metronome.wood' },
-  { value: 'synth', labelKey: 'metronome.click' },
-  { value: 'cowbell', labelKey: 'metronome.bell' },
-];
 
 const CLICK_SUBDIVISIONS: readonly { value: ClickSubdivision; label: string }[] = [
   { value: '1/2', label: '1/2' },
@@ -602,35 +595,13 @@ export function RhythmSyncMonitor({
     <Card key="metronome" className={styles.controlCard}>
       <div className={styles.cardTop}>
         <div>
-          <h3 className={styles.cardHeading}>{t('rhythm.metronomeLock')}</h3>
+          <h3 className={styles.cardHeading}>{t('tools.metronome')}</h3>
           <p className={styles.cardHint}>{t('rhythm.spacebarHint')}</p>
         </div>
-        <div
-          className={styles.soundChips}
-          role="radiogroup"
-          aria-label={t('tools.metronome')}
-          onKeyDown={radioNav.onKeyDown}
-        >
-          {SOUNDS.map((s, idx) => {
-            const checked = sound === s.value;
-            return (
-              <button
-                key={s.value}
-                type="button"
-                role="radio"
-                tabIndex={radioNav.getTabIndex(checked, idx, SOUNDS.some((o) => o.value === sound))}
-                aria-checked={checked}
-                className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
-                onClick={() => {
-                  if (clickPattern) setClickPattern({ ...clickPattern, sound: s.value });
-                  else setMetronomeSound(s.value);
-                }}
-              >
-                {t(s.labelKey)}
-              </button>
-            );
-          })}
-        </div>
+        <MetronomeSoundPicker value={sound} onChange={next => {
+          if (clickPattern) setClickPattern({ ...clickPattern, sound: next });
+          else setMetronomeSound(next);
+        }} />
       </div>
 
       {inputSnap.error && (
@@ -783,6 +754,7 @@ export function RhythmSyncMonitor({
       </MobileDisclosure>
 
       <TrainerMetronome
+        hideSound
         beats={4}
         pattern={clickPattern}
         onChange={setClickPattern}

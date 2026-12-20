@@ -7,8 +7,8 @@ export interface MobileDisclosureProps {
   label: string;
   /** Optional compact status or count pill displayed next to the label (e.g. "4 options", "+25 ms"). */
   summaryHint?: string;
-  /** Material icon name shown alongside the label. */
-  icon?: string;
+  /** Material icon name or custom icon shown alongside the label. */
+  icon?: ReactNode;
   /** Whether the disclosure starts expanded on phone (defaults to `false`). */
   defaultOpen?: boolean;
   /** Optional extra className on the `<details>` container when rendered on phone. */
@@ -43,11 +43,11 @@ export function MobileDisclosure({
         <span className={`material-symbols-outlined ${styles.chevron}`} aria-hidden="true">
           expand_more
         </span>
-        {icon && (
+        {typeof icon === 'string' ? (
           <span className={`material-symbols-outlined ${styles.leadIcon}`} aria-hidden="true">
             {icon}
           </span>
-        )}
+        ) : icon}
         <span className={styles.label}>{label}</span>
         {summaryHint && <span className={styles.hint}>{summaryHint}</span>}
       </summary>

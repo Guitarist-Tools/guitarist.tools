@@ -64,7 +64,7 @@ export const StudioPulseEditor = memo(function StudioPulseEditor({ pattern, puls
     note={pattern.note}
     onNote={note => { if (note !== 'beat') onChange({ ...pattern, note, overrides: {} }); }}
     accent={pattern.accent}
-    onAccent={accent => { if (accent !== 'group') onChange(withStudioAccent(pattern, accent)); }}
+    onAccent={accent => onChange(withStudioAccent(pattern, accent))}
     settings={<label>
       {t('metronome.meter')}
       <select value={pattern.meter} onChange={(event) => {
@@ -83,7 +83,7 @@ interface PulseControlsProps extends Pick<StudioPulseEditorProps, 'pulses' | 'ac
   note: StudioNote | 'beat';
   accent: StudioAccent | 'group';
   onNote: (note: StudioNote | 'beat') => void;
-  onAccent: (accent: StudioAccent | 'group') => void;
+  onAccent: (accent: StudioAccent) => void;
   onPulse: (tick: number, state: StudioPulseState) => void;
   settings: ReactNode;
   grouping?: {
@@ -113,6 +113,8 @@ export const PulseControls = memo(function PulseControls({ pulses, activeTick, m
     const active = selected.getBoundingClientRect();
     if (active.left < viewport.left || active.right > viewport.right) row.scrollLeft += active.left - viewport.left;
   }, [activeTick, compact]);
+  // Saved exercises and tabs can use either 'group' or 1 for the same preset.
+  const accentValue = accent === 'group' ? 1 : accent;
   const allNormal = grouping && accent !== 'none' && allPulsesNormal(pulses, grouping.overrides);
   const activeBeat = pulses.find(pulse => pulse.tick === activeTick)?.beatIndex;
   const groups = useMemo(() => {
@@ -178,19 +180,18 @@ export const PulseControls = memo(function PulseControls({ pulses, activeTick, m
         </label>
         <label>
           {t('metronome.accentPattern')}
-          <select value={allNormal ? 'custom' : accent} disabled={disabled} onChange={(event) => {
+          <select value={allNormal ? 'custom' : accentValue} disabled={disabled} onChange={(event) => {
             const raw = event.target.value;
-            const item = raw === 'bar' || raw === 'none' || raw === 'group' ? raw
+            const item = raw === 'bar' || raw === 'none' ? raw
               : STUDIO_ACCENT_INTERVALS.find((n) => String(n) === raw);
             if (item !== undefined) onAccent(item);
           }}>
             {allNormal && <option disabled value="custom">{t('settings.tuning.custom')} · {t('metronome.noAccent')}</option>}
-            {followMeter && <option value="group">{t('study.groupAccent')}</option>}
             <option value="bar">{t('metronome.barAccent')}</option>
             <option value="none">{t('metronome.noAccent')}</option>
             {STUDIO_ACCENT_INTERVALS.map((n) => (
               <option key={n} value={n}>
-                {n === 1 ? t('metronome.everyBeat') : t('metronome.everyBeats', { count: n })}
+                {n === 1 ? t('metronome.everyGroup') : t('metronome.everyGroups', { count: n })}
               </option>
             ))}
           </select>

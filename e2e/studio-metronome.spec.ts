@@ -173,7 +173,7 @@ test('Studio remembers 7/8 accent groups and can silence, fill and restore the g
   expect(await sizes()).toEqual([2, 2, 3]);
 });
 
-test('Every beat accents the main pulses and remembers a manually muted beat', async ({ page }) => {
+test('Every group accents the main pulses and remembers a manually muted beat', async ({ page }) => {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/tools?tool=metronome');
   const deck = page.getByRole('region', { name: 'Metronome', exact: true });
@@ -187,7 +187,7 @@ test('Every beat accents the main pulses and remembers a manually muted beat', a
 
   await meter.selectOption('4/4');
   await notes.selectOption('quarter');
-  await accent.selectOption({ label: 'Every beat' });
+  await accent.selectOption({ label: 'Every group' });
   await expect(accented).toHaveCount(4);
 
   await meter.selectOption('6/8');
@@ -199,10 +199,10 @@ test('Every beat accents the main pulses and remembers a manually muted beat', a
   await accented.nth(1).click();
   await expect(rest).toBeVisible();
   await accent.selectOption('bar');
-  await accent.selectOption({ label: 'Every beat' });
+  await accent.selectOption({ label: 'Every group' });
   await expect(rest).toBeVisible();
   await page.reload();
-  await expect(accent.locator('option:checked')).toHaveText('Every beat');
+  await expect(accent.locator('option:checked')).toHaveText('Every group');
   await expect(accented).toHaveCount(1);
   await expect(normal).toHaveCount(4);
   await expect(rest).toBeVisible();

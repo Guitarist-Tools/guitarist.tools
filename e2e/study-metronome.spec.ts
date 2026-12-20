@@ -111,11 +111,16 @@ test('saved exercise keeps group clicks and lets the player fill, mute and resto
   await button('New exercise').click();
   await field('Exercise title').fill('Grouped quarters');
   await button('Metronome').click();
-  await expect(combo('Accent pattern')).toHaveValue('group');
+  const accent = combo('Accent pattern');
+  await expect(accent.locator('option:checked')).toHaveText('Every group');
+  await expect(accent.locator('option')).toHaveText([
+    'Bar downbeat', 'None', 'Every group', 'Every 2 groups', 'Every 3 groups',
+    'Every 4 groups', 'Every 5 groups', 'Every 6 groups',
+  ]);
   await enter('3,1');
   await expect(groups).toHaveValue('3+1');
   expect(await states()).toEqual(['accent', 'off', 'off', 'accent']);
-  await combo('Accent pattern').selectOption('bar');
+  await accent.selectOption('bar');
   const downbeat = ['accent', 'off', 'off', 'normal'];
   expect(await states()).toEqual(downbeat);
   await button('Save').first().click();

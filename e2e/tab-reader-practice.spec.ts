@@ -74,6 +74,12 @@ test('moves just the group clicks from 1, 3, 5 to 1, 4, 6 and keeps the other do
   await field.press('Enter');
   expect(await states()).toEqual(Array(7).fill('normal'));
   await expect(accent).toHaveValue('custom');
+  await accent.selectOption({ label: 'Every group' });
+  expect(await states()).toEqual(['accent', 'normal', 'normal', 'accent', 'normal', 'accent', 'normal']);
+  await page.reload();
+  await panel.click();
+  await expect(accent.locator('option:checked')).toHaveText('Every group');
+  await expect(field).toHaveValue('3+2+2');
   await accent.selectOption('bar');
   expect(await states()).toEqual(['accent', ...Array(6).fill('normal')]);
   await field.fill('0');
@@ -84,7 +90,7 @@ test('moves just the group clicks from 1, 3, 5 to 1, 4, 6 and keeps the other do
   expect(await states()).toEqual(expected);
 });
 
-test('alternates accents across successive 7/8 bars with three clicks and Every 2 beats', async ({ page }) => {
+test('alternates accents across successive 7/8 bars with three clicks and Every 2 groups', async ({ page }) => {
   await openReader(page, { meter: '7/8' });
   const panel = button(page, 'Metronome');
   await panel.click();
@@ -92,7 +98,7 @@ test('alternates accents across successive 7/8 bars with three clicks and Every 
   const field = page.getByRole('textbox', { name: 'Accent groups' });
   await field.fill('3,2,2');
   await field.press('Enter');
-  await page.getByLabel('Accent pattern').selectOption('2');
+  await page.getByLabel('Accent pattern').selectOption({ label: 'Every 2 groups' });
   await page.reload();
   await panel.click();
   const states = () => page.locator('[data-tick]').evaluateAll(dots => dots.map(dot => dot.getAttribute('data-state')));
@@ -104,7 +110,7 @@ test('alternates accents across successive 7/8 bars with three clicks and Every 
   expect(await states()).toEqual(first);
 });
 
-test('1 then Every 3 beats counts individual eighth notes through three 7/8 bars', async ({ page }) => {
+test('1 then Every 3 groups counts individual eighth notes through three 7/8 bars', async ({ page }) => {
   await openReader(page, { meter: '7/8' });
   await button(page, 'Metronome').click();
   const field = page.getByRole('textbox', { name: 'Accent groups' });
@@ -117,7 +123,7 @@ test('1 then Every 3 beats counts individual eighth notes through three 7/8 bars
   await field.fill('1');
   await field.press('Enter');
   await expect(field).toHaveValue('1+1+1+1+1+1+1');
-  await page.getByLabel('Accent pattern').selectOption('3');
+  await page.getByLabel('Accent pattern').selectOption({ label: 'Every 3 groups' });
   for (const [bar, accents] of [[1, 4, 7], [3, 6], [2, 5], [1, 4, 7]].entries()) {
     await lane(page, bar, 0).click();
     const states = await page.locator('[data-tick]').evaluateAll(dots => dots.map(dot => dot.getAttribute('data-state')));
@@ -151,7 +157,7 @@ test('regroups matching bars and parts of one tab and resets without editing the
   const dots = page.locator('[data-pulse-group]');
   await panel.click();
   await expect(field).toHaveValue('2+2+3');
-  await page.getByLabel('Accent pattern').selectOption('group');
+  await page.getByLabel('Accent pattern').selectOption({ label: 'Every group' });
   await field.fill('3,2');
   await expect(field).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByText('2+2+3', { exact: true })).toBeVisible();

@@ -41,9 +41,9 @@ In **My Tabs → Reading view**, **Click** and **Play backing** stay visible. Ex
 
 **Accent groups** works the same in **Tools → Metronome**, the tab reader and exercise metronomes. In 7/8, type `3,2,2` or `3+2+2` and press Enter or leave the field. Only pulses 1, 4 and 6 sound. This replaces dot edits for that time signature. An incomplete or invalid grouping leaves playback unchanged.
 
-- `1` gives each written beat its own group. In 7/8, enter `1` and select **Every 3 beats** to accent eighth notes 1, 4 and 7, then 3 and 6, then 2 and 5.
+- `1` gives each written beat its own group. In 7/8, enter `1` and select **Every 3 groups** to accent eighth notes 1, 4 and 7, then 3 and 6, then 2 and 5.
 - `x` plays every dot evenly. `0` silences every dot. Both keep the grouping. Press Enter on the displayed grouping to restore the group clicks.
-- **Accent pattern** changes emphasis while keeping silent dots off. **Every 2 beats** counts group starts across bars. With `3+2+2`, accents fall on pulses 1 and 6 in the first bar, then 4 in the next.
+- **Accent pattern** changes emphasis while keeping silent dots off. With `3+2+2`, choose `x` then **Every group** to hear all seven pulses with accents on 1, 4 and 6. **Every 2 groups** accents 1 and 6 in the first bar, then 4 in the next.
 - Changing **Note value** resets dot edits across all time signatures and keeps the group sizes.
 
 Tap a note to start there or a bar number to start on its first beat. **Pause** keeps your place. **Stop** returns to the loop start or the beginning. **Go to start** returns to the first bar and keeps any loop for later in the pass. Reopening starts fresh with no range selected.

@@ -1,6 +1,6 @@
 import {
   METRONOME_BPM_RANGE, STUDIO_ACCENT_INTERVALS, STUDIO_METERS, STUDIO_NOTES,
-  studioPulses, studioTempoNote, subdivisionForStudioNote, withStudioAccent, withStudioPulseState,
+  studioMeter, studioPulses, studioTempoNote, subdivisionForStudioNote, withStudioAccent, withStudioPulseState,
 } from '../domain/studioMetronome';
 import type { PracticeData } from '../domain/types';
 
@@ -14,6 +14,7 @@ export function getMetronome(data: PracticeData) {
     bpm: metronomeBpm,
     sound: data.metronomeSound,
     meter: pattern.meter,
+    groups: studioMeter(pattern).groups,
     tempoNote: studioTempoNote(pattern.meter),
     note: pattern.note,
     accent: pattern.accent,
@@ -48,9 +49,9 @@ export function setMetronome(data: PracticeData, args: Record<string, unknown>):
   if (args.resetPulses !== undefined && typeof args.resetPulses !== 'boolean') {
     throw new Error('resetPulses must be a boolean.');
   }
-  let pattern = meter !== current.meter || note !== current.note || args.resetPulses
-    ? { ...current, meter, note, overrides: {} }
-    : current;
+  let pattern = current;
+  if (meter !== current.meter) pattern = { meter, note, accent: current.accent, overrides: {} };
+  else if (note !== current.note || args.resetPulses) pattern = { ...current, note, overrides: {} };
   if (args.accent !== undefined && args.accent !== current.accent) {
     pattern = withStudioAccent(pattern, choice(args.accent, accents, 'accent'));
   }

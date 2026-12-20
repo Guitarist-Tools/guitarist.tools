@@ -1,5 +1,5 @@
 import { revisionTime } from './exerciseLibrary';
-import { validStudyClickPattern, type StudyClickPattern } from './studyValidation';
+import { validMeterGroups, validStudyClickPattern, type StudyClickPattern } from './studyValidation';
 import type { PracticeData } from './types';
 
 /** Reader overrides shared by all parts of one saved tab. */
@@ -11,6 +11,7 @@ export interface TabPracticeSettings {
   bpm?: number;
   speed?: number;
   metronome?: StudyClickPattern;
+  groupsByMeter?: Readonly<Record<string, number[]>>;
 }
 
 interface TabPracticeRecord {
@@ -25,7 +26,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-function readSettings(raw: unknown, priorPattern?: StudyClickPattern): TabPracticeSettings | null | undefined {
+function readSettings(raw: unknown, prior?: TabPracticeSettings | null): TabPracticeSettings | null | undefined {
   if (raw === null) return null;
   if (!isRecord(raw)) return undefined;
   const result: TabPracticeSettings = {};
@@ -37,8 +38,17 @@ function readSettings(raw: unknown, priorPattern?: StudyClickPattern): TabPracti
     if (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max) result[key] = value;
   }
   // Keep the reader's pulse cache intact when changing only speed or mix.
-  if (priorPattern && raw.metronome === priorPattern) {
-    result.metronome = priorPattern;
+  if (prior?.groupsByMeter && raw.groupsByMeter === prior.groupsByMeter) {
+    result.groupsByMeter = prior.groupsByMeter;
+  } else if (isRecord(raw.groupsByMeter)) {
+    const valid: Record<string, number[]> = {};
+    for (const [key, groups] of Object.entries(raw.groupsByMeter)) {
+      if (validMeterGroups(key, groups)) valid[key] = groups;
+    }
+    if (Object.keys(valid).length) result.groupsByMeter = valid;
+  }
+  if (prior?.metronome && raw.metronome === prior.metronome) {
+    result.metronome = prior.metronome;
   } else if (validStudyClickPattern(raw.metronome)) {
     const { sound, note, accent, overrides } = raw.metronome;
     result.metronome = { sound, note, accent, overrides };
@@ -77,7 +87,7 @@ export function applyTabPractice(
 ): PracticeData {
   const current = data.tabPracticeById ?? {};
   const prior = Object.hasOwn(current, id) ? current[id] : undefined;
-  const next = readSettings(settings, prior?.settings?.metronome);
+  const next = readSettings(settings, prior?.settings);
   if (!id.trim() || next === undefined || (prior && sortedJson(prior.settings) === sortedJson(next))) return data;
   const updatedAtIso = revisionTime(prior, nowMs);
   if (!updatedAtIso) return data;

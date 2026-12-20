@@ -15,11 +15,15 @@ describe('tab reader settings', () => {
     const library = createDefaultTabLibrary();
     const id = library.tabs[0]!.id;
     const initial = createInitialPracticeData();
-    const settings = { click: false, backing: true, countIn: 0, loop: false, bpm: 110, speed: 75, metronome: pattern };
+    const settings = {
+      click: false, backing: true, countIn: 0, loop: false, bpm: 110, speed: 75, metronome: pattern,
+      groupsByMeter: { '7/8': [3, 2, 2], '5/4': [2, 3] },
+    };
     const first = applyTabPractice(initial, id, settings, now);
     const saved = first.tabPracticeById?.[id]?.settings;
     const faster = applyTabPractice(first, id, { ...saved, speed: 90 }, now);
     expect(faster.tabPracticeById?.[id]?.settings?.metronome).toBe(saved?.metronome);
+    expect(faster.tabPracticeById?.[id]?.settings?.groupsByMeter).toBe(saved?.groupsByMeter);
     const data = applyTabPractice(first, 'other', null, now);
     expect(first.studies).toBe(initial.studies);
     expect(first.exercisePrefs).toBe(initial.exercisePrefs);
@@ -34,6 +38,19 @@ describe('tab reader settings', () => {
     expect(result.ok && result.data.tabPracticeById).toEqual(data.tabPracticeById);
     const legacy = parseBackup(serializeBackup(initial, library), data);
     expect(legacy.ok && legacy.data.tabPracticeById).toBeUndefined();
+  });
+
+  it('keeps only valid groupings keyed by a canonical time signature', () => {
+    const groupsByMeter = {
+      '7/8': [3, 2, 2], '5/8': [3, 2], '07/8': [7], '7/08': [7], '4/3': [4], '129/4': [129],
+      '4/4': [1, 2], '3/4': [3, 1], '6/8': [6, 0], '2/4': [1.5, 0.5], '3/8': '1+2', '6/4': ['6'],
+    };
+    expect(normalizeTabPractice({
+      a: { updatedAtIso: stamp, settings: { groupsByMeter } },
+      b: { updatedAtIso: stamp, settings: { groupsByMeter: { '7/8': [] } } },
+    })).toEqual({
+      a: { updatedAtIso: stamp, settings: { groupsByMeter: { '7/8': [3, 2, 2], '5/8': [3, 2] } } },
+    });
   });
 
   it('drops invalid fields and prevents score, UI and metronome material metadata from entering the map', () => {

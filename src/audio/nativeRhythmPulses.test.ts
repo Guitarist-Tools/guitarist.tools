@@ -21,6 +21,12 @@ describe('nativeRhythmPulses', () => {
       .toEqual([[8, 1], [16, 3], [24, 2]]);
   });
 
+  it('completes the accent cycle in groups while retaining four quarter-note slots', () => {
+    const pulses = nativeRhythmPulses({ ...pattern, accent: 2, groupsByMeter: { '4/4': [2, 1, 1] } });
+    expect(pulses).toHaveLength(2 * 96);
+    expect(pulses.filter(level => level !== 0)).toEqual([3, 1, 2, 3, 2, 1, 3, 2]);
+  });
+
   it('continues dotted notes across bars and fits every Studio cycle in the native buffer', () => {
     const pulses = nativeRhythmPulses({ ...pattern, note: 'dotted-quarter', accent: 5 });
     expect(pulses).toHaveLength(15 * 96);

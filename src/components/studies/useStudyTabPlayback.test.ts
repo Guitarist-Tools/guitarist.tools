@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialPracticeData } from '../../state/storage';
 import { makeMetronome, newStudy } from '../../domain/studies';
+import { withStudyAccent, withStudyGroups } from '../../domain/studyMetronome';
 import { blankTab } from '../../domain/studyTab';
 import { resolveStudy } from '../../domain/studyTimeline';
 import { tabReaderPulses } from './tabReaderPulses';
@@ -148,6 +149,43 @@ function makeTabStudy(barCount = 4) {
 }
 
 describe('useStudyTabPlayback helpers', () => {
+  it('alternates emphasis across groups of 3+2+2 in the reader audio schedule', () => {
+    const study = makeTabStudy(3);
+    const seven = { beats: 7, unit: 8, groups: [2, 2, 3] };
+    study.meters = [seven, seven, seven];
+    study.tab = blankTab(study, 'Alternating accents');
+    const timeline = resolveStudy(study);
+    const base = makeMetronome('guitar', 'Pulse', 'woodblock');
+    for (const note of ['beat', 'quarter'] as const) {
+      const before = withStudyGroups({ ...base, note, accent: 2 }, seven, [3, 2, 2], study);
+      const after = withStudyAccent(withStudyGroups({ ...base, note }, seven, [3, 2, 2], study), seven, 2, study);
+      for (const pattern of [before, after]) {
+        const pulses = tabReaderPulses(timeline, pattern);
+        const clicks = (bar: number) => pulses(bar, 0).filter(p => p.state !== 'off').map(p => [p.tick, p.state]);
+        expect(clicks(0)).toEqual([[0, 'accent'], [36, 'normal'], [60, 'accent']]);
+        expect(clicks(1)).toEqual([[0, 'normal'], [36, 'accent'], [60, 'normal']]);
+        expect(clicks(2)).toEqual(clicks(0));
+      }
+    }
+  });
+
+  it('regroups the reader click on matching bars without replacing the TAB or changing timing', () => {
+    const study = makeTabStudy(3);
+    const seven = { beats: 7, unit: 8, groups: [2, 2, 3] };
+    study.meters = [seven, study.meters[1]!, seven];
+    study.tab = blankTab(study, 'Mixed meter');
+    const timeline = resolveStudy(study);
+    const pattern = withStudyGroups(makeMetronome('guitar', 'Pulse', 'woodblock'), seven, [3, 2, 2], study);
+    const pulses = tabReaderPulses(timeline, pattern);
+    expect(study.meters[0]?.groups).toEqual([2, 2, 3]);
+    expect(timeline.tab).toBe(study.tab);
+    expect(pulses(0, 0).filter(p => p.state !== 'off')).toHaveLength(3);
+    const accents = (bar: number) => pulses(bar, 0).filter(p => p.state === 'accent').map(p => p.fraction);
+    expect(accents(0)).toEqual([0, 3/7, 5/7]);
+    expect(accents(1)).toEqual([0, 1/4, 2/4, 3/4]);
+    expect(accents(2)).toEqual(accents(0));
+  });
+
   it('aligns subdivisions to the written score after a mixed-meter seek or loop', () => {
     const study = makeTabStudy(2);
     study.tab!.bars[0] = { ...study.tab!.bars[0]!, beats: 7, beatType: 8 };

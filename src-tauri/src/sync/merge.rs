@@ -301,20 +301,34 @@ fn pulse_key(key: &str) -> Option<u16> {
     (n.to_string() == key).then_some(n)
 }
 
+fn reader_meter(meter: &str) -> Option<(u16, u16)> {
+    let (beats, unit) = meter.split_once('/')?;
+    match (pulse_key(beats)?, pulse_key(unit)?) {
+        pair @ (1..=128, 1 | 2 | 4 | 8 | 16 | 32) => Some(pair),
+        _ => None,
+    }
+}
+
+fn reader_groups(meter: &str, raw: &Value) -> Option<Value> {
+    let (mut remaining, _) = reader_meter(meter)?;
+    let mut groups = Vec::new();
+    for size in raw.as_array()? {
+        let beats = practice_integer(size, 1, remaining)?;
+        remaining -= beats;
+        groups.push(Value::from(beats));
+    }
+    (remaining == 0).then_some(Value::Array(groups))
+}
+
 fn valid_pulse_overrides(meter: &str, dots: &Value) -> bool {
-    let Some((beats, unit)) = meter.split_once('/') else {
-        return false;
-    };
-    let (Some(beats @ 1..=128), Some(unit @ (1 | 2 | 4 | 8 | 16 | 32))) =
-        (pulse_key(beats), pulse_key(unit))
-    else {
+    let Some((beats, unit)) = reader_meter(meter) else {
         return false;
     };
     let bar_ticks = beats * 96 / unit;
     dots.as_object().is_some_and(|dots| {
         dots.iter().all(|(tick, state)| {
             pulse_key(tick).is_some_and(|tick| tick < bar_ticks)
-                && matches!(state.as_str(), Some("off" | "normal" | "accent"))
+                && matches!(state.as_str(), Some("off" | "normal" | "accent" | "on"))
         })
     })
 }
@@ -369,6 +383,17 @@ fn reader_settings(raw: &Value) -> Option<Value> {
     }
     if let Some(pattern) = reader_pattern(&raw["metronome"]) {
         clean.insert("metronome".to_owned(), pattern);
+    }
+    if let Some(meters) = raw["groupsByMeter"].as_object() {
+        let mut groups = Map::new();
+        for (meter, sizes) in meters {
+            if let Some(valid) = reader_groups(meter, sizes) {
+                groups.insert(meter.clone(), valid);
+            }
+        }
+        if !groups.is_empty() {
+            clean.insert("groupsByMeter".to_owned(), Value::Object(groups));
+        }
     }
     (!clean.is_empty()).then_some(Value::Object(clean))
 }
@@ -1721,12 +1746,39 @@ mod tests {
     }
 
     #[test]
+    fn tab_accent_groups_sync_per_meter_without_reviving_a_reset_from_invalid_groups() {
+        let before = "2026-12-01T00:00:00Z";
+        let now = "2026-12-01T00:00:00.001Z";
+        let prior = json!({ "tabPracticeById": {
+            "reset": {"updatedAtIso": before, "settings": null}
+        }});
+        let next = json!({ "tabPracticeById": {
+            "song": {"updatedAtIso": now, "settings": {"groupsByMeter": {
+                "7/8": [3.0, 2, 2], "5/8": [3, 2], "07/8": [7], "7/08": [7],
+                "4/3": [4], "129/4": [129], "4/4": [1, 2], "3/4": [3, 1],
+                "6/8": [6, 0], "2/4": [1.5, 0.5], "3/8": "1+2", "6/4": ["6"]
+            }}},
+            "reset": {"updatedAtIso": now, "settings": {"groupsByMeter": {"7/8": []}}}
+        }});
+        let expected = json!({
+            "song": {"updatedAtIso": now, "settings": {"groupsByMeter": {
+                "7/8": [3, 2, 2], "5/8": [3, 2]
+            }}},
+            "reset": prior["tabPracticeById"]["reset"]
+        });
+        for (a, b) in [(&prior, &next), (&next, &prior)] {
+            let (merged, _) = merge_practice_documents(a, b);
+            assert_eq!(merged["tabPracticeById"], expected);
+        }
+    }
+
+    #[test]
     fn invalid_reader_settings_cannot_replace_a_valid_edit_or_reset() {
         let before = "2026-12-01T00:00:00Z";
         let now = "2026-12-01T00:00:00.001Z";
         let pattern = json!({
             "sound":"cowbell", "note":"eighth-triplet", "accent":2,
-            "overrides":{"7/8":{"0":"off","83":"accent"}}
+            "overrides":{"7/8":{"0":"off","36":"on","83":"accent"}}
         });
         let prior = json!({ "tabPracticeById": {
             "a": {"updatedAtIso": before, "settings": {"speed": 75}},

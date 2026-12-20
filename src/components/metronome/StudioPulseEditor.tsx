@@ -3,6 +3,7 @@ import {
   STUDIO_ACCENT_INTERVALS,
   STUDIO_METERS,
   STUDIO_NOTES,
+  studioMeter,
   studioTempoNote,
   withStudioAccent,
   withStudioPulseState,
@@ -12,6 +13,9 @@ import {
   type StudioNote,
   type StudioPulseState,
 } from '../../domain/studioMetronome';
+import { allPulsesNormal, groupPulseEdits, type GroupEntry } from '../../domain/metronomeGroups';
+import type { Meter } from '../../domain/studyTypes';
+import { AccentGroups } from './AccentGroups';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import styles from './StudioPulseEditor.module.css';
@@ -51,18 +55,23 @@ export const StudioPulseEditor = memo(function StudioPulseEditor({ pattern, puls
   const { t } = useI18n();
   return <PulseControls
     pulses={pulses} activeTick={activeTick} meta={meta}
+    grouping={{ ...studioMeter(pattern), beats: Number.parseInt(pattern.meter, 10), overrides: pattern.overrides,
+      onApply: entry => {
+        const next = Array.isArray(entry) ? { ...pattern, groups: entry } : pattern;
+        onChange({ ...next, overrides: groupPulseEdits(entry, next, studioMeter(next)) });
+      } }}
     onPulse={(tick, state) => onChange(withStudioPulseState(pattern, tick, state))}
     note={pattern.note}
     onNote={note => { if (note !== 'beat') onChange({ ...pattern, note, overrides: {} }); }}
     accent={pattern.accent}
-    onAccent={accent => { if (accent !== 'group') onChange(withStudioAccent(pattern, accent)); }}
+    onAccent={accent => onChange(withStudioAccent(pattern, accent))}
     settings={<label>
       {t('metronome.meter')}
       <select value={pattern.meter} onChange={(event) => {
         const meter = STUDIO_METERS.find((item) => item === event.target.value);
         if (!meter) return;
         const note = pattern.note === studioTempoNote(pattern.meter) ? studioTempoNote(meter) : pattern.note;
-        onChange({ ...pattern, meter, note, overrides: {} });
+        onChange({ meter, note, accent: pattern.accent, overrides: {} });
       }}>
         {STUDIO_METERS.map((meter) => <option key={meter}>{meter}</option>)}
       </select>
@@ -74,9 +83,16 @@ interface PulseControlsProps extends Pick<StudioPulseEditorProps, 'pulses' | 'ac
   note: StudioNote | 'beat';
   accent: StudioAccent | 'group';
   onNote: (note: StudioNote | 'beat') => void;
-  onAccent: (accent: StudioAccent | 'group') => void;
+  onAccent: (accent: StudioAccent) => void;
   onPulse: (tick: number, state: StudioPulseState) => void;
   settings: ReactNode;
+  grouping?: {
+    beats: number;
+    unit: number;
+    groups: readonly number[];
+    overrides: StudioMetronomePattern['overrides'];
+    onApply: (entry: GroupEntry, meter: Meter) => void;
+  };
   followMeter?: boolean;
   compact?: boolean;
   disabled?: boolean;
@@ -84,7 +100,7 @@ interface PulseControlsProps extends Pick<StudioPulseEditorProps, 'pulses' | 'ac
 
 /** Controlled pulse display. Both Studio and exercise playback provide the audio clock. */
 export const PulseControls = memo(function PulseControls({ pulses, activeTick, meta, note, accent, onNote, onAccent,
-  onPulse, settings, followMeter, compact, disabled }: PulseControlsProps) {
+  onPulse, settings, grouping, followMeter, compact, disabled }: PulseControlsProps) {
   const { t } = useI18n();
   const grid = useRef<HTMLDivElement>(null);
   const [announcement, setAnnouncement] = useState('');
@@ -97,6 +113,9 @@ export const PulseControls = memo(function PulseControls({ pulses, activeTick, m
     const active = selected.getBoundingClientRect();
     if (active.left < viewport.left || active.right > viewport.right) row.scrollLeft += active.left - viewport.left;
   }, [activeTick, compact]);
+  // Saved exercises and tabs can use either 'group' or 1 for the same preset.
+  const accentValue = accent === 'group' ? 1 : accent;
+  const allNormal = grouping && accent !== 'none' && allPulsesNormal(pulses, grouping.overrides);
   const activeBeat = pulses.find(pulse => pulse.tick === activeTick)?.beatIndex;
   const groups = useMemo(() => {
     const byBeat: number[][] = [];
@@ -161,23 +180,26 @@ export const PulseControls = memo(function PulseControls({ pulses, activeTick, m
         </label>
         <label>
           {t('metronome.accentPattern')}
-          <select value={accent} disabled={disabled} onChange={(event) => {
+          <select value={allNormal ? 'custom' : accentValue} disabled={disabled} onChange={(event) => {
             const raw = event.target.value;
-            const item = raw === 'bar' || raw === 'none' || raw === 'group' ? raw
+            const item = raw === 'bar' || raw === 'none' ? raw
               : STUDIO_ACCENT_INTERVALS.find((n) => String(n) === raw);
             if (item !== undefined) onAccent(item);
           }}>
-            {followMeter && <option value="group">{t('study.groupAccent')}</option>}
+            {allNormal && <option disabled value="custom">{t('settings.tuning.custom')} · {t('metronome.noAccent')}</option>}
             <option value="bar">{t('metronome.barAccent')}</option>
             <option value="none">{t('metronome.noAccent')}</option>
             {STUDIO_ACCENT_INTERVALS.map((n) => (
               <option key={n} value={n}>
-                {n === 1 ? t('metronome.everyBeat') : t('metronome.everyBeats', { count: n })}
+                {n === 1 ? t('metronome.everyGroup') : t('metronome.everyGroups', { count: n })}
               </option>
             ))}
           </select>
         </label>
       </div>}
+      {!compact && grouping && <AccentGroups
+        beats={grouping.beats} unit={grouping.unit} groups={grouping.groups}
+        onApply={grouping.onApply} disabled={disabled} />}
     </div>
   );
 });

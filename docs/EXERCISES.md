@@ -12,7 +12,7 @@ Personal exercises and compatible workouts follow the instrument across profiles
 
 Open a section to change its defaults. Close it to make room for modules.
 
-**Arrangement** sets the time signature for each bar. **Add bar** copies the last bar. **Accent groups** accepts positive whole numbers that add up to the top number. In 7/8, `3+2+2` accents beats 1, 4 and 6. Use `7` for the downbeat alone. Existing tabs keep their own time signatures.
+**Arrangement** sets the time signature for each bar. **Add bar** copies the last bar. **Accent groups** accepts positive whole numbers that add up to the top number. In 7/8, enter `3,2,2` or `3+2+2` to accent beats 1, 4 and 6. Both display as `3+2+2` when you leave the field. Use `7` for the downbeat alone. Existing tabs keep their own time signatures.
 
 **Tempo note** sets the note value counted by the BPM. For two beats per bar in 6/8, choose a dotted quarter. For two audible clicks, also set **Metronome → Note value** to a dotted quarter. Choose **Custom** for other durations.
 
@@ -37,7 +37,14 @@ A blank exercise starts with no modules, click or count-in. You can save just a 
 - **Modules → Metronome** saves the pattern with the exercise. It can be the only module.
 - **Practice metronome** adds a temporary click for the current session. Open **Metronome** on an exercise with a saved pattern to adjust it for this run.
 
-In **My Tabs → Reading view**, **Click** and **Play backing** stay visible. Expand **Metronome** to edit pulses or reset practice settings. Paired devices sync the mix, pattern, sound, count-in, loop toggle, BPM and speed for each tab across its parts. The score stays unchanged.
+In **My Tabs → Reading view**, **Click** and **Play backing** stay visible. Expand **Metronome** to edit pulses or reset practice settings. Paired devices sync the mix, pattern, accent groups, sound, count-in, loop toggle, BPM and speed for each tab across its parts. The score stays unchanged.
+
+**Accent groups** works the same in **Tools → Metronome**, the tab reader and exercise metronomes. In 7/8, type `3,2,2` or `3+2+2` and press Enter or leave the field. Only pulses 1, 4 and 6 sound. This replaces dot edits for that time signature. An incomplete or invalid grouping leaves playback unchanged.
+
+- `1` gives each written beat its own group. In 7/8, enter `1` and select **Every 3 groups** to accent eighth notes 1, 4 and 7, then 3 and 6, then 2 and 5.
+- `x` plays every dot evenly. `0` silences every dot. Both keep the grouping. Press Enter on the displayed grouping to restore the group clicks.
+- **Accent pattern** changes emphasis while keeping silent dots off. With `3+2+2`, choose `x` then **Every group** to hear all seven pulses with accents on 1, 4 and 6. **Every 2 groups** accents 1 and 6 in the first bar, then 4 in the next.
+- Changing **Note value** resets dot edits across all time signatures and keeps the group sizes.
 
 Tap a note to start there or a bar number to start on its first beat. **Pause** keeps your place. **Stop** returns to the loop start or the beginning. **Go to start** returns to the first bar and keeps any loop for later in the pass. Reopening starts fresh with no range selected.
 

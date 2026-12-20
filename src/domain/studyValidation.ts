@@ -1,4 +1,5 @@
 import { normalizeAdvancedHeatmapSettings } from './advancedHeatmap';
+import { validBeatGroups } from './beatGroups';
 import { normalizeChordSequences, parseChordSpec } from './chordSequence';
 import { inferTuningInstrument, type GuitarTuningConfig } from './tuning';
 import { validVoicingOptions } from './sequenceVoicings';
@@ -41,7 +42,7 @@ function pulseOverrides(value: unknown): boolean {
     const length = beats * STUDIO_TICKS_PER_WHOLE / unit;
     return Object.entries(overrides).every(([tick, state]) =>
       String(Number(tick)) === tick && int(Number(tick), 0, length - 1) &&
-      (state === 'off' || state === 'normal' || state === 'accent'));
+      (state === 'off' || state === 'normal' || state === 'accent' || state === 'on'));
   });
 }
 
@@ -86,7 +87,9 @@ export function validateMaterial(raw: unknown): raw is Material {
   switch (v.kind) {
     case 'tab': return tab(v);
     case 'metronome':
-      return validStudyClickPattern(v);
+      return validStudyClickPattern(v) && (v.groupsByMeter === undefined ||
+        (!!v.groupsByMeter && typeof v.groupsByMeter === 'object' && !Array.isArray(v.groupsByMeter)
+          && Object.entries(v.groupsByMeter).every(([key, groups]) => validMeterGroups(key, groups))));
     case 'scale': {
       if (!v.settings || typeof v.settings !== 'object') return false;
       const normalized = normalizeAdvancedHeatmapSettings(v.settings);
@@ -118,8 +121,13 @@ export function validateMaterial(raw: unknown): raw is Material {
 }
 
 export function validMeter(m: Meter) {
-  return int(m?.beats, 1, 128) && TAB_BEAT_TYPES.some(unit => unit === m.unit) && Array.isArray(m.groups)
-    && m.groups.every(n => int(n, 1, 128)) && m.groups.reduce((a,b) => a+b, 0) === m.beats;
+  return int(m?.beats, 1, 128) && TAB_BEAT_TYPES.some(unit => unit === m.unit) && validBeatGroups(m.groups, m.beats);
+}
+
+export function validMeterGroups(key: string, groups: unknown): groups is number[] {
+  const [beats, unit] = key.split('/').map(Number);
+  return !!beats && !!unit && key === beats + '/' + unit && Array.isArray(groups)
+    && validMeter({ beats, unit, groups });
 }
 
 export const MAX_STUDY_EVENTS = 250_000;

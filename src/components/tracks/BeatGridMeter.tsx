@@ -1,8 +1,8 @@
-import { useState } from 'react';
 import { TAB_BEAT_TYPES } from '../../domain/tabModel';
 import { useI18n } from '../../i18n/useI18n';
-import { defaultGroups, parseGroups, patternFor } from '../../tracks/beatGridEdits';
+import { defaultGroups, patternFor } from '../../tracks/beatGridEdits';
 import type { BeatMarker, GridMeter } from '../../tracks/types';
+import { AccentGroups } from '../metronome/AccentGroups';
 import { PulseControls } from '../metronome/StudioPulseEditor';
 import { Button } from '../ui/Primitives';
 import styles from './BeatGridEditor.module.css';
@@ -16,31 +16,6 @@ interface Props {
   active?: number;
   compact?: boolean;
   rebuilding?: boolean;
-}
-
-function Grouping({ meter, onChange }: { meter: GridMeter; onChange: (meter: GridMeter) => void }) {
-  const { t } = useI18n();
-  const [input, setInput] = useState(meter.groups.join('+'));
-  const groups = parseGroups(input, meter.beats);
-  return (
-    <label>
-      {t('study.group')}
-      <input className={styles.grouping} value={input} aria-invalid={!groups}
-        onChange={e => {
-          const raw = e.target.value;
-          setInput(raw);
-          const next = parseGroups(raw, meter.beats);
-          if (next) onChange({ ...meter, groups: next, accents: patternFor(next) });
-        }}
-        onKeyDown={e => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-          if (e.key === 'Escape') { e.preventDefault(); setInput(meter.groups.join('+')); }
-        }}
-        onBlur={() => setInput(meter.groups.join('+'))}
-      />
-      {!groups && <small role="alert">{t('study.groupError', { beats: meter.beats })}</small>}
-    </label>
-  );
 }
 
 export function BeatGridMeter({ time, beat, meter, suggestion, change, active, compact, rebuilding }: Props) {
@@ -90,8 +65,9 @@ export function BeatGridMeter({ time, beat, meter, suggestion, change, active, c
           {t('songs.gridOneBar')}
         </label>
         {!compact && <>
-          <Grouping key={[time, value.beats, value.unit, value.groups.join('+')].join('/')}
-            meter={value} onChange={change} />
+          <AccentGroups key={[time, value.beats, value.unit].join('/')} className={styles.grouping}
+            beats={value.beats} groups={value.groups}
+            onChange={next => change({ ...value, groups: next, accents: patternFor(next) })} />
           <label>
             {t('songs.gridPulse')}
             <select value={value.spans?.length ? 'fitted' : value.pulse}

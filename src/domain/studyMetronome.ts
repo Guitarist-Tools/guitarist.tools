@@ -1,15 +1,29 @@
-import { meterTickStride, pulseDefaults, type StudioPulseState } from './studioMetronome';
+import { clickMeter, groupPulseEdits, type GroupEntry } from './metronomeGroups';
+import { meterTickStride, pulseDefaults, type PulseOverride, type StudioPulseState } from './studioMetronome';
 import { studyMeterAt } from './studyTimeline';
 import type { Meter, MetronomeMaterial, Study } from './studyTypes';
 import { validMeter } from './studyValidation';
 
 export const meterKey = (meter: Meter) => meter.beats + '/' + meter.unit;
 
+export function withStudyGroups(
+  pattern: MetronomeMaterial, meter: Meter, entry: GroupEntry, study?: Study,
+): MetronomeMaterial {
+  const key = meterKey(meter);
+  const groupsByMeter = Array.isArray(entry) ? { ...pattern.groupsByMeter, [key]: entry } : pattern.groupsByMeter;
+  const active = clickMeter(meter, groupsByMeter);
+  const meters = writtenMeters(study, active, groupsByMeter);
+  const current = { ...pattern, overrides: pattern.overrides[key] ?? {} };
+  const edits = groupPulseEdits(entry, current, active, [...meters.values()].flat());
+  return { ...pattern, groupsByMeter, overrides: { ...pattern.overrides, [key]: edits } };
+}
+
 /** Include different beat groupings of the same signature, even when editing a single bar. */
-export function writtenMeters(study?: Study, current?: Meter) {
+export function writtenMeters(study?: Study, current?: Meter, groupsByMeter?: MetronomeMaterial['groupsByMeter']) {
   const meters = new Map<string, Meter[]>();
   const seen = new Set<string>();
-  const add = (meter: Meter) => {
+  const add = (written: Meter) => {
+    const meter = clickMeter(written, groupsByMeter);
     const key = meterKey(meter);
     const grouping = key + ':' + meter.groups.join('+');
     if (seen.has(grouping)) return;
@@ -39,7 +53,7 @@ export function studyTickStride(study?: Study, current?: Meter): number | undefi
 export function withStudyPulseState(
   pattern: MetronomeMaterial, meter: Meter, tick: number, state: StudioPulseState, study?: Study,
 ): MetronomeMaterial {
-  const meters = writtenMeters(study, meter);
+  const meters = writtenMeters(study, meter, pattern.groupsByMeter);
   const defaults = pulseDefaults(pattern, [...meters.values()].flat());
   const key = meterKey(meter);
   const overrides = { ...pattern.overrides };
@@ -55,19 +69,22 @@ export function withStudyPulseState(
 export function withStudyAccent(
   pattern: MetronomeMaterial, meter: Meter, accent: MetronomeMaterial['accent'], study?: Study,
 ): MetronomeMaterial {
-  const meters = writtenMeters(study, meter);
+  const meters = writtenMeters(study, meter, pattern.groupsByMeter);
   const defaults = pulseDefaults({ note: pattern.note, accent }, [...meters.values()].flat());
   const overrides = { ...pattern.overrides };
   for (const [key, edits] of Object.entries(pattern.overrides)) {
     const matches = meters.get(key);
     if (!matches) continue;
-    const dots: Record<number, StudioPulseState> = {};
+    const dots: Record<number, PulseOverride> = {};
     for (const [rawTick, state] of Object.entries(edits)) {
       const tick = Number(rawTick);
       if (state === 'off') dots[tick] = state;
       else {
         const pulses = matches.map(m => defaults(m, tick));
-        if (!pulses.every(p => p.alwaysOn)) dots[tick] = pulses.every(p => p.alwaysAccent) ? 'accent' : 'normal';
+        if (!pulses.every(p => p.alwaysOn)) {
+          dots[tick] = pattern.groupsByMeter?.[key] && pulses.some(p => p.varies) ? 'on'
+            : pulses.every(p => p.alwaysAccent) ? 'accent' : 'normal';
+        }
       }
     }
     if (Object.keys(dots).length) overrides[key] = dots;

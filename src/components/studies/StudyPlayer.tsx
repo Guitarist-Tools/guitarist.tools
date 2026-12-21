@@ -156,6 +156,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const [countInOverride, setCountInOverride] = useState<{ base: number; bars: number }>();
   const [loopRange, setLoopRange] = useState<TabLoopRange | null>(null);
   const [analysis, setAnalysis] = useState(false);
+  const [chartView, setChartView] = useState<'fingerings' | 'staff' | 'grand'>('fingerings');
   const [chordTabOverride, setChordTabOverride] = useState<boolean>();
   const [studyPlaying, setStudyPlaying] = useState<Study>();
   const [error, setError] = useState(false);
@@ -184,8 +185,14 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const cycles = useRef(0);
   const priorPass = useRef(0);
 
+  const study = studyPlaying ?? source;
+  const showChart = !!study.harmony && study.views.includes('chart');
+  const instrumentClef = study.instrument === 'bass' ? 'bass' : 'treble';
+  const staff = showChart && chartView !== 'fingerings'
+    ? chartView === 'grand' ? 'grand' : instrumentClef
+    : undefined;
   useViewportClearanceMaxHeight({
-    active: !isPortraitPhone && metronomeExpanded,
+    active: Boolean(staff) || (!isPortraitPhone && metronomeExpanded),
     scrollContainerRef: stickyHostRef,
     cssVarName: '--player-card-max-block-size',
     surfaceRef: stickyHostRef,
@@ -216,7 +223,6 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     [source.revision],
   );
 
-  const study = studyPlaying ?? source;
   const tab = study.tab;
   const showChordTab = chordTabOverride ?? !!source.harmony?.showChordTab;
   const [variationOverride, setVariationOverride] = useState<{ revision: string; cycles?: number }>();
@@ -541,7 +547,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
 
   const timeline = cursor?.timeline ?? initial;
   const { scale, chords, tab: displayedTab } = timeline;
-  const longChart = !!study.harmony && study.views.includes('chart') && (chords.length > 6 || !!plan || showChordTab);
+  const longChart = showChart && (chords.length > 6 || !!plan || showChordTab);
   const occurrence = cursor && timeline.occurrences[cursor.occurrence ?? 0];
   const selected = cursor?.chord ?? (!studyPlaying && selection < chords.length ? selection : 0);
   const activeChord = occurrence?.chord ?? chords[selected];
@@ -751,6 +757,16 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     );
   }
 
+  const chartViewControl = showChart && (
+    <label className={styles.chartView}>{t('study.chart')}
+      <select value={chartView} onChange={e => setChartView(e.target.value as typeof chartView)}>
+        <option value="fingerings">{t('study.chartFingerings')}</option>
+        <option value="staff">{t(instrumentClef === 'bass' ? 'study.chartBass' : 'study.chartTreble')}</option>
+        <option value="grand">{t('study.chartGrand')}</option>
+      </select>
+    </label>
+  );
+
   const variationControlsNode = harmony && (!editing || cyclesPerRow) ? (
     <VariationControls
       editing={editing}
@@ -871,6 +887,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
         <Card className={[
           toolbarStyles.toolbarCard,
           longChart ? styles.progressionControls : '',
+          staff ? styles.staffControls : '',
         ].filter(Boolean).join(' ')}>
           <div ref={portraitSurfaceRef} className={isPortraitPhone ? mobilePrimitives.portraitSurface : toolbarStyles.toolbarSurfaceContents}>
             {toolbarElement}
@@ -904,6 +921,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
                     showHeatmap={Boolean(study.harmony) && !preview}
                     heatmapEnabled={analysis}
                     onHeatmapChange={setAnalysis}
+                    chartViewControl={chartViewControl}
                     variationControls={showPortraitDrawerVariations ? variationControlsNode : undefined}
                   />
                 </div>
@@ -918,13 +936,15 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
             <div className={toolbarStyles.statusStrip}>
               {statusStripContent}
               {!showPortraitDrawerVariations && variationControlsNode}
+              {!isPortraitPhone && chartViewControl}
             </div>
           </div>
 
-          {longChart ? (
-            <ProgressionChart plan={plan} occurrence={cursor?.occurrence} study={study} timeline={timeline} selected={selected} onSelect={setSelection}
+          {longChart || staff ? (
+            <ProgressionChart staff={staff}
+              plan={plan} occurrence={cursor?.occurrence} study={study} timeline={timeline} selected={selected} onSelect={setSelection}
               pass={isPlaying ? passCount : undefined} range={bounded} looping={looping} leftHanded={Boolean(data.leftHandedMode)} />
-          ) : study.views.includes('chart') && study.harmony && (
+          ) : showChart && (
             <div className={styles.chart}>
               {chords.map(({ symbol, frets, chord }, i) => (
                 <button type="button" key={i} aria-pressed={selected === i} onClick={() => setSelection(i)}>

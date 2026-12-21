@@ -60,6 +60,12 @@ Press **Space** to play or pause an exercise, or to start or stop a standalone c
 
 ![Eighth-note metronome and TAB playhead during an alternate picking exercise](screenshots/exercise-modules/metronome.png)
 
+## Chord chart
+
+On phones in portrait mode, open **Controls** first. Switch **Fingerings** to **Treble staff** on guitar or **Bass staff** on bass. Both read an octave above the sounding notes. **Grand staff** shows concert pitch split at middle C.
+
+Each stack shows the current voicing without rhythm. Accidentals follow the chord spelling, including B♯ in G♯/B♯. Hover for sounding pitches or enable **Chord TAB** for string and fret positions. Reopening the exercise restores **Fingerings**.
+
 ## Studies to try
 
 - **Rhythmic Comping** plays Cm7 → F7 → B♭maj7 in 12/8. Count four dotted-quarter beats per bar.

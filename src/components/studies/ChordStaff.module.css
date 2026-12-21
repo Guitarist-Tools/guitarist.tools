@@ -1,0 +1,70 @@
+@layer components {
+  .viewport {
+    position: relative;
+    min-inline-size: 0;
+    overflow-x: auto;
+    padding-block-end: var(--space-2);
+    scrollbar-width: thin;
+    overscroll-behavior-inline: contain;
+    scroll-padding-inline-start: var(--clef-width);
+    color: var(--text-primary);
+  }
+  .system {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    inline-size: var(--score-width);
+  }
+  .sheet {
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-end: 0;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .sheet svg { display: block; }
+  .clef {
+    position: sticky;
+    inset-inline-start: 0;
+    display: flex;
+    align-items: end;
+    z-index: 2;
+    flex: none;
+    inline-size: var(--clef-width);
+    background: var(--surface-panel);
+  }
+  .clef svg {
+    inline-size: 100%;
+    block-size: var(--score-height);
+    overflow: hidden;
+    fill: currentColor;
+    stroke: currentColor;
+  }
+  .system button {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    min-inline-size: 0;
+    padding: var(--space-1) var(--space-1) var(--score-height);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+    font-size: var(--text-lg);
+  }
+  .system small { color: var(--text-secondary); font-size: var(--text-xs); }
+  .system button[aria-disabled=true] { cursor: default; }
+  .system button:focus-visible { outline-offset: -3px; }
+  .system button[aria-pressed=true] {
+    color: var(--accent-primary);
+    background: var(--accent-soft);
+    border-color: var(--accent-primary);
+    box-shadow: inset 0 -2px var(--accent-primary);
+  }
+  @media (hover: hover) {
+    .system button[aria-disabled=false]:hover { border-color: var(--accent-primary); }
+  }
+}

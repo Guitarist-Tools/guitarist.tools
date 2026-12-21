@@ -200,6 +200,7 @@ export interface MobileStudyControlsPanelProps {
   readonly showHeatmap?: boolean;
   readonly heatmapEnabled?: boolean;
   readonly onHeatmapChange?: (checked: boolean) => void;
+  readonly chartViewControl?: ReactNode;
   readonly variationControls?: ReactNode;
 }
 
@@ -227,6 +228,7 @@ export const MobileStudyControlsPanel = memo(function MobileStudyControlsPanel({
   showHeatmap,
   heatmapEnabled,
   onHeatmapChange,
+  chartViewControl,
   variationControls,
 }: MobileStudyControlsPanelProps) {
   const { t } = useI18n();
@@ -235,6 +237,7 @@ export const MobileStudyControlsPanel = memo(function MobileStudyControlsPanel({
   const hasStudyOptions = Boolean(
     (showChordTab && onChordTabChange) ||
       (showHeatmap && onHeatmapChange) ||
+      chartViewControl ||
       variationControls ||
       (!readerControls && showCreateExercise && onCreateExerciseClick),
   );
@@ -335,6 +338,7 @@ export const MobileStudyControlsPanel = memo(function MobileStudyControlsPanel({
             </div>
           )}
           {variationControls}
+          {chartViewControl}
           {!readerControls && createExerciseBtn}
         </div>
       )}

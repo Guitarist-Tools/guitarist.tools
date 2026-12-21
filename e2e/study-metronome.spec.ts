@@ -157,6 +157,7 @@ test('practice accessory follows 9/8 displacement without changing its saved set
   await combo('Note value').selectOption('sixteenth');
   await expect(pulses.getByRole('button')).toHaveCount(18);
   await page.setViewportSize({ width: 390, height: 844 });
+  await button('Controls').click();
   await assertLayoutAndControlGeometry(page, 'Exercise metronome', { maxSelectHeightPx: 50 });
   await field('Click').uncheck();
   await expect(field('Play backing')).toBeChecked();

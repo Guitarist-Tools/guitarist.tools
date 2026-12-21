@@ -271,7 +271,9 @@ test.describe('phone portrait', () => {
     await seedStorage(page, { globalRigEnabled: true });
     await gotoAppRoute(page, '#/exercises?tab=custom-fast-cadence');
 
+    await page.getByRole('button', { name: 'Controls', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Vary voicings' }).check();
+    await page.getByRole('button', { name: 'Hide', exact: true }).click();
     await expectAccessible(page, 'Phone portrait VariationControls idle');
     await assertLayoutAndControlGeometry(page, 'VariationControls phone idle', {
       maxSelectHeightPx: 44,

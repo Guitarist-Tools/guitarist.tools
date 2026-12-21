@@ -12,13 +12,16 @@ import {
   type NativeAudioDeviceList,
 } from '../audio/nativeRhythmBridge';
 import {
+  clampSongPitchSemitones,
   clampSongPlaybackRate,
+  DEFAULT_SONG_PITCH_SEMITONES,
   DEFAULT_SONG_PLAYBACK_RATE,
   type TrackMixPreset,
 } from '../domain/trackStudioPrefs';
 import type { EffectiveBeat } from './beatMapMath';
 import { hasGuitarMixModes, isStemActiveForGuitarMode } from './guitarMix';
 import {
+  computeEffectivePitchRatio,
   computePitchRestorerLatencySec,
   createPitchPreservingNode,
 } from './pitchPreservingWorkletSource';
@@ -26,6 +29,7 @@ import { TrackBeatScheduler } from './trackBeatScheduler';
 import {
   buildCountInPlan,
   getCountInLiveState,
+  isPassInCountIn,
   reanchorLoopPassesForRateChange,
   resolveLoopPassDisplay,
   type CountInLiveState,
@@ -56,6 +60,13 @@ const ATOMIC_START_LEAD_SEC = 0.03;
 const PITCH_RESTORER_BYPASS_EPSILON = 0.002;
 const RESUME_TIMEOUT_MS = 1200;
 
+function needsPitchProcessor(playbackRate: number, pitchSemitones: number): boolean {
+  return (
+    Math.abs(computeEffectivePitchRatio(playbackRate, pitchSemitones) - 1) >=
+    PITCH_RESTORER_BYPASS_EPSILON
+  );
+}
+
 export interface TrackAudioOutputBus {
   readonly ctx: AudioContext;
   readonly mixOutputBus: GainNode;
@@ -76,6 +87,7 @@ export interface MultiTrackAudioController {
   readonly getDecodedBuffers: () => Readonly<Record<string, AudioBuffer>>;
   readonly masterVolume: number;
   readonly playbackRate: number;
+  readonly pitchSemitones: number;
   readonly guitarMode: GuitarMixMode;
   readonly hasSplitGuitar: boolean;
   readonly getCurrentTime: () => number;
@@ -87,6 +99,7 @@ export interface MultiTrackAudioController {
   readonly nudge: (deltaSeconds: number) => void;
   readonly setMasterVolume: (volume: number) => void;
   readonly setPlaybackRate: (rate: number) => void;
+  readonly setPitchSemitones: (semitones: number) => void;
   readonly setVolume: (stemId: string, volume: number) => void;
   readonly toggleMute: (stemId: string) => void;
   readonly toggleSolo: (stemId: string) => void;
@@ -342,6 +355,10 @@ export function useMultiTrackAudio(
     typeof initialMixPreset?.playbackRate === 'number'
       ? clampSongPlaybackRate(initialMixPreset.playbackRate)
       : DEFAULT_SONG_PLAYBACK_RATE;
+  const initialPitchSemitones =
+    typeof initialMixPreset?.pitchSemitones === 'number'
+      ? clampSongPitchSemitones(initialMixPreset.pitchSemitones)
+      : DEFAULT_SONG_PITCH_SEMITONES;
 
   const [isLoading, setIsLoading] = useState(stems.length > 0);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -356,6 +373,7 @@ export function useMultiTrackAudio(
   );
   const [masterVolume, setMasterVolumeState] = useState(initialMasterVol);
   const [playbackRate, setPlaybackRateState] = useState(initialPlaybackRate);
+  const [pitchSemitones, setPitchSemitonesState] = useState(initialPitchSemitones);
   const [savedMode, setGuitarMode] = useState<GuitarMixMode>(
     initialMixPreset?.guitarMode ?? 'split',
   );
@@ -379,6 +397,7 @@ export function useMultiTrackAudio(
   const masterVolumeRef = useRef(initialMasterVol);
   const playbackRateRef = useRef(initialPlaybackRate);
   const activePlaybackRateRef = useRef(initialPlaybackRate);
+  const pitchSemitonesRef = useRef(initialPitchSemitones);
   const mixStateRef = useRef(mixState);
   const guitarModeRef = useRef(guitarMode);
   const decodedRef = useRef<{
@@ -430,9 +449,14 @@ export function useMultiTrackAudio(
   const rafIdRef = useRef<number | null>(null);
   const visibilityCleanupRef = useRef<(() => void) | null>(null);
 
-  const getStemPipelineLatencySec = useCallback((ctx: AudioContext, rate: number): number => {
-    return pitchRestorerRef.current ? computePitchRestorerLatencySec(rate, ctx.sampleRate) : 0;
-  }, []);
+  const getStemPipelineLatencySec = useCallback(
+    (ctx: AudioContext, rate: number, semitones = pitchSemitonesRef.current): number => {
+      return pitchRestorerRef.current
+        ? computePitchRestorerLatencySec(rate, ctx.sampleRate, 'song', semitones)
+        : 0;
+    },
+    [],
+  );
 
   const emitPlaybackTime = useCallback((songTime: number, forceReactSync = false) => {
     currentTimeRef.current = songTime;
@@ -583,15 +607,124 @@ export function useMultiTrackAudio(
     }
   }, [mixState, guitarMode, stems, hasSplitGuitar]);
 
+  const cancelFutureLoopPassSchedule = useCallback(
+    (ctx: AudioContext, activePassNumber: number, now: number) => {
+      const activeNodes = activeNodesRef.current;
+      const loopPasses = loopPassesRef.current;
+      const droppedPasses = loopPasses.filter((p) => p.passNumber !== activePassNumber);
+      if (activeNodes?.passSources) {
+        for (const dropped of droppedPasses) {
+          const futureSources = activeNodes.passSources.get(dropped.passNumber);
+          if (!futureSources) continue;
+          for (const src of futureSources) {
+            try {
+              src.stop();
+              src.disconnect();
+            } catch {
+              // Already stopped.
+            }
+          }
+          activeNodes.passSources.delete(dropped.passNumber);
+        }
+      }
+      if (droppedPasses.length === 0) return;
+
+      const oldCountIn = countInGainRef.current;
+      const mixOutputBus = mixOutputBusRef.current;
+      if (mixOutputBus) {
+        const freshCountIn = ctx.createGain();
+        const metSettings = metronomeSettingsRef.current;
+        freshCountIn.gain.value = Math.max(0.75, Math.min(1.4, metSettings.volume || 1));
+        freshCountIn.connect(mixOutputBus);
+        countInGainRef.current = freshCountIn;
+      } else {
+        countInGainRef.current = null;
+      }
+      if (!oldCountIn) return;
+      try {
+        rampGainSmoothly(oldCountIn.gain, now, 0, 0.01);
+        window.setTimeout(() => {
+          try {
+            oldCountIn.disconnect();
+          } catch {
+            // Already disconnected.
+          }
+        }, 20);
+      } catch {
+        try {
+          oldCountIn.disconnect();
+        } catch {
+          // Already disconnected.
+        }
+      }
+    },
+    [],
+  );
+
+  const applyPipelineLatencyShift = useCallback(
+    (ctx: AudioContext, rate: number, latencyDeltaSec: number) => {
+      if (
+        !isPlayingRef.current ||
+        !activeNodesRef.current ||
+        pendingCountInRestartRef.current ||
+        Math.abs(latencyDeltaSec) <= 0.0001
+      ) {
+        return;
+      }
+
+      const now = ctx.currentTime;
+      const loopPasses = loopPassesRef.current;
+      const loopPlan = loopCountInPlanRef.current;
+      if (loopPasses.length > 0 && loopPlan) {
+        const activePass = loopPasses.find((p) => now < p.songEndAt);
+        if (!activePass) return;
+        if (isPassInCountIn(now, activePass, loopPlan)) {
+          startPlaybackRef.current(activePass.audioStartOffset, undefined, true, activePass.passNumber);
+          return;
+        }
+        const currentPos = resolvePositionRef.current(ctx, activeLoopRef.current);
+        cancelFutureLoopPassSchedule(ctx, activePass.passNumber, now);
+        const shiftedActive: ScheduledLoopPass = {
+          ...activePass,
+          songStartAt: activePass.songStartAt + latencyDeltaSec,
+          songEndAt: activePass.songEndAt + latencyDeltaSec,
+        };
+        loopPasses.splice(0, loopPasses.length, shiftedActive);
+        const anchorTime = Math.max(now, activePass.songStartAt) + latencyDeltaSec;
+        beatSchedulerRef.current?.setPlaybackRate(rate, anchorTime, currentPos, true);
+        return;
+      }
+
+      const inNonLoopCountIn =
+        nonLoopCountInEndAtRef.current > 0 && now < nonLoopCountInEndAtRef.current;
+      if (inNonLoopCountIn) {
+        startPlaybackRef.current(offsetSecondsRef.current, undefined, true, 1);
+        return;
+      }
+
+      const currentPos = resolvePositionRef.current(ctx, activeLoopRef.current);
+      const anchorTime = Math.max(now, startedAtContextTimeRef.current) + latencyDeltaSec;
+      offsetSecondsRef.current = currentPos;
+      startedAtContextTimeRef.current = anchorTime;
+      beatSchedulerRef.current?.setPlaybackRate(rate, anchorTime, currentPos, true);
+    },
+    [cancelFutureLoopPassSchedule],
+  );
+
   const ensurePitchRestorer = useCallback(
     (targetCtx: AudioContext, targetStemBus: GainNode, targetMixBus: GainNode) => {
       if (pitchInitCtxRef.current === targetCtx) return;
       pitchInitCtxRef.current = targetCtx;
-      void createPitchPreservingNode(targetCtx, playbackRateRef.current).then((node) => {
+      void createPitchPreservingNode(
+        targetCtx,
+        playbackRateRef.current,
+        'song',
+        pitchSemitonesRef.current,
+      ).then((node) => {
         if (
           !node ||
           audioContextRef.current !== targetCtx ||
-          Math.abs(playbackRateRef.current - 1) < PITCH_RESTORER_BYPASS_EPSILON
+          !needsPitchProcessor(playbackRateRef.current, pitchSemitonesRef.current)
         ) {
           if (audioContextRef.current === targetCtx && pitchInitCtxRef.current === targetCtx) {
             pitchInitCtxRef.current = null;
@@ -604,8 +737,12 @@ export function useMultiTrackAudio(
           }
           return;
         }
+        const semitones = pitchSemitonesRef.current;
         const ratioParam = node.parameters.get('pitchRatio');
-        ratioParam?.setValueAtTime(1 / playbackRateRef.current, targetCtx.currentTime);
+        ratioParam?.setValueAtTime(
+          computeEffectivePitchRatio(playbackRateRef.current, semitones),
+          targetCtx.currentTime,
+        );
         try {
           targetStemBus.disconnect(targetMixBus);
         } catch {
@@ -615,24 +752,14 @@ export function useMultiTrackAudio(
         node.connect(targetMixBus);
         pitchRestorerRef.current = node;
 
-        // The first live speed change ran through the direct connection while
-        // the worklet loaded. Its delay begins here. Keep scheduled count-ins
-        // on their own pass clocks and leave the playing sources untouched.
-        const now = targetCtx.currentTime;
-        if (
-          !isPlayingRef.current || !activeNodesRef.current || pendingCountInRestartRef.current ||
-          loopPassesRef.current.length > 0 || now < nonLoopCountInEndAtRef.current
-        ) return;
+        // The first live speed or pitch change ran through the direct connection while
+        // the worklet loaded. Its acoustic delay begins here.
         const rate = activePlaybackRateRef.current;
-        const position = resolvePositionRef.current(targetCtx, activeLoopRef.current);
-        const audibleAt = Math.max(now, startedAtContextTimeRef.current) +
-          computePitchRestorerLatencySec(rate, targetCtx.sampleRate);
-        offsetSecondsRef.current = position;
-        startedAtContextTimeRef.current = audibleAt;
-        beatSchedulerRef.current?.setPlaybackRate(rate, audibleAt, position);
+        const latency = computePitchRestorerLatencySec(rate, targetCtx.sampleRate, 'song', semitones);
+        applyPipelineLatencyShift(targetCtx, rate, latency);
       });
     },
-    [],
+    [applyPipelineLatencyShift],
   );
 
   const ensureAudioOutputBus = useCallback((): TrackAudioOutputBus => {
@@ -704,9 +831,9 @@ export function useMultiTrackAudio(
       stemInputBus.connect(mixOutputBus);
       stemInputBusRef.current = stemInputBus;
     }
-    // Keep 1.0x playback directly connected (`stemInputBus -> mixOutputBus`) without an
-    // AudioWorkletNode in the path; lazily splice WSOLA pitch restoration only when speed != 1.0x.
-    if (Math.abs(playbackRateRef.current - 1) >= PITCH_RESTORER_BYPASS_EPSILON) {
+    // Keep unity (1.0x speed, 0 st) playback directly connected (`stemInputBus -> mixOutputBus`)
+    // without an AudioWorkletNode; lazily splice WSOLA processing when speed or pitch changes.
+    if (needsPitchProcessor(playbackRateRef.current, pitchSemitonesRef.current)) {
       ensurePitchRestorer(ctx, stemInputBus, mixOutputBus);
     }
     return { ctx, mixOutputBus };
@@ -1148,14 +1275,15 @@ export function useMultiTrackAudio(
         setLoadError(null);
         const stemDestination = stemInputBusRef.current ?? mixOutputBus;
         const rate = playbackRateRef.current;
+        const semitones = pitchSemitonesRef.current;
         activePlaybackRateRef.current = rate;
         pendingCountInRestartRef.current = null;
         const latestMixState = mixStateRef.current;
         const latestGuitarMode = guitarModeRef.current;
         const pitchParam = pitchRestorerRef.current?.parameters.get('pitchRatio');
-        pitchParam?.setValueAtTime(1 / rate, ctx.currentTime);
+        pitchParam?.setValueAtTime(computeEffectivePitchRatio(rate, semitones), ctx.currentTime);
 
-        const stemLatencySec = getStemPipelineLatencySec(ctx, rate);
+        const stemLatencySec = getStemPipelineLatencySec(ctx, rate, semitones);
         const resolvedLoop = loopOverride === undefined ? activeLoopRef.current : loopOverride;
         // Anchor `baseStartAt` in acoustic output time at `mixOutputBus`, including WSOLA group delay
         // so stem sources can start `stemLatencySec` earlier and emerge phase-locked with count-in/metronome clicks.
@@ -1231,17 +1359,19 @@ export function useMultiTrackAudio(
               includeCountIn: boolean,
               passPlan: CountInPlan = loopPlan,
             ) => {
+              const liveLatencySec = getStemPipelineLatencySec(ctx, rate);
               const songStartAt = includeCountIn
                 ? countInStartAt + passPlan.totalDurationSec - passPlan.leadInOffsetSec
                 : countInStartAt;
               const songDur = Math.max(0.05, resolvedLoop.endTime - audioStartOffset);
               const songEndAt = songStartAt + songDur / rate;
-              const stemStartAt = Math.max(ctx.currentTime, songStartAt - stemLatencySec);
+              const stemStartAt = Math.max(ctx.currentTime, songStartAt - liveLatencySec);
 
               if (includeCountIn) {
+                const targetCountInGain = countInGainRef.current ?? countInGain;
                 scheduleCountInClicks(
                   ctx,
-                  countInGain,
+                  targetCountInGain,
                   countInStartAt,
                   passPlan,
                   metronomeSettingsRef.current,
@@ -1283,6 +1413,7 @@ export function useMultiTrackAudio(
               // Freeze pass lookahead while a speed-slider drag resync is pending so stale songEndAt never triggers a phantom count-in
               if (pendingRateResyncTimerRef.current !== null) return;
               const now = ctx.currentTime;
+              const liveLatencySec = getStemPipelineLatencySec(ctx, rate);
 
               // Prune finished passes once the next pass has begun
               while (passes.length > 1 && now >= passes[0]!.songEndAt) {
@@ -1290,7 +1421,7 @@ export function useMultiTrackAudio(
                 if (finished) passSources.delete(finished.passNumber);
                 activePassStopAudioTimeRef.current = Math.max(
                   ctx.currentTime,
-                  passes[0]!.songEndAt - stemLatencySec,
+                  passes[0]!.songEndAt - liveLatencySec,
                 );
               }
 
@@ -1299,7 +1430,7 @@ export function useMultiTrackAudio(
               const tail = passes[passes.length - 1]!;
               if (now >= tail.songEndAt - 0.35) {
                 const nextCountInStart = Math.max(
-                  now + ATOMIC_START_LEAD_SEC + stemLatencySec,
+                  now + ATOMIC_START_LEAD_SEC + liveLatencySec,
                   tail.songEndAt,
                 );
                 // Changing the grid live should affect the next count-in without restarting the stems.
@@ -1776,8 +1907,9 @@ export function useMultiTrackAudio(
       setPlaybackRateState(clamped);
 
       if (ctx) {
+        const semitones = pitchSemitonesRef.current;
         if (
-          Math.abs(clamped - 1) >= PITCH_RESTORER_BYPASS_EPSILON &&
+          needsPitchProcessor(clamped, semitones) &&
           stemInputBusRef.current &&
           mixOutputBusRef.current
         ) {
@@ -1785,14 +1917,14 @@ export function useMultiTrackAudio(
         }
         const now = ctx.currentTime;
         const prevActiveRate = activePlaybackRateRef.current;
-        const oldLatencySec = getStemPipelineLatencySec(ctx, prevActiveRate);
-        const newLatencySec = getStemPipelineLatencySec(ctx, clamped);
+        const oldLatencySec = getStemPipelineLatencySec(ctx, prevActiveRate, semitones);
+        const newLatencySec = getStemPipelineLatencySec(ctx, clamped, semitones);
         // Exact acoustic re-anchor delta across rate transition: L_new - L_old * (r_old / r_new)
         const latencyDeltaSec = newLatencySec - oldLatencySec * (prevActiveRate / clamped);
         const pitchParam = pitchRestorerRef.current?.parameters.get('pitchRatio');
         if (pitchParam) {
           pitchParam.cancelScheduledValues(now);
-          pitchParam.setTargetAtTime(1 / clamped, now, 0.015);
+          pitchParam.setTargetAtTime(computeEffectivePitchRatio(clamped, semitones), now, 0.015);
         }
 
         if (isPlayingRef.current) {
@@ -1995,6 +2127,45 @@ export function useMultiTrackAudio(
     ],
   );
 
+  const setPitchSemitones = useCallback(
+    (nextSemitones: number) => {
+      const clamped = clampSongPitchSemitones(nextSemitones);
+      const prevSemitones = pitchSemitonesRef.current;
+      if (clamped === prevSemitones) return;
+      pitchSemitonesRef.current = clamped;
+      setPitchSemitonesState(clamped);
+
+      const ctx = audioContextRef.current;
+      if (!ctx) return;
+
+      if (
+        needsPitchProcessor(playbackRateRef.current, clamped) &&
+        stemInputBusRef.current &&
+        mixOutputBusRef.current
+      ) {
+        ensurePitchRestorer(ctx, stemInputBusRef.current, mixOutputBusRef.current);
+      }
+
+      const now = ctx.currentTime;
+      const rate = activePlaybackRateRef.current;
+      const oldLatencySec = getStemPipelineLatencySec(ctx, rate, prevSemitones);
+      const newLatencySec = getStemPipelineLatencySec(ctx, rate, clamped);
+      const latencyDeltaSec = newLatencySec - oldLatencySec;
+      const pitchParam = pitchRestorerRef.current?.parameters.get('pitchRatio');
+      if (pitchParam) {
+        pitchParam.cancelScheduledValues(now);
+        pitchParam.setTargetAtTime(
+          computeEffectivePitchRatio(playbackRateRef.current, clamped),
+          now,
+          0.015,
+        );
+      }
+
+      applyPipelineLatencyShift(ctx, rate, latencyDeltaSec);
+    },
+    [applyPipelineLatencyShift, ensurePitchRestorer, getStemPipelineLatencySec],
+  );
+
   const setVolume = useCallback((stemId: string, volume: number) => {
     setMixState((prev) => {
       const current = prev[stemId] ?? { volume: 1, isMuted: false, isSolo: false };
@@ -2076,6 +2247,7 @@ export function useMultiTrackAudio(
     mixState,
     masterVolume,
     playbackRate,
+    pitchSemitones,
     guitarMode,
     hasSplitGuitar,
     getCurrentTime,
@@ -2087,6 +2259,7 @@ export function useMultiTrackAudio(
     nudge,
     setMasterVolume,
     setPlaybackRate,
+    setPitchSemitones,
     setVolume,
     toggleMute,
     toggleSolo,

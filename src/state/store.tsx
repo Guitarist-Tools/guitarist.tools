@@ -43,6 +43,7 @@ import {
   type SongPracticeMap,
 } from '../tracks/songMarkersMath';
 import {
+  clampSongPitchSemitones,
   clampSongPlaybackRate,
   normalizeTrackStudioPreferences,
   type TrackStudioPreferences,
@@ -790,6 +791,10 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         patch.playbackRate !== undefined
           ? clampSongPlaybackRate(patch.playbackRate)
           : existing.playbackRate;
+      const resolvedPitchSemitones =
+        patch.pitchSemitones !== undefined
+          ? clampSongPitchSemitones(patch.pitchSemitones)
+          : existing.pitchSemitones;
       const resolvedAutoBalance =
         patch.autoBalance !== undefined ? patch.autoBalance : existing.autoBalance;
       const nextPreset = {
@@ -798,6 +803,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
             ? Math.max(0, Math.min(1.5, patch.masterVolume))
             : existing.masterVolume,
         ...(resolvedPlaybackRate !== undefined ? { playbackRate: resolvedPlaybackRate } : {}),
+        ...(resolvedPitchSemitones !== undefined ? { pitchSemitones: resolvedPitchSemitones } : {}),
         ...(patch.guitarMode ?? existing.guitarMode
           ? { guitarMode: patch.guitarMode ?? existing.guitarMode }
           : {}),

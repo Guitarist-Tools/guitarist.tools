@@ -1,38 +1,70 @@
 import { useSyncExternalStore } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import {
+  clampSongPitchSemitones,
+  DEFAULT_SONG_PITCH_SEMITONES,
   DEFAULT_SONG_PLAYBACK_RATE,
+  formatSemitoneShift,
+  MAX_SONG_PITCH_SEMITONES,
   MAX_SONG_PLAYBACK_RATE,
+  MIN_SONG_PITCH_SEMITONES,
   MIN_SONG_PLAYBACK_RATE,
 } from '../../domain/trackStudioPrefs';
 import type { SmartMetronomeSettings } from '../../tracks/types';
 import type { MultiTrackAudioController } from '../../tracks/useMultiTrackAudio';
 import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
 import { MetronomeSoundPicker } from '../metronome/MetronomeControls';
-import { PercentLevelInput } from './PercentLevelInput';
+import { LevelResetButton, PercentLevelInput } from './PercentLevelInput';
 import styles from './MobileStemMixer.module.css';
 
 const SPEED_PRESETS = [0.6, 0.75, 0.85, 1.0, 1.1] as const;
+const PITCH_PRESETS = [-2, -1, 0, 1, 2] as const;
 const COUNT_IN_OPTIONS = [0, 1, 2] as const;
 
 interface SpeedSheetProps {
   readonly open: boolean;
   readonly playbackRate: number;
+  readonly pitchSemitones?: number;
   readonly onChangeRate: (rate: number) => void;
+  readonly onChangePitchSemitones?: (semitones: number) => void;
   readonly onClose: () => void;
 }
 
-/** Slide-up bottom sheet for playback tempo/speed presets and fine slider. */
-export function MobileSpeedSheet({ open, playbackRate, onChangeRate, onClose }: SpeedSheetProps) {
+/** Slide-up bottom sheet for playback speed and semitone pitch transpose. */
+export function MobileSpeedSheet({
+  open,
+  playbackRate,
+  pitchSemitones = DEFAULT_SONG_PITCH_SEMITONES,
+  onChangeRate,
+  onChangePitchSemitones,
+  onClose,
+}: SpeedSheetProps) {
   const { t } = useI18n();
   const pct = Math.round(playbackRate * 100);
+  const clampedPitch = clampSongPitchSemitones(pitchSemitones);
+  const pitchModified = clampedPitch !== DEFAULT_SONG_PITCH_SEMITONES;
+  const pitchUnit = t('songs.pitchUnit');
+  const pitchDisplay = formatSemitoneShift(clampedPitch, pitchUnit);
+
   return (
     <MobileActionSheet
       open={open}
       onClose={onClose}
-      title={t('songs.speedTitle', { pct })}
+      title={t('songs.speedAndPitchTitle')}
     >
       <div className={styles.sheetSection}>
+        <div className={styles.sheetSectionHead}>
+          <span className={styles.sheetSectionTitle}>{t('common.speed')}</span>
+          <span
+            className={`${styles.sheetSectionValue} ${
+              Math.abs(playbackRate - DEFAULT_SONG_PLAYBACK_RATE) > 0.005
+                ? styles.sheetSectionValueActive
+                : ''
+            } mono-tabular`}
+          >
+            {pct}%
+          </span>
+        </div>
         <div className={styles.presetGrid}>
           {SPEED_PRESETS.map((rate) => {
             const active = Math.abs(playbackRate - rate) < 0.015;
@@ -73,6 +105,75 @@ export function MobileSpeedSheet({ open, playbackRate, onChangeRate, onClose }: 
             resetTitle={t('songs.resetSpeedTitle')}
           />
         </div>
+
+        {onChangePitchSemitones && (
+          <div
+            className={styles.sheetDividerBlock}
+            role="group"
+            aria-label={t('songs.pitchGroupAria')}
+          >
+            <div className={styles.sheetSectionHead}>
+              <span className={styles.sheetSectionTitle}>{t('songs.pitch')}</span>
+              <output
+                className={`${styles.sheetSectionValue} ${
+                  pitchModified ? styles.sheetSectionValueActive : ''
+                } mono-tabular`}
+                aria-live="polite"
+              >
+                {pitchModified ? pitchDisplay : `${pitchDisplay} · ${t('songs.pitchOriginal')}`}
+              </output>
+            </div>
+            <div className={styles.presetGrid}>
+              {PITCH_PRESETS.map((st) => {
+                const active = clampedPitch === st;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    aria-pressed={active}
+                    className={`${styles.sheetPill} ${active ? styles.sheetPillActive : ''} mono-tabular`}
+                    onClick={() => onChangePitchSemitones(st)}
+                  >
+                    {st > 0 ? `+${st}` : String(st)}
+                  </button>
+                );
+              })}
+            </div>
+            <div className={styles.pitchStepperRow}>
+              <button
+                type="button"
+                className={styles.pitchStepBtn}
+                disabled={clampedPitch <= MIN_SONG_PITCH_SEMITONES}
+                aria-label={t('songs.pitchDecreaseAria')}
+                onClick={() => onChangePitchSemitones(clampedPitch - 1)}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">remove</span>
+              </button>
+              <span
+                className={`${styles.pitchReadout} ${
+                  pitchModified ? styles.pitchReadoutActive : ''
+                } mono-tabular`}
+              >
+                {pitchDisplay}
+              </span>
+              <button
+                type="button"
+                className={styles.pitchStepBtn}
+                disabled={clampedPitch >= MAX_SONG_PITCH_SEMITONES}
+                aria-label={t('songs.pitchIncreaseAria')}
+                onClick={() => onChangePitchSemitones(clampedPitch + 1)}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">add</span>
+              </button>
+              <LevelResetButton
+                disabled={!pitchModified}
+                ariaLabel={t('songs.resetPitchAria')}
+                title={t('songs.resetPitchTitle')}
+                onReset={() => onChangePitchSemitones(DEFAULT_SONG_PITCH_SEMITONES)}
+              />
+            </div>
+          </div>
+        )}
       </div>
     </MobileActionSheet>
   );
@@ -189,10 +290,12 @@ interface OverflowSheetProps {
   readonly open: boolean;
   readonly hasSplitGuitar: boolean;
   readonly guitarMode: 'split' | 'combined';
+  readonly pitchSemitones?: number;
   readonly activeRigLabel: string;
   readonly hasActiveRig: boolean;
   readonly autoBalanceEnabled: boolean;
   readonly isAutoAdjusting: boolean;
+  readonly onOpenSpeedPitch?: () => void;
   readonly onOpenRigPicker: () => void;
   readonly onToggleAutoBalance: () => void;
   readonly onToggleGuitarMode: () => void;
@@ -206,10 +309,12 @@ export function MobileMixerOverflowSheet({
   open,
   hasSplitGuitar,
   guitarMode,
+  pitchSemitones = DEFAULT_SONG_PITCH_SEMITONES,
   activeRigLabel,
   hasActiveRig,
   autoBalanceEnabled,
   isAutoAdjusting,
+  onOpenSpeedPitch,
   onOpenRigPicker,
   onToggleAutoBalance,
   onToggleGuitarMode,
@@ -218,7 +323,24 @@ export function MobileMixerOverflowSheet({
   onClose,
 }: OverflowSheetProps) {
   const { t } = useI18n();
+  const clampedPitch = clampSongPitchSemitones(pitchSemitones);
   const actions: MobileSheetAction[] = [
+    ...(onOpenSpeedPitch
+      ? [
+          {
+            id: 'pitch-transpose',
+            label: t('songs.pitchOverflowLabel'),
+            subtitle:
+              clampedPitch === 0
+                ? t('songs.pitchOriginal')
+                : formatSemitoneShift(clampedPitch, t('songs.pitchUnit')),
+            icon: 'music_note',
+            tone: clampedPitch !== 0 ? ('accent' as const) : ('default' as const),
+            active: clampedPitch !== 0,
+            onSelect: onOpenSpeedPitch,
+          },
+        ]
+      : []),
     {
       id: 'play-through-rig',
       label: t('songs.playThroughNamRig'),

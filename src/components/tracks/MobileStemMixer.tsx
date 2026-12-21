@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  clampSongPitchSemitones,
+  formatSemitoneShift,
+} from '../../domain/trackStudioPrefs';
 import { useLiveSongRig } from '../../audio/liveSongRigController';
 import { getSharedNativeLiveRig } from '../../audio/nativeLiveRig';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
@@ -86,9 +90,14 @@ function MobileSongSubtitle({
   const bpm = playbackBpm(active, job.median_bpm, audio.playbackRate);
   const meter = active?.beatsPerBar ?? job.dominant_beats_per_bar;
   const unit = active?.beatUnit ?? job.dominant_beat_unit ?? 4;
+  const pitchLabel =
+    audio.pitchSemitones !== 0
+      ? formatSemitoneShift(audio.pitchSemitones, t('songs.pitchUnit'))
+      : null;
   const label = [
     artist,
     bpm ? t('songs.bpmValue', { bpm: Math.round(bpm) }) : null,
+    pitchLabel,
     !active?.unmeasured && meter ? `${meter}/${unit}` : null,
     rigName,
   ].filter(Boolean).join(' · ');
@@ -244,6 +253,7 @@ export function MobileStemMixer({
     toggleMute: toggleAudioStemMute,
     toggleSolo: toggleAudioStemSolo,
     setPlaybackRate: setAudioPlaybackRate,
+    setPitchSemitones: setAudioPitchSemitones,
     setGuitarMode: setAudioGuitarMode,
     getMasterRms,
   } = audio;
@@ -353,6 +363,15 @@ export function MobileStemMixer({
       scheduleMixPresetSave({ playbackRate: rate });
     },
     [scheduleMixPresetSave, setAudioPlaybackRate],
+  );
+
+  const handleChangePitchSemitones = useCallback(
+    (semitones: number) => {
+      const clamped = clampSongPitchSemitones(semitones);
+      setAudioPitchSemitones(clamped);
+      scheduleMixPresetSave({ pitchSemitones: clamped }, true);
+    },
+    [scheduleMixPresetSave, setAudioPitchSemitones],
   );
 
   const handleToggleGuitarMode = useCallback(() => {
@@ -907,14 +926,29 @@ export function MobileStemMixer({
           <>
             <button
               type="button"
-              className={`${styles.dockPill} ${audio.playbackRate !== 1 ? styles.dockPillActive : ''}`}
+              className={`${styles.dockPill} ${styles.speedPitchPill} ${
+                audio.playbackRate !== 1 || audio.pitchSemitones !== 0 ? styles.dockPillActive : ''
+              }`}
               aria-haspopup="dialog"
               aria-expanded={activeSheet === 'speed'}
               onClick={() => setActiveSheet('speed')}
             >
-              <span className="material-symbols-outlined" aria-hidden="true">speed</span>
-              <span className="mono-tabular">{Math.round(audio.playbackRate * 100)}%</span>
-              <span className="sr-only">{t('songs.playbackSpeedSr')}</span>
+              <span className="material-symbols-outlined" aria-hidden="true">
+                {audio.pitchSemitones !== 0 && audio.playbackRate === 1 ? 'music_note' : 'speed'}
+              </span>
+              <span className={styles.speedPitchStack}>
+                <span className={`${styles.speedPitchPrimary} mono-tabular`}>
+                  {Math.round(audio.playbackRate * 100)}%
+                </span>
+                <span
+                  className={`${styles.speedPitchSub} ${
+                    audio.pitchSemitones !== 0 ? styles.speedPitchSubActive : ''
+                  } mono-tabular`}
+                >
+                  {formatSemitoneShift(audio.pitchSemitones, t('songs.pitchUnit'))}
+                </span>
+              </span>
+              <span className="sr-only">{t('songs.speedAndPitchSr')}</span>
             </button>
 
             <div className={styles.transportCenter}>
@@ -989,7 +1023,9 @@ export function MobileStemMixer({
       <MobileSpeedSheet
         open={activeSheet === 'speed'}
         playbackRate={audio.playbackRate}
+        pitchSemitones={audio.pitchSemitones}
         onChangeRate={handleChangePlaybackRate}
+        onChangePitchSemitones={handleChangePitchSemitones}
         onClose={() => setActiveSheet(null)}
       />
 
@@ -1033,10 +1069,12 @@ export function MobileStemMixer({
         open={activeSheet === 'more'}
         hasSplitGuitar={audio.hasSplitGuitar}
         guitarMode={audio.guitarMode}
+        pitchSemitones={audio.pitchSemitones}
         activeRigLabel={liveRig.activeRig ? liveRig.activeRig.name : t('songs.bypassLabel')}
         hasActiveRig={Boolean(liveRig.activeRig)}
         autoBalanceEnabled={autoBalanceEnabled}
         isAutoAdjusting={autoBalance.isAdjusting}
+        onOpenSpeedPitch={() => setActiveSheet('speed')}
         onOpenRigPicker={() => setActiveSheet('rig')}
         onToggleAutoBalance={handleToggleAutoBalance}
         onToggleGuitarMode={handleToggleGuitarMode}

@@ -29,6 +29,7 @@ export interface FixedMetronome {
 export interface TrackMixPreset {
   readonly masterVolume: number;
   readonly playbackRate?: number;
+  readonly pitchSemitones?: number;
   readonly guitarMode?: TrackGuitarMixPreference;
   readonly autoBalance?: boolean;
   readonly stemVolumes: Readonly<Record<string, number>>;
@@ -42,10 +43,32 @@ export const MIN_SONG_PLAYBACK_RATE = 0.5;
 export const MAX_SONG_PLAYBACK_RATE = 1.25;
 export const DEFAULT_SONG_PLAYBACK_RATE = 1.0;
 
+export const MIN_SONG_PITCH_SEMITONES = -12;
+export const MAX_SONG_PITCH_SEMITONES = 12;
+export const DEFAULT_SONG_PITCH_SEMITONES = 0;
+
 export function clampSongPlaybackRate(rate: number): number {
   if (typeof rate !== 'number' || !Number.isFinite(rate)) return DEFAULT_SONG_PLAYBACK_RATE;
   const clamped = Math.max(MIN_SONG_PLAYBACK_RATE, Math.min(MAX_SONG_PLAYBACK_RATE, rate));
   return Math.round(clamped * 100) / 100;
+}
+
+/** Clamps and rounds a song pitch shift to an integer semitone count in `[-12, 12]`. */
+export function clampSongPitchSemitones(semitones: number): number {
+  if (typeof semitones !== 'number' || !Number.isFinite(semitones)) {
+    return DEFAULT_SONG_PITCH_SEMITONES;
+  }
+  const rounded = Math.round(
+    Math.max(MIN_SONG_PITCH_SEMITONES, Math.min(MAX_SONG_PITCH_SEMITONES, semitones)),
+  );
+  return rounded === 0 ? 0 : rounded;
+}
+
+/** Formats a signed semitone offset for compact tabular readouts (e.g. `-2 st`, `0 st`, `+3 st`). */
+export function formatSemitoneShift(semitones: number, unit = 'st'): string {
+  const clamped = clampSongPitchSemitones(semitones);
+  const signed = clamped > 0 ? `+${clamped}` : String(clamped);
+  return unit ? `${signed} ${unit}` : signed;
 }
 
 export const MIN_RECORDER_SPLIT_RATIO = 0.2;
@@ -152,6 +175,10 @@ export function normalizeTrackMixPreset(raw: unknown): TrackMixPreset | null {
     typeof candidate.playbackRate === 'number' && Number.isFinite(candidate.playbackRate)
       ? clampSongPlaybackRate(candidate.playbackRate)
       : undefined;
+  const pitchSemitones =
+    typeof candidate.pitchSemitones === 'number' && Number.isFinite(candidate.pitchSemitones)
+      ? clampSongPitchSemitones(candidate.pitchSemitones)
+      : undefined;
   const guitarMode =
     candidate.guitarMode === 'split' || candidate.guitarMode === 'combined'
       ? candidate.guitarMode
@@ -189,6 +216,7 @@ export function normalizeTrackMixPreset(raw: unknown): TrackMixPreset | null {
   return {
     masterVolume,
     ...(playbackRate !== undefined ? { playbackRate } : {}),
+    ...(pitchSemitones !== undefined ? { pitchSemitones } : {}),
     ...(guitarMode ? { guitarMode } : {}),
     ...(autoBalance !== undefined ? { autoBalance } : {}),
     stemVolumes,

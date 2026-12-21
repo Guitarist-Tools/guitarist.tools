@@ -379,6 +379,34 @@
     color: var(--accent-primary);
   }
 
+  .speedPitchPill {
+    padding-block: 0.15rem;
+  }
+
+  .speedPitchStack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    line-height: 1.1;
+    gap: 0.05rem;
+  }
+
+  .speedPitchPrimary {
+    font-size: 0.72rem;
+    font-weight: var(--weight-semibold);
+  }
+
+  .speedPitchSub {
+    font-size: 0.62rem;
+    font-weight: var(--weight-medium);
+    color: var(--text-muted);
+  }
+
+  .speedPitchSubActive {
+    color: var(--accent-primary);
+    font-weight: var(--weight-bold);
+  }
+
   .transportCenter {
     display: flex;
     align-items: center;
@@ -452,6 +480,88 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
+  }
+
+  .sheetSectionHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .sheetSectionTitle {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .sheetSectionValue {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--text-secondary);
+  }
+
+  .sheetSectionValueActive {
+    color: var(--accent-primary);
+  }
+
+  .sheetDividerBlock {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
+  .pitchStepperRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .pitchStepBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: max(2.75rem, var(--target-size));
+    block-size: max(2.75rem, var(--target-size));
+    min-inline-size: max(2.75rem, var(--target-size));
+    min-block-size: max(2.75rem, var(--target-size));
+    padding: 0;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-sunken);
+    color: var(--text-primary);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .pitchStepBtn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .pitchReadout {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: max(2.75rem, var(--target-size));
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-sunken);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+
+  .pitchReadoutActive {
+    border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--border-subtle));
+    background: color-mix(in oklab, var(--accent-primary) 16%, var(--surface-panel));
+    color: var(--accent-primary);
   }
 
   .presetGrid {

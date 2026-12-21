@@ -38,6 +38,7 @@ import type { SongPracticeMap } from '../tracks/songMarkersMath';
 export interface TrackMixPresetPatch {
   readonly masterVolume?: number;
   readonly playbackRate?: number;
+  readonly pitchSemitones?: number;
   readonly guitarMode?: TrackGuitarMixPreference;
   readonly autoBalance?: boolean;
   readonly stemVolumes?: Readonly<Record<string, number>>;

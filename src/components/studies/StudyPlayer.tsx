@@ -62,7 +62,7 @@ function isInteractiveFieldTarget(target: EventTarget | null): boolean {
   return !['checkbox', 'radio', 'button', 'submit', 'reset'].includes(type);
 }
 
-export interface StudyPlayerControls { play: () => void; stop: () => void }
+export interface StudyPlayerControls { play: () => void; pause: () => void; stop: () => void }
 
 function isInsideNestedDialog(target: EventTarget | null, container: EventTarget | null): boolean {
   if (typeof Element === 'undefined' || !(target instanceof Element)) return false;
@@ -84,6 +84,7 @@ interface Props {
   shortcutScope?: 'study' | 'player';
   onEdit?: () => void;
   onPlayingChange?: (study?: Study) => void;
+  onRunningChange?: (running: boolean) => void;
   onCreateExercise?: (range: StudyRange) => void;
   onMetronomeChange?: (pattern: MetronomeMaterial) => void;
 }
@@ -134,7 +135,7 @@ export function StudyPlayer(props: Props) {
   return <StudyTransport key={props.study.id} {...props} />;
 }
 
-function StudyTransport({ controlsRef, study: source, bpm, workoutContext, preview, editing, showNotes, shortcutScope, onEdit, onPlayingChange, onMetronomeChange, onCreateExercise, readerTabId }: Props) {
+function StudyTransport({ controlsRef, study: source, bpm, workoutContext, preview, editing, showNotes, shortcutScope, onEdit, onPlayingChange, onRunningChange, onMetronomeChange, onCreateExercise, readerTabId }: Props) {
   const { t } = useI18n();
   const { data, setTabPractice } = usePractice();
   const readerSettings = readerTabId ? data.tabPracticeById?.[readerTabId]?.settings : undefined;
@@ -405,6 +406,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   });
 
   const startStudyPlayback = useCallback(() => {
+    if (blank && !metronome) return;
     setError(false);
     if (useDirectEngine) {
       if (directTab.startOrResume()) onPlayingChange?.(source);
@@ -445,19 +447,43 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       finishStudyPlayback();
       setError(true);
     }
-  }, [backing, bounded, capture, chord, click, countInBars, data, directTab, effectiveTempo, finishStudyPlayback, looping, metronome, onPlayingChange, paused, prepared, source, useDirectEngine]);
-
-  useImperativeHandle(controlsRef, () => ({ play: startStudyPlayback, stop: stopAll }), [startStudyPlayback, stopAll]);
+  }, [backing, blank, bounded, capture, chord, click, countInBars, data, directTab, effectiveTempo, finishStudyPlayback, looping, metronome, onPlayingChange, paused, prepared, source, useDirectEngine]);
 
   const pausePlayback = useCallback(() => {
     if (useDirectEngine) {
       directTab.pause();
       return;
     }
-    transport.current?.pause();
+    if (!transport.current) return;
+    transport.current.pause();
     if (capture) stopHarmonic(performance.now());
     setPaused(true);
   }, [capture, directTab, stopHarmonic, useDirectEngine]);
+
+  useImperativeHandle(
+    controlsRef,
+    () => ({ play: startStudyPlayback, pause: pausePlayback, stop: stopAll }),
+    [pausePlayback, startStudyPlayback, stopAll],
+  );
+
+  const onRunningChangeRef = useRef(onRunningChange);
+  const prevRunningRef = useRef(false);
+  useEffect(() => {
+    onRunningChangeRef.current = onRunningChange;
+  }, [onRunningChange]);
+
+  useEffect(() => {
+    if (running === prevRunningRef.current) return;
+    prevRunningRef.current = running;
+    onRunningChangeRef.current?.(running);
+  }, [running]);
+
+  useEffect(() => () => {
+    if (prevRunningRef.current) {
+      prevRunningRef.current = false;
+      onRunningChangeRef.current?.(false);
+    }
+  }, []);
 
   const handlePlayPause = useCallback(() => {
     if (running) pausePlayback();

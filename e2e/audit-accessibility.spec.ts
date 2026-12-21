@@ -227,7 +227,7 @@ test.describe('Batch 2 Accessibility & Offline Icon Font Regression Gate', () =>
     await page.keyboard.press('ArrowLeft');
     await expect(songsTab).toBeFocused();
     await page.getByText('Neon Riff (Studio Session)').first().click();
-    const speedTrigger = page.getByRole('button', { name: /playback speed/i });
+    const speedTrigger = page.getByRole('button', { name: /speed and pitch/i });
     await expect(speedTrigger).toBeVisible();
     await assertAxeClean(page, 'Offline Mobile StemMixer');
 

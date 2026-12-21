@@ -5,6 +5,7 @@ import { formatEighthSlotLabel } from '../../domain/practiceActivity';
 import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { audioOutputTime, OutputCues } from '../../audio/playbackClock';
+import { MetronomeTempoControls } from '../metronome/MetronomeTempoControls';
 import { TrainerMetronome } from '../metronome/TrainerMetronome';
 import { playTrainerPulses, trainerPulseDisplay, type TrainerPulsePosition } from '../../audio/trainerPulse';
 import type { MetronomeMaterial } from '../../domain/studies';
@@ -851,25 +852,12 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
             {t(isRunning ? 'common.stop' : 'common.start')}
           </Button>
 
-          <div className={styles.bpmControl} role="group" aria-label={t('drill.metronomeTempoAria')}>
-            <button
-              type="button"
-              className={styles.stepBtn}
-              onClick={() => updateBpm(bpm - 5)}
-              aria-label={t('drill.decreaseTempo5')}
-            >
-              −
-            </button>
-            <span className={`${styles.bpmReadout} mono-tabular`}><span aria-hidden="true">♩ = </span>{t('drill.bpmUnit', { bpm })}</span>
-            <button
-              type="button"
-              className={styles.stepBtn}
-              onClick={() => updateBpm(bpm + 5)}
-              aria-label={t('drill.increaseTempo5')}
-            >
-              +
-            </button>
-          </div>
+          <MetronomeTempoControls
+            bpm={bpm}
+            tempoNote="quarter"
+            bounds={{ min: MIN_BPM, max: MAX_BPM }}
+            onBpmChange={updateBpm}
+          />
 
           <button
             type="button"

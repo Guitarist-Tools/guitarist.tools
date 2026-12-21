@@ -51,35 +51,8 @@
     border-block-start: 1px solid var(--border-subtle);
   }
 
-  .fieldLabel {
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-    color: var(--text-secondary);
-  }
-
-  .nudgeBtn {
-    min-block-size: 1.65rem;
-    padding: 0 0.44rem;
-    border-radius: var(--radius-xs);
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-sunken);
-    color: var(--text-secondary);
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    cursor: pointer;
-  }
-
-  .nudgeBtn:hover {
-    color: var(--text-primary);
-    border-color: var(--border-strong);
-  }
-
-  .bpmReadout {
-    min-inline-size: 4.5rem;
-    text-align: center;
-    font-size: var(--text-sm);
-    font-weight: var(--weight-bold);
-    color: var(--text-primary);
+  .bpmCluster {
+    min-inline-size: 0;
   }
 
   .chipBtn {
@@ -502,15 +475,10 @@
 
   @media (pointer: coarse) {
     .chipBtn,
-    .nudgeBtn,
     .compactSelect,
     .tapPadBtn,
     .resetStatsBtn {
       min-block-size: var(--target-size);
-    }
-
-    .nudgeBtn {
-      min-inline-size: var(--target-size);
     }
   }
 }

@@ -189,6 +189,49 @@
     .settings { grid-template-columns: 1fr; }
   }
 
+  /* Keep the full pattern within reach on wide monitors. On small cards the
+     pulse groups wrap independently of the field widths. */
+  .editor[data-follow-meter] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .editor[data-follow-meter] .settings {
+    display: contents;
+  }
+
+  .editor[data-follow-meter] .settings label {
+    inline-size: min(11rem, 100%);
+  }
+
+  .editor[data-follow-meter] .grouping {
+    max-inline-size: 100%;
+    align-items: end;
+  }
+
+  .editor[data-follow-meter] .grouping label {
+    display: grid;
+    gap: var(--space-1);
+  }
+
+  @container studio-deck (width < 40rem) {
+    .editor[data-follow-meter] {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+      column-gap: var(--space-2);
+    }
+
+    .editor[data-follow-meter] .pulseRow { grid-column: 1 / -1; }
+    .editor[data-follow-meter] .settings > div { grid-column: auto; }
+    .editor[data-follow-meter] .settings label { inline-size: auto; }
+    .editor[data-follow-meter] .grouping { grid-template-columns: minmax(0, 1fr) auto; }
+    .editor[data-follow-meter] .grouping label { display: contents; }
+    .editor[data-follow-meter] .grouping label > :is(span, small) { grid-column: 1 / -1; }
+    .editor[data-follow-meter] .grouping input { inline-size: 100%; }
+  }
+
   @media (pointer: coarse) {
     .pulse {
       inline-size: max(2.375rem, var(--target-size));

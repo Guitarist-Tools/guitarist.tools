@@ -23,6 +23,9 @@ for (const [trainer, preview] of [
     await practice.click();
     const originalMeter = await meter.inputValue();
     const originalTempo = await tempo.inputValue();
+    await expect(page.getByRole('button', { name: /tempo by/i })).toHaveText(['−5', '+5']);
+    await expect(page.getByRole('button', { name: 'Halve tempo' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Double tempo' })).toBeVisible();
     await meter.selectOption('7/8');
     await tempo.press('ArrowRight');
     await expect(tempo).toHaveValue(String(Number(originalTempo) + 1));

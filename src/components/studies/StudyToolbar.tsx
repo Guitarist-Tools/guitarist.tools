@@ -15,13 +15,16 @@ const SPEED_PRESETS = [50, 75, 90, 100] as const;
 const MIN_SPEED_PCT = 25;
 const MAX_SPEED_PCT = 150;
 
-interface ReaderControls {
+interface MixControls {
   readonly click: boolean;
-  readonly backing: boolean;
-  readonly playbackRig: TabPlaybackRig;
-  readonly savedRigs: readonly SavedRigPreset[];
+  readonly backing?: boolean;
   readonly onClickChange: (enabled: boolean) => void;
   readonly onBackingChange: (enabled: boolean) => void;
+}
+
+interface ReaderControls {
+  readonly playbackRig: TabPlaybackRig;
+  readonly savedRigs: readonly SavedRigPreset[];
   readonly onPlaybackRigChange: (choice: TabPlaybackRig) => void;
   readonly onSpeedCommit: () => void;
   readonly onGoToStart: () => void;
@@ -45,6 +48,7 @@ export interface StudyToolbarProps {
   readonly onToggleControls?: () => void;
   readonly tempoInput: ReactNode;
   readonly metronomeButton: ReactNode;
+  readonly mix?: MixControls;
   readonly readerControls?: ReaderControls;
   readonly showCreateExercise: boolean;
   readonly onPlayPause: () => void;
@@ -81,22 +85,30 @@ function GoToStartButton({ onClick, compact = false }: { onClick: () => void; co
   );
 }
 
-function ReaderMix({
-  click,
-  backing,
-  playbackRig,
-  savedRigs,
-  onClickChange,
-  onBackingChange,
-  onPlaybackRigChange,
-  stacked = false,
-}: ReaderControls & { readonly stacked?: boolean }) {
+function PlaybackMix({ click, backing, onClickChange, onBackingChange, metronomeButton }: MixControls & { metronomeButton: ReactNode }) {
   const { t } = useI18n();
   const clickLabel = t('metronome.click');
   const backingLabel = t('study.backing');
+  return (
+    <div className={styles.mixRow}>
+      <div className={styles.clickControl}>
+        <Switch checked={click} onChange={onClickChange} ariaLabel={clickLabel}
+          onLabel={clickLabel} offLabel={clickLabel} />
+        {metronomeButton}
+      </div>
+      {backing !== undefined && (
+        <Switch checked={backing} onChange={onBackingChange} ariaLabel={backingLabel}
+          onLabel={backingLabel} offLabel={backingLabel} />
+      )}
+    </div>
+  );
+}
+
+function ReaderRig({ playbackRig, savedRigs, onPlaybackRigChange, stacked = false }: ReaderControls & { stacked?: boolean }) {
+  const { t } = useI18n();
   const presets = savedRigs.filter(isPlayableTabPreset);
   const missing = playbackRig.startsWith('preset:') && !presets.some(rig => playbackRig === `preset:${rig.id}`);
-  const rigSelect = (
+  return (
     <label className={stacked ? mobilePrimitives.readerRigField : styles.playbackRig}>
       {t('tabs.playbackRig')}
       <select value={playbackRig} onChange={event => onPlaybackRigChange(event.currentTarget.value as TabPlaybackRig)}>
@@ -114,28 +126,6 @@ function ReaderMix({
         })}
       </select>
     </label>
-  );
-  if (stacked) {
-    return (
-      <>
-        <div className={mobilePrimitives.readerSwitchRow}>
-          <Switch checked={click} onChange={onClickChange} ariaLabel={clickLabel}
-            onLabel={clickLabel} offLabel={clickLabel} />
-          <Switch checked={backing} onChange={onBackingChange} ariaLabel={backingLabel}
-            onLabel={backingLabel} offLabel={backingLabel} />
-        </div>
-        {rigSelect}
-      </>
-    );
-  }
-  return (
-    <div className={styles.readerMix}>
-      <Switch checked={click} onChange={onClickChange} ariaLabel={clickLabel}
-        onLabel={clickLabel} offLabel={clickLabel} />
-      <Switch checked={backing} onChange={onBackingChange} ariaLabel={backingLabel}
-        onLabel={backingLabel} offLabel={backingLabel} />
-      {rigSelect}
-    </div>
   );
 }
 
@@ -182,13 +172,14 @@ function CountInToggleButton({
 
 export interface MobileStudyControlsPanelProps {
   readonly speed: number;
+  readonly effectiveTempo: number;
   readonly isPlaying: boolean;
   readonly canEditTempoLive: boolean;
   readonly countInBars: number;
-  readonly metronomeExpanded: boolean;
   readonly tempoInput: ReactNode;
   readonly metronomeButton: ReactNode;
   readonly metronomePanel?: ReactNode;
+  readonly mix?: MixControls;
   readonly readerControls?: ReaderControls;
   readonly showCreateExercise: boolean;
   readonly onToggleCountIn: () => void;
@@ -205,17 +196,18 @@ export interface MobileStudyControlsPanelProps {
 
 /**
  * Portrait mobile controls panel for StudyPlayer (Exercises & Tab Reader), reusing the
- * Tabs screen's card-based layout (MobileSpeedCard, BPM/Count-in grid, Metronome card).
+ * Tabs screen's card-based layout (MobileSpeedCard, tempo strip, Metronome card).
  */
 export const MobileStudyControlsPanel = memo(function MobileStudyControlsPanel({
   speed,
+  effectiveTempo,
   isPlaying,
   canEditTempoLive,
   countInBars,
-  metronomeExpanded,
   tempoInput,
   metronomeButton,
   metronomePanel,
+  mix,
   readerControls,
   showCreateExercise,
   onToggleCountIn,
@@ -264,45 +256,25 @@ export const MobileStudyControlsPanel = memo(function MobileStudyControlsPanel({
         max={MAX_SPEED_PCT}
         step={5}
         disabled={speedDisabled}
-        sliderAriaValueText={t('songs.speedValueText', { pct: speed })}
+        sliderAriaValueText={`${t('songs.speedValueText', { pct: speed })} · ${Math.round(effectiveTempo)} BPM`}
         onChangeSpeedPct={onSpeedChange}
         onCommitSpeed={readerControls?.onSpeedCommit}
         onResetSpeed={handleResetSpeed}
       />
 
-      {!metronomeExpanded ? (
-        <div className={mobilePrimitives.fieldGrid}>
-          <div className={`${mobilePrimitives.fieldCard} ${mobilePrimitives.fieldCardTempo}`}>
-            {tempoInput}
-          </div>
-          <CountInToggleButton
-            countInBars={countInBars}
-            onToggleCountIn={onToggleCountIn}
-            fullWidth
-          />
-        </div>
-      ) : (
-        <CountInToggleButton
-          countInBars={countInBars}
-          onToggleCountIn={onToggleCountIn}
-          fullWidth
-        />
-      )}
+      {tempoInput}
+      <CountInToggleButton countInBars={countInBars} onToggleCountIn={onToggleCountIn} fullWidth />
 
-      {(metronomeButton || metronomePanel) && (
+      {(mix || metronomePanel) && (
         <div className={`${mobilePrimitives.subCard} ${mobilePrimitives.metronomeCard}`}>
-          {metronomeButton && (
-            <div className={mobilePrimitives.metronomeCardHeader}>
-              {metronomeButton}
-            </div>
-          )}
+          {mix && <PlaybackMix {...mix} metronomeButton={metronomeButton} />}
           {metronomePanel}
         </div>
       )}
 
       {readerControls && (
         <div className={mobilePrimitives.subCard}>
-          <ReaderMix {...readerControls} stacked />
+          <ReaderRig {...readerControls} stacked />
           {createExerciseBtn}
         </div>
       )}
@@ -342,10 +314,7 @@ export const MobileStudyControlsPanel = memo(function MobileStudyControlsPanel({
   );
 });
 
-/**
- * Reordered, WAI-ARIA grouped transport & tempo toolbar for StudyPlayer matching
- * the Tabs UI mental model: Transport (Play, Stop, Loop, Count-In, Metronome) → Tempo & Speed → Context.
- */
+/** Shared transport, mix and tempo controls for exercises and the tab reader. */
 export const StudyToolbar = memo(function StudyToolbar(props: StudyToolbarProps) {
   const isPhone = useIsPhone();
   if (isPhone) {
@@ -363,9 +332,10 @@ function DesktopStudyToolbar({
   isPlaying,
   speed,
   canEditTempoLive,
-  metronomeExpanded,
+  effectiveTempo,
   tempoInput,
   metronomeButton,
+  mix,
   readerControls,
   showCreateExercise,
   onPlayPause,
@@ -426,7 +396,7 @@ function DesktopStudyToolbar({
     <>
       {/* Group 2 — Tempo & Speed */}
       <div role="group" aria-label={t('tabStrip.tempoClusterAria')} className={styles.cluster}>
-        {!metronomeExpanded && tempoInput}
+        {tempoInput}
 
         <div className={styles.speedGroup}>
           <label htmlFor={speedSliderId} className={styles.speedLabel}>
@@ -440,7 +410,8 @@ function DesktopStudyToolbar({
             step={5}
             value={speed}
             disabled={speedDisabled}
-            aria-valuetext={t('songs.speedValueText', { pct: speed })}
+            aria-valuetext={`${t('songs.speedValueText', { pct: speed })} · ${Math.round(effectiveTempo)} BPM`}
+            title={`${Math.round(effectiveTempo)} BPM`}
             className={styles.speedRange}
             onChange={e => onSpeedChange(e.currentTarget.valueAsNumber, e.currentTarget.matches(':active'))}
             onPointerUp={readerControls?.onSpeedCommit}
@@ -474,7 +445,7 @@ function DesktopStudyToolbar({
 
       {/* Group 3 — Contextual Actions */}
       {(showChordTab || showCreateExercise || showHeatmap) && (
-        <div className={`${styles.cluster} ${styles.clusterEnd}`}>
+        <div className={styles.cluster}>
           {showChordTab && onChordTabChange && (
             <label className={styles.tbToggleLabel}>
               <input
@@ -572,13 +543,10 @@ function DesktopStudyToolbar({
         </button>
 
         <CountInToggleButton countInBars={countInBars} onToggleCountIn={onToggleCountIn} />
-
-        {metronomeButton}
       </div>
 
-      {readerControls && <ReaderMix {...readerControls} />}
-
-      {!readerControls && <span className={styles.divider} role="separator" aria-orientation="vertical" />}
+      {mix && <PlaybackMix {...mix} metronomeButton={metronomeButton} />}
+      {readerControls && <ReaderRig {...readerControls} />}
 
       {readerControls ? <div className={styles.readerActions}>{actions}</div> : actions}
     </div>
@@ -603,6 +571,7 @@ function MobileStudyToolbar({
   onToggleControls,
   tempoInput,
   metronomeButton,
+  mix,
   readerControls,
   showCreateExercise,
   onPlayPause,
@@ -778,10 +747,9 @@ function MobileStudyToolbar({
       </div>
 
       <div className={styles.mobileSubRow}>
-        {readerControls && metronomeButton}
-        {!metronomeExpanded && tempoInput}
-        {!readerControls && metronomeButton}
-        {readerControls && <ReaderMix {...readerControls} />}
+        {mix && <PlaybackMix {...mix} metronomeButton={metronomeButton} />}
+        {tempoInput}
+        {readerControls && <ReaderRig {...readerControls} />}
         {readerControls && speedPill}
         {showChordTab && onChordTabChange && (
           <label className={styles.tbToggleLabel}>
@@ -820,7 +788,8 @@ function MobileStudyToolbar({
               step={5}
               value={speed}
               disabled={speedDisabled}
-              aria-valuetext={t('songs.speedValueText', { pct: speed })}
+              aria-valuetext={`${t('songs.speedValueText', { pct: speed })} · ${Math.round(effectiveTempo)} BPM`}
+              title={`${Math.round(effectiveTempo)} BPM`}
               className={styles.speedRange}
               onChange={e => onSpeedChange(e.currentTarget.valueAsNumber, e.currentTarget.matches(':active'))}
               onPointerUp={readerControls?.onSpeedCommit}

@@ -9,7 +9,6 @@
 
   .transport,
   .legend,
-  .tempo,
   .stats,
   .bar {
     display: flex;
@@ -107,13 +106,6 @@
   .tap {
     touch-action: manipulation;
     user-select: none;
-  }
-
-  .tempo input {
-    inline-size: 4rem;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-    font-weight: var(--weight-semibold);
   }
 
   .bar {

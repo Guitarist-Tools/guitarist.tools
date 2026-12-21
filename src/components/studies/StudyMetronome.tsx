@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import type { Meter, MetronomeMaterial, Study } from '../../domain/studyTypes';
 import { clickMeter } from '../../domain/metronomeGroups';
 import { studyPulses } from '../../domain/studyTimeline';
@@ -19,15 +19,16 @@ interface Props {
   disabled?: boolean;
   hideSound?: boolean;
   expanded?: boolean;
+  children?: ReactNode;
 }
 
-export const StudyMetronome = memo(function StudyMetronome({ value, meter, study, elapsedTicks, elapsedGroups, activeTick, expanded, onChange, disabled, hideSound }: Props) {
+export const StudyMetronome = memo(function StudyMetronome({ value, meter, study, elapsedTicks, elapsedGroups, activeTick, expanded, onChange, disabled, hideSound, children }: Props) {
   const { t } = useI18n();
   const tickStride = useMemo(() => studyTickStride(study, meter), [study, meter]);
   const pulses = useMemo(() => studyPulses(value, meter, elapsedTicks, elapsedGroups, tickStride),
     [value, meter, elapsedTicks, elapsedGroups, tickStride]);
   return <div className={deck.studioDeck}>
-    <PulseControls pulses={pulses} activeTick={activeTick} compact={!expanded} disabled={disabled} followMeter
+    <PulseControls actions={children} pulses={pulses} activeTick={activeTick} compact={!expanded} disabled={disabled} followMeter
       accent={value.accent} onAccent={accent => onChange(withStudyAccent(value, meter, accent, study))}
       note={value.note} onNote={note => onChange({ ...value, note, overrides: {} })}
       onPulse={(tick, state) => onChange(withStudyPulseState(value, meter, tick, state, study))}

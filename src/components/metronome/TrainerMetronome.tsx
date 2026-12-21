@@ -39,16 +39,6 @@ export const TrainerMetronome = memo(function TrainerMetronome({
   const panelId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(false);
-  const [wasActive, setWasActive] = useState(Boolean(pattern));
-  // Collapse the panel automatically if the parent clears an active custom pattern
-  // (for example, choosing a classic subdivision radio in Gallop Sync).
-  if (wasActive && !pattern) {
-    setWasActive(false);
-    if (expanded) setExpanded(false);
-  } else if (!wasActive && pattern) {
-    setWasActive(true);
-  }
-
   const previewPattern = useMemo<MetronomeMaterial>(() => ({
     ...makeMetronome(instrument.id, t('tools.metronome'), data.metronomeSound),
     note: initialNote,
@@ -56,42 +46,39 @@ export const TrainerMetronome = memo(function TrainerMetronome({
   }), [beats, data.metronomeSound, initialNote, instrument.id, t]);
 
   const activeValue = pattern ?? previewPattern;
-  const visible = expanded;
 
   return <div className={styles.disclosureStack}>
     <div className={styles.disclosureActions}>
       <Button
         ref={toggleRef}
         size="sm"
-        variant="ghost"
-        disabled={disabled && !pattern}
-        aria-expanded={visible}
-        aria-controls={visible ? panelId : undefined}
+        variant={expanded ? 'secondary' : 'ghost'}
+        aria-expanded={expanded}
+        aria-controls={expanded ? panelId : undefined}
         onClick={event => {
           releasePointerFocus(event);
-          setExpanded(!visible);
+          setExpanded(!expanded);
         }}
       >
         <MetronomeIcon />
         {t('tools.metronome')}
+        <span className="material-symbols-outlined" aria-hidden="true">{expanded ? 'expand_less' : 'expand_more'}</span>
       </Button>
-      {pattern && onClear && (
+      {expanded && pattern && onClear && (
         <Button
           size="sm"
-          icon="close"
+          icon="restart_alt"
           variant="ghost"
           disabled={disabled}
-          aria-label={`${t('settings.models.remove')} · ${t('tools.metronome')}`}
-          title={t('common.reset')}
+          aria-label={`${t('common.reset')} · ${t('tools.metronome')}`}
           onClick={() => {
             onClear();
-            setExpanded(false);
             toggleRef.current?.focus({ preventScroll: true });
           }}
-        />
+        >{t('common.reset')}</Button>
       )}
     </div>
-    {visible && (
+    {expanded && (
       <div id={panelId}>
         <StudyMetronome
           value={activeValue}

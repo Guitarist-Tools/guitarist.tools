@@ -121,8 +121,8 @@ describe('Reading view playback', () => {
     expect(vi.mocked(triggerMetronomeClick).mock.calls.map(call => call[5])).toEqual(
       Array.from({ length: clickEnabled ? 3 : 2 }, () => [true, false, false]).flat(),
     );
-    const beats = Array.from({ length: 7 }, (_, i) => [i + 1, 7, 1, 0]);
-    expect(count.mock.calls.filter(([beat]) => beat !== null)).toEqual([...beats, ...beats]);
+    const beats = (pass: number) => Array.from({ length: 7 }, (_, i) => [i + 1, 7, 1, 0, pass]);
+    expect(count.mock.calls.filter(([beat]) => beat !== null)).toEqual([...beats(0), ...beats(1)]);
     expect(cursor).toHaveBeenCalledTimes(14);
     engine.stop();
   });
@@ -151,7 +151,7 @@ describe('Reading view playback', () => {
     engine.start({ bar: 1, step: 1 });
     await vi.advanceTimersByTimeAsync(5070);
     expect(clickTimes()).toEqual([0, 500, 1000, 2000, 2750, 3500, 4250]);
-    expect(count.mock.calls.filter(([beat]) => beat === 1)).toEqual([[1, 3, 1, 1], [1, 4, 0, 3]]);
+    expect(count.mock.calls.filter(([beat]) => beat === 1)).toEqual([[1, 3, 1, 1, 0], [1, 4, 0, 3, 1]]);
     expect(cursor.mock.calls.map(([bar, step]) => [bar, step])).toEqual([[1, 1], [0, 3]]);
     expect(tick.mock.calls).toEqual([[12]]);
     expect(pluck).not.toHaveBeenCalled();
@@ -328,6 +328,24 @@ describe('Reading view playback', () => {
     await vi.advanceTimersByTimeAsync(500);
     expect(tick.mock.calls.flat()).toEqual([0, 24, 36]);
     expect(cursor).toHaveBeenCalledOnce();
+    engine.stop();
+  });
+
+  it('keeps a dotted-quarter exercise at two beats per 6/8 bar through count-in and playback', async () => {
+    const engine = new TabPlaybackEngine();
+    engine.configure({
+      ...options, baseBpm: 60, bars: [createEmptyBar(0, 6, 6, { beatType: 8 })],
+      readerPractice: {
+        sourceBpm: 60, quartersPerBeat: 1.5, countInBars: 1,
+        pulsesForBar: () => [
+          { fraction: 0, tick: 0, state: 'accent' },
+          { fraction: 0.5, tick: 36, state: 'normal' },
+        ],
+      },
+    });
+    engine.start();
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(clickTimes()).toEqual([0, 1000, 2000, 3000]);
     engine.stop();
   });
 

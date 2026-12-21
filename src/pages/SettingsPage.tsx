@@ -3,6 +3,7 @@ import type { PracticeData } from '../domain/types';
 import type { TabLibraryState } from '../domain/tabBuilder';
 import { createDefaultTabLibrary } from '../domain/tabBuilder';
 import { parseBackup, serializeBackup } from '../domain/backup';
+import { TEMPO_NUDGE_RANGE } from '../domain/exercisePrefs';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import {
   getLanguageOption,
@@ -15,6 +16,7 @@ import { createInitialPracticeData } from '../state/storage';
 import { loadTabLibrary, saveTabLibrary } from '../state/tabLibraryDb';
 import { useExerciseNotesSnapshot, usePractice } from '../state/store';
 import { Button, Card, ModalDialog } from '../components/ui/Primitives';
+import { NumericDraftInput } from '../components/builder/NumericDraftInput';
 import { AppearanceSettingsCard } from '../components/settings/AppearanceSettingsCard';
 import { SettingsSections } from '../components/settings/SettingsSections';
 import { showAppToast } from '../components/ui/AppToast';
@@ -36,7 +38,8 @@ import styles from './SettingsPage.module.css';
 
 export default function SettingsPage() {
   const tabImport = useTabImport();
-  const { data, replaceAllData, resetStatisticsOnly, resetAllData } = usePractice();
+  const { data, replaceAllData, resetStatisticsOnly, resetAllData, updateExercisePrefs } = usePractice();
+  const { tempoNudge } = data.exercisePrefs.tools;
   const exerciseNotes = useExerciseNotesSnapshot();
   const { locale, isLoadingLocale, setLocale, t } = useI18n();
   const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
@@ -151,6 +154,33 @@ export default function SettingsPage() {
                           : `${lang.nativeName} (${lang.englishName})`}
                       </option>
                     ))}
+                  </select>
+                </div>
+              </div>
+            </Card>
+            <Card className={styles.section}>
+              <div className={styles.rowBetween}>
+                <h3 className={styles.sectionTitle}>{t('settings.tempoNudge.title')}</h3>
+                <div className={styles.btnGroup}>
+                  <span aria-hidden="true">±</span>
+                  <NumericDraftInput
+                    className={styles.nudgeAmount}
+                    ariaLabel={t('settings.tempoNudge.amount')}
+                    value={tempoNudge.value}
+                    fallback={tempoNudge.value}
+                    {...TEMPO_NUDGE_RANGE}
+                    onCommit={value => updateExercisePrefs('tools', { tempoNudge: { ...tempoNudge, value } })}
+                  />
+                  <select
+                    aria-label={t('settings.tempoNudge.unit')}
+                    value={tempoNudge.unit}
+                    onChange={event => {
+                      const unit = event.currentTarget.value === 'percent' ? 'percent' : 'bpm';
+                      updateExercisePrefs('tools', { tempoNudge: { ...tempoNudge, unit } });
+                    }}
+                  >
+                    <option value="bpm">BPM</option>
+                    <option value="percent">{t('settings.tempoNudge.percent')}</option>
                   </select>
                 </div>
               </div>

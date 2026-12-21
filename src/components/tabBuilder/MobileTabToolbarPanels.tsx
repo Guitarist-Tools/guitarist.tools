@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useId, useRef, useState, type CSSProperties } from 'react';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import { PRIMARY_DURATION_OPTIONS, type TabTechniqueId } from '../../domain/tabBuilder';
@@ -8,13 +8,12 @@ import { useGlobalTabZoom } from '../../hooks/useGlobalTabZoom';
 import { RigPresetPicker } from '../rig/RigPresetPicker';
 import { BpmInput } from '../tabs/BpmInput';
 import { MetronomePopoverControl } from '../tabs/MetronomePopoverControl';
+import { MobileSpeedCard } from '../tabs/MobilePlaybackPrimitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
 import { MobileSectionNavigator } from './MobileSectionNavigator';
 import type { TabBuilderToolbarProps } from './TabBuilderToolbar';
 import { TimeSignatureSelect } from './TimeSignatureSelect';
 import styles from './TabBuilder.module.css';
-
-const MOBILE_SPEED_PRESETS = [0.5, 0.75, 0.9, 1.0] as const;
 
 type FretBankStart = 0 | 10 | 20;
 
@@ -64,6 +63,12 @@ export function MobileTabPlaybackPanel(
     }
   };
 
+  const { onChangeSpeedRatio } = props;
+  const handleChangeSpeedPct = useCallback(
+    (pct: number) => onChangeSpeedRatio(pct / 100),
+    [onChangeSpeedRatio],
+  );
+
   return (
     <div className={styles.mobileLandscapeCols}>
       <div className={styles.mobilePanelStack}>
@@ -73,46 +78,13 @@ export function MobileTabPlaybackPanel(
           onJumpToSection={props.onJumpToSection}
         />
 
-        <div className={styles.mobileSubCard}>
-          <div className={styles.mobilePanelRow}>
-            <label htmlFor={props.speedSliderId} className={styles.mobilePanelLabel}>
-              <span>{t('common.speed')}</span>
-              <span className={`${styles.mobileValueChip} mono-tabular`}>{props.speedPct}%</span>
-            </label>
-            <div className={styles.mobileSpeedPresetGrid}>
-              {MOBILE_SPEED_PRESETS.map((rate) => (
-                <button
-                  key={rate}
-                  type="button"
-                  className={`${styles.tbBtn} ${styles.tbMono} ${styles.mobileChipBtn}`}
-                  aria-pressed={Math.abs(props.speedRatio - rate) < 0.015}
-                  onClick={() => props.onChangeSpeedRatio(rate)}
-                >
-                  {Math.round(rate * 100)}%
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <input
-            id={props.speedSliderId}
-            type="range"
-            min={25}
-            max={150}
-            step={1}
-            value={props.speedPct}
-            aria-label={t('tabStrip.playbackSpeedAria')}
-            className={`${styles.speedSlider} ${styles.mobileFullSlider}`}
-            style={
-              {
-                '--attr-min': 25,
-                '--attr-max': 150,
-                '--control-value': props.speedPct,
-              } as CSSProperties
-            }
-            onChange={(e) => props.onChangeSpeedRatio(Number(e.target.value) / 100)}
-          />
-        </div>
+        <MobileSpeedCard
+          speedPct={props.speedPct}
+          step={1}
+          sliderId={props.speedSliderId}
+          sliderAriaLabel={t('tabStrip.playbackSpeedAria')}
+          onChangeSpeedPct={handleChangeSpeedPct}
+        />
 
         <div className={styles.mobileSubCard}>
           <div className={styles.mobileVolumeRow}>

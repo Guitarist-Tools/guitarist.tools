@@ -121,6 +121,7 @@ vi.mock('react', async () => {
     ...actual,
     memo: <T,>(c: T) => c,
     startTransition: (fn: () => void) => fn(),
+    useSyncExternalStore: <T,>(_sub: unknown, getSnapshot: () => T) => getSnapshot(),
     useRef: <T,>(init: T) => {
       const idx = hookRuntime.index++;
       if (!(idx in hookRuntime.slots)) {
@@ -306,6 +307,7 @@ vi.mock('./state/studyLibraryDb', () => ({
 
 vi.mock('./hooks/useIsPhone', () => ({
   useIsPhone: () => false,
+  useIsPhoneLandscape: () => false,
 }));
 
 vi.mock('./i18n/useI18n', () => ({

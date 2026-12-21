@@ -14,6 +14,8 @@ import { MobileTabToolbar } from '../tabBuilder/MobileTabToolbar';
 import { MobileTabPlaybackPanel, MobileTabToolsPanel } from '../tabBuilder/MobileTabToolbarPanels';
 import type { TabBuilderToolbarProps } from '../tabBuilder/TabBuilderToolbar';
 import tabBuilderCss from '../tabBuilder/TabBuilder.module.css?raw';
+import { MobileSpeedCard, MobileTransportBar } from './MobilePlaybackPrimitives';
+import mobilePrimitivesCss from './MobilePlaybackPrimitives.module.css?raw';
 import { MobileTabPlayerBar } from './MobileTabPlayerBar';
 import tabPlayerCss from './TabPlayer.module.css?raw';
 
@@ -333,5 +335,55 @@ describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
     expect(baseTabSystemIdx).toBeGreaterThan(-1);
     expect(portraitTabSystemIdx).toBeGreaterThan(baseTabSystemIdx);
     expect(landscapeTabSystemIdx).toBeGreaterThan(baseTabSystemIdx);
+  });
+
+  it('MobileTransportBar and MobileSpeedCard preserve exact preset state, focusable reset chip, and full-width landscape alignment', () => {
+    const barHtml = renderWithI18n(
+      createElement(MobileTransportBar, {
+        toolbarLabel: 'Tab player controls',
+        running: false,
+        canStop: false,
+        looping: true,
+        controlsOpen: false,
+        controlsDrawerId: 'drawer-1',
+        onPlayPause: vi.fn(),
+        onStop: vi.fn(),
+        onToggleLoop: vi.fn(),
+        onToggleControls: vi.fn(),
+      }),
+    );
+    expect(barHtml).toContain('aria-label="Loop"');
+    expect(barHtml).toContain('aria-pressed="true"');
+    expect(barHtml).toContain('aria-label="Controls"');
+    expect(barHtml).not.toContain('aria-controls="drawer-1"');
+
+    const speedAt99 = renderWithI18n(
+      createElement(MobileSpeedCard, {
+        speedPct: 99,
+        onChangeSpeedPct: vi.fn(),
+        onResetSpeed: vi.fn(),
+      }),
+    );
+    expect(speedAt99).not.toContain('aria-pressed="true"');
+    expect(speedAt99).toContain('data-modified="true"');
+    expect(speedAt99).toContain('>99%</button>');
+
+    const speedAt100 = renderWithI18n(
+      createElement(MobileSpeedCard, {
+        speedPct: 100,
+        onChangeSpeedPct: vi.fn(),
+        onResetSpeed: vi.fn(),
+      }),
+    );
+    expect(speedAt100).toContain('aria-pressed="true"');
+    // Keeps button mounted at 100% (aria-disabled="true") so keyboard focus never drops on reset
+    expect(speedAt100).toContain('aria-disabled="true"');
+    expect(speedAt100).toContain('>100%</button>');
+
+    const essentialRowBlock = mobilePrimitivesCss.match(/\.mobileEssentialRow\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(essentialRowBlock).toContain('inline-size: 100%;');
+    expect(mobilePrimitivesCss).toContain('.valueChipInteractive');
+    expect(mobilePrimitivesCss).toContain('.fieldCard.fieldCardTempo input');
+    expect(tabBuilderCss).toContain('.mobileToolbarHeader > *');
   });
 });

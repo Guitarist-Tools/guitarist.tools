@@ -29,6 +29,10 @@
     box-shadow: var(--shadow-md);
   }
 
+  .toolbarSurfaceContents {
+    display: contents;
+  }
+
   .desktopToolbar {
     display: flex;
     flex-wrap: wrap;
@@ -671,6 +675,11 @@
     .speedPill {
       min-inline-size: max(1.95rem, var(--target-size));
       min-block-size: max(1.4rem, var(--target-size));
+    }
+
+    .loopPill {
+      padding-block: 0;
+      padding-inline: 0.55rem 0.15rem;
     }
 
     .loopClearBtn {

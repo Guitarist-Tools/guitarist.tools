@@ -1713,7 +1713,11 @@ export const TabSheetView = memo(function TabSheetView({
       ]
         .filter(Boolean)
         .join(' ')}
-      style={{ '--string-count': tuning.stringCount, '--tab-zoom': safeZoom } as CSSProperties}
+      style={{
+        '--string-count': tuning.stringCount, '--tab-zoom': safeZoom,
+        // WebKit can reset scrollTop while swapping spacer rows after a toolbar resize.
+        minBlockSize: virtualLayout?.totalHeight,
+      } as CSSProperties}
       role="region"
       aria-label={t('tabSheet.continuousAria', { strings: tuning.stringCount })}
     >

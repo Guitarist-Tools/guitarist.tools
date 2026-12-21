@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { formatBendStringFilterKey } from '../../domain/bending';
 import { getExerciseStats } from '../../domain/progress';
@@ -24,7 +24,7 @@ import { CagedMetronomeDeck, type RegisterMetronomeTransport } from '../metronom
 import { PracticeMetronome } from '../metronome/PracticeMetronome';
 import { NativeCoreAudioSync } from '../rhythm/NativeCoreAudioSync';
 import { RhythmSyncMonitor } from '../rhythm/RhythmSyncMonitor';
-import { StudyPlayer } from '../studies/StudyPlayer';
+import { StudyPlayer, type StudyPlayerControls } from '../studies/StudyPlayer';
 import { Card } from '../ui/Primitives';
 import { SessionBpmTrendCard } from './SessionBpmTrendCard';
 import { sessionBlockText } from './sessionBlockText';
@@ -140,19 +140,56 @@ export const SessionWidgetHost = memo(function SessionWidgetHost({
   );
 });
 
-function StudySessionWidget({ block, workoutContext }: SessionWidgetHostProps) {
+function StudySessionWidget({
+  block,
+  workoutContext,
+  onPlayingChange,
+  onRegisterTransport,
+}: SessionWidgetHostProps) {
   const { data } = usePractice();
   const { t } = useI18n();
   const study = useMemo(() => block.widget?.type === 'study'
     ? resolveWorkoutStudy(block.widget, data.studies ?? [], t) : undefined, [block.widget, data.studies, t]);
+  const controlsRef = useRef<StudyPlayerControls>(null);
+  const runningRef = useRef(false);
+  const onPlayingChangeRef = useRef(onPlayingChange);
+  useEffect(() => {
+    onPlayingChangeRef.current = onPlayingChange;
+  }, [onPlayingChange]);
+
+  const handleRunningChange = useCallback((next: boolean) => {
+    runningRef.current = next;
+    onPlayingChangeRef.current?.(next);
+  }, []);
+
+  useEffect(() => {
+    if (!onRegisterTransport) return;
+    onRegisterTransport((next) => {
+      if (next) {
+        if (!runningRef.current) controlsRef.current?.play();
+      } else if (runningRef.current) {
+        controlsRef.current?.pause();
+      }
+    });
+    return () => onRegisterTransport(null);
+  }, [onRegisterTransport]);
+
   // A synced workout can arrive before its score.
   if (!study) return <>
     {block.libraryExerciseId && <ExerciseNotes key={block.libraryExerciseId} exerciseId={block.libraryExerciseId}
       description={sessionBlockText(block).description} />}
     <Card>{t(data.studies ? 'exercises.library.none' : 'common.loading')}</Card>
   </>;
-  return <StudyPlayer study={study} bpm={block.defaultBpm} workoutContext={workoutContext}
-    showNotes={block.libraryExerciseId === study.id} />;
+  return (
+    <StudyPlayer
+      controlsRef={controlsRef}
+      study={study}
+      bpm={block.defaultBpm}
+      workoutContext={workoutContext}
+      showNotes={block.libraryExerciseId === study.id}
+      onRunningChange={handleRunningChange}
+    />
+  );
 }
 
 function SessionTrainer({ block, workoutContext, onPlayingChange, onRegisterTransport }: SessionWidgetHostProps) {
@@ -161,7 +198,14 @@ function SessionTrainer({ block, workoutContext, onPlayingChange, onRegisterTran
 
   switch (widget.type) {
     case 'study':
-      return <StudySessionWidget block={block} workoutContext={workoutContext} />;
+      return (
+        <StudySessionWidget
+          block={block}
+          workoutContext={workoutContext}
+          onPlayingChange={onPlayingChange}
+          onRegisterTransport={onRegisterTransport}
+        />
+      );
     case 'exercise':
       return (
         <ExerciseTrainer

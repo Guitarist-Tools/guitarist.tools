@@ -578,18 +578,28 @@ test.describe('Batch 1 Visual, Theme & Mobile Regression Audit', () => {
         await page.getByRole('button', { name: 'Chord progression', exact: true }).click();
         await page.getByRole('button', { name: 'Rhythm', exact: true }).click();
         await page.getByRole('button', { name: 'Scale Explorer', exact: true }).click();
+        await page.evaluate(() => document.fonts.ready);
 
         // 1. Chord progression module alignment
+        const quality = page.getByRole('combobox', { name: 'Quality', exact: true });
         const rootBox = await page.getByRole('combobox', { name: 'Root', exact: true }).boundingBox();
-        const qualityBox = await page.getByRole('combobox', { name: 'Quality', exact: true }).boundingBox();
+        const qualityBox = await quality.boundingBox();
         const inversionBox = await page.getByRole('combobox', { name: 'Inversion', exact: true }).boundingBox();
         const spacingBox = await page.getByRole('combobox', { name: 'Spacing', exact: true }).boundingBox();
         const durationNumBox = await page.getByLabel('Exact Duration', { exact: true }).last().boundingBox();
         const durationDenBox = await page.getByRole('combobox', { name: 'Exact Duration (1/n)', exact: true }).last().boundingBox();
-        const shapeBox = await page.getByRole('combobox', { name: 'Choose a shape', exact: true }).boundingBox();
+        const shape = page.getByRole('combobox', { name: 'Choose a shape', exact: true });
+        const findShape = page.getByRole('button', { name: 'Find a shape', exact: true });
+        const shapeBox = await shape.boundingBox();
+        const findBox = await findShape.boundingBox();
         const removeBtnBox = await page.getByRole('button', { name: 'Remove chord', exact: true }).boundingBox();
 
-        expect(rootBox && qualityBox && inversionBox && spacingBox && durationNumBox && durationDenBox && shapeBox && removeBtnBox).toBeTruthy();
+        const chordControls = [
+          rootBox, qualityBox, inversionBox, spacingBox, durationNumBox, durationDenBox, shapeBox, findBox, removeBtnBox,
+        ];
+        for (const box of chordControls) {
+          expect(box?.height).toBeGreaterThanOrEqual(44);
+        }
 
         // Column 1 alignment (Root, Inversion, Duration numerator, Shape, flush Remove chord)
         expect(Math.abs(rootBox!.x - inversionBox!.x)).toBeLessThanOrEqual(2);
@@ -597,19 +607,18 @@ test.describe('Batch 1 Visual, Theme & Mobile Regression Audit', () => {
         expect(Math.abs(rootBox!.x - shapeBox!.x)).toBeLessThanOrEqual(2);
         expect(Math.abs(rootBox!.x - removeBtnBox!.x)).toBeLessThanOrEqual(2);
 
-        // Column 2 right-edge alignment (Quality, Spacing, Duration denominator, Shape)
+        // Column 2 right-edge alignment (Quality, Spacing, Duration denominator, Find a shape)
         const col2Right = qualityBox!.x + qualityBox!.width;
         expect(Math.abs(col2Right - (spacingBox!.x + spacingBox!.width))).toBeLessThanOrEqual(2);
         expect(Math.abs(col2Right - (durationDenBox!.x + durationDenBox!.width))).toBeLessThanOrEqual(2);
-        expect(Math.abs(col2Right - (shapeBox!.x + shapeBox!.width))).toBeLessThanOrEqual(2);
+        expect(Math.abs(col2Right - (findBox!.x + findBox!.width))).toBeLessThanOrEqual(2);
+        expect(shapeBox!.x + shapeBox!.width).toBeLessThan(findBox!.x);
 
-        // Touch heights >= 44px and equal row alignment
-        for (const box of [rootBox!, qualityBox!, inversionBox!, spacingBox!, durationNumBox!, durationDenBox!, shapeBox!, removeBtnBox!]) {
-          expect(box.height).toBeGreaterThanOrEqual(44);
-        }
+        // Equal row alignment
         expect(Math.abs(rootBox!.y - qualityBox!.y)).toBeLessThanOrEqual(2);
         expect(Math.abs(inversionBox!.y - spacingBox!.y)).toBeLessThanOrEqual(2);
         expect(Math.abs(durationNumBox!.y - durationDenBox!.y)).toBeLessThanOrEqual(2);
+        expect(Math.abs(shapeBox!.y - findBox!.y)).toBeLessThanOrEqual(2);
 
         // 2. Rhythm module alignment
         const stepsBox = await page.getByLabel('Steps', { exact: true }).boundingBox();
@@ -639,10 +648,21 @@ test.describe('Batch 1 Visual, Theme & Mobile Regression Audit', () => {
         expect(Math.abs(parentKeyBox!.y - familyBox!.y)).toBeLessThanOrEqual(2);
         expect(Math.abs(modeBox!.y - spellingBox!.y)).toBeLessThanOrEqual(2);
 
-        const overflowX = await page.evaluate(
+        const overflowX = () => page.evaluate(
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
         );
-        expect(overflowX).toBeLessThanOrEqual(0);
+        expect(await overflowX()).toBeLessThanOrEqual(0);
+
+        // On narrower screens the button wraps and the selector fills the row.
+        await page.setViewportSize({ width: 320, height: 852 });
+        const narrowShape = await shape.boundingBox();
+        const narrowFind = await findShape.boundingBox();
+        const narrowQuality = await quality.boundingBox();
+        expect(narrowFind!.y).toBeGreaterThan(narrowShape!.y + narrowShape!.height);
+        expect(Math.abs(narrowFind!.x - narrowShape!.x)).toBeLessThanOrEqual(2);
+        const narrowRight = narrowQuality!.x + narrowQuality!.width;
+        expect(Math.abs(narrowRight - (narrowShape!.x + narrowShape!.width))).toBeLessThanOrEqual(2);
+        expect(await overflowX()).toBeLessThanOrEqual(0);
         errors.assertClean();
       });
 

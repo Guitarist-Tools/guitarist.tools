@@ -1,3 +1,4 @@
+import { GallopTempoControls } from './GallopTempoControls';
 import { TrainerMetronome } from '../metronome/TrainerMetronome';
 import { MetronomeSoundPicker } from '../metronome/MetronomeControls';
 import type { RegisterMetronomeTransport } from '../metronome/MetronomeDeck';
@@ -644,61 +645,8 @@ export function RhythmSyncMonitor({
               ? t('rhythm.live')
               : t('rhythm.enableMic')}
         </Button>
+        <GallopTempoControls bpm={bpm} onBpmChange={updateBpm} />
       </div>
-
-      <div className={styles.bpmRow}>
-        <div className={styles.nudgePair}>
-          <button
-            type="button"
-            className={styles.nudgeBtn}
-            aria-label={t('rhythm.slower', { bpm: 5 })}
-            onClick={() => updateBpm(bpm - 5)}
-          >
-            −5
-          </button>
-          <button
-            type="button"
-            className={styles.nudgeBtn}
-            aria-label={t('rhythm.slower', { bpm: 1 })}
-            onClick={() => updateBpm(bpm - 1)}
-          >
-            −1
-          </button>
-        </div>
-
-        <div className={styles.bpmReadout}>
-          <span className={`${styles.bpmDigits} mono-tabular`}>{bpm}</span>
-          <span className={styles.bpmUnit}>BPM</span>
-        </div>
-
-        <div className={styles.nudgePair}>
-          <button
-            type="button"
-            className={styles.nudgeBtn}
-            aria-label={t('rhythm.faster', { bpm: 1 })}
-            onClick={() => updateBpm(bpm + 1)}
-          >
-            +1
-          </button>
-          <button
-            type="button"
-            className={styles.nudgeBtn}
-            aria-label={t('rhythm.faster', { bpm: 5 })}
-            onClick={() => updateBpm(bpm + 5)}
-          >
-            +5
-          </button>
-        </div>
-      </div>
-
-      <input
-        type="range"
-        min={40}
-        max={240}
-        value={bpm}
-        onChange={(e) => updateBpm(Number(e.target.value))}
-        aria-label={`${t('common.tempo')} (BPM)`}
-      />
 
       <MobileDisclosure
         label={t('rhythm.clickSettings')}

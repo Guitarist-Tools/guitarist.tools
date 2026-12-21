@@ -93,12 +93,6 @@
     text-overflow: ellipsis;
   }
 
-  .tempo {
-    inline-size: 4rem;
-    text-align: center;
-    font-weight: var(--weight-semibold);
-  }
-
   .changes {
     position: relative;
     display: grid;

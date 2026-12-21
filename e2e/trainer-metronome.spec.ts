@@ -57,9 +57,15 @@ test('Classic warm-ups can use the Studio editor on their existing metronome', a
   await expect(page.getByRole('group', { name: 'Pulse pattern' })).toHaveCount(1);
   await pattern.click();
   await expect(page.getByRole('group', { name: 'Pulse pattern' })).toHaveCount(0);
+  await pattern.click();
+  const note = page.getByRole('combobox', { name: 'Note value' });
+  await expect(note).toHaveValue('dotted-eighth');
+  await page.getByRole('button', { name: 'Reset · Metronome' }).click();
+  await expect(note).not.toHaveValue('dotted-eighth');
+  await expect(pattern).toHaveAttribute('aria-expanded', 'true');
 });
 
-test('TrainerMetronome does not mutate Gallop radios on open and restores focus on Remove', async ({ page }) => {
+test('TrainerMetronome does not mutate Gallop radios on open and restores focus on Reset', async ({ page }) => {
   const errors = attachErrorWatchers(page);
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/exercises?tab=gallop-sync');
@@ -76,18 +82,19 @@ test('TrainerMetronome does not mutate Gallop radios on open and restores focus 
   await panel.click();
   await expect(radios.locator('xpath=self::*[@aria-checked="true"]')).toHaveCount(1);
 
-  // Editing activates the custom pattern and shows the Remove button; clicking Remove restores radio & focus.
+  // Editing activates the custom pattern and shows the Reset button. Reset restores radio & focus.
   await panel.click();
   await page.getByRole('combobox', { name: 'Note value' }).selectOption('eighth-triplet');
   await sound.getByRole('radio', { name: 'Bell' }).click();
   await expect(sound.getByRole('radio', { name: 'Bell' })).toBeChecked();
   await expect(radios.locator('xpath=self::*[@aria-checked="true"]')).toHaveCount(0);
-  const removeBtn = page.getByRole('button', { name: 'Remove · Metronome', exact: true });
-  await expect(removeBtn).toBeVisible();
-  await removeBtn.click();
+  const resetBtn = page.getByRole('button', { name: 'Reset · Metronome', exact: true });
+  await expect(resetBtn).toBeVisible();
+  await resetBtn.click();
   await expect(sound.getByRole('radio', { name: 'Click' })).toBeChecked();
-  await expect(removeBtn).toHaveCount(0);
+  await expect(resetBtn).toHaveCount(0);
   await expect(panel).toBeFocused();
+  await expect(panel).toHaveAttribute('aria-expanded', 'true');
   await expect(radios.locator('xpath=self::*[@aria-checked="true"]')).toHaveCount(1);
   errors.assertClean();
 });

@@ -319,7 +319,10 @@ describe('useStudyTabPlayback hook lifecycle', () => {
   it('tracks 0-based loop iterations and resets pass tracking on applyLoopChange and jumpToPos restarts', () => {
     const onPassIncrement = vi.fn();
     const onCursorUpdate = vi.fn();
-    const opts = makeOptions({ onPassIncrement, onCursorUpdate });
+    const opts = makeOptions({
+      onPassIncrement, onCursorUpdate, countInBars: 1,
+      readerPractice: { sourceBpm: 120, countInBars: 1, pulsesForBar: () => [] },
+    });
 
     let api = RunStudyTabPlayback(opts);
     const engine = mockEngines[0]!;
@@ -363,6 +366,20 @@ describe('useStudyTabPlayback hook lifecycle', () => {
     expect(onPassIncrement).toHaveBeenCalledTimes(4);
   });
 
+  it('counts a completed exercise once at the loop count-in, before the next note', () => {
+    const onPassIncrement = vi.fn();
+    const api = RunStudyTabPlayback(makeOptions({ onPassIncrement, countInBars: 1 }));
+    const engine = mockEngines[0]!;
+    api.startOrResume();
+    engine.onCountInBeat?.(1, 4, 0, 0, 0);
+    engine.onCursor?.(0, 0, null, 0);
+    expect(onPassIncrement).not.toHaveBeenCalled();
+    engine.onCountInBeat?.(1, 4, 0, 0, 1);
+    expect(onPassIncrement).toHaveBeenCalledWith(1);
+    engine.onCursor?.(0, 0, null, 1);
+    expect(onPassIncrement).toHaveBeenCalledOnce();
+  });
+
   it('uses preferredBar in createDefaultLoop when provided', () => {
     const opts = makeOptions();
     const api = RunStudyTabPlayback(opts);
@@ -373,7 +390,7 @@ describe('useStudyTabPlayback hook lifecycle', () => {
   it('keeps a reader seek through mix changes, seeks live without a new count-in and stops at the loop start', () => {
     const readerPractice = { sourceBpm: 120, countInBars: 1, pulsesForBar: () => [] };
     const loopRange = { startBar: 2, startStep: 4, endBar: 3, endStep: 7 };
-    const opts = makeOptions({ readerPractice, loopRange, countInBars: 1 });
+    const opts = makeOptions({ readerPractice, loopRange, countInBars: 1, skipCountInOnSeek: true });
     const engineOptions = { ...opts, backingEnabled: false, metronomeSound: 'cowbell' as const };
     let api = RunStudyTabPlayback(opts);
     const target = { bar: 2, step: 6 };

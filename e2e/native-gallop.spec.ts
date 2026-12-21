@@ -63,7 +63,10 @@ test('native Gallop sends Studio pulses without changing sixteenth-note grading'
   await button('Stop').click();
   await page.getByRole('radiogroup', { name: 'Click Subdivision' }).getByRole('radio').first().click();
   await expect.poll(lastPulses).toEqual([]);
-  await expect(button('Metronome')).toHaveAttribute('aria-expanded', 'false');
+  await expect(button('Metronome')).toHaveAttribute('aria-expanded', 'true');
+  await expect(notes).toHaveValue('half');
+  await button('Metronome').click();
+  await expect(notes).toHaveCount(0);
   await button('Metronome').click();
   await expect(notes).toHaveValue('half');
   errors.assertClean();

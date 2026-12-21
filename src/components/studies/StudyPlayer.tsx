@@ -24,10 +24,9 @@ import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceM
 import { ExerciseNotes } from '../exercises/ExerciseNotes';
 import { Fretboard } from '../fretboard/Fretboard';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
-import deck from '../metronome/MetronomeDeck.module.css';
 import { MetronomeIcon } from '../metronome/MetronomeControls';
 import { MetronomeTempoControls } from '../metronome/MetronomeTempoControls';
-import { Button, Card } from '../ui/Primitives';
+import { Button, Card, Switch } from '../ui/Primitives';
 import HarmonicReview from './HarmonicReview';
 import { ProgressionChart } from './ProgressionChart';
 import { VariationControls } from './VariationControls';
@@ -168,7 +167,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const hybridBarRef = useRef<number | undefined>(undefined);
   const [selection, setSelection] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [metronomeExpanded, setMetronomeExpanded] = useState(false);
+  const [metronomeExpanded, setMetronomeExpanded] = useState(Boolean(source.metronome && !onMetronomeChange));
   const isPhone = useIsPhone();
   const isPhoneLandscape = useIsPhoneLandscape();
   const isPortraitPhone = isPhone && !isPhoneLandscape;
@@ -194,9 +193,9 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     ? chartView === 'grand' ? 'grand' : instrumentClef
     : undefined;
   useViewportClearanceMaxHeight({
-    active: Boolean(staff || (!isPortraitPhone && readerTabId && metronomeExpanded)),
+    active: Boolean(staff) || (!isPortraitPhone && metronomeExpanded),
     scrollContainerRef: stickyHostRef,
-    cssVarName: '--reader-card-max-block-size',
+    cssVarName: '--player-card-max-block-size',
     surfaceRef: stickyHostRef,
     stickyHostRef,
   });
@@ -210,18 +209,15 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     dependencyKey: `${metronomeExpanded ? 'm1' : 'm0'}:${readerTabId ? 'r1' : 'r0'}:${loopRange ? 'l1' : 'l0'}`,
   });
 
-  const readerPattern = useMemo<MetronomeMaterial | undefined>(() => {
-    if (!readerTabId) return;
-    return {
-      ...makeMetronome(source.instrument, t('tools.metronome'), data.metronomeSound),
-      accent: 'bar', ...readerSettings?.metronome, groupsByMeter: readerSettings?.groupsByMeter,
-    };
-  }, [data.metronomeSound, readerSettings?.groupsByMeter, readerSettings?.metronome, readerTabId, source.instrument, t]);
-
-  const practicePattern =
-    source.metronome && practiceOverride?.revision !== source.revision
-      ? undefined
-      : practiceOverride?.pattern;
+  // Opening the pattern does not create a module, change the mix or switch playback engines.
+  const useDirectEngine = canUseDirectTabEngine(source, Boolean(source.metronome && !readerTabId));
+  const defaultPattern = useMemo<MetronomeMaterial>(() => ({
+    ...makeMetronome(source.instrument, t('tools.metronome'), data.metronomeSound),
+    accent: useDirectEngine ? 'bar' : 'group',
+    ...readerSettings?.metronome,
+    groupsByMeter: readerSettings?.groupsByMeter,
+  }), [data.metronomeSound, readerSettings?.groupsByMeter, readerSettings?.metronome, source.instrument, t, useDirectEngine]);
+  const practicePattern = practiceOverride?.revision === source.revision ? practiceOverride.pattern : undefined;
   const setPracticePattern = useCallback(
     (next?: MetronomeMaterial) =>
       setPracticeOverride(next ? { revision: source.revision, pattern: next } : undefined),
@@ -248,11 +244,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     [variationRows, cyclesPerRow],
   );
   const plan = studyPlaying ? livePlan : prepared;
-  const metronome = readerPattern ?? practicePattern ?? source.metronome;
+  const metronome = practicePattern ?? source.metronome ?? defaultPattern;
   const click = readerSettings?.click ?? clickOverride ?? source.click;
   const backing = readerSettings?.backing ?? backingOverride ?? source.backing;
   const blank = isBlankStudy(source);
-  const useDirectEngine = canUseDirectTabEngine(source, Boolean(metronome && !readerTabId));
+  const empty = blank && clickOverride === undefined;
   const tempo = readerSettings?.bpm ?? override ?? bpm ?? study.bpm;
   const speed = readerSettings?.speed ?? sessionSpeed;
   const clampedTempo = Math.max(20, Math.min(400, tempo));
@@ -309,15 +305,16 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     setLoopRange(nextRange);
   }, [setLoop]);
 
-  // The reader keeps the full written timeline, even during a one-time lead-in to a loop.
-  const timelineRange = readerTabId ? undefined : bounded;
+  // Direct playback needs written bar indices for every pulse, including a lead-in to a loop.
+  const timelineRange = useDirectEngine ? undefined : bounded;
   const initial = useMemo(() => withVariations(study, resolveStudy(study, 0, timelineRange), prepared),
     [study, timelineRange, prepared]);
-  const readerPractice = useMemo(() => readerPattern && {
-    sourceBpm: source.bpm,
+  const readerPractice = useMemo(() => useDirectEngine ? {
+    sourceBpm: source.tab?.bpm ?? source.bpm,
+    quartersPerBeat: 4 * source.beat[0] / source.beat[1],
     countInBars,
-    pulsesForBar: tabReaderPulses(initial, readerPattern),
-  }, [countInBars, initial, readerPattern, source.bpm]);
+    pulsesForBar: tabReaderPulses(initial, metronome),
+  } : undefined, [countInBars, initial, metronome, source.beat, source.bpm, source.tab?.bpm, useDirectEngine]);
 
   const directTab = useStudyTabPlayback({
     enabled: useDirectEngine,
@@ -331,10 +328,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     loopEnabled: looping,
     loopRange: effectiveLoopRange,
     pedalboard: readerTabId ? resolveTabPlaybackRig(data, source.instrument, playbackRig) : data.pedalboard,
-    metronomeSound: readerPattern?.sound ?? data.metronomeSound,
+    metronomeSound: metronome.sound,
     readerPractice,
-    backingEnabled: readerTabId ? backing : undefined,
-    onPracticeTick: readerTabId && metronomeExpanded ? setReaderTick : undefined,
+    skipCountInOnSeek: Boolean(readerTabId),
+    backingEnabled: backing,
+    onPracticeTick: useDirectEngine && metronomeExpanded ? setReaderTick : undefined,
     onPassIncrement: handleDirectPassIncrement,
     onCursorUpdate: setDirectCursor,
     onEnded: handleDirectEnded,
@@ -490,29 +488,13 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     else startStudyPlayback();
   }, [pausePlayback, running, startStudyPlayback]);
 
-  useScreenShortcuts(shortcutScope ?? 'study', handlePlayPause, !blank || Boolean(metronome));
+  useScreenShortcuts(shortcutScope ?? 'study', handlePlayPause, !empty);
 
   const toggleMetronome = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     releasePointerFocus(event);
-    if (readerTabId) {
-      setReaderTick(undefined);
-      setMetronomeExpanded(prev => !prev);
-      return;
-    }
-    if (useDirectEngine && (directTab.isPlaying || directTab.hasCursor)) {
-      directTab.stop();
-      onPlayingChange?.();
-    }
-    if (!metronome) {
-      if (blank) {
-        restoreMetronomeFocus.current = event.detail === 0;
-        if (isPortraitPhone) setPortraitControlsOpen(true);
-      }
-      setPracticePattern(makeMetronome(study.instrument, t('tools.metronome'), data.metronomeSound));
-      setClickOverride(true);
-    }
+    setReaderTick(undefined);
     setMetronomeExpanded(prev => !prev);
-  }, [blank, data.metronomeSound, directTab, isPortraitPhone, metronome, onPlayingChange, readerTabId, setPracticePattern, study.instrument, t, useDirectEngine]);
+  }, []);
 
   useEffect(() => {
     hybridBarRef.current = cursor?.bar ?? hybridSeekPos?.bar;
@@ -568,16 +550,6 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     if (nextLoopRange !== effectiveLoopRange) setLoopRange(nextLoopRange);
     setHybridSeekPos(startPos);
   }, [directTab, effectiveLoopRange, finishStudyPlayback, looping, setLoop, studyPlaying, useDirectEngine]);
-
-  const handleRemoveMetronome = useCallback(() => {
-    restoreMetronomeFocus.current = true;
-    const willSwitchToDirectEngine = canUseDirectTabEngine(source, Boolean(source.metronome));
-    if (studyPlaying && (blank || willSwitchToDirectEngine)) finishStudyPlayback();
-    setPracticePattern(undefined);
-    setClickOverride(undefined);
-    setBackingOverride(undefined);
-    setMetronomeExpanded(false);
-  }, [blank, finishStudyPlayback, setPracticePattern, source, studyPlaying]);
 
   const handleResetMetronome = useCallback(() => {
     restoreMetronomeFocus.current = true;
@@ -674,32 +646,47 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       <button
         ref={metronomeButtonRef}
         type="button"
-        className={`${toolbarStyles.tbBtn} ${metronomeExpanded ? (metronome ? toolbarStyles.tbBtnActive : '') : (isPortraitPhone ? '' : toolbarStyles.tbBtnGhost)}`}
+        className={`${toolbarStyles.tbBtn} ${toolbarStyles.patternButton}`}
+        aria-label={t('tools.metronome')}
+        title={t('metronome.pulsePattern')}
         aria-expanded={metronomeExpanded}
-        aria-controls={metronome && (!readerTabId || metronomeExpanded) ? metronomePanelId : undefined}
+        aria-controls={metronomeExpanded ? metronomePanelId : undefined}
         onClick={toggleMetronome}
       >
         <MetronomeIcon />
-        <span>{t('tools.metronome')}</span>
+        <span className="material-symbols-outlined" aria-hidden="true">
+          {metronomeExpanded ? 'expand_less' : 'expand_more'}
+        </span>
       </button>
     ),
-    [isPortraitPhone, metronome, metronomeExpanded, metronomePanelId, onMetronomeChange, readerTabId, t, toggleMetronome],
+    [metronomeExpanded, metronomePanelId, onMetronomeChange, t, toggleMetronome],
   );
 
+  const hasBackingSource = Boolean(tab || study.harmony || study.rhythm || study.melody);
+  const tempoDisabled = isPlaying && !useDirectEngine;
   const tempoInput = useMemo(
-    () => <StudyTempo beat={study.beat} value={tempo} disabled={isPlaying && !useDirectEngine} onChange={changeTempo} />,
-    [changeTempo, isPlaying, study.beat, tempo, useDirectEngine],
+    () => <MetronomeTempoControls bpm={tempo} bounds={{ min: 20, max: 400 }}
+      disabled={tempoDisabled} onBpmChange={changeTempo}
+      readout={<StudyTempo beat={study.beat} value={tempo} disabled={tempoDisabled} onChange={changeTempo} />} />,
+    [changeTempo, study.beat, tempo, tempoDisabled],
   );
 
   const handleCreateExerciseClick = useCallback(() => {
     onCreateExercise?.({ from, to });
   }, [from, onCreateExercise, to]);
 
+  const mix = useMemo(
+    () => onMetronomeChange ? undefined : {
+      click, backing: hasBackingSource ? backing : undefined,
+      onClickChange: readerTabId ? (enabled: boolean) => patchReader({ click: enabled }) : setClickOverride,
+      onBackingChange: readerTabId ? (enabled: boolean) => patchReader({ backing: enabled }) : setBackingOverride,
+    },
+    [backing, click, hasBackingSource, onMetronomeChange, patchReader, readerTabId],
+  );
+
   const readerControlsValue = useMemo(
     () => readerTabId ? {
-      click, backing, playbackRig, savedRigs: data.savedRigs,
-      onClickChange: (enabled: boolean) => patchReader({ click: enabled }),
-      onBackingChange: (enabled: boolean) => patchReader({ backing: enabled }),
+      playbackRig, savedRigs: data.savedRigs,
       onPlaybackRigChange: (choice: typeof playbackRig) => patchReader({ playbackRig: choice }),
       onSpeedCommit: () => { void flushPracticeToDisk(); },
       onGoToStart: () => {
@@ -707,7 +694,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
         handleJumpToPos({ bar: 0, step: 0 });
       },
     } : undefined,
-    [backing, click, data.savedRigs, handleJumpToPos, patchReader, playbackRig, readerTabId],
+    [data.savedRigs, handleJumpToPos, patchReader, playbackRig, readerTabId],
   );
 
   const toolbarElement = useMemo(
@@ -731,6 +718,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           onToggleControls={handleTogglePortraitControls}
           tempoInput={tempoInput}
           metronomeButton={metronomeButton}
+          mix={mix}
           readerControls={readerControlsValue}
           showCreateExercise={Boolean(onCreateExercise)}
           onPlayPause={handlePlayPause}
@@ -752,26 +740,12 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     [
       analysis, canStop, changeSpeed, countInBars, editing, effectiveTempo,
       handleCreateExerciseClick, handlePlayPause, handleToggleCountIn, handleToggleLoop, handleTogglePortraitControls,
-      isPlaying, isPortraitPhone, looping, metronomeButton, metronomeExpanded, onCreateExercise,
+      isPlaying, isPortraitPhone, looping, metronomeButton, metronomeExpanded, mix, onCreateExercise,
       portraitControlsOpen, portraitDrawerId, preview, readerControlsValue, running, showChordTab, speed, stopAll,
       study.harmony, tempoInput, useDirectEngine,
     ],
   );
 
-  const studioTempoDeck = useMemo(
-    () => metronomeExpanded ? (
-      <div className={deck.studioDeck}>
-        <MetronomeTempoControls
-          isStudio tempoNote="quarter" bpm={tempo} bpmLabel={String(tempo)}
-          readout={tempoInput} disabled={isPlaying && !useDirectEngine}
-          bounds={{ min: 20, max: 400 }} onBpmChange={changeTempo}
-        />
-      </div>
-    ) : null,
-    [changeTempo, isPlaying, metronomeExpanded, tempo, tempoInput, useDirectEngine],
-  );
-
-  const hasBackingSource = Boolean(tab || study.harmony || study.rhythm || study.melody);
   const showTab = study.views.includes('tab') && Boolean(displayedTab);
   const notes = useMemo(() => showNotes && (
     <ExerciseNotes key={study.id} exerciseId={study.id} description={study.cues} inline={showTab} />
@@ -790,14 +764,20 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     ? (cursor && cursor.step >= 0 ? { bar: cursor.bar, step: cursor.step } : hybridSeekPos)
     : null;
 
-  if (blank && !metronome) {
+  if (empty) {
     return (
       <div className={styles.stack}>
         {notes}
         <Card className={styles.row}>
           <p className={styles.note}>{t('study.empty')}</p>
           {onEdit && <Button variant="secondary" size="sm" icon="add" onClick={onEdit}>{t('study.addModule')}</Button>}
-          {metronomeButton}
+          <Switch checked={false} ariaLabel={t('metronome.click')}
+            offLabel={t('metronome.click')} onChange={() => {
+              restoreMetronomeFocus.current = true;
+              setClickOverride(true);
+              if (isPortraitPhone) setPortraitControlsOpen(true);
+              setMetronomeExpanded(true);
+            }} />
         </Card>
       </div>
     );
@@ -827,44 +807,21 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     />
   ) : null;
 
-  const metronomePanelNode = metronome && (!readerTabId || metronomeExpanded) ? (
-    <div id={metronomePanelId}
-      className={`${deck.disclosureStack} ${readerTabId && !isPortraitPhone ? styles.readerPanel : ''}`}>
-      {studioTempoDeck}
-      {!readerTabId && !onMetronomeChange && (
-        <div className={toolbarStyles.mixRow}>
-          <label>
-            <input type="checkbox" checked={click} onChange={e => setClickOverride(e.target.checked)} />
-            {t('metronome.click')}
-          </label>
-          {hasBackingSource && (
-            <label>
-              <input type="checkbox" checked={backing} onChange={e => setBackingOverride(e.target.checked)} />
-              {t('study.backing')}
-            </label>
-          )}
-          {practicePattern && !source.metronome && (
-            <Button variant="ghost" size="sm" icon="close"
-              aria-label={t('settings.models.remove') + ' · ' + t('tools.metronome')}
-              onClick={handleRemoveMetronome} />
-          )}
-          {practicePattern && source.metronome && (
-            <Button variant="ghost" size="sm" icon="restart_alt"
-              aria-label={t('common.reset') + ' · ' + t('tools.metronome')}
-              onClick={handleResetMetronome}>{t('common.reset')}</Button>
-          )}
-        </div>
-      )}
+  const metronomePanelNode = (metronomeExpanded || (onMetronomeChange && source.metronome)) ? (
+    <div id={metronomePanelId} className={!isPortraitPhone && metronomeExpanded ? styles.patternPanel : undefined}>
       <StudyMetronome study={study} value={metronome} meter={meter}
-        activeTick={readerTabId ? (running && !countIn ? readerTick : undefined) : cursor?.metronomeTick}
+        activeTick={useDirectEngine ? (running && !countIn ? readerTick : undefined) : cursor?.metronomeTick}
         elapsedTicks={currentBar?.elapsedTicks} elapsedGroups={currentBar?.elapsedGroups}
-        expanded={metronomeExpanded} onChange={handleMetronomePatternChange} />
-      {readerTabId && (
-        <div className={deck.disclosureActions}>
+        expanded={metronomeExpanded} onChange={handleMetronomePatternChange}>
+        {readerTabId ? (
           <Button variant="ghost" size="sm" icon="restart_alt" disabled={!readerSettings}
             onClick={() => setTabPractice(readerTabId, null)}>{t('tabs.resetPractice')}</Button>
-        </div>
-      )}
+        ) : practicePattern && (
+          <Button variant="ghost" size="sm" icon="restart_alt"
+            aria-label={t('common.reset') + ' · ' + t('tools.metronome')}
+            onClick={handleResetMetronome}>{t('common.reset')}</Button>
+        )}
+      </StudyMetronome>
     </div>
   ) : null;
 
@@ -906,9 +863,6 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
               <span key={i} data-accent={markers.has(i)} data-active={beat === i}>{i + 1}</span>
             ))}
           </div>
-        )}
-        {speed !== 100 && (
-          <span className="mono-tabular">{Math.round(effectiveTempo)} BPM</span>
         )}
         {isPlaying && <span className="mono-tabular">{t('harmonic.reps')} · {1 + passCount}</span>}
         {study.echo && <span>{t(timeline.response ? 'study.echoNow' : 'displacement.listen')}</span>}
@@ -974,13 +928,14 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
                 >
                   <MobileStudyControlsPanel
                     speed={speed}
+                    effectiveTempo={effectiveTempo}
                     isPlaying={isPlaying}
                     canEditTempoLive={useDirectEngine}
                     countInBars={countInBars}
-                    metronomeExpanded={metronomeExpanded}
                     tempoInput={tempoInput}
                     metronomeButton={metronomeButton}
                     metronomePanel={metronomePanelNode}
+                    mix={mix}
                     readerControls={readerControlsValue}
                     showCreateExercise={Boolean(onCreateExercise)}
                     onToggleCountIn={handleToggleCountIn}
@@ -999,13 +954,6 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
               </div>
             )}
 
-            {!isPortraitPhone && chartViewControl ? (
-              <div className={styles.row}>
-                {variationControlsNode}
-                {chartViewControl}
-              </div>
-            ) : !showPortraitDrawerVariations && variationControlsNode}
-
             {!isPortraitPhone && metronomePanelNode}
 
             {error && <p role="alert">{t('displacement.audioError')}</p>}
@@ -1013,6 +961,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
 
             <div className={toolbarStyles.statusStrip}>
               {statusStripContent}
+              {!showPortraitDrawerVariations && variationControlsNode}
+              {!isPortraitPhone && chartViewControl}
             </div>
           </div>
 

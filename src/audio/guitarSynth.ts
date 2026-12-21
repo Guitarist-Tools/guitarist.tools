@@ -107,6 +107,8 @@ export interface TabMetronomeConfig {
 }
 
 export interface TabReaderPractice {
+  /** Exercises can mark tempo in other units, e.g. a dotted quarter in 6/8. */
+  readonly quartersPerBeat?: number;
   readonly sourceBpm: number;
   readonly countInBars: number;
   /** Pulse positions are fractions of the written bar, independent of the tab grid. */
@@ -486,7 +488,7 @@ export class TabPlaybackEngine {
   public onColumnScheduled:
     | ((column: TabColumn, expectedOutputAtMs: number, iteration: number) => void)
     | null = null;
-  public onCountInBeat: ((beat: number | null, total: number, targetBar?: number, targetStep?: number) => void) | null = null;
+  public onCountInBeat: ((beat: number | null, total: number, targetBar?: number, targetStep?: number, iteration?: number) => void) | null = null;
   public onPracticeTick: ((tick: number) => void) | null = null;
   public onEnded: ((reason?: 'error') => void) | null = null;
   public onError: ((message: string) => void) | null = null;
@@ -1141,9 +1143,9 @@ export class TabPlaybackEngine {
 
   private getEffectiveBpmAtBar(barIndex: number): number {
     if (this.readerPractice) {
-      const { sourceBpm } = this.readerPractice;
+      const { sourceBpm, quartersPerBeat = 1 } = this.readerPractice;
       const source = Number.isFinite(sourceBpm) && sourceBpm > 0 ? sourceBpm : this.baseBpm;
-      return writtenBpmAtBar(this.bars, source, barIndex) / source * this.baseBpm * this.speedRatio;
+      return writtenBpmAtBar(this.bars, source, barIndex) / source * this.baseBpm * this.speedRatio * quartersPerBeat;
     }
     if (this.studyBaseBpm !== null) {
       let rawBpm = this.studyBaseBpm;
@@ -1232,7 +1234,7 @@ export class TabPlaybackEngine {
       if (this.onCountInBeat) {
         this.scheduleUi(beatTime, () => {
           if (i === 0) this.restartAt = entrance;
-          this.onCountInBeat?.(i + 1, countInTotal, targetBarIndex, targetStep);
+          this.onCountInBeat?.(i + 1, countInTotal, targetBarIndex, targetStep, entrance.iteration);
         });
       }
     }

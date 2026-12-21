@@ -107,7 +107,7 @@ function renderDisplacement() {
   >;
 }
 
-describe('RhythmicDisplacement TrainerMetronome backing restoration', () => {
+describe('RhythmicDisplacement click and backing', () => {
   beforeEach(() => {
     resetRuntime();
     startDisplacementPlayerMock.mockClear();
@@ -117,38 +117,32 @@ describe('RhythmicDisplacement TrainerMetronome backing restoration', () => {
     resetRuntime();
   });
 
-  it('restores backing audio to true when clearing a custom practice metronome', () => {
+  it('retains mute choices when editing or resetting the pulse pattern', () => {
     let tree = renderDisplacement();
-    const trainerMet = findElement(tree, el => typeof el.props.onClear === 'function')!;
-    expect(trainerMet).not.toBeNull();
+    const button = (name: string) => findElement(tree, el => el.props.children === name)!;
+    const trainer = () => findElement(tree, el => typeof el.props.onClear === 'function')!;
+    const outputs = ['metronome.click', 'study.backing'];
 
-    // Activate custom metronome -> Backing button appears and starts enabled
-    (trainerMet.props.onChange as (next: ReturnType<typeof makeMetronome>) => void)(
-      makeMetronome('guitar', 'Click', 'woodblock'),
-    );
+    for (const name of outputs) {
+      expect(button(name).props['aria-pressed']).toBe(true);
+      (button(name).props.onClick as () => void)();
+    }
     tree = renderDisplacement();
-    const backingBtn = findElement(tree, el => el.props.children === 'study.backing')!;
-    expect(backingBtn).not.toBeNull();
-    expect(backingBtn.props['aria-pressed']).toBe(true);
-
-    // Mute backing
-    (backingBtn.props.onClick as () => void)();
+    const pattern = makeMetronome('guitar', 'Click', 'woodblock');
+    (trainer().props.onChange as (next: typeof pattern) => void)(pattern);
     tree = renderDisplacement();
-    const mutedBtn = findElement(tree, el => el.props.children === 'study.backing')!;
-    expect(mutedBtn.props['aria-pressed']).toBe(false);
+    expect(trainer().props.pattern).toEqual(pattern);
+    for (const name of outputs) expect(button(name).props['aria-pressed']).toBe(false);
 
-    // Clear custom metronome -> Backing button hides and backing resets to true
-    const trainerMet2 = findElement(tree, el => typeof el.props.onClear === 'function')!;
-    (trainerMet2.props.onClear as () => void)();
+    (trainer().props.onClear as () => void)();
     tree = renderDisplacement();
-    expect(findElement(tree, el => el.props.children === 'study.backing')).toBeNull();
+    for (const name of outputs) expect(button(name).props['aria-pressed']).toBe(false);
 
-    // Starting playback passes backing=true to startDisplacementPlayer
-    const startBtn = findElement(tree, el => el.props.children === 'common.start')!;
-    (startBtn.props.onClick as () => void)();
+    (button('common.start').props.onClick as () => void)();
     expect(startDisplacementPlayerMock).toHaveBeenCalledTimes(1);
     const callArgs = startDisplacementPlayerMock.mock.calls[0]!;
+    expect(callArgs[3]).toBe(false);
     expect(callArgs[6]).toBeUndefined();
-    expect(callArgs[7]).toBe(true);
+    expect(callArgs[7]).toBe(false);
   });
 });

@@ -46,6 +46,12 @@
     max-inline-size: 100%;
   }
 
+  .nudgeAmount {
+    inline-size: 4rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
   .languageControl {
     display: inline-flex;
     align-items: center;

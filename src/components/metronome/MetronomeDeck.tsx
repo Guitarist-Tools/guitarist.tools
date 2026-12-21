@@ -3,6 +3,7 @@ import type { MetronomeSound, Subdivision } from '../../domain/types';
 import { MetronomeEngine, type MetronomeTickInfo } from '../../audio/metronome';
 import {
   METRONOME_BPM_RANGE,
+  STUDIO_NOTE_TICKS,
   normalizeStudioPattern,
   subdivisionForStudioNote,
   studioNotesPerBeat,
@@ -79,43 +80,45 @@ interface DeckProps {
 }
 
 export type MetronomeDeckProps = DeckProps & (
-  | { studioPattern: StudioMetronomePattern; onStudioPatternChange: (pattern: StudioMetronomePattern) => void }
-  | { studioPattern?: undefined; onStudioPatternChange?: undefined }
+  | { studioPattern?: StudioMetronomePattern; patternExpanded?: boolean; onStudioPatternChange: (pattern: StudioMetronomePattern) => void }
+  | { studioPattern?: undefined; patternExpanded?: undefined; onStudioPatternChange?: undefined }
 );
 
 /** Keep the existing warm-up deck and tempo log. Pulse edits are temporary. */
 export function CagedMetronomeDeck(props: DeckProps) {
   const { t } = useI18n();
+  const [expanded, setExpanded] = useState(false);
   const [pattern, setPattern] = useState<StudioMetronomePattern>();
   const [sound, setSound] = useState<MetronomeSound>();
-  const subdivision = pattern && subdivisionForStudioNote(pattern.note);
-  const custom = pattern ? {
-    studioPattern: pattern, onStudioPatternChange: setPattern,
-    soundType: sound ?? props.soundType, onSoundChange: setSound,
-    // Existing log records only support quarter, eighth, triplet and sixteenth.
-    subdivision: subdivision ?? props.subdivision,
-    onLogBpm: props.onLogBpm,
-    logBpmDisabled: !subdivision,
-    logBpmDisabledReason: !subdivision
-      ? `${t('metronome.quarter')}, ${t('metronome.eighth')}, ${t('metronome.triplet')}, ${t('metronome.sixteenth')}`
-      : undefined,
-  } : {};
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const subdivision = pattern ? subdivisionForStudioNote(pattern.note) : props.subdivision;
   return <div className={styles.disclosureStack}>
     <div className={styles.disclosureActions}>
-      <Button size="sm" icon="tune" variant="ghost" aria-pressed={!!pattern}
+      <Button ref={toggleRef} size="sm" variant={expanded ? 'secondary' : 'ghost'} aria-expanded={expanded}
         onClick={event => {
           releasePointerFocus(event);
-          if (pattern) {
-            setPattern(undefined);
-            setSound(undefined);
-          } else {
-            setPattern(normalizeStudioPattern(undefined, props.beatsPerBar, props.subdivision));
-          }
+          setExpanded(!expanded);
         }}>
         {t('metronome.pulsePattern')}
+        <span className="material-symbols-outlined" aria-hidden="true">{expanded ? 'expand_less' : 'expand_more'}</span>
       </Button>
+      {expanded && (pattern || sound) && (
+        <Button size="sm" icon="restart_alt" variant="ghost" aria-label={t('common.reset') + ' · ' + t('tools.metronome')}
+          onClick={() => {
+            setPattern(undefined);
+            setSound(undefined);
+            toggleRef.current?.focus({ preventScroll: true });
+          }}>{t('common.reset')}</Button>
+      )}
     </div>
-    <MetronomeDeck {...props} {...custom} />
+    <MetronomeDeck {...props}
+      patternExpanded={expanded} studioPattern={pattern} onStudioPatternChange={setPattern}
+      soundType={sound ?? props.soundType} onSoundChange={expanded || pattern || sound ? setSound : props.onSoundChange}
+      subdivision={subdivision ?? props.subdivision}
+      logBpmDisabled={!subdivision || props.logBpmDisabled}
+      logBpmDisabledReason={subdivision ? props.logBpmDisabledReason
+        : `${t('metronome.quarter')}, ${t('metronome.eighth')}, ${t('metronome.triplet')}, ${t('metronome.sixteenth')}`}
+    />
   </div>;
 }
 
@@ -215,6 +218,7 @@ export function MetronomeDeck({
   onPlayingChange,
   onRegisterTransport,
   studioPattern,
+  patternExpanded = true,
   onStudioPatternChange,
 }: MetronomeDeckProps) {
   const engineRef = useRef<MetronomeEngine | null>(null);
@@ -271,7 +275,11 @@ export function MetronomeDeck({
     engineRef.current?.setStudioPattern(studioPattern);
   }, [studioPattern]);
 
-  const isStudio = studioPattern !== undefined;
+  // Preview the current warm-up settings without changing the clock until the first edit.
+  const editorPattern = useMemo(() => patternExpanded && onStudioPatternChange
+    ? studioPattern ?? normalizeStudioPattern(undefined, beats, subdivision)
+    : undefined, [beats, onStudioPatternChange, patternExpanded, studioPattern, subdivision]);
+  const isStudio = Boolean(studioPattern || editorPattern);
   useEffect(() => {
     engineRef.current?.setTempo(bpm);
   }, [bpm]);
@@ -373,12 +381,11 @@ export function MetronomeDeck({
     [onBeatsPerBarChange],
   );
 
-  const { t, locale } = useI18n();
-  const bpmLabel = useMemo(() => bpm.toLocaleString(locale), [bpm, locale]);
+  const { t } = useI18n();
   const barIndex = lastTick?.barIndex ?? 0;
   const pulses = useMemo(
-    () => studioPattern ? studioPulses(studioPattern, barIndex) : [],
-    [studioPattern, barIndex],
+    () => editorPattern ? studioPulses(editorPattern, barIndex) : [],
+    [editorPattern, barIndex],
   );
   const tempoNote = studioPattern ? studioTempoNote(studioPattern.meter) : 'quarter';
   const notesPerBeat = useMemo(
@@ -407,17 +414,34 @@ export function MetronomeDeck({
   );
 
   return (
-    <Card className={isStudio ? `${styles.deck} ${styles.studioDeck}` : styles.deck}>
+    <Card className={`${styles.deck} ${styles.studioDeck}`}>
       {title && <h2 className={styles.title}>{title}</h2>}
-      {studioPattern ? (
+      <MetronomeTempoControls
+        bpm={bpm}
+        tempoNote={isStudio ? tempoNote : undefined}
+        onBpmChange={onBpmChange}
+      />
+
+      <input
+        type="range"
+        min={minBpm}
+        max={maxBpm}
+        step={1}
+        value={bpm}
+        onChange={(e) => onBpmChange(Math.round(Number(e.target.value)))}
+        className={styles.slider}
+        aria-label={t('metronome.tempoSliderAria')}
+      />
+
+      {editorPattern && onStudioPatternChange ? (
         <StudioPulseEditor
-          pattern={studioPattern}
+          pattern={editorPattern}
           pulses={pulses}
-          activeTick={lastTick?.studioTick}
+          activeTick={!studioPattern && lastTick ? lastTick.beatIndex * STUDIO_NOTE_TICKS.quarter : lastTick?.studioTick}
           meta={metaReadout}
           onChange={onStudioPatternChange}
         />
-      ) : (
+      ) : studioPattern ? metaReadout : (
         <div className={styles.headerRow}>
           <div className={styles.ledStrip} aria-hidden="true">
             {Array.from({ length: beats }, (_, idx) => {
@@ -432,25 +456,6 @@ export function MetronomeDeck({
           {metaReadout}
         </div>
       )}
-
-      <MetronomeTempoControls
-        bpm={bpm}
-        bpmLabel={bpmLabel}
-        isStudio={isStudio}
-        tempoNote={tempoNote}
-        onBpmChange={onBpmChange}
-      />
-
-      <input
-        type="range"
-        min={minBpm}
-        max={maxBpm}
-        step={1}
-        value={bpm}
-        onChange={(e) => onBpmChange(Math.round(Number(e.target.value)))}
-        className={styles.slider}
-        aria-label={t('metronome.tempoSliderAria')}
-      />
 
       <div className={styles.actionsRow}>
         <Button

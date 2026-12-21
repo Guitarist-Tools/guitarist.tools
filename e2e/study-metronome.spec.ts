@@ -51,7 +51,7 @@ test('Space follows study playback, keeps the mix and respects focus and shortcu
   await button('Stop').click();
 });
 
-test('save a metronome by itself, open its compact grid and pause a single transport', async ({ page }) => {
+test('a standalone saved metronome opens in full and keeps one transport', async ({ page }) => {
   await gotoAppRoute(page, '#/exercises');
   const { button, field, pulses, combo } = controls(page);
   await button('New exercise').click();
@@ -68,11 +68,15 @@ test('save a metronome by itself, open its compact grid and pause a single trans
   await expect(button('Offbeat practice')).toBeVisible();
   await page.reload();
   await button('Offbeat practice').click();
-  await expect(pulses).toHaveAttribute('data-compact', 'true');
-  await expect(sound).toHaveCount(0);
+  await expect(button('Metronome')).toHaveAttribute('aria-expanded', 'true');
+  await expect(sound).toBeVisible();
   await expect(pulses.getByRole('button')).toHaveCount(8);
   await expect(pulses.locator('[data-tick="0"]')).toHaveAttribute('data-state', 'off');
   await expect(button('Metronome').locator('svg[aria-hidden="true"]')).toBeVisible();
+  await button('Metronome').click();
+  await expect(pulses).toHaveCount(0);
+  await expect(sound).toHaveCount(0);
+  await expect(button('Increase tempo by 5 BPM')).toBeVisible();
   await button('Metronome').click();
   await expect(sound.getByRole('radio', { name: 'Bell' })).toBeChecked();
   await expect(combo('Note value')).toHaveValue('eighth');
@@ -132,9 +136,8 @@ test('saved exercise keeps group clicks and lets the player fill, mute and resto
 
   await page.reload();
   await button('Grouped quarters').click();
-  await expect(pulses).toHaveAttribute('data-compact', 'true');
+  await expect(button('Metronome')).toHaveAttribute('aria-expanded', 'true');
   expect(await states()).toEqual(downbeat);
-  await button('Metronome').click();
   await expect(groups).toHaveValue('3+1');
   for (const [command, state] of [['x', 'normal'], ['0', 'off']] as const) {
     await enter(command);
@@ -164,10 +167,37 @@ test('practice accessory follows 9/8 displacement without changing its saved set
   await field('Play backing').uncheck();
   await field('Click').check();
   await button('Metronome').click();
-  await expect(pulses).toHaveAttribute('data-compact', 'true');
+  await expect(pulses).toHaveCount(0);
+  await expect(field('Play backing')).not.toBeChecked();
+  await expect(field('Click')).toBeChecked();
+  await button('Metronome').click();
+  await expect(combo('Note value')).toHaveValue('sixteenth');
+  await expect(button('Remove · Metronome')).toHaveCount(0);
+  await button('Reset · Metronome').click();
+  await expect(combo('Note value')).toHaveValue('beat');
   await expect(field('Play backing')).not.toBeChecked();
   await page.reload();
   await button('Controls').click();
   await expect(button('Metronome')).toBeVisible();
   await expect(pulses).toHaveCount(0);
+});
+
+test('opening, editing and hiding the pattern keeps a TAB exercise playing with its current mix', async ({ page }) => {
+  await gotoAppRoute(page, '#/exercises?tab=study-guitar-articulation');
+  const { button, field, pulses, combo } = controls(page);
+  await field('Click').uncheck();
+  await button('Play').click();
+  await expect(button('Pause')).toBeVisible();
+  await button('Metronome').click();
+  await combo('Note value').selectOption('eighth');
+  await button('Metronome').click();
+  await expect(pulses).toHaveCount(0);
+  await expect(button('Pause')).toBeVisible();
+  await expect(field('Click')).not.toBeChecked();
+  await button('Metronome').click();
+  await expect(combo('Note value')).toHaveValue('eighth');
+  await button('Reset · Metronome').click();
+  await expect(field('Click')).not.toBeChecked();
+  await expect(button('Pause')).toBeVisible();
+  await button('Stop').click();
 });

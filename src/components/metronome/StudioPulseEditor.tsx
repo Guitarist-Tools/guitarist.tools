@@ -86,6 +86,7 @@ interface PulseControlsProps extends Pick<StudioPulseEditorProps, 'pulses' | 'ac
   onAccent: (accent: StudioAccent) => void;
   onPulse: (tick: number, state: StudioPulseState) => void;
   settings: ReactNode;
+  actions?: ReactNode;
   grouping?: {
     beats: number;
     unit: number;
@@ -100,7 +101,7 @@ interface PulseControlsProps extends Pick<StudioPulseEditorProps, 'pulses' | 'ac
 
 /** Controlled pulse display. Both Studio and exercise playback provide the audio clock. */
 export const PulseControls = memo(function PulseControls({ pulses, activeTick, meta, note, accent, onNote, onAccent,
-  onPulse, settings, grouping, followMeter, compact, disabled }: PulseControlsProps) {
+  onPulse, settings, actions, grouping, followMeter, compact, disabled }: PulseControlsProps) {
   const { t } = useI18n();
   const grid = useRef<HTMLDivElement>(null);
   const [announcement, setAnnouncement] = useState('');
@@ -126,7 +127,7 @@ export const PulseControls = memo(function PulseControls({ pulses, activeTick, m
   }, [pulses]);
 
   return (
-    <div className={styles.editor}>
+    <div className={styles.editor} data-follow-meter={followMeter && !compact || undefined}>
       <span className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</span>
       <div className={styles.pulseRow}>
         <div ref={grid} data-compact={compact || undefined} role="group" aria-label={t('metronome.pulsePattern')} className={styles.grid}>
@@ -200,6 +201,7 @@ export const PulseControls = memo(function PulseControls({ pulses, activeTick, m
       {!compact && grouping && <AccentGroups
         beats={grouping.beats} unit={grouping.unit} groups={grouping.groups}
         onApply={grouping.onApply} disabled={disabled} />}
+      {actions}
     </div>
   );
 });

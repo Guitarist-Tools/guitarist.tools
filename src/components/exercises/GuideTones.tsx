@@ -26,7 +26,7 @@ import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePit
 import { LivePitchReadoutLeaf } from './LivePitchReadout';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Fretboard } from '../fretboard/Fretboard';
-import { BpmInput } from '../tabs/BpmInput';
+import { TrainerTempoInput } from './TrainerTempoInput';
 import { Button, Card } from '../ui/Primitives';
 import styles from './GuideTones.module.css';
 
@@ -304,11 +304,7 @@ export const GuideTones = memo(function GuideTones({ settings, bpm = 80, workout
           onClick={togglePlay}>
           {t(playing ? 'common.stop' : 'common.start')}
         </Button>
-        <label>
-          <BpmInput value={tempo} onChange={setTempo} {...METRONOME_BPM_RANGE}
-            className={styles.tempo} ariaLabel={`${t('common.tempo')} (BPM)`} />
-          BPM
-        </label>
+        <TrainerTempoInput bpm={tempo} onBpmChange={setTempo} />
         <Button
           aria-pressed={backing}
           icon={backing ? 'volume_up' : 'volume_off'}

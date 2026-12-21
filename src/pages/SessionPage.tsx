@@ -106,22 +106,31 @@ function SessionBlockTimer({
           </span>
         </div>
 
-        <div className={styles.timerBtns}>
+        <div className={styles.timerBtns} data-testid="session-timer-actions">
           <Button
             variant="secondary"
             size="md"
             icon={timerRunning ? 'pause' : 'timer'}
+            className={styles.timerPrimaryToggle}
             onClick={() => onToggleRunning(!timerRunning)}
           >
-            {timerRunning ? t('common.pause') : t('session.startTimer')}
+            <span className={styles.timerBtnLabel}>
+              {timerRunning ? t('common.pause') : t('session.startTimer')}
+            </span>
           </Button>
-          <Button variant="secondary" size="md" onClick={() => setSecondsLeft((s) => s + 60)}>
+          <Button
+            variant="secondary"
+            size="md"
+            className={styles.timerCompactBtn}
+            onClick={() => setSecondsLeft((s) => s + 60)}
+          >
             +1m
           </Button>
           <Button
             variant="secondary"
             size="md"
             icon="replay"
+            className={styles.timerCompactBtn}
             onClick={() => {
               setSecondsLeft(initialSeconds);
               onToggleRunning(false);
@@ -132,12 +141,15 @@ function SessionBlockTimer({
             variant="primary"
             size="md"
             icon="check_circle"
+            className={styles.timerCompleteBtn}
             onClick={() => {
               onToggleRunning(false);
               onComplete();
             }}
           >
-            {isLastStep ? t('session.finish') : t('session.doneAndNext')}
+            <span className={styles.timerBtnLabel}>
+              {isLastStep ? t('session.finish') : t('session.doneAndNext')}
+            </span>
           </Button>
         </div>
       </div>

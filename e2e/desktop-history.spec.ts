@@ -162,6 +162,9 @@ test('desktop navigation preserves unsaved edits, text inputs and modal shortcut
   await guard.getByRole('button', { name: 'Keep Editing' }).click();
   await expect(title).toHaveValue('Unsaved title');
   expect(await browserKeyHandled(page, 'BrowserBack')).toBe(true);
+  await expect(guard).toBeVisible();
+  // The first close event can arrive after Back has reopened the same dialog.
+  await guard.dispatchEvent('close', { bubbles: false, cancelable: false });
   await guard.getByRole('button', { name: 'Save & Leave' }).click();
   await expect(page).toHaveURL(/#\/tabs$/);
   await expect(guard).toBeHidden();

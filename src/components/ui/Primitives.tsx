@@ -344,6 +344,8 @@ export function ModalDialog({
       onClose={(e) => {
         if (e.target !== e.currentTarget) return;
         e.stopPropagation();
+        // A queued close event belongs to the previous opening if the dialog has reopened.
+        if (e.currentTarget.open) return;
         if (dialogRef.current) dialogRef.current.returnValue = '';
         if (!dismissible && open && dialogRef.current && !dialogRef.current.open) {
           dialogRef.current.showModal();

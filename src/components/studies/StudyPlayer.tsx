@@ -13,6 +13,7 @@ import { resolveTabPlaybackRig } from '../../domain/tabPlaybackRig';
 import type { TabPracticeSettings } from '../../domain/tabPractice';
 import { formatTuningSummary } from '../../domain/tuning';
 import { useHarmonicAnalysis } from '../../hooks/useHarmonicAnalysis';
+import { useIsPhone, useIsPhoneLandscape } from '../../hooks/useIsPhone';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { useI18n } from '../../i18n/useI18n';
 import { flushPracticeToDisk } from '../../state/practiceFlush';
@@ -35,8 +36,9 @@ import styles from './Study.module.css';
 import { StudyMetronome } from './StudyMetronome';
 import { StudyTabScoreCard } from './StudyTabScoreCard';
 import { StudyTempo } from './StudyTempo';
-import { StudyToolbar } from './StudyToolbar';
+import { MobileStudyControlsPanel, StudyToolbar } from './StudyToolbar';
 import toolbarStyles from './StudyToolbar.module.css';
+import mobilePrimitives from '../tabs/MobilePlaybackPrimitives.module.css';
 import { tabReaderPulses } from './tabReaderPulses';
 import {
   canUseDirectTabEngine,
@@ -165,6 +167,17 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const [selection, setSelection] = useState(0);
   const [paused, setPaused] = useState(false);
   const [metronomeExpanded, setMetronomeExpanded] = useState(false);
+  const isPhone = useIsPhone();
+  const isPhoneLandscape = useIsPhoneLandscape();
+  const isPortraitPhone = isPhone && !isPhoneLandscape;
+  const [portraitControlsOpen, setPortraitControlsOpen] = useState(false);
+  const portraitDrawerId = useId();
+  const portraitSurfaceRef = useRef<HTMLDivElement | null>(null);
+  const portraitDrawerRef = useRef<HTMLDivElement | null>(null);
+  const portraitControlsBtnRef = useRef<HTMLButtonElement | null>(null);
+  const handleTogglePortraitControls = useCallback(() => {
+    setPortraitControlsOpen((prev) => !prev);
+  }, []);
   const [practiceOverride, setPracticeOverride] = useState<{ revision: string; pattern: MetronomeMaterial }>();
   const [clickOverride, setClickOverride] = useState<boolean>();
   const [backingOverride, setBackingOverride] = useState<boolean>();
@@ -173,11 +186,20 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const priorPass = useRef(0);
 
   useViewportClearanceMaxHeight({
-    active: Boolean(readerTabId && metronomeExpanded),
+    active: Boolean(!isPortraitPhone && readerTabId && metronomeExpanded),
     scrollContainerRef: stickyHostRef,
     cssVarName: '--reader-card-max-block-size',
     surfaceRef: stickyHostRef,
     stickyHostRef,
+  });
+
+  useViewportClearanceMaxHeight({
+    active: isPortraitPhone && portraitControlsOpen,
+    scrollContainerRef: portraitDrawerRef,
+    surfaceRef: portraitSurfaceRef,
+    stickyHostRef,
+    gapPx: 16,
+    dependencyKey: `${metronomeExpanded ? 'm1' : 'm0'}:${readerTabId ? 'r1' : 'r0'}:${loopRange ? 'l1' : 'l0'}`,
   });
 
   const readerPattern = useMemo<MetronomeMaterial | undefined>(() => {
@@ -450,12 +472,15 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       onPlayingChange?.();
     }
     if (!metronome) {
-      if (blank) restoreMetronomeFocus.current = event.detail === 0;
+      if (blank) {
+        restoreMetronomeFocus.current = event.detail === 0;
+        if (isPortraitPhone) setPortraitControlsOpen(true);
+      }
       setPracticePattern(makeMetronome(study.instrument, t('tools.metronome'), data.metronomeSound));
       setClickOverride(true);
     }
     setMetronomeExpanded(prev => !prev);
-  }, [blank, data.metronomeSound, directTab, metronome, onPlayingChange, readerTabId, setPracticePattern, study.instrument, t, useDirectEngine]);
+  }, [blank, data.metronomeSound, directTab, isPortraitPhone, metronome, onPlayingChange, readerTabId, setPracticePattern, study.instrument, t, useDirectEngine]);
 
   useEffect(() => {
     hybridBarRef.current = cursor?.bar ?? hybridSeekPos?.bar;
@@ -617,7 +642,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       <button
         ref={metronomeButtonRef}
         type="button"
-        className={`${toolbarStyles.tbBtn} ${metronomeExpanded ? (metronome ? toolbarStyles.tbBtnActive : '') : toolbarStyles.tbBtnGhost}`}
+        className={`${toolbarStyles.tbBtn} ${metronomeExpanded ? (metronome ? toolbarStyles.tbBtnActive : '') : (isPortraitPhone ? '' : toolbarStyles.tbBtnGhost)}`}
         aria-expanded={metronomeExpanded}
         aria-controls={metronome && (!readerTabId || metronomeExpanded) ? metronomePanelId : undefined}
         onClick={toggleMetronome}
@@ -626,7 +651,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
         <span>{t('tools.metronome')}</span>
       </button>
     ),
-    [metronome, metronomeExpanded, metronomePanelId, onMetronomeChange, readerTabId, t, toggleMetronome],
+    [isPortraitPhone, metronome, metronomeExpanded, metronomePanelId, onMetronomeChange, readerTabId, t, toggleMetronome],
   );
 
   const tempoInput = useMemo(
@@ -637,6 +662,21 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const handleCreateExerciseClick = useCallback(() => {
     onCreateExercise?.({ from, to });
   }, [from, onCreateExercise, to]);
+
+  const readerControlsValue = useMemo(
+    () => readerTabId ? {
+      click, backing, playbackRig, savedRigs: data.savedRigs,
+      onClickChange: (enabled: boolean) => patchReader({ click: enabled }),
+      onBackingChange: (enabled: boolean) => patchReader({ backing: enabled }),
+      onPlaybackRigChange: (choice: typeof playbackRig) => patchReader({ playbackRig: choice }),
+      onSpeedCommit: () => { void flushPracticeToDisk(); },
+      onGoToStart: () => {
+        readerScrollRef.current?.(0);
+        handleJumpToPos({ bar: 0, step: 0 });
+      },
+    } : undefined,
+    [backing, click, data.savedRigs, handleJumpToPos, patchReader, playbackRig, readerTabId],
+  );
 
   const toolbarElement = useMemo(
     () => (
@@ -652,19 +692,14 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           effectiveTempo={effectiveTempo}
           canEditTempoLive={useDirectEngine}
           metronomeExpanded={metronomeExpanded}
+          isPortraitPhone={isPortraitPhone}
+          controlsOpen={portraitControlsOpen}
+          controlsDrawerId={portraitDrawerId}
+          controlsBtnRef={portraitControlsBtnRef}
+          onToggleControls={handleTogglePortraitControls}
           tempoInput={tempoInput}
           metronomeButton={metronomeButton}
-          readerControls={readerTabId ? {
-            click, backing, playbackRig, savedRigs: data.savedRigs,
-            onClickChange: enabled => patchReader({ click: enabled }),
-            onBackingChange: enabled => patchReader({ backing: enabled }),
-            onPlaybackRigChange: choice => patchReader({ playbackRig: choice }),
-            onSpeedCommit: () => { void flushPracticeToDisk(); },
-            onGoToStart: () => {
-              readerScrollRef.current?.(0);
-              handleJumpToPos({ bar: 0, step: 0 });
-            },
-          } : undefined}
+          readerControls={readerControlsValue}
           showCreateExercise={Boolean(onCreateExercise)}
           onPlayPause={handlePlayPause}
           onStop={stopAll}
@@ -683,10 +718,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       </div>
     ),
     [
-      analysis, backing, canStop, changeSpeed, click, countInBars, data.savedRigs, editing, effectiveTempo, playbackRig,
-      handleCreateExerciseClick, handleJumpToPos, handlePlayPause, patchReader, readerTabId,
-      handleToggleCountIn, handleToggleLoop, isPlaying, looping, metronomeButton, metronomeExpanded, onCreateExercise,
-      preview, running, showChordTab, speed, stopAll, study.harmony, tempoInput, useDirectEngine,
+      analysis, canStop, changeSpeed, countInBars, editing, effectiveTempo,
+      handleCreateExerciseClick, handlePlayPause, handleToggleCountIn, handleToggleLoop, handleTogglePortraitControls,
+      isPlaying, isPortraitPhone, looping, metronomeButton, metronomeExpanded, onCreateExercise,
+      portraitControlsOpen, portraitDrawerId, preview, readerControlsValue, running, showChordTab, speed, stopAll,
+      study.harmony, tempoInput, useDirectEngine,
     ],
   );
 
@@ -735,17 +771,136 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     );
   }
 
+  const variationControlsNode = harmony && (!editing || cyclesPerRow) ? (
+    <VariationControls
+      editing={editing}
+      cycles={cyclesPerRow}
+      disabled={isPlaying}
+      plan={plan}
+      onChange={handleVariationCyclesChange}
+      iteration={occurrence?.iteration ?? 0}
+      row={occurrence?.variation ?? 0}
+      offset={timeline.offset}
+      command={handleVariationCommand}
+    />
+  ) : null;
+
+  const metronomePanelNode = metronome && (!readerTabId || metronomeExpanded) ? (
+    <div id={metronomePanelId}
+      className={`${deck.disclosureStack} ${readerTabId && !isPortraitPhone ? styles.readerPanel : ''}`}>
+      {studioTempoDeck}
+      {!readerTabId && !onMetronomeChange && (
+        <div className={toolbarStyles.mixRow}>
+          <label>
+            <input type="checkbox" checked={click} onChange={e => setClickOverride(e.target.checked)} />
+            {t('metronome.click')}
+          </label>
+          {hasBackingSource && (
+            <label>
+              <input type="checkbox" checked={backing} onChange={e => setBackingOverride(e.target.checked)} />
+              {t('study.backing')}
+            </label>
+          )}
+          {practicePattern && !source.metronome && (
+            <Button variant="ghost" size="sm" icon="close"
+              aria-label={t('settings.models.remove') + ' · ' + t('tools.metronome')}
+              onClick={handleRemoveMetronome} />
+          )}
+          {practicePattern && source.metronome && (
+            <Button variant="ghost" size="sm" icon="restart_alt"
+              aria-label={t('common.reset') + ' · ' + t('tools.metronome')}
+              onClick={handleResetMetronome}>{t('common.reset')}</Button>
+          )}
+        </div>
+      )}
+      <StudyMetronome study={study} value={metronome} meter={meter}
+        activeTick={readerTabId ? (running && !countIn ? readerTick : undefined) : cursor?.metronomeTick}
+        elapsedTicks={currentBar?.elapsedTicks} elapsedGroups={currentBar?.elapsedGroups}
+        expanded={metronomeExpanded} onChange={handleMetronomePatternChange} />
+      {readerTabId && (
+        <div className={deck.disclosureActions}>
+          <Button variant="ghost" size="sm" icon="restart_alt" disabled={!readerSettings}
+            onClick={() => setTabPractice(readerTabId, null)}>{t('tabs.resetPractice')}</Button>
+        </div>
+      )}
+    </div>
+  ) : null;
+
+  const activeLoopPillNode = activeLoopSpan ? (
+    <div className={toolbarStyles.statusRight}>
+      <span className={`${toolbarStyles.loopPill} mono-tabular`}>
+        <span>{t('timeline.loopRangeBadge', { start: activeLoopSpan.from, end: activeLoopSpan.to })}</span>
+        <button
+          type="button"
+          className={toolbarStyles.loopClearBtn}
+          aria-label={t('study.clearRange')}
+          title={t('study.clearRange')}
+          onClick={() => {
+            handleClearLoopRange();
+            loopButtonRef.current?.focus();
+          }}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+      </span>
+    </div>
+  ) : null;
+
+  const statusStripContent = (
+    <>
+      <div className={toolbarStyles.statusLeft}>
+        <strong className={toolbarStyles.meterBadge}>{meter.beats}/{meter.unit}</strong>
+        {meter.groups.length > 1 && <span className={styles.note}>{meter.groups.join('+')}</span>}
+        {barCounter.barCount > 1 && (
+          <span className="mono-tabular">
+            {t('syncedTab.barCounter', { bar: barCounter.current, total: barCounter.total })}
+          </span>
+        )}
+        {countIn ? (
+          <b>{t('songs.countIn')} · {countIn}</b>
+        ) : (
+          <div className={styles.beats}>
+            {Array.from({ length: meter.beats }, (_, i) => (
+              <span key={i} data-accent={markers.has(i)} data-active={beat === i}>{i + 1}</span>
+            ))}
+          </div>
+        )}
+        {speed !== 100 && (
+          <span className="mono-tabular">{Math.round(effectiveTempo)} BPM</span>
+        )}
+        {isPlaying && <span className="mono-tabular">{t('harmonic.reps')} · {1 + passCount}</span>}
+        {study.echo && <span>{t(timeline.response ? 'study.echoNow' : 'displacement.listen')}</span>}
+      </div>
+      {activeLoopPillNode}
+    </>
+  );
+
+  const showPortraitDrawerVariations = isPortraitPhone && Boolean(variationControlsNode) && !cyclesPerRow;
+
   return (
     <div
       className={styles.stack}
       onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        if (isInsideNestedDialog(event.target, event.currentTarget)) return;
         if (
-          effectiveLoopRange &&
-          event.key === 'Escape' &&
-          !event.defaultPrevented &&
-          !isInteractiveFieldTarget(event.target) &&
-          !isInsideNestedDialog(event.target, event.currentTarget)
+          isPortraitPhone &&
+          portraitControlsOpen &&
+          stickyHostRef.current?.contains(event.target as Node)
         ) {
+          if (
+            (event.target instanceof Element && event.target.closest('[popover]:popover-open')) ||
+            stickyHostRef.current.querySelector('[popover]:popover-open')
+          ) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          setPortraitControlsOpen(false);
+          portraitControlsBtnRef.current?.focus({ preventScroll: true });
+          return;
+        }
+        if (effectiveLoopRange && !isInteractiveFieldTarget(event.target)) {
           event.preventDefault();
           event.stopPropagation();
           handleClearLoopRange();
@@ -763,110 +918,53 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           toolbarStyles.toolbarCard,
           longChart ? styles.progressionControls : '',
         ].filter(Boolean).join(' ')}>
-          {toolbarElement}
+          <div ref={portraitSurfaceRef} className={isPortraitPhone ? mobilePrimitives.portraitSurface : toolbarStyles.toolbarSurfaceContents}>
+            {toolbarElement}
 
-          {harmony && (!editing || cyclesPerRow) && (
-            <VariationControls
-              editing={editing}
-              cycles={cyclesPerRow}
-              disabled={isPlaying}
-              plan={plan}
-              onChange={handleVariationCyclesChange}
-              iteration={occurrence?.iteration ?? 0}
-              row={occurrence?.variation ?? 0}
-              offset={timeline.offset}
-              command={handleVariationCommand}
-            />
-          )}
-
-          {metronome && (!readerTabId || metronomeExpanded) && (
-            <div id={metronomePanelId}
-              className={`${deck.disclosureStack} ${readerTabId ? styles.readerPanel : ''}`}>
-              {studioTempoDeck}
-              {!readerTabId && !onMetronomeChange && (
-                <div className={toolbarStyles.mixRow}>
-                  <label>
-                    <input type="checkbox" checked={click} onChange={e => setClickOverride(e.target.checked)} />
-                    {t('metronome.click')}
-                  </label>
-                  {hasBackingSource && (
-                    <label>
-                      <input type="checkbox" checked={backing} onChange={e => setBackingOverride(e.target.checked)} />
-                      {t('study.backing')}
-                    </label>
-                  )}
-                  {practicePattern && !source.metronome && (
-                    <Button variant="ghost" size="sm" icon="close"
-                      aria-label={t('settings.models.remove') + ' · ' + t('tools.metronome')}
-                      onClick={handleRemoveMetronome} />
-                  )}
-                  {practicePattern && source.metronome && (
-                    <Button variant="ghost" size="sm" icon="restart_alt"
-                      aria-label={t('common.reset') + ' · ' + t('tools.metronome')}
-                      onClick={handleResetMetronome}>{t('common.reset')}</Button>
-                  )}
+            {isPortraitPhone && portraitControlsOpen && (
+              <div className={mobilePrimitives.drawerShell}>
+                <div
+                  ref={portraitDrawerRef}
+                  id={portraitDrawerId}
+                  data-study-controls-drawer="true"
+                  className={mobilePrimitives.drawerBody}
+                >
+                  <MobileStudyControlsPanel
+                    speed={speed}
+                    isPlaying={isPlaying}
+                    canEditTempoLive={useDirectEngine}
+                    countInBars={countInBars}
+                    metronomeExpanded={metronomeExpanded}
+                    tempoInput={tempoInput}
+                    metronomeButton={metronomeButton}
+                    metronomePanel={metronomePanelNode}
+                    readerControls={readerControlsValue}
+                    showCreateExercise={Boolean(onCreateExercise)}
+                    onToggleCountIn={handleToggleCountIn}
+                    onSpeedChange={changeSpeed}
+                    onCreateExerciseClick={onCreateExercise ? handleCreateExerciseClick : undefined}
+                    showChordTab={Boolean(study.harmony && !editing)}
+                    chordTabEnabled={showChordTab}
+                    onChordTabChange={setChordTabOverride}
+                    showHeatmap={Boolean(study.harmony) && !preview}
+                    heatmapEnabled={analysis}
+                    onHeatmapChange={setAnalysis}
+                    variationControls={showPortraitDrawerVariations ? variationControlsNode : undefined}
+                  />
                 </div>
-              )}
-              <StudyMetronome study={study} value={metronome} meter={meter}
-                activeTick={readerTabId ? (running && !countIn ? readerTick : undefined) : cursor?.metronomeTick}
-                elapsedTicks={currentBar?.elapsedTicks} elapsedGroups={currentBar?.elapsedGroups}
-                expanded={metronomeExpanded} onChange={handleMetronomePatternChange} />
-              {readerTabId && (
-                <div className={deck.disclosureActions}>
-                  <Button variant="ghost" size="sm" icon="restart_alt" disabled={!readerSettings}
-                    onClick={() => setTabPractice(readerTabId, null)}>{t('tabs.resetPractice')}</Button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {error && <p role="alert">{t('displacement.audioError')}</p>}
-          {capture && <p className={styles.note}>{inputError || (isListening ? t('rhythm.live') + ' · ' : '') + t('harmonic.estimate')}</p>}
-
-          <div className={toolbarStyles.statusStrip}>
-            <div className={toolbarStyles.statusLeft}>
-              <strong className={toolbarStyles.meterBadge}>{meter.beats}/{meter.unit}</strong>
-              {meter.groups.length > 1 && <span className={styles.note}>{meter.groups.join('+')}</span>}
-              {barCounter.barCount > 1 && (
-                <span className="mono-tabular">
-                  {t('syncedTab.barCounter', { bar: barCounter.current, total: barCounter.total })}
-                </span>
-              )}
-              {countIn ? (
-                <b>{t('songs.countIn')} · {countIn}</b>
-              ) : (
-                <div className={styles.beats}>
-                  {Array.from({ length: meter.beats }, (_, i) => (
-                    <span key={i} data-accent={markers.has(i)} data-active={beat === i}>{i + 1}</span>
-                  ))}
-                </div>
-              )}
-              {speed !== 100 && (
-                <span className="mono-tabular">{Math.round(effectiveTempo)} BPM</span>
-              )}
-              {isPlaying && <span className="mono-tabular">{t('harmonic.reps')} · {1 + passCount}</span>}
-              {study.echo && <span>{t(timeline.response ? 'study.echoNow' : 'displacement.listen')}</span>}
-            </div>
-
-            {activeLoopSpan && (
-              <div className={toolbarStyles.statusRight}>
-                <span className={`${toolbarStyles.loopPill} mono-tabular`}>
-                  <span>{t('timeline.loopRangeBadge', { start: activeLoopSpan.from, end: activeLoopSpan.to })}</span>
-                  <button
-                    type="button"
-                    className={toolbarStyles.loopClearBtn}
-                    aria-label={t('study.clearRange')}
-                    title={t('study.clearRange')}
-                    onClick={() => {
-                      handleClearLoopRange();
-                      loopButtonRef.current?.focus();
-                    }}
-                  >
-                    <span className="material-symbols-outlined" aria-hidden="true">close</span>
-                  </button>
-                </span>
               </div>
             )}
+
+            {!showPortraitDrawerVariations && variationControlsNode}
+
+            {!isPortraitPhone && metronomePanelNode}
+
+            {error && <p role="alert">{t('displacement.audioError')}</p>}
+            {capture && <p className={styles.note}>{inputError || (isListening ? t('rhythm.live') + ' · ' : '') + t('harmonic.estimate')}</p>}
+
+            <div className={toolbarStyles.statusStrip}>
+              {statusStripContent}
+            </div>
           </div>
 
           {longChart ? (

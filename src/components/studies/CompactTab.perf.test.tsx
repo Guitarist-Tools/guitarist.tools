@@ -102,6 +102,7 @@ vi.mock('react', async () => {
     useImperativeHandle: <T,>(ref: { current: T } | undefined, init: () => T) => {
       if (ref) ref.current = init();
     },
+    useSyncExternalStore: <T,>(_sub: unknown, getSnapshot: () => T) => getSnapshot(),
     useEffectEvent: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useRef: <T,>(init: T) => {
       const idx = hookRuntime.index++;

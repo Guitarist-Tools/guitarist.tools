@@ -142,7 +142,9 @@ test.describe('phone', () => {
       }));
     });
     await gotoAppRoute(page, '#/exercises?tab=study-guitar-giant-steps');
+    await page.getByRole('button', { name: 'Controls', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Chord TAB' }).check();
+    await page.getByRole('button', { name: 'Hide', exact: true }).click();
     const copy = page.getByRole('button', { name: 'Copy to new TAB exercise' });
     await expect(copy).toBeEnabled();
     await assertWcagAA(page, 'Chord TAB phone portrait');

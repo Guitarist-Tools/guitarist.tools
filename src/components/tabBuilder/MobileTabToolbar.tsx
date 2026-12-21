@@ -5,6 +5,7 @@ import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import { useStickyStuckState } from '../../utils/useStickyStuckState';
 import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
+import { MobileTransportBar } from '../tabs/MobilePlaybackPrimitives';
 import type { TabBuilderToolbarProps } from './TabBuilderToolbar';
 import {
   MobileTabEditPanel,
@@ -30,6 +31,7 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
   const { t } = useI18n();
   const [openTab, setOpenTab] = useState<MobileDrawerTab | null>(null);
   const tabsBaseId = useId();
+  const drawerId = useId();
   const speedSliderId = useId();
   const stickyHostRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -131,72 +133,26 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
         onKeyDown={openTab !== null ? handleSurfaceKeyDown : undefined}
       >
         <div className={styles.mobileToolbarHeader} data-mobile-tab-toolbar-header="true">
-          <div
-            role="toolbar"
-            aria-label={t('tabStrip.builderControlsAria')}
-            aria-controls={props.canvasId}
-            className={styles.mobileEssentialRow}
-          >
-            <button
-              type="button"
-              className={`${styles.tbBtn} ${styles.tbBtnPrimary} ${styles.mobilePlayBtn}`}
-              onClick={props.onTogglePlay}
-            >
-              <span
-                className={`material-symbols-outlined ${styles.mobileIconFill}`}
-                aria-hidden="true"
-              >
-                {props.isPlaying ? 'pause' : 'play_arrow'}
-              </span>
-              <span>{props.isPlaying ? t('common.pause') : t('common.play')}</span>
-            </button>
-
-            <button
-              type="button"
-              className={`${styles.tbBtn} ${styles.mobileIconBtn}`}
-              aria-disabled={!props.canStop}
-              aria-label={t('common.stop')}
-              onClick={() => props.canStop && props.onStop()}
-            >
-              <span
-                className={`material-symbols-outlined ${styles.mobileIconFill}`}
-                aria-hidden="true"
-              >
-                stop
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className={`${styles.tbBtn} ${styles.mobileIconBtn}`}
-              aria-pressed={props.loopEnabled}
-              aria-label={t('common.loop')}
-              onClick={props.onToggleLoop}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                repeat
-              </span>
-            </button>
-
-            <button
-              ref={controlsBtnRef}
-              type="button"
-              className={`${styles.tbBtn} ${styles.mobileExpandBtn} ${openTab !== null ? styles.tbBtnActive : ''}`}
-              aria-expanded={openTab !== null}
-              onClick={() => {
-                updateOpenTab((prev) => (prev === null ? 'playback' : null));
-              }}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                {openTab !== null ? 'expand_less' : 'tune'}
-              </span>
-              <span>{openTab !== null ? t('tabStrip.hideBtn') : t('tabStrip.controlsBtn')}</span>
-            </button>
-          </div>
+          <MobileTransportBar
+            toolbarLabel={t('tabStrip.builderControlsAria')}
+            toolbarControlsId={props.canvasId}
+            running={props.isPlaying}
+            canStop={props.canStop}
+            looping={props.loopEnabled}
+            controlsOpen={openTab !== null}
+            controlsDrawerId={drawerId}
+            controlsBtnRef={controlsBtnRef}
+            onPlayPause={props.onTogglePlay}
+            onStop={props.onStop}
+            onToggleLoop={props.onToggleLoop}
+            onToggleControls={() => {
+              updateOpenTab((prev) => (prev === null ? 'playback' : null));
+            }}
+          />
         </div>
 
         {openTab !== null && (
-          <div className={styles.mobileDrawer}>
+          <div id={drawerId} className={styles.mobileDrawer}>
             <div
               className={styles.mobileDrawerTabs}
               role="tablist"

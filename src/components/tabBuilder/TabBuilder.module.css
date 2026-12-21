@@ -2438,37 +2438,10 @@
     min-inline-size: 0;
   }
 
-  .mobileEssentialRow {
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
-    min-inline-size: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .mobileEssentialRow::-webkit-scrollbar {
-    display: none;
-  }
-
-  .mobilePlayBtn {
-    min-inline-size: 4.75rem;
-    padding-inline: 0.85rem;
-    border-radius: var(--radius-sm);
-    flex-shrink: 0;
-  }
-
   .mobileIconBtn {
     inline-size: max(var(--touch-target), var(--target-size));
     min-inline-size: max(var(--touch-target), var(--target-size));
     padding: 0;
-    flex-shrink: 0;
-  }
-
-  .mobileExpandBtn {
-    margin-inline-start: auto;
-    min-inline-size: 5.7rem;
-    padding-inline: 0.7rem;
     flex-shrink: 0;
   }
 
@@ -2609,14 +2582,6 @@
     border: 1px solid var(--border-subtle);
   }
 
-  .mobilePanelRow {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.45rem;
-    flex-wrap: wrap;
-  }
-
   .mobilePanelLabel {
     display: inline-flex;
     align-items: center;
@@ -2633,21 +2598,6 @@
     color: var(--accent-primary);
     font-size: var(--text-2xs);
     font-weight: var(--weight-bold);
-  }
-
-  .mobileSpeedPresetGrid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.25rem;
-    flex: 1 1 11rem;
-    max-inline-size: 13.5rem;
-  }
-
-  .mobileToolbarHost .tbBtn.mobileChipBtn {
-    min-block-size: max(2rem, var(--target-size));
-    padding-inline: 0.25rem;
-    justify-content: center;
-    font-size: var(--text-2xs);
   }
 
   .mobileVolumeRow {
@@ -3046,7 +2996,7 @@
       gap: 0.4rem;
     }
 
-    .mobileEssentialRow {
+    .mobileToolbarHeader > * {
       flex: 1 1 auto;
     }
 
@@ -3097,10 +3047,6 @@
     .trackRenameBtn,
     .trackDeleteBtn {
       min-inline-size: var(--target-size);
-      min-block-size: var(--target-size);
-    }
-
-    .mobileToolbarHost .tbBtn.mobileChipBtn {
       min-block-size: var(--target-size);
     }
 

@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { SavedRigPreset } from '../../domain/pedalboard';
 import { isPlayableTabPreset } from '../../domain/tabPlaybackRig';
 import type { TabPlaybackRig } from '../../domain/tabPractice';
@@ -6,6 +6,8 @@ import { useIsPhone } from '../../hooks/useIsPhone';
 import { useI18n } from '../../i18n/useI18n';
 import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
 import { releasePointerFocus } from '../../utils/keyboardShortcuts';
+import { MobileSpeedCard, MobileTransportBar } from '../tabs/MobilePlaybackPrimitives';
+import mobilePrimitives from '../tabs/MobilePlaybackPrimitives.module.css';
 import { Switch } from '../ui/Primitives';
 import styles from './StudyToolbar.module.css';
 
@@ -36,6 +38,11 @@ export interface StudyToolbarProps {
   readonly effectiveTempo: number;
   readonly canEditTempoLive: boolean;
   readonly metronomeExpanded: boolean;
+  readonly isPortraitPhone?: boolean;
+  readonly controlsOpen?: boolean;
+  readonly controlsDrawerId?: string;
+  readonly controlsBtnRef?: React.RefObject<HTMLButtonElement | null>;
+  readonly onToggleControls?: () => void;
   readonly tempoInput: ReactNode;
   readonly metronomeButton: ReactNode;
   readonly readerControls?: ReaderControls;
@@ -55,13 +62,13 @@ export interface StudyToolbarProps {
   readonly loopButtonRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
-function GoToStartButton({ onClick }: { onClick: () => void }) {
+function GoToStartButton({ onClick, compact = false }: { onClick: () => void; compact?: boolean }) {
   const { t } = useI18n();
   const label = t('tabs.goToStart');
   return (
     <button
       type="button"
-      className={`${styles.tbBtn} ${styles.startBtn}`}
+      className={compact ? `${mobilePrimitives.tbBtn} ${mobilePrimitives.mobileIconBtn}` : `${styles.tbBtn} ${styles.startBtn}`}
       aria-label={label}
       title={label}
       onClick={event => {
@@ -75,36 +82,59 @@ function GoToStartButton({ onClick }: { onClick: () => void }) {
 }
 
 function ReaderMix({
-  click, backing, playbackRig, savedRigs, onClickChange, onBackingChange, onPlaybackRigChange,
-}: ReaderControls) {
+  click,
+  backing,
+  playbackRig,
+  savedRigs,
+  onClickChange,
+  onBackingChange,
+  onPlaybackRigChange,
+  stacked = false,
+}: ReaderControls & { readonly stacked?: boolean }) {
   const { t } = useI18n();
   const clickLabel = t('metronome.click');
   const backingLabel = t('study.backing');
   const presets = savedRigs.filter(isPlayableTabPreset);
   const missing = playbackRig.startsWith('preset:') && !presets.some(rig => playbackRig === `preset:${rig.id}`);
+  const rigSelect = (
+    <label className={stacked ? mobilePrimitives.readerRigField : styles.playbackRig}>
+      {t('tabs.playbackRig')}
+      <select value={playbackRig} onChange={event => onPlaybackRigChange(event.currentTarget.value as TabPlaybackRig)}>
+        <option value="global">{t('tabs.followGlobal')}</option>
+        <option value="clean">{t('tabs.cleanPlayback')}</option>
+        {missing && <option disabled value={playbackRig}>{t('tabs.missingPlaybackRig')}</option>}
+        {[false, true].map(factory => {
+          const rigs = presets.filter(rig => Boolean(rig.isFactory) === factory);
+          const group = factory ? 'rig.factoryPresets' : 'rig.userPresets';
+          return rigs.length > 0 && (
+            <optgroup key={group} label={t(group)}>
+              {rigs.map(rig => <option key={rig.id} value={`preset:${rig.id}`}>{rig.name}</option>)}
+            </optgroup>
+          );
+        })}
+      </select>
+    </label>
+  );
+  if (stacked) {
+    return (
+      <>
+        <div className={mobilePrimitives.readerSwitchRow}>
+          <Switch checked={click} onChange={onClickChange} ariaLabel={clickLabel}
+            onLabel={clickLabel} offLabel={clickLabel} />
+          <Switch checked={backing} onChange={onBackingChange} ariaLabel={backingLabel}
+            onLabel={backingLabel} offLabel={backingLabel} />
+        </div>
+        {rigSelect}
+      </>
+    );
+  }
   return (
     <div className={styles.readerMix}>
       <Switch checked={click} onChange={onClickChange} ariaLabel={clickLabel}
         onLabel={clickLabel} offLabel={clickLabel} />
       <Switch checked={backing} onChange={onBackingChange} ariaLabel={backingLabel}
         onLabel={backingLabel} offLabel={backingLabel} />
-      <label className={styles.playbackRig}>
-        {t('tabs.playbackRig')}
-        <select value={playbackRig} onChange={event => onPlaybackRigChange(event.currentTarget.value as TabPlaybackRig)}>
-          <option value="global">{t('tabs.followGlobal')}</option>
-          <option value="clean">{t('tabs.cleanPlayback')}</option>
-          {missing && <option disabled value={playbackRig}>{t('tabs.missingPlaybackRig')}</option>}
-          {[false, true].map(factory => {
-            const rigs = presets.filter(rig => Boolean(rig.isFactory) === factory);
-            const group = factory ? 'rig.factoryPresets' : 'rig.userPresets';
-            return rigs.length > 0 && (
-              <optgroup key={group} label={t(group)}>
-                {rigs.map(rig => <option key={rig.id} value={`preset:${rig.id}`}>{rig.name}</option>)}
-              </optgroup>
-            );
-          })}
-        </select>
-      </label>
+      {rigSelect}
     </div>
   );
 }
@@ -113,10 +143,12 @@ function CountInToggleButton({
   countInBars,
   onToggleCountIn,
   compact = false,
+  fullWidth = false,
 }: {
   readonly countInBars: number;
   readonly onToggleCountIn: () => void;
   readonly compact?: boolean;
+  readonly fullWidth?: boolean;
 }) {
   const { t } = useI18n();
   const enabled = countInBars > 0;
@@ -128,7 +160,13 @@ function CountInToggleButton({
   return (
     <button
       type="button"
-      className={compact ? `${styles.tbBtn} ${styles.mobileIconBtn}` : styles.tbBtn}
+      className={
+        fullWidth
+          ? `${mobilePrimitives.tbBtn} ${mobilePrimitives.fullActionBtn}`
+          : compact
+            ? `${styles.tbBtn} ${styles.mobileIconBtn}`
+            : styles.tbBtn
+      }
       aria-pressed={enabled}
       aria-label={compact ? title : undefined}
       title={title}
@@ -141,6 +179,168 @@ function CountInToggleButton({
     </button>
   );
 }
+
+export interface MobileStudyControlsPanelProps {
+  readonly speed: number;
+  readonly isPlaying: boolean;
+  readonly canEditTempoLive: boolean;
+  readonly countInBars: number;
+  readonly metronomeExpanded: boolean;
+  readonly tempoInput: ReactNode;
+  readonly metronomeButton: ReactNode;
+  readonly metronomePanel?: ReactNode;
+  readonly readerControls?: ReaderControls;
+  readonly showCreateExercise: boolean;
+  readonly onToggleCountIn: () => void;
+  readonly onSpeedChange: (speedPct: number, dragging?: boolean) => void;
+  readonly onCreateExerciseClick?: (target: HTMLButtonElement) => void;
+  readonly showChordTab?: boolean;
+  readonly chordTabEnabled?: boolean;
+  readonly onChordTabChange?: (checked: boolean) => void;
+  readonly showHeatmap?: boolean;
+  readonly heatmapEnabled?: boolean;
+  readonly onHeatmapChange?: (checked: boolean) => void;
+  readonly variationControls?: ReactNode;
+}
+
+/**
+ * Portrait mobile controls panel for StudyPlayer (Exercises & Tab Reader), reusing the
+ * Tabs screen's card-based layout (MobileSpeedCard, BPM/Count-in grid, Metronome card).
+ */
+export const MobileStudyControlsPanel = memo(function MobileStudyControlsPanel({
+  speed,
+  isPlaying,
+  canEditTempoLive,
+  countInBars,
+  metronomeExpanded,
+  tempoInput,
+  metronomeButton,
+  metronomePanel,
+  readerControls,
+  showCreateExercise,
+  onToggleCountIn,
+  onSpeedChange,
+  onCreateExerciseClick,
+  showChordTab,
+  chordTabEnabled,
+  onChordTabChange,
+  showHeatmap,
+  heatmapEnabled,
+  onHeatmapChange,
+  variationControls,
+}: MobileStudyControlsPanelProps) {
+  const { t } = useI18n();
+  const speedDisabled = isPlaying && !canEditTempoLive;
+  const handleResetSpeed = useCallback(() => onSpeedChange(100), [onSpeedChange]);
+  const hasStudyOptions = Boolean(
+    (showChordTab && onChordTabChange) ||
+      (showHeatmap && onHeatmapChange) ||
+      variationControls ||
+      (!readerControls && showCreateExercise && onCreateExerciseClick),
+  );
+
+  const createExerciseBtn = showCreateExercise && onCreateExerciseClick && (
+    <button
+      type="button"
+      className={`${mobilePrimitives.tbBtn} ${mobilePrimitives.fullActionBtn}`}
+      aria-haspopup="dialog"
+      onClick={(event) => {
+        event.currentTarget.focus({ preventScroll: true });
+        onCreateExerciseClick(event.currentTarget);
+      }}
+    >
+      <span className="material-symbols-outlined" aria-hidden="true">
+        add
+      </span>
+      <span>{t('tabs.createExercise')}</span>
+    </button>
+  );
+
+  return (
+    <div className={mobilePrimitives.panelStack}>
+      <MobileSpeedCard
+        speedPct={speed}
+        min={MIN_SPEED_PCT}
+        max={MAX_SPEED_PCT}
+        step={5}
+        disabled={speedDisabled}
+        sliderAriaValueText={t('songs.speedValueText', { pct: speed })}
+        onChangeSpeedPct={onSpeedChange}
+        onCommitSpeed={readerControls?.onSpeedCommit}
+        onResetSpeed={handleResetSpeed}
+      />
+
+      {!metronomeExpanded ? (
+        <div className={mobilePrimitives.fieldGrid}>
+          <div className={`${mobilePrimitives.fieldCard} ${mobilePrimitives.fieldCardTempo}`}>
+            {tempoInput}
+          </div>
+          <CountInToggleButton
+            countInBars={countInBars}
+            onToggleCountIn={onToggleCountIn}
+            fullWidth
+          />
+        </div>
+      ) : (
+        <CountInToggleButton
+          countInBars={countInBars}
+          onToggleCountIn={onToggleCountIn}
+          fullWidth
+        />
+      )}
+
+      {(metronomeButton || metronomePanel) && (
+        <div className={`${mobilePrimitives.subCard} ${mobilePrimitives.metronomeCard}`}>
+          {metronomeButton && (
+            <div className={mobilePrimitives.metronomeCardHeader}>
+              {metronomeButton}
+            </div>
+          )}
+          {metronomePanel}
+        </div>
+      )}
+
+      {readerControls && (
+        <div className={mobilePrimitives.subCard}>
+          <ReaderMix {...readerControls} stacked />
+          {createExerciseBtn}
+        </div>
+      )}
+
+      {hasStudyOptions && (
+        <div className={mobilePrimitives.subCard}>
+          {((showChordTab && onChordTabChange) || (showHeatmap && onHeatmapChange)) && (
+            <div className={mobilePrimitives.toggleRow}>
+              {showChordTab && onChordTabChange && (
+                <label className={styles.tbToggleLabel}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(chordTabEnabled)}
+                    onChange={(e) => onChordTabChange(e.target.checked)}
+                  />
+                  <span>{t('study.chordTab')}</span>
+                </label>
+              )}
+              {showHeatmap && onHeatmapChange && (
+                <label className={styles.tbToggleLabel}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(heatmapEnabled)}
+                    disabled={isPlaying}
+                    onChange={(e) => onHeatmapChange(e.target.checked)}
+                  />
+                  <span>{t('study.heatmap')}</span>
+                </label>
+              )}
+            </div>
+          )}
+          {variationControls}
+          {!readerControls && createExerciseBtn}
+        </div>
+      )}
+    </div>
+  );
+});
 
 /**
  * Reordered, WAI-ARIA grouped transport & tempo toolbar for StudyPlayer matching
@@ -396,6 +596,11 @@ function MobileStudyToolbar({
   effectiveTempo,
   canEditTempoLive,
   metronomeExpanded,
+  isPortraitPhone = false,
+  controlsOpen: controlledOpen,
+  controlsDrawerId,
+  controlsBtnRef: externalControlsBtnRef,
+  onToggleControls,
   tempoInput,
   metronomeButton,
   readerControls,
@@ -415,16 +620,19 @@ function MobileStudyToolbar({
   loopButtonRef,
 }: StudyToolbarProps) {
   const { t } = useI18n();
-  const [controlsOpen, setControlsOpen] = useState(false);
-  const drawerId = useId();
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const controlsOpen = isPortraitPhone && onToggleControls ? Boolean(controlledOpen) : uncontrolledOpen;
+  const fallbackDrawerId = useId();
+  const drawerId = isPortraitPhone && controlsDrawerId ? controlsDrawerId : fallbackDrawerId;
   const speedSliderId = useId();
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const stickyHostRef = useRef<HTMLElement | null>(null);
-  const controlsBtnRef = useRef<HTMLButtonElement | null>(null);
+  const internalControlsBtnRef = useRef<HTMLButtonElement | null>(null);
+  const controlsBtnRef = externalControlsBtnRef ?? internalControlsBtnRef;
 
   useViewportClearanceMaxHeight({
-    active: controlsOpen,
+    active: !isPortraitPhone && controlsOpen,
     scrollContainerRef: drawerRef,
     surfaceRef: wrapRef,
     stickyHostRef,
@@ -436,11 +644,46 @@ function MobileStudyToolbar({
   const loopDisabled = isPlaying && !canToggleLoopLive;
   const isSpeedModified = speed !== 100;
 
+  if (isPortraitPhone && onToggleControls) {
+    return (
+      <MobileTransportBar
+        toolbarLabel={t('tabStrip.playerControlsAria')}
+        running={running}
+        canStop={canStop}
+        looping={looping}
+        loopDisabled={loopDisabled}
+        controlsOpen={controlsOpen}
+        controlsDrawerId={drawerId}
+        controlsBtnRef={controlsBtnRef}
+        loopButtonRef={loopButtonRef}
+        leadingExtra={readerControls ? <GoToStartButton onClick={readerControls.onGoToStart} compact /> : undefined}
+        trailingExtra={
+          !readerControls && isSpeedModified ? (
+            <button
+              type="button"
+              className={`${mobilePrimitives.tbBtn} ${mobilePrimitives.tbBtnActive} ${mobilePrimitives.mobileSpeedBadge} mono-tabular`}
+              aria-expanded={controlsOpen}
+              aria-controls={controlsOpen ? drawerId : undefined}
+              aria-label={`${t('common.speed')} ${speed}% · ${Math.round(effectiveTempo)} BPM`}
+              onClick={onToggleControls}
+            >
+              <span>{speed}%</span>
+            </button>
+          ) : undefined
+        }
+        onPlayPause={onPlayPause}
+        onStop={onStop}
+        onToggleLoop={onToggleLoop}
+        onToggleControls={onToggleControls}
+      />
+    );
+  }
+
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
     e.preventDefault();
     e.stopPropagation();
-    setControlsOpen(false);
+    setUncontrolledOpen(false);
     controlsBtnRef.current?.focus({ preventScroll: true });
   };
 
@@ -451,7 +694,7 @@ function MobileStudyToolbar({
       aria-expanded={controlsOpen}
       aria-controls={controlsOpen ? drawerId : undefined}
       aria-label={`${t('common.speed')} ${speed}% · ${Math.round(effectiveTempo)} BPM`}
-      onClick={() => setControlsOpen((prev) => !prev)}
+      onClick={() => setUncontrolledOpen((prev) => !prev)}
     >
       <span>{speed}%</span>
     </button>
@@ -526,7 +769,7 @@ function MobileStudyToolbar({
           aria-expanded={controlsOpen}
           aria-controls={controlsOpen ? drawerId : undefined}
           aria-label={controlsOpen ? t('tabStrip.hideBtn') : t('tabStrip.controlsBtn')}
-          onClick={() => setControlsOpen((prev) => !prev)}
+          onClick={() => setUncontrolledOpen((prev) => !prev)}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             {controlsOpen ? 'expand_less' : 'tune'}

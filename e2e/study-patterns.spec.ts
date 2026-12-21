@@ -64,7 +64,9 @@ test('five against three accents each third quintuplet step and transposes after
   expect(await accents.evaluateAll(nodes => nodes.map(node => Number(node.getAttribute('data-slot')))))
     .toEqual([0, 3, 6, 9, 12]);
   await assertLayoutAndControlGeometry(page, wholeTone, { maxSelectHeightPx: 50 });
+  await button(page, 'Controls').click();
   await page.getByLabel('Tempo (BPM) · 1/4').fill('120');
+  await button(page, 'Hide').click();
   await button(page, 'Play').click();
   await expect(page.getByText('Listen', { exact: true })).toBeVisible();
   await expect(page.getByText('Play it back', { exact: true })).toBeVisible();

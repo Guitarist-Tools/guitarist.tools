@@ -25,7 +25,13 @@ for (const [width, height] of [[1280, 820], [390, 844], [844, 390]] as const) {
     await changes.nth(23).click();
     await expect(changes.nth(23)).toHaveAttribute('aria-pressed', 'true');
 
-    await page.getByLabel('Tempo (BPM) · 1/4').fill('400');
+    if (width <= 640 && height > 500) {
+      await page.getByRole('button', { name: 'Controls', exact: true }).click();
+      await page.getByLabel('Tempo (BPM) · 1/4').fill('400');
+      await page.getByRole('button', { name: 'Hide', exact: true }).click();
+    } else {
+      await page.getByLabel('Tempo (BPM) · 1/4').fill('400');
+    }
     const main = page.getByRole('main');
     const top = await main.evaluate(node => node.scrollTop);
     await page.getByRole('button', { name: 'Play', exact: true }).click();

@@ -50,6 +50,7 @@ vi.mock('react', async () => {
     ...actual,
     memo: <T,>(c: T) => c,
     useContext: () => null,
+    useSyncExternalStore: <T,>(_sub: unknown, getSnapshot: () => T) => getSnapshot(),
     useImperativeHandle: <T,>(ref: { current: T } | undefined, init: () => T) => {
       if (ref) ref.current = init();
     },

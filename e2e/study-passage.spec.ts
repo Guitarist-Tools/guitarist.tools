@@ -291,7 +291,19 @@ test.describe('mobile portrait UX, compact zoom footprint, drawer clearance & WC
       expect(zoomBox!.width).toBeLessThanOrEqual(120);
       expect(zoomBox!.height).toBeLessThanOrEqual(38);
 
-      // Count-In toggle is directly accessible on mobile with a >=44px touch target.
+      // Zero page horizontal overflow on 393px phone while collapsed.
+      const overflowCollapsed = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+      expect(overflowCollapsed).toBe(false);
+
+      // Open mobile Controls drawer at scrollY = 0 and verify Count-In & last control stay strictly above fixed mobile nav.
+      const controlsBtn = page.getByRole('button', { name: 'Controls', exact: true });
+      await expect(controlsBtn).toHaveAttribute('aria-expanded', 'false');
+      await controlsBtn.tap();
+      await expect(page.getByRole('button', { name: 'Hide', exact: true })).toHaveAttribute('aria-expanded', 'true');
+      const drawer = page.locator('[data-study-controls-drawer="true"]');
+      await expect(drawer).toBeVisible();
+
+      // Count-In toggle is accessible inside the unified mobile Controls drawer with a >=44px touch target.
       const mobileCountInBtn = page.getByRole('button', { name: /Count-In/i });
       await expect(mobileCountInBtn).toBeVisible();
       await expect(mobileCountInBtn).toHaveAttribute('aria-pressed', 'true');
@@ -302,20 +314,14 @@ test.describe('mobile portrait UX, compact zoom footprint, drawer clearance & WC
       await mobileCountInBtn.tap();
       await expect(mobileCountInBtn).toHaveAttribute('aria-pressed', 'true');
 
-      // Zero page horizontal overflow on 393px phone.
+      // Zero page horizontal overflow on 393px phone with drawer expanded.
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
       expect(overflow).toBe(false);
 
-      // Open mobile Controls drawer at scrollY = 0 and verify last control stays strictly above fixed mobile nav.
-      const controlsBtn = page.getByRole('button', { name: 'Controls' });
-      await controlsBtn.tap();
-      const drawer = page.locator('[data-study-toolbar="true"] [id]').first();
-      await expect(drawer).toBeVisible();
-
       const clearanceOk = await page.evaluate(() => {
         const nav = document.querySelector('nav[data-mobile-nav="true"]');
-        const drawerEl = document.querySelector('[data-study-toolbar="true"] > div:last-child') as HTMLElement | null;
-        if (!nav || !drawerEl) return true;
+        const drawerEl = document.querySelector('[data-study-controls-drawer="true"]') as HTMLElement | null;
+        if (!nav || !drawerEl) return false;
         drawerEl.scrollTop = drawerEl.scrollHeight;
         const navRect = nav.getBoundingClientRect();
         const buttons = drawerEl.querySelectorAll<HTMLElement>('button, input, select');

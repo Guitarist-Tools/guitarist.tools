@@ -172,7 +172,9 @@ test.describe('compact comparison', () => {
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     const preview = page.getByRole('dialog', { name: sequence.name });
+    await preview.getByRole('button', { name: 'Controls', exact: true }).click();
     await preview.getByLabel('Vary voicings').check();
+    await preview.getByRole('button', { name: 'Hide', exact: true }).click();
     const copy = preview.getByRole('button', { name: 'Copy to new TAB exercise' });
     await copy.evaluate(node => node.scrollIntoView({ block: 'end', behavior: 'instant' }));
     await expect.poll(() => copy.evaluate(node => {

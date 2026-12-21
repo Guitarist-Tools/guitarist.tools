@@ -46,7 +46,7 @@ async function openReader(page: Page, { count = 6, rig = false, theme = 'manuscr
     }));
   }, { count, rig, theme, meter });
   await gotoAppRoute(page, '#/tabs?tab=reader&view=read');
-  await expect(button(page, 'Metronome')).toBeVisible();
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
 }
 
 test('moves just the group clicks from 1, 3, 5 to 1, 4, 6 and keeps the other dots silent', async ({ page }) => {
@@ -364,7 +364,7 @@ async function expectResetReachable(page: Page) {
   const reset = button(page, 'Reset practice settings');
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect.poll(() => reset.evaluate(el => {
-    const panel = el.closest('[id]')!;
+    const panel = el.closest('[data-study-controls-drawer="true"]') ?? el.closest('[id]')!;
     panel.scrollTop = panel.scrollHeight;
     const bounds = panel.getBoundingClientRect();
     const rect = el.getBoundingClientRect();
@@ -387,9 +387,9 @@ test.describe('phone reader', () => {
       await expect(page.getByRole('region', { name: 'Active global rig' })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Reading practice' })).toBeVisible();
       await expect(page.getByLabel('Part', { exact: true })).toBeVisible();
+      await button(page, 'Controls').tap();
       await page.getByText('Click', { exact: true }).tap();
       await button(page, 'Metronome').tap();
-      await button(page, 'Controls').tap();
       const field = page.getByRole('textbox', { name: 'Accent groups' });
       const help = button(page, 'Accent groups help');
       const tip = page.getByRole('tooltip');
@@ -407,8 +407,9 @@ test.describe('phone reader', () => {
       await page.setViewportSize({ width: 852, height: 393 });
       await page.evaluate(() => document.documentElement.style.setProperty('--safe-bottom', '21px'));
       await expectResetReachable(page);
-      await button(page, 'Hide').tap();
       await button(page, 'Controls').tap();
+      await expectResetReachable(page);
+      await button(page, 'Hide').tap();
       await expectResetReachable(page);
       await button(page, 'Reset practice settings').tap();
       await expect(page.getByRole('switch', { name: 'Click' })).toBeChecked();
@@ -421,14 +422,14 @@ test.describe('phone reader', () => {
     await openReader(page, { count: 300, rig: true });
     await expect(page.getByRole('region', { name: 'Active global rig' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Reading practice' })).toBeVisible();
+    await button(page, 'Controls').tap();
     const panel = button(page, 'Metronome');
     await page.getByText('Click', { exact: true }).tap();
     await panel.tap();
-    await button(page, 'Controls').tap();
     await expectResetReachable(page);
     await button(page, 'Reset practice settings').tap();
-    await button(page, 'Hide').tap();
     await panel.tap();
+    await button(page, 'Hide').tap();
     const viewport = page.locator('[data-tab-scroll-viewport]');
     // WebKit can resize the virtualized viewport after the disclosure closes.
     await expect(async () => {
@@ -440,6 +441,13 @@ test.describe('phone reader', () => {
     await button(page, 'Go to start').tap();
     await expect(lane(page, 0, 0)).toBeInViewport();
     await expect(page.getByText('Bar 1 / 300')).toBeVisible();
+    await button(page, 'Controls').tap();
+    await button(page, '75%').tap();
+    const speedResetBtn = page.getByRole('button', { name: /Speed 75%/i });
+    await expect(speedResetBtn).toBeVisible();
+    const resetBox = await speedResetBtn.boundingBox();
+    expect(resetBox!.height).toBeGreaterThanOrEqual(44);
+    await button(page, 'Hide').tap();
     for (const width of [393, 320]) {
       await page.setViewportSize({ width, height: 852 });
       const toolbar = page.locator('[data-study-toolbar] [role="toolbar"]');

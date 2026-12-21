@@ -19,6 +19,12 @@ function parse(abc: string) {
 }
 
 describe('chord chart staff', () => {
+  it('spells B♯ below the upper C in C over G♯/B♯', () => {
+    const chord = { ...DEFAULT_CHORD_SPEC, lower: { rootPc: 8, quality: 'major' }, inversion: 1 } as const;
+    const result = chordStaff([{ item: { chord, pitches: [72, 51, 56, 64, 67, 48] } }], 'grand');
+    expect(result.labels).toEqual(['B♯2 D♯3 G♯3 E4 G4 C5']);
+  });
+
   it('retains the seven-string spread and spells B♯ in the correct octave', () => {
     const result = chordStaff([change(10, [62, 53, 46]), change(8, [63, 56, 48], 1)], 'treble');
     expect(result.labels).toEqual(['B♭2 F3 D4', 'B♯2 G♯3 D♯4']);

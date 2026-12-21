@@ -280,6 +280,7 @@ describe('Batch 3 Widget rAF, Disclosure, Live Regions & Scrubber ARIA (AUD-018,
       onSelect: vi.fn(),
       getAlternatives: () => [],
       onChooseShape: vi.fn(),
+      onFindShape: vi.fn(),
     };
     const tree1 = renderComponent(ChordSequenceStep, props);
     const popoverEl = collectElements(tree1).find((el) => el.props.popover === 'auto');

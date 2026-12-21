@@ -362,6 +362,7 @@ describe('Batch 3 Accessibility Semantics & DOM Contracts (AUD-014..019)', () =>
           onSelect: () => undefined,
           getAlternatives: () => [],
           onChooseShape: () => undefined,
+          onFindShape: () => undefined,
         }),
       ),
     );

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   CHORD_NOTE_NAMES,
   CHORD_QUALITIES,
@@ -10,7 +10,7 @@ import {
   type ChordShape,
   type ChordSpec,
 } from '../../domain/chordVoicings';
-import { canOmitRoot } from '../../domain/chordCatalog';
+import { canOmitRoot, chordInversionOptions } from '../../domain/chordCatalog';
 import { setRootless } from '../../domain/chordColors';
 import type { AccidentalStyle } from '../../domain/exercisePrefs';
 import type { FretCountOption } from '../../domain/modes/types';
@@ -28,6 +28,7 @@ type QualityGroup = (typeof CHORD_QUALITIES)[number]['group'];
 type Frets = ChordShape['frets'];
 
 interface ChordEditorProps {
+  readonly shapeActions: ReactNode;
   readonly tuning: GuitarTuningConfig;
   readonly accidentalStyle: AccidentalStyle;
   readonly chord: ChordSpec;
@@ -200,8 +201,6 @@ function BassAndSpacingControls({
   const inversionHelpId = useId();
   const spacingHelpId = useId();
   const slash = construction === 'slash';
-  const bassLayer = chord.lower ?? chord;
-  const bassIntervals = getChordQuality(bassLayer.quality).intervals;
 
   return (
     <div className={styles.voicingControls}>
@@ -234,12 +233,9 @@ function BassAndSpacingControls({
         >
           {slash ? CHORD_NOTE_NAMES.map((_, pc) => (
             <option key={pc} value={pc}>{formatChordNote(pc, accidentalStyle, chord)}</option>
-          )) : bassIntervals.map((interval, index) => chord.rootless && index === 0 ? null : (
+          )) : chordInversionOptions(chord, accidentalStyle).map(({ index, note }) => (
             <option key={index} value={index}>
-              {t(index === 0 ? 'chords.editor.rootBass' : 'chords.editor.invertedBass', {
-                index,
-                note: formatChordNote((bassLayer.rootPc + interval) % 12, accidentalStyle, bassLayer),
-              })}
+              {t(index === 0 ? 'chords.editor.rootBass' : 'chords.editor.invertedBass', { index, note })}
             </option>
           ))}
         </select>
@@ -267,6 +263,7 @@ function BassAndSpacingControls({
 
 /** Interactive chord builder and tuning-aware voicing selector. */
 export function ChordEditor({
+  shapeActions,
   tuning,
   accidentalStyle,
   chord,
@@ -399,6 +396,7 @@ export function ChordEditor({
         )}
       </Card>
       <ChordShapePicker
+        shapeActions={shapeActions}
         chord={chord}
         accidentalStyle={accidentalStyle}
         tuning={tuning}

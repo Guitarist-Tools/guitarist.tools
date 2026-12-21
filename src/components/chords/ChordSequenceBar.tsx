@@ -27,6 +27,7 @@ interface ChordSequenceBarProps {
   readonly transposeStatus?: string;
   readonly getAlternatives: (chord: SequenceChord) => ChordShape[];
   readonly onChooseShape: (id: string, shape: ChordShape) => void;
+  readonly onFindShape: (id: string) => void;
   readonly onTuningChange: (tuning: GuitarTuningConfig) => void;
   readonly onSelectStep: (id: string) => void;
   readonly onAddStep: () => void;
@@ -47,6 +48,7 @@ export function ChordSequenceBar({
   transposeStatus,
   getAlternatives,
   onChooseShape,
+  onFindShape,
   onTuningChange,
   onSelectStep,
   onAddStep,
@@ -109,6 +111,7 @@ export function ChordSequenceBar({
             onSelect={onSelectStep}
             getAlternatives={getAlternatives}
             onChooseShape={onChooseShape}
+            onFindShape={onFindShape}
           />
         ))}
       </ol>

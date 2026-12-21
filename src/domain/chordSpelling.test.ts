@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CHORD_NOTE_NAMES, DEFAULT_CHORD_SPEC, formatChordNote, formatChordRoot, formatChordSymbol, type ChordSpec,
-} from './chordVoicings';
+  CHORD_NOTE_NAMES, DEFAULT_CHORD_SPEC, chordInversionOptions, formatChordNote, formatChordRoot, formatChordSymbol, type ChordSpec,
+} from './chordCatalog';
 
 describe('chord spellings', () => {
   it('keeps the familiar Auto root names and honors explicit sharp and flat spellings', () => {
@@ -29,6 +29,18 @@ describe('chord spellings', () => {
     expect(formatChordNote(10, 'auto', { rootPc: 1, quality: 'dim7' })).toBe('B♭');
     expect(formatChordNote(10, 'auto', { rootPc: 1, quality: '6' })).toBe('A♯');
     expect(formatChordNote(5, 'auto', { rootPc: 1, quality: 'major' })).toBe('E♯');
+  });
+
+  it('keeps rootless inversion indices and honors the selected accidental style', () => {
+    const spec = { ...DEFAULT_CHORD_SPEC, rootPc: 6, inversion: 1, rootless: true };
+    expect(chordInversionOptions(spec)).toEqual([{ index: 1, note: 'A♯' }, { index: 2, note: 'C♯' }]);
+    expect(chordInversionOptions(spec, 'flats')).toEqual([{ index: 1, note: 'B♭' }, { index: 2, note: 'D♭' }]);
+  });
+
+  it('spells shared polychord pitches by the lower layer in the inversion menu', () => {
+    const spec: ChordSpec = { ...DEFAULT_CHORD_SPEC, lower: { rootPc: 8, quality: 'major' }, inversion: 1 };
+    expect(chordInversionOptions(spec).map(option => option.note)).toEqual(['G♯', 'B♯', 'D♯']);
+    expect(formatChordSymbol(spec)).toBe('C over G♯/B♯');
   });
 
   it('spells slash basses and both polychord layers in the chosen style', () => {

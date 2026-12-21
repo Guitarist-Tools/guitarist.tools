@@ -21,10 +21,11 @@ export interface ChordShapeDetailProps {
   readonly count: number;
   readonly leftHanded: boolean;
   readonly voicingControls: ReactNode;
+  readonly shapeActions: ReactNode;
 }
 
 export function ChordShapeDetail({
-  chord, accidentalStyle, tuning, frets, selected, count, leftHanded, voicingControls,
+  chord, accidentalStyle, tuning, frets, selected, count, leftHanded, voicingControls, shapeActions,
 }: ChordShapeDetailProps) {
   const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
@@ -72,6 +73,7 @@ export function ChordShapeDetail({
       <header className={styles.resultHeading}>
         <h2>{symbol}</h2>
         <span role="status">{t('chords.editor.shapes', { count })}</span>
+        {shapeActions}
         {source && !isPhone && (
           <Button
             size="sm"

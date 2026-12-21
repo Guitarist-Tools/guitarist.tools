@@ -173,6 +173,14 @@ export function formatChordNote(
   return formatChordRoot(pitchClass);
 }
 
+/** Keep inversion indices stable when the root is omitted and spell the bass by its own layer. */
+export function chordInversionOptions(spec: ChordSpec, style: AccidentalStyle = 'auto') {
+  const layer = spec.lower ?? spec;
+  return getChordQuality(layer.quality).intervals.flatMap((interval, index) =>
+    spec.rootless && index === 0 ? [] : [{ index, note: formatChordNote(layer.rootPc + interval, style, layer) }],
+  );
+}
+
 /** Formats a chord, slash chord, or polychord as a display symbol. */
 export function formatChordSymbol(spec: ChordSpec, style: AccidentalStyle = 'auto'): string {
   const symbol = (layer: ChordLayer) => formatChordRoot(layer.rootPc, style) + getChordQuality(layer.quality).symbol;
@@ -240,6 +248,45 @@ function pitchClassMask(pitches: readonly number[]): number {
   return pitches.reduce((bits, n) => bits | (1 << (n % 12)), 0);
 }
 
+export type ChordShapeError = 'format' | 'range' | 'reach' | 'bass' | 'spacing' | 'tones';
+
+/** Keep manual entry feedback and saved shape validation in sync. */
+export function chordShapeError(
+  spec: ChordSpec,
+  tuning: GuitarTuningConfig,
+  shape: ChordShape,
+  fretCount: FretCountOption = NUM_FRETS,
+): ChordShapeError | null {
+  if (!validRootPolicy(spec)) return 'tones';
+  if (shape.frets.length !== tuning.midiNotes.length) return 'format';
+  const notes: number[] = [];
+  let minFret = Infinity;
+  let maxFret = 0;
+  for (const [i, fret] of shape.frets.entries()) {
+    if (fret === null) continue;
+    if (!Number.isInteger(fret) || fret < 0 || fret > fretCount) return 'range';
+    if (fret > 0) minFret = Math.min(minFret, fret);
+    maxFret = Math.max(maxFret, fret);
+    notes.push(tuning.midiNotes[i]! + fret);
+  }
+  if (!notes.length) return 'tones';
+  if (maxFret - minFret > 3 || fingerCount(shape.frets) > 4) return 'reach';
+
+  notes.sort((a, b) => a - b);
+  const bass = bassPitchClass(spec);
+  if (notes[0]! % 12 !== bass) return 'bass';
+  if (!fitsSpacing(spec.spacing, notes.at(-1)! - notes[0]!)) return 'spacing';
+
+  const upper = layerTones(spec);
+  const lower = spec.lower ? layerTones(spec.lower) : upper;
+  if (!(lower.allowed & (1 << bass))) notes.shift(); // Independent slash bass below both layers.
+  const matches = !spec.lower ? fitsLayer(pitchClassMask(notes), upper)
+    : notes.some((midi, cut) => cut > 0 && midi > notes[cut - 1]!
+      && fitsLayer(pitchClassMask(notes.slice(0, cut)), lower)
+      && fitsLayer(pitchClassMask(notes.slice(cut)), upper));
+  return matches ? null : 'tones';
+}
+
 /** Validates playability, bass, spacing, and harmonic membership of a chord fingering. */
 export function isChordShapeValid(
   spec: ChordSpec,
@@ -247,28 +294,5 @@ export function isChordShapeValid(
   shape: ChordShape,
   fretCount: FretCountOption = NUM_FRETS,
 ): boolean {
-  if (!validRootPolicy(spec) || shape.frets.length !== tuning.midiNotes.length) return false;
-  const notes: number[] = [];
-  let minFret = Infinity;
-  let maxFret = 0;
-  for (const [i, fret] of shape.frets.entries()) {
-    if (fret === null) continue;
-    if (!Number.isInteger(fret) || fret < 0 || fret > fretCount) return false;
-    if (fret > 0) minFret = Math.min(minFret, fret);
-    maxFret = Math.max(maxFret, fret);
-    notes.push(tuning.midiNotes[i]! + fret);
-  }
-  if (!notes.length || maxFret - minFret > 3 || fingerCount(shape.frets) > 4) return false;
-
-  notes.sort((a, b) => a - b);
-  const bass = bassPitchClass(spec);
-  if (notes[0]! % 12 !== bass || !fitsSpacing(spec.spacing, notes.at(-1)! - notes[0]!)) return false;
-
-  const upper = layerTones(spec);
-  const lower = spec.lower ? layerTones(spec.lower) : upper;
-  if (!(lower.allowed & (1 << bass))) notes.shift(); // Independent slash bass below both layers.
-  if (!spec.lower) return fitsLayer(pitchClassMask(notes), upper);
-  return notes.some((midi, cut) => cut > 0 && midi > notes[cut - 1]!
-    && fitsLayer(pitchClassMask(notes.slice(0, cut)), lower)
-    && fitsLayer(pitchClassMask(notes.slice(cut)), upper));
+  return chordShapeError(spec, tuning, shape, fretCount) === null;
 }

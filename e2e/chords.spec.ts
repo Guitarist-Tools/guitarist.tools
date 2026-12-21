@@ -206,6 +206,8 @@ test('respells a saved B-flat 9sus4 without changing its fingering', async ({ pa
   const saved = page.getByRole('button', { name: 'Saved', exact: true });
 
   async function expectSpelling(symbol: string, seventh: string) {
+    const inversion = page.getByRole('combobox', { name: 'Inversion', exact: true });
+    await expect(inversion.locator('option[value="3"]')).toHaveText(`Inversion 3 · ${seventh} bass`);
     await expect(step.locator('strong')).toHaveText(symbol);
     await expect(thumbnail).toHaveAccessibleName(`${symbol} chord shape`);
     await expect(thumbnail.getByText(seventh, { exact: true })).toBeVisible();

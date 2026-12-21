@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
 const tuning = { stringCount: 7, presetId: '7-bb-standard', midiNotes: [63, 58, 54, 49, 44, 39, 34] };
@@ -42,6 +42,35 @@ async function expectAccessible(page: Page) {
     .analyze();
   expect(audit.violations).toEqual([]);
 }
+
+async function expectAlignedVoicings(panel: Locator, axis: 'left' | 'top') {
+  const comparison = panel.getByRole('region', { name: 'Voicings', exact: true });
+  const rows = await comparison.locator('section').evaluateAll((sections, edge) =>
+    sections.map(section => Array.from(section.querySelectorAll('[role=img]'),
+      diagram => Math.round(diagram.parentElement!.getBoundingClientRect()[edge]))), axis);
+  expect(rows[0]).toHaveLength(12);
+  expect(rows.length).toBeGreaterThan(1);
+  for (const row of rows.slice(1)) expect(row).toEqual(rows[0]);
+  expect(await panel.evaluate(dialog => [dialog, ...dialog.querySelectorAll('[role=region]')]
+    .every(region => region.scrollWidth <= region.clientWidth + 1))).toBe(true);
+}
+
+test('fits twelve chords into two rows on a wide screen and aligns proposals by bar', async ({ page }) => {
+  await page.setViewportSize({ width: 1855, height: 998 });
+  const { errors, show, panel, button } = await open(page, '#/chords', 4);
+  await show();
+  const original = panel.getByRole('region', { name: 'Original' });
+  const diagrams = original.getByRole('img');
+  await expect(diagrams).toHaveCount(12);
+  await expect(original).toBeInViewport({ ratio: 1 });
+  expect(await diagrams.evaluateAll(items =>
+    new Set(items.map(item => Math.round(item.getBoundingClientRect().left))).size)).toBe(6);
+  await panel.getByLabel(/Lock grip · 12 /).check();
+  await button('Propose variations').click();
+  await expectAlignedVoicings(panel, 'left');
+  await expect(panel.getByLabel(/Lock grip · 12 /)).toBeChecked();
+  errors.assertClean();
+});
 
 test('compares the bass line, audits a11y, previews playback, protects draft on copy, and applies on request', async ({ page }) => {
   const { errors, show, panel, button } = await open(page);
@@ -186,29 +215,27 @@ test.describe('compact comparison', () => {
     errors.assertClean();
   });
 
-  test('locks and compares one proposal at a time in a shared scroller with WCAG AA compliance', async ({ page }) => {
+  test('locks and compares one proposal at a time in portrait and landscape with WCAG AA compliance', async ({ page }) => {
     const { errors, show, panel, button } = await open(page, '#/chords', 4);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
     await show();
     await panel.getByLabel(/Lock bass · 2 /).check();
     await button('Propose variations').click();
     await expectAccessible(page);
     await panel.getByRole('combobox', { name: 'Voicings · Propose variations' }).selectOption('1');
     await expect(panel.getByRole('region', { name: /Variation/ })).toHaveCount(1);
-    const scroller = panel.getByRole('region', { name: 'Voicings', exact: true });
-    const positions = await scroller.evaluate(node => {
-      node.scrollLeft = node.scrollWidth;
-      return Array.from(node.querySelectorAll('section'), row => row.querySelector('[role=img]')!.getBoundingClientRect().left);
-    });
-    expect(positions[0]).toBeCloseTo(positions[1]!, 0);
-    const saveCopy = button('Save as new · Variation 2');
-    await saveCopy.evaluate(node => node.scrollIntoView({ block: 'end' }));
-    await expect(saveCopy).toBeInViewport();
-    expect(await saveCopy.evaluate(node => {
+    await expectAlignedVoicings(panel, 'top');
+    const lastLock = panel.getByLabel(/Lock grip · 12 /);
+    await lastLock.evaluate(node => node.scrollIntoView({ block: 'end' }));
+    await expect(lastLock).toBeInViewport();
+    expect(await lastLock.evaluate(node => {
       const rect = node.getBoundingClientRect();
       const nav = document.querySelector('nav[data-mobile-nav=true]');
       return !!nav && rect.bottom < nav.getBoundingClientRect().top &&
         node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
     })).toBe(true);
+    await page.setViewportSize({ width: 852, height: 393 });
+    await expectAlignedVoicings(panel, 'top');
     await button('Apply · Variation 2').click();
     errors.assertClean();
   });

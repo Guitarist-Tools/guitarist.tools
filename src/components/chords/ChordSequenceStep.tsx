@@ -6,6 +6,7 @@ import { resolveHarmonicCollection } from '../../domain/scaleCatalog';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import { useI18n } from '../../i18n/useI18n';
+import { FindShapeButton } from './ChordGripPicker';
 import { ChordShapeThumbnail } from './ChordShapeThumbnail';
 import { chordDiagram } from './chordDiagram';
 import styles from './ChordSequenceBar.module.css';
@@ -20,10 +21,11 @@ interface StepProps {
   readonly onSelect: (id: string) => void;
   readonly getAlternatives: (chord: SequenceChord) => ChordShape[];
   readonly onChooseShape: (id: string, shape: ChordShape) => void;
+  readonly onFindShape: (id: string) => void;
 }
 
 export function ChordSequenceStep({
-  chord, tuning, accidentalStyle, leftHanded, index, active, onSelect, getAlternatives, onChooseShape,
+  chord, tuning, accidentalStyle, leftHanded, index, active, onSelect, getAlternatives, onChooseShape, onFindShape,
 }: StepProps) {
   const { t } = useI18n();
   const menuId = useId();
@@ -111,6 +113,11 @@ export function ChordSequenceStep({
                 ))}
               </div>
             ) : <p>{t('chords.transpose.noAlternatives')}</p>}
+            <FindShapeButton onClick={() => {
+              menu.current?.hidePopover();
+              trigger.current?.focus();
+              onFindShape(chord.id);
+            }} />
           </>
         )}
       </div>

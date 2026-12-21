@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
 import type { ChordSequence } from '../../domain/chordSequence';
 import { chordNeckFrets } from '../../domain/chordSequenceDraft';
@@ -93,17 +93,27 @@ function VoicingComparisonBody({
   const { t } = useI18n();
   const { data } = usePractice();
   const { accidentalStyle } = data.exercisePrefs.chords;
-  const visibleRows = results
-    .map((row, index) => ({ row, number: index + 1 }))
-    .filter((_, index) => !phone || selected === index);
+  const proposals = results.map((row, index) => {
+    const title = t('voicing.proposal', { n: index + 1 });
+    const actions = <>
+      <Button size="sm" variant="primary" icon="check"
+        aria-label={`${t('tabs.applyMeter')} · ${title}`} onClick={() => onApply(row)}>
+        {t('tabs.applyMeter')}
+      </Button>
+      <Button size="sm" icon="bookmark_add"
+        aria-label={`${t('voicing.saveAsNew')} · ${title}`} onClick={() => onSaveCopy(row, title)}>
+        {t('voicing.saveAsNew')}
+      </Button>
+    </>;
+    return { row, title, actions };
+  });
+  const paired = phone && proposals[selected];
   const sharedRowProps = {
     tuning: sequence.tuning,
     accidentalStyle,
     leftHanded: !!data.leftHandedMode,
     options,
     onPlay,
-    onApply,
-    onSaveCopy,
     onToggleBassLock: (id: string) => onChange({ lockedBass: toggle(options.lockedBass, id) }),
     onToggleGripLock: (id: string) => onChange({ lockedGrips: toggle(options.lockedGrips, id) }),
   };
@@ -120,19 +130,25 @@ function VoicingComparisonBody({
       <Button size="sm" icon="library_music" onClick={() => onSolve(true)}>
         {t('voicing.suggest')}
       </Button>
-      {phone && results.length > 1 && <select
+    </div>
+    {paired && <div className={styles.actions}>
+      {proposals.length > 1 && <select
         aria-label={`${t('voicing.title')} · ${t('voicing.suggest')}`}
         value={selected}
         onChange={e => onSelect(Number(e.target.value))}
       >
-        {results.map((_, i) => <option value={i} key={i}>{t('voicing.proposal', { n: i + 1 })}</option>)}
+        {proposals.map(({ title }, i) => <option value={i} key={i}>{title}</option>)}
       </select>}
-    </div>
+      {paired.actions}
+    </div>}
     <p className={styles.status} role="status" aria-live="polite">{status}</p>
-    <div className={styles.compare} tabIndex={0} role="region" aria-label={t('voicing.title')}>
-      <VoicingRow row={sequence} index={0} {...sharedRowProps} />
-      {visibleRows.map(({ row, number }) => (
-        <VoicingRow key={number} row={row} index={number} {...sharedRowProps} />
+    <div className={styles.compare} role="region" aria-label={t('voicing.title')} data-paired={!!paired}
+      style={{ '--chords': sequence.chords.length } as CSSProperties}>
+      <VoicingRow row={sequence} original title={t('tabs.original')} {...sharedRowProps} />
+      {(paired ? [paired] : proposals).map(({ row, title, actions }) => (
+        <VoicingRow key={title} row={row} title={title} {...sharedRowProps}>
+          {!phone && actions}
+        </VoicingRow>
       ))}
     </div>
   </>;
@@ -195,7 +211,7 @@ export function SequenceVoicings({ sequence, onApply, study, onOptionsChange, on
     {!study && <Button size="sm" icon="play_arrow" disabled={disabled}
       onClick={() => audition(sequence, false)}>{t('ui.tonePreview')}</Button>}
     {open && <ModalDialog open size="xl"
-      dialogClassName={styles.panel + (sequence.chords.length <= 3 ? ' ' + styles.compact : '')}
+      dialogClassName={`${styles.panel} ${sequence.chords.length <= 3 ? styles.compact : styles.expanded}`}
       title={`${t('voicing.title')} · ${sequenceName}`} onClose={() => setOpen(false)}>
       <VoicingComparisonBody
         sequence={sequence} options={options} from={from} to={to} numFrets={numFrets}

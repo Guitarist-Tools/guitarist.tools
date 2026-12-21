@@ -1,4 +1,5 @@
-import { memo, useLayoutEffect, useMemo, useRef } from 'react';
+import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef } from 'react';
+import type { ChordStaffClef } from '../../domain/chordStaff';
 import { formatFretTab } from '../../domain/chordCatalog';
 import { resolveStudy, type StudyRange, type StudyTimeline } from '../../domain/studyTimeline';
 import type { Study } from '../../domain/studies';
@@ -8,7 +9,10 @@ import { chordDiagram } from '../chords/chordDiagram';
 import { ChordShapeThumbnail } from '../chords/ChordShapeThumbnail';
 import styles from './Study.module.css';
 
+const ChordStaff = lazy(() => import('./ChordStaff'));
+
 interface Props {
+  staff?: ChordStaffClef;
   study: Study;
   timeline: StudyTimeline;
   selected: number;
@@ -23,7 +27,7 @@ interface Props {
 
 /** A single row keeps the next fingering in view even on small screens. */
 export const ProgressionChart = memo(function ProgressionChart({
-  study, timeline, selected, pass, range, looping, leftHanded, onSelect, plan, occurrence = 0,
+  staff, study, timeline, selected, pass, range, looping, leftHanded, onSelect, plan, occurrence = 0,
 }: Props) {
   const { t } = useI18n();
   const row = useRef<HTMLDivElement>(null);
@@ -37,10 +41,11 @@ export const ProgressionChart = memo(function ProgressionChart({
     if (!varying) for (const { index, bar } of timeline.occurrences) {
       if (!changes.has(index)) changes.set(index, bar);
     }
-    const makeCard = (item: StudyTimeline['chords'][number], index: number, bar?: number) => {
+    const makeCard = (item: StudyTimeline['chords'][number], index: number, bar?: number, startsPass = false) => {
       const { chord, frets, symbol } = item;
-      const diagram = frets && chordDiagram(frets, harmony.sequence.tuning, { leftHanded, chord });
-      return { index, bar, symbol, diagram, rootless: chord.rootless, tab: frets && formatFretTab(frets) };
+      const diagram = !staff && frets && chordDiagram(frets, harmony.sequence.tuning, { leftHanded, chord });
+      return { item, index, bar, startsPass, symbol, diagram, rootless: chord.rootless,
+        tab: !staff && frets && formatFretTab(frets) };
     };
     // Keep a single cycle visible even if a short progression repeats
     // many times inside this pass.
@@ -53,10 +58,10 @@ export const ProgressionChart = memo(function ProgressionChart({
       && (looping || pass + 1 < study.repeats * (study.echo ? 2 : 1))) {
       const next = withVariations(study, resolveStudy(study, pass + 1, range, () => 0), plan);
       const first = next.occurrences[0];
-      if (first) result.push(makeCard(first.chord, first.index, first.bar));
+      if (first) result.push(makeCard(first.chord, first.index, first.bar, true));
     }
     return result;
-  }, [harmony, timeline, leftHanded, looping, pass, range, study, start, varying, plan]);
+  }, [staff, harmony, timeline, leftHanded, looping, pass, range, study, start, varying, plan]);
 
   useLayoutEffect(() => {
     const strip = row.current;
@@ -68,7 +73,11 @@ export const ProgressionChart = memo(function ProgressionChart({
     const observer = new ResizeObserver(follow);
     observer.observe(strip);
     return () => observer.disconnect();
-  }, [activeIndex, pass, start]);
+  }, [activeIndex, pass, start, staff]);
+
+  if (staff) return <Suspense fallback={<span>{t('study.chart')}</span>}>
+    <ChordStaff cards={cards} clef={staff} activeIndex={activeIndex} onSelect={pass === undefined ? onSelect : undefined} />
+  </Suspense>;
 
   return <div className={styles.progression}>
     <div className={`${styles.chart} ${styles.strip}`} ref={row} role="group" aria-label={t('study.chart')}>

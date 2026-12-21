@@ -60,6 +60,16 @@ Press **Space** to play or pause an exercise, or to start or stop a standalone c
 
 ![Eighth-note metronome and TAB playhead during an alternate picking exercise](screenshots/exercise-modules/metronome.png)
 
+## Choose a fingering
+
+In **Chord progression** or **Chords**, select a chord and open **Find a shape**. In a sequence, you can also use the arrow on an individual chord.
+
+- **Browse** searches the full catalog for the selected chord, bass and spacing. Filter by fret range, note count or allowed strings. Set **From** to 1 to exclude open strings.
+- **Copy fingering** slides another chord’s grip on the same strings. For example, moving B♭ up three frets to C♯ takes `x 7 9 x 8 x x` to `x 10 12 x 11 x x` in seven-string B♭ standard.
+- **Enter frets** accepts one value per string, low to high. Separate frets with spaces. Use `x` for muted strings and `0` for open strings.
+
+**Apply** changes only the selected chord. Save the exercise or sequence to keep it.
+
 ## Chord chart
 
 On phones in portrait mode, open **Controls** first. Switch **Fingerings** to **Treble staff** on guitar or **Bass staff** on bass. Both read an octave above the sounding notes. **Grand staff** shows concert pitch split at middle C.

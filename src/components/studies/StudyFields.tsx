@@ -1,15 +1,17 @@
 import { useId, useMemo, useState } from 'react';
 import {
   DEFAULT_CHORD_SPEC, CHORD_NOTE_NAMES, CHORD_QUALITIES, canOmitRoot,
-  formatChordSymbol, formatFretTab, getChordQuality, type ChordSpec,
+  chordInversionOptions, formatChordSymbol, formatFretTab, type ChordSpec,
 } from '../../domain/chordCatalog';
 import { setRootless } from '../../domain/chordColors';
+import { withChordShape } from '../../domain/chordTranspose';
 import { findChordVoicings } from '../../domain/chordVoicings';
 import { pruneVoicingOptions, type VoicingOptions } from '../../domain/sequenceVoicings';
 import { fromSequence, newId, type Fraction, type HarmonyMaterial, type MelodyMaterial, type Pulse, type RhythmMaterial, type Study } from '../../domain/studies';
 import { inferTuningInstrument } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
+import { ChordGripPicker, FindShapeButton } from '../chords/ChordGripPicker';
 import { Button } from '../ui/Primitives';
 import { PulseMark } from './StudyPlayer';
 import { VariationSettings } from './VariationControls';
@@ -134,6 +136,7 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
   const { sequence, durations, source } = value;
   const { chords, tuning } = sequence;
   const [selected,setSelected] = useState(0);
+  const [picking, setPicking] = useState(false);
   const i = Math.min(selected, chords.length-1);
   const current = chords[i]!;
   const { spec } = current;
@@ -213,8 +216,8 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
       <label className={styles.field}>
         <span>{t('chords.editor.inversion')}</span>
         <select value={spec.inversion} onChange={e => patchSpec({ inversion: Number(e.target.value), bassPc: undefined })}>
-          {getChordQuality(spec.lower?.quality ?? spec.quality).intervals.map((n,k) => spec.rootless && k === 0 ? null :
-            <option key={n} value={k}>{k} · {CHORD_NOTE_NAMES[((spec.lower ?? spec).rootPc+n)%12]}</option>)}
+          {chordInversionOptions(spec).map(({ index, note }) =>
+            <option key={index} value={index}>{index} · {note}</option>)}
         </select>
       </label>
       <label className={styles.field}>
@@ -227,16 +230,21 @@ export function HarmonyFields({ value, onChange, study, preview }: FieldProps<Ha
       </label>
       <Duration label={t('stats.col.duration')} value={durations[i]!}
         onChange={d => onChange({ ...value, durations: durations.map((prev,k) => k === i ? d : prev) })} />
-      <label className={`${styles.field} ${styles.fieldWideCompact}`}>
-        <span>{t('chords.editor.choose')}</span>
-        <select value={current.frets ? formatFretTab(current.frets) : ''} onChange={e => replace({
-          frets: shapes.find(shape => formatFretTab(shape.frets) === e.target.value)?.frets ?? null, sourceFrets: undefined,
-        })}>
-          <option value="">{t('chords.noShape')}</option>
-          {[...new Set([...(current.frets ? [formatFretTab(current.frets)] : []), ...shapes.map(s => formatFretTab(s.frets))])]
-            .map(label => <option key={label}>{label}</option>)}
-        </select>
-      </label>
+      <div className={styles.gripField}>
+        <label className={styles.field}>
+          <span>{t('chords.editor.choose')}</span>
+          <select value={current.frets ? formatFretTab(current.frets) : ''} onChange={e => replace({
+            frets: shapes.find(shape => formatFretTab(shape.frets) === e.target.value)?.frets ?? null, sourceFrets: undefined,
+          })}>
+            <option value="">{t('chords.noShape')}</option>
+            {[...new Set([...(current.frets ? [formatFretTab(current.frets)] : []), ...shapes.map(s => formatFretTab(s.frets))])]
+              .map(label => <option key={label}>{label}</option>)}
+          </select>
+        </label>
+        <FindShapeButton onClick={() => setPicking(true)} />
+        {picking && <ChordGripPicker sequence={sequence} index={i} close={() => setPicking(false)}
+          onChoose={shape => replace(withChordShape(current, shape, tuning))} />}
+      </div>
     </div>
     {canOmitRoot(spec) && (
       <label>

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { formatChordNote, formatChordSymbol, formatFretTab } from '../../domain/chordCatalog';
 import type { ChordSequence, SequenceChord } from '../../domain/chordSequence';
 import { gripPitches, type VoicingOptions } from '../../domain/sequenceVoicings';
@@ -11,14 +12,14 @@ import styles from './SequenceVoicings.module.css';
 
 interface VoicingRowProps {
   row: ChordSequence;
-  index: number;
+  title: string;
+  original?: boolean;
+  children?: ReactNode;
   tuning: GuitarTuningConfig;
   accidentalStyle: AccidentalStyle;
   leftHanded: boolean;
   options: VoicingOptions;
   onPlay: (row: ChordSequence) => void;
-  onApply: (row: ChordSequence) => void;
-  onSaveCopy: (row: ChordSequence, title: string) => void;
   onToggleBassLock: (chordId: string) => void;
   onToggleGripLock: (chordId: string) => void;
 }
@@ -45,7 +46,7 @@ function voiceLines(
     const pitches = gripPitches(frets, tuning);
     if (!pitches.length) return ['–', '–'] as const;
     return [
-      formatChordNote(pitches[0]!, accidentalStyle, spec),
+      formatChordNote(pitches[0]!, accidentalStyle, spec.lower ?? spec),
       formatChordNote(pitches.at(-1)!, accidentalStyle, spec),
     ] as const;
   });
@@ -74,7 +75,7 @@ function VoicingCell({
       />
       <span className="sr-only">{formatFretTab(frets)}</span>
       <div className={styles.voices}>
-        <span>{t('voicing.bass')} <b>{formatChordNote(pitches[0]!, accidentalStyle, spec)}</b></span>
+        <span>{t('voicing.bass')} <b>{formatChordNote(pitches[0]!, accidentalStyle, spec.lower ?? spec)}</b></span>
         <span>{t('voicing.top')} <b>{formatChordNote(pitches.at(-1)!, accidentalStyle, spec)}</b></span>
       </div>
     </> : <small>{t('chords.noShape')}</small>}
@@ -98,12 +99,10 @@ function VoicingCell({
 
 /** Comparison row showing the original sequence or a proposed voice-led variation. */
 export function VoicingRow({
-  row, index, tuning, accidentalStyle, leftHanded, options,
-  onPlay, onApply, onSaveCopy, onToggleBassLock, onToggleGripLock,
+  row, title, original = false, children, tuning, accidentalStyle, leftHanded, options,
+  onPlay, onToggleBassLock, onToggleGripLock,
 }: VoicingRowProps) {
   const { t } = useI18n();
-  const original = index === 0;
-  const title = original ? t('tabs.original') : t('voicing.proposal', { n: index });
   const lines = voiceLines(row.chords, tuning, accidentalStyle);
 
   return <section className={styles.row} aria-label={title} data-original={original}>
@@ -117,18 +116,7 @@ export function VoicingRow({
         onClick={() => onPlay(row)}>
         {t('common.play')}
       </Button>
-      {!original && <>
-        <Button size="sm" variant="primary" icon="check"
-          aria-label={`${t('tabs.applyMeter')} · ${title}`}
-          onClick={() => onApply(row)}>
-          {t('tabs.applyMeter')}
-        </Button>
-        <Button size="sm" icon="bookmark_add"
-          aria-label={`${t('voicing.saveAsNew')} · ${title}`}
-          onClick={() => onSaveCopy(row, title)}>
-          {t('voicing.saveAsNew')}
-        </Button>
-      </>}
+      {children}
     </div>
     <div className={styles.cells}>
       {row.chords.map((chord, i) => (

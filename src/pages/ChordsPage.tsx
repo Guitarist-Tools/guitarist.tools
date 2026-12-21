@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { SequenceVoicings } from '../components/chords/SequenceVoicings';
 import { ChordEditor } from '../components/chords/ChordEditor';
+import { ChordGripPicker, FindShapeButton } from '../components/chords/ChordGripPicker';
 import { ChordScaleOverlay } from '../components/chords/ChordScaleOverlay';
 import { ChordSequenceBar } from '../components/chords/ChordSequenceBar';
 import { useSequenceTranspose } from '../components/chords/useSequenceTranspose';
@@ -83,6 +84,7 @@ function SequenceWorkspace({ source, saved, begin, select, onSavedCopy }: Worksp
   const { t } = useI18n();
   const [edits, setEdits] = useState<ChordSequence | null>(null);
   const [activeId, setActiveId] = useState(source.chords[0]?.id);
+  const [pickerId, setPickerId] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const sequence = edits ?? source;
   const sequenceKey = sequence.key;
@@ -91,6 +93,7 @@ function SequenceWorkspace({ source, saved, begin, select, onSavedCopy }: Worksp
   const { transpose, status } = useSequenceTranspose(sequence, numFrets, accidentalStyle, setEdits);
   const index = Math.max(0, sequence.chords.findIndex((item) => item.id === activeId));
   const step = sequence.chords[index];
+  const pickerIndex = sequence.chords.findIndex(item => item.id === pickerId);
 
   const persist = useCallback(() => {
     saveChordSequence({ ...sequence, name: sequence.name.trim() || t('chords.untitled') });
@@ -215,6 +218,7 @@ function SequenceWorkspace({ source, saved, begin, select, onSavedCopy }: Worksp
         transposeStatus={status}
         getAlternatives={(chord) => nearbyChordAlternatives(chord, sequence.tuning, numFrets)}
         onChooseShape={chooseShape}
+        onFindShape={setPickerId}
         onTuningChange={(tuning) => setEdits(retuneSequence(sequence, tuning, chordNeckFrets(data, tuning)))}
         onAccidentalStyleChange={(style) => updateExercisePrefs('chords', { accidentalStyle: style })}
         onSelectStep={setActiveId}
@@ -225,10 +229,15 @@ function SequenceWorkspace({ source, saved, begin, select, onSavedCopy }: Worksp
         <SequenceVoicings sequence={sequence} onApply={setEdits} onSavedCopy={onSavedCopy} />
       </ChordSequenceBar>
 
+      {pickerId !== undefined && pickerIndex >= 0 && (
+        <ChordGripPicker sequence={sequence} index={pickerIndex} accidentalStyle={accidentalStyle}
+          onChoose={shape => chooseShape(pickerId, shape)} close={() => setPickerId(undefined)} />
+      )}
       {step && (
         <>
           <ChordEditor
             key={step.id}
+            shapeActions={<FindShapeButton onClick={() => setPickerId(step.id)} />}
             sourceFrets={step.sourceFrets}
             tuning={sequence.tuning}
             accidentalStyle={accidentalStyle}

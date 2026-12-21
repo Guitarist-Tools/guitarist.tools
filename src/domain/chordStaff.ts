@@ -9,8 +9,8 @@ interface Change {
 }
 
 /** Use the resolved voicing, including inversions and octave doublings. */
-function spell(midi: number, chord: ChordSpec) {
-  const name = formatChordNote(midi, 'auto', chord);
+function spell(midi: number, chord: ChordSpec, isBass: boolean) {
+  const name = formatChordNote(midi, 'auto', isBass && chord.lower ? chord.lower : chord);
   const sign = name[1] === '♯' ? '^' : name[1] === '♭' ? '_' : '';
   // B♯ and C♭ take the octave of their natural letter.
   const natural = midi - (sign === '^' ? 1 : sign === '_' ? -1 : 0);
@@ -22,7 +22,7 @@ function spell(midi: number, chord: ChordSpec) {
  * column per change, including invisible spacers on an empty half of a grand staff. */
 export function chordStaff(changes: readonly Change[], clef: ChordStaffClef) {
   const voicings = changes.map(({ item }) => Array.from(new Set(item.pitches))
-    .sort((a, b) => a - b).map(midi => spell(midi, item.chord)));
+    .sort((a, b) => a - b).map((midi, i) => spell(midi, item.chord, i === 0)));
 
   function voice(part: 'treble' | 'bass') {
     const altered = new Set<string>();

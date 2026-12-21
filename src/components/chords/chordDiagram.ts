@@ -17,7 +17,8 @@ export function chordDiagram(
 ) {
   const bass = frets.reduce<number>((lowest, fret, i) =>
     fret === null ? lowest : Math.min(lowest, tuning.midiNotes[i]! + fret), Infinity);
-  const noteName = (pitch: number) => formatChordNote(pitch % 12, accidentalStyle, chord);
+  const noteName = (pitch: number) =>
+    formatChordNote(pitch % 12, accidentalStyle, pitch === bass && chord?.lower ? chord.lower : chord);
   const strings = getTuningStringsLowToHigh(tuning).map(({ stringIndex, midi }) => {
     const fret = frets[stringIndex] ?? null;
     const pitch = fret === null ? null : midi + fret;

@@ -75,6 +75,13 @@
   .fieldGrid2 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .gripField {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
   .fieldActions {
     --control-height: var(--control-height-md);
     display: flex;
@@ -258,8 +265,7 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--space-3) var(--space-2);
     }
-    .durationField,
-    .fieldWideCompact {
+    .durationField {
       grid-column: 1 / -1;
     }
     .shiftRow {
@@ -313,6 +319,7 @@
   .stack .shiftRow .field {
     flex: none;
   }
+  .stack .gripField .field { flex: 1 1 13rem; }
   .stack :is(input, select, textarea) { min-inline-size: 0; max-inline-size: 100%; color: var(--text-primary); }
   .stack input[type="number"], .range input, .tempo input { inline-size: 5.1rem; }
   .stack :is(.fieldGrid, .shiftRow) :is(input:not([type="checkbox"], [type="radio"]), select) {

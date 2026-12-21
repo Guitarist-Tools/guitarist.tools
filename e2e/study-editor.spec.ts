@@ -25,6 +25,20 @@ async function author(page: Page, newExercise = 'New exercise') {
   return { button, field };
 }
 
+test('spells exercise inversion options by degree to match slash chords', async ({ page }) => {
+  const { button } = await author(page);
+  await button('Chord progression').click();
+  const root = page.getByRole('combobox', { name: 'Root', exact: true });
+  const inversion = page.getByRole('combobox', { name: 'Inversion', exact: true });
+  await root.selectOption('8');
+  await expect(inversion.locator('option')).toHaveText(['0 · G♯', '1 · B♯', '2 · D♯']);
+  await inversion.selectOption('1');
+  await expect(button('G♯/B♯ 4/4').first()).toBeVisible();
+  await root.selectOption('6');
+  await expect(inversion.locator('option')).toHaveText(['0 · F♯', '1 · A♯', '2 · C♯']);
+  await expect(button('F♯/A♯ 4/4').first()).toBeVisible();
+});
+
 test('author the 7/8 reference from blank and practice after a reload without input',async ({page}) => {
   const {button,field} = await author(page);
   await field('Exercise title').fill('Guide-tone displacement');

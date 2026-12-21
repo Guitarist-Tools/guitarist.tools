@@ -344,6 +344,7 @@ export function findChordVoicings(
     ? referenceFrets : fallback;
 
   const ranked: { shape: ChordShape; score: number; motion: number }[] = [];
+  const all = limit === Infinity;
   const seen = new Set<string>();
   const offer: ShapeOffer = (frets, score, motion = 0) => {
     const worst = ranked.at(-1);
@@ -352,8 +353,11 @@ export function findChordVoicings(
     const key = frets.join(',');
     if (seen.has(key)) return;
     seen.add(key);
-    const index = ranked.findIndex((entry) => entry.motion > motion || (entry.motion === motion && entry.score > score));
-    ranked.splice(index < 0 ? ranked.length : index, 0, { shape: { frets: [...frets] }, score, motion });
+    // Full catalogs can have thousands of entries. Defer sorting until the search is complete.
+    const index = all ? -1 : ranked.findIndex((entry) => entry.motion > motion || (entry.motion === motion && entry.score > score));
+    const entry = { shape: { frets: [...frets] }, score, motion };
+    if (index < 0) ranked.push(entry);
+    else ranked.splice(index, 0, entry);
     if (ranked.length > limit) ranked.pop();
   };
 
@@ -369,5 +373,6 @@ export function findChordVoicings(
   } else {
     searchAllPositions(spec, tuning, fretCount, offer);
   }
+  if (all) ranked.sort((a, b) => a.motion - b.motion || a.score - b.score);
   return ranked.map((entry) => entry.shape);
 }

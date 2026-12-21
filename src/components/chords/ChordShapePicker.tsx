@@ -41,7 +41,7 @@ interface ShapeOptionProps {
   readonly relation?: string;
 }
 
-function ShapeOption({ frets, tuning, chord, accidentalStyle, leftHanded, relation }: ShapeOptionProps) {
+export function ShapeOption({ frets, tuning, chord, accidentalStyle, leftHanded, relation }: ShapeOptionProps) {
   const { t } = useI18n();
   const diagram = chordDiagram(frets, tuning, { leftHanded, chord, accidentalStyle });
   const { min, max } = diagram;

@@ -46,14 +46,12 @@
   .cardTop {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
+    align-items: center;
     gap: var(--space-3);
     min-inline-size: 0;
   }
 
   .cardTop > :first-child {
-    flex: 1 1 11rem;
     min-inline-size: 0;
   }
 
@@ -224,10 +222,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
     gap: var(--space-2);
-    padding-block-start: var(--space-2);
-    border-block-start: 1px solid var(--border-subtle);
   }
 
   .calHint {
@@ -283,54 +278,6 @@
     color: var(--accent-primary);
   }
 
-  .bpmRow {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-  }
-
-  .nudgePair {
-    display: flex;
-    gap: var(--space-1);
-  }
-
-  .nudgeBtn {
-    min-inline-size: 2.65rem;
-    min-block-size: 2.65rem;
-    border-radius: var(--radius-sm);
-    background: var(--surface-elevated);
-    border: 1px solid var(--border-strong);
-    font-family: var(--font-mono);
-    font-weight: var(--weight-bold);
-    font-size: var(--text-sm);
-  }
-
-  .nudgeBtn:hover {
-    border-color: var(--accent-primary);
-    color: var(--accent-primary);
-  }
-
-  .bpmReadout {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    line-height: 1;
-  }
-
-  .bpmDigits {
-    font-size: var(--text-2xl);
-    font-weight: var(--weight-extrabold);
-  }
-
-  .bpmUnit {
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    letter-spacing: 0.12em;
-    color: var(--text-muted);
-    margin-block-start: var(--space-1);
-  }
-
   .transportStack {
     display: flex;
     flex-direction: column;
@@ -340,7 +287,14 @@
   .transportRow {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-2);
+  }
+
+  .transportRow input[type='range'] {
+    flex: 1 1 12rem;
+    min-inline-size: 0;
+    max-inline-size: 24rem;
   }
 
   .diagActionRow {
@@ -352,7 +306,7 @@
   }
 
   .startBtn {
-    flex: 1 1 9rem;
+    min-inline-size: 5.5rem;
   }
 
   .scopeCard,
@@ -518,8 +472,11 @@
 
   .mobileDisclosureStack {
     display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3) var(--space-5);
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--border-subtle);
   }
 
   @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
@@ -613,13 +570,9 @@
       gap: var(--space-2);
     }
 
-    .bpmRow {
-      flex-wrap: nowrap;
-      gap: var(--space-1);
-    }
-
-    .bpmDigits {
-      font-size: 1.85rem;
+    .mobileDisclosureStack {
+      padding-block-start: 0;
+      border-block-start: none;
     }
   }
 
@@ -693,13 +646,6 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-    }
-  }
-
-  @media (pointer: coarse) {
-    .nudgeBtn {
-      min-inline-size: var(--target-size);
-      min-block-size: var(--target-size);
     }
   }
 

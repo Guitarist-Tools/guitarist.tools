@@ -53,7 +53,7 @@ export function PracticeMetronome({ initialBpm, onPlayingChange, onRegisterTrans
   return <div className={styles.cagedStack}>
     <div className={deckStyles.disclosureStack}>
       <div className={deckStyles.disclosureActions}>
-        <Button size="sm" variant="ghost" aria-expanded={expanded}
+        <Button size="sm" variant={expanded ? 'secondary' : 'ghost'} aria-expanded={expanded}
           aria-controls={expanded ? panelId : undefined}
           onClick={event => {
             if (!expanded) releasePointerFocus(event);
@@ -61,6 +61,7 @@ export function PracticeMetronome({ initialBpm, onPlayingChange, onRegisterTrans
           }}>
           <MetronomeIcon />
           {t('tools.metronome')}
+          <span className="material-symbols-outlined" aria-hidden="true">{expanded ? 'expand_less' : 'expand_more'}</span>
         </Button>
       </div>
       {expanded && <div id={panelId}>

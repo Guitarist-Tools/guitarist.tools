@@ -1,0 +1,19 @@
+@layer components {
+  .tempo {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
+
+  .tempo input {
+    inline-size: 4rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--weight-semibold);
+  }
+}

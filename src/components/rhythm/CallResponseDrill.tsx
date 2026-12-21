@@ -1,3 +1,4 @@
+import { MetronomeTempoControls } from '../metronome/MetronomeTempoControls';
 import { TrainerMetronome } from '../metronome/TrainerMetronome';
 import type { MetronomeMaterial } from '../../domain/studies';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
@@ -636,51 +637,22 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
         >
           <div className={styles.subRow}>
             <div className={styles.bpmCluster}>
-            <span className={styles.fieldLabel}>{t('common.tempo')}</span>
-            <button
-              type="button"
-              className={styles.nudgeBtn}
-              aria-label={t('rhythm.slower', { bpm: 5 })}
-              onClick={() => updateBpm(bpm - 5)}
-            >
-              −5
-            </button>
-            <button
-              type="button"
-              className={styles.nudgeBtn}
-              aria-label={t('rhythm.slower', { bpm: 1 })}
-              onClick={() => updateBpm(bpm - 1)}
-            >
-              −1
-            </button>
-            <span className={`${styles.bpmReadout} mono-tabular`}><span aria-hidden="true">♩ = </span>{t('drill.bpmUnit', { bpm })}</span>
-            <button
-              type="button"
-              className={styles.nudgeBtn}
-              aria-label={t('rhythm.faster', { bpm: 1 })}
-              onClick={() => updateBpm(bpm + 1)}
-            >
-              +1
-            </button>
-            <button
-              type="button"
-              className={styles.nudgeBtn}
-              aria-label={t('rhythm.faster', { bpm: 5 })}
-              onClick={() => updateBpm(bpm + 5)}
-            >
-              +5
-            </button>
-
-            <SpeedRampControl
-              config={speedRampConfig}
-              state={speedRampState}
-              bounds={GALLOP_BPM_RAMP_BOUNDS}
-              passNoun="bars"
-              supportsAccuracyGate
-              onChangeConfig={handleChangeSpeedRamp}
-              onResetRamp={handleResetSpeedRamp}
-            />
-          </div>
+              <MetronomeTempoControls
+                bpm={bpm}
+                tempoNote="quarter"
+                bounds={GALLOP_BPM_RAMP_BOUNDS}
+                onBpmChange={updateBpm}
+              />
+              <SpeedRampControl
+                config={speedRampConfig}
+                state={speedRampState}
+                bounds={GALLOP_BPM_RAMP_BOUNDS}
+                passNoun="bars"
+                supportsAccuracyGate
+                onChangeConfig={handleChangeSpeedRamp}
+                onResetRamp={handleResetSpeedRamp}
+              />
+            </div>
 
           <div className={styles.toggleCluster}>
             <button
@@ -786,10 +758,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
 
       <TrainerMetronome
         pattern={clickPattern}
-        onChange={(next) => {
-          setClickPattern(next);
-          if (!clickEnabled) updateExercisePrefs('callResponse', { clickEnabled: true });
-        }}
+        onChange={setClickPattern}
         onClear={() => setClickPattern(undefined)}
         beats={4}
         bar={pulse?.bar}

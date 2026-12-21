@@ -107,6 +107,7 @@ export interface UseStudyTabPlaybackOptions {
   readonly pedalboard: PedalboardConfig;
   readonly metronomeSound: MetronomeSound;
   readonly readerPractice?: TabReaderPractice;
+  readonly skipCountInOnSeek?: boolean;
   readonly backingEnabled?: boolean;
   readonly onPracticeTick?: (tick: number | undefined) => void;
   readonly onPassIncrement: (delta: number) => void;
@@ -130,6 +131,7 @@ export function useStudyTabPlayback({
   pedalboard,
   metronomeSound,
   readerPractice,
+  skipCountInOnSeek,
   backingEnabled = true,
   onPracticeTick,
   onPassIncrement,
@@ -206,16 +208,19 @@ export function useStudyTabPlayback({
     }
     const engine = new TabPlaybackEngine();
     engine.onPracticeTick = tick => callbacksRef.current.onPracticeTick?.(tick);
+    // Count the completed pass at the audible loop boundary, even if playback
+    // stops in the next count-in. Its first note carries the same iteration.
+    const recordIteration = (iteration: number) => {
+      if (iteration <= lastIterationRef.current) return;
+      callbacksRef.current.onPracticeTick?.(undefined);
+      callbacksRef.current.onPassIncrement(iteration - lastIterationRef.current);
+      lastIterationRef.current = iteration;
+    };
     engine.onCursor = (bar, step, _column, iteration) => {
       countingInRef.current = false;
       publishCursor({ bar, step });
       const pass = Math.max(0, iteration);
-      if (pass > lastIterationRef.current) {
-        // A lead-in can end on a pulse that never occurs inside the loop.
-        callbacksRef.current.onPracticeTick?.(undefined);
-        callbacksRef.current.onPassIncrement(pass - lastIterationRef.current);
-        lastIterationRef.current = pass;
-      }
+      recordIteration(pass);
       const barObj = findTabBarByIndex(barsRef.current, bar);
       callbacksRef.current.onCursorUpdate({
         bar,
@@ -224,11 +229,12 @@ export function useStudyTabPlayback({
         pass,
       });
     };
-    engine.onCountInBeat = (beat, total, targetBar, targetStep) => {
+    engine.onCountInBeat = (beat, total, targetBar, targetStep, iteration) => {
       if (beat === null) {
         countingInRef.current = false;
         return;
       }
+      if (beat === 1 && iteration !== undefined) recordIteration(iteration);
       countingInRef.current = true;
       const curBar = targetBar ?? cursorPosRef.current?.bar ?? 0;
       // Pause during a reader count-in must resume at the upcoming entrance.
@@ -383,11 +389,11 @@ export function useStudyTabPlayback({
       engine.setLoop(nextLoopEnabled, nextLoopRange);
       emitCursorAt(startPos);
       if (isPlaying) {
-        if (readerPractice) engine.start(startPos, { skipCountIn: true });
+        if (skipCountInOnSeek) engine.start(startPos, { skipCountIn: true });
         else engine.start(startPos);
       }
     },
-    [emitCursorAt, isPlaying, loopEnabled, loopRange, publishCursor, readerPractice],
+    [emitCursorAt, isPlaying, loopEnabled, loopRange, publishCursor, skipCountInOnSeek],
   );
 
   const createDefaultLoop = useCallback(

@@ -20,7 +20,7 @@ import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePit
 import { blocksAppShortcut, isPlainSpace } from '../../utils/keyboardShortcuts';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { TrainerMetronome } from '../metronome/TrainerMetronome';
-import { BpmInput } from '../tabs/BpmInput';
+import { TrainerTempoInput } from './TrainerTempoInput';
 import { Button, Card } from '../ui/Primitives';
 import styles from './RhythmicDisplacement.module.css';
 
@@ -231,7 +231,7 @@ export function RhythmicDisplacement({ settings, bpm = 90, workoutContext }: Rhy
       player.current = startDisplacementPlayer(phrase, tempo, data.metronomeSound, click, score, (step) => {
         setCurrent(step);
         setView(score.snapshot(tempo));
-      }, metronome, metronome ? backing : true);
+      }, metronome, backing);
     } catch {
       setAudioError(true);
     }
@@ -245,11 +245,7 @@ export function RhythmicDisplacement({ settings, bpm = 90, workoutContext }: Rhy
         <Button variant="primary" icon={playing ? 'stop' : 'play_arrow'} onClick={toggle}>
           {t(playing ? 'common.stop' : 'common.start')}
         </Button>
-        <fieldset className={styles.tempo} disabled={playing}>
-          <span aria-hidden="true">♩ =</span>
-          <BpmInput ariaLabel={`${t('common.tempo')} (BPM)`} value={tempo} onChange={setTempo} min={30} max={300} />
-          <span>BPM</span>
-        </fieldset>
+        <TrainerTempoInput bpm={tempo} onBpmChange={setTempo} disabled={playing} />
         <Button
           aria-pressed={click}
           icon="timer"
@@ -257,10 +253,12 @@ export function RhythmicDisplacement({ settings, bpm = 90, workoutContext }: Rhy
         >
           {t('metronome.click')}
         </Button>
-        {metronome && <Button aria-pressed={backing}
-          onClick={() => { player.current?.setBacking(!backing); setBacking(!backing); }}>
+        <Button
+          aria-pressed={backing}
+          onClick={() => { player.current?.setBacking(!backing); setBacking(!backing); }}
+        >
           {t('study.backing')}
-        </Button>}
+        </Button>
         <Button
           icon={listening ? 'mic_off' : 'mic'}
           aria-pressed={listening}
@@ -293,18 +291,8 @@ export function RhythmicDisplacement({ settings, bpm = 90, workoutContext }: Rhy
       )}
       <TrainerMetronome
         pattern={metronome}
-        onChange={(next) => {
-          setMetronome(next);
-          if (!click) {
-            player.current?.setClick(true);
-            setClick(true);
-          }
-        }}
-        onClear={() => {
-          setMetronome(undefined);
-          setBacking(true);
-          player.current?.setBacking(true);
-        }}
+        onChange={setMetronome}
+        onClear={() => setMetronome(undefined)}
         disabled={playing}
         beats={displacementMeter(phrase)}
         bar={current?.bar}

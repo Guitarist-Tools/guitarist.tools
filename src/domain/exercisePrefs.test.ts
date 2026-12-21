@@ -91,6 +91,28 @@ describe('exercisePrefs normalization', () => {
     expect(normalizeExercisePreferences({ tools: { metronomeBpm: 400 } }).tools.metronomeBpm).toBe(300);
   });
 
+  it('keeps integer BPM and percentage nudges between 1 and 99', () => {
+    for (const unit of ['bpm', 'percent']) {
+      for (const value of [1, 7, 99]) {
+        const tempoNudge = { unit, value };
+        const prefs = normalizeExercisePreferences({ tools: { tempoNudge } });
+        expect(prefs.tools.tempoNudge).toEqual(tempoNudge);
+      }
+    }
+  });
+
+  it('uses 5 BPM for missing or invalid nudges without changing the Studio tempo', () => {
+    for (const tempoNudge of [
+      undefined, null, {}, 5, { unit: 'percent' }, { value: 7 }, { unit: 'beats', value: 3 },
+      { unit: 'bpm', value: 0 }, { unit: 'percent', value: 100 }, { unit: 'percent', value: 2.5 },
+      { unit: 'percent', value: '7' }, { unit: 'bpm', value: Number.NaN },
+    ]) {
+      const prefs = normalizeExercisePreferences({ tools: { tempoNudge, metronomeBpm: 137 } });
+      expect(prefs.tools.tempoNudge).toEqual({ unit: 'bpm', value: 5 });
+      expect(prefs.tools.metronomeBpm).toBe(137);
+    }
+  });
+
   it('restores independent Studio panels, including a deliberately empty layout', () => {
     const restore = (visiblePanels: unknown) =>
       normalizeExercisePreferences({ tools: { activeTool: 'tuner', visiblePanels } }).tools.visiblePanels;

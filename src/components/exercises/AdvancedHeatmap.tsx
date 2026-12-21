@@ -31,7 +31,7 @@ import { ExplorerRadioGroup } from '../fretboard/ExplorerRadioGroup';
 import { positionMaskLabel } from '../fretboard/positionMaskLabel';
 import { Fretboard } from '../fretboard/Fretboard';
 import explorer from '../fretboard/FretboardExplorer.module.css';
-import { BpmInput } from '../tabs/BpmInput';
+import { TrainerTempoInput } from './TrainerTempoInput';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { Button, Card } from '../ui/Primitives';
 import styles from './AdvancedHeatmap.module.css';
@@ -313,14 +313,7 @@ export const AdvancedHeatmap = memo(function AdvancedHeatmap({
           <p className={explorer.explorerSub}>{collection.formula} · {formatTuningSummary(tuning, data.savedTunings)}</p>
         </div>
         <div className={explorer.controlBar}>
-          <BpmInput
-            ariaLabel={`${t('common.tempo')} (BPM)`}
-            value={tempo}
-            {...METRONOME_BPM_RANGE}
-            onChange={setTempo}
-            className={styles.tempo}
-          />
-          <span>BPM</span>
+          <TrainerTempoInput bpm={tempo} onBpmChange={setTempo} />
           <Button
             icon={playing ? 'stop' : 'play_arrow'}
             onClick={toggleMetronome}

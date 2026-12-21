@@ -11,14 +11,15 @@ const waitForPlayhead = (page: Page, bar: number, step: number) =>
   page.waitForFunction(selector => document.querySelector(selector)?.getAttribute('data-playhead') === 'true',
     column(bar, step), { polling: 'raf', timeout: 5000 });
 
-async function openReader(page: Page, { count = 6, rig = false, theme = 'manuscript', meter = '4/4' }: {
-  count?: number; rig?: boolean; theme?: 'manuscript' | 'studio'; meter?: 'mixed' | '7/8' | '4/4';
+async function openReader(page: Page, { count = 6, rig = false, theme = 'manuscript', meter = '4/4', nudgePercent }: {
+  count?: number; rig?: boolean; nudgePercent?: number; theme?: 'manuscript' | 'studio'; meter?: 'mixed' | '7/8' | '4/4';
 } = {}) {
   await stubExternalNetwork(page);
-  await page.addInitScript(({ count, rig, theme, meter }) => {
+  await page.addInitScript(({ count, rig, theme, meter, nudgePercent }) => {
     if (localStorage.getItem('guitarist_tools_v2_data')) return;
     localStorage.setItem('guitarist_tools_v2_data', JSON.stringify({
       version: 2, workspaceMode: { instrument: 'guitar', profile: 'advanced' }, globalRigEnabled: rig,
+      exercisePrefs: nudgePercent ? { tools: { tempoNudge: { unit: 'percent', value: nudgePercent } } } : undefined,
     }));
     localStorage.setItem('color-scheme', theme);
     const bars = Array.from({ length: count }, (_, index) => {
@@ -44,7 +45,7 @@ async function openReader(page: Page, { count = 6, rig = false, theme = 'manuscr
     localStorage.setItem('guitarist_tools_tab_library_fallback_v1', JSON.stringify({
       version: 1, folders: [], tabs: [{ ...tab, ...parts }, { ...tab, id: 'second', title: 'Other tab', bars: bars.slice(0, 1) }],
     }));
-  }, { count, rig, theme, meter });
+  }, { count, rig, theme, meter, nudgePercent });
   await gotoAppRoute(page, '#/tabs?tab=reader&view=read');
   await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
 }
@@ -253,6 +254,24 @@ test('starts click-only and loads the selected rig only when backing comes in', 
   errors.assertClean();
 });
 
+test('wide TAB reader keeps percentage nudges together and updates the existing BPM field', async ({ page }) => {
+  await page.setViewportSize({ width: 2048, height: 1000 });
+  await openReader(page, { nudgePercent: 7 });
+  await button(page, 'Metronome').click();
+  const strip = page.getByRole('group', { name: 'Metronome tempo' });
+  const tempo = strip.getByRole('spinbutton');
+  const buttons = strip.getByRole('button');
+  await expect(buttons).toHaveText(['−7%', '+7%', '÷2', '×2']);
+  const boxes = await buttons.evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect()));
+  expect(boxes.at(-1)!.right - boxes[0]!.left).toBeLessThan(200);
+  expect(boxes.at(-1)!.top).toBe(boxes[0]!.top);
+  await button(page, '75%').click();
+  await buttons.nth(1).click();
+  await expect(tempo).toHaveValue('64');
+  await expect(button(page, '75%')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-study-sticky-host]')).not.toContainText(/\d+ BPM/);
+});
+
 test('reader remembers the mix and tempo across parts without editing the tab', async ({ page }) => {
   const errors = attachErrorWatchers(page);
   await openReader(page);
@@ -396,7 +415,7 @@ test.describe('phone reader', () => {
       await expect(tip).toBeHidden();
       await help.tap();
       await expect(tip).toBeInViewport();
-      await expect(tip).toContainText('1 — One group per beat');
+      await expect(tip).toContainText('1: One group per beat');
       await help.tap();
       await expect(tip).toBeHidden();
       await field.tap();

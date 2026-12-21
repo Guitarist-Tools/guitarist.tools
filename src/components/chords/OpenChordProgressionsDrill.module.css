@@ -49,45 +49,10 @@
 
   .transportGroup {
     display: flex;
+    min-inline-size: 0;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.45rem;
-  }
-
-  .bpmControl {
-    display: inline-flex;
-    align-items: center;
-    block-size: var(--toolbar-h);
-    min-block-size: var(--toolbar-h);
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-sunken);
-    overflow: hidden;
-  }
-
-  .stepBtn {
-    inline-size: 1.85rem;
-    block-size: 100%;
-    min-block-size: 0;
-    border: none;
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: 1rem;
-    cursor: pointer;
-    transition: background-color 120ms ease, color 120ms ease;
-  }
-
-  .stepBtn:hover {
-    background: var(--surface-elevated);
-    color: var(--text-primary);
-  }
-
-  .bpmReadout {
-    min-width: 4.6rem;
-    text-align: center;
-    font-size: var(--text-xs);
-    font-weight: var(--weight-semibold);
-    color: var(--text-primary);
   }
 
   .beatsGroup {
@@ -687,7 +652,12 @@
       display: none;
     }
 
+    .transportGroup {
+      column-gap: var(--space-1);
+    }
+
     .transportGroup > button {
+      padding-inline: var(--space-1);
       block-size: var(--toolbar-h);
       min-block-size: var(--toolbar-h);
     }
@@ -749,13 +719,11 @@
     .deviceSelect,
     .cycleChip,
     .autoRampToggle,
-    .beatPill,
-    .stepBtn {
+    .beatPill {
       min-block-size: var(--target-size);
       block-size: auto;
     }
 
-    .stepBtn,
     .beatPill {
       min-inline-size: var(--target-size);
     }

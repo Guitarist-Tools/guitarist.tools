@@ -35,13 +35,15 @@ A blank exercise starts with no modules, click or count-in. You can save just a 
 - Use the **Show** switches in each module to change the preview and player. Hiding a view leaves the music in place.
 - In **Rhythm**, **Shift (steps)** moves the repeating pattern against the click. With eighth-note steps, `+1` starts it an eighth later and `-1` an eighth earlier. Steps wrap around.
 - **Modules → Metronome** saves the pattern with the exercise. It can be the only module.
-- **Metronome** in the player lets you add a temporary click or adjust the saved pattern for this run. **Reset** restores the saved pattern.
+- **Click** turns the metronome on or off. The arrow beside it shows or hides the pattern. Changes last for this run. **Reset** restores the original pattern.
+
+Use **Settings → General → Tempo nudge** to set the ± buttons in BPM or percent on this device. The default is 5 BPM. Nudges, **÷2** and **×2** change the base tempo and keep **Speed** at its current percentage.
 
 In **My Tabs → Reading view**, turn off **Play backing** to silence the written part and its effects. **Click**, count-in and live monitoring work independently.
 
 **Playback rig** defaults to **Follow global**. The part plays clean when the global rig is off and uses the live rig’s settings when it’s on. Choose **Clean** or a preset to override that sound for this tab without changing your live input. If a preset is missing on a paired device, the part plays clean until the preset is available.
 
-Expand **Metronome** to edit pulses or reset practice settings. Paired devices sync the mix, playback rig choice, pattern, accent groups, sound, count-in, loop toggle, BPM and speed for each tab across its parts. The score stays unchanged.
+Use the arrow beside **Click** to edit pulses or reset practice settings. Paired devices sync the mix, playback rig choice, pattern, accent groups, sound, count-in, loop toggle, BPM and speed for each tab across its parts. The score stays unchanged.
 
 **Accent groups** works the same in **Tools → Metronome**, the tab reader and exercise metronomes. In 7/8, type `3,2,2` or `3+2+2` and press Enter or leave the field. Only pulses 1, 4 and 6 sound. This replaces dot edits for that time signature. An incomplete or invalid grouping leaves playback unchanged.
 

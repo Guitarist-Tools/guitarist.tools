@@ -1,6 +1,18 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { gotoAppRoute, initTheme, stubExternalNetwork } from './helpers';
+
+async function setPercentNudge(page: Page, value: number) {
+  await page.addInitScript(value => {
+    const key = 'guitarist_tools_v2_data';
+    if (localStorage.getItem(key)) return;
+    localStorage.setItem(key, JSON.stringify({
+      version: 2,
+      workspaceMode: { instrument: 'guitar', profile: 'classic' },
+      exercisePrefs: { tools: { tempoNudge: { unit: 'percent', value } } },
+    }));
+  }, value);
+}
 
 test('Space plays an opened Studio metronome and respects keyboard focus on its toggle', async ({ page }) => {
   await stubExternalNetwork(page);
@@ -122,9 +134,15 @@ test('Studio remembers 7/8 accent groups and can silence, fill and restore the g
   const tip = deck.getByRole('tooltip');
   await expect(tip).toBeHidden();
   await help.hover();
-  await expect(tip).toContainText('1 — One group per beat');
-  await expect(tip).toContainText('x — All pulses without accents');
-  await expect(tip).toContainText('0 — Silence all pulses');
+  await expect(tip).toBeVisible();
+  await expect(tip).toHaveJSProperty('textContent', [
+    'Indicate groupings with comma or +',
+    '',
+    'Shortcuts:',
+    '1: One group per beat',
+    'x: All pulses without accents',
+    '0: Silence all pulses',
+  ].join('\n'));
   await groups.hover();
   await groups.focus();
   await expect(tip).toBeHidden();
@@ -254,6 +272,7 @@ test('Studio rounds live tempo multipliers to whole BPM and restores the rounded
   const slider = deck.getByRole('slider', { name: 'Tempo slider in BPM' });
   const start = deck.getByRole('button', { name: 'Start', exact: true });
   await expect(slider).toHaveValue('120');
+  await expect(deck.getByRole('button', { name: /tempo by/i })).toHaveText(['−5', '+5']);
   await start.click();
   await half.click();
   await expect(slider).toHaveValue('60');
@@ -285,7 +304,7 @@ test('Studio rounds live tempo multipliers to whole BPM and restores the rounded
   await page.reload();
   await expect(slider).toHaveValue('300');
   await half.click();
-  await deck.getByRole('button', { name: 'Increase tempo by 1 BPM' }).click();
+  await slider.press('ArrowRight');
   await expect(slider).toHaveValue('151');
   await expect(double).toBeDisabled();
   await slider.press('Home');
@@ -297,13 +316,14 @@ test('Studio rounds live tempo multipliers to whole BPM and restores the rounded
   await half.click();
   await expect(slider).toHaveValue('30');
   await double.click();
-  await deck.getByRole('button', { name: 'Decrease tempo by 1 BPM' }).click();
+  await slider.press('ArrowLeft');
   await expect(slider).toHaveValue('59');
   await expect(half).toBeDisabled();
 });
 
 test('Studio changes the running tempo by ten percent within the full tempo range', async ({ page }) => {
   await stubExternalNetwork(page);
+  await setPercentNudge(page, 10);
   await gotoAppRoute(page, '#/tools?tool=metronome');
   const deck = page.getByRole('region', { name: 'Metronome', exact: true });
   const decrease = deck.getByRole('button', { name: 'Decrease tempo by 10 percent' });
@@ -326,7 +346,7 @@ test('Studio changes the running tempo by ten percent within the full tempo rang
   await increase.click();
   await expect(slider).toHaveValue('33');
   await expect(decrease).toBeDisabled();
-  await deck.getByRole('button', { name: 'Increase tempo by 1 BPM' }).click();
+  await slider.press('ArrowRight');
   await expect(slider).toHaveValue('34');
   await decrease.click();
   await expect(slider).toHaveValue('31');
@@ -335,13 +355,38 @@ test('Studio changes the running tempo by ten percent within the full tempo rang
   await expect(increase).toBeDisabled();
   await decrease.click();
   await expect(slider).toHaveValue('270');
-  const addOne = deck.getByRole('button', { name: 'Increase tempo by 1 BPM' });
-  await addOne.click();
-  await addOne.click();
+  await slider.press('ArrowRight');
+  await slider.press('ArrowRight');
   await expect(increase).toBeEnabled();
-  await addOne.click();
+  await slider.press('ArrowRight');
   await expect(slider).toHaveValue('273');
   await expect(increase).toBeDisabled();
+});
+
+test('Classic uses the same nudge in Studio and warm-ups with or without a custom pattern', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await setPercentNudge(page, 7);
+  await gotoAppRoute(page, '#/tools?tool=metronome');
+  const tempo = page.getByRole('slider', { name: 'Tempo slider in BPM' });
+  const faster = page.getByRole('button', { name: 'Increase tempo by 7 percent' });
+  const slower = page.getByRole('button', { name: 'Decrease tempo by 7 percent' });
+  await expect(page.getByRole('button', { name: /tempo by/i })).toHaveText(['−7%', '+7%']);
+  await faster.click();
+  await expect(tempo).toHaveValue('128');
+
+  await gotoAppRoute(page, '#/exercises?tab=caged-shapes');
+  await tempo.press('Home');
+  await page.getByRole('button', { name: 'Double tempo' }).click();
+  await expect(tempo).toHaveValue('60');
+  await faster.click();
+  await expect(tempo).toHaveValue('64');
+  await page.getByRole('button', { name: 'Pulse pattern', exact: true }).click();
+  await slower.click();
+  await expect(tempo).toHaveValue('60');
+  await page.getByRole('button', { name: 'Halve tempo' }).click();
+  await expect(tempo).toHaveValue('30');
+  await gotoAppRoute(page, '#/tools?tool=metronome');
+  await expect(tempo).toHaveValue('128');
 });
 
 for (const bpm of [30, 300]) {
@@ -360,48 +405,44 @@ for (const bpm of [30, 300]) {
   });
 }
 
-test('Studio tempo multipliers align with Note value on desktop and fit in a narrow card', async ({ page }) => {
+test('Studio keeps each tempo pair together on a monitor and in a narrow card', async ({ page }) => {
   await stubExternalNetwork(page);
+  await setPercentNudge(page, 10);
   await gotoAppRoute(page, '#/tools?tool=metronome');
   await page.getByRole('button', { name: 'Tuner', exact: true }).click();
   const tuner = page.getByRole('region', { name: 'Tuner', exact: true });
   const deck = page.getByRole('region', { name: 'Metronome', exact: true });
-  const note = deck.getByRole('combobox', { name: 'Note value' });
   const half = deck.getByRole('button', { name: 'Halve tempo' });
   const double = deck.getByRole('button', { name: 'Double tempo' });
-  const slower = deck.getByRole('button', { name: 'Decrease tempo by 1 BPM' });
-  const faster = deck.getByRole('button', { name: 'Increase tempo by 1 BPM' });
-  const leftControls = [deck.getByRole('button', { name: 'Decrease tempo by 10 percent' }),
-    deck.getByRole('button', { name: 'Decrease tempo by 5 BPM' }), slower];
-  const rightControls = [faster, deck.getByRole('button', { name: 'Increase tempo by 5 BPM' }),
-    deck.getByRole('button', { name: 'Increase tempo by 10 percent' })];
+  const slower = deck.getByRole('button', { name: 'Decrease tempo by 10 percent' });
+  const faster = deck.getByRole('button', { name: 'Increase tempo by 10 percent' });
   const number = deck.getByText('120', { exact: true });
   await expect(half).toBeVisible();
   await expect(half).toHaveText('÷2');
   await expect(double).toHaveText('×2');
   await page.evaluate(() => document.fonts.ready);
-  for (const width of [1440, 1280, 1056, 650, 390, 320]) {
+  for (const width of [2048, 1440, 1280, 1056, 650, 390, 320]) {
     await page.setViewportSize({ width, height: 850 });
-    const [bounds, menu, halve, twice, nudgeDown, nudgeUp, bpm] = await Promise.all(
-      [deck, note, half, double, slower, faster, number].map((control) => control.boundingBox()),
+    const [bounds, bpm, nudgeDown, nudgeUp, halve, twice] = await Promise.all(
+      [deck, number, slower, faster, half, double].map((control) => control.boundingBox()),
     );
-    if (!bounds || !menu || !halve || !twice || !nudgeDown || !nudgeUp || !bpm) {
+    if (!bounds || !halve || !twice || !nudgeDown || !nudgeUp || !bpm) {
       throw new Error(`Missing Studio tempo control at ${width}px`);
     }
-    expect(Math.abs(halve.x - menu.x), `÷2 left edge at ${width}px`).toBeLessThanOrEqual(1);
-    expect(Math.abs(twice.x + twice.width - menu.x - menu.width), `×2 right edge at ${width}px`).toBeLessThanOrEqual(1);
-    if (width >= 650) {
-      expect(nudgeDown.x + nudgeDown.width).toBeLessThanOrEqual(halve.x + 1);
-      expect(twice.x + twice.width).toBeLessThanOrEqual(nudgeUp.x + 1);
-    } else {
-      expect(nudgeDown.y).toBeGreaterThanOrEqual(halve.y + halve.height);
-      expect(nudgeUp.y).toBeGreaterThanOrEqual(twice.y + twice.height);
+    for (const [left, right] of [[nudgeDown, nudgeUp], [halve, twice]] as const) {
+      expect(left.y).toBeCloseTo(right.y, 0);
+      const gap = right.x - left.x - left.width;
+      expect(gap).toBeGreaterThanOrEqual(-1);
+      expect(gap, `Adjacent tempo buttons at ${width}px`).toBeLessThanOrEqual(12);
     }
-    expect(halve.x + halve.width).toBeLessThanOrEqual(bpm.x + 1);
-    expect(bpm.x + bpm.width).toBeLessThanOrEqual(twice.x + 1);
-    for (const button of [halve, twice, nudgeDown, nudgeUp]) {
-      expect(button.x).toBeGreaterThanOrEqual(Math.max(0, bounds.x) - 1);
-      expect(button.x + button.width).toBeLessThanOrEqual(Math.min(width, bounds.x + bounds.width) + 1);
+    const controls = [bpm, nudgeDown, nudgeUp, halve, twice];
+    for (const [i, box] of controls.entries()) {
+      expect(box.x).toBeGreaterThanOrEqual(Math.max(0, bounds.x) - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(Math.min(width, bounds.x + bounds.width) + 1);
+      for (const next of controls.slice(i + 1)) {
+        const below = next.y >= box.y + box.height - 1;
+        expect(below || next.x >= box.x + box.width - 1, `Tempo reading order at ${width}px`).toBe(true);
+      }
     }
     if (width > 640) {
       const tunerBox = await tuner.boundingBox();
@@ -409,26 +450,16 @@ test('Studio tempo multipliers align with Note value on desktop and fit in a nar
       if (width === 1440) expect(tunerBox.y).toBeCloseTo(bounds.y, 1);
       if (width === 650) expect(tunerBox.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
     }
-    // Both nudge groups keep their reading order and fit inside the card.
-    for (const group of [leftControls, rightControls]) {
-      let previousRight = bounds.x;
-      for (const button of group) {
-        const box = await button.boundingBox();
-        if (!box) throw new Error(`Missing tempo nudge at ${width}px`);
-        expect(box.x, `nudge order at ${width}px`).toBeGreaterThanOrEqual(previousRight - 1);
-        previousRight = box.x + box.width;
-        const textFits = await button.evaluate((element) => {
-          const range = document.createRange();
-          range.selectNodeContents(element);
-          const text = range.getBoundingClientRect();
-          const bounds = element.getBoundingClientRect();
-          return text.left >= bounds.left - 1 && text.right <= bounds.right + 1;
-        });
-        expect(textFits, `nudge text at ${width}px`).toBe(true);
-      }
-      expect(previousRight).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+    for (const button of [slower, faster, half, double]) {
+      const textFits = await button.evaluate(element => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const text = range.getBoundingClientRect();
+        const bounds = element.getBoundingClientRect();
+        return text.left >= bounds.left - 1 && text.right <= bounds.right + 1;
+      });
+      expect(textFits, `Tempo text at ${width}px`).toBe(true);
     }
-    if (width <= 390) expect(nudgeDown.x + nudgeDown.width).toBeLessThanOrEqual(nudgeUp.x + 1);
   }
 });
 
@@ -437,16 +468,14 @@ test('a disabled Studio multiplier has no hover or pressed feedback and skips ke
   await gotoAppRoute(page, '#/tools?tool=metronome');
   const deck = page.getByRole('region', { name: 'Metronome', exact: true });
   const double = deck.getByRole('button', { name: 'Double tempo' });
-  for (const amount of [5, 5, 5, 1, 1]) {
-    await deck.getByRole('button', { name: `Decrease tempo by ${amount} BPM` }).click();
-  }
+  await deck.getByRole('button', { name: 'Decrease tempo by 5 BPM' }).click();
   await double.click();
-  await expect(deck.getByRole('slider')).toHaveValue('206');
+  await expect(deck.getByRole('slider')).toHaveValue('230');
   await expect(double).toBeDisabled();
 
   await deck.getByRole('button', { name: 'Halve tempo' }).focus();
   await page.keyboard.press('Tab');
-  await expect(deck.getByRole('button', { name: 'Increase tempo by 1 BPM' })).toBeFocused();
+  await expect(deck.getByRole('slider')).toBeFocused();
   await deck.getByRole('heading', { name: 'Metronome' }).hover();
   const appearance = () => double.evaluate(async (button) => {
     await Promise.all(button.getAnimations().map((animation) => animation.finished));
@@ -461,7 +490,7 @@ test('a disabled Studio multiplier has no hover or pressed feedback and skips ke
   await page.mouse.down();
   expect(await appearance()).toEqual(idle);
   await page.mouse.up();
-  await expect(deck.getByRole('slider')).toHaveValue('206');
+  await expect(deck.getByRole('slider')).toHaveValue('230');
 });
 
 for (const theme of ['light', 'dark'] as const) {

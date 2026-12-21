@@ -29,13 +29,6 @@
     color: var(--text-primary);
   }
 
-  .tempo {
-    inline-size: 4rem;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-    font-weight: var(--weight-semibold);
-  }
-
   .live {
     min-inline-size: 5.5rem;
     text-align: center;

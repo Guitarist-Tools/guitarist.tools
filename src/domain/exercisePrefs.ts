@@ -124,6 +124,14 @@ export interface CagedExercisePrefs {
   readonly heatmapScope: CagedShape | 'ALL';
 }
 
+export interface TempoNudge {
+  readonly unit: 'bpm' | 'percent';
+  readonly value: number;
+}
+
+export const TEMPO_NUDGE_RANGE = { min: 1, max: 99 } as const;
+export const DEFAULT_TEMPO_NUDGE: TempoNudge = { unit: 'bpm', value: 5 };
+
 export interface ToolsPreferences {
   readonly visiblePanels: readonly ToolsPanelId[];
   readonly cagedKeyIndex: number;
@@ -135,6 +143,7 @@ export interface ToolsPreferences {
   readonly cagedShowBluesNote: boolean;
   readonly metronomeBpm: number;
   readonly metronomePattern: StudioMetronomePattern;
+  readonly tempoNudge: TempoNudge;
 }
 
 export interface ScaleExplorerPrefs {
@@ -350,6 +359,7 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     cagedShowBluesNote: false,
     metronomeBpm: 120,
     metronomePattern: DEFAULT_STUDIO_METRONOME_PATTERN,
+    tempoNudge: DEFAULT_TEMPO_NUDGE,
   },
   tabPlayer: {
     metronomeEnabled: false,
@@ -603,6 +613,14 @@ function normalizeStudioPanels(panels: unknown, legacyTab: unknown): readonly To
     if (valid.length || panels.length === 0) return valid;
   }
   return legacyTab === 'metronome' || legacyTab === 'tuner' ? [legacyTab] : ['fretboard'];
+}
+
+function normalizeTempoNudge(raw: unknown): TempoNudge {
+  if (!raw || typeof raw !== 'object' || !('unit' in raw) || !('value' in raw)) return DEFAULT_TEMPO_NUDGE;
+  const { unit, value } = raw;
+  if ((unit !== 'bpm' && unit !== 'percent') || typeof value !== 'number' || !Number.isInteger(value)
+    || value < TEMPO_NUDGE_RANGE.min || value > TEMPO_NUDGE_RANGE.max) return DEFAULT_TEMPO_NUDGE;
+  return { unit, value };
 }
 
 /** Share the exercise's note value while retaining custom Studio notes and edited dots. */
@@ -913,6 +931,7 @@ export function normalizeExercisePreferences(raw: unknown, legacySubdivision: Su
         t.metronomeBpm, METRONOME_BPM_RANGE.min, METRONOME_BPM_RANGE.max, DEFAULT_EXERCISE_PREFS.tools.metronomeBpm,
       )),
       metronomePattern: normalizeStudioPattern(t.metronomePattern, t.metronomeBeatsPerBar, legacySubdivision),
+      tempoNudge: normalizeTempoNudge(t.tempoNudge),
     },
     tabPlayer: {
       metronomeEnabled:

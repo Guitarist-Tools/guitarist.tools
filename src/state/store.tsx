@@ -23,6 +23,7 @@ import type { UploadedTabSong } from '../domain/tabModel';
 import { applyTabPractice, mergeTabPractice, type TabPracticeSettings } from '../domain/tabPractice';
 import {
   normalizeAccidentalStyle,
+  normalizeChordChartView,
   normalizeExercisePreferences,
   normalizeSubdivision,
   syncStudioSubdivision,
@@ -155,6 +156,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       !rawData.exercisePrefs.bending.curveShape ||
       typeof chords?.showFourNoteSources !== 'boolean' ||
       normalizeAccidentalStyle(chords.accidentalStyle) !== chords.accidentalStyle ||
+      normalizeChordChartView(chords.chartView) !== chords.chartView ||
       !rawData.exercisePrefs.scaleExplorer ||
       !rawData.exercisePrefs.bassPatterns ||
       !Array.isArray(rawData.exercisePrefs.tools?.visiblePanels) ||

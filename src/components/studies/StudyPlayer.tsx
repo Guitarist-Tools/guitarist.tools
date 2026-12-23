@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, us
 import { resolveSeekWithLoop, type TabLoopRange, type TabPos } from '../../audio/guitarSynth';
 import { playStudy, type Cursor } from '../../audio/studyPlayer';
 import { chordNeckFrets } from '../../domain/chordSequenceDraft';
+import { normalizeChordChartView } from '../../domain/exercisePrefs';
 import { buildVariationRows, createVariationPlan, withVariations, type VariationPlan } from '../../domain/studyVariations';
 import { formatChordNote, formatFretTab } from '../../domain/chordCatalog';
 import { makeMetronome, type MetronomeMaterial, type Pulse, type Study } from '../../domain/studies';
@@ -136,7 +137,8 @@ export function StudyPlayer(props: Props) {
 
 function StudyTransport({ controlsRef, study: source, bpm, workoutContext, preview, editing, showNotes, shortcutScope, onEdit, onPlayingChange, onRunningChange, onMetronomeChange, onCreateExercise, readerTabId }: Props) {
   const { t } = useI18n();
-  const { data, setTabPractice } = usePractice();
+  const { data, setTabPractice, updateExercisePrefs } = usePractice();
+  const { chartView } = data.exercisePrefs.chords;
   const readerSettings = readerTabId ? data.tabPracticeById?.[readerTabId]?.settings : undefined;
   const playbackRig = readerSettings?.playbackRig ?? 'global';
   const patchReader = useCallback((patch: TabPracticeSettings, deferSave = false) => {
@@ -157,7 +159,6 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const [countInOverride, setCountInOverride] = useState<{ base: number; bars: number }>();
   const [loopRange, setLoopRange] = useState<TabLoopRange | null>(null);
   const [analysis, setAnalysis] = useState(false);
-  const [chartView, setChartView] = useState<'fingerings' | 'staff' | 'grand'>('fingerings');
   const [chordTabOverride, setChordTabOverride] = useState<boolean>();
   const [studyPlaying, setStudyPlaying] = useState<Study>();
   const [error, setError] = useState(false);
@@ -785,7 +786,9 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
 
   const chartViewControl = showChart && (
     <label className={styles.chartView}>{t('study.chart')}
-      <select value={chartView} onChange={e => setChartView(e.target.value as typeof chartView)}>
+      <select value={chartView} onChange={e => updateExercisePrefs('chords', {
+        chartView: normalizeChordChartView(e.target.value),
+      })}>
         <option value="fingerings">{t('study.chartFingerings')}</option>
         <option value="staff">{t(instrumentClef === 'bass' ? 'study.chartBass' : 'study.chartTreble')}</option>
         <option value="grand">{t('study.chartGrand')}</option>

@@ -158,6 +158,8 @@ test.describe('phone', () => {
     })).toBe(true);
     const rows = page.locator('[data-bar-index]');
     await expect(rows).toHaveCount(16);
+    await expect(rows.first()).toContainText('Bar 1 · 4/4');
+    await expect(rows.filter({ hasText: '4/4' })).toHaveCount(1);
     expect(await rows.evaluateAll(bars => bars.every(bar => {
       const labels = [...bar.querySelectorAll('svg text')].map(label => label.getBoundingClientRect());
       const rect = bar.getBoundingClientRect();

@@ -138,6 +138,9 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
   );
   const center = isActive && activeStep >= 0 ? geo?.centers[activeStep] : undefined;
   const markWidth = center !== undefined && geo ? Math.max(15, geo.widths[activeStep]!) : undefined;
+  const previous = tab.bars[index - 1];
+  const { beats = 4, beatType = 4 } = measure;
+  const showTimeSignature = !previous || beats !== (previous.beats ?? 4) || beatType !== (previous.beatType ?? 4);
 
   return (
     <button
@@ -155,7 +158,7 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
     >
       <span className={styles.heading}>
         <b>{t('callResp.barLabel', { n: measure.barNumber ?? index + 1 })}</b>
-        {(!measure.section || measure.beats) && <> · {measure.beats ?? 4}/{measure.beatType ?? 4}</>}
+        {showTimeSignature && <> · {beats}/{beatType}</>}
         {measure.bpm && (
           <>
             {' · '}

@@ -175,4 +175,26 @@ describe('offset barNumber consistency across tab sheet, loop handles, player, a
     expect(html).not.toContain('<b>Bar 1</b>');
     expect(html).not.toContain('<b>Bar 4</b>');
   });
+
+  it('shows the opening time signature and each meter change in CompactTab', () => {
+    const tab = blankTab(newStudy('guitar'), 'Excerpt');
+    tab.bars = [
+      { ...createEmptyBar(0), beats: undefined, section: 'Intro' },
+      createEmptyBar(1, 4, 16, { beatType: 4, bpm: 96, section: 'Verse' }),
+      createEmptyBar(2, 3, 12),
+      createEmptyBar(3, 3, 6, { beatType: 8 }),
+      createEmptyBar(4, 3, 6, { beatType: 8 }),
+      createEmptyBar(5),
+    ].map((bar, index) => ({ ...bar, barNumber: 57 + index }));
+
+    const html = renderToStaticMarkup(wrapEn(createElement(CompactTab, { tab, bar: 1, step: 0 })));
+    expect(html).toContain('<b>Bar 57</b> · 4/4 · Intro');
+    expect(html).toContain('96 BPM · Verse');
+    expect(html.match(/<b>Bar \d+<\/b> · \d+\/\d+/g)).toEqual([
+      '<b>Bar 57</b> · 4/4',
+      '<b>Bar 59</b> · 3/4',
+      '<b>Bar 60</b> · 3/8',
+      '<b>Bar 62</b> · 4/4',
+    ]);
+  });
 });

@@ -1771,7 +1771,7 @@ dependencies = [
 
 [[package]]
 name = "guitarist-tools-desktop"
-version = "2.37.0"
+version = "2.38.0"
 dependencies = [
  "axum",
  "base64 0.22.1",

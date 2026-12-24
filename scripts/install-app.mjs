@@ -98,7 +98,6 @@ function runCmd(cmd, args, { dryRun = false, allowFail = false, extraEnv = {} } 
       cwd: ROOT_DIR,
       env: withCargoEnv(extraEnv),
       stdio: 'inherit',
-      shell: process.platform === 'win32',
     });
     return true;
   } catch (err) {

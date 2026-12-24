@@ -16,8 +16,9 @@ use serde_json::{Value, json};
 use crate::storage::DesktopStorage;
 
 use super::http::{
-    content_type_for_name, find_artwork_in_dir, is_safe_segment, percent_decode, read_http_request,
-    stream_file_response, write_cors_preflight, write_json_response,
+    content_type_for_name, find_artwork_in_dir, is_allowed_webview_origin, is_loopback_host,
+    is_safe_segment, percent_decode, read_http_request, stream_file_response_cors,
+    write_cors_preflight_for_origin, write_json_response_cors,
 };
 
 const SYNCED_INDEX_FILE: &str = "jobs.json";
@@ -67,7 +68,7 @@ pub fn spawn_local_tracks_server(
                     };
                     thread::spawn(move || {
                         let _guard = guard;
-                        handle_local_request(&mut stream, &st);
+                        handle_local_request(&mut stream, &st, port);
                     });
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -155,12 +156,48 @@ fn write_jobs_index(dir: &Path, jobs: &[Value]) -> Result<(), String> {
     Ok(())
 }
 
-fn handle_local_request(stream: &mut TcpStream, storage: &DesktopStorage) {
+fn handle_local_request(stream: &mut TcpStream, storage: &DesktopStorage, bound_port: u16) {
     let Ok(req) = read_http_request(stream) else {
         return;
     };
+    if let Some(host) = req.headers.get("host").map(String::as_str)
+        && !is_loopback_host(host, Some(bound_port))
+    {
+        write_json_response_cors(
+            stream,
+            403,
+            "Forbidden",
+            &json!({ "detail": "Non-loopback Host header rejected" }),
+            None,
+        );
+        return;
+    }
+    let cors_origin = match req.headers.get("origin").map(String::as_str) {
+        Some(origin) if is_allowed_webview_origin(origin) => Some(origin),
+        Some(_) => {
+            write_json_response_cors(
+                stream,
+                403,
+                "Forbidden",
+                &json!({ "detail": "Untrusted Origin rejected" }),
+                None,
+            );
+            return;
+        }
+        None => None,
+    };
     if req.method == "OPTIONS" {
-        write_cors_preflight(stream);
+        if let Some(origin) = cors_origin {
+            write_cors_preflight_for_origin(stream, origin);
+        } else {
+            write_json_response_cors(
+                stream,
+                403,
+                "Forbidden",
+                &json!({ "detail": "Preflight requires an allowed Origin" }),
+                None,
+            );
+        }
         return;
     }
 
@@ -168,7 +205,7 @@ fn handle_local_request(stream: &mut TcpStream, storage: &DesktopStorage) {
     let range = req.headers.get("range").map(String::as_str);
 
     if req.method == "GET" && path == "/health" {
-        write_json_response(
+        write_json_response_cors(
             stream,
             200,
             "OK",
@@ -180,32 +217,41 @@ fn handle_local_request(stream: &mut TcpStream, storage: &DesktopStorage) {
                 "guitarSplitAvailable": true,
                 "version": env!("CARGO_PKG_VERSION"),
             }),
+            cors_origin,
         );
         return;
     }
 
     if req.method == "GET" && path == "/jobs" {
         let jobs = load_synced_jobs(storage);
-        write_json_response(stream, 200, "OK", &jobs);
+        write_json_response_cors(stream, 200, "OK", &jobs, cors_origin);
         return;
     }
 
     let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
     if segments.first() == Some(&"recordings") && segments.len() == 3 && req.method == "GET" {
-        handle_recording_file_route(stream, storage, segments[1], segments[2], range);
+        handle_recording_file_route(
+            stream,
+            storage,
+            segments[1],
+            segments[2],
+            range,
+            cors_origin,
+        );
         return;
     }
     if segments.first() != Some(&"jobs") || segments.len() < 2 {
-        write_json_response(
+        write_json_response_cors(
             stream,
             404,
             "Not Found",
             &json!({ "detail": "Route not found" }),
+            cors_origin,
         );
         return;
     }
 
-    handle_job_route(stream, storage, &req.method, &segments, range);
+    handle_job_route(stream, storage, &req.method, &segments, range, cors_origin);
 }
 
 fn handle_recording_file_route(
@@ -214,6 +260,7 @@ fn handle_recording_file_route(
     raw_id: &str,
     raw_file: &str,
     range: Option<&str>,
+    cors_origin: Option<&str>,
 ) {
     let rec_id = percent_decode(raw_id);
     let file_name = percent_decode(raw_file);
@@ -221,25 +268,33 @@ fn handle_recording_file_route(
         || !is_safe_segment(&file_name)
         || !crate::mobile_recordings::is_allowed_recording_audio_filename(&file_name)
     {
-        write_json_response(
+        write_json_response_cors(
             stream,
             400,
             "Bad Request",
             &json!({ "detail": "Invalid recording path" }),
+            cors_origin,
         );
         return;
     }
     let path = storage.recordings_dir().join(&rec_id).join(&file_name);
     if !path.is_file() {
-        write_json_response(
+        write_json_response_cors(
             stream,
             404,
             "Not Found",
             &json!({ "detail": "Recording audio not found" }),
+            cors_origin,
         );
         return;
     }
-    stream_file_response(stream, &path, content_type_for_name(&file_name), range);
+    stream_file_response_cors(
+        stream,
+        &path,
+        content_type_for_name(&file_name),
+        range,
+        cors_origin,
+    );
 }
 
 fn handle_job_route(
@@ -248,14 +303,16 @@ fn handle_job_route(
     method: &str,
     segments: &[&str],
     range: Option<&str>,
+    cors_origin: Option<&str>,
 ) {
     let job_id = percent_decode(segments[1]);
     if !is_safe_segment(&job_id) {
-        write_json_response(
+        write_json_response_cors(
             stream,
             400,
             "Bad Request",
             &json!({ "detail": "Invalid song identifier" }),
+            cors_origin,
         );
         return;
     }
@@ -266,18 +323,31 @@ fn handle_job_route(
                 .into_iter()
                 .find(|j| j.get("id").and_then(Value::as_str) == Some(job_id.as_str()));
             match found {
-                Some(job) => write_json_response(stream, 200, "OK", &job),
-                None => write_json_response(
+                Some(job) => write_json_response_cors(stream, 200, "OK", &job, cors_origin),
+                None => write_json_response_cors(
                     stream,
                     404,
                     "Not Found",
                     &json!({ "detail": "Synced song not found" }),
+                    cors_origin,
                 ),
             }
         }
         ("DELETE", 2) => match delete_synced_job(storage, &job_id) {
-            Ok(()) => write_json_response(stream, 200, "OK", &json!({ "deleted": true })),
-            Err(err) => write_json_response(stream, 400, "Bad Request", &json!({ "detail": err })),
+            Ok(()) => write_json_response_cors(
+                stream,
+                200,
+                "OK",
+                &json!({ "deleted": true }),
+                cors_origin,
+            ),
+            Err(err) => write_json_response_cors(
+                stream,
+                400,
+                "Bad Request",
+                &json!({ "detail": err }),
+                cors_origin,
+            ),
         },
         ("GET", 3) if segments[2] == "artwork" => {
             if let Some(art_path) = find_artwork_in_dir(&storage.synced_tracks_dir().join(&job_id))
@@ -286,13 +356,20 @@ fn handle_job_route(
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("artwork.jpg");
-                stream_file_response(stream, &art_path, content_type_for_name(name), range);
+                stream_file_response_cors(
+                    stream,
+                    &art_path,
+                    content_type_for_name(name),
+                    range,
+                    cors_origin,
+                );
             } else {
-                write_json_response(
+                write_json_response_cors(
                     stream,
                     404,
                     "Not Found",
                     &json!({ "detail": "Artwork not found" }),
+                    cors_origin,
                 );
             }
         }
@@ -303,53 +380,79 @@ fn handle_job_route(
                 .map(|name| job_dir.join(name))
                 .find(|path| path.is_file());
             if let Some(path) = beat_path {
-                stream_file_response(stream, &path, "application/json; charset=utf-8", None);
+                stream_file_response_cors(
+                    stream,
+                    &path,
+                    "application/json; charset=utf-8",
+                    None,
+                    cors_origin,
+                );
             } else {
-                write_json_response(
+                write_json_response_cors(
                     stream,
                     404,
                     "Not Found",
                     &json!({ "detail": "Beat map not available for this song" }),
+                    cors_origin,
                 );
             }
         }
         ("GET", 4) if segments[2] == "stems" => {
-            let stem_key = percent_decode(segments[3]);
-            if !is_safe_segment(&stem_key) {
-                write_json_response(
-                    stream,
-                    400,
-                    "Bad Request",
-                    &json!({ "detail": "Invalid stem identifier" }),
-                );
-                return;
-            }
-            let stems_dir = storage.synced_tracks_dir().join(&job_id).join("stems");
-            let resolved = resolve_local_stem(&stems_dir, &stem_key);
-            match resolved {
-                Some(path) => {
-                    let fname = path
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("stem.mp3");
-                    stream_file_response(stream, &path, content_type_for_name(fname), range);
-                }
-                None => write_json_response(
-                    stream,
-                    404,
-                    "Not Found",
-                    &json!({ "detail": "Stem file not found" }),
-                ),
-            }
+            handle_job_stem_route(stream, storage, &job_id, segments[3], range, cors_origin);
         }
         _ => {
-            write_json_response(
+            write_json_response_cors(
                 stream,
                 404,
                 "Not Found",
                 &json!({ "detail": "Endpoint not found" }),
+                cors_origin,
             );
         }
+    }
+}
+
+fn handle_job_stem_route(
+    stream: &mut TcpStream,
+    storage: &DesktopStorage,
+    job_id: &str,
+    raw_stem: &str,
+    range: Option<&str>,
+    cors_origin: Option<&str>,
+) {
+    let stem_key = percent_decode(raw_stem);
+    if !is_safe_segment(&stem_key) {
+        write_json_response_cors(
+            stream,
+            400,
+            "Bad Request",
+            &json!({ "detail": "Invalid stem identifier" }),
+            cors_origin,
+        );
+        return;
+    }
+    let stems_dir = storage.synced_tracks_dir().join(job_id).join("stems");
+    match resolve_local_stem(&stems_dir, &stem_key) {
+        Some(path) => {
+            let fname = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("stem.mp3");
+            stream_file_response_cors(
+                stream,
+                &path,
+                content_type_for_name(fname),
+                range,
+                cors_origin,
+            );
+        }
+        None => write_json_response_cors(
+            stream,
+            404,
+            "Not Found",
+            &json!({ "detail": "Stem file not found" }),
+            cors_origin,
+        ),
     }
 }
 
@@ -436,6 +539,27 @@ mod tests {
             "GET /recordings/./wet.wav HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
         );
         assert!(bad_dot.starts_with("HTTP/1.1 400 Bad Request"));
+
+        let bad_host = http_raw(
+            port,
+            "GET /jobs HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n",
+        );
+        assert!(bad_host.starts_with("HTTP/1.1 403 Forbidden"));
+
+        let bad_origin = http_raw(
+            port,
+            "GET /jobs HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://evil.example\r\nConnection: close\r\n\r\n",
+        );
+        assert!(bad_origin.starts_with("HTTP/1.1 403 Forbidden"));
+        assert!(!bad_origin.contains("Access-Control-Allow-Origin: *"));
+
+        let allowed_origin = http_raw(
+            port,
+            "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: tauri://localhost\r\nConnection: close\r\n\r\n",
+        );
+        assert!(allowed_origin.starts_with("HTTP/1.1 200 OK"));
+        assert!(allowed_origin.contains("Access-Control-Allow-Origin: tauri://localhost"));
+        assert!(!allowed_origin.contains("Access-Control-Allow-Origin: *"));
 
         stop.store(true, Ordering::Relaxed);
         let _ = fs::remove_dir_all(&root);

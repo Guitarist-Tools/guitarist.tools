@@ -45,11 +45,38 @@ function getAttr(attrs: string, name: string): string | undefined {
   return m ? m[1] : undefined;
 }
 
+const MAX_GP_DECOMPRESSED_BYTES = 64 * 1024 * 1024;
+
 async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream !== 'undefined') {
-    const stream = new Blob([new Uint8Array(compressed)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-    const buf = await new Response(stream).arrayBuffer();
-    return new Uint8Array(buf);
+    const stream = new Blob([new Uint8Array(compressed)])
+      .stream()
+      .pipeThrough(new DecompressionStream('deflate-raw'));
+    const reader = stream.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        totalBytes += value.byteLength;
+        if (totalBytes > MAX_GP_DECOMPRESSED_BYTES) {
+          await reader.cancel();
+          throw new Error('Guitar Pro archive exceeds maximum allowed uncompressed size.');
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const merged = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return merged;
   }
   throw new Error('DecompressionStream is unavailable in this runtime.');
 }

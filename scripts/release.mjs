@@ -92,12 +92,22 @@ function computeNextVersion(currentVersion, bump) {
   throw new Error(`Invalid bump target "${bump}". Use patch, minor, major, or X.Y.Z.`);
 }
 
+function resolveExecutable(cmd, args) {
+  if (process.platform === 'win32' && cmd === 'npm') {
+    if (process.env.npm_execpath) {
+      return { bin: process.execPath, argv: [process.env.npm_execpath, ...args] };
+    }
+    return { bin: 'npm.cmd', argv: args };
+  }
+  return { bin: cmd, argv: args };
+}
+
 function hasCommand(cmd) {
-  const res = spawnSync(cmd, ['--version'], {
+  const { bin, argv } = resolveExecutable(cmd, ['--version']);
+  const res = spawnSync(bin, argv, {
     cwd: ROOT_DIR,
     env: withCargoEnv(),
     stdio: 'ignore',
-    shell: process.platform === 'win32',
   });
   return res.status === 0;
 }
@@ -111,12 +121,12 @@ function runCmd(cmd, args, { dryRun = false, capture = false } = {}) {
   if (!capture) {
     console.log(`  $ ${rendered}`);
   }
-  return execFileSync(cmd, args, {
+  const { bin, argv } = resolveExecutable(cmd, args);
+  return execFileSync(bin, argv, {
     cwd: ROOT_DIR,
     env: withCargoEnv(),
     encoding: 'utf8',
     stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit',
-    shell: process.platform === 'win32',
   });
 }
 

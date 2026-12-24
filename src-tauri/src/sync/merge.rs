@@ -1630,11 +1630,7 @@ fn merge_track_studio(local: Option<&Value>, remote: Option<&Value>) -> Option<V
     };
 
     // Union map-based per-job preferences (remote fills missing jobs)
-    for map_key in [
-        "syncedTabOffsetByJobId",
-        "syncedTabKeyByJobId",
-        "syncedTabScoreViewByJobId",
-    ] {
+    for map_key in ["syncedTabOffsetByJobId", "syncedTabKeyByJobId"] {
         let mut combined = out
             .get(map_key)
             .and_then(Value::as_object)
@@ -1647,6 +1643,30 @@ fn merge_track_studio(local: Option<&Value>, remote: Option<&Value>) -> Option<V
         }
         out.insert(map_key.to_string(), Value::Object(combined));
     }
+
+    // Validate syncedTabScoreViewByJobId so corrupted local values cannot shadow valid remote values.
+    let mut combined_views = Map::new();
+    for source in [
+        out.get("syncedTabScoreViewByJobId"),
+        rem.get("syncedTabScoreViewByJobId"),
+    ] {
+        if let Some(map) = source.and_then(Value::as_object) {
+            for (k, v) in map {
+                if k.trim().is_empty() || k == "__proto__" {
+                    continue;
+                }
+                if let Some(view @ ("tab" | "staff" | "both")) = v.as_str() {
+                    combined_views
+                        .entry(k.clone())
+                        .or_insert_with(|| Value::from(view));
+                }
+            }
+        }
+    }
+    out.insert(
+        "syncedTabScoreViewByJobId".to_string(),
+        Value::Object(combined_views),
+    );
 
     // LWW-merge per-song mix presets (`trackMixByJobId`) by `updatedAt` so volume/speed/auto-balance syncs both ways
     let mut combined_mix = out
@@ -2633,5 +2653,51 @@ mod tests {
             .find(|s| s["id"] == "seq-cadence")
             .expect("cadence");
         assert_eq!(rev_cadence["name"], "Minor ii-V-i (Edited)");
+    }
+
+    #[test]
+    fn merge_track_studio_validates_synced_tab_score_view_entries() {
+        let local = json!({
+            "version": 2,
+            "trackStudio": {
+                "syncedTabScoreViewByJobId": {
+                    "song-1": "bogus-view",
+                    "song-2": "staff",
+                    "__proto__": "both",
+                    "   ": "tab"
+                }
+            }
+        });
+        let remote = json!({
+            "version": 2,
+            "trackStudio": {
+                "syncedTabScoreViewByJobId": {
+                    "song-1": "both",
+                    "song-2": "tab",
+                    "song-3": "invalid",
+                    "song-4": "staff"
+                }
+            }
+        });
+
+        let (merged, _) = merge_practice_documents(&local, &remote);
+        let views = merged["trackStudio"]["syncedTabScoreViewByJobId"]
+            .as_object()
+            .expect("syncedTabScoreViewByJobId object");
+        assert_eq!(
+            views.get("song-1").and_then(serde_json::Value::as_str),
+            Some("both")
+        );
+        assert_eq!(
+            views.get("song-2").and_then(serde_json::Value::as_str),
+            Some("staff")
+        );
+        assert_eq!(
+            views.get("song-4").and_then(serde_json::Value::as_str),
+            Some("staff")
+        );
+        assert!(!views.contains_key("song-3"));
+        assert!(!views.contains_key("__proto__"));
+        assert!(!views.contains_key("   "));
     }
 }

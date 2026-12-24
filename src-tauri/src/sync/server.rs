@@ -27,7 +27,7 @@ use crate::tracks::TracksEngineManager;
 use super::http::{
     HttpRequestHead, content_type_for_name, find_artwork_in_dir, http_json_request,
     is_safe_segment, percent_decode, read_bounded_body, read_http_request_head,
-    stream_body_to_file, stream_file_response, write_cors_preflight, write_json_response,
+    stream_body_to_file, stream_file_response, write_json_response,
 };
 use super::merge::{SyncMergeSummary, merge_practice_documents, merge_tab_libraries};
 use super::rig_assets::{
@@ -222,9 +222,15 @@ fn handle_lan_request(
     let Ok((head, mut reader)) = read_http_request_head(stream) else {
         return;
     };
-    if head.method == "OPTIONS" {
+    // LAN Sync is native-to-native only; reject cross-origin browser requests and CORS preflights.
+    if head.headers.contains_key("origin") || head.method == "OPTIONS" {
         let stream_ref = reader.into_inner();
-        write_cors_preflight(stream_ref);
+        write_json_response(
+            stream_ref,
+            403,
+            "Forbidden",
+            &json!({ "detail": "Cross-origin browser requests are not permitted on LAN sync." }),
+        );
         return;
     }
 

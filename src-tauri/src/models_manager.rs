@@ -48,7 +48,10 @@ pub fn is_jam_model_id(model_id: &str) -> bool {
 #[derive(Debug, Clone, Copy)]
 pub struct ModelFileSpec {
     pub rel_path: &'static str,
+    /// Ordered part URLs concatenated into the final file (single entry for normal files, `.part0`/`.part1` for splits).
     pub urls: &'static [&'static str],
+    /// Optional alternative full-file mirror URLs tried in order if `urls` fails.
+    pub fallback_urls: &'static [&'static str],
     pub inline_content: Option<&'static str>,
     pub sha256: Option<&'static str>,
     pub approx_bytes: u64,
@@ -134,6 +137,7 @@ const MRT3_SPM_FILE: ModelFileSpec = ModelFileSpec {
     urls: &[
         "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/spm.model",
     ],
+    fallback_urls: &[],
     inline_content: None,
     sha256: None,
     approx_bytes: 500_000,
@@ -143,6 +147,7 @@ const MRT3_VQ_FILE: ModelFileSpec = ModelFileSpec {
     urls: &[
         "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/pretrained_vector_quantizer.tflite",
     ],
+    fallback_urls: &[],
     inline_content: None,
     sha256: None,
     approx_bytes: 72_400_000,
@@ -152,6 +157,7 @@ const MRT3_MAPPER_FILE: ModelFileSpec = ModelFileSpec {
     urls: &[
         "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/mapper.tflite",
     ],
+    fallback_urls: &[],
     inline_content: None,
     sha256: None,
     approx_bytes: 86_200_000,
@@ -161,6 +167,7 @@ const MRT3_TEXT_ENCODER_FILE: ModelFileSpec = ModelFileSpec {
     urls: &[
         "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/text_encoder.tflite",
     ],
+    fallback_urls: &[],
     inline_content: None,
     sha256: None,
     approx_bytes: 418_700_000,
@@ -170,6 +177,7 @@ const MRT3_SS_STATE_FILE: ModelFileSpec = ModelFileSpec {
     urls: &[
         "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/spectrostream/spectrostream_encoder_step_state.safetensors",
     ],
+    fallback_urls: &[],
     inline_content: None,
     sha256: None,
     approx_bytes: 1_700_000,
@@ -179,6 +187,7 @@ const MRT3_SS_ENCODER_FILE: ModelFileSpec = ModelFileSpec {
     urls: &[
         "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/spectrostream/spectrostream_encoder_step.mlxfn",
     ],
+    fallback_urls: &[],
     inline_content: None,
     sha256: None,
     approx_bytes: 104_500_000,
@@ -199,6 +208,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 urls: &[
                     "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th",
                 ],
+                fallback_urls: &[],
                 inline_content: None,
                 sha256: None,
                 approx_bytes: 55_500_000,
@@ -206,6 +216,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
             ModelFileSpec {
                 rel_path: "htdemucs_6s.yaml",
                 urls: &[],
+                fallback_urls: &[],
                 inline_content: Some("models: ['5c90dfd2']\n"),
                 sha256: None,
                 approx_bytes: 24,
@@ -225,6 +236,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
             urls: &[
                 "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_4.onnx",
             ],
+            fallback_urls: &[],
             inline_content: None,
             sha256: None,
             approx_bytes: 58_700_000,
@@ -241,6 +253,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         files: &[ModelFileSpec {
             rel_path: "beat_this/beat_this-final0.ckpt",
             urls: &["https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt"],
+            fallback_urls: &[],
             inline_content: None,
             sha256: None,
             approx_bytes: 81_800_000,
@@ -259,6 +272,8 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 rel_path: "BS-Roformer-SW.ckpt",
                 urls: &[
                     "https://github.com/nomadkaraoke/python-audio-separator/releases/download/model-configs/BS-Roformer-SW.ckpt",
+                ],
+                fallback_urls: &[
                     "https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed/resolve/main/BS-Rofo-SW-Fixed.ckpt",
                 ],
                 inline_content: None,
@@ -270,6 +285,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 urls: &[
                     "https://github.com/nomadkaraoke/python-audio-separator/releases/download/model-configs/BS-Roformer-SW.yaml",
                 ],
+                fallback_urls: &[],
                 inline_content: None,
                 sha256: Some(BS_ROFORMER_SW_YAML_SHA256),
                 approx_bytes: 2_800,
@@ -289,6 +305,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
             urls: &[
                 "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/model_bs_roformer_ep_317_sdr_12.9755.ckpt",
             ],
+            fallback_urls: &[],
             inline_content: None,
             sha256: None,
             approx_bytes: 639_600_000,
@@ -314,6 +331,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 urls: &[
                     "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-variants-v1/mrt3_q8_cb8_state.safetensors",
                 ],
+                fallback_urls: &[],
                 inline_content: None,
                 sha256: Some(EXPORTED_STATE_SHA256),
                 approx_bytes: 23_083_511,
@@ -324,6 +342,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                     "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-variants-v1/mrt3_q8_cb8.mlxfn.part0",
                     "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-variants-v1/mrt3_q8_cb8.mlxfn.part1",
                 ],
+                fallback_urls: &[],
                 inline_content: None,
                 sha256: Some(Q8_CB8_MLXFN_SHA256),
                 approx_bytes: 2_686_031_141,
@@ -350,6 +369,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 urls: &[
                     "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-variants-v1/mrt3_q6_g64_state.safetensors",
                 ],
+                fallback_urls: &[],
                 inline_content: None,
                 sha256: Some(EXPORTED_STATE_SHA256),
                 approx_bytes: 23_083_511,
@@ -359,6 +379,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 urls: &[
                     "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-variants-v1/mrt3_q6_g64.mlxfn",
                 ],
+                fallback_urls: &[],
                 inline_content: None,
                 sha256: Some(Q6_MLXFN_SHA256),
                 approx_bytes: 2_116_183_337,
@@ -385,6 +406,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 urls: &[
                     "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-variants-v1/mrt3_mixed_d8_b5_state.safetensors",
                 ],
+                fallback_urls: &[],
                 inline_content: None,
                 sha256: Some(EXPORTED_STATE_SHA256),
                 approx_bytes: 23_083_511,
@@ -394,6 +416,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 urls: &[
                     "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-variants-v1/mrt3_mixed_d8_b5.mlxfn",
                 ],
+                fallback_urls: &[],
                 inline_content: None,
                 sha256: Some(MIXED_MLXFN_SHA256),
                 approx_bytes: 1_879_563_689,
@@ -420,6 +443,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 urls: &[
                     "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-q4-v1/mrt3_base_q4_g64_state.safetensors",
                 ],
+                fallback_urls: &[],
                 inline_content: None,
                 sha256: Some(EXPORTED_STATE_SHA256),
                 approx_bytes: 23_100_000,
@@ -429,6 +453,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 urls: &[
                     "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-q4-v1/mrt3_base_q4_g64.mlxfn",
                 ],
+                fallback_urls: &[],
                 inline_content: None,
                 sha256: Some(Q4_MLXFN_SHA256),
                 approx_bytes: 1_546_200_000,
@@ -455,6 +480,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 urls: &[
                     "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/models/mrt3_base/mrt3_base_state.safetensors",
                 ],
+                fallback_urls: &[],
                 inline_content: None,
                 sha256: None,
                 approx_bytes: 23_100_000,
@@ -464,6 +490,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 urls: &[
                     "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/models/mrt3_base/mrt3_base.mlxfn",
                 ],
+                fallback_urls: &[],
                 inline_content: None,
                 sha256: None,
                 approx_bytes: 2_687_000_000,
@@ -614,8 +641,9 @@ fn download_spec_files(
         let app_clone = app.clone();
         let id_owned = spec.id.to_string();
 
-        download_parts_verified(
+        download_file_with_mirrors(
             file.urls,
+            file.fallback_urls,
             &dest,
             file.sha256,
             file.approx_bytes,
@@ -649,6 +677,46 @@ fn download_spec_files(
     }
 
     Ok(())
+}
+
+/// Downloads `primary_parts` (concatenating multi-part splits) and falls back sequentially to
+/// full-file `fallback_urls` mirrors if the primary download or SHA-256 verification fails.
+fn download_file_with_mirrors<F>(
+    primary_parts: &[&str],
+    fallback_urls: &[&str],
+    dest: &Path,
+    expected_sha256: Option<&str>,
+    approx_bytes: u64,
+    mut on_progress: F,
+) -> Result<String, String>
+where
+    F: FnMut(u64, u64),
+{
+    let mut last_err = match download_parts_verified(
+        primary_parts,
+        dest,
+        expected_sha256,
+        approx_bytes,
+        &mut on_progress,
+    ) {
+        Ok(digest) => return Ok(digest),
+        Err(err) => err,
+    };
+
+    for mirror_url in fallback_urls {
+        match download_parts_verified(
+            &[*mirror_url],
+            dest,
+            expected_sha256,
+            approx_bytes,
+            &mut on_progress,
+        ) {
+            Ok(digest) => return Ok(digest),
+            Err(err) => last_err = err,
+        }
+    }
+
+    Err(last_err)
 }
 
 fn format_file_download_status(name: &str, rel_path: &str, index: usize, count: usize) -> String {
@@ -764,6 +832,20 @@ mod tests {
         assert!(roformer_sw.is_supported_on("linux", "x86_64"));
         assert_eq!(roformer_sw.files.len(), 2);
         assert!(roformer_sw.files.iter().all(|f| f.sha256.is_some()));
+        // Primary checkpoint must not concatenate mirrors into `urls`; secondary mirror belongs in `fallback_urls`.
+        assert_eq!(roformer_sw.files[0].urls.len(), 1);
+        assert_eq!(roformer_sw.files[0].fallback_urls.len(), 1);
+        for spec in LOCAL_MODEL_CATALOG {
+            for file in spec.files {
+                if file.urls.len() > 1 {
+                    assert!(
+                        file.urls.iter().all(|u| u.contains(".part")),
+                        "multi-URL `urls` in {} must only contain sequential .part splits, not mirrors",
+                        file.rel_path
+                    );
+                }
+            }
+        }
 
         let demucs = find_model_spec("htdemucs_6s").expect("demucs spec");
         assert!(demucs.is_supported_on("windows", "x86_64"));
@@ -832,6 +914,69 @@ mod tests {
         delete_model_files(&tmp, q4);
         assert!(!inspect_model_status(&tmp, q4).installed);
         assert!(!tmp.join("magenta-rt-v3").exists());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn download_file_with_mirrors_falls_back_when_primary_fails_and_verifies_sha256() {
+        use sha2::{Digest, Sha256};
+        use std::fmt::Write as _;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let payload = b"bs-roformer-verified-checkpoint-bytes";
+        let expected_sha =
+            Sha256::digest(payload)
+                .iter()
+                .fold(String::with_capacity(64), |mut acc, b| {
+                    let _ = write!(acc, "{b:02x}");
+                    acc
+                });
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock mirror server");
+        let port = listener.local_addr().expect("addr").port();
+        let server = thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut req_buf = [0u8; 1024];
+                let n = stream.read(&mut req_buf).expect("read req");
+                let req = String::from_utf8_lossy(&req_buf[..n]);
+                if req.starts_with("GET /primary ") {
+                    let resp = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = stream.write_all(resp.as_bytes());
+                } else {
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        payload.len()
+                    );
+                    let _ = stream.write_all(head.as_bytes());
+                    let _ = stream.write_all(payload);
+                }
+            }
+        });
+
+        let tmp = std::env::temp_dir().join(format!("gt-mirror-fallback-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).expect("mkdir");
+        let dest = tmp.join("model.ckpt");
+
+        let primary = format!("http://127.0.0.1:{port}/primary");
+        let fallback = format!("http://127.0.0.1:{port}/mirror");
+        let digest = download_file_with_mirrors(
+            &[primary.as_str()],
+            &[fallback.as_str()],
+            &dest,
+            Some(expected_sha.as_str()),
+            payload.len() as u64,
+            |_, _| {},
+        )
+        .expect("mirror fallback must succeed");
+
+        assert_eq!(digest, expected_sha);
+        assert_eq!(fs::read(&dest).expect("read dest"), payload);
+
+        server.join().expect("server thread");
         let _ = fs::remove_dir_all(&tmp);
     }
 }

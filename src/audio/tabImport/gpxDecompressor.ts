@@ -60,14 +60,20 @@ function readUint32LE(buf: Uint8Array, off: number): number {
   );
 }
 
+const MAX_BCFZ_DECOMPRESSED_BYTES = 64 * 1024 * 1024;
+
 /** Decompresses a `BCFZ` LZ77 bitstream into an uncompressed `BCFS` sector filesystem buffer. */
 export function decompressBcfz(bytes: Uint8Array): Uint8Array {
   if (bytes.length < 8) throw new Error('GPX BCFZ buffer is too short.');
   const expectedLen = readUint32LE(bytes, 4);
+  if (expectedLen > MAX_BCFZ_DECOMPRESSED_BYTES) {
+    throw new Error('GPX archive exceeds maximum allowed uncompressed size.');
+  }
+  const maxOutLen = Math.min(expectedLen + 4096, MAX_BCFZ_DECOMPRESSED_BYTES);
   const reader = new BitReader(bytes, 8);
   const out: number[] = [];
 
-  while (!reader.eof && out.length < expectedLen + 4096) {
+  while (!reader.eof && out.length < maxOutLen) {
     const flag = reader.readBit();
     if (flag === 1) {
       // Back-reference: wordSize (4 bits), offset (wordSize bits reversed), length (wordSize bits reversed)
@@ -75,6 +81,9 @@ export function decompressBcfz(bytes: Uint8Array): Uint8Array {
       const offset = reader.readBitsReversed(wordSize);
       const len = reader.readBitsReversed(wordSize);
       if (offset <= 0 || offset > out.length) break;
+      if (out.length + len > MAX_BCFZ_DECOMPRESSED_BYTES) {
+        throw new Error('GPX archive exceeds maximum allowed uncompressed size.');
+      }
       const start = out.length - offset;
       for (let i = 0; i < len; i++) {
         out.push(out[start + (i % offset)]!);
@@ -82,6 +91,9 @@ export function decompressBcfz(bytes: Uint8Array): Uint8Array {
     } else {
       // Literal run: length (2 bits reversed), then `len` raw bytes
       const len = reader.readBitsReversed(2);
+      if (out.length + len > MAX_BCFZ_DECOMPRESSED_BYTES) {
+        throw new Error('GPX archive exceeds maximum allowed uncompressed size.');
+      }
       const chunk = reader.readBytes(len);
       for (let i = 0; i < chunk.length; i++) out.push(chunk[i]!);
     }

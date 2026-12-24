@@ -116,7 +116,7 @@ export function ChordShapePicker({ groups, onChange, ...detail }: PickerProps) {
               className={styles.systemLink}
               href="https://www.tedgreene.com/teaching/v_system.asp"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
             >
               {t('chords.editor.vSystem')}
             </a>

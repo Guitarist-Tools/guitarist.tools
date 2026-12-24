@@ -132,6 +132,29 @@ def _is_generated_stem(directory: Path, stem: StemMetadata) -> bool:
     )
 
 
+_INVALID_FILENAME_CHARS = str.maketrans({ch: "_" for ch in '<>:"/\\|?*'})
+_WINDOWS_RESERVED_STEMS = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+    }
+)
+
+
+def sanitize_download_stem(filename: str) -> str:
+    """Return a cross-platform safe stem for Content-Disposition download filenames."""
+    raw_stem = Path(filename).stem
+    cleaned = "".join(ch for ch in raw_stem if ord(ch) >= 0x20).translate(_INVALID_FILENAME_CHARS)
+    cleaned = cleaned.strip(" .")
+    if not cleaned or cleaned.upper() in _WINDOWS_RESERVED_STEMS:
+        return "track"
+    return cleaned[:120]
+
+
 class JobStore:
     """Thread-safe SQLite store and per-job artifact directory manager."""
 
@@ -561,7 +584,7 @@ class JobStore:
         if not job.stems:
             raise StemNotFoundError(f"Job '{job_id}' has no stems available to download.")
 
-        zip_path = self.job_dir(job_id) / f"{Path(job.original_filename).stem}_stems.zip"
+        zip_path = self.job_dir(job_id) / f"{sanitize_download_stem(job.original_filename)}_stems.zip"
         with self._zip_lock(job_id):
             if zip_path.is_file() and zip_path.stat().st_size > 0:
                 return zip_path

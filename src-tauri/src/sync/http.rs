@@ -220,43 +220,117 @@ pub fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, String> 
 }
 
 /// Writes a JSON HTTP/1.1 response with CORS headers for local `WebView` access.
+const ALLOWED_WEBVIEW_ORIGINS: &[&str] = &[
+    "tauri://localhost",
+    "https://tauri.localhost",
+    "http://tauri.localhost",
+    "capacitor://localhost",
+    "http://localhost:5179",
+    "http://127.0.0.1:5179",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
+];
+
+/// Returns true only for exact Tauri `WebView` or local dev origins allowed to query local loopback servers.
+pub fn is_allowed_webview_origin(origin: &str) -> bool {
+    ALLOWED_WEBVIEW_ORIGINS.contains(&origin.trim())
+}
+
+/// Validates a `Host` header against loopback addresses (`127.0.0.1`, `localhost`, `[::1]`) and optional port.
+pub fn is_loopback_host(host: &str, expected_port: Option<u16>) -> bool {
+    let trimmed = host.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let (hostname, port_part) = if let Some(rest) = trimmed.strip_prefix('[') {
+        let Some((addr, after)) = rest.split_once(']') else {
+            return false;
+        };
+        let port = match after {
+            "" => None,
+            s => s.strip_prefix(':'),
+        };
+        if !after.is_empty() && port.is_none() {
+            return false;
+        }
+        (addr, port)
+    } else if let Some((name, port)) = trimmed.rsplit_once(':') {
+        (name, Some(port))
+    } else {
+        (trimmed, None)
+    };
+
+    if !matches!(hostname, "127.0.0.1" | "localhost" | "::1") {
+        return false;
+    }
+    match (port_part, expected_port) {
+        (None, _) => true,
+        (Some(raw_port), Some(expected)) => raw_port.parse::<u16>().ok() == Some(expected),
+        (Some(raw_port), None) => raw_port.parse::<u16>().is_ok(),
+    }
+}
+
+fn cors_header_block(cors_origin: Option<&str>) -> String {
+    cors_origin.map_or_else(String::new, |origin| {
+        format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n")
+    })
+}
+
+/// Writes an HTTP/1.1 JSON response without CORS headers (for native-to-native LAN sync).
 pub fn write_json_response(
     stream: &mut TcpStream,
     status: u16,
     reason: &str,
     payload: &impl serde::Serialize,
 ) {
+    write_json_response_cors(stream, status, reason, payload, None);
+}
+
+/// Writes an HTTP/1.1 JSON response, optionally echoing an allowlisted CORS `Origin`.
+pub fn write_json_response_cors(
+    stream: &mut TcpStream,
+    status: u16,
+    reason: &str,
+    payload: &impl serde::Serialize,
+    cors_origin: Option<&str>,
+) {
     let body = serde_json::to_vec(payload).unwrap_or_else(|_| b"{}".to_vec());
-    write_bytes_response(
+    write_bytes_response_cors(
         stream,
         status,
         reason,
         "application/json; charset=utf-8",
         &body,
+        cors_origin,
     );
 }
 
-/// Writes an empty `204 No Content` CORS preflight response.
-pub fn write_cors_preflight(stream: &mut TcpStream) {
-    let head = concat!(
-        "HTTP/1.1 204 No Content\r\n",
-        "Access-Control-Allow-Origin: *\r\n",
-        "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n",
-        "Access-Control-Allow-Headers: Authorization, Content-Type, Range\r\n",
-        "Content-Length: 0\r\n",
-        "Connection: close\r\n\r\n"
+/// Writes an empty `204 No Content` CORS preflight response for an explicitly allowlisted origin.
+pub fn write_cors_preflight_for_origin(stream: &mut TcpStream, origin: &str) {
+    let head = format!(
+        "HTTP/1.1 204 No Content\r\n\
+         Access-Control-Allow-Origin: {origin}\r\n\
+         Vary: Origin\r\n\
+         Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n\
+         Access-Control-Allow-Headers: Authorization, Content-Type, Range\r\n\
+         Content-Length: 0\r\n\
+         Connection: close\r\n\r\n"
     );
     let _ = stream.write_all(head.as_bytes());
 }
 
-/// Writes a raw binary HTTP/1.1 response.
-pub fn write_bytes_response(
+/// Writes a raw binary HTTP/1.1 response, optionally echoing an allowlisted CORS `Origin`.
+pub fn write_bytes_response_cors(
     stream: &mut TcpStream,
     status: u16,
     reason: &str,
     content_type: &str,
     body: &[u8],
+    cors_origin: Option<&str>,
 ) {
+    let cors = cors_header_block(cors_origin);
     let head = format!(
         "HTTP/1.1 {status} {reason}\r\n\
          Content-Type: {content_type}\r\n\
@@ -264,7 +338,7 @@ pub fn write_bytes_response(
          Cache-Control: no-store, no-cache, must-revalidate\r\n\
          Pragma: no-cache\r\n\
          Accept-Ranges: bytes\r\n\
-         Access-Control-Allow-Origin: *\r\n\
+         {cors}\
          Connection: close\r\n\r\n",
         body.len()
     );
@@ -273,28 +347,41 @@ pub fn write_bytes_response(
     }
 }
 
-/// Streams a file from disk with optional HTTP `Range: bytes=start-end` support (for iOS `WebKit` audio).
+/// Streams a file from disk without CORS headers (for native-to-native LAN sync).
 pub fn stream_file_response(
     stream: &mut TcpStream,
     path: &Path,
     content_type: &str,
     range_header: Option<&str>,
 ) {
+    stream_file_response_cors(stream, path, content_type, range_header, None);
+}
+
+/// Streams a file from disk with optional HTTP `Range: bytes=start-end` support and allowlisted CORS `Origin`.
+pub fn stream_file_response_cors(
+    stream: &mut TcpStream,
+    path: &Path,
+    content_type: &str,
+    range_header: Option<&str>,
+    cors_origin: Option<&str>,
+) {
     let Ok(mut file) = File::open(path) else {
-        write_json_response(
+        write_json_response_cors(
             stream,
             404,
             "Not Found",
             &serde_json::json!({ "detail": "File not found" }),
+            cors_origin,
         );
         return;
     };
     let Ok(meta) = file.metadata() else {
-        write_json_response(
+        write_json_response_cors(
             stream,
             500,
             "Internal Server Error",
             &serde_json::json!({ "detail": "Failed reading file metadata" }),
+            cors_origin,
         );
         return;
     };
@@ -310,6 +397,7 @@ pub fn stream_file_response(
         end.saturating_sub(start) + 1
     };
 
+    let cors = cors_header_block(cors_origin);
     let mut head = format!(
         "HTTP/1.1 {status} {reason}\r\n\
          Content-Type: {content_type}\r\n\
@@ -317,7 +405,7 @@ pub fn stream_file_response(
          Cache-Control: no-store, no-cache, must-revalidate\r\n\
          Pragma: no-cache\r\n\
          Accept-Ranges: bytes\r\n\
-         Access-Control-Allow-Origin: *\r\n"
+         {cors}"
     );
     if status == 206 {
         use std::fmt::Write as _;

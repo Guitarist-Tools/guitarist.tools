@@ -63,9 +63,14 @@ export type SymmetricScaleId = 'whole-tone' | 'diminished-hw' | 'diminished-wh';
 export type PentatonicVariantId = 'major' | 'minor' | 'ryukyu' | 'inaka-bushi' | 'iwato' | 'kumoi';
 export type BebopBluesVariantId = 'dominant-bebop' | 'major-bebop' | 'major-blues' | 'minor-blues';
 export type AccidentalStyle = 'auto' | 'sharps' | 'flats';
+export type ChordChartView = 'fingerings' | 'staff' | 'grand';
 
 export function normalizeAccidentalStyle(value: unknown): AccidentalStyle {
   return value === 'sharps' || value === 'flats' ? value : 'auto';
+}
+
+export function normalizeChordChartView(value: unknown): ChordChartView {
+  return value === 'staff' || value === 'grand' ? value : 'fingerings';
 }
 
 export interface GallopExercisePrefs {
@@ -227,6 +232,7 @@ export interface ExercisePreferences {
   readonly chords: {
     readonly showFourNoteSources: boolean;
     readonly accidentalStyle: AccidentalStyle;
+    readonly chartView: ChordChartView;
   };
   readonly scaleExplorer: ScaleExplorerPrefs;
   readonly bassPatterns: BassPatternsPrefs;
@@ -318,7 +324,7 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     autoAdvance: false,
     heatmapScope: 'ALL',
   },
-  chords: { showFourNoteSources: true, accidentalStyle: 'auto' },
+  chords: { showFourNoteSources: true, accidentalStyle: 'auto', chartView: 'fingerings' },
   scaleExplorer: {
     category: 'families',
     parentRootPc: 0,
@@ -898,6 +904,7 @@ export function normalizeExercisePreferences(raw: unknown, legacySubdivision: Su
     chords: {
       showFourNoteSources: src.chords?.showFourNoteSources !== false,
       accidentalStyle: normalizeAccidentalStyle(src.chords?.accidentalStyle),
+      chartView: normalizeChordChartView(src.chords?.chartView),
     },
     scaleExplorer: normalizeScaleExplorerPrefs(src.scaleExplorer),
     bassPatterns: normalizeBassPatternsPrefs(src.bassPatterns),

@@ -14,6 +14,17 @@ describe('exercisePrefs normalization', () => {
     expect(normalizeExercisePreferences('bad')).toEqual(DEFAULT_EXERCISE_PREFS);
   });
 
+  it('restores chord chart views and falls back to fingerings for older or invalid preferences', () => {
+    const restore = (chartView?: unknown) =>
+      normalizeExercisePreferences({ chords: { chartView, accidentalStyle: 'flats' } }).chords;
+
+    for (const view of ['fingerings', 'staff', 'grand']) {
+      expect(restore(view).chartView).toBe(view);
+    }
+    expect(restore().chartView).toBe('fingerings');
+    expect(restore('treble')).toMatchObject({ chartView: 'fingerings', accidentalStyle: 'flats' });
+  });
+
   it('preserves valid gallop, bending, legato, caged, tools, and tabPlayer preferences', () => {
     const normalized = normalizeExercisePreferences({
       gallop: {

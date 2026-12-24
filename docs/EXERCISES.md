@@ -72,9 +72,11 @@ In **Chord progression** or **Chords**, select a chord and open **Find a shape**
 
 ## Chord chart
 
-On phones in portrait mode, open **Controls** first. Switch **Fingerings** to **Treble staff** on guitar or **Bass staff** on bass. Both read an octave above the sounding notes. **Grand staff** shows concert pitch split at middle C.
+On phones in portrait mode, open **Controls** first. The chart starts with **Fingerings** and remembers your last choice across exercises, practice sessions, and sequence previews.
 
-Each stack shows the current voicing without rhythm. Accidentals follow the chord spelling, including B♯ in G♯/B♯. Hover for sounding pitches or enable **Chord TAB** for string and fret positions. Reopening the exercise restores **Fingerings**.
+Choose **Treble staff** on guitar or **Bass staff** on bass. This option follows the instrument and reads an octave above the sounding notes. **Grand staff** shows concert pitch split at middle C.
+
+Each stack shows the current voicing without rhythm. Accidentals follow the chord spelling, including B♯ in G♯/B♯. Hover for sounding pitches or enable **Chord TAB** for string and fret positions.
 
 ## Studies to try
 

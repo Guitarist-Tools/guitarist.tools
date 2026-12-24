@@ -55,6 +55,29 @@ async function expectAlignedVoicings(panel: Locator, axis: 'left' | 'top') {
     .every(region => region.scrollWidth <= region.clientWidth + 1))).toBe(true);
 }
 
+test('remembers the chord chart view across sequence previews, exercises and reloads', async ({ page }) => {
+  const { errors } = await open(page);
+  const view = page.getByRole('combobox', { name: 'Chord chart' });
+  const chart = page.getByRole('group', { name: 'Chord chart' });
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(view).toHaveValue('fingerings');
+  await view.selectOption({ label: 'Treble staff' });
+  await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+
+  await gotoAppRoute(page, '#/exercises?tab=study-guitar-giant-steps');
+  await expect(view).toHaveValue('staff');
+  await expect(chart.locator('.abcjs-clef')).toHaveCount(1);
+  await view.selectOption({ label: 'Grand staff' });
+  await page.reload();
+  await expect(view).toHaveValue('grand');
+  await expect(chart.locator('.abcjs-clef')).toHaveCount(2);
+  await view.selectOption({ label: 'Fingerings' });
+  await page.reload();
+  await expect(view).toHaveValue('fingerings');
+  await expect(chart.locator('[data-start-fret]').first()).toBeVisible();
+  errors.assertClean();
+});
+
 test('fits twelve chords into two rows on a wide screen and aligns proposals by bar', async ({ page }) => {
   await page.setViewportSize({ width: 1855, height: 998 });
   const { errors, show, panel, button } = await open(page, '#/chords', 4);

@@ -757,6 +757,12 @@
     color: var(--tab-ink);
   }
 
+  .measureTimeBadge::before {
+    content: '·';
+    margin-inline-end: 0.35em;
+    color: var(--tab-label);
+  }
+
   .measureTimeBadge,
   .measureTempoTag {
     flex-shrink: 0;

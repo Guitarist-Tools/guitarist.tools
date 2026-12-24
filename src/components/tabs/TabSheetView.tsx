@@ -2,6 +2,8 @@ import { useSavedTunings } from '../../state/practiceContext';
 import { useI18n } from '../../i18n/useI18n';
 import { memo, startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { TabBar, TabColumn } from '../../domain/tabModel';
+import type { TabScoreView } from '../../domain/tabScoreView';
+import { TabStaffClef, TabStaffMeasure } from './TabStaff';
 import { resolveTabBarNumber, tabTimeSignatureLabel } from '../../domain/tabBars';
 import {
   computeBarColumnGeometry,
@@ -41,6 +43,9 @@ const SHEET_BASE_ROW_HEIGHT_PX = 13.12; // matches --staff-row: 0.82rem
 const SHEET_STAFF_PADDING_X_PX = 2; // matches padding-inline: 0.12rem
 
 interface TabSheetViewProps {
+  scoreView?: TabScoreView;
+  instrument?: 'guitar' | 'bass';
+  capo?: number;
   revealBarRef?: React.Ref<(barIndex: number) => void>;
   bars: readonly TabBar[];
   bpm: number;
@@ -171,8 +176,10 @@ function getBarLoopSlice(
 }
 
 interface MemoMeasureProps extends TabTieNeighbors {
+  staff?: PackedTabSystem['staff'];
   bar: TabBar;
-  previousBar?: TabBar;
+  timeSignature?: string;
+  isOpeningBar: boolean;
   barWidthPx: number;
   zoom: number;
   nextBarFirstCol?: TabColumn;
@@ -272,8 +279,10 @@ function LoopHandleButton({
  * or live match state changes — skipping all 250+ unaffected measures during drag!
  */
 const TabMeasureView = memo(function TabMeasureView({
+  staff,
   bar,
-  previousBar,
+  timeSignature,
+  isOpeningBar,
   barWidthPx,
   zoom,
   nextBarFirstCol,
@@ -300,6 +309,7 @@ const TabMeasureView = memo(function TabMeasureView({
   onTapJumpToPos,
   ...tieNeighbors
 }: MemoMeasureProps) {
+  const showTab = staff?.scoreView !== 'staff';
   const pmSpans = useMemo(() => {
     const spans: Array<{ start: number; end: number }> = [];
     let spanStart = -1;
@@ -372,7 +382,6 @@ const TabMeasureView = memo(function TabMeasureView({
   );
 
   const barDisplayNum = bar.barNumber ?? bar.index + 1;
-  const timeSignature = tabTimeSignatureLabel(bar, previousBar);
   const barAriaLabel = [
     t('tabSheet.barAria', { bar: barDisplayNum }),
     bar.section,
@@ -418,8 +427,8 @@ const TabMeasureView = memo(function TabMeasureView({
         >
           {barDisplayNum}
         </button>
-        {/* The opening signature is already drawn beside the TAB clef. */}
-        {previousBar && timeSignature && (
+        {/* Staff systems already show changes beside the clef. */}
+        {!staff && !isOpeningBar && timeSignature && (
           <span className={`${styles.measureTimeBadge} mono-tabular`} aria-hidden="true">
             {timeSignature}
           </span>
@@ -455,6 +464,8 @@ const TabMeasureView = memo(function TabMeasureView({
           .filter(Boolean)
           .join(' ')}
         data-measure-bar={bar.index}
+        data-score-view={staff?.scoreView}
+        style={staff && { '--notation-height': staff.heightPx + 'px' } as CSSProperties}
         data-measure-steps={bar.columns.length}
         onPointerDown={(e) => {
           if (e.pointerType === 'touch' || e.button !== 0 || !loopEnabled || bar.columns.length > 0) return;
@@ -470,7 +481,10 @@ const TabMeasureView = memo(function TabMeasureView({
           onJumpToPos({ bar: bar.index, step });
         }}
       >
+        {staff && <TabStaffMeasure bar={bar} staff={staff} geometry={barGeom} nextBarFirstCol={nextBarFirstCol} />}
         <TabArticulationOverlay
+          labelsOnly={!showTab}
+          labelOffsetPx={showTab ? staff?.heightPx : 0}
           bar={bar}
           {...tieNeighbors}
           nextBarFirstCol={nextBarFirstCol}
@@ -593,8 +607,8 @@ const TabMeasureView = memo(function TabMeasureView({
           })()}
         </div>
 
-        {stringLabels.map((strLabel, sIdx) => (
-          <div key={`${sIdx}-${strLabel}`} className={styles.continuousStringLine}>
+        {showTab && stringLabels.map((strLabel, sIdx) => (
+          <div key={`${sIdx}-${strLabel}`} data-tab-strings className={styles.continuousStringLine}>
             <div className={styles.stringCells} style={colGridStyle}>
               {bar.columns.map((col, idx) => {
                 const note = col.notes.find((n) => n.stringIndex === sIdx);
@@ -644,7 +658,7 @@ const TabMeasureView = memo(function TabMeasureView({
           onJumpToPos({ bar: bar.index, step });
         }}
       >
-        <TabRhythmSvg
+        {showTab && <TabRhythmSvg
           columns={bar.columns}
           stepsPerBar={bar.stepsPerBar}
           beats={bar.beats}
@@ -653,7 +667,7 @@ const TabMeasureView = memo(function TabMeasureView({
           horizontalPaddingPx={SHEET_STAFF_PADDING_X_PX}
           zoom={zoom}
           className={styles.rhythmSvg}
-        />
+        />}
         {pmSpans.length > 0 && (
           <div className={styles.pmGrid} style={colGridStyle} role="group" aria-label={t('tabSheet.palmMutedSpansAria')}>
             {pmSpans.map((span) => (
@@ -764,11 +778,13 @@ const TabSystemRow = memo(function TabSystemRow({
     >
       <div
         className={`${styles.systemClef} ${sysIdx === 0 ? styles.systemClefFirst : ''}`}
+        style={sys.staff && { inlineSize: sys.staff.clefWidthPx }}
         aria-hidden="true"
       >
         <div className={styles.clefHeaderSpacer} />
         {sys.hasArticulations && <div className={styles.clefArtBand} />}
-        <div className={styles.clefStaff}>
+        {sys.staff && <TabStaffClef staff={sys.staff} />}
+        {sys.staff?.scoreView !== 'staff' && <div className={styles.clefStaff}>
           <div className={styles.clefLinesBackdrop}>
             {stringLabels.map((l, sIdx) => (
               <div key={`${sIdx}-${l}`} className={styles.clefLine} />
@@ -782,8 +798,8 @@ const TabSystemRow = memo(function TabSystemRow({
                 <span>B</span>
               </div>
               <div className={styles.timeSigStack}>
-                <span>{sys.bars[0]?.beats ?? 4}</span>
-                <span>{sys.bars[0]?.beatType ?? 4}</span>
+                <span>{sys.staff?.beats ?? sys.bars[0]?.beats ?? 4}</span>
+                <span>{sys.staff?.beatType ?? sys.bars[0]?.beatType ?? 4}</span>
               </div>
             </div>
           ) : (
@@ -795,7 +811,7 @@ const TabSystemRow = memo(function TabSystemRow({
               ))}
             </div>
           )}
-        </div>
+        </div>}
         <div className={styles.clefFooterSpacer} />
       </div>
 
@@ -822,9 +838,13 @@ const TabSystemRow = memo(function TabSystemRow({
           return (
             <TabMeasureView
               key={bar.index}
+              staff={sys.staff}
               bar={bar}
               {...tabTieNeighbors(sys, bPos)}
-              previousBar={allBars[globalPos - 1]}
+              isOpeningBar={globalPos === 0}
+              timeSignature={sys.staff
+                ? (bPos === 0 ? sys.staff.timeSignature : undefined)
+                : tabTimeSignatureLabel(bar, allBars[globalPos - 1])}
               barWidthPx={sys.barWidths[bPos] ?? 160}
               zoom={zoom}
               nextBarFirstCol={allBars[globalPos + 1]?.columns[0]}
@@ -864,6 +884,9 @@ const TabSystemRow = memo(function TabSystemRow({
  */
 export const TabSheetView = memo(function TabSheetView({
   bars,
+  scoreView = 'tab',
+  instrument = 'guitar',
+  capo = 0,
   bpm,
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
   activeCursor,
@@ -974,8 +997,8 @@ export const TabSheetView = memo(function TabSheetView({
   }, []);
 
   const systems = useMemo<readonly PackedTabSystem[]>(
-    () => packBarsIntoFixedSystems(bars, containerWidthPx, safeZoom),
-    [bars, containerWidthPx, safeZoom],
+    () => packBarsIntoFixedSystems(bars, containerWidthPx, safeZoom, undefined, { scoreView, instrument, capo }),
+    [bars, containerWidthPx, safeZoom, scoreView, instrument, capo],
   );
 
   const barToSystemIdx = useMemo(() => {

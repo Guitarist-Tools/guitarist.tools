@@ -40,7 +40,11 @@ async function openSyncedTabSong(page: Page) {
   await installDesktopHarness(page, {
     initialDocsByDir: {
       '/Users/test/GuitaristTools': {
-        practice: JSON.stringify({ version: 2, globalRigEnabled: true }),
+        practice: JSON.stringify({
+          version: 2,
+          globalRigEnabled: true,
+          trackStudio: { syncedTabScoreViewByJobId: { anotherSong: 'staff' } },
+        }),
         'tab-library': JSON.stringify(library),
       },
     },
@@ -51,6 +55,34 @@ async function openSyncedTabSong(page: Page) {
 
 const source = (page: Page) => page.getByRole('button', { name: /^Tab Source\b/ });
 const search = (page: Page) => page.getByRole('combobox', { name: 'Search tabs & folders…' });
+const scoreView = (page: Page, name: 'TAB' | 'Staff' | 'Both') =>
+  page.getByRole('radiogroup', { name: 'Score view' }).getByRole('radio', { name, exact: true });
+
+test('a synced song remembers its own score view across reloads', async ({ page }) => {
+  await openSyncedTabSong(page);
+  const measure = page.locator('[data-tab-scroll-viewport] [data-measure-bar="0"]');
+  const staff = measure.locator('svg[data-tab-staff]');
+  const strings = measure.locator('[data-tab-strings]').first();
+  const savedViews = () => page.evaluate(() => {
+    const docs = JSON.parse(sessionStorage.getItem('__gt_e2e_tauri_docs_v1') ?? '{}');
+    const practice = JSON.parse(docs['/Users/test/GuitaristTools']?.practice ?? '{}');
+    return practice.trackStudio?.syncedTabScoreViewByJobId;
+  });
+
+  await expect(scoreView(page, 'TAB')).toBeChecked();
+  await expect(strings).toBeVisible();
+  await expect(staff).toBeHidden();
+  await scoreView(page, 'Both').click();
+  await expect(staff).toBeVisible();
+  await expect(strings).toBeVisible();
+  await expect.poll(savedViews).toEqual({ anotherSong: 'staff', [MOCK_SONG_JOB_ID]: 'both' });
+  await page.reload();
+  await expect(scoreView(page, 'Both')).toBeChecked();
+  await expect(staff).toBeVisible();
+  await expect(strings).toBeVisible();
+  await scoreView(page, 'TAB').click();
+  await expect.poll(savedViews).toEqual({ anotherSong: 'staff', [MOCK_SONG_JOB_ID]: 'tab' });
+});
 
 test('browse folders and search across tracks without changing sync until confirmed', async ({ page }) => {
   await openSyncedTabSong(page);
@@ -111,6 +143,24 @@ test('browse folders and search across tracks without changing sync until confir
 
 test.describe('Phone TAB picker', () => {
   test.use({ viewport: { width: 393, height: 852 }, hasTouch: true });
+
+  test('the score view is available with the picker closed and survives expansion', async ({ page }) => {
+    await openSyncedTabSong(page);
+    await expect(source(page)).toBeHidden();
+    await scoreView(page, 'Staff').tap();
+    const measure = page.locator('[data-tab-scroll-viewport] [data-measure-bar="0"]');
+    await expect(measure.locator('svg[data-tab-staff]')).toBeVisible();
+    await expect(measure.locator('[data-tab-strings]')).toHaveCount(0);
+    const beat = measure.locator('[data-col-step="2"]');
+    await beat.tap();
+    await expect(beat).toHaveAttribute('data-playhead', 'true');
+    await page.getByRole('button', { name: 'Expand tab view' }).tap();
+    await expect(scoreView(page, 'Staff')).toBeChecked();
+    await scoreView(page, 'Both').tap();
+    await expect(measure.locator('svg[data-tab-staff]')).toBeVisible();
+    await expect(measure.locator('[data-tab-strings]')).toHaveCount(6);
+    await expect(beat).toHaveAttribute('data-playhead', 'true');
+  });
 
   test('the last search result clears mobile navigation and accepts a tap', async ({ page }) => {
     await openSyncedTabSong(page);

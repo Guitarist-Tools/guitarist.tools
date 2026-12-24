@@ -1,10 +1,12 @@
 import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { TabLoopRange, TabPos } from '../../audio/guitarSynth';
 import type { TabMaterial } from '../../domain/studies';
+import type { TabScoreView } from '../../domain/tabScoreView';
 import { formatTuningSummary } from '../../domain/tuning';
 import { useGlobalTabZoom } from '../../hooks/useGlobalTabZoom';
 import { useI18n } from '../../i18n/useI18n';
 import { useSavedTunings } from '../../state/practiceContext';
+import { TabScoreViewControl } from '../tabs/TabScoreViewControl';
 import { TabSheetView } from '../tabs/TabSheetView';
 import { TabZoomControl } from '../tabs/TabZoomControl';
 import { Card } from '../ui/Primitives';
@@ -16,6 +18,8 @@ const SCORE_SPACE_EPSILON_PX = 2;
 
 export interface StudyTabScoreCardProps {
   readonly tab: TabMaterial;
+  readonly scoreView?: TabScoreView;
+  readonly onScoreViewChange?: (view: TabScoreView) => void;
   readonly bpm: number;
   readonly activeCursor: TabPos | null;
   readonly subscribeCursor?: (listener: (pos: TabPos | null) => void) => () => void;
@@ -36,6 +40,8 @@ export interface StudyTabScoreCardProps {
  */
 export const StudyTabScoreCard = memo(function StudyTabScoreCard({
   tab,
+  scoreView = 'tab',
+  onScoreViewChange,
   bpm,
   activeCursor,
   subscribeCursor,
@@ -125,6 +131,7 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
         </div>
 
         <div className={styles.scoreHeaderRight}>
+          {onScoreViewChange && <TabScoreViewControl value={scoreView} onChange={onScoreViewChange} />}
           <TabZoomControl compact />
         </div>
       </div>
@@ -155,6 +162,9 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
           bars={tab.bars}
           bpm={Math.round(bpm)}
           tuning={tab.tuning}
+          scoreView={scoreView}
+          capo={tab.capo}
+          instrument={tab.instrument}
           activeCursor={activeCursor}
           subscribeCursor={subscribeCursor}
           matchMap={EMPTY_MATCH_MAP}

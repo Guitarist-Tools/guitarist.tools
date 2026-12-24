@@ -117,6 +117,7 @@ import {
   toggleSmartLegato,
 } from '../../domain/tabGp8Ops';
 import type { InstrumentFamily } from '../../domain/modes/types';
+import type { TabScoreView } from '../../domain/tabScoreView';
 import {
   DEFAULT_TAB_METRONOME,
   isPosInLoopRange,
@@ -133,6 +134,7 @@ import { usePractice } from '../../state/store';
 import { clampSyncedTabZoom, DEFAULT_SYNCED_TAB_ZOOM } from '../../domain/trackStudioPrefs';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { TabZoomControl } from '../tabs/TabZoomControl';
+import { TabScoreViewControl } from '../tabs/TabScoreViewControl';
 import { dismissAppToast, showAppToast } from '../ui/AppToast';
 import { Button, ModalDialog } from '../ui/Primitives';
 import { rebarScore, selectionMeter, wouldMoveSections, type SectionMode } from '../../domain/tabMeter';
@@ -252,6 +254,8 @@ function describeCursorCell(
 }
 
 export interface TabBuilderEditorProps {
+  scoreView?: TabScoreView;
+  onScoreViewChange?: (view: TabScoreView) => void;
   tabMeta?: {
     readonly tabId: string;
     readonly title: string;
@@ -312,6 +316,8 @@ function useScoreHistory() {
 function TrackEditor({
   history,
   compact,
+  scoreView = 'tab',
+  onScoreViewChange,
   tabMeta,
   bars,
   backingTracks,
@@ -2694,12 +2700,16 @@ function TrackEditor({
             <span aria-hidden="true">·</span>
             <span className="mono-tabular">{t('syncedTab.barsCount', { count: bars.length })}</span>
           </span>
-          <span className={styles.canvasHeaderZoom}>
-            <TabZoomControl compact />
-          </span>
+          <div className={styles.canvasHeaderControls}>
+            {onScoreViewChange && <TabScoreViewControl value={scoreView} onChange={onScoreViewChange} />}
+            <TabZoomControl compact className={styles.canvasHeaderZoom} />
+          </div>
         </div>
         <TabBuilderCanvas
           studyLayout={compact === 'study'}
+          scoreView={scoreView}
+          capo={effectiveCapo}
+          instrument={activeTrackInstrument}
           zoom={tabZoom}
           id={canvasId}
           bars={bars}

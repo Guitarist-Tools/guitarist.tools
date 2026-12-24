@@ -1,0 +1,11 @@
+@layer components {
+  .control {
+    --control-height: max(1.875rem, var(--target-size));
+    display: inline-flex;
+    max-inline-size: 100%;
+  }
+
+  .control [role='radio'] {
+    padding-inline: var(--space-1);
+  }
+}

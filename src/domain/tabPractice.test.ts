@@ -17,7 +17,7 @@ describe('tab reader settings', () => {
     const initial = createInitialPracticeData();
     const settings: TabPracticeSettings = {
       click: false, backing: true, countIn: 0, loop: false, bpm: 110, speed: 75, metronome: pattern,
-      playbackRig: 'preset:user:1',
+      playbackRig: 'preset:user:1', scoreView: 'both',
       groupsByMeter: { '7/8': [3, 2, 2], '5/4': [2, 3] },
     };
     const first = applyTabPractice(initial, id, settings, now);
@@ -39,6 +39,20 @@ describe('tab reader settings', () => {
     expect(result.ok && result.data.tabPracticeById).toEqual(data.tabPracticeById);
     const legacy = parseBackup(serializeBackup(initial, library), data);
     expect(legacy.ok && legacy.data.tabPracticeById).toBeUndefined();
+  });
+
+  it('remembers notation independently for each tab, including an explicit return to TAB', () => {
+    const initial = createInitialPracticeData();
+    const first = applyTabPractice(initial, 'a', { scoreView: 'both', bpm: 90 }, now);
+    const second = applyTabPractice(first, 'b', { scoreView: 'staff' }, now);
+    const changed = applyTabPractice(second, 'a', { ...second.tabPracticeById?.a?.settings, scoreView: 'tab' }, now);
+    const restored = normalizePracticeData(JSON.parse(serializePracticeMetadata(changed)));
+    expect(restored.tabPracticeById?.a?.settings).toEqual({ scoreView: 'tab', bpm: 90 });
+    expect(restored.tabPracticeById?.b?.settings).toEqual({ scoreView: 'staff' });
+    expect(normalizeTabPractice({
+      a: { updatedAtIso: stamp, settings: { scoreView: 'other' } },
+      b: { updatedAtIso: stamp, settings: { scoreView: true, click: false } },
+    })).toEqual({ b: { updatedAtIso: stamp, settings: { click: false } } });
   });
 
   it('keeps explicit playback choices and ignores invalid rigs without losing the mix', () => {

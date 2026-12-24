@@ -12,6 +12,8 @@ export interface TabArticulationOverlayProps extends TabTieNeighbors {
   stringCount: number;
   zoom?: number;
   className?: string;
+  labelsOnly?: boolean;
+  labelOffsetPx?: number;
 }
 
 /**
@@ -31,6 +33,8 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
   stringCount,
   zoom = 1,
   className,
+  labelsOnly = false,
+  labelOffsetPx = 0,
 }: TabArticulationOverlayProps) {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const staffInnerW = Math.max(40, measureWidthPx - horizontalPaddingPx * 2);
@@ -72,7 +76,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
       aria-hidden="true"
     >
       {/* Sustain / Tie arcs (intra-bar and cross-barline) */}
-      {geom.ties.map((tie) => (
+      {!labelsOnly && geom.ties.map((tie) => (
         <path
           key={tie.key}
           d={tie.path}
@@ -85,7 +89,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
       ))}
 
       {/* Sweeping bend arrows with solid arrowheads & pitch labels */}
-      {geom.bends.map((bend) => (
+      {!labelsOnly && geom.bends.map((bend) => (
         <g key={bend.key}>
           {bend.curves.map((d, idx) => (
             <path
@@ -122,7 +126,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
       ))}
 
       {/* Pinch harmonic markers (`P.H.`) */}
-      {geom.harmonics.map((h) => (
+      {!labelsOnly && geom.harmonics.map((h) => (
         <text
           key={h.key}
           x={h.x}
@@ -137,7 +141,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
       ))}
 
       {/* Prominent sawtooth vibrato waves */}
-      {geom.vibratos.map((vib) => (
+      {!labelsOnly && geom.vibratos.map((vib) => (
         <path
           key={vib.key}
           d={vib.wavePath}
@@ -150,7 +154,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
       ))}
 
       {/* Legato hammer-on / pull-off slur arcs + bold H/P markers */}
-      {geom.legatos.map((leg) => (
+      {!labelsOnly && geom.legatos.map((leg) => (
         <g key={leg.key}>
           <path
             d={leg.slurPath}
@@ -173,7 +177,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
       ))}
 
       {/* Diagonal slide connectors */}
-      {geom.slides.map((slide) => (
+      {!labelsOnly && geom.slides.map((slide) => (
         <line
           key={slide.key}
           x1={slide.x1}
@@ -191,7 +195,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
         <text
           key={b.key}
           x={b.x}
-          y={b.y}
+          y={b.y - labelOffsetPx + (labelsOnly || labelOffsetPx ? (b.kind === 'annotation' ? 7 : 10) * safeZoom : 0)}
           textAnchor="middle"
           fontSize={
             b.kind === 'chord'
@@ -210,7 +214,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
       ))}
 
       {/* Brush / Arpeggio arrows beside chords */}
-      {geom.brushes.map((br) => {
+      {!labelsOnly && geom.brushes.map((br) => {
         const arrowTipY = br.direction === 'down' ? br.y2 : br.y1;
         const arrowBackY = br.direction === 'down' ? br.y2 - 4 * safeZoom : br.y1 + 4 * safeZoom;
         return (
@@ -233,7 +237,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
       })}
 
       {/* Tremolo picking slashes */}
-      {geom.tremoloSlashes.map((tr) => (
+      {!labelsOnly && geom.tremoloSlashes.map((tr) => (
         <g key={tr.key}>
           {Array.from({ length: tr.count }, (_, idx) => {
             const dy = idx * 2.5 * safeZoom;

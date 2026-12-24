@@ -1,11 +1,13 @@
 import { revisionTime } from './exerciseLibrary';
 import { validMeterGroups, validStudyClickPattern, type StudyClickPattern } from './studyValidation';
+import { isTabScoreView, type TabScoreView } from './tabScoreView';
 import type { PracticeData } from './types';
 
 export type TabPlaybackRig = 'global' | 'clean' | `preset:${string}`;
 
-/** Reader overrides shared by all parts of one saved tab. */
+/** Per-tab settings shared by all parts without revising the saved score. */
 export interface TabPracticeSettings {
+  scoreView?: TabScoreView;
   click?: boolean;
   backing?: boolean;
   /** Older tabs follow the global rig unless a playback choice is saved. */
@@ -41,6 +43,7 @@ function readSettings(raw: unknown, prior?: TabPracticeSettings | null): TabPrac
   if (raw === null) return null;
   if (!isRecord(raw)) return undefined;
   const result: TabPracticeSettings = {};
+  if (isTabScoreView(raw.scoreView)) result.scoreView = raw.scoreView;
   for (const key of ['click', 'backing', 'loop'] as const) {
     if (typeof raw[key] === 'boolean') result[key] = raw[key];
   }

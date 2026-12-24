@@ -795,6 +795,23 @@
     cursor: pointer;
   }
 
+  .measureStaff[data-score-view="both"] {
+    block-size: calc(var(--notation-height) + var(--string-count, 6) * var(--staff-row));
+  }
+
+  .measureStaff[data-score-view] .articulationOverlaySvg {
+    block-size: calc(var(--string-count, 6) * var(--staff-row));
+    inset-block-end: auto;
+  }
+
+  .measureStaff[data-score-view="both"] .articulationOverlaySvg {
+    inset-block-start: var(--notation-height);
+  }
+
+  .measureStaff[data-score-view="staff"] {
+    block-size: var(--notation-height);
+  }
+
   @media (forced-colors: active) {
     /* Use the system colors in the notation tokens, including the playhead shadow. */
     .measureStaff {
@@ -819,6 +836,16 @@
     background: transparent;
     border-inline-start: 1.25px solid var(--tab-line);
     border-inline-end: 2.5px solid var(--tab-ink);
+  }
+
+  .measureStaff[data-score-view="both"]::after,
+  .measureRepeatStart .measureStaff[data-score-view="both"]::before {
+    inset-block-start: calc(var(--notation-height) + var(--staff-inset));
+  }
+
+  .measureStaff[data-score-view="staff"]::after,
+  .measureRepeatStart .measureStaff[data-score-view="staff"]::before {
+    display: none;
   }
 
   .loopHint {

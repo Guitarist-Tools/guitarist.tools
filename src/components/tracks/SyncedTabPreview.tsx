@@ -3,6 +3,7 @@ import { memo, useCallback, useId, useMemo, useRef, useState, type CSSProperties
 import type { TabLoopRange, TabPos } from '../../audio/guitarSynth';
 import type { TabLibraryState } from '../../domain/tabBuilder';
 import { resolveTabBarCounter } from '../../domain/tabBars';
+import type { TabScoreView } from '../../domain/tabScoreView';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { clampSyncedTabZoom } from '../../domain/trackStudioPrefs';
 import { useIsPhone } from '../../hooks/useIsPhone';
@@ -17,6 +18,7 @@ import {
 } from '../../tracks/tabSyncMath';
 import type { TrackLoopRange } from '../../tracks/trackLoopMath';
 import type { PlaybackTimeListener } from '../../tracks/useMultiTrackAudio';
+import { TabScoreViewControl } from '../tabs/TabScoreViewControl';
 import { TabSheetView } from '../tabs/TabSheetView';
 import { TabZoomControl } from '../tabs/TabZoomControl';
 import { Badge, Button, Card } from '../ui/Primitives';
@@ -41,9 +43,11 @@ interface SyncedTabPreviewProps {
   readonly loopEnabled: boolean;
   readonly loopRange: TrackLoopRange | null;
   readonly tabZoom: number;
+  readonly scoreView: TabScoreView;
   readonly expanded: boolean;
   readonly userOffsetSec: number;
   readonly onTabZoomChange: (nextZoom: number) => void;
+  readonly onScoreViewChange: (view: TabScoreView) => void;
   readonly onExpandedChange: (expanded: boolean) => void;
   readonly onUserOffsetSecChange: (offsetSec: number) => void;
   readonly onSelectKey: (key: string) => void;
@@ -66,6 +70,7 @@ interface SyncedTabSheetContentProps {
   readonly tabLoopRange: TabLoopRange | null;
   readonly expanded: boolean;
   readonly tabZoom: number;
+  readonly scoreView: TabScoreView;
   readonly onDraftTabLoopChange: (next: TabLoopRange | null) => void;
   readonly onCommitTabLoopChange: (next: TabLoopRange) => void;
   readonly onJumpToPos: (pos: TabPos) => void;
@@ -92,6 +97,7 @@ const SyncedTabSheetContent = memo(function SyncedTabSheetContent({
   tabLoopRange,
   expanded,
   tabZoom,
+  scoreView,
   onDraftTabLoopChange,
   onCommitTabLoopChange,
   onJumpToPos,
@@ -163,6 +169,9 @@ const SyncedTabSheetContent = memo(function SyncedTabSheetContent({
           bars={tab.bars}
           bpm={tab.bpm}
           tuning={tab.tuning}
+          capo={tab.capo}
+          instrument={isBassTab ? 'bass' : 'guitar'}
+          scoreView={scoreView}
           activeCursor={null}
           subscribeCursor={subscribeCursor}
           matchMap={EMPTY_MATCH_MAP}
@@ -203,9 +212,11 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
   loopEnabled,
   loopRange,
   tabZoom,
+  scoreView,
   expanded,
   userOffsetSec,
   onTabZoomChange,
+  onScoreViewChange,
   onExpandedChange,
   onUserOffsetSecChange,
   onSelectKey,
@@ -324,6 +335,17 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
   const isBassSync = selectedTab?.instrument === 'bass' || selectedTab?.role === 'bass';
   const showControlsBar = !isPhone || mobileControlsOpen || !selectedTab;
   const hasBeatSyncFallback = !activeSync && fallbackBarTimings.length > 0;
+  const viewControls = (
+    <>
+      <TabScoreViewControl value={scoreView} onChange={onScoreViewChange} />
+      <TabZoomControl
+        zoom={safeTabZoom}
+        onZoomChange={onTabZoomChange}
+        showLabel={!isPhone}
+        compact={isPhone}
+      />
+    </>
+  );
 
   return (
     <Card className={styles.panel}>
@@ -459,13 +481,7 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
 
         {selectedTab && (
           <div className={styles.rightControls}>
-            {!isPhone && (
-              <TabZoomControl
-                zoom={safeTabZoom}
-                onZoomChange={onTabZoomChange}
-                showLabel
-              />
-            )}
+            {!isPhone && viewControls}
 
             <div className={styles.offsetGroup} role="group" aria-label={t('syncedTab.nudgeControlsAria')}>
               <span className={styles.selectLabel}>{t('syncedTab.syncNudge')}</span>
@@ -515,24 +531,25 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
           {isPhone && (
             <div className={styles.mobileZoomBar}>
               <span className={styles.mobileZoomLabel}>{selectedTab.trackName}</span>
-              <TabZoomControl zoom={safeTabZoom} onZoomChange={onTabZoomChange} compact />
+              {viewControls}
             </div>
           )}
           <SyncedTabSheetContent
-          tab={selectedTab}
-          barTimings={effectiveBarTimings}
-          userOffsetSec={userOffsetSec}
-          getCurrentTime={getCurrentTime}
-          subscribeTime={subscribeTime}
-          isPlaying={isPlaying}
-          loopEnabled={loopEnabled || tabLoopRange !== null}
-          tabLoopRange={tabLoopRange}
-          expanded={expanded}
-          tabZoom={safeTabZoom}
-          onDraftTabLoopChange={handleDraftTabLoopChange}
-          onCommitTabLoopChange={handleCommitTabLoopChange}
-          onJumpToPos={handleJumpToPos}
-        />
+            tab={selectedTab}
+            barTimings={effectiveBarTimings}
+            userOffsetSec={userOffsetSec}
+            getCurrentTime={getCurrentTime}
+            subscribeTime={subscribeTime}
+            isPlaying={isPlaying}
+            loopEnabled={loopEnabled || tabLoopRange !== null}
+            tabLoopRange={tabLoopRange}
+            expanded={expanded}
+            tabZoom={safeTabZoom}
+            scoreView={scoreView}
+            onDraftTabLoopChange={handleDraftTabLoopChange}
+            onCommitTabLoopChange={handleCommitTabLoopChange}
+            onJumpToPos={handleJumpToPos}
+          />
         </>
       ) : (
         <div className={styles.statusNote}>

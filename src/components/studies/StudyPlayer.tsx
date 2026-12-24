@@ -12,6 +12,7 @@ import { resolveStudyBarCounter } from '../../domain/tabBars';
 import type { TabBar } from '../../domain/tabModel';
 import { resolveTabPlaybackRig } from '../../domain/tabPlaybackRig';
 import type { TabPracticeSettings } from '../../domain/tabPractice';
+import type { TabScoreView } from '../../domain/tabScoreView';
 import { formatTuningSummary } from '../../domain/tuning';
 import { useHarmonicAnalysis } from '../../hooks/useHarmonicAnalysis';
 import { useIsPhone, useIsPhoneLandscape } from '../../hooks/useIsPhone';
@@ -144,6 +145,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const patchReader = useCallback((patch: TabPracticeSettings, deferSave = false) => {
     if (readerTabId) setTabPractice(readerTabId, { ...readerSettings, ...patch }, deferSave);
   }, [readerSettings, readerTabId, setTabPractice]);
+  const changeScoreView = useCallback((scoreView: TabScoreView) => patchReader({ scoreView }), [patchReader]);
   const readerScrollRef = useRef<((barIndex: number) => void) | null>(null);
   const [readerTick, setReaderTick] = useState<number>();
   const metronomePanelId = useId();
@@ -817,8 +819,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
         elapsedTicks={currentBar?.elapsedTicks} elapsedGroups={currentBar?.elapsedGroups}
         expanded={metronomeExpanded} onChange={handleMetronomePatternChange}>
         {readerTabId ? (
-          <Button variant="ghost" size="sm" icon="restart_alt" disabled={!readerSettings}
-            onClick={() => setTabPractice(readerTabId, null)}>{t('tabs.resetPractice')}</Button>
+          <Button variant="ghost" size="sm" icon="restart_alt"
+            disabled={!readerSettings || !Object.keys(readerSettings).some(key => key !== 'scoreView')}
+            onClick={() => setTabPractice(readerTabId, readerSettings?.scoreView ? { scoreView: readerSettings.scoreView } : null)}>
+            {t('tabs.resetPractice')}
+          </Button>
         ) : practicePattern && (
           <Button variant="ghost" size="sm" icon="restart_alt"
             aria-label={t('common.reset') + ' · ' + t('tools.metronome')}
@@ -1047,6 +1052,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       {showTab && displayedTab && (
         <StudyTabScoreCard
           tab={displayedTab}
+          scoreView={readerSettings?.scoreView}
+          onScoreViewChange={readerTabId ? changeScoreView : undefined}
           bpm={effectiveTempo}
           activeCursor={hybridActiveCursor}
           subscribeCursor={useDirectEngine ? directTab.subscribeCursor : undefined}

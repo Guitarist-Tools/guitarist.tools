@@ -43,6 +43,7 @@ Core practice tools, tabs, Rig Builder, and live audio work immediately with **z
 Splits any audio/video song locally into Vocals, Drums, Bass, Guitar, Piano, and Other stems with automatic tempo/beat mapping, synced tabs with draggable loop regions, and zero-dropout play-along video recording.
 
 - Open **Songs** and click **Install Extraction Engine** — downloads a self-contained Python 3.12 runtime and open-source stem/beat models automatically into your Desktop data folder.
+- In **Synced Tabs**, choose **TAB**, **Staff** or **Both** beside the zoom controls. Each song remembers its view independently of the tab in **My Tabs**.
 - **Linux GPU acceleration:** uses the pre-built SHA-256-verified CPU Studio Runtime Pack by default for fast setup. To install GPU-aware PyTorch wheels via `uv` instead, launch with `UV_TORCH_BACKEND=auto` (or e.g. `UV_TORCH_BACKEND=rocm7.2` / `cu130`) before setup; `cpu` keeps the pre-built pack.
 
 ### Scanned PDF Tab Import *(Optional)*

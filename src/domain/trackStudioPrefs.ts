@@ -10,6 +10,7 @@ import {
   SONG_SPEED_RAMP_BOUNDS,
   type SpeedRampConfig,
 } from './speedRamp';
+import { normalizeTabScoreView, type TabScoreView } from './tabScoreView';
 import type { Subdivision } from './types';
 
 export type TrackGuitarMixPreference = 'split' | 'combined';
@@ -113,6 +114,8 @@ export interface TrackStudioPreferences {
   readonly syncedTabOffsetByJobId: Readonly<Record<string, number>>;
   /** Per-song manually selected tab source key. */
   readonly syncedTabKeyByJobId: Readonly<Record<string, string>>;
+  /** Independent of the selected tab's reader view. */
+  readonly syncedTabScoreViewByJobId: Readonly<Record<string, TabScoreView>>;
   /** Per-song user-defined named markers and saved practice sections. */
   readonly songPracticeByJobId: Readonly<Record<string, SongPracticeMap>>;
   readonly trackMixByJobId: Readonly<Record<string, TrackMixPreset>>;
@@ -139,6 +142,7 @@ export const DEFAULT_TRACK_STUDIO_PREFS: TrackStudioPreferences = {
   fixedMetronomeByJobId: {},
   syncedTabOffsetByJobId: {},
   syncedTabKeyByJobId: {},
+  syncedTabScoreViewByJobId: {},
   songPracticeByJobId: {},
   trackMixByJobId: {},
 };
@@ -248,6 +252,7 @@ export function normalizeTrackStudioPreferences(raw: unknown): TrackStudioPrefer
       fixedMetronomeByJobId: {},
       syncedTabOffsetByJobId: {},
       syncedTabKeyByJobId: {},
+      syncedTabScoreViewByJobId: {},
       songPracticeByJobId: {},
       trackMixByJobId: {},
     };
@@ -293,6 +298,15 @@ export function normalizeTrackStudioPreferences(raw: unknown): TrackStudioPrefer
       if (typeof key === 'string' && key.trim().length > 0) {
         syncedTabKeyByJobId[jobId] = key;
       }
+    }
+  }
+
+  const syncedTabScoreViewByJobId: Record<string, TabScoreView> = {};
+  const views = candidate.syncedTabScoreViewByJobId;
+  if (views && typeof views === 'object' && !Array.isArray(views)) {
+    for (const [jobId, view] of Object.entries(views)) {
+      if (!jobId.trim() || jobId === '__proto__' || normalizeTabScoreView(view) !== view) continue;
+      syncedTabScoreViewByJobId[jobId] = view;
     }
   }
 
@@ -402,6 +416,7 @@ export function normalizeTrackStudioPreferences(raw: unknown): TrackStudioPrefer
     fixedMetronomeByJobId,
     syncedTabOffsetByJobId,
     syncedTabKeyByJobId,
+    syncedTabScoreViewByJobId,
     songPracticeByJobId,
     trackMixByJobId,
   };

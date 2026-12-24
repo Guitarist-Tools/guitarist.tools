@@ -39,7 +39,9 @@ A blank exercise starts with no modules, click or count-in. You can save just a 
 
 Use **Settings → General → Tempo nudge** to set the ± buttons in BPM or percent on this device. The default is 5 BPM. Nudges, **÷2** and **×2** change the base tempo and keep **Speed** at its current percentage.
 
-In **My Tabs → Reading view**, turn off **Play backing** to silence the written part and its effects. **Click**, count-in and live monitoring work independently.
+In **My Tabs**, choose **TAB**, **Staff** or **Both** above the score. The reader and editor remember your choice for all parts of that tab. **Reset practice settings** keeps the view.
+
+In **Reading view**, turn off **Play backing** to silence the written part and its effects. **Click**, count-in and live monitoring work independently.
 
 **Playback rig** defaults to **Follow global**. The part plays clean when the global rig is off and uses the live rig’s settings when it’s on. Choose **Clean** or a preset to override that sound for this tab without changing your live input. If a preset is missing on a paired device, the part plays clean until the preset is available.
 

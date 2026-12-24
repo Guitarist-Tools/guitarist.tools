@@ -74,6 +74,16 @@ describe('trackStudioPrefs', () => {
     expect(clampSyncedTabZoom(undefined as unknown as number)).toBe(DEFAULT_SYNCED_TAB_ZOOM);
   });
 
+  it('keeps an explicit TAB choice per song and ignores malformed score views', () => {
+    const restore = (syncedTabScoreViewByJobId: unknown) =>
+      normalizeTrackStudioPreferences({ syncedTabScoreViewByJobId }).syncedTabScoreViewByJobId;
+    expect(restore(undefined)).toEqual({});
+    expect(restore(['staff'])).toEqual({});
+    expect(restore({
+      a: 'staff', b: 'both', c: 'tab', d: 'invalid', '': 'staff', ['__proto__']: 'both',
+    })).toEqual({ a: 'staff', b: 'both', c: 'tab' });
+  });
+
   it('persists syncedTabsOpen, syncedTabsExpanded, smart metronome settings, and per-song sync offsets', () => {
     const prefs = normalizeTrackStudioPreferences({
       syncedTabsOpen: false,

@@ -80,7 +80,9 @@ export function estimateSystemRowHeightPx(
   const artPx = sys.hasArticulations
     ? (metrics?.artBandPx ?? ART_BAND_REM * safeZoom * ROOT_REM_PX)
     : 0;
-  const staffPx = safeStrings * (metrics?.staffRowPx ?? STAFF_ROW_REM * safeZoom * ROOT_REM_PX);
+  const stringsPx = sys.staff?.scoreView === 'staff' ? 0
+    : safeStrings * (metrics?.staffRowPx ?? STAFF_ROW_REM * safeZoom * ROOT_REM_PX);
+  const staffPx = stringsPx + (sys.staff?.heightPx ?? 0);
   const footerBasePx = metrics?.footerBasePx ?? FOOTER_BASE_REM * safeZoom * ROOT_REM_PX;
   const railPx = railCount * (metrics?.footerRailExtraPx ?? FOOTER_RAIL_EXTRA_REM * ROOT_REM_PX);
   const lyricPx = hasLyrics ? (metrics?.lyricExtraPx ?? LYRIC_RAIL_EXTRA_REM * ROOT_REM_PX) : 0;

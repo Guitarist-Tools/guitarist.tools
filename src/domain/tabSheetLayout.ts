@@ -1,4 +1,6 @@
 import type { TabBar, TabColumn } from './tabModel';
+import { layoutStaff, staffClefWidth, staffKey, type TabStaffLayout, type TabStaffOptions } from './tabStaffLayout';
+export type { TabStaffLayout } from './tabStaffLayout';
 
 export const COMPACT_CLEF_WIDTH_PX = 46;
 export const DEFAULT_SHEET_WIDTH_PX = 1040;
@@ -26,6 +28,7 @@ export interface BarColumnGeometry {
 }
 
 export interface PackedTabSystem {
+  readonly staff?: TabStaffLayout;
   readonly bars: readonly TabBar[];
   readonly barWidths: readonly number[];
   readonly startOffset: number;
@@ -205,11 +208,11 @@ export function minimumChordMeasureWidth(bars: readonly TabBar[]): number {
   return widest;
 }
 
-function systemHasArticulations(bars: readonly TabBar[]): boolean {
+function systemHasArticulations(bars: readonly TabBar[], withStaff: boolean): boolean {
   for (let i = 0; i < bars.length; i += 1) {
     const cols = bars[i]!.columns;
     for (let j = 0; j < cols.length; j += 1) {
-      if (cols[j]!.chordName) return true;
+      if (cols[j]!.chordName || (withStaff && (cols[j]!.annotation || cols[j]!.dynamic))) return true;
       const notes = cols[j]!.notes;
       for (let k = 0; k < notes.length; k += 1) {
         const note = notes[k]!;
@@ -248,44 +251,80 @@ export function computeUniformSystemMeasureWidth(
   return { barsPerSystem, measureWidthPx };
 }
 
-/**
- * Packs measures into uniform fixed-width system rows fitting `containerWidthPx` so every
- * measure in the tab has the exact same width regardless of how many notes it contains,
- * aligning barlines vertically across rows.
- */
+function notationWidth(bar: TabBar, zoom: number) {
+  const weight = computeBarColumnWeights(bar.columns).reduce((sum, w) => sum + w, 0);
+  return Math.ceil(Math.max(bar.anacrusis ? 62 : UNIFORM_MEASURE_MIN_WIDTH_PX, weight * 20 + 8) * zoom);
+}
+
+/** Uniform barlines across TAB rows. Notation also allows short pickups and meter changes. */
 export function packBarsIntoFixedSystems(
   bars: readonly TabBar[],
   containerWidthPx: number,
   zoom = 1,
   gutterWidthPx?: number,
+  view?: TabStaffOptions,
 ): PackedTabSystem[] {
   if (bars.length === 0) return [];
 
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-  const clefWidth = gutterWidthPx ?? Math.round(COMPACT_CLEF_WIDTH_PX * safeZoom);
+  const staff = view && view.scoreView !== 'tab' ? view : undefined;
+  const clefWidth = staff ? staffClefWidth(bars, safeZoom) : gutterWidthPx ?? Math.round(COMPACT_CLEF_WIDTH_PX * safeZoom);
   const safeContainer =
     Number.isFinite(containerWidthPx) && containerWidthPx > 0
       ? containerWidthPx
       : DEFAULT_SHEET_WIDTH_PX;
   const availableMeasuresWidth = Math.max(120, safeContainer - clefWidth);
   const standard = computeUniformSystemMeasureWidth(availableMeasuresWidth, safeZoom);
-  const minimum = minimumChordMeasureWidth(bars);
-  const barsPerSystem = minimum > standard.measureWidthPx
-    ? Math.max(1, Math.floor(availableMeasuresWidth / minimum))
-    : standard.barsPerSystem;
-  const measureWidthPx = Math.max(minimum, standard.measureWidthPx, Math.floor(availableMeasuresWidth / barsPerSystem));
-
+  const minimum = staff ? 0 : minimumChordMeasureWidth(bars);
   const systems: PackedTabSystem[] = [];
-  for (let startOffset = 0; startOffset < bars.length; startOffset += barsPerSystem) {
-    const rowBars = bars.slice(startOffset, startOffset + barsPerSystem);
-    const barWidths = rowBars.map(() => measureWidthPx);
+  let key = staffKey(bars[0]!);
+  let previousMeter: TabBar | undefined;
+  for (let startOffset = 0; startOffset < bars.length;) {
+    const initial = bars[startOffset]!;
+    const following = bars[startOffset + 1];
+    const meter = initial.anacrusis ? following ?? initial : initial;
+    let end = Math.min(bars.length, startOffset + standard.barsPerSystem);
+    let measureWidth = standard.measureWidthPx;
+    let pickupWidth = 0;
+    if (staff) {
+      key = staffKey(initial, key);
+      // Keep a shortened pickup with its full measure. A dense passage can
+      // reduce this row's capacity without widening every measure in the song.
+      if (initial.anacrusis) pickupWidth = Math.max(notationWidth(initial, safeZoom), staff.pickupMinWidthPx ?? 0);
+      end = startOffset;
+      let minWidth = 0;
+      while (end < bars.length) {
+        const bar = bars[end]!;
+        const count = end - startOffset + 1 - (pickupWidth ? 1 : 0);
+        if (end !== startOffset && (staffKey(bar, key) !== key ||
+          (bar.beats ?? 4) !== (meter.beats ?? 4) || (bar.beatType ?? 4) !== (meter.beatType ?? 4))) break;
+        const nextWidth = count ? Math.max(minWidth, notationWidth(bar, safeZoom)) : 0;
+        if (end > startOffset && pickupWidth + nextWidth * count > availableMeasuresWidth) break;
+        minWidth = nextWidth;
+        end++;
+      }
+      const available = availableMeasuresWidth - pickupWidth;
+      const capacity = end < bars.length
+        ? Math.max(1, end - startOffset - (pickupWidth ? 1 : 0))
+        : Math.max(1, Math.floor(available / Math.max(minWidth, 1)));
+      measureWidth = Math.max(minWidth, Math.floor(available / capacity));
+    } else if (minimum > measureWidth) {
+      const capacity = Math.max(1, Math.floor(availableMeasuresWidth / minimum));
+      end = Math.min(bars.length, startOffset + capacity);
+      measureWidth = Math.max(minimum, Math.floor(availableMeasuresWidth / capacity));
+    }
+    const rowBars = bars.slice(startOffset, end);
+    const barWidths = rowBars.map((_, i) => !i && pickupWidth ? pickupWidth : measureWidth);
     systems.push({
+      ...(staff && { staff: layoutStaff(rowBars, key, staff, clefWidth, safeZoom, meter, previousMeter) }),
       bars: rowBars,
       barWidths,
       startOffset,
-      hasArticulations: systemHasArticulations(rowBars),
+      hasArticulations: systemHasArticulations(rowBars, Boolean(staff)),
       gridTemplateColumns: barWidths.map((w) => `${w}px`).join(' '),
     });
+    previousMeter = meter;
+    startOffset = end;
   }
 
   return systems;

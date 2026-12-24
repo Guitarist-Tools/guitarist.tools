@@ -125,6 +125,7 @@
 
   .mobileZoomBar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
@@ -132,6 +133,7 @@
   }
 
   .mobileZoomLabel {
+    flex: 1 1 0;
     font-size: var(--text-xs);
     font-weight: var(--weight-medium);
     color: var(--text-secondary);
@@ -139,6 +141,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  @media (max-width: 360px) {
+    .mobileZoomLabel {
+      flex-basis: 100%;
+    }
   }
 
   /* Fixed-size compact 3-row viewport (measures never stretch; shows 3 full rows at once) */

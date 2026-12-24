@@ -497,7 +497,16 @@ def test_sanitize_download_stem_and_fixed_stems_zip_cache(tmp_path: Path) -> Non
     store.update_job(
         "job-win",
         status=JobStatus.COMPLETED,
-        stems=[StemMetadata(id="guitar", label="Guitar", filename="guitar.wav", format=OutputFormat.WAV)],
+        stems=[
+            StemMetadata(
+                id="guitar",
+                label="Guitar",
+                group="guitar",
+                filename="guitar.wav",
+                format=OutputFormat.WAV,
+                size_bytes=12,
+            )
+        ],
     )
     zip_path = store.build_stems_zip("job-win")
     assert zip_path.name == "Song_1___stems.zip"

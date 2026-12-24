@@ -3,11 +3,15 @@ import type { TabBar, TabColumn } from '../../domain/tabModel';
 import type { TabTieNeighbors } from '../../domain/tabSheetLayout';
 import { computeBarArticulationGeometry } from '../../domain/tabArticulationGeometry';
 
+const SCORE_BADGE_KINDS = new Set(['chord', 'annotation', 'dynamic']);
+
 export interface TabArticulationOverlayProps extends TabTieNeighbors {
   bar: TabBar;
+  prevBar?: TabBar | null;
   nextBarFirstCol?: TabColumn;
   measureWidthPx: number;
   horizontalPaddingPx: number;
+  leadingPaddingPx?: number;
   rowHeightPx: number;
   stringCount: number;
   zoom?: number;
@@ -22,6 +26,7 @@ export interface TabArticulationOverlayProps extends TabTieNeighbors {
  */
 export const TabArticulationOverlay = memo(function TabArticulationOverlay({
   bar,
+  prevBar,
   tieSourceBar,
   tieSourceWidthPx,
   tieTargetBar,
@@ -29,6 +34,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
   nextBarFirstCol,
   measureWidthPx,
   horizontalPaddingPx,
+  leadingPaddingPx = 0,
   rowHeightPx,
   stringCount,
   zoom = 1,
@@ -37,28 +43,40 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
   labelOffsetPx = 0,
 }: TabArticulationOverlayProps) {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-  const staffInnerW = Math.max(40, measureWidthPx - horizontalPaddingPx * 2);
+  const staffInnerW = Math.max(40, measureWidthPx - horizontalPaddingPx * 2 - leadingPaddingPx);
   const staffH = stringCount * rowHeightPx;
 
   const geom = useMemo(
     () =>
       computeBarArticulationGeometry(bar, staffInnerW, rowHeightPx, safeZoom, nextBarFirstCol, {
-        horizontalPaddingPx, tieSourceBar, tieSourceWidthPx, tieTargetBar, tieTargetWidthPx,
+        horizontalPaddingPx,
+        leadingPaddingPx,
+        prevBar,
+        tieSourceBar,
+        tieSourceWidthPx,
+        tieTargetBar,
+        tieTargetWidthPx,
       }),
-    [bar, nextBarFirstCol, rowHeightPx, safeZoom, staffInnerW, horizontalPaddingPx,
-      tieSourceBar, tieSourceWidthPx, tieTargetBar, tieTargetWidthPx],
+    [bar, prevBar, nextBarFirstCol, rowHeightPx, safeZoom, staffInnerW, horizontalPaddingPx,
+      leadingPaddingPx, tieSourceBar, tieSourceWidthPx, tieTargetBar, tieTargetWidthPx],
   );
 
+  const visibleBadges = labelsOnly
+    ? geom.badges.filter((b) => SCORE_BADGE_KINDS.has(b.kind))
+    : geom.badges;
+
   if (
-    geom.bends.length === 0 &&
-    geom.legatos.length === 0 &&
-    geom.vibratos.length === 0 &&
-    geom.slides.length === 0 &&
-    geom.ties.length === 0 &&
-    geom.harmonics.length === 0 &&
-    geom.badges.length === 0 &&
-    geom.brushes.length === 0 &&
-    geom.tremoloSlashes.length === 0
+    labelsOnly
+      ? visibleBadges.length === 0
+      : geom.bends.length === 0 &&
+        geom.legatos.length === 0 &&
+        geom.vibratos.length === 0 &&
+        geom.slides.length === 0 &&
+        geom.ties.length === 0 &&
+        geom.harmonics.length === 0 &&
+        visibleBadges.length === 0 &&
+        geom.brushes.length === 0 &&
+        geom.tremoloSlashes.length === 0
   ) {
     return null;
   }
@@ -71,7 +89,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
   return (
     <svg
       className={className}
-      viewBox={`${-horizontalPaddingPx} 0 ${staffInnerW + 2 * horizontalPaddingPx} ${staffH}`}
+      viewBox={`${-(horizontalPaddingPx + leadingPaddingPx)} 0 ${staffInnerW + 2 * horizontalPaddingPx + leadingPaddingPx} ${staffH}`}
       preserveAspectRatio="none"
       aria-hidden="true"
     >
@@ -191,27 +209,35 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
       ))}
 
       {/* GP8 expression badges (chords, dynamics, tap, trill, whammy, fades, annotations) */}
-      {geom.badges.map((b) => (
-        <text
-          key={b.key}
-          x={b.x}
-          y={b.y - labelOffsetPx + (labelsOnly || labelOffsetPx ? (b.kind === 'annotation' ? 7 : 10) * safeZoom : 0)}
-          textAnchor="middle"
-          fontSize={
-            b.kind === 'chord'
-              ? labelFontSize * 0.98
-              : b.kind === 'dynamic'
-                ? labelFontSize * 0.92
-                : labelFontSize * 0.82
-          }
-          fontStyle={b.kind === 'dynamic' || b.kind === 'trill' || b.kind === 'annotation' ? 'italic' : 'normal'}
-          fontWeight={b.kind === 'chord' || b.kind === 'dynamic' || b.kind === 'tap' ? 800 : 700}
-          fill="currentColor"
-          opacity={b.kind === 'annotation' ? 0.78 : 0.95}
-        >
-          {b.label}
-        </text>
-      ))}
+      {visibleBadges.map((b) => {
+        const isScoreBadge = SCORE_BADGE_KINDS.has(b.kind);
+        const shiftPx = isScoreBadge ? labelOffsetPx : 0;
+        const staffNudge =
+          isScoreBadge && (labelsOnly || labelOffsetPx > 0)
+            ? (b.kind === 'annotation' ? 7 : 10) * safeZoom
+            : 0;
+        return (
+          <text
+            key={b.key}
+            x={b.x}
+            y={b.y - shiftPx + staffNudge}
+            textAnchor="middle"
+            fontSize={
+              b.kind === 'chord'
+                ? labelFontSize * 0.98
+                : b.kind === 'dynamic'
+                  ? labelFontSize * 0.92
+                  : labelFontSize * 0.82
+            }
+            fontStyle={b.kind === 'dynamic' || b.kind === 'trill' || b.kind === 'annotation' ? 'italic' : 'normal'}
+            fontWeight={b.kind === 'chord' || b.kind === 'dynamic' || b.kind === 'tap' ? 800 : 700}
+            fill="currentColor"
+            opacity={b.kind === 'annotation' ? 0.78 : 0.95}
+          >
+            {b.label}
+          </text>
+        );
+      })}
 
       {/* Brush / Arpeggio arrows beside chords */}
       {!labelsOnly && geom.brushes.map((br) => {

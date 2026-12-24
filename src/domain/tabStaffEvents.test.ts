@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyBar } from './tabBuilder';
 import { computeBarColumnGeometry, packBarsIntoFixedSystems } from './tabSheetLayout';
 import { estimateSystemRowHeightPx } from './tabSheetVirtualization';
-import { STAFF_STEP, type TabStaffOptions } from './tabStaffLayout';
-import { tabStaffEvents } from './tabStaffEvents';
+import { barStaffLeadPaddingPx, STAFF_STEP, type TabStaffOptions } from './tabStaffLayout';
+import { barHasIncomingStaffTie, computeTupletLabelY, tabStaffEvents } from './tabStaffEvents';
 import type { TabBar } from './tabModel';
 
 const both: TabStaffOptions = { instrument: 'guitar', scoreView: 'both', capo: 0 };
@@ -92,5 +92,85 @@ describe('staff rows aligned to TAB', () => {
     const staff = score([bar], { ...both, scoreView: 'staff' })[0]!;
     expect(estimateSystemRowHeightPx(sys, 6, 1) - estimateSystemRowHeightPx(tab, 6, 1)).toBe(sys.staff!.heightPx);
     expect(estimateSystemRowHeightPx(staff, 6, 1)).toBeLessThan(estimateSystemRowHeightPx(sys, 6, 1));
+  });
+
+  it('ignores dead notes for accidental memory and chromatic collision respelling', () => {
+    const bar = createEmptyBar(0, 4, 4);
+    bar.columns[0]!.notes = [{ stringIndex: 2, fret: 1, midiNote: 56, dead: true }];
+    bar.columns[1]!.notes = [{ stringIndex: 2, fret: 1, midiNote: 56 }];
+    bar.columns[2]!.notes = [{ stringIndex: 2, fret: 0, midiNote: 55 }];
+    const events = tabStaffEvents(bar, score([bar])[0]!.staff!, computeBarColumnGeometry(bar.columns, 200));
+    expect(events[0]!.heads[0]!.accidental).toBe('');
+    expect(events[1]!.heads[0]!.accidental).toBe('^');
+    expect(events[2]!.heads[0]!.accidental).toBe('=');
+
+    const bar2 = createEmptyBar(0, 4, 4);
+    bar2.columns[0]!.notes = [{ stringIndex: 2, fret: 1, midiNote: 56, dead: true }];
+    bar2.columns[1]!.notes = [{ stringIndex: 2, fret: 0, midiNote: 55 }];
+    const events2 = tabStaffEvents(bar2, score([bar2])[0]!.staff!, computeBarColumnGeometry(bar2.columns, 200));
+    expect(events2[0]!.heads[0]!.accidental).toBe('');
+    expect(events2[1]!.heads[0]!.accidental).toBe('');
+  });
+
+  it('expands staff height to enclose tall stems, low leaps, and ascending tuplet digits', () => {
+    const highChord = createEmptyBar(0, 4, 8);
+    highChord.columns[0]!.notes = [
+      { stringIndex: 5, fret: 5, midiNote: 45, durationSteps: 2, tuplet: 3 },
+      { stringIndex: 0, fret: 5, midiNote: 69, durationSteps: 2, tuplet: 3 },
+    ];
+    highChord.columns[2]!.notes = [{ stringIndex: 0, fret: 12, midiNote: 76, durationSteps: 2, tuplet: 3 }];
+    highChord.columns[4]!.notes = [{ stringIndex: 0, fret: 15, midiNote: 79, durationSteps: 2, tuplet: 3 }];
+    const staff = score([highChord])[0]!.staff!;
+    const events = tabStaffEvents(highChord, staff, computeBarColumnGeometry(highChord.columns, 240));
+    const tupletY = computeTupletLabelY(events, 0, 3);
+    expect(staff.centerY).toBeGreaterThanOrEqual(13 - tupletY);
+    expect(tupletY).toBeLessThanOrEqual(events[2]!.top - 8);
+
+    const leap = createEmptyBar(0, 4, 8);
+    leap.columns[0]!.notes = [{ stringIndex: 0, fret: 15, midiNote: 79, durationSteps: 1 }];
+    leap.columns[1]!.notes = [{ stringIndex: 5, fret: 0, midiNote: 40, durationSteps: 1 }];
+    const leapStaff = score([leap])[0]!.staff!;
+    const leapEvents = tabStaffEvents(leap, leapStaff, computeBarColumnGeometry(leap.columns, 240));
+    expect(leapEvents[0]!.stemUp).toBe(false);
+    expect(leapStaff.heightPx - leapStaff.centerY).toBeGreaterThanOrEqual(8 + leapEvents[0]!.stemEnd - 1);
+  });
+
+  it('reserves inter-staff headroom only for TAB articulations in both mode and omits them in staff mode', () => {
+    const bendBar = createEmptyBar(0, 4, 8);
+    bendBar.columns[0]!.notes = [{ stringIndex: 1, fret: 14, midiNote: 73, durationSteps: 4, technique: 'b', bendSemitones: 2 }];
+    const plainBar = createEmptyBar(0, 4, 8);
+    plainBar.columns[0]!.notes = [{ stringIndex: 1, fret: 14, midiNote: 73, durationSteps: 4 }];
+
+    const bothBend = score([bendBar], both)[0]!;
+    const bothPlain = score([plainBar], both)[0]!;
+    const staffBend = score([bendBar], { ...both, scoreView: 'staff' })[0]!;
+
+    expect(bothBend.hasArticulations).toBe(false);
+    expect(bothBend.hasTabArticulations).toBe(true);
+    expect(staffBend.hasArticulations).toBe(false);
+    expect(estimateSystemRowHeightPx(bothBend, 6, 1)).toBeGreaterThan(estimateSystemRowHeightPx(bothPlain, 6, 1));
+  });
+
+  it('adds leading clearance for step-0 accidentals and repeat starts and rejects orphaned staff ties', () => {
+    const plain = createEmptyBar(0, 4, 8);
+    plain.columns[0]!.notes = [{ stringIndex: 2, fret: 0, midiNote: 55, durationSteps: 2 }];
+    const accidental = createEmptyBar(0, 4, 8);
+    accidental.columns[0]!.notes = [{ stringIndex: 2, fret: 1, midiNote: 56, durationSteps: 2 }];
+    const repeat = { ...createEmptyBar(0, 4, 8), repeatStart: true };
+    repeat.columns[0]!.notes = [{ stringIndex: 2, fret: 0, midiNote: 55, durationSteps: 2 }];
+
+    const plainStaff = score([plain])[0]!.staff!;
+    expect(barStaffLeadPaddingPx(plain, plainStaff)).toBe(0);
+    expect(barStaffLeadPaddingPx(accidental, plainStaff)).toBeGreaterThan(0);
+    expect(barStaffLeadPaddingPx(repeat, plainStaff)).toBeGreaterThan(0);
+
+    const tiedNote = { stringIndex: 2, fret: 0, midiNote: 55, durationSteps: 2, tied: true };
+    expect(barHasIncomingStaffTie(null, tiedNote)).toBe(false);
+    const restEnd = createEmptyBar(0, 4, 8);
+    restEnd.columns[0]!.notes = [{ stringIndex: 2, fret: 0, midiNote: 55, durationSteps: 2 }];
+    expect(barHasIncomingStaffTie(restEnd, tiedNote)).toBe(false);
+    const sustained = createEmptyBar(0, 4, 8);
+    sustained.columns[0]!.notes = [{ stringIndex: 2, fret: 0, midiNote: 55, durationSteps: 8 }];
+    expect(barHasIncomingStaffTie(sustained, tiedNote)).toBe(true);
   });
 });

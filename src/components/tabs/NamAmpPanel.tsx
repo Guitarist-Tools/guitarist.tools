@@ -241,11 +241,11 @@ export function NamAmpPanel({
                 {t('nam.hintDesktopPrefix')}
                 <strong>TONE3000…</strong>
                 {t('nam.hintDesktopMid')}
-                <a href="https://www.tone3000.com/" target="_blank" rel="noreferrer" className={styles.namLink}>
+                <a href="https://www.tone3000.com/" target="_blank" rel="noopener noreferrer" className={styles.namLink}>
                   TONE3000
                 </a>{' '}
                 /{' '}
-                <a href="https://tonehunt.org/" target="_blank" rel="noreferrer" className={styles.namLink}>
+                <a href="https://tonehunt.org/" target="_blank" rel="noopener noreferrer" className={styles.namLink}>
                   ToneHunt
                 </a>
                 .

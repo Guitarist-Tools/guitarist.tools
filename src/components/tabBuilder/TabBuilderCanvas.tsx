@@ -268,8 +268,9 @@ function resolveEditorStepAtClientPoint(
   if (!Number.isFinite(barIndex)) return null;
 
   const barObj = barByIndex.get(barIndex);
-  const width = Math.max(1, bestRect.width);
-  const ratio = Math.max(0, Math.min(0.9999, (clientX - bestRect.left) / width));
+  const leadPad = Number(bestEl.dataset.staffLead) || 0;
+  const width = Math.max(1, bestRect.width - leadPad);
+  const ratio = Math.max(0, Math.min(0.9999, (clientX - bestRect.left - leadPad) / width));
   const normalizedEdges = barObj
     ? computeBarColumnGeometry(barObj.columns, width).normalizedEdges
     : [];
@@ -518,18 +519,20 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       staffEls?.forEach((el) => {
         const barIndex = Number(el.dataset.barIdx);
         const stepsPerBar = Number(el.dataset.steps);
+        const leadPad = Number(el.dataset.staffLead) || 0;
         const rect = el.getBoundingClientRect();
         if (Number.isFinite(barIndex) && Number.isFinite(stepsPerBar) && rect.width > 0) {
           const barObj = barByIndex.get(barIndex);
+          const innerW = Math.max(1, rect.width - leadPad);
           const normalizedEdges = barObj
-            ? computeBarColumnGeometry(barObj.columns, rect.width).normalizedEdges
+            ? computeBarColumnGeometry(barObj.columns, innerW).normalizedEdges
             : [];
           boxes.push({
             barIndex,
             stepsPerBar,
             columns: barObj?.columns ?? [],
             normalizedEdges,
-            left: rect.left,
+            left: rect.left + leadPad,
             right: rect.right,
             top: rect.top,
             bottom: rect.bottom,
@@ -900,14 +903,15 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   const measuredStateRef = useRef<{
     cacheKey: string;
     heights: Map<number, number>;
+    staffHeights: Map<number, number>;
     measuredGapPx?: number;
-  }>({ cacheKey: '', heights: new Map() });
+  }>({ cacheKey: '', heights: new Map(), staffHeights: new Map() });
   const [measuredVersion, setMeasuredVersion] = useState(0);
 
   const virtualLayout = useMemo(() => {
     if (!shouldVirtualize) return null;
     const isFreshForLayout = measuredStateRef.current.cacheKey === layoutCacheKey;
-    const baseMetrics = getEditorVirtualRowMetrics(studyLayout, isCoarsePointer);
+    const baseMetrics = getEditorVirtualRowMetrics(studyLayout, isCoarsePointer, safeZoom);
     const metrics: VirtualSystemRowMetrics =
       isFreshForLayout && measuredStateRef.current.measuredGapPx !== undefined
         ? { ...baseMetrics, gapPx: measuredStateRef.current.measuredGapPx }
@@ -1102,8 +1106,28 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     if (!surface) return;
 
     if (measuredStateRef.current.cacheKey !== layoutCacheKey) {
-      measuredStateRef.current = { cacheKey: layoutCacheKey, heights: new Map() };
+      const staffHeights = new Map<number, number>();
+      for (let i = 0; i < systems.length; i += 1) {
+        staffHeights.set(
+          i,
+          (systems[i]!.staff?.heightPx ?? 0) + (systems[i]!.hasTabArticulations ? 1 : 0),
+        );
+      }
+      measuredStateRef.current = { cacheKey: layoutCacheKey, heights: new Map(), staffHeights };
       prevVirtualRenderRef.current = null;
+    } else {
+      // Evict only individual rows whose notation height changed (e.g. adding a ledger-line note),
+      // keeping measured heights for all untouched off-screen rows intact so scroll never jumps.
+      const { heights: cachedHeights, staffHeights } = measuredStateRef.current;
+      for (let i = 0; i < systems.length; i += 1) {
+        const nextStaffH =
+          (systems[i]!.staff?.heightPx ?? 0) + (systems[i]!.hasTabArticulations ? 1 : 0);
+        const prevStaffH = staffHeights.get(i);
+        if (prevStaffH !== undefined && prevStaffH !== nextStaffH) {
+          cachedHeights.delete(i);
+        }
+        staffHeights.set(i, nextStaffH);
+      }
     }
     const { heights } = measuredStateRef.current;
     let changed = false;
@@ -1178,7 +1202,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     if (changed) {
       setMeasuredVersion((v) => v + 1);
     }
-  }, [shouldVirtualize, virtualLayout, layoutCacheKey, renderStart, renderEnd, virtualTopSpacerPx, bars]);
+  }, [shouldVirtualize, virtualLayout, layoutCacheKey, renderStart, renderEnd, virtualTopSpacerPx, bars, systems]);
 
   // Keep imperative playhead bar-element cache synced with mounted virtual rows without
   // re-subscribing to `subscribePlayCursor` on scroll.
@@ -1515,6 +1539,9 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
               <div className={styles.clefTopSpacer} />
               {sys.hasArticulations && <div className={styles.clefArtBand} />}
               {sys.staff && <TabStaffClef staff={sys.staff} />}
+              {sys.staff?.scoreView === 'both' && sys.hasTabArticulations && (
+                <div className={styles.clefArtBand} />
+              )}
               {showTab && <div className={styles.clefStaff}>
                 <div className={styles.clefLinesBackdrop}>
                   {stringLabels.map((l, sIdx) => (
@@ -1576,6 +1603,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     key={bar.index}
                     canvasId={id}
                     bar={bar}
+                    prevBar={globalPos > 0 ? bars[globalPos - 1]! : null}
                     staff={sys.staff}
                     {...tabTieNeighbors(sys, barPosInSys)}
                     nextBarFirstCol={bars[globalPos + 1]?.columns[0]}
@@ -1583,12 +1611,15 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     stringLabels={stringLabels}
                     stringCount={tuning.stringCount}
                     barWidthPx={sys.barWidths[barPosInSys] ?? 160}
+                    leadPadPx={sys.barLeadPads?.[barPosInSys] ?? 0}
                     zoom={safeZoom}
                     studyRowHeight={studyLayout ? STUDY_ROW_PX : undefined}
                     hasArticulations={sys.hasArticulations}
+                    hasTabArticulations={Boolean(sys.hasTabArticulations)}
                     isLastBar={bar.index === bars.length - 1}
                     isSelectedBar={isCursorBar}
                     timeSigChanged={timeSigChanged}
+                    staffTimeSignature={barPosInSys === 0 ? sys.staff?.timeSignature : undefined}
                     cursorStep={cursorStep}
                     cursorString={cursorString}
                     playStep={playStep}

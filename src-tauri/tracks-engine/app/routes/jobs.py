@@ -39,7 +39,7 @@ from app.services.artwork import (
     save_uploaded_artwork,
 )
 from app.services.media import validate_filename
-from app.services.store import JobStore, utc_now_iso
+from app.services.store import JobStore, sanitize_download_stem, utc_now_iso
 from app.services.worker import EventBroker, JobWorker
 
 UPLOAD_CHUNK_BYTES = 1024 * 1024  # 1 MiB
@@ -61,11 +61,13 @@ class _StemExportResponse(Response):
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         with self._store.exporting_stems(self._job_id):
+            job = self._store.get_job(self._job_id)
             path = await run_in_threadpool(self._store.build_stems_zip, self._job_id)
+            download_name = f"{sanitize_download_stem(job.original_filename)}_stems.zip"
             response = FileResponse(
                 path,
                 media_type="application/zip",
-                filename=path.name,
+                filename=download_name,
                 headers={"Cache-Control": "no-store"},
             )
             await response(scope, receive, send)

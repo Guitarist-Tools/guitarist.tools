@@ -67,6 +67,17 @@ describe('TabBuilderCanvas scroll & pointer guards', () => {
     expect(buildVirtualLayoutCacheKey(sysA, false, true, 6)).not.toBe(baseKey);
     expect(buildVirtualLayoutCacheKey(sysA, false, false, 7)).not.toBe(baseKey);
     expect(buildVirtualLayoutCacheKey(sysRepacked, false, false, 6)).not.toBe(baseKey);
+
+    // Editing a note that changes one system's staff height must not wipe the global cache key
+    const sysStaffShort = [{ bars: [{ index: 0 }], staff: { heightPx: 82 } }];
+    const sysStaffTall = [{ bars: [{ index: 0 }], staff: { heightPx: 118 } }];
+    expect(buildVirtualLayoutCacheKey(sysStaffShort, false, false, 6)).toBe(
+      buildVirtualLayoutCacheKey(sysStaffTall, false, false, 6),
+    );
+
+    const zoomedDesktop = getEditorVirtualRowMetrics(false, false, 1.5);
+    expect(zoomedDesktop.staffRowPx).toBeCloseTo(13.44 * 1.5, 4);
+    expect(zoomedDesktop.artBandPx).toBeCloseTo(29.6 * 1.5, 4);
   });
 
   it('computes 0px scroll compensation on in-place edits and downward scrolls, and exact delta on upward mounts', () => {

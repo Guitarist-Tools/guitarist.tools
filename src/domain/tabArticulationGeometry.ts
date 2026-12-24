@@ -104,12 +104,19 @@ export function formatBendPitchLabel(bendSemitones?: number): string {
   return Number.isInteger(wholeSteps) ? String(wholeSteps) : wholeSteps.toFixed(1);
 }
 
-/** Returns true if a bar contains any above-staff articulation or expression marker. */
-export function barHasHeadroomArticulations(bar: TabBar): boolean {
+/** Returns true if a bar contains score-level markings (chords, annotations, dynamics, hairpins). */
+export function barHasScoreBadges(bar: TabBar): boolean {
   for (let i = 0; i < bar.columns.length; i += 1) {
     const col = bar.columns[i]!;
     if (col.chordName || col.annotation || col.dynamic || col.hairpin) return true;
-    const notes = col.notes;
+  }
+  return false;
+}
+
+/** Returns true if a bar contains TAB-anchored above-string articulations (bends, vibrato, H/P, harmonics, tap/trill/whammy/fade). */
+export function barHasTabArticulations(bar: TabBar): boolean {
+  for (let i = 0; i < bar.columns.length; i += 1) {
+    const notes = bar.columns[i]!.notes;
     for (let j = 0; j < notes.length; j += 1) {
       const n = notes[j]!;
       const tech = n.technique;
@@ -129,6 +136,11 @@ export function barHasHeadroomArticulations(bar: TabBar): boolean {
     }
   }
   return false;
+}
+
+/** Returns true if a bar contains any above-staff articulation or expression marker. */
+export function barHasHeadroomArticulations(bar: TabBar): boolean {
+  return barHasScoreBadges(bar) || barHasTabArticulations(bar);
 }
 
 function estimateFretHalfWidth(note: TabNote, zoom: number): number {
@@ -234,6 +246,9 @@ function buildCrossBarTiePath(
 
 interface BarlineLayout extends TabTieNeighbors {
   readonly horizontalPaddingPx: number;
+  readonly leadingPaddingPx?: number;
+  /** True preceding bar (across system wraps) or `null` on Bar 0; `undefined` preserves legacy standalone calls. */
+  readonly prevBar?: TabBar | null;
 }
 
 function tieSpan(note: TabNote, distance: number, zoom: number) {
@@ -291,27 +306,45 @@ export function computeBarArticulationGeometry(
   const tremoloSlashes: TremoloSlashGraphic[] = [];
 
   function addBarlineTies(side: 'in' | 'out', target?: TabColumn) {
-    if (!target) return;
+    if (!target || target.stepInBar !== 0) return;
     const held = target.notes.filter(note => note.tied && !note.dead);
     if (!held.length) return;
     const incoming = side === 'in';
+    if (incoming && layout?.prevBar === null) return;
     const padding = layout?.horizontalPaddingPx ?? 0;
+    const leadPad = layout?.leadingPaddingPx ?? 0;
     const adjacent = incoming ? layout?.tieSourceBar : layout?.tieTargetBar;
     const width = incoming ? layout?.tieSourceWidthPx : layout?.tieTargetWidthPx;
     const adjacentWidth = width === undefined ? staffInnerWidthPx : Math.max(40, width - 2 * padding);
     const adjacentCenters = adjacent && computeBarColumnGeometry(adjacent.columns, adjacentWidth).centers;
+    const wrappedPrev = incoming && !adjacent && layout?.prevBar ? layout.prevBar : undefined;
+    const wrappedPrevCenters =
+      wrappedPrev && computeBarColumnGeometry(wrappedPrev.columns, staffInnerWidthPx).centers;
     const source = incoming ? adjacent : bar;
     const sourceWidth = incoming ? adjacentWidth : staffInnerWidthPx;
     const sourceCenters = incoming ? adjacentCenters : colGeom.centers;
     const targetCenter = incoming ? colCenterX(0) : adjacentCenters?.[0];
-    const barline = incoming ? -padding : staffInnerWidthPx + padding;
+    const barline = incoming ? -(padding + leadPad) : staffInnerWidthPx + padding;
     // Both measures must choose the same side even if other voices enter or leave.
     const lowest = held.length > 1 ? Math.max(...held.map(note => note.stringIndex)) : -1;
     for (const note of held) {
       const left = source && sourceCenters
         ? outgoingTieSpan(source, sourceCenters, sourceWidth + padding, note, safeZoom)
         : undefined;
-      const right = targetCenter === undefined ? undefined : tieSpan(note, targetCenter + padding, safeZoom);
+      if (incoming && source && left === undefined) continue;
+      if (
+        incoming &&
+        wrappedPrev &&
+        wrappedPrevCenters &&
+        outgoingTieSpan(wrappedPrev, wrappedPrevCenters, staffInnerWidthPx + padding, note, safeZoom) ===
+          undefined
+      ) {
+        continue;
+      }
+      const right =
+        targetCenter === undefined
+          ? undefined
+          : tieSpan(note, targetCenter + padding + (incoming ? leadPad : 0), safeZoom);
       const localSpan = incoming ? right : left;
       if (localSpan === undefined) continue;
       ties.push({

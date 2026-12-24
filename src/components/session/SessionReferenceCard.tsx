@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import { formatTuningSummary, normalizeGuitarTuning } from '../../domain/tuning';
 import type { TabTrack } from '../../domain/tabModel';
+import { sanitizeReferenceUrl } from '../../domain/practiceNormalization';
 import type { WorkoutBlock } from '../../domain/types';
 import { useI18n } from '../../i18n/useI18n';
 import { useSavedTunings } from '../../state/practiceContext';
@@ -38,13 +39,20 @@ function CueList({ cues }: { readonly cues: readonly string[] }) {
 }
 
 function ReferenceLinks({ links }: { readonly links?: WorkoutBlock['links'] }) {
-  if (!links || links.length === 0) return null;
+  if (!Array.isArray(links) || links.length === 0) return null;
+  const safeLinks = links.flatMap((link) => {
+    if (!link || typeof link !== 'object') return [];
+    const href = sanitizeReferenceUrl(link.url);
+    const label = typeof link.label === 'string' ? link.label.trim() : '';
+    return href && label ? [{ href, label }] : [];
+  });
+  if (safeLinks.length === 0) return null;
   return (
     <div className={styles.linksRow}>
-      {links.map((link) => (
+      {safeLinks.map((link, idx) => (
         <a
-          key={link.url}
-          href={link.url}
+          key={`${link.href}-${idx}`}
+          href={link.href}
           target="_blank"
           rel="noopener noreferrer"
           className={styles.extLink}

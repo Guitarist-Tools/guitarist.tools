@@ -2,6 +2,7 @@ import type { TabBar } from './tabModel';
 import { tabTimeSignatureLabel } from './tabBars';
 import type { TabScoreView } from './tabScoreView';
 import { KEY_SIGNATURES } from './tabGp8Ops';
+import { computeTupletLabelY, tabStaffEvents } from './tabStaffEvents';
 import { pitchWriter } from './transcriptionScore';
 
 export interface TabStaffOptions {
@@ -50,18 +51,96 @@ export function staffClefWidth(bars: readonly TabBar[], zoom: number) {
   return Math.ceil((34 + 10 * signs + 12 * digits) * zoom);
 }
 
+/**
+ * Extra leading clearance (in zoomed px) before step 0 so repeat-start dots and
+ * step-0 accidentals never overlap the left barline, opening meter, or previous bar.
+ */
+export function barStaffLeadPaddingPx(
+  bar: TabBar,
+  staff: Pick<TabStaffLayout, 'key' | 'capo' | 'instrument' | 'zoom'>,
+): number {
+  const events = tabStaffEvents(bar, staff);
+  const first = events[0];
+  let leftExtent = 0;
+  if (first && first.step === 0 && first.heads.length > 0) {
+    const ordered = first.stemUp ? first.heads : [...first.heads].reverse();
+    const wideLeft = !first.stemUp && ordered.some((h, i) => i > 0 && h.y - ordered[i - 1]!.y <= STAFF_STEP);
+    const signRows: number[] = [];
+    let maxLane = -1;
+    for (const h of ordered) {
+      if (!h.accidental) continue;
+      let lane = 0;
+      while (lane < signRows.length && Math.abs(h.y - signRows[lane]!) < 6 * STAFF_STEP) lane++;
+      signRows[lane] = h.y;
+      maxLane = Math.max(maxLane, lane);
+    }
+    if (maxLane >= 0) {
+      const baseOffset = wideLeft ? (first.base === 128 ? 24.5 : 19.4) : first.base === 128 ? 12 : 10;
+      // Half accidental width (~4.2) + 2px breathing room left of the glyph.
+      leftExtent = Math.max(leftExtent, baseOffset + maxLane * 7 + 6.2);
+    } else if (wideLeft) {
+      leftExtent = Math.max(leftExtent, (first.base === 128 ? 22 : 15) + 2);
+    }
+  }
+  if (bar.repeatStart) {
+    // Repeat dots occupy up to +6.5 units right of the left barline; leave clearance to notehead/accidental.
+    leftExtent = Math.max(leftExtent + 8, 16);
+  }
+  if (leftExtent <= 10) return 0;
+  return Math.ceil((leftExtent - 10) * staff.zoom);
+}
+
+/** Structural equality check so memoized measures skip re-rendering when a system's staff layout is unchanged. */
+export function areStaffLayoutsEqual(a?: TabStaffLayout, b?: TabStaffLayout): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.scoreView === b.scoreView &&
+    a.capo === b.capo &&
+    a.instrument === b.instrument &&
+    a.heightPx === b.heightPx &&
+    a.clefWidthPx === b.clefWidthPx &&
+    a.centerY === b.centerY &&
+    a.zoom === b.zoom &&
+    a.key.id === b.key.id &&
+    a.beats === b.beats &&
+    a.beatType === b.beatType &&
+    a.timeSignature === b.timeSignature
+  );
+}
+
 export function layoutStaff(bars: readonly TabBar[], key: TabStaffLayout['key'], options: TabStaffOptions,
   clefWidthPx: number, zoom: number, meter: TabBar, previousMeter?: TabBar): TabStaffLayout {
-  // Share one baseline across the system, leaving room for ledger lines and stems.
+  // Share one baseline across the system, leaving room for ledger lines, stems, beams, and tuplets.
   let top = 41;
   let bottom = 41;
   const spell = pitchWriter(key, options.capo);
+  const config = { key, capo: options.capo, instrument: options.instrument, zoom };
   for (const bar of bars) {
     for (const col of bar.columns) {
       for (const note of col.notes) {
         const y = staffPitchY(spell(note, col.notes), options.instrument);
         top = Math.max(top, 17 - y);
         bottom = Math.max(bottom, 17 + y);
+      }
+    }
+    const events = tabStaffEvents(bar, config);
+    for (let i = 0; i < events.length; i++) {
+      const event = events[i]!;
+      if (event.heads.length > 0 && event.base < 128) {
+        if (event.stemUp) {
+          top = Math.max(top, 8 - event.stemEnd);
+        } else {
+          bottom = Math.max(bottom, 8 + event.stemEnd);
+        }
+      }
+      if (event.tuplet) {
+        const parts = event.tuplet.slice(1).split(':').map(Number);
+        const count = parts[2];
+        if (count && events[i + count - 1]) {
+          const tupletY = computeTupletLabelY(events, i, count);
+          top = Math.max(top, 13 - tupletY);
+        }
       }
     }
   }

@@ -46,26 +46,28 @@ export function resolveStepInBarFromRatio(
 export function getEditorVirtualRowMetrics(
   studyLayout: boolean,
   isCoarsePointer: boolean,
+  zoom = 1,
 ): VirtualSystemRowMetrics {
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   if (studyLayout) {
     return {
-      metaRowPx: isCoarsePointer ? 44 : 24,
-      artBandPx: 48,
-      staffRowPx: EDITOR_STUDY_ROW_PX,
-      footerBasePx: 24,
+      metaRowPx: isCoarsePointer ? Math.max(44, 24 * safeZoom) : 24 * safeZoom,
+      artBandPx: 48 * safeZoom,
+      staffRowPx: EDITOR_STUDY_ROW_PX * safeZoom,
+      footerBasePx: 24 * safeZoom,
       footerRailExtraPx: 11.8,
       lyricExtraPx: 14,
       gapPx: 16,
     };
   }
   return {
-    metaRowPx: isCoarsePointer ? 44 : 16.8,
-    artBandPx: 29.6,
-    staffRowPx: 13.44,
-    footerBasePx: 20,
+    metaRowPx: isCoarsePointer ? Math.max(44, 16.8 * safeZoom) : 16.8 * safeZoom,
+    artBandPx: 29.6 * safeZoom,
+    staffRowPx: 13.44 * safeZoom,
+    footerBasePx: 20 * safeZoom,
     footerRailExtraPx: 11.8,
     lyricExtraPx: 14,
-    gapPx: 6.4,
+    gapPx: 6.4 * safeZoom,
   };
 }
 
@@ -89,7 +91,6 @@ export function buildVirtualLayoutCacheKey(
   for (let i = 0; i < systems.length; i += 1) {
     const rowBars = systems[i]!.bars;
     key += `|${rowBars[0]?.index ?? -1}:${rowBars.length}`;
-    if (systems[i]!.staff) key += `:${systems[i]!.staff!.heightPx}`;
   }
   return key;
 }

@@ -1,8 +1,7 @@
 import glyphs from 'abcjs/src/write/creation/glyphs.js';
 import { memo, type ReactNode } from 'react';
 import { signatureCount, STAFF_STEP as step, type TabStaffLayout } from '../../domain/tabStaffLayout';
-import { tabStaffEvents } from '../../domain/tabStaffEvents';
-import { formatMidiNoteName } from '../../domain/tuning';
+import { barHasIncomingStaffTie, computeTupletLabelY, tabStaffEvents } from '../../domain/tabStaffEvents';
 import type { StaffMeasureProps } from './TabStaff';
 
 const paths = new Map<string, string>();
@@ -25,7 +24,7 @@ function clef(staff: TabStaffLayout, width: number) {
   const meterX = (width + 25 + 10 * count) / 2;
   return <>
     {symbol(bass ? 'clefs.F' : 'clefs.G', 13, (bass ? -2 : 2) * step)}
-    {symbol('8', 13, bass ? 19 : 36, 0.53)}
+    {symbol('8', 13, bass ? 25 : 36, 0.53)}
     {signs.slice(0, count).map((offset, i) =>
       <g key={i}>{symbol(flat ? 'accidentals.flat' : 'accidentals.sharp', 30 + 10 * i,
         (offset + (bass ? 2 : 0)) * step)}</g>)}
@@ -74,7 +73,7 @@ function repeatMark(x: number, direction: number) {
   </g>;
 }
 
-function measure({ bar, staff, geometry, nextBarFirstCol }: StaffMeasureProps, start: number, end: number) {
+function measure({ bar, staff, geometry, prevBar, nextBarFirstCol }: StaffMeasureProps, start: number, end: number) {
   const events = tabStaffEvents(bar, staff, geometry);
   return events.map((event, index) => {
     const { heads, base, x, stemUp, stemEnd, flags, beamLeft, beamRight, top, bottom } = event;
@@ -83,53 +82,84 @@ function measure({ bar, staff, geometry, nextBarFirstCol }: StaffMeasureProps, s
     const stemX = x + direction * 4.65;
     const stemStart = stemUp ? bottom : top;
     const beamed = beamRight || beamLeft;
-    const ledgerLines: ReactNode[] = [];
-    for (const side of [-1, 1]) {
-      for (let line = 6 * step; line <= (side === -1 ? -top : bottom); line += 2 * step) {
-        ledgerLines.push(<path key={side * line} stroke="currentColor" strokeWidth="0.85"
-          d={`M${x - 8} ${side * line} h16`} />);
-      }
-    }
     const tuplet = event.tuplet?.slice(1).split(':').map(Number);
     const last = tuplet ? events[index + tuplet[2]! - 1] : undefined;
     const level = Math.max(beamLeft, beamRight);
     const signRows: number[] = [];
     // Seconds use opposite sides of the stem. Work in stem order, so the
     // outer note stays in its column regardless of the chord's direction.
+    const dispStep = base === 128 ? 14.5 : 9.4;
+    const tieInset = base === 128 ? 8 : 5;
+    const nextTieInset = next?.base === 128 ? 8 : 5;
     let displaced = false;
     const ordered = stemUp ? heads : [...heads].reverse();
-    const wideLeft = !stemUp && ordered.some((h, i) => i > 0 && h.y - ordered[i - 1]!.y <= step);
-    const accidentalX = x - (wideLeft ? 19.4 : base === 128 ? 12 : 10);
+    const placed = ordered.map((head, j) => {
+      displaced = !displaced && j > 0 && Math.abs(head.y - ordered[j - 1]!.y) <= step;
+      return { ...head, cx: displaced ? x + direction * dispStep : x };
+    });
+    const wideLeft = !stemUp && placed.some(p => p.cx < x);
+    const anyRightDisplaced = placed.some(p => p.cx > x);
+    const accidentalX = x - (wideLeft ? (base === 128 ? 24.5 : 19.4) : base === 128 ? 12 : 10);
+    const dotX = x + (anyRightDisplaced ? (base === 128 ? 22.5 : 17.4) : base === 128 ? 11 : 8);
+    const ledgerPad = base === 128 ? 10 : 8;
+    const ledgerLines: ReactNode[] = [];
+    for (const side of [-1, 1]) {
+      for (let line = 6 * step; line <= (side === -1 ? -top : bottom); line += 2 * step) {
+        let minCx = x;
+        let maxCx = x;
+        for (const p of placed) {
+          if (side === -1 ? p.y <= -line : p.y >= line) {
+            if (p.cx < minCx) minCx = p.cx;
+            if (p.cx > maxCx) maxCx = p.cx;
+          }
+        }
+        const left = minCx - ledgerPad;
+        const span = maxCx - minCx + ledgerPad * 2;
+        ledgerLines.push(<path key={side * line} stroke="currentColor" strokeWidth="0.85"
+          d={`M${left} ${side * line} h${span}`} />);
+      }
+    }
     return <g key={index} data-staff-step={event.step}>
       {ledgerLines}
       {!heads.length && <>
         {symbol('rests.' + durations[base], x, base === 128 ? -2 * step : 0)}
         {dots(event.dots, x + 9, 0)}
       </>}
-      {ordered.map(({ note, y, accidental }, j) => {
+      {placed.map(({ note, y, accidental, cx }) => {
         const pitch = note.midiNote + staff.capo;
-        displaced = !displaced && j > 0 && Math.abs(y - ordered[j - 1]!.y) <= step;
-        const cx = displaced ? x + direction * 9.4 : x;
         const sign = accidentals[accidental];
         let lane = 0;
         if (sign) {
           while (lane < signRows.length && Math.abs(y - signRows[lane]!) < 6 * step) lane++;
           signRows[lane] = y;
         }
-        const held = (next?.heads.map(h => h.note) ?? nextBarFirstCol?.notes)?.some(n => n === note ||
-          (n.tied && n.midiNote === note.midiNote && n.stringIndex === note.stringIndex));
+        const held = !note.dead && (
+          next
+            ? next.heads.some(h => h.note === note ||
+                (!h.note.dead && h.note.tied && h.note.midiNote === note.midiNote && h.note.stringIndex === note.stringIndex))
+            : nextBarFirstCol?.stepInBar === 0 && nextBarFirstCol.notes.some(n =>
+                !n.dead && n.tied && n.midiNote === note.midiNote &&
+                (n.stringIndex === note.stringIndex || bar.columns.some(c =>
+                  c.notes.some(bn => !bn.dead && bn.midiNote === note.midiNote && bn.stringIndex === n.stringIndex))))
+        );
+        const incomingTie =
+          !note.dead &&
+          note.tied &&
+          index === 0 &&
+          event.step === 0 &&
+          cx - tieInset > start &&
+          barHasIncomingStaffTie(prevBar, note);
         const glyph = note.dead ? 'indeterminate' : base >= 64 ? durations[base] : 'quarter';
         return <g key={note.stringIndex} data-staff-midi={pitch} data-staff-string={note.stringIndex}
           data-harmonic={note.harmonic} opacity={note.ghost ? 0.6 : 1}>
-          <title>{formatMidiNoteName(pitch)}</title>
           {sign && symbol('accidentals.' + sign, accidentalX - lane * 7, y, 0.87)}
           {note.harmonic === 'natural'
             ? <path d={`M${cx - 4.8} ${y}l4.8 -4.7 4.8 4.7 -4.8 4.7Z`} stroke="currentColor"
                 strokeWidth="1.2" fill={base >= 64 ? 'none' : 'currentColor'} />
             : symbol('noteheads.' + glyph, cx, y)}
-          {dots(event.dots, cx + (base === 128 ? 11 : 8), y)}
-          {held && (next ? tie(cx + 5, next.x - 5, y, direction) : barlineTie(cx + 5, end, y))}
-          {note.tied && index === 0 && barlineTie(cx - 5, start, y)}
+          {dots(event.dots, dotX, y)}
+          {held && (next ? tie(cx + tieInset, next.x - nextTieInset, y, direction) : barlineTie(cx + tieInset, end, y))}
+          {incomingTie && barlineTie(cx - tieInset, start, y)}
         </g>;
       })}
       {heads.length > 0 && base < 128 && <>
@@ -142,7 +172,7 @@ function measure({ bar, staff, geometry, nextBarFirstCol }: StaffMeasureProps, s
             d={`M${stemX} ${stemEnd + direction * (1.7 + 5 * n)} h${length}`} /> : null;
         })}
       </>}
-      {last && <text textAnchor="middle" x={(x + last.x) / 2} y={Math.min(-22, top - 8, stemEnd - 4)}
+      {last && <text textAnchor="middle" x={(x + last.x) / 2} y={computeTupletLabelY(events, index, tuplet![2]!)}
         fontSize="11" fontWeight="bold" fontStyle="italic">{tuplet![0]}</text>}
     </g>;
   });
@@ -151,21 +181,29 @@ function measure({ bar, staff, geometry, nextBarFirstCol }: StaffMeasureProps, s
 export default memo(function TabStaffSvg(props: StaffMeasureProps | { staff: TabStaffLayout }) {
   const { staff } = props;
   const isBar = 'bar' in props;
+  const leadPx = isBar ? (props.leadPadPx ?? 0) : 0;
+  const lead = leadPx / staff.zoom;
   const width = (isBar ? props.geometry.widths.reduce((sum, w) => sum + w, 0) : staff.clefWidthPx) / staff.zoom;
   const edge = isBar ? 2 / staff.zoom : 0;
+  const start = -lead - edge;
   const end = width + edge;
+  const isFinal = isBar && Boolean(props.isLastBar) && !props.bar.repeatEnd;
   return <svg data-tab-staff={isBar ? 'measure' : 'clef'} aria-hidden="true"
-    width="100%" height={staff.heightPx} fill="currentColor"
-    viewBox={`0 ${-staff.centerY} ${width} ${staff.heightPx / staff.zoom}`} preserveAspectRatio="none"
-    style={{ flexShrink: 0, overflow: 'visible', pointerEvents: 'none', color: 'var(--tab-ink)', position: 'relative', zIndex: 2 }}>
+    width={leadPx > 0 ? undefined : '100%'} height={staff.heightPx} fill="currentColor"
+    viewBox={`${-lead} ${-staff.centerY} ${width + lead} ${staff.heightPx / staff.zoom}`} preserveAspectRatio="none"
+    style={{
+      flexShrink: 0, overflow: 'visible', pointerEvents: 'none', color: 'var(--tab-ink)', position: 'relative', zIndex: 2,
+      ...(leadPx > 0 ? { marginInlineStart: -leadPx, inlineSize: `calc(100% + ${leadPx}px)` } : undefined),
+    }}>
     <g fill="none" stroke="currentColor" strokeWidth="0.85" opacity="0.62">
-      {[-4,-2,0,2,4].map(i => <path key={i} d={`M${-edge} ${i * step} H${end}`} />)}
-      <path d={`M${isBar ? end : 0} ${-4 * step} v${8 * step}`} />
-      {isBar && (props.bar.doubleBarline || props.bar.repeatEnd) &&
-        <path d={`M${end - 3} ${-4 * step} v${8 * step}`} />}
+      {[-4,-2,0,2,4].map(i => <path key={i} d={`M${start} ${i * step} H${end}`} />)}
+      {!isFinal && <path d={`M${isBar ? end : 0} ${-4 * step} v${8 * step}`} />}
+      {isBar && (props.bar.doubleBarline || props.bar.repeatEnd || isFinal) &&
+        <path d={`M${end - 3.2} ${-4 * step} v${8 * step}`} />}
     </g>
-    {isBar && props.bar.repeatStart && repeatMark(-edge, 1)}
+    {isFinal && <path stroke="currentColor" strokeWidth="2.4" d={`M${end - 0.8} ${-4 * step} v${8 * step}`} />}
+    {isBar && props.bar.repeatStart && repeatMark(start, 1)}
     {isBar && Boolean(props.bar.repeatEnd) && repeatMark(end, -1)}
-    {isBar ? measure(props, -edge, end) : clef(staff, width)}
+    {isBar ? measure(props, start, end) : clef(staff, width)}
   </svg>;
 });

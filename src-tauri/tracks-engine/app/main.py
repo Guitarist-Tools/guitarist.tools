@@ -9,6 +9,7 @@ from typing import AsyncIterator
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.config import AppSettings, load_settings
 from app.engines.base import StemSeparator
@@ -21,6 +22,44 @@ from app.services.store import JobStore
 from app.services.worker import EventBroker, JobWorker
 
 LOGGER = logging.getLogger("tracks.api")
+ALLOWED_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "testserver"})
+
+
+class _LoopbackOriginMiddleware:
+    """Pure ASGI guard rejecting non-loopback Host headers and untrusted Origin headers."""
+
+    def __init__(self, app: ASGIApp, allowed_origins: frozenset[str]) -> None:
+        self._app = app
+        self._allowed_origins = allowed_origins
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            headers = {
+                k.decode("latin-1").lower(): v.decode("latin-1")
+                for k, v in scope.get("headers", ())
+            }
+            host_header = headers.get("host", "").strip()
+            if host_header:
+                if host_header.startswith("["):
+                    hostname = host_header[1:].split("]", 1)[0]
+                else:
+                    hostname = host_header.rsplit(":", 1)[0]
+                if hostname not in ALLOWED_LOOPBACK_HOSTS:
+                    response = JSONResponse(
+                        status_code=403,
+                        content={"detail": "Non-loopback Host header is not permitted."},
+                    )
+                    await response(scope, receive, send)
+                    return
+            origin = headers.get("origin")
+            if origin and origin not in self._allowed_origins:
+                response = JSONResponse(
+                    status_code=403,
+                    content={"detail": "Cross-origin request from untrusted Origin is not permitted."},
+                )
+                await response(scope, receive, send)
+                return
+        await self._app(scope, receive, send)
 
 
 def create_app(
@@ -67,6 +106,10 @@ def create_app(
         allow_headers=["*"],
     )
     allowed_origins = set(resolved_settings.cors_origins)
+    app.add_middleware(
+        _LoopbackOriginMiddleware,
+        allowed_origins=frozenset(allowed_origins),
+    )
 
     async def _handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
         LOGGER.exception("Unhandled error in Tracks API")

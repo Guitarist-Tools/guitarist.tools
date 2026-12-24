@@ -449,3 +449,66 @@ def test_sse_stream_unsubscribes_when_already_terminal_or_store_raises(
             with client.stream("GET", f"/api/jobs/{active_id}/events") as response:
                 list(response.iter_text())
         assert active_id not in broker._subscribers
+
+
+def test_middleware_rejects_non_loopback_host_and_untrusted_origin(tmp_path: Path) -> None:
+    from app.engines.beat_tracker import DspFallbackTracker
+
+    settings = AppSettings(
+        storage_dir=tmp_path / "storage",
+        models_cache_dir=tmp_path / "models",
+        database_path=tmp_path / "storage" / "jobs.sqlite3",
+    )
+    app = create_app(
+        settings=settings,
+        separator=FakeStemSeparator(),
+        beat_tracker=DspFallbackTracker(),
+    )
+
+    with TestClient(app) as client:
+        bad_host = client.get("/api/jobs", headers={"Host": "evil.example:8123"})
+        assert bad_host.status_code == 403
+
+        bad_origin = client.post(
+            "/api/jobs",
+            headers={"Origin": "https://evil.example"},
+            files={"file": ("song.wav", b"RIFF0000WAVE", "audio/wav")},
+        )
+        assert bad_origin.status_code == 403
+
+        ok_origin = client.get("/api/jobs", headers={"Origin": "tauri://localhost"})
+        assert ok_origin.status_code == 200
+        assert ok_origin.headers.get("access-control-allow-origin") == "tauri://localhost"
+
+
+def test_sanitize_download_stem_and_fixed_stems_zip_cache(tmp_path: Path) -> None:
+    from app.models import StemMetadata
+    from app.services.store import JobStore, sanitize_download_stem
+
+    assert sanitize_download_stem("Track:ADS*Name?.mp3") == "Track_ADS_Name_"
+    assert sanitize_download_stem("CON.mp3") == "track"
+    assert sanitize_download_stem("  ...  .wav") == "track"
+
+    store = JobStore(tmp_path / "jobs.sqlite3", tmp_path / "storage")
+    store.create_job("job-win", "Song:1*?.wav", SeparationMode.ENSEMBLE, OutputFormat.WAV, False)
+    stem_dir = store.stems_dir("job-win")
+    stem_dir.mkdir(parents=True, exist_ok=True)
+    (stem_dir / "guitar.wav").write_bytes(b"RIFF0000WAVE")
+    store.update_job(
+        "job-win",
+        status=JobStatus.COMPLETED,
+        stems=[
+            StemMetadata(
+                id="guitar",
+                label="Guitar",
+                group="guitar",
+                filename="guitar.wav",
+                format=OutputFormat.WAV,
+                size_bytes=12,
+            )
+        ],
+    )
+    zip_path = store.build_stems_zip("job-win")
+    assert zip_path.name == "Song_1___stems.zip"
+    assert ":" not in zip_path.name
+    assert zip_path.is_file()

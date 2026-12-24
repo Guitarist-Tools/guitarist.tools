@@ -122,14 +122,57 @@ export function normalizeStoredBpmLogs(raw: readonly unknown[]): BpmLogEntry[] {
   return deduplicateById(out);
 }
 
+/** Validates an external reference link URL, allowing only `http:` and `https:` protocols. */
+export function sanitizeReferenceUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeStoredLinks(links: WorkoutBlock['links']): WorkoutBlock['links'] {
+  if (!Array.isArray(links)) return undefined;
+  const valid: NonNullable<WorkoutBlock['links']> = [];
+  for (const entry of links) {
+    if (!entry || typeof entry !== 'object') continue;
+    const url = sanitizeReferenceUrl(entry.url);
+    const label = typeof entry.label === 'string' ? entry.label.trim() : '';
+    if (url && label) {
+      valid.push({ label, url });
+    }
+  }
+  return valid.length > 0 ? valid : undefined;
+}
+
 function normalizeStoredBlock(block: WorkoutBlock): WorkoutBlock {
   const title = typeof block.title === 'string' ? block.title : '';
   const durationMin =
     typeof block.durationMin === 'number' && Number.isFinite(block.durationMin) && block.durationMin >= 0
       ? block.durationMin
       : 0;
-  if (title === block.title && durationMin === block.durationMin) return block;
-  return { ...block, title, durationMin };
+  const normalizedLinks = block.links !== undefined ? normalizeStoredLinks(block.links) : undefined;
+  const linksUnchanged =
+    block.links === normalizedLinks ||
+    (Array.isArray(block.links) &&
+      Array.isArray(normalizedLinks) &&
+      block.links.length === normalizedLinks.length &&
+      block.links.every(
+        (l, i) => l?.label === normalizedLinks[i]?.label && l?.url === normalizedLinks[i]?.url,
+      ));
+  if (title === block.title && durationMin === block.durationMin && linksUnchanged) return block;
+  const next: WorkoutBlock = { ...block, title, durationMin };
+  if (normalizedLinks) {
+    next.links = normalizedLinks;
+  } else {
+    delete next.links;
+  }
+  return next;
 }
 
 // Recover individual rows before resolving linked exercises or indexing pins.

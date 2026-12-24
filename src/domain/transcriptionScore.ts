@@ -48,7 +48,19 @@ export function measureEvents(bar: TabBar): ScoreEvent[] {
     const col = columns.get(step);
     for (const note of col?.notes ?? []) held.set(note.stringIndex, { note, until: step + durationSteps(note.durationSteps) });
     const voices = [...held.values()];
-    const notes = [...new Map(voices.map(({ note }) => [note.midiNote, note])).values()]
+    const byMidi = new Map<number, { note: TabNote; until: number }>();
+    for (const voice of voices) {
+      const existing = byMidi.get(voice.note.midiNote);
+      if (
+        !existing ||
+        (existing.note.dead && !voice.note.dead) ||
+        (Boolean(existing.note.dead) === Boolean(voice.note.dead) && voice.until > existing.until)
+      ) {
+        byMidi.set(voice.note.midiNote, voice);
+      }
+    }
+    const notes = [...byMidi.values()]
+      .map(({ note }) => note)
       .sort((a, b) => a.midiNote - b.midiNote);
     let end = Math.min(changes[change]!, ...voices.map(v => v.until));
     if (col?.restDurationSteps) end = Math.min(end, step + durationSteps(col.restDurationSteps));
@@ -102,15 +114,23 @@ export function pitchWriter(key: typeof KEY_SIGNATURES[number], capo: number) {
     const midi = note.midiNote + capo + 12;
     const octave = Math.floor(midi / 12) - 1;
     const name = spell(midi);
+    // Dead notes are unpitched percussive strokes: keep their staff position
+    // without printing accidentals or mutating the bar's accidental memory.
+    if (note.dead) {
+      const letter = name[0]!;
+      const pitch = letter + (octave < 4 ? ','.repeat(4 - octave) : "'".repeat(octave - 4));
+      return { letter, octave, accidental: '', abc: '!style=x!' + pitch };
+    }
     // A chromatic neighbor and its natural need distinct staff positions.
     // Keep the key's spelling unless the chord would put both heads on one line.
-    const collision = name.length > 1 && chord?.some(n => n.midiNote === note.midiNote + (flats ? 1 : -1));
+    const collision =
+      name.length > 1 && chord?.some(n => !n.dead && n.midiNote === note.midiNote + (flats ? 1 : -1));
     const [letter, sign = ''] = collision ? formatPitchClassName(midi, flats ? 'sharps' : 'flats') : name;
     const pitch = letter + (octave < 4 ? ','.repeat(4 - octave) : "'".repeat(octave - 4));
     const previous = accidentals.get(pitch) ?? keySigns.get(letter) ?? '';
     accidentals.set(pitch, sign);
     const accidental = sign === previous ? '' : sign === '♯' ? '^' : sign === '♭' ? '_' : '=';
-    return { letter: letter!, octave, accidental, abc: (note.dead ? '!style=x!' : '') + accidental + pitch };
+    return { letter: letter!, octave, accidental, abc: accidental + pitch };
   };
 }
 

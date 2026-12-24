@@ -10,6 +10,7 @@ import {
 } from '../../domain/tabSheetLayout';
 import type { TabCursor } from '../../domain/tabBuilder';
 import { formatNoteFretGlyph } from '../../domain/tabArticulationGeometry';
+import { areStaffLayoutsEqual } from '../../domain/tabStaffLayout';
 import { TabArticulationOverlay } from '../tabs/TabArticulationOverlay';
 import { TabRhythmSvg } from '../tabs/TabRhythmSvg';
 import { TabStaffMeasure } from '../tabs/TabStaff';
@@ -150,18 +151,22 @@ function InlineBarTempoInput({
 export interface TabBuilderMeasureProps extends TabTieNeighbors {
   canvasId: string;
   bar: TabBar;
+  prevBar: TabBar | null;
   staff?: TabStaffLayout;
   nextBarFirstCol: TabColumn | undefined;
   baseBpm: number;
   stringLabels: readonly string[];
   stringCount: number;
   barWidthPx: number;
+  leadPadPx?: number;
   zoom?: number;
   studyRowHeight?: number;
   hasArticulations: boolean;
+  hasTabArticulations?: boolean;
   isLastBar: boolean;
   isSelectedBar: boolean;
   timeSigChanged: boolean;
+  staffTimeSignature?: string;
   cursorStep: number;
   cursorString: number;
   playStep?: number;
@@ -202,18 +207,22 @@ export interface TabBuilderMeasureProps extends TabTieNeighbors {
 export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   canvasId,
   bar,
+  prevBar,
   staff,
   nextBarFirstCol,
   baseBpm,
   stringLabels,
   stringCount,
   barWidthPx,
+  leadPadPx = 0,
   zoom = 1,
   studyRowHeight,
   hasArticulations,
+  hasTabArticulations = false,
   isLastBar,
   isSelectedBar,
   timeSigChanged,
+  staffTimeSignature,
   cursorStep,
   cursorString,
   playStep = -1,
@@ -250,8 +259,11 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   const { t } = useI18n();
   const barColGeom = useMemo(
     () =>
-      computeBarColumnGeometry(bar.columns, Math.max(1, barWidthPx - EDITOR_STAFF_PADDING_X_PX * 2)),
-    [bar.columns, barWidthPx],
+      computeBarColumnGeometry(
+        bar.columns,
+        Math.max(1, barWidthPx - EDITOR_STAFF_PADDING_X_PX * 2 - leadPadPx),
+      ),
+    [bar.columns, barWidthPx, leadPadPx],
   );
   const colGrid = useMemo(
     () => ({ gridTemplateColumns: barColGeom.gridTemplateColumns }),
@@ -262,10 +274,10 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
 
   const handleScrubPlayCursor = (e: ReactMouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const innerWidth = Math.max(1, rect.width - EDITOR_STAFF_PADDING_X_PX * 2);
+    const innerWidth = Math.max(1, rect.width - EDITOR_STAFF_PADDING_X_PX * 2 - leadPadPx);
     const ratio = Math.max(
       0,
-      Math.min(0.9999, (e.clientX - rect.left - EDITOR_STAFF_PADDING_X_PX) / innerWidth),
+      Math.min(0.9999, (e.clientX - rect.left - EDITOR_STAFF_PADDING_X_PX - leadPadPx) / innerWidth),
     );
     const stepInBar =
       colEdges.length > 0
@@ -323,8 +335,12 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
     handleTabContextMenu(event, (x, y) => onBarContextMenu(bar.index, x, y), 24);
   };
 
+  const hasInterStaffGap = Boolean(staff?.scoreView === 'both' && hasTabArticulations);
+  const interStaffGapPx = hasInterStaffGap ? (studyRowHeight ? 48 : 29.6) * zoom : 0;
+
   return (
     <div
+      style={leadPadPx > 0 ? ({ '--staff-lead': `${leadPadPx}px` } as CSSProperties) : undefined}
       className={[
         styles.measure,
         isLastBar ? styles.measureFinal : '',
@@ -410,6 +426,9 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           <span className={`${styles.measureTimeBadge} mono-tabular`}>
             {bar.beats ?? 4}/{bar.beatType ?? 4}
           </span>
+        )}
+        {!timeSigChanged && staffTimeSignature && (
+          <span className="sr-only">{staffTimeSignature}</span>
         )}
 
         {bar.keySignature && (
@@ -511,7 +530,21 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
         data-bar-idx={bar.index}
         data-steps={bar.stepsPerBar}
         data-score-view={staff?.scoreView}
-        style={staff && { '--notation-height': staff.heightPx + 'px' } as CSSProperties}
+        data-staff-lead={leadPadPx > 0 ? leadPadPx : undefined}
+        style={
+          staff
+            ? ({
+                '--notation-height': staff.heightPx + 'px',
+                ...(hasInterStaffGap
+                  ? {
+                      '--tab-art-gap': studyRowHeight
+                        ? 'calc(48px * var(--tab-zoom, 1))'
+                        : 'calc(1.85rem * var(--tab-zoom, 1))',
+                    }
+                  : undefined),
+              } as CSSProperties)
+            : undefined
+        }
       >
         {staff && (
           <>
@@ -519,8 +552,12 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
               bar={bar}
               staff={staff}
               geometry={barColGeom}
+              prevBar={prevBar}
               nextBarFirstCol={nextBarFirstCol}
+              isLastBar={isLastBar}
+              leadPadPx={leadPadPx}
             />
+            {hasInterStaffGap && <div className={styles.interStaffArtGap} aria-hidden="true" />}
             <div className={styles.staffCells} style={colGrid}>
               {bar.columns.map((col) => {
                 // The highest pitch of a voicing can be on a lower string.
@@ -564,12 +601,14 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
 
         <TabArticulationOverlay
           labelsOnly={!showTab}
-          labelOffsetPx={showTab ? staff?.heightPx : 0}
+          labelOffsetPx={showTab && staff ? staff.heightPx + interStaffGapPx : 0}
           bar={bar}
+          prevBar={prevBar}
           {...tieNeighbors}
           nextBarFirstCol={nextBarFirstCol}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={EDITOR_STAFF_PADDING_X_PX}
+          leadingPaddingPx={leadPadPx}
           rowHeightPx={(studyRowHeight ?? EDITOR_STAFF_ROW_HEIGHT_PX) * zoom}
           zoom={(studyRowHeight ? 1.3 : 1) * zoom}
           stringCount={stringCount}
@@ -808,6 +847,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           beatType={bar.beatType}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={EDITOR_STAFF_PADDING_X_PX}
+          leadingPaddingPx={leadPadPx}
           zoom={(studyRowHeight ? 1.2 : 1) * zoom}
           showPickStrokes={!studyRowHeight}
           className={styles.rhythmSvg}
@@ -852,4 +892,16 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
       </div>
     </div>
   );
+}, (prev, next) => {
+  const keys = Object.keys(next) as (keyof TabBuilderMeasureProps)[];
+  if (Object.keys(prev).length !== keys.length) return false;
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]!;
+    if (key === 'staff') {
+      if (!areStaffLayoutsEqual(prev.staff, next.staff)) return false;
+    } else if (!Object.is(prev[key], next[key])) {
+      return false;
+    }
+  }
+  return true;
 });

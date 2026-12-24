@@ -250,7 +250,8 @@ function readLocalPreviewParam(key: string): string | null {
   if (typeof window === 'undefined') return null;
   const host = window.location.hostname;
   const isLocalHost = host === 'localhost' || host === '127.0.0.1';
-  if (!import.meta.env.DEV && !isLocalHost) return null;
+  const isLocalWebPreview = !isTauriRuntime() && window.location.protocol === 'http:' && isLocalHost;
+  if (!import.meta.env.DEV && !isLocalWebPreview) return null;
   try {
     const searchParams = new URLSearchParams(window.location.search);
     const fromSearch = searchParams.get(key);

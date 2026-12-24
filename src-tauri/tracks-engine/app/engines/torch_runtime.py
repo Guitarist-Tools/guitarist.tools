@@ -152,6 +152,7 @@ def _probe_accelerator_in_subprocess() -> str:
         else f"{engine_root}{os.pathsep}{existing_pythonpath}"
     )
 
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     try:
         completed = subprocess.run(
             [
@@ -167,6 +168,7 @@ def _probe_accelerator_in_subprocess() -> str:
             check=False,
             cwd=engine_root,
             env=env,
+            creationflags=creationflags,
         )
         label = completed.stdout.strip()
         if completed.returncode == 0 and label in {

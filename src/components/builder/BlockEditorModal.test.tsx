@@ -323,4 +323,42 @@ describe('BlockEditorModal Save to Library (AUD-034)', () => {
     expect(saved.sourceFileName).toBe('master-riff.gp5');
     expect(saved.tuning).not.toEqual(DEFAULT_GUITAR_TUNING_CONFIG);
   });
+
+  it('hides timer option on non-timer blocks and fires onEditLinkedExercise for linked blocks', () => {
+    const gallopBlock: WorkoutBlock = {
+      ...makeTimerBlock(),
+      id: 'blk-gallop',
+      widget: { type: 'gallop', patternId: 'gallop', bpm: 130 },
+    };
+    const tree = renderComponent(BlockEditorModal, {
+      block: gallopBlock,
+      onClose: vi.fn(),
+      onSave: vi.fn(),
+    });
+    const typeSelect = collectElements(tree).find(
+      (el) => el.type === 'select' && el.props.value === 'gallop',
+    );
+    expect(typeSelect).toBeDefined();
+    const options = collectElements(typeSelect!).filter((el) => el.type === 'option');
+    expect(options.some((opt) => opt.props.value === 'timer')).toBe(false);
+
+    resetRuntime();
+    const onEditLinkedExercise = vi.fn();
+    const linkedBlock: WorkoutBlock = {
+      ...gallopBlock,
+      libraryExerciseId: 'custom-gallop-1',
+    };
+    const linkedTree = renderComponent(BlockEditorModal, {
+      block: linkedBlock,
+      onClose: vi.fn(),
+      onSave: vi.fn(),
+      onEditLinkedExercise,
+    });
+    const editBtn = collectElements(linkedTree).find(
+      (el) => el.props.children === en['builder.editExercise'],
+    );
+    expect(editBtn).toBeDefined();
+    (editBtn!.props.onClick as () => void)();
+    expect(onEditLinkedExercise).toHaveBeenCalledWith(linkedBlock);
+  });
 });

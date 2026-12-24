@@ -176,7 +176,7 @@ export const landingJa: LandingDictionary = {
   'mock.songs.stemVocals': 'ボーカル',
   'mock.songs.stemDrums': 'ドラム',
   'mock.songs.stemBass': 'ベース',
-  'mock.tabs.myTabs': 'マイTAB',
+  'mock.tabs.myTabs': 'TAB譜',
   'mock.tabs.docTitle': 'Eマイナー・ペンタトニック ベンド＆レガート',
   'mock.tabs.export': '書き出し',
   'mock.tabs.saved': '保存済み',

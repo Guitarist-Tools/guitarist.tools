@@ -178,7 +178,7 @@ export const landingHi: LandingDictionary = {
   'mock.songs.stemVocals': 'वोकल्स',
   'mock.songs.stemDrums': 'ड्रम्स',
   'mock.songs.stemBass': 'बास',
-  'mock.tabs.myTabs': 'मेरे टैब्स',
+  'mock.tabs.myTabs': 'टैब्स',
   'mock.tabs.docTitle': 'E माइनर पेंटाटोनिक बेंड व लेगाटो',
   'mock.tabs.export': 'निर्यात',
   'mock.tabs.saved': 'सहेजा गया',

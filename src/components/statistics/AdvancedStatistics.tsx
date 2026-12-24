@@ -6,12 +6,14 @@ import type { PracticeActivityEntry } from '../../domain/practiceActivity';
 import { formatLoggedDuration } from '../../domain/routineStats';
 import {
   buildPracticeHeatmap, buildPracticeVolumeSeries, buildUnifiedActivityFeed,
-  filterActivitiesByInstrument, filterActivitiesByPeriod, toLocalDateKey,
+  buildUnifiedBpmRecords, filterActivitiesByInstrument, filterActivitiesByPeriod,
+  filterBpmLogsByInstrument, toLocalDateKey,
   type StatsInstrumentFilter, type StatsTimeRange,
 } from '../../domain/statisticsAnalytics';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { showAppToast } from '../ui/AppToast';
+import { BpmSparkline } from '../ui/BpmSparkline';
 import { PageHeader } from '../ui/PageHeader';
 import { Button, Card, ModalDialog, SegmentedControl } from '../ui/Primitives';
 import { DeviceSyncTrigger } from '../settings/DeviceSyncTrigger';
@@ -45,6 +47,14 @@ export default function AdvancedStatistics({ instrument }: { instrument: Instrum
   const entries = useMemo(() => filterActivitiesByPeriod(scoped, range, 'all').current, [scoped, range]);
   const cells = useMemo(() => buildPracticeHeatmap(scoped, 16), [scoped]);
   const buckets = useMemo(() => buildPracticeVolumeSeries(entries, range, locale), [entries, range, locale]);
+  const scopedBpmLogs = useMemo(
+    () => filterBpmLogsByInstrument(data.bpmLogs, family),
+    [data.bpmLogs, family],
+  );
+  const bpmRecords = useMemo(
+    () => buildUnifiedBpmRecords(scopedBpmLogs, [], data.exerciseLibrary, t('exercises.tab.gallopSync'), data.studies),
+    [scopedBpmLogs, data.exerciseLibrary, data.studies, t],
+  );
   const titles = useMemo(() => {
     const names = new Map<string, string>();
     for (const { id, definition } of data.exerciseLibrary) {
@@ -122,7 +132,7 @@ export default function AdvancedStatistics({ instrument }: { instrument: Instrum
     <div className={styles.page}>
       <PageHeader title={t('stats.title')} subtitle={t('stats.volumeSub')} stackActionsOnPhone actions={(
         <>
-          {(instrument === 'bass' || feed.some((row) => row.instrument === 'bass')) && (
+          {(instrument === 'bass' || feed.some((row) => row.instrument === 'bass') || data.bpmLogs.some((row) => row.instrument === 'bass')) && (
             <SegmentedControl<StatsInstrumentFilter>
               ariaLabel={t('stats.instrument.label')} value={family}
               onChange={(next) => { setFamily(next); setDay(''); setStudyId(''); }}
@@ -165,6 +175,27 @@ export default function AdvancedStatistics({ instrument }: { instrument: Instrum
           }}
         />
       </div>
+      {bpmRecords.length > 0 && (
+        <Card className={styles.section}>
+          <h2 className={styles.sectionTitle}>{t('stats.bpmHistory')}</h2>
+          <ul className={styles.list}>
+            {bpmRecords.map((rec) => (
+              <li key={rec.exerciseId} className={styles.listRow}>
+                <div>
+                  <div className={styles.rowTitle}>{rec.title}</div>
+                  <div className={`${styles.rowMeta} mono-tabular`}>
+                    {t('stats.kpi.pb')} {rec.bestBpm} BPM · {t('stats.kpi.latest')} {rec.latestBpm} BPM · {rec.logCount}×
+                    {rec.targetBpm ? ` · ${t('stats.kpi.goal')} ${rec.targetBpm} BPM` : ''}
+                  </div>
+                </div>
+                <div className={styles.actionsCell}>
+                  <BpmSparkline entries={rec.history} targetBpm={rec.targetBpm} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       <Card className={styles.section}>
         <div className={styles.sectionHeader}>
           <h2 id="practice-history" tabIndex={-1} className={styles.sectionTitle}>{t('stats.runHistory')} ({filtered.length})</h2>

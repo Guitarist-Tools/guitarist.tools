@@ -113,7 +113,7 @@ test('keep the selected bars pinned until an updated source is previewed and app
   await gotoAppRoute(page, '#/exercises?edit=new');
   await page.getByRole('textbox', { name: 'Exercise title' }).fill('Excerpt');
   await button('Tabs').click();
-  await page.getByRole('combobox', { name: 'My Tabs' }).selectOption({ label: 'Saved part' });
+  await page.getByRole('combobox', { name: 'Tabs' }).selectOption({ label: 'Saved part' });
   await page.getByRole('spinbutton', { name: 'From', exact: true }).fill('2');
   await page.getByRole('spinbutton', { name: 'To', exact: true }).fill('3');
   await button('Use these bars').click();

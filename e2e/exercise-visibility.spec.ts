@@ -58,8 +58,11 @@ test('hiding a trainer filters the library, picker and Builder while its direct 
   await expect(picker).toHaveCount(0);
 
   await gotoAppRoute(page, '#/workouts');
-  await expect(button(page, 'Add · Gallop & Rhythm Sync')).toBeVisible();
-  await expect(button(page, `Add · ${title}`)).toHaveCount(0);
+  await button(page, 'Browse Library').first().click();
+  const libraryDialog = page.getByRole('dialog', { name: 'Add exercises and songs' });
+  await expect(libraryDialog.getByRole('checkbox', { name: 'Gallop & Rhythm Sync', exact: true })).toBeVisible();
+  await expect(libraryDialog.getByRole('checkbox', { name: title, exact: true })).toHaveCount(0);
+  await libraryDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await gotoAppRoute(page, '#/exercises');
   await checkbox.check();
   await action(page, title, 'Show');
@@ -69,7 +72,8 @@ test('hiding a trainer filters the library, picker and Builder while its direct 
   await expect(exercise).toBeVisible();
   await expect(checkbox).toHaveCount(0);
   await gotoAppRoute(page, '#/workouts');
-  await expect(button(page, `Add · ${title}`)).toBeVisible();
+  await button(page, 'Browse Library').first().click();
+  await expect(libraryDialog.getByRole('checkbox', { name: title, exact: true })).toBeVisible();
   errors.assertClean();
 });
 
@@ -92,7 +96,9 @@ test('a hidden, renamed built-in keeps its settings and stays playable in a link
 
   await gotoAppRoute(page, '#/workouts');
   await chooseSavedRoutine(page, 'Picking practice');
-  await expect(button(page, `Add · ${title}`)).toHaveCount(0);
+  await button(page, 'Browse Library').first().click();
+  await expect(page.getByRole('dialog', { name: 'Add exercises and songs' }).getByRole('checkbox', { name: title, exact: true })).toHaveCount(0);
+  await page.getByRole('dialog', { name: 'Add exercises and songs' }).getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('listitem').filter({ hasText: title })).toContainText('Linked');
   await page.getByRole('button', { name: /^Run / }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);

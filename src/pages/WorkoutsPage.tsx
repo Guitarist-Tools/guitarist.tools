@@ -23,12 +23,10 @@ import {
   createWidgetBlock,
   getWidgetBadgeLabel,
   resolveBlockWidget,
-  type ExerciseWidgetConfig,
   type SongWidgetConfig,
 } from '../domain/routineWidgets';
 import { visibleTabLibrary } from '../domain/studyTab';
 import { filterWorkoutsByInstrument } from '../domain/todayWorkout';
-import { getPreferredScrollBehavior } from '../utils/scrollBehavior';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { useI18n } from '../i18n/useI18n';
@@ -41,14 +39,15 @@ import {
   normalizeSongTokens,
 } from '../tracks/tabSyncMath';
 import { getTrackDisplayMetadata } from '../tracks/trackMetadata';
+import type { TrackJobRecord } from '../tracks/types';
 import { useAvailableSongs } from '../tracks/useAvailableSongs';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { Badge, Button, Card, ModalDialog } from '../components/ui/Primitives';
-import { MobileDisclosure } from '../components/ui/MobileDisclosure';
 import { MobileActionSheet, type MobileSheetAction } from '../components/ui/MobileActionSheet';
 import { useIsPhone } from '../hooks/useIsPhone';
 import { BlockEditorModal } from '../components/builder/BlockEditorModal';
-import { ExerciseLibraryPalette } from '../components/builder/ExerciseLibraryPalette';
+import { ExerciseLibraryPickerModal } from '../components/builder/ExerciseLibraryPickerModal';
+import { RoutineQuickAdd } from '../components/builder/RoutineQuickAdd';
 import { RoutineSwitcher } from '../components/builder/RoutineSwitcher';
 import { NumericDraftInput } from '../components/builder/NumericDraftInput';
 import { useBuilderPointerDrag } from '../components/builder/useBuilderPointerDrag';
@@ -131,6 +130,7 @@ export default function WorkoutsPage() {
   const caps = getRuntimeCapabilities();
   const isMobileNativeApp = caps.isMobileNativeApp;
   const [editingBlock, setEditingBlock] = useState<WorkoutBlock | null>(null);
+  const [libraryPickerOpen, setLibraryPickerOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [routineSheetOpen, setRoutineSheetOpen] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
@@ -166,7 +166,6 @@ export default function WorkoutsPage() {
   const showSwitcher = switcherOpen && visibleWorkouts.length > 0;
   const dropZoneRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
-  const libraryWrapRef = useRef<HTMLDivElement | null>(null);
   const routineTitleInputRef = useRef<HTMLInputElement | null>(null);
   const newRoutineBtnRef = useRef<HTMLButtonElement | null>(null);
   const moveUpRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -249,20 +248,27 @@ export default function WorkoutsPage() {
     });
   };
 
-  const insertBlock = (block: WorkoutBlock, atIndex?: number) => {
-    if (!selectedWorkout) return;
-    const stampedBlock: WorkoutBlock = { ...block, updatedAt: new Date().toISOString() };
+  const insertBlocks = (toAdd: readonly WorkoutBlock[], atIndex?: number) => {
+    if (!selectedWorkout || toAdd.length === 0) return;
+    const now = new Date().toISOString();
+    const stamped = toAdd.map((block) => ({ ...block, updatedAt: now }));
     const blocks = [...selectedWorkout.blocks];
     if (atIndex !== undefined && atIndex >= 0 && atIndex <= blocks.length) {
-      blocks.splice(atIndex, 0, stampedBlock);
+      blocks.splice(atIndex, 0, ...stamped);
     } else {
-      blocks.push(stampedBlock);
+      blocks.push(...stamped);
     }
     let nextDeleted = selectedWorkout.deletedBlockIds;
-    if (nextDeleted && stampedBlock.id in nextDeleted) {
+    if (nextDeleted) {
+      let changed = false;
       const rest = { ...nextDeleted };
-      delete rest[stampedBlock.id];
-      nextDeleted = Object.keys(rest).length > 0 ? rest : undefined;
+      for (const blk of stamped) {
+        if (blk.id in rest) {
+          delete rest[blk.id];
+          changed = true;
+        }
+      }
+      if (changed) nextDeleted = Object.keys(rest).length > 0 ? rest : undefined;
     }
     persistDraft({
       ...selectedWorkout,
@@ -271,24 +277,77 @@ export default function WorkoutsPage() {
     });
   };
 
-  const handleAddPreset = (preset: BuilderPreset, atIndex?: number) => {
-    const block = preset.study ? createStudyBlock(preset.study)
+  const presetToBlock = (preset: BuilderPreset): WorkoutBlock | null =>
+    preset.study ? createStudyBlock(preset.study)
       : preset.definition ? createLinkedBlock(preset.definition)
-      : preset.id === 'timer' ? createWidgetBlock({ type: 'timer' }, { title: preset.label, cues: [] })
       : createBlockFromPresetId(preset.id);
+
+  const songJobToBlock = (job: TrackJobRecord): WorkoutBlock => {
+    const meta = getTrackDisplayMetadata(job);
+    return createWidgetBlock(
+      {
+        type: 'song',
+        trackJobId: job.id,
+        songTitle: meta.title,
+        artist: meta.artist ?? undefined,
+        sourceBpm: job.median_bpm && job.median_bpm > 0 ? job.median_bpm : undefined,
+        playbackRate: 1.0,
+      },
+      { title: meta.title, durationMin: 15 },
+    );
+  };
+
+  const handleAddPreset = (preset: BuilderPreset, atIndex?: number) => {
+    const block = presetToBlock(preset);
     if (!block) return;
-    insertBlock(block, atIndex);
+    insertBlocks([block], atIndex);
     if (atIndex === undefined) announce(t('builder.blockAdded', { name: block.title }));
   };
 
-  const handleAddSongWidget = (
-    widget: ExerciseWidgetConfig,
-    title: string,
-    durationMin: number,
-    atIndex?: number,
-  ) => {
-    insertBlock(createWidgetBlock(widget, { title, durationMin }), atIndex);
-    announce(t('builder.blockAdded', { name: title }));
+  const handleAddSongJob = (job: TrackJobRecord) => {
+    const block = songJobToBlock(job);
+    insertBlocks([block]);
+    announce(t('builder.blockAdded', { name: block.title }));
+  };
+
+  const handleAddBatchSelection = ({ presets: pickedPresets, songs: pickedSongs }: {
+    presets: BuilderPreset[];
+    songs: TrackJobRecord[];
+  }) => {
+    const blocks = [
+      ...pickedPresets.map(presetToBlock).filter((b): b is WorkoutBlock => b !== null),
+      ...pickedSongs.map(songJobToBlock),
+    ];
+    if (blocks.length === 0) return;
+    insertBlocks(blocks);
+    announce(
+      blocks.length === 1
+        ? t('builder.blockAdded', { name: blocks[0]!.title })
+        : t('builder.addedMultiple', { count: blocks.length, name: selectedWorkout ? routineLabel(selectedWorkout) : '' }),
+    );
+  };
+
+  const handleCreateExerciseForRoutine = (initialTitle?: string) => {
+    if (!selectedWorkout) return;
+    const nextParams = new URLSearchParams({
+      edit: 'new',
+      addToRoutine: selectedWorkout.id,
+    });
+    if (initialTitle?.trim()) nextParams.set('title', initialTitle.trim());
+    void navigate(`/exercises?${nextParams.toString()}`);
+  };
+
+  const handleEditLinkedExercise = (blk: WorkoutBlock) => {
+    if (!selectedWorkout || !blk.libraryExerciseId) return;
+    setEditingBlock(null);
+    const widget = resolveBlockWidget(blk);
+    if (widget.type === 'study') {
+      void navigate(
+        `/exercises?edit=${encodeURIComponent(blk.libraryExerciseId)}&returnToRoutine=${encodeURIComponent(selectedWorkout.id)}`,
+      );
+    } else {
+      void navigate(`/exercises?tab=${encodeURIComponent(blk.libraryExerciseId)}`);
+    }
   };
 
   const moveBlock = (
@@ -361,31 +420,23 @@ export default function WorkoutsPage() {
     dropZoneRef,
     listRef,
     blockCount: selectedWorkout?.blocks.length ?? 0,
-    onDropPreset: (presetId, idx) => {
-      const preset = presets.find((item) => item.id === presetId);
-      if (preset) handleAddPreset(preset, idx);
-    },
-    onDropExtractedSong: (jobId, idx) => {
-      const job = extractedJobs.find((j) => j.id === jobId);
-      if (!job) return;
-      const meta = getTrackDisplayMetadata(job);
-      insertBlock(
-        createWidgetBlock(
-          {
-            type: 'song',
-            trackJobId: job.id,
-            songTitle: meta.title,
-            artist: meta.artist ?? undefined,
-            playbackRate: 1.0,
-          },
-          { title: meta.title, durationMin: 15 },
-        ),
-        idx,
-      );
-    },
     onReorderBlock: (from, to) => moveBlock(from, to, { silent: true }),
     onAnnounce: announce,
   });
+
+  const existingCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!selectedWorkout) return map;
+    for (const blk of selectedWorkout.blocks) {
+      const ref = blk.libraryExerciseId ?? blk.exerciseId;
+      if (ref) map.set(ref, (map.get(ref) ?? 0) + 1);
+      if (blk.widget?.type === 'song' && blk.widget.trackJobId) {
+        const sk = `song:${blk.widget.trackJobId}`;
+        map.set(sk, (map.get(sk) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [selectedWorkout]);
 
   const activeStats = selectedWorkout
     ? getRoutinePlayStats(selectedWorkout.id, data.sessions, data.practiceActivities)
@@ -395,21 +446,6 @@ export default function WorkoutsPage() {
     selectedWorkout && data.activeTodayWorkoutId === selectedWorkout.id,
   );
   const blockCount = selectedWorkout?.blocks.length ?? 0;
-
-  useEffect(() => {
-    if (!isPhone || !selectedWorkout || blockCount !== 0) return;
-    const details = libraryWrapRef.current?.querySelector('details');
-    if (details) {
-      details.open = true;
-    }
-  }, [blockCount, isPhone, selectedWorkout]);
-
-  const openMobileLibrary = () => {
-    const details = libraryWrapRef.current?.querySelector('details');
-    if (!details) return;
-    details.open = true;
-    details.scrollIntoView({ behavior: getPreferredScrollBehavior(), block: 'nearest' });
-  };
 
   const closeSwitcher = () => {
     setSwitcherOpen(false);
@@ -636,18 +672,12 @@ export default function WorkoutsPage() {
                       className={`material-symbols-outlined ${styles.emptyDropIcon}`}
                       aria-hidden="true"
                     >
-                      {activeDrag?.isOverCanvas || isPhone ? 'add_circle' : 'drag_pan'}
+                      add_circle
                     </span>
-                    <p className={activeDrag?.isOverCanvas ? styles.emptyDropActiveText : undefined}>
-                      {activeDrag?.isOverCanvas
-                        ? t('builder.drop', { name: activeDrag.payload.label })
-                        : t(isPhone ? 'ui.addToRoutineTouch' : 'ui.addToRoutine')}
-                    </p>
-                    {isPhone && (
-                      <Button variant="secondary" size="sm" icon="add" onClick={openMobileLibrary}>
-                        {t('builder.addItems')}
-                      </Button>
-                    )}
+                    <p>{t('builder.addItems')}</p>
+                    <Button variant="primary" size="sm" icon="apps" onClick={() => setLibraryPickerOpen(true)}>
+                      {t('builder.browseLibrary')}
+                    </Button>
                   </div>
                 ) : (
                   <ul ref={listRef} className={styles.blockList}>
@@ -686,6 +716,7 @@ export default function WorkoutsPage() {
                           >
                             <span className="material-symbols-outlined">drag_indicator</span>
                           </span>
+                          <span className={`${styles.stepIndex} mono-tabular`} aria-hidden="true">{idx + 1}</span>
 
                           <div className={styles.blkInfo}>
                             <div className={styles.blkTitleRow}>
@@ -963,6 +994,17 @@ export default function WorkoutsPage() {
                               </button>
                             </div>
                             <div className={styles.blkEndActions}>
+                              {blk.libraryExerciseId && widget.type === 'study' && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  icon="edit"
+                                  aria-label={`${t('builder.editExercise')} · ${blk.title}`}
+                                  onClick={() => handleEditLinkedExercise(blk)}
+                                >
+                                  {t('common.edit')}
+                                </Button>
+                              )}
                               <Button
                                 variant="secondary"
                                 size="sm"
@@ -989,6 +1031,15 @@ export default function WorkoutsPage() {
                     })}
                   </ul>
                 )}
+                <RoutineQuickAdd
+                  presets={presets}
+                  extractedSongs={extractedJobs}
+                  existingCounts={existingCounts}
+                  onAddPreset={(preset) => handleAddPreset(preset)}
+                  onAddSong={handleAddSongJob}
+                  onOpenLibrary={() => setLibraryPickerOpen(true)}
+                  onCreateNew={handleCreateExerciseForRoutine}
+                />
               </div>
 
               {!webAutosavePaused && (
@@ -1007,26 +1058,19 @@ export default function WorkoutsPage() {
           )}
           </div>
         </Card>
-
-        <div ref={libraryWrapRef} hidden={showSwitcher}>
-          <MobileDisclosure
-            label={t('builder.addItems')}
-            icon="add_circle"
-          >
-            <ExerciseLibraryPalette
-              presets={presets}
-              extractedSongs={extractedJobs}
-              isLoadingSongs={isLoadingSongs}
-              embedded={isPhone}
-              onAddPreset={(preset) => handleAddPreset(preset)}
-              onAddSongWidget={(widget, title, durationMin) =>
-                handleAddSongWidget(widget, title, durationMin)
-              }
-              onStartDrag={startPointerDrag}
-            />
-          </MobileDisclosure>
-        </div>
       </div>
+
+      <ExerciseLibraryPickerModal
+        open={libraryPickerOpen && Boolean(selectedWorkout)}
+        presets={presets}
+        extractedSongs={extractedJobs}
+        isLoadingSongs={isLoadingSongs}
+        existingCounts={existingCounts}
+        advanced={mode.profile.id === 'advanced'}
+        onClose={() => setLibraryPickerOpen(false)}
+        onAddSelection={handleAddBatchSelection}
+        onCreateNew={() => handleCreateExerciseForRoutine()}
+      />
 
       {selectedWorkout && (
         <MobileActionSheet
@@ -1085,6 +1129,7 @@ export default function WorkoutsPage() {
         block={editingBlock}
         instrument={selectedWorkout?.instrument ?? activeInstrument}
         onClose={() => setEditingBlock(null)}
+        onEditLinkedExercise={handleEditLinkedExercise}
         onSave={(updated) => {
           updateBlock(updated);
           setEditingBlock(null);

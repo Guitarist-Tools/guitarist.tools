@@ -83,7 +83,20 @@ export interface TabMaterial extends MaterialHeader {
   bars: TabBar[];
   source?: { id: string; trackId?: string; from: number; to: number; updatedAt: string };
 }
-export type Material = RhythmMaterial | HarmonyMaterial | MelodyMaterial | ScaleMaterial | TabMaterial | MetronomeMaterial;
+export interface SongMaterial extends MaterialHeader {
+  kind: 'song';
+  trackJobId?: string;
+  strictTrackJobId?: boolean;
+  songTitle?: string;
+  artist?: string;
+  sourceBpm?: number;
+  playbackRate: number;
+  sectionQuery?: string;
+  sectionRange?: { readonly startTime: number; readonly endTime: number };
+  autoLoop: boolean;
+  autoCountIn: boolean;
+}
+export type Material = RhythmMaterial | HarmonyMaterial | MelodyMaterial | ScaleMaterial | TabMaterial | MetronomeMaterial | SongMaterial;
 export type View = 'chart' | 'grid' | 'fretboard' | 'tab';
 
 /** Pins carry the selected material snapshot so routines remain portable when detached. */
@@ -118,6 +131,7 @@ export interface Study extends DocumentHeader {
   scale?: ScaleMaterial;
   tab?: TabMaterial;
   metronome?: MetronomeMaterial;
+  song?: SongMaterial;
 }
 export interface StudyRevision {
   id: string;

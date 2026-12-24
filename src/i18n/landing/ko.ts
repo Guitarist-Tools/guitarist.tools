@@ -176,7 +176,7 @@ export const landingKo: LandingDictionary = {
   'mock.songs.stemVocals': '보컬',
   'mock.songs.stemDrums': '드럼',
   'mock.songs.stemBass': '베이스',
-  'mock.tabs.myTabs': '내 타브',
+  'mock.tabs.myTabs': '타브',
   'mock.tabs.docTitle': 'E 마이너 펜타토닉 벤딩 & 레가토',
   'mock.tabs.export': '내보내기',
   'mock.tabs.saved': '저장됨',

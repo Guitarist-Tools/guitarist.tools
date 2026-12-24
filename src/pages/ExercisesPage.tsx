@@ -8,10 +8,15 @@ import { studyIcon } from '../domain/studyIcons';
 import { resolveAdvancedHeatmap } from '../domain/advancedHeatmap';
 import { formatChordSymbol } from '../domain/chordCatalog';
 import { ModuleBadges } from '../components/studies/ModuleBadges';
-import { ExerciseFilters } from '../components/exercises/ExerciseOrganization';
+import { ExerciseFilters, ExerciseFolderPicker, TagPicker } from '../components/exercises/ExerciseOrganization';
+import { EXERCISE_DRAG_MIME, ExerciseLibrarySidebar } from '../components/exercises/ExerciseLibrarySidebar';
 import { useExerciseFilter, type ExerciseFilter } from '../components/exercises/useExerciseFilter';
 import { ExerciseActions } from '../components/exercises/ExerciseActions';
 import { ExerciseNotes } from '../components/exercises/ExerciseNotes';
+import { AddToWorkoutDialog } from '../components/builder/AddToWorkoutDialog';
+import { MobileDisclosure } from '../components/ui/MobileDisclosure';
+import { indexOrganization, tagChanges } from '../domain/exerciseOrganization';
+import { filterWorkoutsByInstrument } from '../domain/todayWorkout';
 import { ExerciseIdentity } from '../hooks/usePracticeActivityTracker';
 import {
   getLibraryDefinitions,
@@ -87,16 +92,63 @@ interface LibraryRow {
   hidden: boolean;
 }
 
-function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
+const TEMPLATES_COLLAPSED_KEY = 'guitarist_tools_templates_collapsed_v1';
+
+function readTemplatesCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(TEMPLATES_COLLAPSED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function ExerciseList({
+  rows,
+  query,
+  activeId,
+  onSelect,
+  showHidden,
+  filter,
+  compact = false,
+  advanced = false,
+  routineUsage,
+  selectMode = false,
+  selectedIds,
+  onToggleSelect,
+  onAddSingle,
+  onDragStartRow,
+  onDragEndRow,
+}: {
   filter: ExerciseFilter;
   showHidden?: boolean;
   rows: readonly LibraryRow[];
   query: string;
   activeId?: string;
   onSelect: (id: string) => void;
+  compact?: boolean;
+  advanced?: boolean;
+  routineUsage?: ReadonlyMap<string, readonly string[]>;
+  selectMode?: boolean;
+  selectedIds?: ReadonlySet<string>;
+  onToggleSelect?: (id: string) => void;
+  onAddSingle?: (row: LibraryRow) => void;
+  onDragStartRow?: (key: string) => void;
+  onDragEndRow?: () => void;
 }) {
   const { t } = useI18n();
   const { setExerciseHidden } = usePractice();
+  const [templatesCollapsed, setTemplatesCollapsed] = useState(readTemplatesCollapsed);
+  const toggleTemplates = () => {
+    setTemplatesCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(TEMPLATES_COLLAPSED_KEY, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const search = query.trim().toLocaleLowerCase();
   // A public route can name different trainers on guitar and bass.
   const key = (row: LibraryRow) => row.definition?.id ?? row.id;
@@ -104,7 +156,7 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
     row.title, row.description, filter.index.keywords(key(row)),
     row.spec ? t(CATEGORY_KEYS[row.spec.category]) : '', row.spec ? t(EXERCISE_LABEL_KEYS[row.spec.id]) : '',
   ].some(text => text.toLocaleLowerCase().includes(search)));
-  const filtered = candidates.filter(row => filter.matches(key(row)));
+  const filtered = candidates.filter(row => filter.matches(key(row), row.study));
 
   const toggleVisibility = (row: LibraryRow) => {
     setExerciseHidden(row.definition?.id ?? row.id, !row.hidden);
@@ -122,9 +174,12 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
     <ul className={styles.list}>
       {items.map((row) => {
         const { id, title, description, spec, definition, study, hidden } = row;
-        const tags = filter.index.tagsOf(key(row));
-        const folder = filter.index.locations.get(key(row));
-        const hasOrganization = Boolean(folder || tags.length > 0);
+        const rowKey = key(row);
+        const tags = filter.index.tagsOf(rowKey);
+        const folder = filter.index.locations.get(rowKey);
+        const usedIn = routineUsage?.get(rowKey) ?? [];
+        const hasOrganization = Boolean(folder || tags.length > 0 || usedIn.length > 0);
+        const isChecked = selectedIds?.has(rowKey) ?? false;
         // The group label alone would announce only "Modules".
         const badgeId = (kind: string) => `module-${kind}-${id}`;
         const describedBy = [
@@ -134,7 +189,29 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
           hasOrganization ? `organization-${id}` : '',
         ].filter(Boolean).join(' ');
         return (
-          <li key={id} className={styles.row}>
+          <li
+            key={id}
+            className={`${styles.row} ${isChecked ? styles.rowSelected : ''}`}
+            draggable={!activeId && !selectMode}
+            onDragStart={(e) => {
+              if (activeId || selectMode) return;
+              e.dataTransfer.setData(EXERCISE_DRAG_MIME, rowKey);
+              e.dataTransfer.setData('text/plain', rowKey);
+              e.dataTransfer.effectAllowed = 'move';
+              onDragStartRow?.(rowKey);
+            }}
+            onDragEnd={() => onDragEndRow?.()}
+          >
+            {selectMode && !activeId && (
+              <label className={styles.selectCheck}>
+                <input
+                  type="checkbox"
+                  aria-label={`${t('exercises.library.select')} · ${title}`}
+                  checked={isChecked}
+                  onChange={() => onToggleSelect?.(rowKey)}
+                />
+              </label>
+            )}
             <div className={styles.open}>
               <span className={`material-symbols-outlined ${styles.icon}`} aria-hidden="true">{study ? studyIcon(study) : spec?.icon}</span>
               <span className={styles.copy}>
@@ -144,7 +221,7 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
                   type="button"
                   aria-current={activeId === id ? 'true' : undefined}
                   aria-describedby={describedBy}
-                  onClick={() => onSelect(id)}
+                  onClick={() => selectMode ? onToggleSelect?.(rowKey) : onSelect(id)}
                 >
                   {title}
                 </button>
@@ -154,6 +231,14 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
                 {hasOrganization && <span id={`organization-${id}`} className={styles.organization}>
                   {folder && <span><span aria-hidden="true" className="material-symbols-outlined">folder</span>{folder.name}</span>}
                   {tags.map(tag => <span className={styles.tag} key={tag.id}>#{tag.name}</span>)}
+                  {usedIn.length > 0 && (
+                    <span className={styles.routinePill} title={usedIn.join(', ')}>
+                      <span aria-hidden="true" className="material-symbols-outlined">queue_music</span>
+                      {usedIn.length === 1
+                        ? t('exercises.library.inRoutineOne')
+                        : t('exercises.library.inRoutines', { count: usedIn.length })}
+                    </span>
+                  )}
                 </span>}
               </span>
               {hidden && (
@@ -169,23 +254,69 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
                 </span>
               )}
             </div>
-            {!activeId && <ExerciseActions study={study} definition={definition} hidden={hidden} onToggleVisibility={() => toggleVisibility(row)} />}
+            {!activeId && !selectMode && (
+              <div className={styles.rowActions}>
+                {onAddSingle && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon="playlist_add"
+                    aria-label={`${t('builder.addToWorkout')} · ${title}`}
+                    title={t('builder.addToWorkout')}
+                    onClick={() => onAddSingle(row)}
+                  />
+                )}
+                <ExerciseActions study={study} definition={definition} hidden={hidden} onToggleVisibility={() => toggleVisibility(row)} />
+              </div>
+            )}
           </li>
         );
       })}
     </ul>
   );
   const personal = filtered.filter(({ id }) => id.startsWith('custom-'));
+  const templates = filtered.filter(({ id }) => !id.startsWith('custom-'));
+  const templateTitle = t(advanced ? 'exercises.library.templates' : 'exercises.library.builtIn');
+  const forceTemplatesOpen = compact || Boolean(search) || filter.active || personal.length === 0;
+  const templatesExpanded = forceTemplatesOpen || !templatesCollapsed;
+  const showGroupedHeaders = !compact && filter.scope === 'all' && personal.length > 0 && templates.length > 0;
+
   return (
     <>
-      <ExerciseFilters filter={filter} ids={candidates.map(key)} manage={!activeId} />
+      {compact && <ExerciseFilters filter={filter} ids={candidates.map(key)} manage={!activeId} />}
       {!filtered.length && <p role="status">{t('exercises.library.none')}</p>}
-      {list(filtered.filter(({ id }) => !id.startsWith('custom-')))}
-      {personal.length > 0 && (
-        <section className={styles.personal}>
-          <h2>{t('exercises.library.mine')}</h2>
-          {list(personal)}
-        </section>
+      {showGroupedHeaders ? (
+        <>
+          <section className={styles.personal}>
+            <h2>{t('exercises.library.mine')} <span className={styles.sectionCount}>({personal.length})</span></h2>
+            {list(personal)}
+          </section>
+          <section className={styles.personal}>
+            <button
+              type="button"
+              className={styles.sectionToggle}
+              aria-expanded={templatesExpanded}
+              aria-label={t(templatesExpanded ? 'exercises.library.collapseSection' : 'exercises.library.expandSection', { name: templateTitle })}
+              onClick={toggleTemplates}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">
+                {templatesExpanded ? 'expand_more' : 'chevron_right'}
+              </span>
+              <h2>{templateTitle} <span className={styles.sectionCount}>({templates.length})</span></h2>
+            </button>
+            {templatesExpanded && list(templates)}
+          </section>
+        </>
+      ) : (
+        <>
+          {personal.length > 0 && (
+            <section className={styles.personal}>
+              {!compact && <h2>{t('exercises.library.mine')} <span className={styles.sectionCount}>({personal.length})</span></h2>}
+              {list(personal)}
+            </section>
+          )}
+          {templates.length > 0 && list(templates)}
+        </>
       )}
     </>
   );
@@ -235,7 +366,7 @@ function ChangeExercise({ rows, activeId, onClose, onSelect }: {
   return (
     <ModalDialog open title={t('exercises.library.change')} onClose={onClose} dialogClassName={styles.picker}>
       <ExerciseSearch inputRef={input} query={query} onChange={setQuery} onDismiss={onClose} />
-      <ExerciseList filter={filter} rows={rows} query={query} activeId={activeId} onSelect={onSelect} />
+      <ExerciseList compact filter={filter} rows={rows} query={query} activeId={activeId} onSelect={onSelect} />
     </ModalDialog>
   );
 }
@@ -263,13 +394,20 @@ function formatWorkspaceLabel(
 
 export default function ExercisesPage() {
   const { t } = useI18n();
-  const { data, desktopReady, setPracticeProfile, setWorkspaceInstrument } = usePractice();
+  const { data, desktopReady, organize, setPracticeProfile, setWorkspaceInstrument } = usePractice();
   const mode = useWorkspaceMode();
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState('');
   const [showHidden, setShowHidden] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [quickAddRow, setQuickAddRow] = useState<LibraryRow | null>(null);
+  const [batchAction, setBatchAction] = useState<'add' | 'move' | 'tag' | null>(null);
+  const [batchFolderId, setBatchFolderId] = useState('');
+  const [batchTagIds, setBatchTagIds] = useState<string[]>([]);
   const libraryReturn = useRef<{ id: string; top: number } | null>(null);
   const nextExercise = useRef<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -329,6 +467,49 @@ export default function ExercisesPage() {
   ], [studies, data.exerciseLibrary, hiddenIds, mode, t]);
   const rowKeys = useMemo(() => rows.map(row => row.definition?.id ?? row.id), [rows]);
   const filter = useExerciseFilter(rowKeys);
+  const visibleWorkouts = useMemo(
+    () => filterWorkoutsByInstrument(data.customWorkouts, mode.instrument.id, mode.profile.id),
+    [data.customWorkouts, mode.instrument.id, mode.profile.id],
+  );
+  const routineUsage = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const routine of visibleWorkouts) {
+      const seen = new Set<string>();
+      for (const blk of routine.blocks) {
+        const ref = blk.libraryExerciseId ?? blk.exerciseId;
+        if (!ref || seen.has(ref)) continue;
+        seen.add(ref);
+        const list = map.get(ref);
+        if (list) list.push(routine.name);
+        else map.set(ref, [routine.name]);
+      }
+    }
+    return map;
+  }, [visibleWorkouts]);
+  const orgIndex = useMemo(() => indexOrganization(data.exerciseOrganization), [data.exerciseOrganization]);
+  const sidebarItems = useMemo(
+    () => rows
+      .filter((row) => !row.hidden || showHidden)
+      .map((row) => ({ id: row.id, key: row.definition?.id ?? row.id, study: row.study })),
+    [rows, showHidden],
+  );
+  const selectedRows = useMemo(
+    () => rows.filter((row) => selectedKeys.has(row.definition?.id ?? row.id)),
+    [rows, selectedKeys],
+  );
+  const toggleSelectKey = (id: string) => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setSelectedKeys(new Set());
+    setBatchAction(null);
+  };
   const hasHidden = rows.some((row) => row.hidden);
   if (!hasHidden && showHidden) setShowHidden(false);
 
@@ -567,12 +748,31 @@ export default function ExercisesPage() {
   }
   if (editId === 'new' || editSource) {
     return <Suspense fallback={<p>{t('common.loading')}</p>}>
-      <StudyEditor key={mode.instrument.id + editId} source={editSource} duplicate={params.has('duplicate')} studies={studies} />
+      <StudyEditor
+        key={mode.instrument.id + editId}
+        source={editSource}
+        duplicate={params.has('duplicate')}
+        studies={studies}
+        addToRoutineId={params.get('addToRoutine') ?? undefined}
+        returnToRoutineId={params.get('returnToRoutine') ?? undefined}
+        initialTitle={params.get('title') ?? undefined}
+      />
     </Suspense>;
   }
   const showInvalidStudyNotice =
     !outOfModeNotice && (hasInvalidEditParam || location.state?.invalidStudyNotice === true);
   if (!activeId || (!definition && !study) || outOfModeNotice) {
+    const activeFilterLabels = [
+      ...(filter.scope !== 'all'
+        ? [t(filter.scope === 'custom' ? 'exercises.library.mine' : advanced ? 'exercises.library.templates' : 'exercises.library.builtIn')]
+        : []),
+      ...(filter.folder
+        ? [filter.folder === 'unfiled' ? t('organize.unfiled') : orgIndex.canonical.get(filter.folder)?.name ?? t('organize.unfiled')]
+        : []),
+      ...filter.modules.map((m) => t(m === 'song' ? 'stats.source.song' : m === 'tab' ? 'tabs.title' : m === 'harmony' ? 'exercises.library.progression' : m === 'rhythm' ? 'tabs.rhythm' : m === 'melody' ? 'study.melody' : m === 'scale' ? 'tools.scaleExplorer' : 'tools.metronome')),
+      ...filter.tags.map((tagId) => tagId === 'untagged' ? t('organize.untagged') : `#${orgIndex.canonical.get(tagId)?.name ?? ''}`),
+    ].filter(Boolean);
+    const filterSummary = activeFilterLabels.length > 0 ? activeFilterLabels.join(' · ') : t('organize.all');
     return (
       <>
         <PageHeader
@@ -581,6 +781,14 @@ export default function ExercisesPage() {
           actions={
             <>
               <ExerciseSearch query={query} onChange={setQuery} />
+              <Button
+                icon={selectMode ? 'close' : 'check_circle'}
+                variant={selectMode ? 'secondary' : 'ghost'}
+                aria-pressed={selectMode}
+                onClick={() => selectMode ? exitSelectMode() : setSelectMode(true)}
+              >
+                {t(selectMode ? 'common.cancel' : 'exercises.library.select')}
+              </Button>
               <Button icon="voicemail_2" onClick={() => navigate('/exercises?transcription')}>{t('transcription.title')}</Button>
               <Button icon="add" variant="primary" onClick={() => navigate('/exercises?edit=new')}>{t('study.new')}</Button>
               {hasHidden && (
@@ -643,16 +851,169 @@ export default function ExercisesPage() {
             </div>
           </Card>
         )}
-        <ExerciseList
-          filter={filter}
-          rows={rows}
-          showHidden={showHidden}
-          query={query}
-          onSelect={(id) => {
-            libraryReturn.current = { id, top: window.scrollY };
-            void navigate(`/exercises?tab=${id}`, { state: { fromLibrary: true } });
-          }}
-        />
+        <div className={styles.libraryLayout}>
+          <MobileDisclosure
+            label={t('exercises.library.filters')}
+            summaryHint={filterSummary}
+            icon="tune"
+          >
+            <ExerciseLibrarySidebar
+              filter={filter}
+              items={sidebarItems}
+              hasStudies={studies.length > 0}
+              advanced={advanced}
+              draggingId={draggingId}
+              onClearDragging={() => setDraggingId(null)}
+            />
+          </MobileDisclosure>
+          <div className={styles.libraryMain}>
+            {selectMode && (
+              <div className={styles.batchBar} role="region" aria-label={t('exercises.library.selectedCount', { count: selectedRows.length })}>
+                <strong className="mono-tabular">{t('exercises.library.selectedCount', { count: selectedRows.length })}</strong>
+                <div className={styles.batchActions}>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon="playlist_add"
+                    disabled={selectedRows.length === 0}
+                    onClick={() => setBatchAction('add')}
+                  >
+                    {t('exercises.library.batchAddToRoutine')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon="drive_file_move"
+                    disabled={selectedRows.length === 0}
+                    onClick={() => {
+                      setBatchFolderId('');
+                      setBatchAction('move');
+                    }}
+                  >
+                    {t('exercises.library.batchMove')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon="label"
+                    disabled={selectedRows.length === 0}
+                    onClick={() => {
+                      setBatchTagIds([]);
+                      setBatchAction('tag');
+                    }}
+                  >
+                    {t('exercises.library.batchTag')}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={exitSelectMode}>
+                    {t('common.cancel')}
+                  </Button>
+                </div>
+              </div>
+            )}
+            {filter.active && (
+              <div className={styles.activeFilters}>
+                <span className={styles.activeFilterText}>{filterSummary}</span>
+                <Button size="sm" variant="ghost" icon="close" onClick={filter.clearAll}>
+                  {t('common.clear')}
+                </Button>
+              </div>
+            )}
+            <ExerciseList
+              filter={filter}
+              rows={rows}
+              showHidden={showHidden}
+              query={query}
+              advanced={advanced}
+              routineUsage={routineUsage}
+              selectMode={selectMode}
+              selectedIds={selectedKeys}
+              onToggleSelect={toggleSelectKey}
+              onAddSingle={(row) => setQuickAddRow(row)}
+              onDragStartRow={setDraggingId}
+              onDragEndRow={() => setDraggingId(null)}
+              onSelect={(id) => {
+                libraryReturn.current = { id, top: window.scrollY };
+                void navigate(`/exercises?tab=${id}`, { state: { fromLibrary: true } });
+              }}
+            />
+          </div>
+        </div>
+        {quickAddRow && (
+          quickAddRow.study
+            ? <AddToWorkoutDialog study={quickAddRow.study} onClose={() => setQuickAddRow(null)} />
+            : <AddToWorkoutDialog definition={quickAddRow.definition!} onClose={() => setQuickAddRow(null)} />
+        )}
+        {batchAction === 'add' && selectedRows.length > 0 && (
+          <AddToWorkoutDialog
+            items={selectedRows.map((row) => ({ study: row.study, definition: row.definition }))}
+            onClose={() => {
+              setBatchAction(null);
+              exitSelectMode();
+            }}
+          />
+        )}
+        {batchAction === 'move' && selectedRows.length > 0 && (
+          <ModalDialog
+            open
+            title={t('exercises.library.batchMove')}
+            onClose={() => setBatchAction(null)}
+            footer={
+              <>
+                <Button onClick={() => setBatchAction(null)}>{t('common.cancel')}</Button>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    const target = orgIndex.canonical.get(batchFolderId)?.id ?? null;
+                    for (const row of selectedRows) {
+                      organize({ action: 'assign', id: row.definition?.id ?? row.id, folderId: target });
+                    }
+                    setBatchAction(null);
+                    exitSelectMode();
+                  }}
+                >
+                  {t('ui.move')}
+                </Button>
+              </>
+            }
+          >
+            <ExerciseFolderPicker
+              folders={orgIndex.folders}
+              value={batchFolderId}
+              onChange={setBatchFolderId}
+              autoFocus
+            />
+          </ModalDialog>
+        )}
+        {batchAction === 'tag' && selectedRows.length > 0 && (
+          <ModalDialog
+            open
+            title={t('exercises.library.batchTag')}
+            onClose={() => setBatchAction(null)}
+            footer={
+              <>
+                <Button onClick={() => setBatchAction(null)}>{t('common.cancel')}</Button>
+                <Button
+                  variant="primary"
+                  disabled={batchTagIds.length === 0}
+                  onClick={() => {
+                    for (const row of selectedRows) {
+                      const rowId = row.definition?.id ?? row.id;
+                      const prev = orgIndex.tagsOf(rowId).map((tag) => tag.id);
+                      const next = [...new Set([...prev, ...batchTagIds])];
+                      organize(tagChanges(rowId, prev, next));
+                    }
+                    setBatchAction(null);
+                    exitSelectMode();
+                  }}
+                >
+                  {t('common.save')}
+                </Button>
+              </>
+            }
+          >
+            <TagPicker selected={batchTagIds} change={setBatchTagIds} />
+          </ModalDialog>
+        )}
       </>
     );
   }

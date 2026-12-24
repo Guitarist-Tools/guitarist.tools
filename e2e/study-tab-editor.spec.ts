@@ -31,7 +31,7 @@ test('choose repeated section labels by bar range, refine the excerpt and previe
   await expect(button('Save')).toHaveCount(0);
   await gotoAppRoute(page, '#/exercises?edit=new');
   await button('Tabs').click();
-  await page.getByRole('combobox', { name: 'My Tabs' }).selectOption({ label: 'Two verses' });
+  await page.getByRole('combobox', { name: 'Tabs' }).selectOption({ label: 'Two verses' });
   const section = page.getByRole('combobox', { name: 'Section', exact: true });
   const from = page.getByRole('spinbutton', { name: 'From', exact: true });
   const to = page.getByRole('spinbutton', { name: 'To', exact: true });

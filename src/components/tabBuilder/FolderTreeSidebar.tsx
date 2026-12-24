@@ -266,9 +266,9 @@ export function FolderTreeSidebar({
           onDrop={(e) => handleDropTarget(null, e)}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
-            folder_special
+            queue_music
           </span>
-          <span className={styles.treeLabel}>{t('tabs.myTabs')}</span>
+          <span className={styles.treeLabel}>{t('tabs.allTabs')}</span>
           <span className={`${styles.treeCount} mono-tabular`}>{tabs.length}</span>
         </button>
 

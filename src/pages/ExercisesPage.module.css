@@ -177,6 +177,121 @@
   .tag { color: var(--accent-primary); }
   .category { font-size: var(--text-xs); }
 
+  .libraryLayout {
+    display: grid;
+    grid-template-columns: 15.5rem minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: start;
+    min-inline-size: 0;
+  }
+
+  @media (max-width: 820px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .libraryLayout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .libraryMain {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-inline-size: 0;
+  }
+
+  .activeFilters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--surface-panel);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .activeFilterText {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  .batchBar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: color-mix(in oklab, var(--accent-primary) 10%, var(--surface-panel));
+    border: 1px solid var(--accent-primary);
+  }
+
+  .batchActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .selectCheck {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: var(--target-size);
+    min-block-size: var(--target-size);
+    padding-inline-start: var(--space-2);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .rowSelected {
+    background: color-mix(in oklab, var(--accent-primary) 8%, var(--surface-panel));
+  }
+
+  .rowActions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .rowActions > button {
+    inline-size: var(--control-height-md);
+    padding-inline: 0;
+  }
+
+  .rowActions > button :global(.material-symbols-outlined) {
+    --icon-size: 1.2rem;
+  }
+
+  .routinePill {
+    color: var(--text-secondary);
+  }
+
+  .sectionToggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    justify-self: start;
+    padding: var(--space-1) var(--space-2) var(--space-1) 0;
+    color: var(--text-primary);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .sectionToggle:hover {
+    color: var(--accent-primary);
+  }
+
+  .sectionCount {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
   .personal {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

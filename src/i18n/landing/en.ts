@@ -217,7 +217,7 @@ export const landingEn = {
   'mock.songs.stemVocals': 'Vocals',
   'mock.songs.stemDrums': 'Drums',
   'mock.songs.stemBass': 'Bass',
-  'mock.tabs.myTabs': 'My Tabs',
+  'mock.tabs.myTabs': 'Tabs',
   'mock.tabs.docTitle': 'E Minor Pentatonic Bend & Legato Phrase',
   'mock.tabs.export': 'Export',
   'mock.tabs.saved': 'Saved',

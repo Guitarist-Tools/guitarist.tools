@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 export type BuilderDragPayload =
-  | { readonly kind: 'preset'; readonly presetId: string; readonly label: string }
-  | { readonly kind: 'extracted-song'; readonly jobId: string; readonly label: string }
   | { readonly kind: 'reorder'; readonly fromIndex: number; readonly label: string };
 
 export interface ActivePointerDrag {
@@ -17,8 +15,6 @@ interface UseBuilderPointerDragOptions {
   readonly dropZoneRef: React.RefObject<HTMLDivElement | null>;
   readonly listRef: React.RefObject<HTMLUListElement | null>;
   readonly blockCount: number;
-  readonly onDropPreset: (presetId: string, insertIndex?: number) => void;
-  readonly onDropExtractedSong: (jobId: string, insertIndex?: number) => void;
   readonly onReorderBlock: (fromIndex: number, toIndex: number) => void;
   readonly onAnnounce?: (message: string) => void;
 }
@@ -83,8 +79,6 @@ export function useBuilderPointerDrag({
   dropZoneRef,
   listRef,
   blockCount,
-  onDropPreset,
-  onDropExtractedSong,
   onReorderBlock,
   onAnnounce,
 }: UseBuilderPointerDragOptions) {
@@ -105,16 +99,12 @@ export function useBuilderPointerDrag({
   const moveRafRef = useRef<number | null>(null);
 
   const callbacksRef = useRef({
-    onDropPreset,
-    onDropExtractedSong,
     onReorderBlock,
     onAnnounce,
     blockCount,
   });
   useEffect(() => {
     callbacksRef.current = {
-      onDropPreset,
-      onDropExtractedSong,
       onReorderBlock,
       onAnnounce,
       blockCount,
@@ -139,19 +129,7 @@ export function useBuilderPointerDrag({
 
     if (!isOverCanvas) return;
 
-    if (payload.kind === 'preset') {
-      cbs.onDropPreset(payload.presetId, insertIndex ?? undefined);
-      cbs.onAnnounce?.(`Added ${payload.label} to routine.`);
-      return;
-    }
-
-    if (payload.kind === 'extracted-song') {
-      cbs.onDropExtractedSong(payload.jobId, insertIndex ?? undefined);
-      cbs.onAnnounce?.(`Added ${payload.label} to routine.`);
-      return;
-    }
-
-    if (payload.kind === 'reorder' && insertIndex !== null) {
+    if (insertIndex !== null) {
       const adjustedTarget = insertIndex > payload.fromIndex ? insertIndex - 1 : insertIndex;
       if (adjustedTarget !== payload.fromIndex) {
         cbs.onReorderBlock(payload.fromIndex, adjustedTarget);

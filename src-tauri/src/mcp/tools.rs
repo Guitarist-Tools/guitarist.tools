@@ -46,7 +46,7 @@ impl<R: Runtime> ServerHandler for Handler<R> {
             .with_instructions(concat!(
                 "Find arrangements with search_library, inspect passages with read_tab_excerpt, ",
                 "and use get_builder_catalog before choosing a generated exercise. ",
-                "For My Tabs, use list_tab_folders and create_tab. Before edit_tab, call ",
+                "For Tabs, use list_tab_folders and create_tab. Before edit_tab, call ",
                 "read_tab for editable bars and updatedAt. Set startBar for partial edits. ",
                 "Use list_exercises and list_materials to find reusable definitions. ",
                 "To start from scratch call validate_exercise with definition.title, add musical ",
@@ -298,7 +298,7 @@ fn tab_write_schema(for_edit: bool) -> Value {
     let mut fields = json!({
         "title": {"type": "string", "minLength": 1, "maxLength": 100},
         "artist": {"type": "string", "maxLength": 200},
-        "folderId": {"type": ["string", "null"], "description": "Folder ID from list_tab_folders or null for the My Tabs root."},
+        "folderId": {"type": ["string", "null"], "description": "Folder ID from list_tab_folders or null for the Tabs root."},
         "bpm": {"type": "integer", "minimum": 1, "maximum": 999},
         "capo": {"type": "integer", "minimum": 0, "maximum": 12},
         "trackName": {"type": "string", "minLength": 1, "maxLength": 100},
@@ -342,7 +342,7 @@ fn tab_tools() -> [Tool; 4] {
     [
         tool(
             "list_tab_folders",
-            "List visible My Tabs folders and their IDs. Follow nextOffset to browse more folders.",
+            "List visible Tabs folders and their IDs. Follow nextOffset to browse more folders.",
             json!({
                 "type": "object", "additionalProperties": false,
                 "properties": {
@@ -354,7 +354,7 @@ fn tab_tools() -> [Tool; 4] {
         ),
         tool(
             "read_tab",
-            "Read a My Tabs track with editable bars, metadata and updatedAt. Follow nextOffset for subsequent bars.",
+            "Read a Tabs track with editable bars, metadata and updatedAt. Follow nextOffset for subsequent bars.",
             json!({
                 "type": "object", "additionalProperties": false, "required": ["tabId"],
                 "properties": {
@@ -367,13 +367,13 @@ fn tab_tools() -> [Tool; 4] {
         ),
         tool(
             "create_tab",
-            "Save a new tab in My Tabs from structured bars. Reuse requestId to retry. Use the returned tabId with read_tab or tabSource.",
+            "Save a new tab in Tabs from structured bars. Reuse requestId to retry. Use the returned tabId with read_tab or tabSource.",
             tab_write_schema(false),
             false,
         ),
         tool(
             "edit_tab",
-            "Update a saved My Tabs track. Omitted fields stay unchanged. Supply startBar with bars for a partial replacement.",
+            "Update a saved Tabs track. Omitted fields stay unchanged. Supply startBar with bars for a partial replacement.",
             tab_write_schema(true),
             false,
         ),
@@ -399,7 +399,7 @@ fn composition_definition(exercise: bool) -> Value {
             "type": "object",
             "description": "For a new material supply a title and kind. Rhythm needs steps. Harmony accepts sequenceId from list_materials with an optional duration fraction per chord. Melody needs mode and values. Use tabSource to import a tab. For edits supply only changed fields.",
             "properties": {
-                "title": {"type": "string"}, "kind": {"enum": ["rhythm", "harmony", "melody", "scale", "tab", "metronome"]},
+                "title": {"type": "string"}, "kind": {"enum": ["rhythm", "harmony", "melody", "scale", "tab", "metronome", "song"]},
                 "steps": rhythm, "sequenceId": {"type": "string"},
                 "durations": {"type": "array", "items": {"type": "array"}},
                 "mode": {"enum": ["notes", "degrees", "intervals", "generate"]},
@@ -409,7 +409,17 @@ fn composition_definition(exercise: bool) -> Value {
                 "accent": {"description": "Metronome accents: group, bar, none, or an interval from 1 to 6."},
                 "sound": {"enum": ["woodblock", "synth", "cowbell"]},
                 "overrides": {"type": "object", "description": "Pulse states by meter and tick (96 ticks per whole note)."},
-                "bars": {"type": "array", "description": "Full tab bars from read_material or read_exercise."}
+                "bars": {"type": "array", "description": "Full tab bars from read_material or read_exercise."},
+                "trackJobId": {"type": "string"},
+                "strictTrackJobId": {"type": "boolean"},
+                "songTitle": {"type": "string"},
+                "artist": {"type": "string"},
+                "sourceBpm": {"type": "number"},
+                "playbackRate": {"type": "number"},
+                "sectionQuery": {"type": "string"},
+                "sectionRange": {"type": "object", "properties": {"startTime": {"type": "number"}, "endTime": {"type": "number"}}},
+                "autoLoop": {"type": "boolean"},
+                "autoCountIn": {"type": "boolean"}
             }
         });
     }
@@ -429,6 +439,7 @@ fn composition_definition(exercise: bool) -> Value {
             "scale": {"type": ["object","null"], "description": "Provide Scale Explorer settings."},
             "metronome": {"type": ["object","null"], "description": "Use {} for meter beats and group accents, or set note, accent, sound and overrides."},
             "tab": {"type": ["object","null"], "description": "Use tabSource when importing. To vary a tab provide the full changed bars array."},
+            "song": {"type": ["object","null"], "description": "Link a Songs Studio stem-mixer track, section, speed, loop and count-in."},
             "tones": {"type": "array", "description": "Chord degrees, e.g. [3,7]."},
             "strings": {"type": "array", "description": "String numbers starting at 1."},
             "frets": {"type": "array", "description": "Inclusive [first,last] fret range."}
@@ -511,7 +522,7 @@ fn composition_tools() -> Vec<Tool> {
             });
             if list == "list_exercises" {
                 fields["materials"] = json!({
-                    "type": "array", "maxItems": 6,
+                    "type": "array", "maxItems": 7,
                     "description": "Pin one revision per material kind. Supply IDs and revisions from list_materials.",
                     "items": {
                         "type": "object", "additionalProperties": false,

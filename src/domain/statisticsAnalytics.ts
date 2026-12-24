@@ -3,6 +3,7 @@ import { exerciseTab } from './exerciseLibrary';
 import { INTERACTIVE_EXERCISES } from './exercisesCatalog';
 import type { InstrumentFamily } from './modes/types';
 import { getRhythmBpmId, getRhythmPattern, RHYTHM_PATTERNS } from './rhythm';
+import type { StudyLibrary } from './studyTypes';
 import type {
   PracticeActivityEntry,
   PracticeCategoryKey,
@@ -714,6 +715,7 @@ export function buildUnifiedBpmRecords(
   activities: readonly PracticeActivityEntry[],
   library: PracticeData['exerciseLibrary'] = [],
   defaultGallopTitle = 'Gallop & Rhythm Sync',
+  studies: StudyLibrary = [],
 ): UnifiedBpmRecord[] {
   const exerciseMeta = new Map<string, { title: string; targetBpm?: number }>();
   const idAlias = new Map<string, string>();
@@ -722,6 +724,14 @@ export function buildUnifiedBpmRecords(
   }
   for (const ex of INTERACTIVE_EXERCISES) {
     exerciseMeta.set(ex.id, { title: ex.label });
+  }
+  const seenStudies = new Set<string>();
+  for (const row of studies) {
+    if (seenStudies.has(row.id)) continue;
+    seenStudies.add(row.id);
+    if (row.value?.kind === 'study' && row.value.title.trim()) {
+      exerciseMeta.set(row.id, { title: row.value.title });
+    }
   }
   const gallopTitle = library.find(({ id }) => id === 'gallop-sync')?.definition?.title ?? defaultGallopTitle;
   for (const { definition } of library) {
@@ -821,8 +831,9 @@ export function buildUnifiedBpmRecords(
     const qa = qualityAgg.get(exerciseId);
     // A deleted copy may only have manual logs. Keep its last title instead of a UUID.
     const [, tab, copy] = exerciseId.split(':');
-    const fallback = tab && copy?.startsWith('custom-')
-      ? history.at(-1)?.note ?? exerciseMeta.get(tab)?.title
+    const isModularOrCustom = exerciseId.startsWith('custom-') || exerciseId.startsWith('study-');
+    const fallback = (tab && copy?.startsWith('custom-')) || isModularOrCustom
+      ? history.at(-1)?.note ?? (tab ? exerciseMeta.get(tab)?.title : undefined)
       : undefined;
     records.push({
       exerciseId,

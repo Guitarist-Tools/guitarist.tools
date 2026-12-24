@@ -178,7 +178,7 @@ export const landingRu: LandingDictionary = {
   'mock.songs.stemVocals': 'Вокал',
   'mock.songs.stemDrums': 'Ударные',
   'mock.songs.stemBass': 'Бас',
-  'mock.tabs.myTabs': 'Мои табы',
+  'mock.tabs.myTabs': 'Табы',
   'mock.tabs.docTitle': 'Пентатоника в ми миноре · Бенд и легато',
   'mock.tabs.export': 'Экспорт',
   'mock.tabs.saved': 'Сохранено',

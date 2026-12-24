@@ -20,7 +20,7 @@ export function createDefaultCustomWorkouts(): Workout[] {
   return [
     {
       id: 'preset-classic-daily',
-      name: 'My Classic Daily Routine',
+      name: 'Classic Daily Routine',
       description: 'CAGED @ 210 BPM → Gallop → G-Shape Legato → Unison Bends → Seek & Destroy (all 10m defaults).',
       isPinned: true,
       blocks: [

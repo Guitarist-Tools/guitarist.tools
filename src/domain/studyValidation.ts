@@ -6,6 +6,7 @@ import { validVoicingOptions } from './sequenceVoicings';
 import { isStudyIcon } from './studyIcons';
 import { STUDIO_ACCENT_INTERVALS, STUDIO_NOTES, STUDIO_TICKS_PER_WHOLE } from './studioMetronome';
 import { MAX_TAB_ANNOTATION_LENGTH, TAB_BEAT_TYPES } from './tabModel';
+import { MAX_SONG_PLAYBACK_RATE, MIN_SONG_PLAYBACK_RATE } from './trackStudioPrefs';
 import { WHOLE, type Fraction, type Material, type Meter, type MetronomeMaterial, type Study, type TabMaterial } from './studyTypes';
 
 function int(value: unknown, low: number, high: number): value is number {
@@ -116,6 +117,23 @@ export function validateMaterial(raw: unknown): raw is Material {
         && seq.chords.every((c, i) => JSON.stringify(c.frets) === JSON.stringify(v.sequence.chords[i]?.frets))
         && Array.isArray(v.durations) && seq.chords.length === v.durations.length && v.durations.every(fraction);
     }
+    case 'song': {
+      const range = v.sectionRange;
+      const validRange = range === undefined || (
+        typeof range === 'object' && range !== null &&
+        typeof range.startTime === 'number' && typeof range.endTime === 'number' &&
+        Number.isFinite(range.startTime) && Number.isFinite(range.endTime) &&
+        range.startTime >= 0 && range.endTime > range.startTime
+      );
+      return typeof v.playbackRate === 'number' && Number.isFinite(v.playbackRate)
+        && v.playbackRate >= MIN_SONG_PLAYBACK_RATE && v.playbackRate <= MAX_SONG_PLAYBACK_RATE
+        && typeof v.autoLoop === 'boolean' && typeof v.autoCountIn === 'boolean'
+        && optionalText(v.trackJobId, 300) && optionalText(v.songTitle, 300)
+        && optionalText(v.artist, 300) && optionalText(v.sectionQuery, 300)
+        && (v.strictTrackJobId === undefined || typeof v.strictTrackJobId === 'boolean')
+        && (v.sourceBpm === undefined || (typeof v.sourceBpm === 'number' && Number.isFinite(v.sourceBpm) && v.sourceBpm > 0 && v.sourceBpm <= 400))
+        && validRange;
+    }
     default: return false;
   }
 }
@@ -165,7 +183,7 @@ export function validateStudy(raw: unknown): raw is Study {
     || !Array.isArray(v.tones) || v.tones.length > 13 || !v.tones.every(n => int(n, 1, 13))
     || !Array.isArray(v.views) || v.views.length > 4
     || !v.views.every(x => ['chart','grid','fretboard','tab'].includes(x))) return false;
-  return (['harmony','melody','rhythm','scale','tab','metronome'] as const).every(kind => {
+  return (['harmony','melody','rhythm','scale','tab','metronome','song'] as const).every(kind => {
     const material = v[kind];
     return material === undefined || (validateMaterial(material) && material.kind === kind && material.instrument === v.instrument);
   }) && fitsTimeline(v);

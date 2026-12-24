@@ -56,6 +56,7 @@ export interface BlockEditorModalProps {
   instrument?: InstrumentFamily;
   onClose: () => void;
   onSave: (updated: WorkoutBlock) => void;
+  onEditLinkedExercise?: (block: WorkoutBlock) => void;
 }
 
 function initializeBlockBars(block: WorkoutBlock | null, tuning: GuitarTuningConfig): TabBar[] {
@@ -141,6 +142,7 @@ export function BlockEditorModal({
   instrument,
   onClose,
   onSave,
+  onEditLinkedExercise,
 }: BlockEditorModalProps) {
   const { t } = useI18n();
   const { data } = usePractice();
@@ -342,9 +344,16 @@ export function BlockEditorModal({
         <div className={styles.cagedBox}>
           <div className={styles.cagedHeaderRow}>
             <strong>{formatBlockSummary(block, t)}</strong>
-            <Button size="sm" icon="link_off" onClick={() => setLinked(false)}>
-              {t('builder.unlink')}
-            </Button>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+              {onEditLinkedExercise && (
+                <Button size="sm" variant="secondary" icon="edit" onClick={() => onEditLinkedExercise(block)}>
+                  {t('builder.editExercise')}
+                </Button>
+              )}
+              <Button size="sm" icon="link_off" onClick={() => setLinked(false)}>
+                {t('builder.unlink')}
+              </Button>
+            </div>
           </div>
           <p className={styles.sectionSub}>{t('builder.linkedHint')}</p>
         </div>
@@ -364,7 +373,8 @@ export function BlockEditorModal({
               {WIDGET_TYPE_LIST.filter((item) =>
                 item.type === 'study' ? block.widget?.type === 'study'
                   : item.type === 'exercise' ? Boolean(snapshot)
-                  : mode.profile.id === 'advanced' ? item.type === 'timer' || item.type === 'song'
+                  : item.type === 'timer' ? widget.type === 'timer'
+                  : mode.profile.id === 'advanced' ? item.type === 'song' && widget.type === 'song'
                   : item.type === widget.type || isCapabilityVisibleInMode(item.requirement, mode),
               ).map((item) => (
                 <option key={item.type} value={item.type}>

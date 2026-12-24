@@ -282,8 +282,8 @@ function ClassicStatisticsPage() {
     [needsWorkoutsAnalytics, data.bpmLogs, effectiveInstrumentFilter],
   );
   const bpmRecords = useMemo(
-    () => (needsWorkoutsAnalytics ? buildUnifiedBpmRecords(scopedBpmLogs, allFeed, data.exerciseLibrary, t('exercises.tab.gallopSync')) : []),
-    [needsWorkoutsAnalytics, scopedBpmLogs, allFeed, data.exerciseLibrary, t],
+    () => (needsWorkoutsAnalytics ? buildUnifiedBpmRecords(scopedBpmLogs, allFeed, data.exerciseLibrary, t('exercises.tab.gallopSync'), data.studies) : []),
+    [needsWorkoutsAnalytics, scopedBpmLogs, allFeed, data.exerciseLibrary, data.studies, t],
   );
   const customIds = useMemo(
     () => new Set(data.customWorkouts.map((w) => w.id)),

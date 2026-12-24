@@ -2,10 +2,13 @@ import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, us
 import { resolveSeekWithLoop, type TabLoopRange, type TabPos } from '../../audio/guitarSynth';
 import { playStudy, type Cursor } from '../../audio/studyPlayer';
 import { chordNeckFrets } from '../../domain/chordSequenceDraft';
+import { getExerciseStats } from '../../domain/progress';
+import type { SongWidgetConfig } from '../../domain/routineWidgets';
 import { normalizeChordChartView } from '../../domain/exercisePrefs';
+import type { Subdivision } from '../../domain/types';
 import { buildVariationRows, createVariationPlan, withVariations, type VariationPlan } from '../../domain/studyVariations';
 import { formatChordNote, formatFretTab } from '../../domain/chordCatalog';
-import { makeMetronome, type MetronomeMaterial, type Pulse, type Study } from '../../domain/studies';
+import { makeMetronome, type Fraction, type MetronomeMaterial, type Pulse, type Study } from '../../domain/studies';
 import { isBlankStudy } from '../../domain/studyModules';
 import { clickBars, resolveStudy, selectedTones, studyMeterAt, ticks, type StudyRange, type StudyTimeline } from '../../domain/studyTimeline';
 import { resolveStudyBarCounter } from '../../domain/tabBars';
@@ -29,6 +32,8 @@ import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { MetronomeIcon } from '../metronome/MetronomeControls';
 import { MetronomeTempoControls } from '../metronome/MetronomeTempoControls';
 import { Button, Card, Switch } from '../ui/Primitives';
+import { SessionBpmTrendCard } from '../session/SessionBpmTrendCard';
+import { SessionSongWidget } from '../session/SessionSongWidget';
 import HarmonicReview from './HarmonicReview';
 import { ProgressionChart } from './ProgressionChart';
 import { VariationControls } from './VariationControls';
@@ -136,9 +141,40 @@ export function StudyPlayer(props: Props) {
   return <StudyTransport key={props.study.id} {...props} />;
 }
 
+function subdivisionFromBeat(beat: Fraction): Subdivision {
+  if (beat[0] === 1 && beat[1] === 8) return 2;
+  if (beat[0] === 1 && beat[1] === 12) return 3;
+  if (beat[0] === 1 && beat[1] === 16) return 4;
+  return 1;
+}
+
+function SongPreviewCard({ song }: { song: NonNullable<Study['song']> }) {
+  const { t } = useI18n();
+  const speedPct = Math.round(song.playbackRate * 100);
+  return (
+    <Card className={styles.stack}>
+      <div className={styles.row}>
+        <span className="material-symbols-outlined" aria-hidden="true">album</span>
+        <strong>{song.songTitle || t('stats.source.song')}</strong>
+        {song.artist && <span className={styles.note}>{song.artist}</span>}
+      </div>
+      {song.songTitle || song.trackJobId ? (
+        <div className={styles.row}>
+          {song.sectionQuery && <span className={styles.note}>{t('study.songSection')}: {song.sectionQuery}</span>}
+          <span className={`${styles.note} mono-tabular`}>{speedPct}%</span>
+          {song.autoLoop && <span className={styles.note}>{t('common.loop')}</span>}
+          {song.autoCountIn && <span className={styles.note}>{t('songs.countIn')}</span>}
+        </div>
+      ) : (
+        <p className={styles.note}>{t('study.songPreviewEmpty')}</p>
+      )}
+    </Card>
+  );
+}
+
 function StudyTransport({ controlsRef, study: source, bpm, workoutContext, preview, editing, showNotes, shortcutScope, onEdit, onPlayingChange, onRunningChange, onMetronomeChange, onCreateExercise, readerTabId }: Props) {
   const { t } = useI18n();
-  const { data, setTabPractice, updateExercisePrefs } = usePractice();
+  const { data, logBpm, setTabPractice, updateExercisePrefs } = usePractice();
   const { chartView } = data.exercisePrefs.chords;
   const readerSettings = readerTabId ? data.tabPracticeById?.[readerTabId]?.settings : undefined;
   const playbackRig = readerSettings?.playbackRig ?? 'global';
@@ -185,11 +221,40 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const [practiceOverride, setPracticeOverride] = useState<{ revision: string; pattern: MetronomeMaterial }>();
   const [clickOverride, setClickOverride] = useState<boolean>();
   const [backingOverride, setBackingOverride] = useState<boolean>();
+  const [songRunning, setSongRunning] = useState(false);
+  const [justLogged, setJustLogged] = useState(false);
+  const logTimerRef = useRef<number | null>(null);
+  const songTransportRef = useRef<((playing: boolean) => void) | null>(null);
   const transport = useRef<ReturnType<typeof playStudy>>(undefined);
   const cycles = useRef(0);
   const priorPass = useRef(0);
 
+  useEffect(() => () => {
+    if (logTimerRef.current !== null) window.clearTimeout(logTimerRef.current);
+  }, []);
+
   const study = studyPlaying ?? source;
+  const hasPlayableSynth = Boolean(
+    study.tab || study.harmony || study.rhythm || study.melody || study.metronome || clickOverride || study.click,
+  );
+  const isSongOnly = Boolean(study.song) && !hasPlayableSynth;
+  const songWidgetConfig = useMemo<SongWidgetConfig | undefined>(() => {
+    const s = study.song;
+    if (!s) return undefined;
+    return {
+      type: 'song',
+      trackJobId: s.trackJobId,
+      strictTrackJobId: s.strictTrackJobId,
+      songTitle: s.songTitle,
+      artist: s.artist,
+      sourceBpm: s.sourceBpm,
+      playbackRate: s.playbackRate,
+      sectionQuery: s.sectionQuery,
+      sectionRange: s.sectionRange,
+      autoLoop: s.autoLoop,
+      autoCountIn: s.autoCountIn,
+    };
+  }, [study.song]);
   const showChart = !!study.harmony && study.views.includes('chart');
   const instrumentClef = study.instrument === 'bass' ? 'bass' : 'treble';
   const staff = showChart && chartView !== 'fingerings'
@@ -345,7 +410,37 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
 
   const isPlaying = useDirectEngine ? directTab.isPlaying : Boolean(studyPlaying);
   const running = useDirectEngine ? directTab.isPlaying : Boolean(studyPlaying) && !paused;
+  const combinedRunning = running || songRunning;
   const canStop = useDirectEngine ? directTab.isPlaying || directTab.hasCursor : Boolean(studyPlaying);
+  const showBpmLogging = !preview && !readerTabId;
+  const bpmStats = useMemo(
+    () => (showBpmLogging ? getExerciseStats(study.id, data.bpmLogs) : null),
+    [showBpmLogging, study.id, data.bpmLogs],
+  );
+  const loggableBpm = isSongOnly && study.song?.sourceBpm
+    ? Math.round(study.song.sourceBpm * study.song.playbackRate)
+    : Math.round(effectiveTempo);
+
+  const handleLogBpm = useCallback(() => {
+    if (!showBpmLogging) return;
+    logBpm(study.id, loggableBpm, subdivisionFromBeat(study.beat), study.title);
+    setJustLogged(true);
+    if (logTimerRef.current !== null) window.clearTimeout(logTimerRef.current);
+    logTimerRef.current = window.setTimeout(() => {
+      logTimerRef.current = null;
+      setJustLogged(false);
+    }, 1600);
+  }, [logBpm, loggableBpm, showBpmLogging, study.beat, study.id, study.title]);
+
+  const bpmLogControl = useMemo(
+    () => showBpmLogging ? {
+      bpm: loggableBpm,
+      logged: justLogged,
+      bestBpm: bpmStats?.bestBpm ?? null,
+      onLog: handleLogBpm,
+    } : undefined,
+    [bpmStats?.bestBpm, handleLogBpm, justLogged, loggableBpm, showBpmLogging],
+  );
 
   useEffect(() => {
     transport.current?.setMix({ click, backing, metronome, countIn: countInBars });
@@ -391,8 +486,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const to = bounded?.to ?? (tab?.bars.length ?? 1) - 1;
 
   usePracticeActivityTracker({
-    isActive: running && (useDirectEngine ? directCursor?.count === undefined && Boolean(directCursor) : cursor?.count === undefined && Boolean(cursor)),
-    spec: preview ? null : {
+    isActive: !isSongOnly && running && (useDirectEngine ? directCursor?.count === undefined && Boolean(directCursor) : cursor?.count === undefined && Boolean(cursor)),
+    spec: preview || isSongOnly ? null : {
       itemId: study.id, title: study.title, source: 'exercise', exerciseType: 'study',
       instrument: study.instrument, route: '/exercises?tab=' + study.id,
       category: study.tab || study.melody ? 'lead' : study.harmony ? 'chords' : study.scale ? 'fretboard' : 'rhythm',
@@ -407,7 +502,12 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   });
 
   const startStudyPlayback = useCallback(() => {
+    if (isSongOnly) {
+      songTransportRef.current?.(true);
+      return;
+    }
     if (blank && !metronome) return;
+    songTransportRef.current?.(false);
     setError(false);
     if (useDirectEngine) {
       if (directTab.startOrResume()) onPlayingChange?.(source);
@@ -448,9 +548,13 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       finishStudyPlayback();
       setError(true);
     }
-  }, [backing, blank, bounded, capture, chord, click, countInBars, data, directTab, effectiveTempo, finishStudyPlayback, looping, metronome, onPlayingChange, paused, prepared, source, useDirectEngine]);
+  }, [backing, blank, bounded, capture, chord, click, countInBars, data, directTab, effectiveTempo, finishStudyPlayback, isSongOnly, looping, metronome, onPlayingChange, paused, prepared, source, useDirectEngine]);
 
   const pausePlayback = useCallback(() => {
+    if (isSongOnly) {
+      songTransportRef.current?.(false);
+      return;
+    }
     if (useDirectEngine) {
       directTab.pause();
       return;
@@ -459,7 +563,22 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     transport.current.pause();
     if (capture) stopHarmonic(performance.now());
     setPaused(true);
-  }, [capture, directTab, stopHarmonic, useDirectEngine]);
+  }, [capture, directTab, isSongOnly, stopHarmonic, useDirectEngine]);
+
+  const handleRegisterSongTransport = useCallback((setter: ((playing: boolean) => void) | null) => {
+    songTransportRef.current = setter;
+  }, []);
+
+  const handleSongPlayingChange = useCallback((playing: boolean) => {
+    setSongRunning(playing);
+    if (playing && !isSongOnly && running) {
+      if (useDirectEngine) directTab.pause();
+      else if (transport.current) {
+        transport.current.pause();
+        setPaused(true);
+      }
+    }
+  }, [directTab, isSongOnly, running, useDirectEngine]);
 
   useImperativeHandle(
     controlsRef,
@@ -474,10 +593,10 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   }, [onRunningChange]);
 
   useEffect(() => {
-    if (running === prevRunningRef.current) return;
-    prevRunningRef.current = running;
-    onRunningChangeRef.current?.(running);
-  }, [running]);
+    if (combinedRunning === prevRunningRef.current) return;
+    prevRunningRef.current = combinedRunning;
+    onRunningChangeRef.current?.(combinedRunning);
+  }, [combinedRunning]);
 
   useEffect(() => () => {
     if (prevRunningRef.current) {
@@ -721,6 +840,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           onToggleControls={handleTogglePortraitControls}
           tempoInput={tempoInput}
           metronomeButton={metronomeButton}
+          bpmLog={bpmLogControl}
           mix={mix}
           readerControls={readerControlsValue}
           showCreateExercise={Boolean(onCreateExercise)}
@@ -742,7 +862,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     ),
     [
       analysis, canStop, changeSpeed, countInBars, editing, effectiveTempo,
-      handleCreateExerciseClick, handlePlayPause, handleToggleCountIn, handleToggleLoop, handleTogglePortraitControls,
+      bpmLogControl, handleCreateExerciseClick, handlePlayPause, handleToggleCountIn, handleToggleLoop, handleTogglePortraitControls,
       isPlaying, isPortraitPhone, looping, metronomeButton, metronomeExpanded, mix, onCreateExercise,
       portraitControlsOpen, portraitDrawerId, preview, readerControlsValue, running, showChordTab, speed, stopAll,
       study.harmony, tempoInput, useDirectEngine,
@@ -766,6 +886,53 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const hybridActiveCursor = !useDirectEngine
     ? (cursor && cursor.step >= 0 ? { bar: cursor.bar, step: cursor.step } : hybridSeekPos)
     : null;
+
+  if (isSongOnly && study.song && songWidgetConfig) {
+    return (
+      <div className={styles.stack}>
+        {notes}
+        {preview ? (
+          <SongPreviewCard song={study.song} />
+        ) : (
+          <SessionSongWidget
+            widget={songWidgetConfig}
+            workoutContext={workoutContext}
+            onPlayingChange={handleSongPlayingChange}
+            onRegisterTransport={handleRegisterSongTransport}
+          />
+        )}
+        {showBpmLogging && (
+          <Card className={styles.row}>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={justLogged ? 'check' : 'bookmark_add'}
+              title={bpmStats?.bestBpm ? `${t('metronome.logBpm', { bpm: loggableBpm })} (${bpmStats.bestBpm})` : undefined}
+              onClick={handleLogBpm}
+            >
+              {justLogged ? t('metronome.logged') : t('metronome.logBpm', { bpm: loggableBpm })}
+            </Button>
+          </Card>
+        )}
+        {showBpmLogging && bpmStats && <SessionBpmTrendCard stats={bpmStats} />}
+        {study.views.includes('fretboard') && (
+          <Card className={styles.stack}>
+            <div className={styles.row}>
+              {study.scale && !chordNow && <strong>{scaleCollection.displayTitle}</strong>}
+              <strong>{tones.map(noteName).join(' · ')}</strong>
+              <span className={styles.note}>{formatTuningSummary(tuning, data.savedTunings)}</span>
+            </div>
+            <Fretboard
+              tuning={tuning} numFrets={24} gaugeOffset={study.instrument === 'bass' ? 2 : 0}
+              ariaLabel={t(study.instrument === 'bass' ? 'fretboard.bassAria' : 'fretboard.guitarAria')}
+              leftHanded={data.leftHandedMode} activeFretWindow={fretWindow} focusFret={focusFret}
+              getNote={getFretboardNote}
+            />
+          </Card>
+        )}
+      </div>
+    );
+  }
 
   if (empty) {
     return (
@@ -943,6 +1110,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
                     tempoInput={tempoInput}
                     metronomeButton={metronomeButton}
                     metronomePanel={metronomePanelNode}
+                    bpmLog={bpmLogControl}
                     mix={mix}
                     readerControls={readerControlsValue}
                     showCreateExercise={Boolean(onCreateExercise)}
@@ -1066,6 +1234,21 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           onLoopRangeChange={handleLoopRangeChange}
           onJumpToPos={handleJumpToPos}
         />
+      )}
+
+      {showBpmLogging && bpmStats && <SessionBpmTrendCard stats={bpmStats} />}
+
+      {study.song && songWidgetConfig && (
+        preview ? (
+          <SongPreviewCard song={study.song} />
+        ) : (
+          <SessionSongWidget
+            widget={songWidgetConfig}
+            workoutContext={workoutContext}
+            onPlayingChange={handleSongPlayingChange}
+            onRegisterTransport={handleRegisterSongTransport}
+          />
+        )
       )}
 
       {!isPlaying && summary && <HarmonicReview summary={summary} />}

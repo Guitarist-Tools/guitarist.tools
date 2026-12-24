@@ -179,7 +179,7 @@ test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
     await expect(folderMenu).toBeHidden();
 
     await page.getByRole('button', { name: /New Tab/i }).first().click();
-    await page.getByRole('button', { name: 'My Tabs', exact: true }).click();
+    await page.getByRole('button', { name: 'Tabs', exact: true }).click();
     const tab = page.getByRole('heading', { name: 'Untitled Riff' });
     const tabMenu = popovers.getByLabel('Tab actions · Untitled Riff', { exact: true });
     await openContextMenuOnRelease(page, tab, tabMenu);

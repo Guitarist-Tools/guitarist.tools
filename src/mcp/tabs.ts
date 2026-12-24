@@ -38,7 +38,7 @@ function listFolders({ folders }: TabLibraryState, args: Args) {
 function locate(library: TabLibraryState, tabId: string) {
   const track = collectAvailableTabCandidates([], library.tabs).find(row => row.key === tabId);
   const doc = track && library.tabs.find(row => row.id === track.songId);
-  if (!track || !doc) throw new McpToolError('Choose a current My Tabs tabId starting with builder: from search_library.');
+  if (!track || !doc) throw new McpToolError('Choose a current Tabs tabId starting with builder: from search_library.');
   const tuning = track.tuning ?? getDefaultTuningForInstrument(track.instrument ?? 'guitar');
   return { doc, track, tuning };
 }
@@ -80,7 +80,7 @@ function textField(value: unknown, name: string, max = 100) {
 function metadata(args: Args, library: TabLibraryState) {
   const { folderId } = args;
   if (folderId !== undefined && folderId !== null && !library.folders.some(folder => folder.id === folderId)) {
-    throw new McpToolError('Use a folderId from list_tab_folders or null for My Tabs.');
+    throw new McpToolError('Use a folderId from list_tab_folders or null for Tabs.');
   }
   return {
     ...(args.title !== undefined && { title: textField(args.title, 'title') }),

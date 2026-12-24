@@ -381,7 +381,7 @@ export function mountTabsEditorMock(
               <div class="gmt-header-left">
                 <span class="gm-ui-btn gm-ui-btn-static gm-desktop-only">
                   <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
-                  <span data-i18n="mock.tabs.myTabs">My Tabs</span>
+                  <span data-i18n="mock.tabs.myTabs">Tabs</span>
                 </span>
                 <span class="gmt-title-input" data-tabs-doc-title data-i18n="mock.tabs.docTitle" data-i18n-dynamic="true">E Minor Pentatonic Bend &amp; Legato Phrase</span>
                 <span class="gmt-artist-input gm-desktop-only">Practice Studio</span>
@@ -406,7 +406,7 @@ export function mountTabsEditorMock(
               </div>
               <div class="gmt-header-right">
                 <span class="gmt-folder-lbl" data-i18n="mock.tabs.folder">Folder</span>
-                <span class="gmt-select-box gmt-select-static gmt-select-wide">My Tabs / Blues &amp; Leads <span class="gmt-caret">▾</span></span>
+                <span class="gmt-select-box gmt-select-static gmt-select-wide">Blues &amp; Leads <span class="gmt-caret">▾</span></span>
               </div>
             </div>
           </div>

@@ -1,5 +1,17 @@
 import type { TabBar, TabColumn } from './tabModel';
-import { layoutStaff, staffClefWidth, staffKey, type TabStaffLayout, type TabStaffOptions } from './tabStaffLayout';
+import {
+  barHasHeadroomArticulations,
+  barHasScoreBadges,
+  barHasTabArticulations,
+} from './tabArticulationGeometry';
+import {
+  barStaffLeadPaddingPx,
+  layoutStaff,
+  staffClefWidth,
+  staffKey,
+  type TabStaffLayout,
+  type TabStaffOptions,
+} from './tabStaffLayout';
 export type { TabStaffLayout } from './tabStaffLayout';
 
 export const COMPACT_CLEF_WIDTH_PX = 46;
@@ -31,8 +43,10 @@ export interface PackedTabSystem {
   readonly staff?: TabStaffLayout;
   readonly bars: readonly TabBar[];
   readonly barWidths: readonly number[];
+  readonly barLeadPads?: readonly number[];
   readonly startOffset: number;
   readonly hasArticulations: boolean;
+  readonly hasTabArticulations?: boolean;
   readonly gridTemplateColumns: string;
 }
 
@@ -209,27 +223,10 @@ export function minimumChordMeasureWidth(bars: readonly TabBar[]): number {
 }
 
 function systemHasArticulations(bars: readonly TabBar[], withStaff: boolean): boolean {
-  for (let i = 0; i < bars.length; i += 1) {
-    const cols = bars[i]!.columns;
-    for (let j = 0; j < cols.length; j += 1) {
-      if (cols[j]!.chordName || (withStaff && (cols[j]!.annotation || cols[j]!.dynamic))) return true;
-      const notes = cols[j]!.notes;
-      for (let k = 0; k < notes.length; k += 1) {
-        const note = notes[k]!;
-        const tech = note.technique;
-        if (
-          tech === 'b' ||
-          tech === 'v' ||
-          tech === 'h' ||
-          tech === 'p' ||
-          note.harmonic === 'pinch'
-        ) {
-          return true;
-        }
-      }
-    }
+  if (withStaff) {
+    return bars.some(barHasScoreBadges);
   }
-  return false;
+  return bars.some(barHasHeadroomArticulations);
 }
 
 /**
@@ -251,9 +248,9 @@ export function computeUniformSystemMeasureWidth(
   return { barsPerSystem, measureWidthPx };
 }
 
-function notationWidth(bar: TabBar, zoom: number) {
+function notationWidth(bar: TabBar, zoom: number, leadPadPx = 0) {
   const weight = computeBarColumnWeights(bar.columns).reduce((sum, w) => sum + w, 0);
-  return Math.ceil(Math.max(bar.anacrusis ? 62 : UNIFORM_MEASURE_MIN_WIDTH_PX, weight * 20 + 8) * zoom);
+  return Math.ceil(Math.max(bar.anacrusis ? 62 : UNIFORM_MEASURE_MIN_WIDTH_PX, weight * 20 + 8) * zoom) + leadPadPx;
 }
 
 /** Uniform barlines across TAB rows. Notation also allows short pickups and meter changes. */
@@ -288,9 +285,15 @@ export function packBarsIntoFixedSystems(
     let pickupWidth = 0;
     if (staff) {
       key = staffKey(initial, key);
+      const staffConfig = { key, capo: staff.capo, instrument: staff.instrument, zoom: safeZoom };
       // Keep a shortened pickup with its full measure. A dense passage can
       // reduce this row's capacity without widening every measure in the song.
-      if (initial.anacrusis) pickupWidth = Math.max(notationWidth(initial, safeZoom), staff.pickupMinWidthPx ?? 0);
+      if (initial.anacrusis) {
+        pickupWidth = Math.max(
+          notationWidth(initial, safeZoom, barStaffLeadPaddingPx(initial, staffConfig)),
+          staff.pickupMinWidthPx ?? 0,
+        );
+      }
       end = startOffset;
       let minWidth = 0;
       while (end < bars.length) {
@@ -298,7 +301,8 @@ export function packBarsIntoFixedSystems(
         const count = end - startOffset + 1 - (pickupWidth ? 1 : 0);
         if (end !== startOffset && (staffKey(bar, key) !== key ||
           (bar.beats ?? 4) !== (meter.beats ?? 4) || (bar.beatType ?? 4) !== (meter.beatType ?? 4))) break;
-        const nextWidth = count ? Math.max(minWidth, notationWidth(bar, safeZoom)) : 0;
+        const leadPad = barStaffLeadPaddingPx(bar, staffConfig);
+        const nextWidth = count ? Math.max(minWidth, notationWidth(bar, safeZoom, leadPad)) : 0;
         if (end > startOffset && pickupWidth + nextWidth * count > availableMeasuresWidth) break;
         minWidth = nextWidth;
         end++;
@@ -315,12 +319,22 @@ export function packBarsIntoFixedSystems(
     }
     const rowBars = bars.slice(startOffset, end);
     const barWidths = rowBars.map((_, i) => !i && pickupWidth ? pickupWidth : measureWidth);
+    const rowStaff = staff
+      ? layoutStaff(rowBars, key, staff, clefWidth, safeZoom, meter, previousMeter)
+      : undefined;
+    const barLeadPads = rowStaff
+      ? rowBars.map(bar => barStaffLeadPaddingPx(bar, rowStaff))
+      : undefined;
+    const hasTabArticulations =
+      rowStaff?.scoreView === 'both' ? rowBars.some(barHasTabArticulations) : undefined;
     systems.push({
-      ...(staff && { staff: layoutStaff(rowBars, key, staff, clefWidth, safeZoom, meter, previousMeter) }),
+      ...(rowStaff && { staff: rowStaff }),
       bars: rowBars,
       barWidths,
+      ...(barLeadPads && { barLeadPads }),
       startOffset,
-      hasArticulations: systemHasArticulations(rowBars, Boolean(staff)),
+      hasArticulations: systemHasArticulations(rowBars, Boolean(rowStaff)),
+      ...(hasTabArticulations !== undefined && { hasTabArticulations }),
       gridTemplateColumns: barWidths.map((w) => `${w}px`).join(' '),
     });
     previousMeter = meter;

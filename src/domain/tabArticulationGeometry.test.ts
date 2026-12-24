@@ -177,4 +177,38 @@ describe('tabArticulationGeometry', () => {
     expect(outgoing!.y2).toBe(outgoing!.cy);
     expect(incoming!.y1).toBe(incoming!.cy);
   });
+
+  it('suppresses orphaned incoming cross-barline ties on bar 0, after rests, and across wraps', () => {
+    const [restBar, tiedBar] = structuredBarsToTabBars([
+      { steps: 8, notes: [{ s: 2, f: 5, t: 0, d: 4 }] },
+      { steps: 8, notes: [{ s: 2, f: 5, t: 0, d: 8, tie: true }] },
+    ]);
+    restBar!.columns[4]!.restDurationSteps = 4;
+
+    // Bar 0 (prevBar: null) never renders an orphaned incoming tie
+    expect(
+      computeBarArticulationGeometry(tiedBar!, 188, 16, 1, undefined, {
+        horizontalPaddingPx: 2,
+        prevBar: null,
+      }).ties,
+    ).toHaveLength(0);
+
+    // Same-row bar preceded by a rest suppresses the dangling incoming half-tie
+    const system = packBarsIntoFixedSystems([restBar!, tiedBar!], 900)[0]!;
+    expect(
+      computeBarArticulationGeometry(tiedBar!, 188, 16, 1, undefined, {
+        ...tabTieNeighbors(system, 1),
+        horizontalPaddingPx: 2,
+        prevBar: restBar!,
+      }).ties,
+    ).toHaveLength(0);
+
+    // Wrapped row preceded by a rest also suppresses the dangling incoming half-tie
+    expect(
+      computeBarArticulationGeometry(tiedBar!, 188, 16, 1, undefined, {
+        horizontalPaddingPx: 2,
+        prevBar: restBar!,
+      }).ties,
+    ).toHaveLength(0);
+  });
 });

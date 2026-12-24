@@ -3,6 +3,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { memo, startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { TabBar, TabColumn } from '../../domain/tabModel';
 import type { TabScoreView } from '../../domain/tabScoreView';
+import { areStaffLayoutsEqual } from '../../domain/tabStaffLayout';
 import { TabStaffClef, TabStaffMeasure } from './TabStaff';
 import { resolveTabBarNumber, tabTimeSignatureLabel } from '../../domain/tabBars';
 import {
@@ -79,8 +80,9 @@ function resolveStepInMeasureElement(
   rect: DOMRect,
 ): number {
   if (barObj && barObj.columns.length === 0) return 0;
-  const width = Math.max(1, rect.width);
-  const ratio = Math.max(0, Math.min(0.9999, (clientX - rect.left) / width));
+  const leadPad = Number(measureEl.dataset.staffLead) || 0;
+  const width = Math.max(1, rect.width - leadPad);
+  const ratio = Math.max(0, Math.min(0.9999, (clientX - rect.left - leadPad) / width));
   if (barObj && barObj.columns.length > 0) {
     const { normalizedEdges } = computeBarColumnGeometry(barObj.columns, width);
     const colIdx =
@@ -178,14 +180,17 @@ function getBarLoopSlice(
 interface MemoMeasureProps extends TabTieNeighbors {
   staff?: PackedTabSystem['staff'];
   bar: TabBar;
+  prevBar: TabBar | null;
   timeSignature?: string;
   isOpeningBar: boolean;
   barWidthPx: number;
+  leadPadPx: number;
   zoom: number;
   nextBarFirstCol?: TabColumn;
   stringLabels: readonly string[];
   isLastBarOfSong: boolean;
   systemHasArticulations: boolean;
+  systemHasTabArticulations: boolean;
   activeStep: number;
   loopEnabled: boolean;
   loopStartStep: number;
@@ -281,14 +286,17 @@ function LoopHandleButton({
 const TabMeasureView = memo(function TabMeasureView({
   staff,
   bar,
+  prevBar,
   timeSignature,
   isOpeningBar,
   barWidthPx,
+  leadPadPx,
   zoom,
   nextBarFirstCol,
   stringLabels,
   isLastBarOfSong,
   systemHasArticulations,
+  systemHasTabArticulations,
   activeStep,
   loopEnabled,
   loopStartStep,
@@ -355,9 +363,9 @@ const TabMeasureView = memo(function TabMeasureView({
     () =>
       computeBarColumnGeometry(
         bar.columns,
-        Math.max(40, barWidthPx - SHEET_STAFF_PADDING_X_PX * 2),
+        Math.max(40, barWidthPx - SHEET_STAFF_PADDING_X_PX * 2 - leadPadPx),
       ),
-    [bar.columns, barWidthPx],
+    [bar.columns, barWidthPx, leadPadPx],
   );
   const colGridStyle = useMemo(
     () => ({
@@ -370,15 +378,16 @@ const TabMeasureView = memo(function TabMeasureView({
     (clientX: number, targetEl: HTMLElement): number => {
       if (bar.columns.length === 0) return 0;
       const rect = targetEl.getBoundingClientRect();
+      const innerWidth = Math.max(1, rect.width - leadPadPx);
       if (rect.width <= 0) return bar.columns[0]?.stepInBar ?? 0;
-      const ratio = Math.max(0, Math.min(0.9999, (clientX - rect.left) / rect.width));
+      const ratio = Math.max(0, Math.min(0.9999, (clientX - rect.left - leadPadPx) / innerWidth));
       const colIdx =
         barGeom.normalizedEdges.length > 0
           ? resolveColumnIndexFromRatio(barGeom.normalizedEdges, ratio)
           : Math.min(bar.columns.length - 1, Math.floor(ratio * bar.columns.length));
       return bar.columns[colIdx]?.stepInBar ?? bar.columns[0]?.stepInBar ?? 0;
     },
-    [bar.columns, barGeom.normalizedEdges],
+    [bar.columns, barGeom.normalizedEdges, leadPadPx],
   );
 
   const barDisplayNum = bar.barNumber ?? bar.index + 1;
@@ -390,9 +399,13 @@ const TabMeasureView = memo(function TabMeasureView({
     .filter(Boolean)
     .join(' · ');
 
+  const hasInterStaffGap = Boolean(staff?.scoreView === 'both' && systemHasTabArticulations);
+  const interStaffGapPx = hasInterStaffGap ? 1.85 * 16 * zoom : 0;
+
   return (
     <div
       data-bar-index={bar.index}
+      style={leadPadPx > 0 ? ({ '--staff-lead': `${leadPadPx}px` } as CSSProperties) : undefined}
       className={[
         styles.measure,
         hasLoopStartHandle || hasLoopEndHandle ? styles.measureHasLoopHandle : '',
@@ -465,7 +478,15 @@ const TabMeasureView = memo(function TabMeasureView({
           .join(' ')}
         data-measure-bar={bar.index}
         data-score-view={staff?.scoreView}
-        style={staff && { '--notation-height': staff.heightPx + 'px' } as CSSProperties}
+        data-staff-lead={leadPadPx > 0 ? leadPadPx : undefined}
+        style={
+          staff
+            ? ({
+                '--notation-height': staff.heightPx + 'px',
+                ...(hasInterStaffGap ? { '--tab-art-gap': 'calc(1.85rem * var(--tab-zoom, 1))' } : undefined),
+              } as CSSProperties)
+            : undefined
+        }
         data-measure-steps={bar.columns.length}
         onPointerDown={(e) => {
           if (e.pointerType === 'touch' || e.button !== 0 || !loopEnabled || bar.columns.length > 0) return;
@@ -481,15 +502,28 @@ const TabMeasureView = memo(function TabMeasureView({
           onJumpToPos({ bar: bar.index, step });
         }}
       >
-        {staff && <TabStaffMeasure bar={bar} staff={staff} geometry={barGeom} nextBarFirstCol={nextBarFirstCol} />}
+        {staff && (
+          <TabStaffMeasure
+            bar={bar}
+            staff={staff}
+            geometry={barGeom}
+            prevBar={prevBar}
+            nextBarFirstCol={nextBarFirstCol}
+            isLastBar={isLastBarOfSong}
+            leadPadPx={leadPadPx}
+          />
+        )}
+        {hasInterStaffGap && <div className={styles.interStaffArtGap} aria-hidden="true" />}
         <TabArticulationOverlay
           labelsOnly={!showTab}
-          labelOffsetPx={showTab ? staff?.heightPx : 0}
+          labelOffsetPx={showTab && staff ? staff.heightPx + interStaffGapPx : 0}
           bar={bar}
+          prevBar={prevBar}
           {...tieNeighbors}
           nextBarFirstCol={nextBarFirstCol}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={SHEET_STAFF_PADDING_X_PX}
+          leadingPaddingPx={leadPadPx}
           rowHeightPx={SHEET_BASE_ROW_HEIGHT_PX * zoom}
           stringCount={stringLabels.length}
           zoom={zoom}
@@ -665,6 +699,7 @@ const TabMeasureView = memo(function TabMeasureView({
           beatType={bar.beatType}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={SHEET_STAFF_PADDING_X_PX}
+          leadingPaddingPx={leadPadPx}
           zoom={zoom}
           className={styles.rhythmSvg}
         />}
@@ -699,6 +734,18 @@ const TabMeasureView = memo(function TabMeasureView({
       </div>
     </div>
   );
+}, (prev, next) => {
+  const keys = Object.keys(next) as (keyof MemoMeasureProps)[];
+  if (Object.keys(prev).length !== keys.length) return false;
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]!;
+    if (key === 'staff') {
+      if (!areStaffLayoutsEqual(prev.staff, next.staff)) return false;
+    } else if (!Object.is(prev[key], next[key])) {
+      return false;
+    }
+  }
+  return true;
 });
 
 interface TabSystemRowProps {
@@ -784,6 +831,9 @@ const TabSystemRow = memo(function TabSystemRow({
         <div className={styles.clefHeaderSpacer} />
         {sys.hasArticulations && <div className={styles.clefArtBand} />}
         {sys.staff && <TabStaffClef staff={sys.staff} />}
+        {sys.staff?.scoreView === 'both' && sys.hasTabArticulations && (
+          <div className={styles.clefArtBand} />
+        )}
         {sys.staff?.scoreView !== 'staff' && <div className={styles.clefStaff}>
           <div className={styles.clefLinesBackdrop}>
             {stringLabels.map((l, sIdx) => (
@@ -840,17 +890,20 @@ const TabSystemRow = memo(function TabSystemRow({
               key={bar.index}
               staff={sys.staff}
               bar={bar}
+              prevBar={globalPos > 0 ? allBars[globalPos - 1]! : null}
               {...tabTieNeighbors(sys, bPos)}
               isOpeningBar={globalPos === 0}
               timeSignature={sys.staff
                 ? (bPos === 0 ? sys.staff.timeSignature : undefined)
                 : tabTimeSignatureLabel(bar, allBars[globalPos - 1])}
               barWidthPx={sys.barWidths[bPos] ?? 160}
+              leadPadPx={sys.barLeadPads?.[bPos] ?? 0}
               zoom={zoom}
               nextBarFirstCol={allBars[globalPos + 1]?.columns[0]}
               stringLabels={stringLabels}
               isLastBarOfSong={globalPos === allBars.length - 1}
               systemHasArticulations={sys.hasArticulations}
+              systemHasTabArticulations={Boolean(sys.hasTabArticulations)}
               activeStep={activeBarIdx === bar.index ? activeStep : -1}
               loopEnabled={loopEnabled}
               loopStartStep={loopStartStep}
@@ -997,7 +1050,12 @@ export const TabSheetView = memo(function TabSheetView({
   }, []);
 
   const systems = useMemo<readonly PackedTabSystem[]>(
-    () => packBarsIntoFixedSystems(bars, containerWidthPx, safeZoom, undefined, { scoreView, instrument, capo }),
+    () =>
+      packBarsIntoFixedSystems(bars, containerWidthPx, safeZoom, undefined, {
+        scoreView,
+        instrument,
+        capo,
+      }),
     [bars, containerWidthPx, safeZoom, scoreView, instrument, capo],
   );
 

@@ -86,7 +86,8 @@ const Staff = memo(function Staff({ tab, bar, width, fingering, rowHeight, zoom,
           ))}
         </span>
       ))}
-      <TabArticulationOverlay bar={measure} {...tieNeighbors} nextBarFirstCol={tab.bars[bar + 1]?.columns[0]}
+      <TabArticulationOverlay bar={measure} prevBar={bar > 0 ? tab.bars[bar - 1]! : null}
+        {...tieNeighbors} nextBarFirstCol={tab.bars[bar + 1]?.columns[0]}
         measureWidthPx={width} horizontalPaddingPx={0} rowHeightPx={rowHeight} stringCount={count}
         zoom={zoom} className={styles.effects} />
     </span>

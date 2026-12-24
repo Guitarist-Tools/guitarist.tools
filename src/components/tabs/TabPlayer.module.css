@@ -791,12 +791,19 @@
     display: flex;
     flex-direction: column;
     block-size: calc(var(--string-count, 6) * var(--staff-row));
-    padding-inline: 0.12rem;
+    padding-inline-start: calc(0.12rem + var(--staff-lead, 0px));
+    padding-inline-end: 0.12rem;
     cursor: pointer;
   }
 
+  .interStaffArtGap {
+    flex-shrink: 0;
+    block-size: var(--tab-art-gap, 0px);
+    pointer-events: none;
+  }
+
   .measureStaff[data-score-view="both"] {
-    block-size: calc(var(--notation-height) + var(--string-count, 6) * var(--staff-row));
+    block-size: calc(var(--notation-height) + var(--tab-art-gap, 0px) + var(--string-count, 6) * var(--staff-row));
   }
 
   .measureStaff[data-score-view] .articulationOverlaySvg {
@@ -805,7 +812,7 @@
   }
 
   .measureStaff[data-score-view="both"] .articulationOverlaySvg {
-    inset-block-start: var(--notation-height);
+    inset-block-start: calc(var(--notation-height) + var(--tab-art-gap, 0px));
   }
 
   .measureStaff[data-score-view="staff"] {
@@ -840,7 +847,7 @@
 
   .measureStaff[data-score-view="both"]::after,
   .measureRepeatStart .measureStaff[data-score-view="both"]::before {
-    inset-block-start: calc(var(--notation-height) + var(--staff-inset));
+    inset-block-start: calc(var(--notation-height) + var(--tab-art-gap, 0px) + var(--staff-inset));
   }
 
   .measureStaff[data-score-view="staff"]::after,
@@ -877,7 +884,8 @@
   .columnOverlayGrid {
     position: absolute;
     inset-block: 0;
-    inset-inline: 0.12rem;
+    inset-inline-start: calc(0.12rem + var(--staff-lead, 0px));
+    inset-inline-end: 0.12rem;
     display: grid;
     pointer-events: none;
   }
@@ -1162,7 +1170,8 @@
     display: flex;
     flex-direction: column;
     gap: 0.06rem;
-    padding-inline: 0.12rem;
+    padding-inline-start: calc(0.12rem + var(--staff-lead, 0px));
+    padding-inline-end: 0.12rem;
     min-block-size: calc(0.98rem * var(--tab-zoom, 1));
   }
 

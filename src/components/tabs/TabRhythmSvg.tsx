@@ -19,6 +19,7 @@ export interface TabRhythmSvgProps {
   beatType?: TabBeatType;
   measureWidthPx: number;
   horizontalPaddingPx: number;
+  leadingPaddingPx?: number;
   zoom?: number;
   showPickStrokes?: boolean;
   className?: string;
@@ -35,12 +36,13 @@ export const TabRhythmSvg = memo(function TabRhythmSvg({
   beatType = 4,
   measureWidthPx,
   horizontalPaddingPx,
+  leadingPaddingPx = 0,
   zoom = 1,
   showPickStrokes = true,
   className,
 }: TabRhythmSvgProps) {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-  const staffInnerW = Math.max(40, measureWidthPx - horizontalPaddingPx * 2);
+  const staffInnerW = Math.max(40, measureWidthPx - horizontalPaddingPx * 2 - leadingPaddingPx);
   const viewH = 20 * safeZoom;
 
   const geom = useMemo(

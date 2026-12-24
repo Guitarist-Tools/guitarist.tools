@@ -1319,7 +1319,14 @@
     display: flex;
     flex-direction: column;
     block-size: calc(var(--string-count, 6) * var(--ed-row));
-    padding-inline: 0.12rem;
+    padding-inline-start: calc(0.12rem + var(--staff-lead, 0px));
+    padding-inline-end: 0.12rem;
+  }
+
+  .interStaffArtGap {
+    flex-shrink: 0;
+    block-size: var(--tab-art-gap, 0px);
+    pointer-events: none;
   }
 
   .measureStaff[data-score-view='staff'] {
@@ -1327,12 +1334,13 @@
   }
 
   .measureStaff[data-score-view='both'] {
-    block-size: calc(var(--notation-height) + var(--string-count, 6) * var(--ed-row));
+    block-size: calc(var(--notation-height) + var(--tab-art-gap, 0px) + var(--string-count, 6) * var(--ed-row));
   }
 
   .staffCells {
     position: absolute;
-    inset-inline: 0.12rem;
+    inset-inline-start: calc(0.12rem + var(--staff-lead, 0px));
+    inset-inline-end: 0.12rem;
     inset-block-start: 0;
     block-size: var(--notation-height);
     display: grid;
@@ -1370,7 +1378,7 @@
 
   .measureRepeatStart .measureStaff[data-score-view='both']::before,
   .measureStaff[data-score-view='both']::after {
-    inset-block-start: calc(var(--notation-height) + var(--ed-inset));
+    inset-block-start: calc(var(--notation-height) + var(--tab-art-gap, 0px) + var(--ed-inset));
   }
 
   .measureStaff::after {
@@ -1427,7 +1435,8 @@
   .colOverlayGrid {
     position: absolute;
     inset-block: var(--ed-inset);
-    inset-inline: 0.12rem;
+    inset-inline-start: calc(0.12rem + var(--staff-lead, 0px));
+    inset-inline-end: 0.12rem;
     display: grid;
     pointer-events: none;
     z-index: 1;
@@ -1470,7 +1479,8 @@
   .loopHandlesOverlay {
     position: absolute;
     inset-block: var(--ed-inset);
-    inset-inline: 0.12rem;
+    inset-inline-start: calc(0.12rem + var(--staff-lead, 0px));
+    inset-inline-end: 0.12rem;
     display: grid;
     pointer-events: none;
     z-index: 6;
@@ -1694,7 +1704,8 @@
     display: flex;
     flex-direction: column;
     gap: 0.06rem;
-    padding-inline: 0.12rem;
+    padding-inline-start: calc(0.12rem + var(--staff-lead, 0px));
+    padding-inline-end: 0.12rem;
     min-block-size: calc(20px * var(--tab-zoom, 1));
   }
 
@@ -1904,8 +1915,11 @@
   }
 
   /* ─── GP8 Measure Badges, Grace Notes, Double Barline & Lyrics ─── */
-  .measureDoubleBarline {
-    border-inline-end: 3px double var(--tab-ink);
+  .measureDoubleBarline .measureStaff::after {
+    inline-size: 4px;
+    background: transparent;
+    border-inline-start: 1.25px solid var(--tab-ink);
+    border-inline-end: 1.25px solid var(--tab-ink);
   }
 
   .measureGpBadge {

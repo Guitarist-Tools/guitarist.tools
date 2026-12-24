@@ -330,6 +330,11 @@ describe('CSS theme architecture & WCAG contrast budgets', () => {
       .toMatch(/outline:\s*2px\s+solid\s+var\(--focus-ring\)\s*;/);
     expect(extractRuleBody(mobileFaderCss, '.soloBtnActive')).toMatch(/color:\s*var\(--stem-solo-fg\)\s*;/);
 
+    const primitivesCss = readSrc('components/ui/Primitives.module.css');
+    expect(extractRuleBody(primitivesCss, '.segmented')).toMatch(/var\(--control-border\)/);
+    expect(extractRuleBody(primitivesCss, '.segmentActive')).toMatch(/var\(--control-border\)/);
+    expect(primitivesCss).toMatch(/@media\s*\(forced-colors:\s*active\)[\s\S]*?\.segmentActive[\s\S]*?background-color:\s*Highlight/);
+
     const noOpacityRules: ReadonlyArray<readonly [string, string]> = [
       ['pages/TrackExtractionPage.module.css', '.stemRowDimmed'],
       ['pages/TrackExtractionPage.module.css', '.jobDeleteBtn'],

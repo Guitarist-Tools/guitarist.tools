@@ -1,11 +1,10 @@
 import { memo, useMemo } from 'react';
 import type { TabBar, TabColumn } from '../../domain/tabModel';
-import type { PackedTabSystem } from '../../domain/tabSheetLayout';
+import type { TabTieNeighbors } from '../../domain/tabSheetLayout';
 import { computeBarArticulationGeometry } from '../../domain/tabArticulationGeometry';
 
-export interface TabArticulationOverlayProps {
+export interface TabArticulationOverlayProps extends TabTieNeighbors {
   bar: TabBar;
-  system?: PackedTabSystem;
   nextBarFirstCol?: TabColumn;
   measureWidthPx: number;
   horizontalPaddingPx: number;
@@ -21,7 +20,10 @@ export interface TabArticulationOverlayProps {
  */
 export const TabArticulationOverlay = memo(function TabArticulationOverlay({
   bar,
-  system,
+  tieSourceBar,
+  tieSourceWidthPx,
+  tieTargetBar,
+  tieTargetWidthPx,
   nextBarFirstCol,
   measureWidthPx,
   horizontalPaddingPx,
@@ -36,8 +38,11 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
 
   const geom = useMemo(
     () =>
-      computeBarArticulationGeometry(bar, staffInnerW, rowHeightPx, safeZoom, nextBarFirstCol, { system, horizontalPaddingPx }),
-    [bar, nextBarFirstCol, rowHeightPx, safeZoom, staffInnerW, system, horizontalPaddingPx],
+      computeBarArticulationGeometry(bar, staffInnerW, rowHeightPx, safeZoom, nextBarFirstCol, {
+        horizontalPaddingPx, tieSourceBar, tieSourceWidthPx, tieTargetBar, tieTargetWidthPx,
+      }),
+    [bar, nextBarFirstCol, rowHeightPx, safeZoom, staffInnerW, horizontalPaddingPx,
+      tieSourceBar, tieSourceWidthPx, tieTargetBar, tieTargetWidthPx],
   );
 
   if (

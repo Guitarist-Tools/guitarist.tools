@@ -6,6 +6,7 @@ import {
   computeCompactMeasureWidthPx,
   packBarsIntoFixedSystems,
   resolveColumnIndexFromRatio,
+  tabTieNeighbors,
 } from './tabSheetLayout';
 
 function makeBar(
@@ -31,6 +32,20 @@ function makeBar(
 }
 
 describe('tabSheetLayout', () => {
+  it('keeps memoized tie inputs stable when an unrelated fret changes', () => {
+    const bars = [makeBar(0, 8, [7]), makeBar(1, 8, [0], 5, { tied: true }), makeBar(2, 8, [1])];
+    const before = packBarsIntoFixedSystems(bars, 900)[0]!;
+    const after = packBarsIntoFixedSystems([bars[0]!, bars[1]!, makeBar(2, 8, [1], 9)], 900)[0]!;
+    expect(tabTieNeighbors(after, 0).tieTargetBar).toBe(bars[1]);
+    expect(tabTieNeighbors(after, 1).tieSourceBar).toBe(bars[0]);
+    expect(tabTieNeighbors(after, 1).tieTargetBar).toBeUndefined();
+    for (const i of [0, 1]) {
+      const prev = Object.values(tabTieNeighbors(before, i));
+      const next = Object.values(tabTieNeighbors(after, i));
+      expect(next.every((value, key) => Object.is(value, prev[key]))).toBe(true);
+    }
+  });
+
   it('keeps sparse measures compact instead of inflating every bar to a distant dense bar', () => {
     const sparseSixteenth = makeBar(0, 16, [0, 2, 3, 4, 5], 12);
     const emptyBar = makeBar(1, 16, []);

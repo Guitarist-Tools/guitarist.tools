@@ -1,5 +1,5 @@
 import type { TabBar, TabColumn, TabNote } from './tabModel';
-import { computeBarColumnGeometry, type PackedTabSystem } from './tabSheetLayout';
+import { computeBarColumnGeometry, type TabTieNeighbors } from './tabSheetLayout';
 
 export interface BendGraphic {
   readonly key: string;
@@ -232,8 +232,7 @@ function buildCrossBarTiePath(
   return `M ${x1.toFixed(2)} ${(incoming ? join : edge).toFixed(2)} Q ${((x1 + x2) / 2).toFixed(2)} ${control.toFixed(2)} ${x2.toFixed(2)} ${(incoming ? edge : join).toFixed(2)}`;
 }
 
-interface BarlineLayout {
-  readonly system?: PackedTabSystem;
+interface BarlineLayout extends TabTieNeighbors {
   readonly horizontalPaddingPx: number;
 }
 
@@ -297,11 +296,9 @@ export function computeBarArticulationGeometry(
     if (!held.length) return;
     const incoming = side === 'in';
     const padding = layout?.horizontalPaddingPx ?? 0;
-    const system = layout?.system;
-    const index = system?.bars.indexOf(bar) ?? -1;
-    const adjacentIndex = index < 0 ? -1 : index + (incoming ? -1 : 1);
-    const adjacent = system?.bars[adjacentIndex];
-    const adjacentWidth = Math.max(40, (system?.barWidths[adjacentIndex] ?? 0) - 2 * padding);
+    const adjacent = incoming ? layout?.tieSourceBar : layout?.tieTargetBar;
+    const width = incoming ? layout?.tieSourceWidthPx : layout?.tieTargetWidthPx;
+    const adjacentWidth = width === undefined ? staffInnerWidthPx : Math.max(40, width - 2 * padding);
     const adjacentCenters = adjacent && computeBarColumnGeometry(adjacent.columns, adjacentWidth).centers;
     const source = incoming ? adjacent : bar;
     const sourceWidth = incoming ? adjacentWidth : staffInnerWidthPx;

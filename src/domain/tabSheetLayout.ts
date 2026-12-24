@@ -33,6 +33,26 @@ export interface PackedTabSystem {
   readonly gridTemplateColumns: string;
 }
 
+export interface TabTieNeighbors {
+  readonly tieSourceBar?: TabBar;
+  readonly tieSourceWidthPx?: number;
+  readonly tieTargetBar?: TabBar;
+  readonly tieTargetWidthPx?: number;
+}
+
+/** Spread these props across memo boundaries. Repacking a row must not
+ * invalidate every measure when just one fret changes. */
+export function tabTieNeighbors({ bars, barWidths }: PackedTabSystem, index: number): TabTieNeighbors {
+  const source = bars[index - 1] && bars[index]?.columns[0]?.notes.some(n => n.tied);
+  const target = bars[index + 1]?.columns[0]?.notes.some(n => n.tied);
+  return {
+    tieSourceBar: source ? bars[index - 1] : undefined,
+    tieSourceWidthPx: source ? barWidths[index - 1] : undefined,
+    tieTargetBar: target ? bars[index + 1] : undefined,
+    tieTargetWidthPx: target ? barWidths[index + 1] : undefined,
+  };
+}
+
 function getColumnWeight(col: TabColumn, nextCol?: TabColumn): number {
   if (col.notes.length === 0) {
     return (col.restDurationSteps ?? 0) > 0 ? 0.85 : EMPTY_COLUMN_WEIGHT;

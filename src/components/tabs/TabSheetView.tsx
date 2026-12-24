@@ -8,7 +8,9 @@ import {
   DEFAULT_SHEET_WIDTH_PX,
   packBarsIntoFixedSystems,
   resolveColumnIndexFromRatio,
+  tabTieNeighbors,
   type PackedTabSystem,
+  type TabTieNeighbors,
 } from '../../domain/tabSheetLayout';
 import {
   buildVirtualSystemLayout,
@@ -168,9 +170,8 @@ function getBarLoopSlice(
   return [s, e];
 }
 
-interface MemoMeasureProps {
+interface MemoMeasureProps extends TabTieNeighbors {
   bar: TabBar;
-  system: PackedTabSystem;
   previousBar?: TabBar;
   barWidthPx: number;
   zoom: number;
@@ -272,7 +273,6 @@ function LoopHandleButton({
  */
 const TabMeasureView = memo(function TabMeasureView({
   bar,
-  system,
   previousBar,
   barWidthPx,
   zoom,
@@ -298,6 +298,7 @@ const TabMeasureView = memo(function TabMeasureView({
   onAdjustLoopHandle,
   onJumpToPos,
   onTapJumpToPos,
+  ...tieNeighbors
 }: MemoMeasureProps) {
   const pmSpans = useMemo(() => {
     const spans: Array<{ start: number; end: number }> = [];
@@ -471,7 +472,7 @@ const TabMeasureView = memo(function TabMeasureView({
       >
         <TabArticulationOverlay
           bar={bar}
-          system={system}
+          {...tieNeighbors}
           nextBarFirstCol={nextBarFirstCol}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={SHEET_STAFF_PADDING_X_PX}
@@ -822,7 +823,7 @@ const TabSystemRow = memo(function TabSystemRow({
             <TabMeasureView
               key={bar.index}
               bar={bar}
-              system={sys}
+              {...tabTieNeighbors(sys, bPos)}
               previousBar={allBars[globalPos - 1]}
               barWidthPx={sys.barWidths[bPos] ?? 160}
               zoom={zoom}

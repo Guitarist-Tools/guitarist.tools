@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { structuredBarsToTabBars } from './tabModel';
-import { packBarsIntoFixedSystems } from './tabSheetLayout';
+import { packBarsIntoFixedSystems, tabTieNeighbors } from './tabSheetLayout';
 import {
   computeBarArticulationGeometry,
   formatBendPitchLabel,
@@ -126,9 +126,9 @@ describe('tabArticulationGeometry', () => {
     ]);
     const system = packBarsIntoFixedSystems(bars, 900)[0]!;
     const width = system.barWidths[0]! - 2 * padding;
-    const layout = { system, horizontalPaddingPx: padding };
-    const outgoing = computeBarArticulationGeometry(bars[0]!, width, 16, 1, bars[1]!.columns[0], layout);
-    const incoming = computeBarArticulationGeometry(bars[1]!, width, 16, 1, undefined, layout);
+    const layout = (i: number) => ({ ...tabTieNeighbors(system, i), horizontalPaddingPx: padding });
+    const outgoing = computeBarArticulationGeometry(bars[0]!, width, 16, 1, bars[1]!.columns[0], layout(0));
+    const incoming = computeBarArticulationGeometry(bars[1]!, width, 16, 1, undefined, layout(1));
     expect(outgoing.ties).toHaveLength(2);
     expect(incoming.ties).toHaveLength(2);
     for (const [i, tie] of outgoing.ties.entries()) {
@@ -167,7 +167,7 @@ describe('tabArticulationGeometry', () => {
     const [outgoing, incoming] = systems.map((system, i) => {
       const width = system.barWidths[0]! - 4;
       const geom = computeBarArticulationGeometry(bars[i]!, width, 20, 1.5, bars[i + 1]?.columns[0],
-        { system, horizontalPaddingPx: 2 });
+        { ...tabTieNeighbors(system, 0), horizontalPaddingPx: 2 });
       const part = arc(geom.ties[0]!.path);
       expect(part.x1).toBeLessThan(part.x2);
       expect(part.x1).toBeGreaterThanOrEqual(-2);

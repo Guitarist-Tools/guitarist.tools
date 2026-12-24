@@ -36,6 +36,26 @@ export interface PackedTabSystem {
   readonly gridTemplateColumns: string;
 }
 
+export interface TabTieNeighbors {
+  readonly tieSourceBar?: TabBar;
+  readonly tieSourceWidthPx?: number;
+  readonly tieTargetBar?: TabBar;
+  readonly tieTargetWidthPx?: number;
+}
+
+/** Spread these props across memo boundaries. Repacking a row must not
+ * invalidate every measure when just one fret changes. */
+export function tabTieNeighbors({ bars, barWidths }: PackedTabSystem, index: number): TabTieNeighbors {
+  const source = bars[index - 1] && bars[index]?.columns[0]?.notes.some(n => n.tied);
+  const target = bars[index + 1]?.columns[0]?.notes.some(n => n.tied);
+  return {
+    tieSourceBar: source ? bars[index - 1] : undefined,
+    tieSourceWidthPx: source ? barWidths[index - 1] : undefined,
+    tieTargetBar: target ? bars[index + 1] : undefined,
+    tieTargetWidthPx: target ? barWidths[index + 1] : undefined,
+  };
+}
+
 function getColumnWeight(col: TabColumn, nextCol?: TabColumn): number {
   if (col.notes.length === 0) {
     return (col.restDurationSteps ?? 0) > 0 ? 0.85 : EMPTY_COLUMN_WEIGHT;
@@ -258,6 +278,7 @@ export function packBarsIntoFixedSystems(
   const minimum = staff ? 0 : minimumChordMeasureWidth(bars);
   const systems: PackedTabSystem[] = [];
   let key = staffKey(bars[0]!);
+  let previousMeter: TabBar | undefined;
   for (let startOffset = 0; startOffset < bars.length;) {
     const initial = bars[startOffset]!;
     const following = bars[startOffset + 1];
@@ -295,13 +316,14 @@ export function packBarsIntoFixedSystems(
     const rowBars = bars.slice(startOffset, end);
     const barWidths = rowBars.map((_, i) => !i && pickupWidth ? pickupWidth : measureWidth);
     systems.push({
-      ...(staff && { staff: layoutStaff(rowBars, key, staff, clefWidth, safeZoom, meter) }),
+      ...(staff && { staff: layoutStaff(rowBars, key, staff, clefWidth, safeZoom, meter, previousMeter) }),
       bars: rowBars,
       barWidths,
       startOffset,
       hasArticulations: systemHasArticulations(rowBars, Boolean(staff)),
       gridTemplateColumns: barWidths.map((w) => `${w}px`).join(' '),
     });
+    previousMeter = meter;
     startOffset = end;
   }
 

@@ -25,6 +25,13 @@ export function findTabBarByIndex(bars: readonly TabBar[], barIndex: number): Ta
   return bars[clamped];
 }
 
+/** Print the first meter of an excerpt and any changes, independent of line breaks. */
+export function tabTimeSignatureLabel(bar: TabBar, previous?: TabBar): string | undefined {
+  const { beats = 4, beatType = 4 } = bar;
+  if (previous && beats === (previous.beats ?? 4) && beatType === (previous.beatType ?? 4)) return;
+  return `${beats}/${beatType}`;
+}
+
 /** Resolves the printed 1-based measure number for a 0-based `barIndex`. */
 export function resolveTabBarNumber(bars: readonly TabBar[], barIndex: number): number {
   const bar = findTabBarByIndex(bars, barIndex);

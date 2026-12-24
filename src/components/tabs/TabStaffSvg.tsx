@@ -29,10 +29,12 @@ function clef(staff: TabStaffLayout, width: number) {
     {signs.slice(0, count).map((offset, i) =>
       <g key={i}>{symbol(flat ? 'accidentals.flat' : 'accidentals.sharp', 30 + 10 * i,
         (offset + (bass ? 2 : 0)) * step)}</g>)}
-    {[staff.beats, staff.beatType].map((n, row) => <g key={row}>
-      {String(n).split('').map((digit, i, digits) =>
-        <g key={i}>{symbol(digit, meterX + 11 * (i - (digits.length - 1) / 2), row * 4 * step)}</g>)}
-    </g>)}
+    {staff.timeSignature && <g data-staff-meter={staff.timeSignature}>
+      {[staff.beats, staff.beatType].map((n, row) => <g key={row}>
+        {String(n).split('').map((digit, i, digits) =>
+          <g key={i}>{symbol(digit, meterX + 11 * (i - (digits.length - 1) / 2), row * 4 * step)}</g>)}
+      </g>)}
+    </g>}
   </>;
 }
 
@@ -54,6 +56,17 @@ function tie(x1: number, x2: number, y: number, direction: number) {
   return <path d={`M${x1} ${edge} Q${mid} ${arch} ${x2} ${edge} Q${mid} ${arch + 2.6 * direction} ${x1} ${edge}`} />;
 }
 
+// Meet the adjoining half horizontally, even if the stems change direction
+// or the measures have different column widths. Leave the end open on a wrap.
+function barlineTie(head: number, barline: number, y: number) {
+  const direction = y > 0 ? 1 : -1;
+  const mid = (head + barline) / 2;
+  const edge = y + 3 * direction;
+  const inner = edge + 4 * direction;
+  const outer = inner + 1.3 * direction;
+  return <path d={`M${head} ${edge} Q${mid} ${inner} ${barline} ${inner} V${outer} Q${mid} ${outer} ${head} ${edge}`} />;
+}
+
 function repeatMark(x: number, direction: number) {
   return <g>
     <path stroke="currentColor" strokeWidth="2" d={`M${x} ${-4 * step} v${8 * step}`} />
@@ -61,7 +74,7 @@ function repeatMark(x: number, direction: number) {
   </g>;
 }
 
-function measure({ bar, staff, geometry, nextBarFirstCol }: StaffMeasureProps, width: number) {
+function measure({ bar, staff, geometry, nextBarFirstCol }: StaffMeasureProps, start: number, end: number) {
   const events = tabStaffEvents(bar, staff, geometry);
   return events.map((event, index) => {
     const { heads, base, x, stemUp, stemEnd, flags, beamLeft, beamRight, top, bottom } = event;
@@ -115,8 +128,8 @@ function measure({ bar, staff, geometry, nextBarFirstCol }: StaffMeasureProps, w
                 strokeWidth="1.2" fill={base >= 64 ? 'none' : 'currentColor'} />
             : symbol('noteheads.' + glyph, cx, y)}
           {dots(event.dots, cx + (base === 128 ? 11 : 8), y)}
-          {held && tie(cx + 5, next ? next.x - 5 : width, y, direction)}
-          {note.tied && index === 0 && tie(0, cx - 5, y, direction)}
+          {held && (next ? tie(cx + 5, next.x - 5, y, direction) : barlineTie(cx + 5, end, y))}
+          {note.tied && index === 0 && barlineTie(cx - 5, start, y)}
         </g>;
       })}
       {heads.length > 0 && base < 128 && <>
@@ -153,6 +166,6 @@ export default memo(function TabStaffSvg(props: StaffMeasureProps | { staff: Tab
     </g>
     {isBar && props.bar.repeatStart && repeatMark(-edge, 1)}
     {isBar && Boolean(props.bar.repeatEnd) && repeatMark(end, -1)}
-    {isBar ? measure(props, width) : clef(staff, width)}
+    {isBar ? measure(props, -edge, end) : clef(staff, width)}
   </svg>;
 });

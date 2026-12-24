@@ -4,13 +4,15 @@ import { memo, startTransition, useCallback, useEffect, useImperativeHandle, use
 import type { TabBar, TabColumn } from '../../domain/tabModel';
 import type { TabScoreView } from '../../domain/tabScoreView';
 import { TabStaffClef, TabStaffMeasure } from './TabStaff';
-import { resolveTabBarNumber } from '../../domain/tabBars';
+import { resolveTabBarNumber, tabTimeSignatureLabel } from '../../domain/tabBars';
 import {
   computeBarColumnGeometry,
   DEFAULT_SHEET_WIDTH_PX,
   packBarsIntoFixedSystems,
   resolveColumnIndexFromRatio,
+  tabTieNeighbors,
   type PackedTabSystem,
+  type TabTieNeighbors,
 } from '../../domain/tabSheetLayout';
 import {
   buildVirtualSystemLayout,
@@ -173,9 +175,11 @@ function getBarLoopSlice(
   return [s, e];
 }
 
-interface MemoMeasureProps {
+interface MemoMeasureProps extends TabTieNeighbors {
   staff?: PackedTabSystem['staff'];
   bar: TabBar;
+  timeSignature?: string;
+  isOpeningBar: boolean;
   barWidthPx: number;
   zoom: number;
   nextBarFirstCol?: TabColumn;
@@ -277,6 +281,8 @@ function LoopHandleButton({
 const TabMeasureView = memo(function TabMeasureView({
   staff,
   bar,
+  timeSignature,
+  isOpeningBar,
   barWidthPx,
   zoom,
   nextBarFirstCol,
@@ -301,6 +307,7 @@ const TabMeasureView = memo(function TabMeasureView({
   onAdjustLoopHandle,
   onJumpToPos,
   onTapJumpToPos,
+  ...tieNeighbors
 }: MemoMeasureProps) {
   const showTab = staff?.scoreView !== 'staff';
   const pmSpans = useMemo(() => {
@@ -408,6 +415,7 @@ const TabMeasureView = memo(function TabMeasureView({
           className={`${styles.measureNumBtn} mono-tabular`}
           data-measure-jump-btn="true"
           aria-label={barAriaLabel}
+          aria-description={timeSignature}
           aria-current={activeStep >= 0 ? 'true' : undefined}
           onClick={(e) => {
             e.stopPropagation();
@@ -419,13 +427,14 @@ const TabMeasureView = memo(function TabMeasureView({
         >
           {barDisplayNum}
         </button>
-        {(bar.section || bar.bpm) && (
-          <span className={styles.measureSectionTag}>
-            {bar.section ?? ''}
-            {bar.section && bar.bpm ? ' · ' : ''}
-            {bar.bpm ? `♩=${bar.bpm}` : ''}
+        {/* Staff systems already show changes beside the clef. */}
+        {!staff && !isOpeningBar && timeSignature && (
+          <span className={`${styles.measureTimeBadge} mono-tabular`} aria-hidden="true">
+            {timeSignature}
           </span>
         )}
+        {bar.section && <span className={styles.measureSectionTag} title={bar.section}>{bar.section}</span>}
+        {bar.bpm && <span className={styles.measureTempoTag}>{bar.section && '· '}♩={bar.bpm}</span>}
         {bar.volta && (
           <span
             className={`${styles.measureVoltaBracket} mono-tabular`}
@@ -477,6 +486,7 @@ const TabMeasureView = memo(function TabMeasureView({
           labelsOnly={!showTab}
           labelOffsetPx={showTab ? staff?.heightPx : 0}
           bar={bar}
+          {...tieNeighbors}
           nextBarFirstCol={nextBarFirstCol}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={SHEET_STAFF_PADDING_X_PX}
@@ -830,6 +840,11 @@ const TabSystemRow = memo(function TabSystemRow({
               key={bar.index}
               staff={sys.staff}
               bar={bar}
+              {...tabTieNeighbors(sys, bPos)}
+              isOpeningBar={globalPos === 0}
+              timeSignature={sys.staff
+                ? (bPos === 0 ? sys.staff.timeSignature : undefined)
+                : tabTimeSignatureLabel(bar, allBars[globalPos - 1])}
               barWidthPx={sys.barWidths[bPos] ?? 160}
               zoom={zoom}
               nextBarFirstCol={allBars[globalPos + 1]?.columns[0]}

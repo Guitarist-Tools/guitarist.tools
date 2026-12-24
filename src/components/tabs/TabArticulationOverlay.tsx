@@ -1,8 +1,9 @@
 import { memo, useMemo } from 'react';
 import type { TabBar, TabColumn } from '../../domain/tabModel';
+import type { TabTieNeighbors } from '../../domain/tabSheetLayout';
 import { computeBarArticulationGeometry } from '../../domain/tabArticulationGeometry';
 
-export interface TabArticulationOverlayProps {
+export interface TabArticulationOverlayProps extends TabTieNeighbors {
   bar: TabBar;
   nextBarFirstCol?: TabColumn;
   measureWidthPx: number;
@@ -21,6 +22,10 @@ export interface TabArticulationOverlayProps {
  */
 export const TabArticulationOverlay = memo(function TabArticulationOverlay({
   bar,
+  tieSourceBar,
+  tieSourceWidthPx,
+  tieTargetBar,
+  tieTargetWidthPx,
   nextBarFirstCol,
   measureWidthPx,
   horizontalPaddingPx,
@@ -37,8 +42,11 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
 
   const geom = useMemo(
     () =>
-      computeBarArticulationGeometry(bar, staffInnerW, rowHeightPx, safeZoom, nextBarFirstCol),
-    [bar, nextBarFirstCol, rowHeightPx, safeZoom, staffInnerW],
+      computeBarArticulationGeometry(bar, staffInnerW, rowHeightPx, safeZoom, nextBarFirstCol, {
+        horizontalPaddingPx, tieSourceBar, tieSourceWidthPx, tieTargetBar, tieTargetWidthPx,
+      }),
+    [bar, nextBarFirstCol, rowHeightPx, safeZoom, staffInnerW, horizontalPaddingPx,
+      tieSourceBar, tieSourceWidthPx, tieTargetBar, tieTargetWidthPx],
   );
 
   if (
@@ -63,7 +71,8 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
   return (
     <svg
       className={className}
-      viewBox={`0 0 ${staffInnerW} ${staffH}`}
+      viewBox={`${-horizontalPaddingPx} 0 ${staffInnerW + 2 * horizontalPaddingPx} ${staffH}`}
+      preserveAspectRatio="none"
       aria-hidden="true"
     >
       {/* Sustain / Tie arcs (intra-bar and cross-barline) */}

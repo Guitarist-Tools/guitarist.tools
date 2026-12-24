@@ -57,6 +57,17 @@ function makeOffsetBars(startBarNumber: number, count: number) {
   });
 }
 
+function mixedMeterExcerpt() {
+  return [
+    { ...createEmptyBar(0), beats: undefined, section: 'Intro' },
+    createEmptyBar(1, 4, 16, { beatType: 4, bpm: 96, section: 'Verse' }),
+    createEmptyBar(2, 3, 12, { section: 'Bridge', bpm: 112 }),
+    createEmptyBar(3, 3, 6, { beatType: 8 }),
+    createEmptyBar(4, 3, 6, { beatType: 8 }),
+    createEmptyBar(5),
+  ].map((bar, index) => ({ ...bar, barNumber: 57 + index }));
+}
+
 describe('offset barNumber consistency across tab sheet, loop handles, player, and editor canvas', () => {
   it('renders printed bar numbers in TabSheetView column tooltips and loop slider aria-valuetext', () => {
     const bars = makeOffsetBars(57, 16);
@@ -174,5 +185,43 @@ describe('offset barNumber consistency across tab sheet, loop handles, player, a
     expect(html).toContain('<b>Bar 60</b>');
     expect(html).not.toContain('<b>Bar 1</b>');
     expect(html).not.toContain('<b>Bar 4</b>');
+  });
+
+  it('shows the opening time signature and each meter change in CompactTab', () => {
+    const tab = blankTab(newStudy('guitar'), 'Excerpt');
+    tab.bars = mixedMeterExcerpt();
+
+    const html = renderToStaticMarkup(wrapEn(createElement(CompactTab, { tab, bar: 1, step: 0 })));
+    expect(html).toContain('<b>Bar 57</b> · 4/4 · Intro');
+    expect(html).toContain('96 BPM · Verse');
+    expect(html.match(/<b>Bar \d+<\/b> · \d+\/\d+/g)).toEqual([
+      '<b>Bar 57</b> · 4/4',
+      '<b>Bar 59</b> · 3/4',
+      '<b>Bar 60</b> · 3/8',
+      '<b>Bar 62</b> · 4/4',
+    ]);
+  });
+
+  it('keeps the opening meter at the TAB clef and marks only changes across system breaks', () => {
+    const html = renderToStaticMarkup(wrapEn(createElement(TabSheetView, {
+      bars: mixedMeterExcerpt(),
+      bpm: 96,
+      zoom: 2, // Two bars per system, with changes both within and between systems.
+      activeCursor: null,
+      matchMap: {},
+      loopEnabled: false,
+      loopRange: null,
+      isPlaying: false,
+      onLoopRangeChange: () => undefined,
+      onJumpToPos: () => undefined,
+    })));
+
+    expect(html.match(/<span>4<\/span><span>4<\/span>/g)).toHaveLength(1);
+    expect(html.match(/>\d+\/\d+<\/span>/g)).toEqual(['>3/4</span>', '>3/8</span>', '>4/4</span>']);
+    expect(html).toContain('aria-label="Bar 57 · Intro" aria-description="4/4"');
+    expect(html).toContain('aria-label="Bar 59 · Bridge · 112 BPM" aria-description="3/4"');
+    expect(html).toContain('· ♩=112');
+    expect(html).toContain('aria-label="Bar 60" aria-description="3/8"');
+    expect(html).toContain('aria-label="Bar 62" aria-description="4/4"');
   });
 });

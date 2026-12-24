@@ -742,6 +742,8 @@
     color: var(--tab-accent);
   }
 
+  .measureTimeBadge,
+  .measureTempoTag,
   .measureSectionTag {
     font-size: calc(0.72rem * var(--tab-zoom, 1));
     font-weight: var(--weight-bold);
@@ -749,14 +751,32 @@
     line-height: 1;
     white-space: nowrap;
     margin-inline-end: 0.3rem;
+  }
+
+  .measureTimeBadge {
+    color: var(--tab-ink);
+  }
+
+  .measureTimeBadge::before {
+    content: '·';
+    margin-inline-end: 0.35em;
+    color: var(--tab-label);
+  }
+
+  .measureTimeBadge,
+  .measureTempoTag {
     flex-shrink: 0;
+  }
+
+  .measureSectionTag {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .articulationOverlaySvg {
     position: absolute;
-    inset-block: 0;
-    inset-inline: 0.12rem;
-    inline-size: calc(100% - 0.24rem);
+    inset: 0;
+    inline-size: 100%;
     block-size: 100%;
     color: var(--tab-ink);
     pointer-events: none;

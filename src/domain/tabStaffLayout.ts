@@ -1,4 +1,5 @@
 import type { TabBar } from './tabModel';
+import { tabTimeSignatureLabel } from './tabBars';
 import type { TabScoreView } from './tabScoreView';
 import { KEY_SIGNATURES } from './tabGp8Ops';
 import { pitchWriter } from './transcriptionScore';
@@ -20,6 +21,7 @@ export interface TabStaffLayout extends TabStaffOptions {
   key: typeof KEY_SIGNATURES[number];
   beats: number;
   beatType: number;
+  timeSignature?: string;
 }
 
 // The ABC glyphs use a staff space of 7.75 units. The middle line is written
@@ -49,7 +51,7 @@ export function staffClefWidth(bars: readonly TabBar[], zoom: number) {
 }
 
 export function layoutStaff(bars: readonly TabBar[], key: TabStaffLayout['key'], options: TabStaffOptions,
-  clefWidthPx: number, zoom: number, meter: TabBar): TabStaffLayout {
+  clefWidthPx: number, zoom: number, meter: TabBar, previousMeter?: TabBar): TabStaffLayout {
   // Share one baseline across the system, leaving room for ledger lines and stems.
   let top = 41;
   let bottom = 41;
@@ -67,5 +69,6 @@ export function layoutStaff(bars: readonly TabBar[], key: TabStaffLayout['key'],
     ...options, scoreView: options.scoreView === 'both' ? 'both' : 'staff',
     clefWidthPx, heightPx: Math.ceil((top + bottom) * zoom), centerY: top, zoom, key,
     beats: meter.beats ?? 4, beatType: meter.beatType ?? 4,
+    timeSignature: tabTimeSignatureLabel(meter, previousMeter),
   };
 }

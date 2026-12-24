@@ -60,7 +60,7 @@ describe('staff rows aligned to TAB', () => {
     expect(at({ ...both, instrument: 'bass' }).top).toBe(6 * STAFF_STEP);
   });
 
-  it('keeps the pickup in the first system and repeats changed key and meter on wrapped lines', () => {
+  it('repeats the key on wraps but prints the meter only at the pickup and on changes', () => {
     const bars = [
       { ...createEmptyBar(0, 1, 2), anacrusis: true, keySignature: 'F' },
       createEmptyBar(1, 4, 8),
@@ -72,6 +72,10 @@ describe('staff rows aligned to TAB', () => {
     expect(systems[0]!.barWidths[0]).toBeLessThan(systems[0]!.barWidths[1]!);
     expect(systems[0]!.staff).toMatchObject({ beats: 4, beatType: 4, key: { id: 'F' } });
     expect(systems.length).toBeGreaterThan(2);
+    expect(systems.map(s => s.staff!.timeSignature).filter(Boolean)).toEqual(['4/4', '7/8']);
+    const narrow = score([...bars, createEmptyBar(bars.length, 4, 8)], both, 210);
+    expect(narrow[0]!.bars).toHaveLength(1);
+    expect(narrow.map(s => s.staff!.timeSignature).filter(Boolean)).toEqual(['4/4', '7/8', '4/4']);
     for (const system of systems.slice(1)) {
       expect(system.staff).toMatchObject({ beats: 7, beatType: 8, key: { id: 'Bb' } });
     }

@@ -19,7 +19,7 @@ import {
 } from '../../domain/tuning';
 import type { TabBar } from '../../domain/tabModel';
 import type { TabScoreView } from '../../domain/tabScoreView';
-import { resolveTabBarNumber } from '../../domain/tabBars';
+import { resolveTabBarNumber, tabTimeSignatureLabel } from '../../domain/tabBars';
 import type { NoteMatchStatus } from '../../domain/tabMatcher';
 import type { BarValidationResult } from '../../domain/tabValidation';
 import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
@@ -31,6 +31,7 @@ import {
   DEFAULT_SHEET_WIDTH_PX,
   minimumChordMeasureWidth,
   packBarsIntoFixedSystems,
+  tabTieNeighbors,
   type PackedTabSystem,
 } from '../../domain/tabSheetLayout';
 import {
@@ -1552,11 +1553,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
               {sysBars.map((bar, barPosInSys) => {
                 const globalPos = sys.startOffset + barPosInSys;
                 const validation = barValidations[globalPos];
-                const prevBar = bar.index > 0 ? bars[bar.index - 1] : undefined;
-                const timeSigChanged =
-                  bar.index > 0 &&
-                  ((bar.beats ?? 4) !== (prevBar?.beats ?? 4) ||
-                    (bar.beatType ?? 4) !== (prevBar?.beatType ?? 4));
+                const timeSigChanged = !sys.staff && globalPos > 0 &&
+                  Boolean(tabTimeSignatureLabel(bar, bars[globalPos - 1]));
                 const isCursorBar = cursor.barIndex === bar.index;
                 const cursorStep = !selection && isCursorBar ? cursor.stepInBar : -1;
                 const cursorString = !selection && isCursorBar ? cursor.stringIndex : -1;
@@ -1579,6 +1577,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     canvasId={id}
                     bar={bar}
                     staff={sys.staff}
+                    {...tabTieNeighbors(sys, barPosInSys)}
                     nextBarFirstCol={bars[globalPos + 1]?.columns[0]}
                     baseBpm={baseBpm}
                     stringLabels={stringLabels}

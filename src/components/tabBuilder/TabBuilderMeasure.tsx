@@ -6,6 +6,7 @@ import {
   computeBarColumnGeometry,
   resolveColumnIndexFromRatio,
   type TabStaffLayout,
+  type TabTieNeighbors,
 } from '../../domain/tabSheetLayout';
 import type { TabCursor } from '../../domain/tabBuilder';
 import { formatNoteFretGlyph } from '../../domain/tabArticulationGeometry';
@@ -146,7 +147,7 @@ function InlineBarTempoInput({
   );
 }
 
-export interface TabBuilderMeasureProps {
+export interface TabBuilderMeasureProps extends TabTieNeighbors {
   canvasId: string;
   bar: TabBar;
   staff?: TabStaffLayout;
@@ -244,6 +245,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   onCancelBarTempo,
   onBarContextMenu,
   onInspectBarValidation,
+  ...tieNeighbors
 }: TabBuilderMeasureProps) {
   const { t } = useI18n();
   const barColGeom = useMemo(
@@ -564,6 +566,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           labelsOnly={!showTab}
           labelOffsetPx={showTab ? staff?.heightPx : 0}
           bar={bar}
+          {...tieNeighbors}
           nextBarFirstCol={nextBarFirstCol}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={EDITOR_STAFF_PADDING_X_PX}

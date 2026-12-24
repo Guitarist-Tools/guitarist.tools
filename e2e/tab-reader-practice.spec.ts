@@ -104,6 +104,7 @@ test('shows staff, TAB or both for the same measures in the reader and editor', 
     await expect(strings).toBeVisible();
     await scoreView(page, 'Both').click();
     await expect(staff).toBeVisible();
+    await expect(page.locator('[data-staff-meter="4/4"]')).toHaveCount(1);
     await expect(strings).toBeVisible();
     await scoreView(page, 'Staff').click();
     await expect(staff).toBeVisible();

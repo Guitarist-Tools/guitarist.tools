@@ -13,10 +13,12 @@ import {
 import type { StudyRange } from '../../domain/studyTimeline';
 import type { TabMaterial } from '../../domain/studies';
 import { barHasHeadroomArticulations } from '../../domain/tabArticulationGeometry';
-import { resolveTabBarNumber } from '../../domain/tabBars';
+import { resolveTabBarNumber, tabTimeSignatureLabel } from '../../domain/tabBars';
 import {
   computeBarColumnGeometry,
   packBarsIntoFixedSystems,
+  tabTieNeighbors,
+  type TabTieNeighbors,
 } from '../../domain/tabSheetLayout';
 import { formatTuningSummary, getTuningStringLabels } from '../../domain/tuning';
 import { useGlobalTabZoom } from '../../hooks/useGlobalTabZoom';
@@ -57,9 +59,11 @@ function formatChordColumnFrets(
   }).reverse().join(' ');
 }
 
-type StaffProps = Pick<Props, 'tab' | 'bar'> & { width: number; fingering: boolean; rowHeight: number; zoom: number };
+type StaffProps = TabTieNeighbors & Pick<CompactTabMeasureProps, 'tab' | 'width' | 'fingering'> & {
+  bar: number; rowHeight: number; zoom: number;
+};
 
-const Staff = memo(function Staff({ tab, bar, width, fingering, rowHeight, zoom }: StaffProps) {
+const Staff = memo(function Staff({ tab, bar, width, fingering, rowHeight, zoom, ...tieNeighbors }: StaffProps) {
   const measure = tab.bars[bar]!;
   const count = tab.tuning.stringCount;
   const { centers } = computeBarColumnGeometry(measure.columns, width);
@@ -82,7 +86,7 @@ const Staff = memo(function Staff({ tab, bar, width, fingering, rowHeight, zoom 
           ))}
         </span>
       ))}
-      <TabArticulationOverlay bar={measure} nextBarFirstCol={tab.bars[bar + 1]?.columns[0]}
+      <TabArticulationOverlay bar={measure} {...tieNeighbors} nextBarFirstCol={tab.bars[bar + 1]?.columns[0]}
         measureWidthPx={width} horizontalPaddingPx={0} rowHeightPx={rowHeight} stringCount={count}
         zoom={zoom} className={styles.effects} />
     </span>
@@ -96,7 +100,7 @@ const Staff = memo(function Staff({ tab, bar, width, fingering, rowHeight, zoom 
   </>;
 });
 
-export interface CompactTabMeasureProps {
+export interface CompactTabMeasureProps extends TabTieNeighbors {
   readonly tab: TabMaterial;
   readonly measure: TabMaterial['bars'][number];
   readonly index: number;
@@ -130,6 +134,7 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
   isFocused,
   interactive,
   activeButtonRef,
+  ...tieNeighbors
 }: CompactTabMeasureProps) {
   const { t } = useI18n();
   const geo = useMemo(
@@ -138,6 +143,7 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
   );
   const center = isActive && activeStep >= 0 ? geo?.centers[activeStep] : undefined;
   const markWidth = center !== undefined && geo ? Math.max(15, geo.widths[activeStep]!) : undefined;
+  const timeSignature = tabTimeSignatureLabel(measure, tab.bars[index - 1]);
 
   return (
     <button
@@ -155,7 +161,7 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
     >
       <span className={styles.heading}>
         <b>{t('callResp.barLabel', { n: measure.barNumber ?? index + 1 })}</b>
-        {(!measure.section || measure.beats) && <> · {measure.beats ?? 4}/{measure.beatType ?? 4}</>}
+        {timeSignature && ' · ' + timeSignature}
         {measure.bpm && (
           <>
             {' · '}
@@ -174,7 +180,7 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
       {center !== undefined && markWidth !== undefined && (
         <mark style={{ left: center, width: markWidth }} />
       )}
-      <Staff tab={tab} bar={index} width={width} fingering={fingering} rowHeight={rowHeight} zoom={zoom} />
+      <Staff tab={tab} bar={index} {...tieNeighbors} width={width} fingering={fingering} rowHeight={rowHeight} zoom={zoom} />
     </button>
   );
 });
@@ -464,6 +470,7 @@ export const CompactTab = memo(function CompactTab({
               <CompactTabMeasure
                 key={index}
                 tab={tab}
+                {...tabTieNeighbors(system, i)}
                 measure={measure}
                 index={index}
                 width={system.barWidths[i]!}

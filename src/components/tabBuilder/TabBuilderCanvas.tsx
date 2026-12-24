@@ -18,6 +18,7 @@ import {
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import type { TabBar } from '../../domain/tabModel';
+import type { TabScoreView } from '../../domain/tabScoreView';
 import { resolveTabBarNumber } from '../../domain/tabBars';
 import type { NoteMatchStatus } from '../../domain/tabMatcher';
 import type { BarValidationResult } from '../../domain/tabValidation';
@@ -49,6 +50,7 @@ import {
   adjustTabLoopRangeByKey,
   getLoopSliderMetrics,
 } from '../tabs/tabLoopKeyboard';
+import { TabStaffClef } from '../tabs/TabStaff';
 import { TabBuilderMeasure } from './TabBuilderMeasure';
 import {
   buildVirtualLayoutCacheKey,
@@ -295,6 +297,9 @@ interface TabBuilderCanvasProps {
   id: string;
   studyLayout?: boolean;
   zoom?: number;
+  scoreView?: TabScoreView;
+  capo?: number;
+  instrument?: 'bass' | 'guitar';
   bars: readonly TabBar[];
   baseBpm: number;
   tuning?: GuitarTuningConfig;
@@ -333,6 +338,9 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   id,
   studyLayout = false,
   zoom = 1,
+  scoreView = 'tab',
+  capo = 0,
+  instrument = 'guitar',
   bars,
   baseBpm,
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
@@ -851,10 +859,12 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const systems = useMemo(
     () =>
-      studyLayout
+      studyLayout && scoreView === 'tab'
         ? packStudyBars(bars, containerWidthPx, safeZoom)
-        : packBarsIntoFixedSystems(bars, containerWidthPx, safeZoom),
-    [bars, containerWidthPx, safeZoom, studyLayout],
+        : packBarsIntoFixedSystems(bars, containerWidthPx, safeZoom, undefined, {
+            scoreView, capo, instrument, pickupMinWidthPx: 158,
+          }),
+    [bars, containerWidthPx, safeZoom, studyLayout, scoreView, capo, instrument],
   );
 
   const barToSystemIdx = useMemo(() => {
@@ -883,8 +893,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
 
   const shouldVirtualize = systems.length > CANVAS_VIRTUALIZE_MIN_SYSTEMS;
   const layoutCacheKey = useMemo(
-    () => buildVirtualLayoutCacheKey(systems, studyLayout, isCoarsePointer, stringLabels.length, safeZoom),
-    [systems, studyLayout, isCoarsePointer, stringLabels.length, safeZoom],
+    () => scoreView + ':' + buildVirtualLayoutCacheKey(systems, studyLayout, isCoarsePointer, stringLabels.length, safeZoom),
+    [scoreView, systems, studyLayout, isCoarsePointer, stringLabels.length, safeZoom],
   );
   const measuredStateRef = useRef<{
     cacheKey: string;
@@ -1471,8 +1481,9 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
         const sysIdx = renderStart + localIdx;
         const sysBars = sys.bars;
         const firstBar = sysBars[0];
-        const firstBeats = firstBar?.beats ?? 4;
-        const firstBeatType = firstBar?.beatType ?? 4;
+        const firstBeats = sys.staff?.beats ?? firstBar?.beats ?? 4;
+        const firstBeatType = sys.staff?.beatType ?? firstBar?.beatType ?? 4;
+        const showTab = sys.staff?.scoreView !== 'staff';
 
         return (
           <div
@@ -1489,7 +1500,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                 ? {
                     inlineSize: sys.barWidths.reduce(
                       (sum, w) => sum + w,
-                      Math.round(COMPACT_CLEF_WIDTH_PX * safeZoom),
+                      sys.staff?.clefWidthPx ?? Math.round(COMPACT_CLEF_WIDTH_PX * safeZoom),
                     ),
                   }
                 : undefined
@@ -1497,11 +1508,13 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
           >
             <div
               className={`${styles.systemClef} ${sysIdx === 0 ? styles.systemClefFirst : ''}`}
+              style={sys.staff && { inlineSize: sys.staff.clefWidthPx }}
               aria-hidden="true"
             >
               <div className={styles.clefTopSpacer} />
               {sys.hasArticulations && <div className={styles.clefArtBand} />}
-              <div className={styles.clefStaff}>
+              {sys.staff && <TabStaffClef staff={sys.staff} />}
+              {showTab && <div className={styles.clefStaff}>
                 <div className={styles.clefLinesBackdrop}>
                   {stringLabels.map((l, sIdx) => (
                     <div key={`${sIdx}-${l}`} className={styles.clefLine} />
@@ -1528,7 +1541,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     ))}
                   </div>
                 )}
-              </div>
+              </div>}
               <div className={styles.clefFooterSpacer} />
             </div>
 
@@ -1565,6 +1578,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     key={bar.index}
                     canvasId={id}
                     bar={bar}
+                    staff={sys.staff}
                     nextBarFirstCol={bars[globalPos + 1]?.columns[0]}
                     baseBpm={baseBpm}
                     stringLabels={stringLabels}

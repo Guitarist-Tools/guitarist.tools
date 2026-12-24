@@ -660,6 +660,7 @@
 
   .canvasHeaderBar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
@@ -681,10 +682,14 @@
     white-space: nowrap;
   }
 
-  .canvasHeaderZoom {
+  .canvasHeaderControls {
     display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-inline-size: 100%;
+    margin-inline-start: auto;
+    gap: var(--space-2);
     align-items: center;
-    flex-shrink: 0;
   }
 
   @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
@@ -692,7 +697,7 @@
       padding: 0.3rem var(--space-2);
     }
 
-    .canvasHeaderZoom {
+    .canvasHeaderControls .canvasHeaderZoom {
       display: none;
     }
   }
@@ -1111,10 +1116,10 @@
 
   .articulationOverlaySvg {
     position: absolute;
-    inset-block: 0;
+    inset-block-end: 0;
     inset-inline: 0.12rem;
     inline-size: calc(100% - 0.24rem);
-    block-size: 100%;
+    block-size: calc(var(--string-count, 6) * var(--ed-row));
     color: var(--text-primary);
     pointer-events: none;
     overflow: visible;
@@ -1315,6 +1320,57 @@
     flex-direction: column;
     block-size: calc(var(--string-count, 6) * var(--ed-row));
     padding-inline: 0.12rem;
+  }
+
+  .measureStaff[data-score-view='staff'] {
+    block-size: var(--notation-height);
+  }
+
+  .measureStaff[data-score-view='both'] {
+    block-size: calc(var(--notation-height) + var(--string-count, 6) * var(--ed-row));
+  }
+
+  .staffCells {
+    position: absolute;
+    inset-inline: 0.12rem;
+    inset-block-start: 0;
+    block-size: var(--notation-height);
+    display: grid;
+    z-index: 3;
+  }
+
+  .staffCells .cellBtn {
+    position: relative;
+    background: transparent;
+  }
+
+  .staffCursorString {
+    position: absolute;
+    inset-block-end: 1px;
+    display: grid;
+    place-items: center;
+    inline-size: calc(13px * var(--tab-zoom, 1));
+    aspect-ratio: 1;
+    border: 1px solid var(--tab-accent);
+    border-radius: 50%;
+    background: var(--tab-paper);
+    font-size: calc(10px * var(--tab-zoom, 1));
+  }
+
+  .measureStaff[data-score-view='staff'] .articulationOverlaySvg {
+    inset-block-start: 0;
+    inset-block-end: auto;
+  }
+
+  /* The staff draws its own barlines. Keep these over the strings. */
+  .measureRepeatStart .measureStaff[data-score-view='staff']::before,
+  .measureStaff[data-score-view='staff']::after {
+    display: none;
+  }
+
+  .measureRepeatStart .measureStaff[data-score-view='both']::before,
+  .measureStaff[data-score-view='both']::after {
+    inset-block-start: calc(var(--notation-height) + var(--ed-inset));
   }
 
   .measureStaff::after {

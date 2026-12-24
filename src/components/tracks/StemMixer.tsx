@@ -12,6 +12,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { normalizeTabScoreView, type TabScoreView } from '../../domain/tabScoreView';
 import {
   type FixedMetronome,
   clampRecorderSplitRatio,
@@ -718,6 +719,14 @@ export function StemMixer({
       updateTrackStudioPrefs({ syncedTabZoom: clampSyncedTabZoom(nextZoom) });
     },
     [updateTrackStudioPrefs],
+  );
+  const handleSyncedTabScoreViewChange = useCallback(
+    (view: TabScoreView) => {
+      updateTrackStudioPrefs({
+        syncedTabScoreViewByJobId: { ...trackPrefs.syncedTabScoreViewByJobId, [job.id]: view },
+      });
+    },
+    [job.id, trackPrefs.syncedTabScoreViewByJobId, updateTrackStudioPrefs],
   );
 
   // Automatically enable count-in when launched from a section exercise (e.g. "Play the solo of ...")
@@ -2390,9 +2399,11 @@ export function StemMixer({
       loopEnabled={loopEnabled}
       loopRange={visibleLoop}
       tabZoom={clampSyncedTabZoom(trackPrefs.syncedTabZoom)}
+      scoreView={normalizeTabScoreView(trackPrefs.syncedTabScoreViewByJobId[job.id])}
       expanded={trackPrefs.syncedTabsExpanded}
       userOffsetSec={savedTabOffsetSec}
       onTabZoomChange={handleSyncedTabZoomChange}
+      onScoreViewChange={handleSyncedTabScoreViewChange}
       onExpandedChange={handleSyncedTabExpandedChange}
       onUserOffsetSecChange={handleSyncedTabOffsetChange}
       onSelectKey={handleSelectSyncedTabKey}

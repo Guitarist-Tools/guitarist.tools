@@ -129,7 +129,7 @@ function formatFolderPath(folders: readonly TabFolder[], folderId: string | null
 export default function TabBuilderPage() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { data } = usePractice();
+  const { data, setTabPractice } = usePractice();
   const { library: allTabs, isLoaded, commit, upsertTab, deleteTab, upsertFolder } = useTabLibrary();
   const profile = data.workspaceMode?.profile ?? 'classic';
   const library = useMemo(() => visibleTabLibrary(allTabs, profile), [allTabs, profile]);
@@ -489,6 +489,7 @@ export default function TabBuilderPage() {
 
   // Full-width Guitar-Pro-style Tab Editor view
   if (workingTab) {
+    const settings = data.tabPracticeById?.[workingTab.id]?.settings;
     const docTracks = getDocumentTracks(workingTab);
     const activeTrack = getActiveDocumentTrack(workingTab);
     const activeTabTuning = normalizeGuitarTuning(activeTrack.tuning ?? workingTab.tuning);
@@ -819,6 +820,8 @@ export default function TabBuilderPage() {
         >
           <TabBuilderEditor
             key={JSON.stringify([workingTab.id, discardSeq, docTracks.map(track => [track.id, track.tuning])])}
+            scoreView={settings?.scoreView}
+            onScoreViewChange={scoreView => setTabPractice(workingTab.id, { ...settings, scoreView })}
             onCreateExercise={selection => createExercise(activeTrack, selection)}
             tabMeta={{
               tabId: workingTab.id,

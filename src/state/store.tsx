@@ -135,6 +135,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       !rawData.trackStudio.fixedMetronomeByJobId ||
       !rawData.trackStudio.syncedTabOffsetByJobId ||
       !rawData.trackStudio.syncedTabKeyByJobId ||
+      !rawData.trackStudio.syncedTabScoreViewByJobId ||
       !rawData.trackStudio.songPracticeByJobId ||
       !rawData.trackStudio.defaultSeparationMode ||
       !rawData.trackStudio.songSpeedRamp;

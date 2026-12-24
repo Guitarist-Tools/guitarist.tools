@@ -383,6 +383,9 @@ fn reader_settings(raw: &Value) -> Option<Value> {
             clean.insert(key.to_owned(), Value::Bool(flag));
         }
     }
+    if let Some(view @ ("tab" | "staff" | "both")) = raw["scoreView"].as_str() {
+        clean.insert("scoreView".to_owned(), Value::from(view));
+    }
     if let Some(rig) = raw["playbackRig"].as_str()
         && (matches!(rig, "global" | "clean")
             || rig
@@ -1627,7 +1630,11 @@ fn merge_track_studio(local: Option<&Value>, remote: Option<&Value>) -> Option<V
     };
 
     // Union map-based per-job preferences (remote fills missing jobs)
-    for map_key in ["syncedTabOffsetByJobId", "syncedTabKeyByJobId"] {
+    for map_key in [
+        "syncedTabOffsetByJobId",
+        "syncedTabKeyByJobId",
+        "syncedTabScoreViewByJobId",
+    ] {
         let mut combined = out
             .get(map_key)
             .and_then(Value::as_object)
@@ -1731,7 +1738,7 @@ mod tests {
         let before = "2026-12-01T00:00:00Z";
         let now = "2026-12-01T00:00:00.001Z";
         let local = json!({ "tabPracticeById": {
-            "local": {"updatedAtIso": before, "settings": {"loop": false}},
+            "local": {"updatedAtIso": before, "settings": {"loop": false, "scoreView": "both"}},
             "speed": {"updatedAtIso": before, "settings": {"speed": 75}},
             "reset": {"updatedAtIso": now, "settings": {"click": false}},
             "tie": {"updatedAtIso": now, "settings": {"click": true, "backing": false}},
@@ -1742,7 +1749,7 @@ mod tests {
             "speed": {"updatedAtIso": now, "settings": {"speed": 100}},
             "reset": {"updatedAtIso": now, "settings": null},
             "tie": {"updatedAtIso": now, "settings": {"backing": true, "click": false}},
-            "local": {"updatedAtIso": now, "settings": false}
+            "local": {"updatedAtIso": now, "settings": {"scoreView": "unknown"}}
         }});
         let expected = json!({
             "local": local["tabPracticeById"]["local"],
@@ -1761,6 +1768,18 @@ mod tests {
             assert_eq!(again["tabPracticeById"], expected);
             assert_eq!(repeated.changed_tab_practice, 0);
         }
+    }
+
+    #[test]
+    fn song_score_views_fill_missing_jobs_without_overriding_local_choices() {
+        let local = json!({"trackStudio": {"syncedTabScoreViewByJobId": {"a": "tab"}}});
+        let remote =
+            json!({"trackStudio": {"syncedTabScoreViewByJobId": {"a": "both", "b": "staff"}}});
+        let (merged, _) = merge_practice_documents(&local, &remote);
+        assert_eq!(
+            merged["trackStudio"]["syncedTabScoreViewByJobId"],
+            json!({"a": "tab", "b": "staff"})
+        );
     }
 
     #[test]

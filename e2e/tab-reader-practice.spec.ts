@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const scoreView = (page: Page, name: 'TAB' | 'Staff' | 'Both') =>
+  page.getByRole('radiogroup', { name: 'Score view' }).getByRole('radio', { name, exact: true });
 const column = (bar: number, step: number) => `[data-measure-bar="${bar}"] [data-col-step="${step}"]`;
 const lane = (page: Page, bar: number, step: number) => page.locator(column(bar, step));
 
@@ -49,6 +51,75 @@ async function openReader(page: Page, { count = 6, rig = false, theme = 'manuscr
   await gotoAppRoute(page, '#/tabs?tab=reader&view=read');
   await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
 }
+
+test('shares the score view across parts, reader and editor without saving a draft', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await openReader(page);
+  const score = () => page.evaluate(() => localStorage.getItem('guitarist_tools_tab_library_fallback_v1'));
+  const original = await score();
+  const rig = page.getByRole('combobox', { name: 'Playback rig' });
+  await expect(scoreView(page, 'TAB')).toBeChecked();
+  await rig.selectOption('clean');
+  await scoreView(page, 'Both').click();
+  await page.getByLabel('Part', { exact: true }).selectOption('rhythm');
+  await expect(scoreView(page, 'Both')).toBeChecked();
+  await button(page, 'Edit tab').click();
+  const title = page.getByRole('textbox', { name: 'Tab title' });
+  await expect(title).toHaveValue('Reading practice');
+  await expect(scoreView(page, 'Both')).toBeChecked();
+  await scoreView(page, 'TAB').click();
+  await expect(scoreView(page, 'TAB')).toBeChecked();
+  await expect(button(page, 'Save')).toHaveCount(0);
+  await title.fill('Unfinished edit');
+  await scoreView(page, 'Staff').click();
+  await expect(title).toHaveValue('Unfinished edit');
+  await button(page, 'Discard changes').click();
+  await expect(title).toHaveValue('Reading practice');
+  await page.reload();
+  await expect(scoreView(page, 'Staff')).toBeChecked();
+  await button(page, 'Reading view').click();
+  await expect(rig).toHaveValue('clean');
+  await expect(scoreView(page, 'Staff')).toBeChecked();
+  await button(page, 'Metronome').click();
+  const reset = button(page, 'Reset practice settings');
+  await reset.click();
+  await expect(reset).toBeDisabled();
+  await expect(scoreView(page, 'Staff')).toBeChecked();
+  await gotoAppRoute(page, '#/tabs?tab=second&view=read');
+  await expect(scoreView(page, 'TAB')).toBeChecked();
+  expect(await score()).toBe(original);
+  errors.assertClean();
+});
+
+test('shows staff, TAB or both for the same measures in the reader and editor', async ({ page }) => {
+  await openReader(page);
+  const staff = page.locator('svg[data-tab-staff="measure"]').first();
+  const strings = page.locator('[data-tab-strings]').first();
+  for (const edit of [false, true]) {
+    if (edit) {
+      await button(page, 'Edit tab').click();
+      await expect(page.getByRole('textbox', { name: 'Tab title' })).toBeVisible();
+    }
+    await expect(staff).toBeHidden();
+    await expect(strings).toBeVisible();
+    await scoreView(page, 'Both').click();
+    await expect(staff).toBeVisible();
+    await expect(strings).toBeVisible();
+    await scoreView(page, 'Staff').click();
+    await expect(staff).toBeVisible();
+    await expect(strings).toBeHidden();
+    const expectPosition = () => edit
+      ? expect(page.getByRole('application')).toHaveAttribute('aria-activedescendant', /-cell-1-2-1$/)
+      : expect(lane(page, 1, 2)).toHaveAttribute('data-playhead', 'true');
+    if (edit) await page.locator('[data-bar-idx="1"] button[data-staff-step="2"]').click();
+    else await lane(page, 1, 2).click();
+    await expectPosition();
+    await scoreView(page, 'TAB').click();
+    await expect(staff).toBeHidden();
+    await expect(strings).toBeVisible();
+    await expectPosition();
+  }
+});
 
 test('moves just the group clicks from 1, 3, 5 to 1, 4, 6 and keeps the other dots silent', async ({ page }) => {
   await openReader(page, { meter: 'mixed' });
@@ -398,6 +469,22 @@ async function expectResetReachable(page: Page) {
 
 test.describe('phone reader', () => {
   test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+
+  test('keeps the score view controls reachable in the reader and editor', async ({ page }) => {
+    await openReader(page, { rig: true });
+    await expect(page.getByRole('region', { name: 'Active global rig' })).toBeVisible();
+    await scoreView(page, 'Both').tap();
+    await expect(scoreView(page, 'Both')).toBeChecked();
+    await button(page, 'Edit tab').tap();
+    await expect(page.getByRole('textbox', { name: 'Tab title' })).toBeVisible();
+    await expect(scoreView(page, 'Both')).toBeChecked();
+    await scoreView(page, 'Staff').tap();
+    await expect(scoreView(page, 'Staff')).toBeChecked();
+    await expect(button(page, 'Save')).toHaveCount(0);
+    await button(page, 'Reading view').tap();
+    await expect(page.locator('[data-study-toolbar]')).toBeVisible();
+    await expect(scoreView(page, 'Staff')).toBeChecked();
+  });
 
   for (const theme of ['manuscript', 'studio'] as const) {
     test(`both panels stay usable on a multipart tab after rotation (${theme})`, async ({ page }) => {

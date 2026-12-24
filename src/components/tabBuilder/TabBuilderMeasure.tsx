@@ -1,15 +1,17 @@
-import { memo, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useI18n } from '../../i18n/useI18n';
-import type { TabBar, TabColumn } from '../../domain/tabModel';
+import type { TabBar, TabColumn, TabNote } from '../../domain/tabModel';
 import type { NoteMatchStatus } from '../../domain/tabMatcher';
 import {
   computeBarColumnGeometry,
   resolveColumnIndexFromRatio,
+  type TabStaffLayout,
 } from '../../domain/tabSheetLayout';
 import type { TabCursor } from '../../domain/tabBuilder';
 import { formatNoteFretGlyph } from '../../domain/tabArticulationGeometry';
 import { TabArticulationOverlay } from '../tabs/TabArticulationOverlay';
 import { TabRhythmSvg } from '../tabs/TabRhythmSvg';
+import { TabStaffMeasure } from '../tabs/TabStaff';
 import { handleTabContextMenu } from './tabContextMenu';
 import styles from './TabBuilder.module.css';
 
@@ -147,6 +149,7 @@ function InlineBarTempoInput({
 export interface TabBuilderMeasureProps {
   canvasId: string;
   bar: TabBar;
+  staff?: TabStaffLayout;
   nextBarFirstCol: TabColumn | undefined;
   baseBpm: number;
   stringLabels: readonly string[];
@@ -198,6 +201,7 @@ export interface TabBuilderMeasureProps {
 export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   canvasId,
   bar,
+  staff,
   nextBarFirstCol,
   baseBpm,
   stringLabels,
@@ -289,6 +293,16 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   }, [bar.columns]);
 
   const barNum = bar.barNumber ?? bar.index + 1;
+  const showTab = staff?.scoreView !== 'staff';
+  const cellLabel = (col: TabColumn, stringIndex: number, note?: TabNote) => {
+    const position = {
+      bar: barNum,
+      step: col.stepInBar + 1,
+      string: stringLabels[stringIndex] ?? stringIndex + 1,
+    };
+    if (note) return t('tabMeasure.cellFretAria', { ...position, fret: note.fret });
+    return t(col.restDurationSteps ? 'tabMeasure.cellRestAria' : 'tabMeasure.cellEmptyAria', position);
+  };
   const hasLyrics = useMemo(() => bar.columns.some((c) => Boolean(c.lyric)), [bar.columns]);
   const roadmapLabel = bar.roadmap
     ? ({
@@ -494,8 +508,61 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
         data-bar-staff="true"
         data-bar-idx={bar.index}
         data-steps={bar.stepsPerBar}
+        data-score-view={staff?.scoreView}
+        style={staff && { '--notation-height': staff.heightPx + 'px' } as CSSProperties}
       >
+        {staff && (
+          <>
+            <TabStaffMeasure
+              bar={bar}
+              staff={staff}
+              geometry={barColGeom}
+              nextBarFirstCol={nextBarFirstCol}
+            />
+            <div className={styles.staffCells} style={colGrid}>
+              {bar.columns.map((col) => {
+                // The highest pitch of a voicing can be on a lower string.
+                const top = col.notes.reduce<TabNote | undefined>(
+                  (best, note) => !note.dead && (!best || note.midiNote > best.midiNote) ? note : best,
+                  undefined,
+                ) ?? col.notes[0];
+                const cell = {
+                  barIndex: bar.index,
+                  stepInBar: col.stepInBar,
+                  stringIndex: top?.stringIndex ?? 0,
+                };
+                const isCursor = cursorStep === col.stepInBar;
+                const activeString = isCursor && !showTab ? cursorString : cell.stringIndex;
+                const note = activeString === top?.stringIndex
+                  ? top
+                  : col.notes.find(n => n.stringIndex === activeString);
+                return (
+                  <button
+                    type="button"
+                    key={col.id}
+                    id={showTab ? undefined : `${canvasId}-cell-${bar.index}-${col.stepInBar}-${activeString}`}
+                    data-staff-step={col.stepInBar}
+                    tabIndex={-1}
+                    className={`${styles.cellBtn} ${isCursor ? styles.cellCursor : ''}`}
+                    onPointerDown={e => onCellPointerDown(e, cell)}
+                    onClick={e => onCellClick(e, cell)}
+                    aria-label={showTab
+                      ? t('tabs.barStepLabel', { bar: barNum, step: col.stepInBar + 1 })
+                      : cellLabel(col, activeString, note)}
+                  >
+                    {isCursor && !showTab && (
+                      <span className={styles.staffCursorString} aria-hidden="true">{cursorString + 1}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+
         <TabArticulationOverlay
+          labelsOnly={!showTab}
+          labelOffsetPx={showTab ? staff?.heightPx : 0}
           bar={bar}
           nextBarFirstCol={nextBarFirstCol}
           measureWidthPx={barWidthPx}
@@ -534,8 +601,8 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           })}
         </div>
 
-        {stringLabels.map((strLabel, sIdx) => (
-          <div key={`${sIdx}-${strLabel}`} className={styles.stringRow}>
+        {showTab && stringLabels.map((strLabel, sIdx) => (
+          <div key={`${sIdx}-${strLabel}`} data-tab-strings className={styles.stringRow}>
             <div className={styles.stringCells} style={colGrid}>
               {bar.columns.map((col) => {
                 const note = col.notes.find((n) => n.stringIndex === sIdx);
@@ -579,26 +646,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
                         stringIndex: sIdx,
                       })
                     }
-                    aria-label={
-                      note
-                        ? t('tabMeasure.cellFretAria', {
-                            bar: barNum,
-                            step: col.stepInBar + 1,
-                            string: strLabel,
-                            fret: note.fret,
-                          })
-                        : col.restDurationSteps
-                          ? t('tabMeasure.cellRestAria', {
-                              bar: barNum,
-                              step: col.stepInBar + 1,
-                              string: strLabel,
-                            })
-                          : t('tabMeasure.cellEmptyAria', {
-                              bar: barNum,
-                              step: col.stepInBar + 1,
-                              string: strLabel,
-                            })
-                    }
+                    aria-label={cellLabel(col, sIdx, note)}
                   >
                     {note ? (
                       <span className={styles.fretGlyph}>
@@ -750,7 +798,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
         onClick={handleScrubPlayCursor}
         title={t('tabMeasure.scrubTitle')}
       >
-        <TabRhythmSvg
+        {showTab && <TabRhythmSvg
           columns={bar.columns}
           stepsPerBar={bar.stepsPerBar}
           beats={bar.beats}
@@ -760,7 +808,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           zoom={(studyRowHeight ? 1.2 : 1) * zoom}
           showPickStrokes={!studyRowHeight}
           className={styles.rhythmSvg}
-        />
+        />}
         {pmSpans.length > 0 && (
           <div className={styles.pmGrid} style={colGrid} aria-hidden="true">
             {pmSpans.map((span) => (

@@ -75,7 +75,10 @@ export function getEditorVirtualRowMetrics(
  * while invalidating whenever layout mode, pointer density, string count, or system bar packing changes.
  */
 export function buildVirtualLayoutCacheKey(
-  systems: readonly { readonly bars: readonly { readonly index: number }[] }[],
+  systems: readonly {
+    readonly bars: readonly { readonly index: number }[];
+    readonly staff?: { readonly heightPx: number };
+  }[],
   studyLayout: boolean,
   isCoarsePointer: boolean,
   stringCount: number,
@@ -86,6 +89,7 @@ export function buildVirtualLayoutCacheKey(
   for (let i = 0; i < systems.length; i += 1) {
     const rowBars = systems[i]!.bars;
     key += `|${rowBars[0]?.index ?? -1}:${rowBars.length}`;
+    if (systems[i]!.staff) key += `:${systems[i]!.staff!.heightPx}`;
   }
   return key;
 }

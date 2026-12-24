@@ -4,7 +4,7 @@ import type { TabMaterial } from './studyTypes';
 import { KEY_SIGNATURES } from './tabGp8Ops';
 import type { TabBar, TabNote } from './tabModel';
 
-interface ScoreEvent {
+export interface ScoreEvent {
   bar: number;
   step: number;
   notes: TabNote[];
@@ -17,16 +17,25 @@ const WHOLE = 128;
 const VALUES = [1, 2, 4, 8, 16, 32, 64, 128]
   .flatMap(n => [n, n * 1.5, n * 1.75]).filter(Number.isInteger).reverse();
 
+// Saved tabs may reach the reader before validation. A zero-length event
+// would keep the engraving loop on the same step indefinitely.
+function durationSteps(value = 1) {
+  return Number.isInteger(value) && value > 0 ? value : 1;
+}
+
 /** Keep simultaneous voices together. Split sustained notes only when the chord changes
  * or a duration needs several tied glyphs. Authored adjacent rests stay distinct. */
-function measureEvents(bar: TabBar): ScoreEvent[] {
+export function measureEvents(bar: TabBar): ScoreEvent[] {
   const result: ScoreEvent[] = [];
   const length = WHOLE * (bar.beats ?? 4) / (bar.beatType ?? 4);
+  if (!Number.isSafeInteger(bar.stepsPerBar) || bar.stepsPerBar < 1 ||
+    !Number.isFinite(length) || length <= 0 || length > WHOLE * 128) return result;
   const unitsPerStep = length / bar.stepsPerBar;
   const group = [1, 3, 5, 7].find(n => Number.isInteger(n * length / bar.stepsPerBar)) ?? 1;
   const normal = group === 3 ? 2 : 4;
   const held = new Map<number, { note: TabNote; until: number }>();
   const changes: number[] = [];
+  const columns = new Map(bar.columns.map(col => [col.stepInBar, col]));
   for (const col of bar.columns) {
     if (col.notes.length || col.restDurationSteps) changes.push(col.stepInBar);
   }
@@ -36,13 +45,13 @@ function measureEvents(bar: TabBar): ScoreEvent[] {
   for (let step = 0; step < bar.stepsPerBar;) {
     while (changes[change]! <= step) change++;
     for (const [string, active] of held) if (active.until <= step) held.delete(string);
-    const col = bar.columns[step]!;
-    for (const note of col.notes) held.set(note.stringIndex, { note, until: step + (note.durationSteps ?? 1) });
+    const col = columns.get(step);
+    for (const note of col?.notes ?? []) held.set(note.stringIndex, { note, until: step + durationSteps(note.durationSteps) });
     const voices = [...held.values()];
     const notes = [...new Map(voices.map(({ note }) => [note.midiNote, note])).values()]
       .sort((a, b) => a.midiNote - b.midiNote);
     let end = Math.min(changes[change]!, ...voices.map(v => v.until));
-    if (col.restDurationSteps) end = Math.min(end, step + col.restDurationSteps);
+    if (col?.restDurationSteps) end = Math.min(end, step + durationSteps(col.restDurationSteps));
     // A complete beat on a triplet grid is still a quarter, not three tied eighths.
     if (step % group !== 0) end = Math.min(end, step + group - step % group);
     else if (end - step >= group) end -= end % group;
@@ -66,7 +75,7 @@ function measureEvents(bar: TabBar): ScoreEvent[] {
     // Editor brackets group attacks without moving them on the TAB grid.
     // Use a 1:1 time multiplier unless the grid already supplies a tuplet.
     if (inTuplet) marked = undefined;
-    else if (col.notes.length) {
+    else if (col?.notes.length) {
       const division = col.notes.find(note => note.tuplet)?.tuplet;
       if (!division || ![3, 5, 6, 7].includes(division)) marked = undefined;
       else {
@@ -83,20 +92,25 @@ function measureEvents(bar: TabBar): ScoreEvent[] {
   return result;
 }
 
-function pitchWriter(key: typeof KEY_SIGNATURES[number], capo: number) {
-  const spell = (midi: number) => formatPitchClassName(midi, key.id.includes('b') || key.id === 'F' ? 'flats' : 'sharps');
+export function pitchWriter(key: typeof KEY_SIGNATURES[number], capo: number) {
+  const flats = key.id.includes('b') || key.id === 'F';
+  const spell = (midi: number) => formatPitchClassName(midi, flats ? 'flats' : 'sharps');
   const keySigns = new Map(key.pcs.map(pc => [spell(pc)[0], spell(pc).slice(1)]));
   const accidentals = new Map<string, string>();
-  return (note: TabNote) => {
+  return (note: TabNote, chord?: readonly TabNote[]) => {
     // Both clefs sound an octave below the written pitch.
     const midi = note.midiNote + capo + 12;
     const octave = Math.floor(midi / 12) - 1;
-    const [letter, sign = ''] = spell(midi);
+    const name = spell(midi);
+    // A chromatic neighbor and its natural need distinct staff positions.
+    // Keep the key's spelling unless the chord would put both heads on one line.
+    const collision = name.length > 1 && chord?.some(n => n.midiNote === note.midiNote + (flats ? 1 : -1));
+    const [letter, sign = ''] = collision ? formatPitchClassName(midi, flats ? 'sharps' : 'flats') : name;
     const pitch = letter + (octave < 4 ? ','.repeat(4 - octave) : "'".repeat(octave - 4));
     const previous = accidentals.get(pitch) ?? keySigns.get(letter) ?? '';
     accidentals.set(pitch, sign);
     const accidental = sign === previous ? '' : sign === '♯' ? '^' : sign === '♭' ? '_' : '=';
-    return (note.dead ? '!style=x!' : '') + accidental + pitch;
+    return { letter: letter!, octave, accidental, abc: (note.dead ? '!style=x!' : '') + accidental + pitch };
   };
 }
 
@@ -154,7 +168,7 @@ export function transcriptionScore({ bars, instrument, capo }: Pick<TabMaterial,
         Math.floor(beats / groupSize) - 1);
       if (bucket !== group) abc += ' ';
       group = bucket;
-      const notes = event.notes.map(pitch);
+      const notes = event.notes.map(note => pitch(note, event.notes).abc);
       if (event.tuplet) abc += event.tuplet;
       if (bar.columns[event.step]?.notes.some(n => n.accent || n.heavyAccent)) abc += '!accent!';
       // ABC has no single 5/8 rest. Use the whole-rest symbol and restore

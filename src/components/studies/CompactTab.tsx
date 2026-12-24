@@ -13,7 +13,7 @@ import {
 import type { StudyRange } from '../../domain/studyTimeline';
 import type { TabMaterial } from '../../domain/studies';
 import { barHasHeadroomArticulations } from '../../domain/tabArticulationGeometry';
-import { resolveTabBarNumber } from '../../domain/tabBars';
+import { resolveTabBarNumber, tabTimeSignatureLabel } from '../../domain/tabBars';
 import {
   computeBarColumnGeometry,
   packBarsIntoFixedSystems,
@@ -138,9 +138,7 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
   );
   const center = isActive && activeStep >= 0 ? geo?.centers[activeStep] : undefined;
   const markWidth = center !== undefined && geo ? Math.max(15, geo.widths[activeStep]!) : undefined;
-  const previous = tab.bars[index - 1];
-  const { beats = 4, beatType = 4 } = measure;
-  const showTimeSignature = !previous || beats !== (previous.beats ?? 4) || beatType !== (previous.beatType ?? 4);
+  const timeSignature = tabTimeSignatureLabel(measure, tab.bars[index - 1]);
 
   return (
     <button
@@ -158,7 +156,7 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
     >
       <span className={styles.heading}>
         <b>{t('callResp.barLabel', { n: measure.barNumber ?? index + 1 })}</b>
-        {showTimeSignature && <> · {beats}/{beatType}</>}
+        {timeSignature && ' · ' + timeSignature}
         {measure.bpm && (
           <>
             {' · '}

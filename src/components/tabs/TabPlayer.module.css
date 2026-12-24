@@ -742,6 +742,8 @@
     color: var(--tab-accent);
   }
 
+  .measureTimeBadge,
+  .measureTempoTag,
   .measureSectionTag {
     font-size: calc(0.72rem * var(--tab-zoom, 1));
     font-weight: var(--weight-bold);
@@ -749,7 +751,20 @@
     line-height: 1;
     white-space: nowrap;
     margin-inline-end: 0.3rem;
+  }
+
+  .measureTimeBadge {
+    color: var(--tab-ink);
+  }
+
+  .measureTimeBadge,
+  .measureTempoTag {
     flex-shrink: 0;
+  }
+
+  .measureSectionTag {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .articulationOverlaySvg {

@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { structuredBarsToTabBars } from './tabModel';
+import { packBarsIntoFixedSystems, tabTieNeighbors } from './tabSheetLayout';
 import {
   computeBarArticulationGeometry,
   formatBendPitchLabel,
 } from './tabArticulationGeometry';
+
+function arc(path: string) {
+  const [x1, y1, cx, cy, x2, y2] = path.match(/-?\d+(?:\.\d+)?/g)!.map(Number) as
+    [number, number, number, number, number, number];
+  return { x1, y1, cx, cy, x2, y2 };
+}
 
 describe('tabArticulationGeometry', () => {
   it('formats standard guitar bend pitch intervals concisely', () => {
@@ -106,5 +113,68 @@ describe('tabArticulationGeometry', () => {
     expect(g2.ties).toHaveLength(2);
     expect(g2.ties.some((t) => t.key.includes('tie-in'))).toBe(true);
     expect(g2.ties.some((t) => t.key.includes('tie-out'))).toBe(true);
+  });
+
+  it.each([0, 2])('joins partial chord ties at the barline with %i px of staff padding', padding => {
+    const bars = structuredBarsToTabBars([
+      { steps: 8, notes: [{ s: 2, f: 4, t: 0, d: 8 }, { s: 4, f: 12, t: 0, d: 8 }] },
+      { steps: 8, notes: [
+        { s: 2, f: 4, t: 0, d: 2, tie: true }, { s: 4, f: 12, t: 0, d: 2, tie: true },
+        { s: 6, f: 0, t: 0, d: 2 }, // A lower voice enters while the other two ring.
+        { s: 1, f: 2, t: 5, d: 3 },
+      ] },
+    ]);
+    const system = packBarsIntoFixedSystems(bars, 900)[0]!;
+    const width = system.barWidths[0]! - 2 * padding;
+    const layout = (i: number) => ({ ...tabTieNeighbors(system, i), horizontalPaddingPx: padding });
+    const outgoing = computeBarArticulationGeometry(bars[0]!, width, 16, 1, bars[1]!.columns[0], layout(0));
+    const incoming = computeBarArticulationGeometry(bars[1]!, width, 16, 1, undefined, layout(1));
+    expect(outgoing.ties).toHaveLength(2);
+    expect(incoming.ties).toHaveLength(2);
+    for (const [i, tie] of outgoing.ties.entries()) {
+      const a = arc(tie.path);
+      const b = arc(incoming.ties[i]!.path);
+      expect(a.x2).toBe(width + padding);
+      expect(b.x1 + padding).toBe(0);
+      expect(a.y2).toBe(b.y1);
+      expect(a.y1).toBe(b.y2);
+      // The slopes must agree even when the barline is far from the arc's midpoint.
+      const slope = (a.y2 - a.cy) / (a.x2 - a.cx);
+      expect(slope).toBeCloseTo((b.cy - b.y1) / (b.cx - b.x1), 2);
+      expect(Math.abs(slope)).toBeGreaterThan(0.01);
+    }
+  });
+
+  it('does not link an earlier matching fret across an intervening attack or rest', () => {
+    const [bar, next] = structuredBarsToTabBars([
+      { steps: 8, notes: [{ s: 2, f: 5, t: 0, d: 4 }, { s: 2, f: 7, t: 4, d: 4 }] },
+      { steps: 8, notes: [{ s: 2, f: 5, t: 0, d: 8, tie: true }] },
+    ]);
+    const outgoing = () => computeBarArticulationGeometry(bar!, 188, 16, 1, next!.columns[0]).ties;
+    expect(outgoing()).toHaveLength(0);
+    bar!.columns[4]!.notes = [];
+    bar!.columns[4]!.restDurationSteps = 4;
+    expect(outgoing()).toHaveLength(0);
+  });
+
+  it('keeps both ends of a wrapped tie inside their own row and clear of the frets', () => {
+    const bars = structuredBarsToTabBars([
+      { steps: 16, notes: [{ s: 1, f: 12, t: 15, d: 1 }] },
+      { steps: 16, notes: [{ s: 1, f: 12, t: 0, d: 16, tie: true }] },
+    ]);
+    const systems = packBarsIntoFixedSystems(bars, 220, 1.5);
+    expect(systems).toHaveLength(2);
+    const [outgoing, incoming] = systems.map((system, i) => {
+      const width = system.barWidths[0]! - 4;
+      const geom = computeBarArticulationGeometry(bars[i]!, width, 20, 1.5, bars[i + 1]?.columns[0],
+        { ...tabTieNeighbors(system, 0), horizontalPaddingPx: 2 });
+      const part = arc(geom.ties[0]!.path);
+      expect(part.x1).toBeLessThan(part.x2);
+      expect(part.x1).toBeGreaterThanOrEqual(-2);
+      expect(part.x2).toBeLessThanOrEqual(width + 2);
+      return part;
+    });
+    expect(outgoing!.y2).toBe(outgoing!.cy);
+    expect(incoming!.y1).toBe(incoming!.cy);
   });
 });

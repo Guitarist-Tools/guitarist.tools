@@ -351,7 +351,8 @@ test('set a 17-bar phrase and start another from the playhead without disturbing
   const bars = page.getByRole('spinbutton', {name:'bars', exact:true});
   await bars.fill('17');
   await bars.press('Enter');
-  await expect(page.getByRole('button', {name:/^Bar 17 ·/})).toBeVisible();
+  await expect(button(page, 'Bar 1 · 4/4')).toBeVisible();
+  await expect(button(page, 'Bar 17')).toBeVisible();
   await button(page,'Mark complete').click();
   await waveform(page).press('ArrowRight');
   await button(page,'New at playhead').click();

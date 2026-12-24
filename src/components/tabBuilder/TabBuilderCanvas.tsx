@@ -30,6 +30,7 @@ import {
   DEFAULT_SHEET_WIDTH_PX,
   minimumChordMeasureWidth,
   packBarsIntoFixedSystems,
+  tabTieNeighbors,
   type PackedTabSystem,
 } from '../../domain/tabSheetLayout';
 import {
@@ -1565,6 +1566,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     key={bar.index}
                     canvasId={id}
                     bar={bar}
+                    {...tabTieNeighbors(sys, barPosInSys)}
                     nextBarFirstCol={bars[globalPos + 1]?.columns[0]}
                     baseBpm={baseBpm}
                     stringLabels={stringLabels}

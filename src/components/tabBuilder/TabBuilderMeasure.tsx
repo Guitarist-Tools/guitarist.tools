@@ -5,6 +5,7 @@ import type { NoteMatchStatus } from '../../domain/tabMatcher';
 import {
   computeBarColumnGeometry,
   resolveColumnIndexFromRatio,
+  type TabTieNeighbors,
 } from '../../domain/tabSheetLayout';
 import type { TabCursor } from '../../domain/tabBuilder';
 import { formatNoteFretGlyph } from '../../domain/tabArticulationGeometry';
@@ -144,7 +145,7 @@ function InlineBarTempoInput({
   );
 }
 
-export interface TabBuilderMeasureProps {
+export interface TabBuilderMeasureProps extends TabTieNeighbors {
   canvasId: string;
   bar: TabBar;
   nextBarFirstCol: TabColumn | undefined;
@@ -240,6 +241,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   onCancelBarTempo,
   onBarContextMenu,
   onInspectBarValidation,
+  ...tieNeighbors
 }: TabBuilderMeasureProps) {
   const { t } = useI18n();
   const barColGeom = useMemo(
@@ -497,6 +499,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
       >
         <TabArticulationOverlay
           bar={bar}
+          {...tieNeighbors}
           nextBarFirstCol={nextBarFirstCol}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={EDITOR_STAFF_PADDING_X_PX}

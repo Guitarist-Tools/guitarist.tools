@@ -769,9 +769,8 @@
 
   .articulationOverlaySvg {
     position: absolute;
-    inset-block: 0;
-    inset-inline: 0.12rem;
-    inline-size: calc(100% - 0.24rem);
+    inset: 0;
+    inline-size: 100%;
     block-size: 100%;
     color: var(--tab-ink);
     pointer-events: none;

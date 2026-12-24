@@ -1565,6 +1565,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     key={bar.index}
                     canvasId={id}
                     bar={bar}
+                    system={sys}
                     nextBarFirstCol={bars[globalPos + 1]?.columns[0]}
                     baseBpm={baseBpm}
                     stringLabels={stringLabels}

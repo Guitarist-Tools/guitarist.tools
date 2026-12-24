@@ -170,6 +170,7 @@ function getBarLoopSlice(
 
 interface MemoMeasureProps {
   bar: TabBar;
+  system: PackedTabSystem;
   previousBar?: TabBar;
   barWidthPx: number;
   zoom: number;
@@ -271,6 +272,7 @@ function LoopHandleButton({
  */
 const TabMeasureView = memo(function TabMeasureView({
   bar,
+  system,
   previousBar,
   barWidthPx,
   zoom,
@@ -469,6 +471,7 @@ const TabMeasureView = memo(function TabMeasureView({
       >
         <TabArticulationOverlay
           bar={bar}
+          system={system}
           nextBarFirstCol={nextBarFirstCol}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={SHEET_STAFF_PADDING_X_PX}
@@ -819,6 +822,7 @@ const TabSystemRow = memo(function TabSystemRow({
             <TabMeasureView
               key={bar.index}
               bar={bar}
+              system={sys}
               previousBar={allBars[globalPos - 1]}
               barWidthPx={sys.barWidths[bPos] ?? 160}
               zoom={zoom}

@@ -1,5 +1,5 @@
 import type { TabBar, TabColumn, TabNote } from './tabModel';
-import { computeBarColumnGeometry } from './tabSheetLayout';
+import { computeBarColumnGeometry, type PackedTabSystem } from './tabSheetLayout';
 
 export interface BendGraphic {
   readonly key: string;
@@ -207,28 +207,57 @@ function buildTieArcPath(
   return `M ${x1.toFixed(1)} ${yEdge.toFixed(1)} Q ${midX.toFixed(1)} ${yCtrl.toFixed(1)} ${x2.toFixed(1)} ${yEdge.toFixed(1)}`;
 }
 
+/** Split a single quadratic at the barline. At a line break, draw a half arc
+ * with a horizontal tangent at the open end. */
 function buildCrossBarTiePath(
-  x1: number,
-  x2: number,
+  barline: number,
+  left: number,
+  right: number,
   stringY: number,
   curveBelow: boolean,
   side: 'in' | 'out',
+  rowHeight: number,
   zoom: number,
 ): string {
-  const edgeOffset = 4.4 * zoom;
-  const barlineOffset = 7.4 * zoom;
-  const yNote = curveBelow ? stringY + edgeOffset : stringY - edgeOffset;
-  const yBarline = curveBelow ? stringY + barlineOffset : stringY - barlineOffset;
-  const midX = (x1 + x2) / 2;
-  const span = Math.max(6, x2 - x1);
-  const arch = Math.min(5.5 * zoom, Math.max(2.2 * zoom, span * 0.08));
-  const yCtrl = curveBelow
-    ? Math.max(yNote, yBarline) + arch
-    : Math.min(yNote, yBarline) - arch;
+  const span = left + right;
+  const t = left / span;
+  const sign = curveBelow ? 1 : -1;
+  const edge = stringY + sign * 4.4 * zoom;
+  const lift = sign * Math.min(rowHeight * 0.54, Math.max(4.8 * zoom, span * 0.16));
+  const join = edge + 2 * t * (1 - t) * lift;
+  const incoming = side === 'in';
+  const control = edge + (incoming ? 1 - t : t) * lift;
+  const x1 = incoming ? barline : barline - left;
+  const x2 = incoming ? barline + right : barline;
+  return `M ${x1.toFixed(2)} ${(incoming ? join : edge).toFixed(2)} Q ${((x1 + x2) / 2).toFixed(2)} ${control.toFixed(2)} ${x2.toFixed(2)} ${(incoming ? edge : join).toFixed(2)}`;
+}
 
-  const y1 = side === 'in' ? yBarline : yNote;
-  const y2 = side === 'in' ? yNote : yBarline;
-  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${midX.toFixed(1)} ${yCtrl.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+interface BarlineLayout {
+  readonly system?: PackedTabSystem;
+  readonly horizontalPaddingPx: number;
+}
+
+function tieSpan(note: TabNote, distance: number, zoom: number) {
+  // Clear the fret (including parentheses), but keep a visible arc on dense grids.
+  return distance - Math.min(distance * 0.6, estimateFretHalfWidth(note, zoom) + zoom);
+}
+
+/** Only the last event on this string can sustain into the next bar. */
+function outgoingTieSpan(
+  bar: TabBar,
+  centers: readonly number[],
+  barline: number,
+  target: TabNote,
+  zoom: number,
+): number | undefined {
+  for (let step = bar.columns.length - 1; step >= 0; step--) {
+    const col = bar.columns[step]!;
+    if (col.restDurationSteps) return;
+    const start = col.notes.find(note => note.stringIndex === target.stringIndex);
+    if (!start) continue;
+    if (start.dead || start.fret !== target.fret) return;
+    return tieSpan(start, barline - centers[step]!, zoom);
+  }
 }
 
 /**
@@ -241,6 +270,7 @@ export function computeBarArticulationGeometry(
   rowHeightPx: number,
   zoom = 1,
   nextBarFirstCol?: TabColumn,
+  layout?: BarlineLayout,
 ): BarArticulationGeometry {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const steps = Math.max(1, bar.columns.length);
@@ -260,6 +290,42 @@ export function computeBarArticulationGeometry(
   const badges: HeadroomBadgeGraphic[] = [];
   const brushes: BrushArrowGraphic[] = [];
   const tremoloSlashes: TremoloSlashGraphic[] = [];
+
+  function addBarlineTies(side: 'in' | 'out', target?: TabColumn) {
+    if (!target) return;
+    const held = target.notes.filter(note => note.tied && !note.dead);
+    if (!held.length) return;
+    const incoming = side === 'in';
+    const padding = layout?.horizontalPaddingPx ?? 0;
+    const system = layout?.system;
+    const index = system?.bars.indexOf(bar) ?? -1;
+    const adjacentIndex = index < 0 ? -1 : index + (incoming ? -1 : 1);
+    const adjacent = system?.bars[adjacentIndex];
+    const adjacentWidth = Math.max(40, (system?.barWidths[adjacentIndex] ?? 0) - 2 * padding);
+    const adjacentCenters = adjacent && computeBarColumnGeometry(adjacent.columns, adjacentWidth).centers;
+    const source = incoming ? adjacent : bar;
+    const sourceWidth = incoming ? adjacentWidth : staffInnerWidthPx;
+    const sourceCenters = incoming ? adjacentCenters : colGeom.centers;
+    const targetCenter = incoming ? colCenterX(0) : adjacentCenters?.[0];
+    const barline = incoming ? -padding : staffInnerWidthPx + padding;
+    // Both measures must choose the same side even if other voices enter or leave.
+    const lowest = held.length > 1 ? Math.max(...held.map(note => note.stringIndex)) : -1;
+    for (const note of held) {
+      const left = source && sourceCenters
+        ? outgoingTieSpan(source, sourceCenters, sourceWidth + padding, note, safeZoom)
+        : undefined;
+      const right = targetCenter === undefined ? undefined : tieSpan(note, targetCenter + padding, safeZoom);
+      const localSpan = incoming ? right : left;
+      if (localSpan === undefined) continue;
+      ties.push({
+        key: `tie-${side}-${target.id}-s${note.stringIndex}`,
+        path: buildCrossBarTiePath(barline, left ?? localSpan, right ?? localSpan, stringCenterY(note.stringIndex),
+          note.stringIndex === lowest, side, rowHeightPx, safeZoom),
+      });
+    }
+  }
+  addBarlineTies('in', bar.columns[0]);
+  addBarlineTies('out', nextBarFirstCol);
 
   for (let step = 0; step < bar.columns.length; step += 1) {
     const col = bar.columns[step]!;
@@ -601,7 +667,7 @@ export function computeBarArticulationGeometry(
       }
     }
 
-    // 5. Sustain / Tie arcs (incoming cross-barline, intra-bar, and outgoing cross-barline)
+    // 5. Intra-bar ties
     const chordStrings = col.notes.map((n) => n.stringIndex);
     const maxChordStr = chordStrings.length > 1 ? Math.max(...chordStrings) : -1;
 
@@ -610,38 +676,20 @@ export function computeBarArticulationGeometry(
       const halfW = estimateFretHalfWidth(note, safeZoom);
       const curveBelow = chordStrings.length > 1 && note.stringIndex === maxChordStr;
 
-      // Incoming cross-barline tie into step 0
-      if (step === 0 && note.tied) {
-        const xEnd = Math.max(6.5 * safeZoom, colCenterX(0));
-        ties.push({
-          key: `tie-in-${col.id}-s${note.stringIndex}`,
-          path: buildCrossBarTiePath(0, xEnd, stringY, curveBelow, 'in', safeZoom),
-        });
-      }
-
-      // Check for intra-bar or cross-barline tie continuation on the same string
-      const nextSameStr = findNextNoteOnString(bar.columns, step, note.stringIndex, nextBarFirstCol);
+      const nextSameStr = findNextNoteOnString(bar.columns, step, note.stringIndex);
       if (nextSameStr && nextSameStr.note.tied && nextSameStr.note.fret === note.fret) {
-        if (nextSameStr.crossBar) {
-          const xStart = colCenterX(step) + halfW * 0.65;
-          ties.push({
-            key: `tie-out-${col.id}-s${note.stringIndex}`,
-            path: buildCrossBarTiePath(xStart, staffInnerWidthPx, stringY, curveBelow, 'out', safeZoom),
-          });
-        } else {
-          const isAdjacentStep = nextSameStr.step === step + 1;
-          const xStart = isAdjacentStep
-            ? colCenterX(step) + 1.5 * safeZoom
-            : colCenterX(step) + halfW * 0.55;
-          const nextHalfW = estimateFretHalfWidth(nextSameStr.note, safeZoom);
-          const xEnd = isAdjacentStep
-            ? Math.max(xStart + 6 * safeZoom, colCenterX(nextSameStr.step) - 1.5 * safeZoom)
-            : Math.max(xStart + 5 * safeZoom, colCenterX(nextSameStr.step) - nextHalfW * 0.55);
-          ties.push({
-            key: `tie-mid-${col.id}-s${note.stringIndex}`,
-            path: buildTieArcPath(xStart, xEnd, stringY, curveBelow, safeZoom),
-          });
-        }
+        const isAdjacentStep = nextSameStr.step === step + 1;
+        const xStart = isAdjacentStep
+          ? colCenterX(step) + 1.5 * safeZoom
+          : colCenterX(step) + halfW * 0.55;
+        const nextHalfW = estimateFretHalfWidth(nextSameStr.note, safeZoom);
+        const xEnd = isAdjacentStep
+          ? Math.max(xStart + 6 * safeZoom, colCenterX(nextSameStr.step) - 1.5 * safeZoom)
+          : Math.max(xStart + 5 * safeZoom, colCenterX(nextSameStr.step) - nextHalfW * 0.55);
+        ties.push({
+          key: `tie-mid-${col.id}-s${note.stringIndex}`,
+          path: buildTieArcPath(xStart, xEnd, stringY, curveBelow, safeZoom),
+        });
       }
     }
   }

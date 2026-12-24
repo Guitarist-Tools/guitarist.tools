@@ -4,6 +4,7 @@ import type { TabBar, TabColumn } from '../../domain/tabModel';
 import type { NoteMatchStatus } from '../../domain/tabMatcher';
 import {
   computeBarColumnGeometry,
+  type PackedTabSystem,
   resolveColumnIndexFromRatio,
 } from '../../domain/tabSheetLayout';
 import type { TabCursor } from '../../domain/tabBuilder';
@@ -147,6 +148,7 @@ function InlineBarTempoInput({
 export interface TabBuilderMeasureProps {
   canvasId: string;
   bar: TabBar;
+  system: PackedTabSystem;
   nextBarFirstCol: TabColumn | undefined;
   baseBpm: number;
   stringLabels: readonly string[];
@@ -198,6 +200,7 @@ export interface TabBuilderMeasureProps {
 export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   canvasId,
   bar,
+  system,
   nextBarFirstCol,
   baseBpm,
   stringLabels,
@@ -497,6 +500,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
       >
         <TabArticulationOverlay
           bar={bar}
+          system={system}
           nextBarFirstCol={nextBarFirstCol}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={EDITOR_STAFF_PADDING_X_PX}

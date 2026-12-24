@@ -17,6 +17,7 @@ import { resolveTabBarNumber, tabTimeSignatureLabel } from '../../domain/tabBars
 import {
   computeBarColumnGeometry,
   packBarsIntoFixedSystems,
+  type PackedTabSystem,
 } from '../../domain/tabSheetLayout';
 import { formatTuningSummary, getTuningStringLabels } from '../../domain/tuning';
 import { useGlobalTabZoom } from '../../hooks/useGlobalTabZoom';
@@ -57,9 +58,11 @@ function formatChordColumnFrets(
   }).reverse().join(' ');
 }
 
-type StaffProps = Pick<Props, 'tab' | 'bar'> & { width: number; fingering: boolean; rowHeight: number; zoom: number };
+type StaffProps = Pick<CompactTabMeasureProps, 'tab' | 'system' | 'width' | 'fingering'> & {
+  bar: number; rowHeight: number; zoom: number;
+};
 
-const Staff = memo(function Staff({ tab, bar, width, fingering, rowHeight, zoom }: StaffProps) {
+const Staff = memo(function Staff({ tab, bar, system, width, fingering, rowHeight, zoom }: StaffProps) {
   const measure = tab.bars[bar]!;
   const count = tab.tuning.stringCount;
   const { centers } = computeBarColumnGeometry(measure.columns, width);
@@ -82,7 +85,7 @@ const Staff = memo(function Staff({ tab, bar, width, fingering, rowHeight, zoom 
           ))}
         </span>
       ))}
-      <TabArticulationOverlay bar={measure} nextBarFirstCol={tab.bars[bar + 1]?.columns[0]}
+      <TabArticulationOverlay bar={measure} system={system} nextBarFirstCol={tab.bars[bar + 1]?.columns[0]}
         measureWidthPx={width} horizontalPaddingPx={0} rowHeightPx={rowHeight} stringCount={count}
         zoom={zoom} className={styles.effects} />
     </span>
@@ -98,6 +101,7 @@ const Staff = memo(function Staff({ tab, bar, width, fingering, rowHeight, zoom 
 
 export interface CompactTabMeasureProps {
   readonly tab: TabMaterial;
+  readonly system?: PackedTabSystem;
   readonly measure: TabMaterial['bars'][number];
   readonly index: number;
   readonly width: number;
@@ -116,6 +120,7 @@ export interface CompactTabMeasureProps {
 
 export const CompactTabMeasure = memo(function CompactTabMeasure({
   tab,
+  system,
   measure,
   index,
   width,
@@ -175,7 +180,7 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
       {center !== undefined && markWidth !== undefined && (
         <mark style={{ left: center, width: markWidth }} />
       )}
-      <Staff tab={tab} bar={index} width={width} fingering={fingering} rowHeight={rowHeight} zoom={zoom} />
+      <Staff tab={tab} bar={index} system={system} width={width} fingering={fingering} rowHeight={rowHeight} zoom={zoom} />
     </button>
   );
 });
@@ -465,6 +470,7 @@ export const CompactTab = memo(function CompactTab({
               <CompactTabMeasure
                 key={index}
                 tab={tab}
+                system={system}
                 measure={measure}
                 index={index}
                 width={system.barWidths[i]!}

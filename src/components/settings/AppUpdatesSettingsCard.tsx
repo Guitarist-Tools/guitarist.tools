@@ -3,7 +3,13 @@ import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { useAppUpdates, type UpdateInstallPhase } from '../../state/useAppUpdates';
-import { formatByteSize, formatVersionTag, openReleaseDownloadUrl } from '../../utils/appUpdates';
+import {
+  formatByteSize,
+  formatVersionTag,
+  isPrereleaseVersion,
+  openReleaseDownloadUrl,
+  type UpdateChannel,
+} from '../../utils/appUpdates';
 import { Badge, Button, Card, Switch } from '../ui/Primitives';
 import { UpdateProgressBar } from '../ui/UpdateProgressBar';
 import settingsStyles from '../../pages/SettingsPage.module.css';
@@ -19,8 +25,11 @@ export function AppUpdatesSettingsCard() {
   const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
   const titleId = useId();
   const subId = useId();
+  const channelLabelId = useId();
+  const channelSubId = useId();
   const {
     currentVersion,
+    updateChannel,
     status,
     availableRelease,
     canAutoUpdate,
@@ -30,6 +39,7 @@ export function AppUpdatesSettingsCard() {
     isAutoCheckEnabled,
     isBannerVisible,
     setAutoCheckEnabled,
+    setUpdateChannel,
     checkForUpdatesNow,
     downloadAndInstallUpdate,
     restartToUpdate,
@@ -67,6 +77,14 @@ export function AppUpdatesSettingsCard() {
   const isDownloading = installPhase === 'downloading' || installPhase === 'installing';
   const isReady = installPhase === 'ready' || installPhase === 'relaunching';
   const isDesktopUpdater = isDesktopApp && !isMobileNativeApp && canAutoUpdate;
+  const showChannelSelector = isDesktopApp && !isMobileNativeApp;
+  const showBetaBadge = isPrereleaseVersion(currentVersion) || updateChannel === 'beta';
+  const channelControlsDisabled = isChecking || isDownloading || isReady;
+
+  const handleChannelChange = (nextChannel: UpdateChannel) => {
+    if (channelControlsDisabled || nextChannel === updateChannel) return;
+    setUpdateChannel(nextChannel);
+  };
 
   // Suppress duplicate screen-reader live announcements when UpdateBanner is already live.
   const announceStatus = !(isBannerVisible && (installPhase !== 'idle' || status === 'available'));
@@ -133,6 +151,9 @@ export function AppUpdatesSettingsCard() {
               {t('settings.updates.title')}
             </h3>
             <Badge tone="neutral">{currentTag}</Badge>
+            {showBetaBadge && (
+              <Badge tone="accent">{t('settings.updates.betaBadge')}</Badge>
+            )}
           </div>
           <p id={subId} className={settingsStyles.sectionSub}>
             {t('settings.updates.sub')}
@@ -158,6 +179,47 @@ export function AppUpdatesSettingsCard() {
           </Button>
         </div>
       </div>
+
+      {showChannelSelector && (
+        <div className={styles.channelRow}>
+          <div className={styles.channelCopy}>
+            <span id={channelLabelId} className={styles.channelTitle}>
+              {t('settings.updates.channelTitle')}
+            </span>
+            <p id={channelSubId} className={styles.channelSub}>
+              {t('settings.updates.channelSub')}
+              {updateChannel === 'beta' ? ` ${t('settings.updates.channelBetaNote')}` : ''}
+            </p>
+          </div>
+          <div
+            role="radiogroup"
+            aria-labelledby={channelLabelId}
+            aria-describedby={channelSubId}
+            className={styles.channelGroup}
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={updateChannel === 'stable'}
+              disabled={channelControlsDisabled}
+              className={`${styles.channelBtn} ${updateChannel === 'stable' ? styles.channelBtnActive : ''}`}
+              onClick={() => handleChannelChange('stable')}
+            >
+              {t('settings.updates.channelStable')}
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={updateChannel === 'beta'}
+              disabled={channelControlsDisabled}
+              className={`${styles.channelBtn} ${updateChannel === 'beta' ? styles.channelBtnActive : ''}`}
+              onClick={() => handleChannelChange('beta')}
+            >
+              {t('settings.updates.channelBeta')}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div
         ref={statusAreaRef}

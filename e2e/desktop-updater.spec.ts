@@ -435,4 +435,63 @@ test.describe('Desktop Tauri In-App Updater (Issue #69)', () => {
 
     errors.assertClean();
   });
+
+  test('release channel toggle switches to Beta, persists across reload, detects prerelease, and passes WCAG AA', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await initTheme(page, 'dark');
+    await installDesktopHarness(page, {
+      updater: {
+        canAutoUpdate: true,
+        updateAvailable: false,
+        version: null,
+        betaVersion: '99.1.0-beta.1',
+      },
+    });
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/settings');
+    const stableRadio = page.getByRole('radio', { name: /^Stable$/i });
+    const betaRadio = page.getByRole('radio', { name: /^Beta$/i });
+    await expect(stableRadio).toHaveAttribute('aria-checked', 'true');
+    await expect(betaRadio).toHaveAttribute('aria-checked', 'false');
+
+    await betaRadio.click();
+    await expect(betaRadio).toHaveAttribute('aria-checked', 'true');
+
+    const banner = page.locator('[data-update-banner="true"]');
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText('v99.1.0-beta.1');
+    await assertBannerZeroOverflowAndA11y(page, 'Desktop updater beta channel (dark 1280px)');
+
+    const calls = await getTauriInvocations(page);
+    expect(
+      calls.some(
+        (c) =>
+          c.cmd === 'check_desktop_update' &&
+          (c.args as Record<string, unknown> | undefined)?.channel === 'beta',
+      ),
+    ).toBe(true);
+
+    // Channel selection persists locally across reload.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('#main-content').waitFor({ state: 'visible' });
+    await expect(page.getByRole('radio', { name: /^Beta$/i })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+
+    const cardAxe = await new AxeBuilder({ page })
+      .include('section')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(
+      cardAxe.violations.filter((v) =>
+        v.nodes.some((n) => n.html.includes('radiogroup') || n.html.includes('channel')),
+      ),
+    ).toEqual([]);
+
+    errors.assertClean();
+  });
 });

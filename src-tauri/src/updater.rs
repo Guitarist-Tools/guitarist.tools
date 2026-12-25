@@ -36,6 +36,114 @@ use crate::tracks::TracksEngineManager;
 const UPDATER_CHECK_TIMEOUT: Duration = Duration::from_secs(12);
 const PROGRESS_EMIT_MIN_INTERVAL: Duration = Duration::from_millis(60);
 
+/// Canonical updater manifest endpoint for the Stable release channel.
+pub const STABLE_UPDATER_ENDPOINT: &str =
+    "https://github.com/Guitarist-Tools/guitarist.tools/releases/latest/download/latest.json";
+
+/// Canonical updater manifest endpoint for the opt-in Beta prerelease channel.
+pub const BETA_UPDATER_ENDPOINT: &str =
+    "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/beta-channel/beta.json";
+
+/// Desktop update release channel selected by the user (persisted machine-locally).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Beta,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PrereleaseIdent {
+    Numeric(u64),
+    AlphaNumeric(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SemverVersion {
+    major: u64,
+    minor: u64,
+    patch: u64,
+    prerelease: Vec<PrereleaseIdent>,
+}
+
+fn parse_semver_version(raw: &str) -> Option<SemverVersion> {
+    let trimmed = raw.trim();
+    let without_v = trimmed
+        .strip_prefix('v')
+        .or_else(|| trimmed.strip_prefix('V'))
+        .unwrap_or(trimmed);
+    let without_build = without_v
+        .split_once('+')
+        .map_or(without_v, |(core, _)| core);
+    let (core, pre_opt) = without_build
+        .split_once('-')
+        .map_or((without_build, None), |(c, p)| (c, Some(p)));
+
+    let mut core_parts = core.split('.');
+    let major = core_parts.next()?.parse::<u64>().ok()?;
+    let minor = core_parts.next()?.parse::<u64>().ok()?;
+    let patch = core_parts.next()?.parse::<u64>().ok()?;
+    if core_parts.next().is_some() {
+        return None;
+    }
+
+    let mut prerelease = Vec::new();
+    if let Some(pre) = pre_opt {
+        if pre.is_empty() {
+            return None;
+        }
+        for part in pre.split('.') {
+            if part.is_empty() {
+                return None;
+            }
+            if part.bytes().all(|b| b.is_ascii_digit()) {
+                prerelease.push(PrereleaseIdent::Numeric(part.parse::<u64>().ok()?));
+            } else if part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+                prerelease.push(PrereleaseIdent::AlphaNumeric(part.to_string()));
+            } else {
+                return None;
+            }
+        }
+    }
+
+    Some(SemverVersion {
+        major,
+        minor,
+        patch,
+        prerelease,
+    })
+}
+
+/// Compares two `SemVer` 2.0.0 version strings (with optional leading `v` and prerelease suffix).
+pub fn compare_semver_versions(left: &str, right: &str) -> Option<std::cmp::Ordering> {
+    use std::cmp::Ordering;
+    let a = parse_semver_version(left)?;
+    let b = parse_semver_version(right)?;
+    let core_ord = (a.major, a.minor, a.patch).cmp(&(b.major, b.minor, b.patch));
+    if core_ord != Ordering::Equal {
+        return Some(core_ord);
+    }
+    match (a.prerelease.is_empty(), b.prerelease.is_empty()) {
+        (true, true) => return Some(Ordering::Equal),
+        (true, false) => return Some(Ordering::Greater),
+        (false, true) => return Some(Ordering::Less),
+        (false, false) => {}
+    }
+    for (ai, bi) in a.prerelease.iter().zip(b.prerelease.iter()) {
+        let ord = match (ai, bi) {
+            (PrereleaseIdent::Numeric(an), PrereleaseIdent::Numeric(bn)) => an.cmp(bn),
+            (PrereleaseIdent::Numeric(_), PrereleaseIdent::AlphaNumeric(_)) => Ordering::Less,
+            (PrereleaseIdent::AlphaNumeric(_), PrereleaseIdent::Numeric(_)) => Ordering::Greater,
+            (PrereleaseIdent::AlphaNumeric(as_), PrereleaseIdent::AlphaNumeric(bs)) => as_.cmp(bs),
+        };
+        if ord != Ordering::Equal {
+            return Some(ord);
+        }
+    }
+    Some(a.prerelease.len().cmp(&b.prerelease.len()))
+}
+
 /// Platform packaging family used to determine whether Tauri's in-app updater can replace the binary.
 /// Each OS target constructs only its own platform variants at runtime while unit tests cover all of them.
 #[allow(dead_code)]
@@ -112,7 +220,7 @@ struct StagedWindowsUpdate {
 /// Managed desktop updater state holding the latest checked update and preventing overlapping installs.
 #[derive(Default)]
 pub struct DesktopUpdaterState {
-    pending_update: Mutex<Option<Update>>,
+    pending_update: Mutex<Option<(UpdateChannel, Update)>>,
     staged_windows_update: Mutex<Option<StagedWindowsUpdate>>,
     is_installing: AtomicBool,
 }
@@ -307,16 +415,67 @@ fn current_eligibility(storage: &DesktopStorage) -> DesktopUpdateEligibility {
     })
 }
 
-async fn fetch_available_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, String> {
+async fn check_single_endpoint<R: Runtime>(
+    app: &AppHandle<R>,
+    endpoint_url: &str,
+) -> Result<Option<Update>, String> {
+    let parsed_url = url::Url::parse(endpoint_url)
+        .map_err(|err| format!("Invalid updater endpoint URL {endpoint_url}: {err}"))?;
     let updater = app
         .updater_builder()
         .timeout(UPDATER_CHECK_TIMEOUT)
+        .endpoints(vec![parsed_url])
+        .map_err(|err| format!("Failed to configure updater endpoint: {err}"))?
         .build()
         .map_err(|err| format!("Failed to initialize desktop updater: {err}"))?;
     updater
         .check()
         .await
         .map_err(|err| format!("Failed to check for desktop updates: {err}"))
+}
+
+fn select_higher_version<T>(
+    stable: Option<T>,
+    beta: Option<T>,
+    version_of: impl Fn(&T) -> &str,
+) -> Option<T> {
+    match (stable, beta) {
+        (Some(s), Some(b)) => {
+            if compare_semver_versions(version_of(&b), version_of(&s))
+                == Some(std::cmp::Ordering::Greater)
+            {
+                Some(b)
+            } else {
+                Some(s)
+            }
+        }
+        (Some(s), None) => Some(s),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
+async fn fetch_available_update<R: Runtime>(
+    app: &AppHandle<R>,
+    channel: UpdateChannel,
+) -> Result<Option<Update>, String> {
+    match channel {
+        UpdateChannel::Stable => check_single_endpoint(app, STABLE_UPDATER_ENDPOINT).await,
+        UpdateChannel::Beta => {
+            let (stable_res, beta_res) = tokio::join!(
+                check_single_endpoint(app, STABLE_UPDATER_ENDPOINT),
+                check_single_endpoint(app, BETA_UPDATER_ENDPOINT),
+            );
+            match (stable_res, beta_res) {
+                (Ok(stable_opt), Ok(beta_opt)) => {
+                    Ok(select_higher_version(stable_opt, beta_opt, |u| &u.version))
+                }
+                (Ok(stable_opt), Err(_)) => Ok(stable_opt),
+                (Err(_), Ok(beta_opt)) => Ok(beta_opt),
+                (Err(stable_err), Err(_)) => Err(stable_err),
+            }
+        }
+    }
 }
 
 async fn download_with_progress(
@@ -365,13 +524,15 @@ pub fn get_desktop_update_capability(
     current_eligibility(storage.inner())
 }
 
-/// Checks the configured Tauri updater endpoint (`latest.json`) for a signed update.
+/// Checks the configured updater channel endpoint (`latest.json` or `beta.json`) for a signed update.
 #[tauri::command]
 pub async fn check_desktop_update<R: Runtime>(
     app: AppHandle<R>,
     storage: State<'_, Arc<DesktopStorage>>,
     updater_state: State<'_, Arc<DesktopUpdaterState>>,
+    channel: Option<UpdateChannel>,
 ) -> Result<DesktopUpdateInfo, String> {
+    let target_channel = channel.unwrap_or_default();
     let current_version = app.package_info().version.to_string();
     let eligibility = current_eligibility(storage.inner());
     if !eligibility.can_auto_update {
@@ -386,7 +547,7 @@ pub async fn check_desktop_update<R: Runtime>(
         });
     }
 
-    let Some(update) = fetch_available_update(&app).await? else {
+    let Some(update) = fetch_available_update(&app, target_channel).await? else {
         *updater_state.pending_update.lock().await = None;
         return Ok(DesktopUpdateInfo {
             can_auto_update: true,
@@ -408,7 +569,7 @@ pub async fn check_desktop_update<R: Runtime>(
         date: update.date.map(|dt| dt.to_string()),
         body: update.body.clone(),
     };
-    *updater_state.pending_update.lock().await = Some(update);
+    *updater_state.pending_update.lock().await = Some((target_channel, update));
     Ok(info)
 }
 
@@ -423,7 +584,9 @@ pub async fn install_desktop_update<R: Runtime>(
     storage: State<'_, Arc<DesktopStorage>>,
     updater_state: State<'_, Arc<DesktopUpdaterState>>,
     on_progress: Channel<DesktopUpdateProgress>,
+    channel: Option<UpdateChannel>,
 ) -> Result<DesktopUpdateInstallResult, String> {
+    let target_channel = channel.unwrap_or_default();
     let eligibility = current_eligibility(storage.inner());
     if !eligibility.can_auto_update {
         return Err(
@@ -442,10 +605,15 @@ pub async fn install_desktop_update<R: Runtime>(
         flag: &updater_state.is_installing,
     };
 
-    let cached = updater_state.pending_update.lock().await.take();
+    let cached = updater_state
+        .pending_update
+        .lock()
+        .await
+        .take()
+        .and_then(|(cached_channel, update)| (cached_channel == target_channel).then_some(update));
     let update = match cached {
         Some(found) => found,
-        None => fetch_available_update(&app)
+        None => fetch_available_update(&app, target_channel)
             .await?
             .ok_or_else(|| "No newer desktop update is available.".to_string())?,
     };
@@ -454,7 +622,7 @@ pub async fn install_desktop_update<R: Runtime>(
     let bytes = match download_with_progress(&update, &on_progress).await {
         Ok(bytes) => bytes,
         Err(err) => {
-            *updater_state.pending_update.lock().await = Some(update);
+            *updater_state.pending_update.lock().await = Some((target_channel, update));
             return Err(err);
         }
     };
@@ -713,6 +881,76 @@ mod tests {
                     )
             }),
             "updater endpoints must include GitHub releases latest.json"
+        );
+    }
+
+    #[test]
+    fn compares_semver_versions_with_prerelease_precedence() {
+        use std::cmp::Ordering;
+        assert_eq!(
+            compare_semver_versions("v2.41.0-beta.1", "2.40.0"),
+            Some(Ordering::Greater)
+        );
+        assert_eq!(
+            compare_semver_versions("2.41.0-beta.2", "2.41.0-beta.1"),
+            Some(Ordering::Greater)
+        );
+        assert_eq!(
+            compare_semver_versions("2.41.0-beta.10", "2.41.0-beta.2"),
+            Some(Ordering::Greater)
+        );
+        assert_eq!(
+            compare_semver_versions("2.41.0", "2.41.0-beta.10"),
+            Some(Ordering::Greater)
+        );
+        assert_eq!(
+            compare_semver_versions("2.41.0-rc.1", "2.41.0-beta.99"),
+            Some(Ordering::Greater)
+        );
+        assert_eq!(
+            compare_semver_versions("2.41.0-beta.1", "2.41.0-beta.1"),
+            Some(Ordering::Equal)
+        );
+        assert_eq!(compare_semver_versions("beta-channel", "2.40.0"), None);
+    }
+
+    #[test]
+    fn selects_higher_update_and_prefers_stable_on_tie() {
+        assert_eq!(
+            select_higher_version(Some("2.40.0"), Some("2.41.0-beta.1"), |s| s),
+            Some("2.41.0-beta.1")
+        );
+        assert_eq!(
+            select_higher_version(Some("2.41.0"), Some("2.41.0-beta.2"), |s| s),
+            Some("2.41.0")
+        );
+        assert_eq!(
+            select_higher_version(Some("2.41.0"), Some("2.41.0"), |s| s),
+            Some("2.41.0")
+        );
+        assert_eq!(
+            select_higher_version(Some("2.40.0"), None::<&str>, |s| s),
+            Some("2.40.0")
+        );
+        assert_eq!(
+            select_higher_version(None::<&str>, Some("2.41.0-beta.1"), |s| s),
+            Some("2.41.0-beta.1")
+        );
+    }
+
+    #[test]
+    fn serializes_update_channel_lowercase() {
+        assert_eq!(
+            serde_json::to_string(&UpdateChannel::Stable).unwrap(),
+            "\"stable\""
+        );
+        assert_eq!(
+            serde_json::to_string(&UpdateChannel::Beta).unwrap(),
+            "\"beta\""
+        );
+        assert_eq!(
+            serde_json::from_str::<UpdateChannel>("\"beta\"").unwrap(),
+            UpdateChannel::Beta
         );
     }
 }

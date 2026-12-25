@@ -21,6 +21,7 @@ export interface DesktopUpdaterMockConfig {
   readonly updateAvailable?: boolean;
   readonly currentVersion?: string;
   readonly version?: string | null;
+  readonly betaVersion?: string | null;
   readonly date?: string | null;
   readonly body?: string | null;
   readonly failCheck?: boolean;
@@ -626,6 +627,7 @@ export async function installDesktopHarness(
       updateAvailable: boolean;
       currentVersion: string;
       version: string | null;
+      betaVersion: string | null;
       date: string | null;
       body: string | null;
       failCheck: boolean;
@@ -639,6 +641,7 @@ export async function installDesktopHarness(
       updateAvailable: initialUpdater.updateAvailable ?? false,
       currentVersion: initialUpdater.currentVersion ?? '2.24.0',
       version: initialUpdater.version ?? null,
+      betaVersion: initialUpdater.betaVersion ?? null,
       date: initialUpdater.date ?? null,
       body: initialUpdater.body ?? null,
       failCheck: initialUpdater.failCheck ?? false,
@@ -871,19 +874,29 @@ export async function installDesktopHarness(
             unavailableReason: updaterConfig.unavailableReason,
           };
 
-        case 'check_desktop_update':
+        case 'check_desktop_update': {
           if (updaterConfig.failCheck) {
             throw new Error('Failed to fetch updater manifest (404 Not Found)');
           }
+          const requestedChannel = args?.channel === 'beta' ? 'beta' : 'stable';
+          const candidateVersion =
+            requestedChannel === 'beta' && updaterConfig.betaVersion
+              ? updaterConfig.betaVersion
+              : updaterConfig.version;
+          const hasUpdate =
+            updaterConfig.canAutoUpdate &&
+            (updaterConfig.updateAvailable ||
+              (requestedChannel === 'beta' && Boolean(updaterConfig.betaVersion)));
           return {
             canAutoUpdate: updaterConfig.canAutoUpdate,
             unavailableReason: updaterConfig.unavailableReason,
-            updateAvailable: updaterConfig.canAutoUpdate && updaterConfig.updateAvailable,
+            updateAvailable: hasUpdate && Boolean(candidateVersion),
             currentVersion: updaterConfig.currentVersion,
-            version: updaterConfig.canAutoUpdate && updaterConfig.updateAvailable ? updaterConfig.version : null,
+            version: hasUpdate ? candidateVersion : null,
             date: updaterConfig.date,
             body: updaterConfig.body,
           };
+        }
 
         case 'install_desktop_update': {
           if (!updaterConfig.canAutoUpdate) {

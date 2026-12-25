@@ -72,6 +72,7 @@ function renderCard(): string {
 
 const BASE_STATE = {
   currentVersion: '2.24.0',
+  updateChannel: 'stable' as const,
   status: 'available' as const,
   availableRelease: {
     version: '2.25.0',
@@ -91,6 +92,7 @@ const BASE_STATE = {
   isAutoCheckEnabled: true,
   isBannerVisible: true,
   setAutoCheckEnabled: vi.fn(),
+  setUpdateChannel: vi.fn(),
   checkForUpdatesNow: vi.fn(),
   remindMeLater: vi.fn(),
   dismissBanner: vi.fn(),
@@ -177,5 +179,34 @@ describe('AppUpdatesSettingsCard', () => {
     });
     const installingHtml = renderCard();
     expect(installingHtml).toContain('aria-label="Installing v2.25.0…"');
+  });
+
+  it('renders desktop release channel selector and beta badge, hiding them on web and mobile', () => {
+    const desktopHtml = renderCard();
+    expect(desktopHtml).toContain('role="radiogroup"');
+    expect(desktopHtml).toContain('Stable');
+    expect(desktopHtml).toContain('Beta');
+
+    mockUseAppUpdates.mockReturnValue({
+      ...BASE_STATE,
+      updateChannel: 'beta',
+      currentVersion: '2.41.0-beta.1',
+    });
+    const betaHtml = renderCard();
+    expect(betaHtml).toContain('aria-checked="true"');
+    expect(betaHtml).toContain('v2.41.0-beta.1');
+    expect(betaHtml).toContain('Returning to Stable applies on the next stable release');
+
+    mockGetRuntimeCapabilities.mockReturnValue({
+      isDesktopApp: false,
+      isMobileNativeApp: false,
+    });
+    expect(renderCard()).not.toContain('role="radiogroup"');
+
+    mockGetRuntimeCapabilities.mockReturnValue({
+      isDesktopApp: true,
+      isMobileNativeApp: true,
+    });
+    expect(renderCard()).not.toContain('role="radiogroup"');
   });
 });

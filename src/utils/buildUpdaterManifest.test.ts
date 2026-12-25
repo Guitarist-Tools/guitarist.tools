@@ -178,4 +178,44 @@ describe('buildUpdaterManifest (scripts/build-updater-manifest.mjs)', () => {
       }),
     ).rejects.toThrow(/Empty signature file/);
   });
+
+  it('supports partial platform manifests for prerelease beta builds and rejects unmatched signatures', async () => {
+    const betaAssets = [
+      makeAsset('Guitarist.Tools_aarch64.app.tar.gz', 'v2.41.0-beta.1'),
+      makeAsset('Guitarist.Tools_aarch64.app.tar.gz.sig', 'v2.41.0-beta.1'),
+      makeAsset('Guitarist.Tools_2.41.0-beta.1_x64-setup.exe', 'v2.41.0-beta.1'),
+      makeAsset('Guitarist.Tools_2.41.0-beta.1_x64-setup.exe.sig', 'v2.41.0-beta.1'),
+      makeAsset('Guitarist.Tools_2.41.0-beta.1_amd64.AppImage', 'v2.41.0-beta.1'),
+      makeAsset('Guitarist.Tools_2.41.0-beta.1_amd64.AppImage.sig', 'v2.41.0-beta.1'),
+    ];
+    const manifest = (await buildUpdaterManifest({
+      repoSlug: 'Guitarist-Tools/guitarist.tools',
+      tagName: 'v2.41.0-beta.1',
+      assets: betaAssets,
+      allowPartial: true,
+      readSignature: async (asset: MockAsset) => `SIG(${asset.name})`,
+    })) as {
+      version: string;
+      platforms: Record<string, { signature: string; url: string }>;
+    };
+
+    expect(manifest.version).toBe('2.41.0-beta.1');
+    expect(Object.keys(manifest.platforms).sort()).toEqual([
+      'darwin-aarch64',
+      'linux-x86_64',
+      'linux-x86_64-appimage',
+      'windows-x86_64',
+      'windows-x86_64-nsis',
+    ]);
+
+    await expect(
+      buildUpdaterManifest({
+        repoSlug: 'Guitarist-Tools/guitarist.tools',
+        tagName: 'v2.41.0-beta.1',
+        assets: [...betaAssets, makeAsset('orphan.bin.sig', 'v2.41.0-beta.1')],
+        allowPartial: true,
+        readSignature: async () => 'SIG',
+      }),
+    ).rejects.toThrow(/orphan\.bin\.sig/);
+  });
 });

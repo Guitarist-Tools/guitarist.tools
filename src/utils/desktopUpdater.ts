@@ -1,6 +1,7 @@
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { flushPracticeToDisk } from '../state/practiceFlush';
+import type { UpdateChannel } from './appUpdates';
 
 export interface DesktopUpdateCapability {
   readonly canAutoUpdate: boolean;
@@ -44,25 +45,29 @@ export function isDesktopUpdaterEnvironment(): boolean {
   return !getRuntimeCapabilities().isMobileNativeApp;
 }
 
-/** Queries the Rust backend to check whether signed in-app updates are available. */
-export async function checkDesktopUpdate(): Promise<DesktopUpdateInfo | null> {
+/** Queries the Rust backend to check whether signed in-app updates are available for the given channel. */
+export async function checkDesktopUpdate(
+  channel: UpdateChannel = 'stable',
+): Promise<DesktopUpdateInfo | null> {
   if (!isDesktopUpdaterEnvironment()) return null;
   const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<DesktopUpdateInfo>('check_desktop_update');
+  return invoke<DesktopUpdateInfo>('check_desktop_update', { channel });
 }
 
 /** Downloads, verifies, and installs/stages the pending desktop update while streaming progress. */
 export async function installDesktopUpdate(
   onProgress: (event: DesktopUpdateProgressEvent) => void,
+  channel: UpdateChannel = 'stable',
 ): Promise<DesktopUpdateInstallResult> {
   if (!isDesktopUpdaterEnvironment()) {
     throw new Error('In-app updates are only supported in the desktop app.');
   }
   const { Channel, invoke } = await import('@tauri-apps/api/core');
-  const channel = new Channel<DesktopUpdateProgressEvent>();
-  channel.onmessage = onProgress;
+  const progressChannel = new Channel<DesktopUpdateProgressEvent>();
+  progressChannel.onmessage = onProgress;
   return invoke<DesktopUpdateInstallResult>('install_desktop_update', {
-    onProgress: channel,
+    onProgress: progressChannel,
+    channel,
   });
 }
 

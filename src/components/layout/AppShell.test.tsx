@@ -18,6 +18,7 @@ vi.mock('../../state/useAppUpdates', () => ({
   useAppUpdateScheduler: vi.fn(),
   useAppUpdates: () => ({
     currentVersion: '2.32.0',
+    updateChannel: 'stable',
     status: 'idle',
     availableRelease: null,
     canAutoUpdate: false,
@@ -32,6 +33,7 @@ vi.mock('../../state/useAppUpdates', () => ({
     isAutoCheckEnabled: false,
     isBannerVisible: false,
     setAutoCheckEnabled: vi.fn(),
+    setUpdateChannel: vi.fn(),
     checkForUpdatesNow: vi.fn(),
     remindMeLater: vi.fn(),
     dismissBanner: vi.fn(),

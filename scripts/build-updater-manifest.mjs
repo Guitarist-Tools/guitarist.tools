@@ -89,6 +89,7 @@ export async function buildUpdaterManifest({
   pubDate = new Date().toISOString(),
   assets,
   readSignature,
+  allowPartial = false,
 }) {
   const assetList = Array.isArray(assets) ? assets : [];
   const sigAssets = assetList.filter((a) => typeof a?.name === 'string' && a.name.endsWith('.sig'));
@@ -99,13 +100,16 @@ export async function buildUpdaterManifest({
   const byName = new Map(assetList.map((a) => [a.name, a]));
   const missing = [];
   const matchedEntries = [];
+  const matchedSigNames = new Set();
 
   for (const rule of UPDATER_PLATFORM_RULES) {
     const binary = assetList.find(
       (a) => typeof a?.name === 'string' && !a.name.endsWith('.sig') && rule.assetPattern.test(a.name),
     );
     if (!binary) {
-      missing.push(`${rule.id} (binary matching ${rule.assetPattern})`);
+      if (!allowPartial) {
+        missing.push(`${rule.id} (binary matching ${rule.assetPattern})`);
+      }
       continue;
     }
     const sigAsset = byName.get(`${binary.name}.sig`);
@@ -113,7 +117,19 @@ export async function buildUpdaterManifest({
       missing.push(`${rule.id} (signature ${binary.name}.sig)`);
       continue;
     }
+    matchedSigNames.add(sigAsset.name);
     matchedEntries.push({ rule, binary, sigAsset });
+  }
+
+  if (allowPartial) {
+    for (const sigAsset of sigAssets) {
+      if (!matchedSigNames.has(sigAsset.name)) {
+        missing.push(`unmatched signature (${sigAsset.name})`);
+      }
+    }
+    if (matchedEntries.length === 0 && missing.length === 0) {
+      missing.push('no matching platform binaries found for present .sig files');
+    }
   }
 
   if (missing.length > 0) {
@@ -201,8 +217,16 @@ async function fetchReleaseAssetText(asset, token) {
   return res.text();
 }
 
-async function uploadManifestToRelease({ release, assets, owner, repo, token, manifestJson }) {
-  const existing = assets.find((a) => a.name === 'latest.json');
+async function uploadManifestToRelease({
+  release,
+  assets,
+  owner,
+  repo,
+  token,
+  manifestJson,
+  assetName = 'latest.json',
+}) {
+  const existing = assets.find((a) => a.name === assetName);
   if (existing) {
     const delRes = await fetch(
       `https://api.github.com/repos/${owner}/${repo}/releases/assets/${existing.id}`,
@@ -216,12 +240,12 @@ async function uploadManifestToRelease({ release, assets, owner, repo, token, ma
       },
     );
     if (!delRes.ok && delRes.status !== 404) {
-      throw new Error(`Failed deleting existing latest.json asset: HTTP ${delRes.status}`);
+      throw new Error(`Failed deleting existing ${assetName} asset: HTTP ${delRes.status}`);
     }
   }
 
   const uploadBase = String(release.upload_url).replace(/\{[^}]+\}$/, '');
-  const uploadUrl = `${uploadBase}?name=latest.json`;
+  const uploadUrl = `${uploadBase}?name=${encodeURIComponent(assetName)}`;
   const uploadRes = await fetch(uploadUrl, {
     method: 'POST',
     headers: {
@@ -234,8 +258,56 @@ async function uploadManifestToRelease({ release, assets, owner, repo, token, ma
   });
   if (!uploadRes.ok) {
     const errText = await uploadRes.text().catch(() => '');
-    throw new Error(`Failed uploading latest.json: HTTP ${uploadRes.status} ${errText}`);
+    throw new Error(`Failed uploading ${assetName}: HTTP ${uploadRes.status} ${errText}`);
   }
+}
+
+async function ensurePointerRelease({ owner, repo, tag, token, targetTag }) {
+  const existingRes = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/tags/${encodeURIComponent(tag)}`,
+    {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${token}`,
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    },
+  );
+  if (existingRes.ok) {
+    const release = await existingRes.json();
+    const assets = await fetchAllReleaseAssets({ owner, repo, releaseId: release.id, token });
+    return { release, assets };
+  }
+  if (existingRes.status !== 404) {
+    throw new Error(`Failed checking pointer release ${tag}: HTTP ${existingRes.status}`);
+  }
+
+  const createRes = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+      body: JSON.stringify({
+        tag_name: tag,
+        name: `Beta Channel Pointer`,
+        body: `Floating updater manifest pointer for the opt-in Beta channel (currently pointing at ${targetTag}).`,
+        draft: false,
+        prerelease: true,
+        make_latest: 'false',
+      }),
+    },
+  );
+  if (!createRes.ok) {
+    const errText = await createRes.text().catch(() => '');
+    throw new Error(`Failed creating pointer release ${tag}: HTTP ${createRes.status} ${errText}`);
+  }
+  const release = await createRes.json();
+  return { release, assets: [] };
 }
 
 async function main() {
@@ -243,6 +315,9 @@ async function main() {
   const repoSlug = process.env.GITHUB_REPOSITORY;
   const releaseId = process.env.RELEASE_ID;
   const releaseTag = process.env.RELEASE_TAG;
+  const allowPartial = process.env.ALLOW_PARTIAL_PLATFORMS === 'true';
+  const manifestAssetName = process.env.MANIFEST_ASSET_NAME?.trim() || 'latest.json';
+  const pointerReleaseTag = process.env.POINTER_RELEASE_TAG?.trim() || '';
 
   if (!token || !repoSlug || !releaseId || !releaseTag) {
     throw new Error(
@@ -266,10 +341,11 @@ async function main() {
     pubDate: new Date().toISOString(),
     assets,
     readSignature: (asset) => fetchReleaseAssetText(asset, token),
+    allowPartial,
   });
 
   if (!manifest) {
-    console.log('No .sig updater artifacts found on release; skipping latest.json generation.');
+    console.log(`No .sig updater artifacts found on release; skipping ${manifestAssetName} generation.`);
     return;
   }
 
@@ -277,10 +353,38 @@ async function main() {
   if (process.env.UPDATER_MANIFEST_OUT) {
     writeFileSync(resolve(process.env.UPDATER_MANIFEST_OUT), manifestJson, 'utf8');
   }
-  await uploadManifestToRelease({ release, assets, owner, repo, token, manifestJson });
+  await uploadManifestToRelease({
+    release,
+    assets,
+    owner,
+    repo,
+    token,
+    manifestJson,
+    assetName: manifestAssetName,
+  });
   console.log(
-    `Uploaded latest.json for ${releaseTag} covering ${Object.keys(manifest.platforms).length} targets: ${Object.keys(manifest.platforms).join(', ')}`,
+    `Uploaded ${manifestAssetName} for ${releaseTag} covering ${Object.keys(manifest.platforms).length} targets: ${Object.keys(manifest.platforms).join(', ')}`,
   );
+
+  if (pointerReleaseTag) {
+    const pointer = await ensurePointerRelease({
+      owner,
+      repo,
+      tag: pointerReleaseTag,
+      token,
+      targetTag: releaseTag,
+    });
+    await uploadManifestToRelease({
+      release: pointer.release,
+      assets: pointer.assets,
+      owner,
+      repo,
+      token,
+      manifestJson,
+      assetName: manifestAssetName,
+    });
+    console.log(`Updated pointer release ${pointerReleaseTag} with ${manifestAssetName} -> ${releaseTag}`);
+  }
 }
 
 const isEntrypoint =

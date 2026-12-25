@@ -29,7 +29,7 @@ const PREFLIGHT_AUDIT_PATH = resolve(
   '.agents/skills/pre-release-regression-audit/scripts/preflight-audit.mjs',
 );
 
-const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
+const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/;
 
 function parseArgs(argv) {
   let bump = 'patch';
@@ -61,7 +61,8 @@ function printHelp() {
 guitarist.tools Release & Deploy CLI
 
 Usage:
-  npm run release -- [patch|minor|major|X.Y.Z] [options]
+  npm run release -- [patch|minor|major|beta|X.Y.Z|X.Y.Z-beta.N] [options]
+  npm run release:beta [-- [options]]
   npm run deploy:pages
 
 Options:
@@ -78,18 +79,28 @@ Options:
 function computeNextVersion(currentVersion, bump) {
   const match = SEMVER_RE.exec(currentVersion.trim());
   if (!match) {
-    throw new Error(`Current version "${currentVersion}" is not valid X.Y.Z semver.`);
+    throw new Error(`Current version "${currentVersion}" is not valid X.Y.Z (or X.Y.Z-beta.N) semver.`);
   }
   const major = Number(match[1]);
   const minor = Number(match[2]);
   const patch = Number(match[3]);
+  const betaNum = match[4] !== undefined ? Number(match[4]) : null;
 
+  if (bump === 'beta') {
+    if (betaNum !== null) {
+      return `${major}.${minor}.${patch}-beta.${betaNum + 1}`;
+    }
+    return `${major}.${minor + 1}.0-beta.1`;
+  }
+  if (betaNum !== null && (bump === 'patch' || bump === 'minor')) {
+    return `${major}.${minor}.${patch}`;
+  }
   if (bump === 'patch') return `${major}.${minor}.${patch + 1}`;
   if (bump === 'minor') return `${major}.${minor + 1}.0`;
   if (bump === 'major') return `${major + 1}.0.0`;
   if (SEMVER_RE.test(bump)) return bump;
 
-  throw new Error(`Invalid bump target "${bump}". Use patch, minor, major, or X.Y.Z.`);
+  throw new Error(`Invalid bump target "${bump}". Use patch, minor, major, beta, X.Y.Z, or X.Y.Z-beta.N.`);
 }
 
 function resolveExecutable(cmd, args) {

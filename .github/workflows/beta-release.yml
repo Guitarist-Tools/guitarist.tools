@@ -1,0 +1,429 @@
+name: Release Beta Desktop Binaries
+
+on:
+  push:
+    tags:
+      - 'v*.*.*-beta.*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Beta release tag to publish (e.g. v2.41.0-beta.1). Leave empty to use package.json version.'
+        required: false
+        type: string
+      include_intel_mac:
+        description: 'Include macOS Intel (x64) build in the beta matrix.'
+        required: false
+        default: false
+        type: boolean
+      skip_ci_check:
+        description: 'Skip checking/running CI before building the beta installers.'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: "beta-release-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  resolve-beta:
+    name: Resolve Beta Tag & Matrix
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve_tag.outputs.tag }}
+      needs_ci: ${{ steps.check_ci.outputs.needs_ci }}
+      matrix: ${{ steps.resolve_matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Resolve and validate beta release tag
+        id: resolve_tag
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            PKG_VER=$(node -p "require('./package.json').version")
+            TAG="v${PKG_VER}"
+          fi
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+            echo "::error::Invalid beta tag '${TAG}'. Expected vX.Y.Z-beta.N."
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved beta tag: ${TAG}"
+
+      - name: Build dynamic beta platform matrix
+        id: resolve_matrix
+        shell: bash
+        env:
+          INCLUDE_INTEL: ${{ inputs.include_intel_mac == true && 'true' || 'false' }}
+        run: |
+          node -e '
+            const matrix = [
+              {
+                label: "macOS Apple Silicon (ARM64)",
+                platform: "macos-15",
+                os: "macos",
+                arch: "aarch64",
+                target: "aarch64-apple-darwin",
+                args: "--target aarch64-apple-darwin",
+                bundles: "app",
+              },
+              {
+                label: "Windows (x64)",
+                platform: "windows-latest",
+                os: "windows",
+                arch: "x86_64",
+                target: "x86_64-pc-windows-msvc",
+                args: "--target x86_64-pc-windows-msvc",
+                bundles: "nsis",
+              },
+              {
+                label: "Linux (x64)",
+                platform: "ubuntu-22.04",
+                os: "linux",
+                arch: "x86_64",
+                target: "x86_64-unknown-linux-gnu",
+                args: "--target x86_64-unknown-linux-gnu",
+                bundles: "appimage",
+              },
+            ];
+            if (process.env.INCLUDE_INTEL === "true") {
+              matrix.push({
+                label: "macOS Intel (x64)",
+                platform: "macos-15-intel",
+                os: "macos",
+                arch: "x86_64",
+                target: "x86_64-apple-darwin",
+                args: "--target x86_64-apple-darwin",
+                bundles: "app",
+              });
+            }
+            require("node:fs").appendFileSync(
+              process.env.GITHUB_OUTPUT,
+              `matrix=${JSON.stringify({ include: matrix })}\n`,
+            );
+          '
+
+      - name: Check existing CI status
+        id: check_ci
+        uses: actions/github-script@v7
+        env:
+          SKIP_CI: ${{ inputs.skip_ci_check == true && 'true' || 'false' }}
+        with:
+          script: |
+            const { execFileSync } = require('node:child_process');
+            if (process.env.SKIP_CI === 'true') {
+              core.info('skip_ci_check=true; skipping verify-ci.');
+              core.setOutput('needs_ci', 'false');
+              return;
+            }
+            const { owner, repo } = context.repo;
+            const bumpFiles = new Set([
+              'package.json',
+              'src-tauri/tauri.conf.json',
+              'src-tauri/Cargo.toml',
+              'src-tauri/Cargo.lock',
+            ]);
+            async function hasGreenCi(sha) {
+              const { data } = await github.rest.actions.listWorkflowRuns({
+                owner,
+                repo,
+                workflow_id: 'ci.yml',
+                head_sha: sha,
+                per_page: 20,
+              });
+              return (data.workflow_runs || []).some(
+                (r) => r.status === 'completed' && r.conclusion === 'success',
+              );
+            }
+            let needsCi = true;
+            try {
+              if (await hasGreenCi(context.sha)) {
+                needsCi = false;
+                core.info(`Found green CI run on ${context.sha.slice(0, 8)}; skipping verify-ci.`);
+              } else {
+                const changedRaw = execFileSync(
+                  'git',
+                  ['diff', '--name-only', 'HEAD~1', 'HEAD'],
+                  { encoding: 'utf8' },
+                ).trim();
+                const changedFiles = changedRaw ? changedRaw.split('\n').map((s) => s.trim()).filter(Boolean) : [];
+                if (changedFiles.length > 0 && changedFiles.every((f) => bumpFiles.has(f))) {
+                  const parentSha = execFileSync('git', ['rev-parse', 'HEAD~1'], {
+                    encoding: 'utf8',
+                  }).trim();
+                  if (await hasGreenCi(parentSha)) {
+                    needsCi = false;
+                    core.info(`Parent ${parentSha.slice(0, 8)} passed CI for version-bump-only beta commit; skipping verify-ci.`);
+                  }
+                }
+              }
+            } catch (err) {
+              core.warning(`Could not verify prior CI run (${err.message}); running verify-ci.`);
+            }
+            core.setOutput('needs_ci', needsCi ? 'true' : 'false');
+
+  verify-ci:
+    name: CI Gate on Beta Commit
+    needs: resolve-beta
+    if: needs.resolve-beta.outputs.needs_ci == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+
+  prepare-draft:
+    name: Prepare Draft Beta Release
+    needs: [resolve-beta, verify-ci]
+    if: ${{ !failure() && !cancelled() && needs.resolve-beta.result == 'success' && (needs.verify-ci.result == 'success' || needs.verify-ci.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.draft.outputs.release_id }}
+      is_draft: ${{ steps.draft.outputs.is_draft }}
+    steps:
+      - name: Create or reuse draft beta GitHub Release
+        id: draft
+        uses: actions/github-script@v7
+        env:
+          RELEASE_TAG: ${{ needs.resolve-beta.outputs.tag }}
+        with:
+          script: |
+            const tag = process.env.RELEASE_TAG;
+            const { owner, repo } = context.repo;
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              owner,
+              repo,
+              per_page: 100,
+            });
+            let release = releases.find((r) => r.tag_name === tag);
+            if (!release) {
+              const body = [
+                `## Guitarist Tools ${tag} (Beta)`,
+                '',
+                'Early prerelease desktop build for users opted into the **Beta** channel (**Settings → App updates → Release channel → Beta**).',
+                '',
+                'Reuses the existing published AI runtime pack without rebuilding Python dependencies. Built with the fast `release-beta` profile (`opt-level = 3`, `lto = false`).',
+              ].join('\n');
+              const created = await github.rest.repos.createRelease({
+                owner,
+                repo,
+                tag_name: tag,
+                target_commitish: context.sha,
+                name: `Guitarist Tools ${tag} (Beta)`,
+                body,
+                draft: true,
+                prerelease: true,
+                make_latest: 'false',
+              });
+              release = created.data;
+            }
+            core.setOutput('release_id', String(release.id));
+            core.setOutput('is_draft', release.draft ? 'true' : 'false');
+
+  build-beta:
+    name: Build Beta (${{ matrix.label }})
+    needs: [resolve-beta, verify-ci, prepare-draft]
+    if: ${{ !failure() && !cancelled() && needs.prepare-draft.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.resolve-beta.outputs.matrix) }}
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup show active-toolchain
+          rustup target add ${{ matrix.target }}
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          shared-key: "beta-desktop-${{ matrix.os }}-${{ matrix.arch }}"
+
+      - name: Install Linux Tauri & ALSA audio dependencies
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libasound2-dev \
+            libssl-dev \
+            pkg-config \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad \
+            gstreamer1.0-plugins-ugly \
+            gstreamer1.0-libav
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Cache FFmpeg/FFprobe sidecars
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/sidecars
+          key: sidecars-${{ matrix.target }}-${{ hashFiles('scripts/fetch-sidecars.mjs') }}
+
+      - name: Stage bundled standalone sidecars (FFmpeg, FFprobe)
+        run: node scripts/fetch-sidecars.mjs --target ${{ matrix.target }}
+
+      - name: Configure macOS signing environment
+        if: matrix.os == 'macos'
+        shell: bash
+        env:
+          RAW_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          RAW_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          RAW_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          RAW_APPLE_ID: ${{ secrets.APPLE_ID }}
+          RAW_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          RAW_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          RAW_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          RAW_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          RAW_APPLE_API_KEY_PATH: ${{ secrets.APPLE_API_KEY_PATH }}
+        run: |
+          if [ -n "$RAW_APPLE_CERTIFICATE" ]; then
+            echo "APPLE_CERTIFICATE=$RAW_APPLE_CERTIFICATE" >> "$GITHUB_ENV"
+            [ -n "$RAW_APPLE_CERTIFICATE_PASSWORD" ] && echo "APPLE_CERTIFICATE_PASSWORD=$RAW_APPLE_CERTIFICATE_PASSWORD" >> "$GITHUB_ENV"
+            [ -n "$RAW_APPLE_SIGNING_IDENTITY" ] && echo "APPLE_SIGNING_IDENTITY=$RAW_APPLE_SIGNING_IDENTITY" >> "$GITHUB_ENV"
+            [ -n "$RAW_APPLE_ID" ] && echo "APPLE_ID=$RAW_APPLE_ID" >> "$GITHUB_ENV"
+            [ -n "$RAW_APPLE_PASSWORD" ] && echo "APPLE_PASSWORD=$RAW_APPLE_PASSWORD" >> "$GITHUB_ENV"
+            [ -n "$RAW_APPLE_TEAM_ID" ] && echo "APPLE_TEAM_ID=$RAW_APPLE_TEAM_ID" >> "$GITHUB_ENV"
+            [ -n "$RAW_APPLE_API_ISSUER" ] && echo "APPLE_API_ISSUER=$RAW_APPLE_API_ISSUER" >> "$GITHUB_ENV"
+            [ -n "$RAW_APPLE_API_KEY" ] && echo "APPLE_API_KEY=$RAW_APPLE_API_KEY" >> "$GITHUB_ENV"
+            [ -n "$RAW_APPLE_API_KEY_PATH" ] && echo "APPLE_API_KEY_PATH=$RAW_APPLE_API_KEY_PATH" >> "$GITHUB_ENV"
+          else
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+          fi
+
+      - name: Configure Tauri updater signing
+        id: updater_signing
+        shell: bash
+        env:
+          RAW_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          RAW_TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$RAW_TAURI_SIGNING_PRIVATE_KEY" ]; then
+            KEY_EOF="TAURI_KEY_$(node -e "console.log(require('crypto').randomBytes(12).toString('hex'))")"
+            {
+              echo "TAURI_SIGNING_PRIVATE_KEY<<${KEY_EOF}"
+              printf '%s\n' "$RAW_TAURI_SIGNING_PRIVATE_KEY"
+              echo "${KEY_EOF}"
+            } >> "$GITHUB_ENV"
+            if [ -n "$RAW_TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]; then
+              PW_EOF="TAURI_PW_$(node -e "console.log(require('crypto').randomBytes(12).toString('hex'))")"
+              {
+                echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD<<${PW_EOF}"
+                printf '%s\n' "$RAW_TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+                echo "${PW_EOF}"
+              } >> "$GITHUB_ENV"
+            fi
+            echo "extra_args=" >> "$GITHUB_OUTPUT"
+          else
+            mkdir -p src-tauri/target
+            printf '{"bundle":{"createUpdaterArtifacts":false}}\n' > src-tauri/target/tauri-no-updater.conf.json
+            echo "extra_args=--config src-tauri/target/tauri-no-updater.conf.json" >> "$GITHUB_OUTPUT"
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY secret is not configured; building beta installers without updater signatures."
+          fi
+
+      - name: Build Tauri beta bundle & upload to draft prerelease
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GUITARIST_LINUX_APPIMAGE_BUILD: ${{ matrix.platform == 'ubuntu-22.04' && '1' || '' }}
+          GSTREAMER_PLUGINS_DIR: ${{ matrix.os == 'linux' && format('{0}/src-tauri/appimage-gst-plugins', github.workspace) || '' }}
+        with:
+          releaseId: ${{ needs.prepare-draft.outputs.release_id }}
+          tagName: ${{ needs.resolve-beta.outputs.tag }}
+          releaseDraft: ${{ needs.prepare-draft.outputs.is_draft == 'true' }}
+          prerelease: true
+          includeUpdaterJson: false
+          args: ${{ format('{0} --bundles {1} {2} -- --profile release-beta', matrix.args, matrix.bundles, steps.updater_signing.outputs.extra_args) }}
+
+      - name: Verify macOS app bundle signature
+        if: matrix.os == 'macos'
+        shell: bash
+        run: |
+          APP_PATH="src-tauri/target/${{ matrix.target }}/release-beta/bundle/macos/Guitarist Tools.app"
+          test -d "$APP_PATH"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          codesign -dv --verbose=2 "$APP_PATH" 2>&1
+
+  publish-beta:
+    name: Publish Beta Release & beta.json Pointer
+    needs: [resolve-beta, verify-ci, prepare-draft, build-beta]
+    if: ${{ !failure() && !cancelled() && needs.build-beta.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build & upload beta.json to versioned prerelease and beta-channel pointer
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.prepare-draft.outputs.release_id }}
+          RELEASE_TAG: ${{ needs.resolve-beta.outputs.tag }}
+          ALLOW_PARTIAL_PLATFORMS: 'true'
+          MANIFEST_ASSET_NAME: beta.json
+          POINTER_RELEASE_TAG: beta-channel
+        run: node scripts/build-updater-manifest.mjs
+
+      - name: Promote draft beta prerelease to published
+        uses: actions/github-script@v7
+        env:
+          RELEASE_ID: ${{ needs.prepare-draft.outputs.release_id }}
+          IS_DRAFT: ${{ needs.prepare-draft.outputs.is_draft }}
+          RELEASE_TAG: ${{ needs.resolve-beta.outputs.tag }}
+        with:
+          script: |
+            const releaseId = Number(process.env.RELEASE_ID);
+            const tag = process.env.RELEASE_TAG;
+            if (process.env.IS_DRAFT !== 'true') {
+              core.info(`Beta release ${tag} (${releaseId}) is already published.`);
+              return;
+            }
+            const { owner, repo } = context.repo;
+            await github.rest.repos.updateRelease({
+              owner,
+              repo,
+              release_id: releaseId,
+              draft: false,
+              prerelease: true,
+              make_latest: 'false',
+            });
+            core.info(`Published beta prerelease ${tag} (${releaseId}) and updated beta-channel/beta.json.`);

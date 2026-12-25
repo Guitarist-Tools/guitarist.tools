@@ -69,6 +69,10 @@ export function useAppUpdates() {
     await appUpdatesStore.checkNow({ clearDismissed: true });
   }, []);
 
+  const setUpdateChannel = useCallback((channel: 'stable' | 'beta') => {
+    appUpdatesStore.setUpdateChannel(channel);
+  }, []);
+
   const remindMeLater = useCallback(() => {
     appUpdatesStore.remindMeLater();
   }, []);
@@ -94,6 +98,7 @@ export function useAppUpdates() {
     isAutoCheckEnabled,
     isBannerVisible,
     setAutoCheckEnabled: setCheckForUpdates,
+    setUpdateChannel,
     checkForUpdatesNow,
     remindMeLater,
     dismissBanner,

@@ -4,14 +4,17 @@ import {
   getCurrentAppVersion,
   getDismissedUpdateVersion,
   getSnoozedUpdate,
+  getUpdateChannel,
   isNewerVersion,
   isVersionSnoozed,
   readPreviewUpdateOverride,
   setDismissedUpdateVersion,
   setSnoozedUpdate,
+  setUpdateChannel,
   UPDATE_SNOOZE_DURATION_MS,
   type AppReleaseInfo,
   type SnoozedUpdate,
+  type UpdateChannel,
 } from '../utils/appUpdates';
 import {
   checkDesktopUpdate,
@@ -43,6 +46,7 @@ export interface UpdateDownloadProgress {
 
 export interface AppUpdatesSnapshot {
   readonly currentVersion: string;
+  readonly updateChannel: UpdateChannel;
   readonly status: UpdateCheckStatus;
   readonly availableRelease: AppReleaseInfo | null;
   readonly canAutoUpdate: boolean;
@@ -60,12 +64,13 @@ export interface AppUpdatesDependencies {
   readonly getCurrentVersion: () => string;
   readonly isDesktopEnv: () => boolean;
   readonly readPreviewOverride: () => AppReleaseInfo | null;
-  readonly checkDesktopUpdate: () => Promise<DesktopUpdateInfo | null>;
+  readonly checkDesktopUpdate: (channel: UpdateChannel) => Promise<DesktopUpdateInfo | null>;
   readonly installDesktopUpdate: (
     onProgress: (event: DesktopUpdateProgressEvent) => void,
+    channel: UpdateChannel,
   ) => Promise<DesktopUpdateInstallResult>;
   readonly relaunchDesktopApp: () => Promise<void>;
-  readonly fetchLatestRelease: () => Promise<AppReleaseInfo | null>;
+  readonly fetchLatestRelease: (channel: UpdateChannel) => Promise<AppReleaseInfo | null>;
   readonly now: () => number;
 }
 
@@ -76,7 +81,7 @@ const DEFAULT_DEPS: AppUpdatesDependencies = {
   checkDesktopUpdate,
   installDesktopUpdate,
   relaunchDesktopApp,
-  fetchLatestRelease,
+  fetchLatestRelease: (channel) => fetchLatestRelease(fetch, channel),
   now: () => Date.now(),
 };
 
@@ -111,10 +116,13 @@ export class AppUpdatesStore {
     this.deps = { ...DEFAULT_DEPS, ...deps };
     const preview = this.deps.readPreviewOverride();
     const currentVersion = this.deps.getCurrentVersion();
-    const isPreviewNewer = preview !== null && isNewerVersion(preview.version, currentVersion);
+    const updateChannel = getUpdateChannel();
+    const isPreviewNewer =
+      preview !== null && isNewerVersion(preview.version, currentVersion, true);
     const now = this.deps.now();
     this.snapshot = {
       currentVersion,
+      updateChannel,
       status: isPreviewNewer ? 'available' : 'idle',
       availableRelease: isPreviewNewer ? preview : null,
       canAutoUpdate: isPreviewNewer ? this.deps.isDesktopEnv() : false,
@@ -164,6 +172,28 @@ export class AppUpdatesStore {
     }
   }
 
+  public setUpdateChannel(channel: UpdateChannel): void {
+    if (isLockedInstallPhase(this.snapshot.installPhase)) return;
+    const normalized = setUpdateChannel(channel);
+    if (normalized === this.snapshot.updateChannel) return;
+    this.generation += 1;
+    this.inFlightCheck = null;
+    setDismissedUpdateVersion(null);
+    setSnoozedUpdate(null);
+    this.update({
+      updateChannel: normalized,
+      status: 'idle',
+      availableRelease: null,
+      dismissedVersion: null,
+      snoozedUpdate: null,
+      installPhase: 'idle',
+      installError: null,
+      errorOrigin: null,
+      progress: null,
+    });
+    void this.checkNow({ clearDismissed: true });
+  }
+
   public remindMeLater(): void {
     const target = this.snapshot.availableRelease?.version;
     if (!target) return;
@@ -206,7 +236,10 @@ export class AppUpdatesStore {
     });
 
     try {
-      await this.deps.installDesktopUpdate((event) => this.applyProgressEvent(event));
+      await this.deps.installDesktopUpdate(
+        (event) => this.applyProgressEvent(event),
+        this.snapshot.updateChannel,
+      );
       this.update({
         installPhase: 'ready',
         installError: null,
@@ -287,14 +320,16 @@ export class AppUpdatesStore {
   }
 
   private async executeCheck(runGen: number): Promise<void> {
+    const channel = this.snapshot.updateChannel;
+    const includePrerelease = channel === 'beta';
     let fallbackReason: string | null = null;
     if (this.deps.isDesktopEnv()) {
-      const desktopResult = await this.tryDesktopUpdateCheck(runGen);
+      const desktopResult = await this.tryDesktopUpdateCheck(runGen, channel);
       if (desktopResult.handled) return;
       fallbackReason = desktopResult.unavailableReason;
     }
 
-    const latest = await this.deps.fetchLatestRelease();
+    const latest = await this.deps.fetchLatestRelease(channel);
     if (runGen !== this.generation || isLockedInstallPhase(this.snapshot.installPhase)) return;
 
     const checkedAt = this.deps.now();
@@ -308,7 +343,7 @@ export class AppUpdatesStore {
       return;
     }
 
-    if (isNewerVersion(latest.version, this.snapshot.currentVersion)) {
+    if (isNewerVersion(latest.version, this.snapshot.currentVersion, includePrerelease)) {
       this.applyAvailableResult(latest, false, fallbackReason, checkedAt);
       return;
     }
@@ -318,9 +353,11 @@ export class AppUpdatesStore {
 
   private async tryDesktopUpdateCheck(
     runGen: number,
+    channel: UpdateChannel,
   ): Promise<{ readonly handled: boolean; readonly unavailableReason: string | null }> {
+    const includePrerelease = channel === 'beta';
     try {
-      const info = await this.deps.checkDesktopUpdate();
+      const info = await this.deps.checkDesktopUpdate(channel);
       if (runGen !== this.generation || isLockedInstallPhase(this.snapshot.installPhase)) {
         return { handled: true, unavailableReason: null };
       }
@@ -332,9 +369,11 @@ export class AppUpdatesStore {
       if (
         info.updateAvailable &&
         info.version &&
-        isNewerVersion(info.version, this.snapshot.currentVersion)
+        isNewerVersion(info.version, this.snapshot.currentVersion, includePrerelease)
       ) {
-        const release = buildReleaseInfoForVersion(info.version, info.date);
+        const release = buildReleaseInfoForVersion(info.version, info.date, '', {
+          includePrerelease,
+        });
         if (release) {
           this.applyAvailableResult(release, true, null, checkedAt);
           return { handled: true, unavailableReason: null };

@@ -73,6 +73,7 @@ function renderBanner(): string {
 
 const BASE_UPDATE_STATE = {
   currentVersion: '2.24.0',
+  updateChannel: 'stable' as const,
   status: 'available' as const,
   availableRelease: {
     version: '2.25.0',
@@ -92,6 +93,7 @@ const BASE_UPDATE_STATE = {
   isAutoCheckEnabled: true,
   isBannerVisible: true,
   setAutoCheckEnabled: vi.fn(),
+  setUpdateChannel: vi.fn(),
   checkForUpdatesNow: vi.fn(),
   remindMeLater: vi.fn(),
   dismissBanner: vi.fn(),

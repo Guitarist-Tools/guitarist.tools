@@ -62,7 +62,7 @@ guitarist.tools Release & Deploy CLI
 
 Usage:
   npm run release -- [patch|minor|major|beta|X.Y.Z|X.Y.Z-beta.N] [options]
-  npm run release:beta [-- [options]]
+  npm run release:beta [-- [options]]   # tag-only beta off main (no commit)
   npm run deploy:pages
 
 Options:
@@ -74,6 +74,28 @@ Options:
   --local-build       Also build a desktop installer locally for the current OS via Tauri
   --help, -h          Show this help message
 `.trim());
+}
+
+function computeNextBetaVersion(currentVersion, existingTags) {
+  const match = SEMVER_RE.exec(currentVersion.trim());
+  if (!match) {
+    throw new Error(`Current version "${currentVersion}" is not valid X.Y.Z (or X.Y.Z-beta.N) semver.`);
+  }
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+  const core = match[4] !== undefined ? `${major}.${minor}.${patch}` : `${major}.${minor + 1}.0`;
+  const escapedCore = core.replace(/\./g, '\\.');
+  const tagRe = new RegExp(`^v${escapedCore}-beta\\.(\\d+)$`);
+  let maxBeta = 0;
+  for (const tag of existingTags) {
+    const m = tagRe.exec(tag.trim());
+    if (m) {
+      const n = Number(m[1]);
+      if (n > maxBeta) maxBeta = n;
+    }
+  }
+  return `${core}-beta.${maxBeta + 1}`;
 }
 
 function computeNextVersion(currentVersion, bump) {
@@ -293,8 +315,19 @@ async function main() {
 
   const pkg = JSON.parse(readFileSync(PKG_PATH, 'utf8'));
   const currentVersion = pkg.version;
-  const nextVersion = computeNextVersion(currentVersion, opts.bump);
+  const existingBetaTags =
+    opts.bump === 'beta'
+      ? runCmd('git', ['tag', '-l', 'v*-beta.*'], { capture: true })
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+  const nextVersion =
+    opts.bump === 'beta'
+      ? computeNextBetaVersion(currentVersion, existingBetaTags)
+      : computeNextVersion(currentVersion, opts.bump);
   const tag = `v${nextVersion}`;
+  const isBetaRelease = nextVersion.includes('-');
 
   const existingTag = runCmd('git', ['tag', '-l', tag], { capture: true }).trim();
   if (existingTag === tag) {
@@ -302,13 +335,30 @@ async function main() {
   }
 
   console.log(
-    `Cutting release ${currentVersion} -> ${nextVersion} (${tag}) on branch "${branch}"${
+    `Cutting ${isBetaRelease ? 'tag-only beta ' : ''}release ${currentVersion} -> ${nextVersion} (${tag}) on branch "${branch}"${
       opts.dryRun ? ' (DRY RUN)' : ''
     }`,
   );
 
   if (!opts.skipChecks && !opts.allowPendingCi) {
     await verifyRemoteCiOnHead(repoInfo, headSha, { dryRun: opts.dryRun });
+  }
+
+  if (isBetaRelease) {
+    if (!opts.skipChecks && (opts.allowPendingCi || opts.localBuild)) {
+      runQualityChecks({ dryRun: opts.dryRun });
+    }
+    if (opts.localBuild) {
+      console.log('\n1b. Building local desktop bundle...');
+      runCmd('npm', ['run', 'tauri:build'], { dryRun: opts.dryRun });
+    }
+    console.log(
+      `\n2. Tagging ${tag} directly on HEAD (no version commit to "${branch}"; CI stamps ${nextVersion} ephemerally)...`,
+    );
+    runCmd('git', ['tag', '-a', tag, '-m', `Beta release ${tag}`], { dryRun: opts.dryRun });
+    runCmd('git', ['push', 'origin', tag], { dryRun: opts.dryRun });
+    printReleaseLinks(repoInfo, tag);
+    return;
   }
 
   if (opts.skipChecks) {

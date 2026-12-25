@@ -35,6 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.resolve_tag.outputs.tag }}
+      version: ${{ steps.resolve_tag.outputs.version }}
       needs_ci: ${{ steps.check_ci.outputs.needs_ci }}
       matrix: ${{ steps.resolve_matrix.outputs.matrix }}
     steps:
@@ -67,7 +68,8 @@ jobs:
             exit 1
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Resolved beta tag: ${TAG}"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "Resolved beta tag: ${TAG} (version=${TAG#v})"
 
       - name: Build dynamic beta platform matrix
         id: resolve_matrix
@@ -287,6 +289,26 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Stamp ephemeral beta version (${{ needs.resolve-beta.outputs.version }})
+        env:
+          BETA_VERSION: ${{ needs.resolve-beta.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const ver = process.env.BETA_VERSION;
+            for (const p of ["package.json", "src-tauri/tauri.conf.json"]) {
+              const obj = JSON.parse(fs.readFileSync(p, "utf8"));
+              obj.version = ver;
+              fs.writeFileSync(p, `${JSON.stringify(obj, null, 2)}\n`, "utf8");
+            }
+            const cargoPath = "src-tauri/Cargo.toml";
+            const cargo = fs.readFileSync(cargoPath, "utf8");
+            const updated = cargo.replace(/(\[package\][\s\S]*?\nversion\s*=\s*")[^"]+(")/, `$1${ver}$2`);
+            if (updated === cargo) throw new Error("Failed to stamp Cargo.toml version");
+            fs.writeFileSync(cargoPath, updated, "utf8");
+            console.log(`Stamped ephemeral beta version ${ver}`);
+          '
 
       - name: Cache FFmpeg/FFprobe sidecars
         uses: actions/cache@v4

@@ -52,7 +52,7 @@
     padding: 2px;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-subtle);
-    background: var(--surface-sunken, var(--bg-elevated));
+    background: var(--surface-sunken);
     max-inline-size: 100%;
   }
 
@@ -88,7 +88,7 @@
 
   .channelBtnActive {
     background: var(--accent-primary);
-    color: var(--accent-contrast, var(--text-inverse, #fff));
+    color: var(--accent-contrast);
   }
 
   .statusRow {

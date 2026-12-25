@@ -4,6 +4,7 @@ import {
   buildRhythmProgressionSummary,
   buildWeakSpotHotspots,
 } from '../../domain/exerciseDiagnostics';
+import { computeActivePlayPct, extractEntryStrayHits } from '../../domain/rhythmMetrics';
 import { formatLoggedDuration } from '../../domain/routineStats';
 import type { PracticeActivityEntry } from '../../domain/practiceActivity';
 import type { PracticeItemSummary } from '../../domain/statisticsAnalytics';
@@ -62,6 +63,8 @@ interface PracticeItemDrilldownProps {
     readonly rhythmProgression?: RhythmProgressionLabels;
     readonly tightShort?: string;
     readonly streakShort?: string;
+    readonly activeShort?: string;
+    readonly straysShort?: (count: number) => string;
   };
   readonly onBack: () => void;
   readonly onPracticeNow?: () => void;
@@ -170,47 +173,59 @@ export function PracticeItemDrilldown({
       {
         id: 'details',
         label: labels.colDetails,
-        renderCell: (e) => (
-          <div className={styles.tagsWrap}>
-            {e.metrics.usedGuitarInput && <Badge tone="info">{labels.tagGuitarIn}</Badge>}
-            {e.metrics.usedLoop && <Badge tone="neutral">{labels.tagLoop}</Badge>}
-            {e.metrics.usedSpeedRamp && <Badge tone="accent">{labels.tagRamp}</Badge>}
-            {e.metrics.avgTimingOffsetMs !== undefined && (
-              <Badge tone="neutral">
-                {e.metrics.avgTimingOffsetMs >= 0 ? '+' : ''}
-                {e.metrics.avgTimingOffsetMs.toFixed(0)}ms
-              </Badge>
-            )}
-            {e.metrics.timingStdDevMs !== undefined && (
-              <Badge tone="neutral">±{e.metrics.timingStdDevMs.toFixed(0)}ms</Badge>
-            )}
-            {e.metrics.tightHitPct !== undefined && (
-              <Badge tone={e.metrics.tightHitPct >= 75 ? 'success' : 'neutral'}>
-                {Math.round(e.metrics.tightHitPct)}% {labels.tightShort ?? labels.tightHits}
-              </Badge>
-            )}
-            {e.metrics.bestStreak !== undefined && e.metrics.bestStreak >= 3 && (
-              <Badge tone="neutral">
-                {e.metrics.bestStreak} {labels.streakShort ?? labels.bestStreak}
-              </Badge>
-            )}
-            {e.metrics.avgPitchErrorCents !== undefined && (
-              <Badge tone="neutral">±{e.metrics.avgPitchErrorCents.toFixed(1)}¢</Badge>
-            )}
-            {e.metrics.completedCycles !== undefined && e.metrics.completedCycles > 0 && (
-              <Badge tone="neutral">{e.metrics.completedCycles}×</Badge>
-            )}
-            {e.metrics.coverageCompleted !== undefined && (e.metrics.coverageTotal ?? 0) > 0 && (
-              <Badge tone="neutral">
-                {labels.bestCoverage} {e.metrics.coverageCompleted}/{e.metrics.coverageTotal}
-              </Badge>
-            )}
-            {hasVariants && e.subtitle && !e.metrics.detail?.includes(e.subtitle) && (
-              <span className={styles.detailText}>{e.subtitle}</span>
-            )}
-            {e.metrics.detail && <span className={styles.detailText}>{e.metrics.detail}</span>}
-          </div>
-        ),
+        renderCell: (e) => {
+          const activePlayPct = computeActivePlayPct(e);
+          const strayHits = extractEntryStrayHits(e);
+          return (
+            <div className={styles.tagsWrap}>
+              {e.metrics.usedGuitarInput && <Badge tone="info">{labels.tagGuitarIn}</Badge>}
+              {e.metrics.usedLoop && <Badge tone="neutral">{labels.tagLoop}</Badge>}
+              {e.metrics.usedSpeedRamp && <Badge tone="accent">{labels.tagRamp}</Badge>}
+              {e.metrics.avgTimingOffsetMs !== undefined && (
+                <Badge tone="neutral">
+                  {e.metrics.avgTimingOffsetMs >= 0 ? '+' : ''}
+                  {e.metrics.avgTimingOffsetMs.toFixed(0)}ms
+                </Badge>
+              )}
+              {e.metrics.timingStdDevMs !== undefined && (
+                <Badge tone="neutral">±{e.metrics.timingStdDevMs.toFixed(0)}ms</Badge>
+              )}
+              {e.metrics.tightHitPct !== undefined && (
+                <Badge tone={e.metrics.tightHitPct >= 75 ? 'success' : 'neutral'}>
+                  {Math.round(e.metrics.tightHitPct)}% {labels.tightShort ?? labels.tightHits}
+                </Badge>
+              )}
+              {strayHits > 0 && labels.straysShort && (
+                <Badge tone="neutral">{labels.straysShort(strayHits)}</Badge>
+              )}
+              {activePlayPct !== null && labels.activeShort && (
+                <Badge tone="neutral">
+                  {activePlayPct}% {labels.activeShort}
+                </Badge>
+              )}
+              {e.metrics.bestStreak !== undefined && e.metrics.bestStreak >= 3 && (
+                <Badge tone="neutral">
+                  {e.metrics.bestStreak} {labels.streakShort ?? labels.bestStreak}
+                </Badge>
+              )}
+              {e.metrics.avgPitchErrorCents !== undefined && (
+                <Badge tone="neutral">±{e.metrics.avgPitchErrorCents.toFixed(1)}¢</Badge>
+              )}
+              {e.metrics.completedCycles !== undefined && e.metrics.completedCycles > 0 && (
+                <Badge tone="neutral">{e.metrics.completedCycles}×</Badge>
+              )}
+              {e.metrics.coverageCompleted !== undefined && (e.metrics.coverageTotal ?? 0) > 0 && (
+                <Badge tone="neutral">
+                  {labels.bestCoverage} {e.metrics.coverageCompleted}/{e.metrics.coverageTotal}
+                </Badge>
+              )}
+              {hasVariants && e.subtitle && !e.metrics.detail?.includes(e.subtitle) && (
+                <span className={styles.detailText}>{e.subtitle}</span>
+              )}
+              {e.metrics.detail && <span className={styles.detailText}>{e.metrics.detail}</span>}
+            </div>
+          );
+        },
       },
     ];
 

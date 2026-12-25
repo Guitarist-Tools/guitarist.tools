@@ -22,12 +22,17 @@ import { RhythmTelemetryAccumulator } from './telemetryAccumulators';
 
 const MAX_PENDING_EXPIRED = 32;
 const MIN_PAUSE_GAP_SEC = 1.5;
+const MAX_LATE_ATTRIBUTION_SEC = 0.18;
+const MIN_STRAYS_FOR_THRESHOLD_HINT = 8;
+const STRAY_RATIO_FOR_THRESHOLD_HINT = 0.12;
 
 export class GallopTelemetryTracker {
   private readonly accumulator = new RhythmTelemetryAccumulator();
   private lastAttackAudioTime: number | null = null;
   private pendingExpired: ScheduledTarget[] = [];
   private readonly playedBarsInStretch = new Set<number>();
+  private hintStrayBaseline = 0;
+  private hintHitBaseline = 0;
 
   /** Resets all accumulated telemetry for a brand-new practice session entry. */
   public reset(initialBpm = 0): void {
@@ -35,6 +40,17 @@ export class GallopTelemetryTracker {
     this.lastAttackAudioTime = null;
     this.pendingExpired = [];
     this.playedBarsInStretch.clear();
+    this.hintStrayBaseline = 0;
+    this.hintHitBaseline = 0;
+  }
+
+  /**
+   * Resets only the live low-threshold hint window (e.g. when the user raises the gate threshold
+   * or clicks Reset Stats) without wiping persisted session telemetry.
+   */
+  public resetThresholdHintWindow(): void {
+    this.hintStrayBaseline = this.accumulator.getStrayCount();
+    this.hintHitBaseline = this.accumulator.getMatchedHitCount();
   }
 
   /**
@@ -76,7 +92,14 @@ export class GallopTelemetryTracker {
     this.lastAttackAudioTime = judgment.hitTime;
   }
 
-  /** Records an unmatched stray attack during an active PLAY bar (e.g. hitting a silent rest gap). */
+  /**
+   * Records an unmatched attack during an active PLAY bar.
+   *
+   * If a scheduled target just expired within the late dead zone, attributes this attack as a single
+   * late off-grid attempt on that target (preserving its real `deltaMs` and avoiding double-penalizing
+   * one late pick stroke as both a missed beat and a stray rest hit). Otherwise tracks it separately as
+   * a stray/ghost trigger without inflating expected-note `attempts`.
+   */
   public onStrayAttack(
     audioTime: number,
     _barIndex: number,
@@ -84,18 +107,66 @@ export class GallopTelemetryTracker {
     isExpectedTargetSlot: boolean,
     barDurationSec: number,
   ): void {
+    const attributed = this.findRecentlyExpiredTarget(audioTime, barDurationSec);
+    if (attributed) {
+      this.commitOrDiscardPendingMisses(audioTime, barDurationSec, attributed.id);
+      this.markPlayedBar(attributed.barIndex);
+      const deltaMs = Math.round((audioTime - attributed.audioTime) * 1000);
+      this.accumulator.recordHit({
+        grade: 'off',
+        deltaMs,
+        slotLabel: `Beat ${formatSixteenthSlotLabel(attributed.slotInBar)}`,
+        subdivisionKey: formatSubdivisionKey(attributed.slotInBar),
+      });
+      this.lastAttackAudioTime = audioTime;
+      return;
+    }
+
     this.commitOrDiscardPendingMisses(audioTime, barDurationSec);
     const labelPrefix = isExpectedTargetSlot ? 'Beat' : 'Rest';
-    this.accumulator.recordMiss(
+    this.accumulator.recordStray(
       `${labelPrefix} ${formatSixteenthSlotLabel(slotInBar)}`,
       formatSubdivisionKey(slotInBar),
+      !isExpectedTargetSlot,
     );
     this.lastAttackAudioTime = audioTime;
+  }
+
+  /** Returns true when stray/ghost triggers suggest the onset gate threshold is set too low. */
+  public shouldShowThresholdHint(): boolean {
+    const strays = Math.max(0, this.accumulator.getStrayCount() - this.hintStrayBaseline);
+    if (strays < MIN_STRAYS_FOR_THRESHOLD_HINT) return false;
+    const hits = Math.max(0, this.accumulator.getMatchedHitCount() - this.hintHitBaseline);
+    const total = hits + strays;
+    return total > 0 && strays / total >= STRAY_RATIO_FOR_THRESHOLD_HINT;
   }
 
   /** Returns the complete sanitized-ready metrics snapshot for `usePracticeActivityTracker`. */
   public toMetrics(currentBpm: number): Partial<PracticeActivityMetrics> {
     return this.accumulator.toMetrics(currentBpm);
+  }
+
+  private findRecentlyExpiredTarget(
+    attackAudioTime: number,
+    barDurationSec: number,
+  ): ScheduledTarget | null {
+    if (this.pendingExpired.length === 0 || this.lastAttackAudioTime === null) return null;
+    const safeBar = Number.isFinite(barDurationSec) && barDurationSec > 0 ? barDurationSec : MIN_PAUSE_GAP_SEC;
+    const pauseThresholdSec = Math.max(MIN_PAUSE_GAP_SEC, safeBar);
+    const gapSec = attackAudioTime - this.lastAttackAudioTime;
+    if (gapSec < 0 || gapSec > pauseThresholdSec) return null;
+
+    const maxAttrSec = Math.min(MAX_LATE_ATTRIBUTION_SEC, safeBar / 8);
+    let best: ScheduledTarget | null = null;
+    let bestDelta = Infinity;
+    for (const target of this.pendingExpired) {
+      const delta = attackAudioTime - target.audioTime;
+      if (delta > 0 && delta <= maxAttrSec && delta < bestDelta) {
+        best = target;
+        bestDelta = delta;
+      }
+    }
+    return best;
   }
 
   private commitOrDiscardPendingMisses(

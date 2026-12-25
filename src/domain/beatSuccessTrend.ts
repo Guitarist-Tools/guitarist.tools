@@ -4,6 +4,7 @@
  */
 
 import type { PracticeActivityEntry } from './practiceActivity';
+import { computeTargetNoteCounts, filterSubstantiveRhythmEntries } from './rhythmMetrics';
 
 export interface BeatSuccessBpmPoint {
   readonly id: string;
@@ -13,6 +14,7 @@ export interface BeatSuccessBpmPoint {
   readonly startBpm?: number;
   readonly bpmDelta: number | null;
   readonly tightHitPct?: number;
+  readonly timingStdDevMs?: number;
   readonly hits?: number;
   readonly attempts?: number;
 }
@@ -66,19 +68,25 @@ function computeAccuracyFloor(accuracies: readonly number[]): number {
 export function buildBeatSuccessBpmSeries(
   entries: readonly PracticeActivityEntry[],
 ): BeatSuccessBpmSeries {
-  const chron = [...entries].sort((a, b) => Date.parse(a.endedAtIso) - Date.parse(b.endedAtIso));
+  const chartable = entries.filter((entry) => {
+    if (!isBeatTimingEntry(entry)) return false;
+    const counts = computeTargetNoteCounts(entry);
+    const bpm = finiteOrUndefined(entry.metrics.peakBpm) ?? finiteOrUndefined(entry.metrics.bpm);
+    return counts !== null && bpm !== undefined;
+  });
+  const substantive = filterSubstantiveRhythmEntries(chartable);
+  const chron = [...substantive].sort((a, b) => Date.parse(a.endedAtIso) - Date.parse(b.endedAtIso));
   const points: BeatSuccessBpmPoint[] = [];
 
   for (const entry of chron) {
-    if (!isBeatTimingEntry(entry)) continue;
-    const accuracy = finiteOrUndefined(entry.metrics.accuracyPct);
+    const counts = computeTargetNoteCounts(entry);
     const baseBpm = finiteOrUndefined(entry.metrics.bpm);
     const peakBpm = finiteOrUndefined(entry.metrics.peakBpm);
     const bpm = peakBpm ?? baseBpm;
-    if (accuracy === undefined || bpm === undefined) continue;
+    if (!counts || bpm === undefined) continue;
 
     const prevBpm = points.length > 0 ? points[points.length - 1]!.bpm : null;
-    const clampedAccuracy = Math.max(0, Math.min(100, Math.round(accuracy * 10) / 10));
+    const clampedAccuracy = Math.max(0, Math.min(100, Math.round(counts.accuracyPct * 10) / 10));
     const roundedBpm = Math.round(bpm);
     const startBpm =
       baseBpm !== undefined && Math.round(baseBpm) < roundedBpm ? Math.round(baseBpm) : undefined;
@@ -91,8 +99,9 @@ export function buildBeatSuccessBpmSeries(
       startBpm,
       bpmDelta: prevBpm !== null ? roundedBpm - prevBpm : null,
       tightHitPct: finiteOrUndefined(entry.metrics.tightHitPct),
-      hits: finiteOrUndefined(entry.metrics.hits),
-      attempts: finiteOrUndefined(entry.metrics.attempts),
+      timingStdDevMs: finiteOrUndefined(entry.metrics.timingStdDevMs),
+      hits: counts.attempts > 0 ? counts.hits : finiteOrUndefined(entry.metrics.hits),
+      attempts: counts.attempts > 0 ? counts.attempts : finiteOrUndefined(entry.metrics.attempts),
     });
   }
 
@@ -142,5 +151,7 @@ export function formatBeatSuccessPointSummary(
       : '';
   const tightText =
     pt.tightHitPct !== undefined ? ` · ${Math.round(pt.tightHitPct)}% ${tightShortLabel}` : '';
-  return `${dateLabel} · ${Math.round(pt.accuracyPct)}% ${onGridLabel}${hitsText} · ${bpmRange}${deltaText}${tightText}`;
+  const spreadText =
+    pt.timingStdDevMs !== undefined ? ` · ±${pt.timingStdDevMs.toFixed(0)}ms` : '';
+  return `${dateLabel} · ${Math.round(pt.accuracyPct)}% ${onGridLabel}${hitsText} · ${bpmRange}${deltaText}${tightText}${spreadText}`;
 }

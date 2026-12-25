@@ -26,5 +26,15 @@ describe('TimingTelemetryCard', () => {
     expect(html).not.toContain('Early (rushing)');
     expect(html).not.toContain('Late (dragging)');
     expect(html).not.toContain('biasTrack');
+    expect(html).not.toContain('gate threshold');
+  });
+
+  it('renders a polite threshold hint when stray trigger rate is elevated', () => {
+    const stats = createEmptyTimingStats();
+    const html = renderToStaticMarkup(
+      createElement(TimingTelemetryCard, { stats, onReset: vi.fn(), thresholdHint: true }),
+    );
+    expect(html).toContain('role="status"');
+    expect(html).toContain('threshold');
   });
 });

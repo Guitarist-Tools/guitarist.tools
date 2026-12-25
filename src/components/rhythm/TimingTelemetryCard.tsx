@@ -7,12 +7,14 @@ import styles from './RhythmSyncMonitor.module.css';
 interface TimingTelemetryCardProps {
   readonly stats: RhythmTimingStats;
   readonly onReset: () => void;
+  readonly thresholdHint?: boolean;
 }
 
 /** Displays On-Grid %, Tight %, Streak / Best, and Hits Graded directly below the waveform. */
 export const TimingTelemetryCard = memo(function TimingTelemetryCard({
   stats,
   onReset,
+  thresholdHint = false,
 }: TimingTelemetryCardProps) {
   const { t } = useI18n();
 
@@ -51,6 +53,12 @@ export const TimingTelemetryCard = memo(function TimingTelemetryCard({
           <span className={`${styles.metricVal} mono-tabular`} role="cell">{stats.totalHits}</span>
         </div>
       </div>
+
+      {thresholdHint && (
+        <p className={styles.thresholdHint} role="status">
+          {t('rhythm.highStrayHint')}
+        </p>
+      )}
     </Card>
   );
 });

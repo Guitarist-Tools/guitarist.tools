@@ -135,6 +135,8 @@ export function RhythmSyncMonitor({
   const [slotGrades, setSlotGrades] = useState<Record<number, HitJudgment['grade']>>({});
   const [sessionStats, setSessionStats] = useState<RhythmTimingStats>(createEmptyTimingStats);
   const [recentJudgments, setRecentJudgments] = useState<HitJudgment[]>([]);
+  const [hintThreshold, setHintThreshold] = useState<number | null>(null);
+  const showThresholdHint = hintThreshold !== null && hintThreshold === inputSnap.threshold;
   const [justLogged, setJustLogged] = useState(false);
   const justLoggedTimerRef = useRef<number | null>(null);
   const telemetryRef = useRef<GallopTelemetryTracker>(new GallopTelemetryTracker());
@@ -164,6 +166,7 @@ export function RhythmSyncMonitor({
 
   useEffect(() => {
     canvasStateRef.current.threshold = inputSnap.threshold;
+    telemetryRef.current.resetThresholdHintWindow();
   }, [inputSnap.threshold]);
 
   useEffect(() => {
@@ -371,7 +374,20 @@ export function RhythmSyncMonitor({
         setSessionStats((prev) => recordTimingHit(prev, judgment));
         setRecentJudgments((prev) => [...prev.slice(-(MAX_RECENT_JUDGMENTS - 1)), judgment]);
         telemetryRef.current.onAttackMatched(judgment, cs.barDurationSec);
+        setHintThreshold(telemetryRef.current.shouldShowThresholdHint() ? cs.threshold : null);
       } else {
+        // Flush targets that already passed maxLateSec before the next 16th-note step tick so a
+        // late dead-zone attack can be attributed once instead of double-penalized.
+        for (const target of scheduledTargetsRef.current) {
+          if (
+            !consumedTargetIdsRef.current.has(target.id) &&
+            !missedTargetIdsRef.current.has(target.id) &&
+            compensatedAudioTime - target.audioTime > maxLateSec
+          ) {
+            missedTargetIdsRef.current.add(target.id);
+            telemetryRef.current.onTargetExpired(target);
+          }
+        }
         const nearestSlot = Math.round(barFrac * SLOTS_PER_BAR) % SLOTS_PER_BAR;
         cs.markers.push({
           barFraction: barFrac,
@@ -387,6 +403,7 @@ export function RhythmSyncMonitor({
           isTargetSlot(patternRef.current, nearestSlot),
           cs.barDurationSec,
         );
+        setHintThreshold(telemetryRef.current.shouldShowThresholdHint() ? cs.threshold : null);
       }
     });
 
@@ -405,6 +422,7 @@ export function RhythmSyncMonitor({
     setBpm(nextBpm);
     setSessionStats(createEmptyTimingStats());
     setRecentJudgments([]);
+    setHintThreshold(null);
     setSlotGrades({});
     scheduledTargetsRef.current = [];
     consumedTargetIdsRef.current.clear();
@@ -563,7 +581,10 @@ export function RhythmSyncMonitor({
     isActive: isPlaying,
     spec: rhythmSpec,
     sessionKey: `${rhythmSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
-    onSessionReset: () => telemetryRef.current.reset(0),
+    onSessionReset: () => {
+      telemetryRef.current.reset(0);
+      setHintThreshold(null);
+    },
     getMetrics: () => ({
       ...telemetryRef.current.toMetrics(bpm),
       targetBpm: pattern.graduationBpm,
@@ -578,6 +599,7 @@ export function RhythmSyncMonitor({
   const handleResetTiming = useCallback(() => {
     setSessionStats(createEmptyTimingStats());
     setRecentJudgments([]);
+    setHintThreshold(null);
     setSlotGrades({});
     // Mark already-past targets so pre-Reset expired slots cannot immediately break the next streak.
     const nowAudio = metronomeRef.current?.getCurrentAudioTime() ?? 0;
@@ -588,9 +610,16 @@ export function RhythmSyncMonitor({
     }
     canvasStateRef.current.markers = [];
     telemetryRef.current.onPauseOrStop();
+    telemetryRef.current.resetThresholdHintWindow();
   }, []);
 
-  const timingCard = <TimingTelemetryCard stats={sessionStats} onReset={handleResetTiming} />;
+  const timingCard = (
+    <TimingTelemetryCard
+      stats={sessionStats}
+      onReset={handleResetTiming}
+      thresholdHint={showThresholdHint}
+    />
+  );
 
   const metronomeCard = (
     <Card key="metronome" className={styles.controlCard}>

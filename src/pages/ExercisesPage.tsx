@@ -219,7 +219,7 @@ function ExerciseList({
                   drag_indicator
                 </span>
               )}
-              <span className={`material-symbols-outlined ${styles.icon}`} aria-hidden="true">{study ? studyIcon(study) : spec?.icon}</span>
+              <span className={`material-symbols-outlined ${styles.icon}`} aria-hidden="true" data-exercise-icon="true">{study ? studyIcon(study) : spec?.icon}</span>
               <span className={styles.copy}>
                 <span className={styles.exerciseTitle}>
                 <button

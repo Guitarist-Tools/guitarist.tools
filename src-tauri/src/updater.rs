@@ -7,7 +7,6 @@
 
 #[cfg(any(test, target_os = "macos"))]
 use std::ffi::OsStr;
-#[cfg(any(test, target_os = "macos", target_os = "linux"))]
 use std::path::Path;
 #[cfg(any(test, target_os = "macos"))]
 use std::path::PathBuf;
@@ -298,12 +297,20 @@ fn detect_current_package_kind() -> DesktopPackageKind {
     })
 }
 
-fn current_eligibility(storage: &DesktopStorage) -> DesktopUpdateEligibility {
+/// Returns `true` for side-by-side dev bundle identifiers (e.g. `tools.guitarist.studio.dev`)
+/// so local release-profile builds never auto-update over themselves with Stable or Beta.
+pub fn is_dev_bundle_identifier(identifier: &str) -> bool {
+    Path::new(identifier.trim())
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("dev"))
+}
+
+fn current_eligibility(identifier: &str, storage: &DesktopStorage) -> DesktopUpdateEligibility {
     let is_portable = storage.is_portable() || portable::has_portable_marker_beside_exe();
     detect_auto_update_eligibility(UpdateRuntimeEnv {
         package_kind: detect_current_package_kind(),
         is_portable,
-        is_debug_build: cfg!(debug_assertions),
+        is_debug_build: cfg!(debug_assertions) || is_dev_bundle_identifier(identifier),
     })
 }
 
@@ -359,10 +366,11 @@ async fn download_with_progress(
 
 /// Reports whether the running desktop installation supports in-app self-updates.
 #[tauri::command]
-pub fn get_desktop_update_capability(
+pub fn get_desktop_update_capability<R: Runtime>(
+    app: AppHandle<R>,
     storage: State<'_, Arc<DesktopStorage>>,
 ) -> DesktopUpdateEligibility {
-    current_eligibility(storage.inner())
+    current_eligibility(&app.config().identifier, storage.inner())
 }
 
 /// Checks the configured Tauri updater endpoint (`latest.json`) for a signed update.
@@ -373,7 +381,7 @@ pub async fn check_desktop_update<R: Runtime>(
     updater_state: State<'_, Arc<DesktopUpdaterState>>,
 ) -> Result<DesktopUpdateInfo, String> {
     let current_version = app.package_info().version.to_string();
-    let eligibility = current_eligibility(storage.inner());
+    let eligibility = current_eligibility(&app.config().identifier, storage.inner());
     if !eligibility.can_auto_update {
         return Ok(DesktopUpdateInfo {
             can_auto_update: false,
@@ -424,7 +432,7 @@ pub async fn install_desktop_update<R: Runtime>(
     updater_state: State<'_, Arc<DesktopUpdaterState>>,
     on_progress: Channel<DesktopUpdateProgress>,
 ) -> Result<DesktopUpdateInstallResult, String> {
-    let eligibility = current_eligibility(storage.inner());
+    let eligibility = current_eligibility(&app.config().identifier, storage.inner());
     if !eligibility.can_auto_update {
         return Err(
             "In-app updates are not supported for this installation package. Download the release manually."
@@ -714,5 +722,14 @@ mod tests {
             }),
             "updater endpoints must include GitHub releases latest.json"
         );
+    }
+
+    #[test]
+    fn recognizes_dev_bundle_identifiers() {
+        assert!(is_dev_bundle_identifier("tools.guitarist.studio.dev"));
+        assert!(is_dev_bundle_identifier(" tools.guitarist.studio.dev "));
+        assert!(!is_dev_bundle_identifier("tools.guitarist.studio"));
+        assert!(!is_dev_bundle_identifier("tools.guitarist.studio.beta"));
+        assert!(!is_dev_bundle_identifier("tools.guitarist.dev.studio"));
     }
 }

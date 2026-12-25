@@ -41,27 +41,50 @@ if (npmCmd && npmCmd !== 'run-script' && npmCmd !== 'run') {
 
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TAURI_CONF_PATH = resolve(ROOT_DIR, 'src-tauri/tauri.conf.json');
-const BUNDLE_DIR = resolve(ROOT_DIR, 'src-tauri/target/release/bundle');
+const TAURI_DEV_CONF_PATH = resolve(ROOT_DIR, 'src-tauri/tauri.dev.conf.json');
+const RELEASE_BUNDLE_DIR = resolve(ROOT_DIR, 'src-tauri/target/release/bundle');
+const FAST_BUNDLE_DIR = resolve(ROOT_DIR, 'src-tauri/target/release-local/bundle');
 
 function parseArgs(argv) {
   let skipBuild = false;
   let skipSidecars = false;
   let nativeCpu = false;
+  let devMode = false;
+  let fastBuild = false;
+  let dataDir = null;
   let openAfter = false;
   let dryRun = false;
   let help = false;
 
-  for (const arg of argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
     if (arg === '--skip-build') skipBuild = true;
     else if (arg === '--skip-sidecars') skipSidecars = true;
     else if (arg === '--native-cpu') nativeCpu = true;
-    else if (arg === '--open' || arg === '--launch') openAfter = true;
+    else if (arg === '--dev') devMode = true;
+    else if (arg === '--fast') fastBuild = true;
+    else if (arg === '--data-dir') {
+      const next = argv[i + 1];
+      if (!next || next.startsWith('-')) {
+        throw new Error('--data-dir requires a directory path.');
+      }
+      dataDir = next;
+      i += 1;
+    } else if (arg.startsWith('--data-dir=')) {
+      const value = arg.slice('--data-dir='.length);
+      if (!value) throw new Error('--data-dir requires a directory path.');
+      dataDir = value;
+    } else if (arg === '--open' || arg === '--launch') openAfter = true;
     else if (arg === '--dry-run' || arg === '-n') dryRun = true;
     else if (arg === '--help' || arg === '-h') help = true;
     else throw new Error(`Unknown flag: ${arg}. Run with --help for usage.`);
   }
 
-  return { skipBuild, skipSidecars, nativeCpu, openAfter, dryRun, help };
+  if (devMode) {
+    fastBuild = true;
+  }
+
+  return { skipBuild, skipSidecars, nativeCpu, devMode, fastBuild, dataDir, openAfter, dryRun, help };
 }
 
 function printHelp() {
@@ -74,14 +97,21 @@ Builds the native Tauri desktop app for the current OS (${process.platform}) and
 Usage:
   npm run install [-- [options]]
   npm run install:app [-- [options]]
+  npm run install:dev [-- [options]]
 
 Options:
+  --dev            Build side-by-side "Guitarist Tools Dev" (tools.guitarist.studio.dev, auto-updater off, implies --fast)
+  --fast           Use the fast release-local Cargo profile (opt-level=3, lto=false, incremental=true)
+  --data-dir PATH  Seed storage-config.json for the target app identifier to use PATH
   --skip-build     Install an already-built release bundle without running tauri build
   --skip-sidecars  Skip staging bundled ffmpeg/ffprobe sidecars
   --native-cpu     Optimize the local Rust build for this machine's CPU (-C target-cpu=native)
   --open           Launch the installed app after installation completes
   --dry-run, -n    Preview every step without building or modifying installed files
   --help, -h       Show this help message
+
+Tip: Override the data directory for a single launch without editing storage-config.json:
+  GUITARIST_TOOLS_DATA_DIR=/path/to/copy open -a "Guitarist Tools Dev"
 `.trim(),
   );
 }
@@ -118,28 +148,86 @@ function findNewestByExtension(dir, ext) {
   return matches[0]?.fullPath ?? null;
 }
 
-function readTauriConfig() {
-  const raw = readFileSync(TAURI_CONF_PATH, 'utf8');
-  return JSON.parse(raw);
+function expandUserPath(rawPath) {
+  const trimmed = rawPath.trim();
+  if (trimmed === '~') return homedir();
+  if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+    return resolve(homedir(), trimmed.slice(2));
+  }
+  return resolve(trimmed);
 }
 
-function runTauriBuild(bundles, dryRun, skipSidecars = false, nativeCpu = false) {
-  if (!skipSidecars) {
-    console.log('\n0. Staging bundled standalone sidecars (FFmpeg, FFprobe)...');
-    runCmd('node', ['scripts/fetch-sidecars.mjs'], { dryRun });
+function resolveOsConfigDir(identifier) {
+  if (process.platform === 'darwin') {
+    return resolve(homedir(), 'Library', 'Application Support', identifier);
   }
-  console.log(`\n1. Building native Tauri release bundle (${bundles}) for ${process.platform}...`);
-  const extraEnv = nativeCpu ? { GUITARIST_NATIVE_CPU: '1' } : {};
-  runCmd('node', ['scripts/run-tauri.mjs', 'build', '--bundles', bundles], { dryRun, extraEnv });
+  if (process.platform === 'win32') {
+    const appData = process.env.APPDATA || resolve(homedir(), 'AppData', 'Roaming');
+    return resolve(appData, identifier);
+  }
+  const xdgConfig = process.env.XDG_CONFIG_HOME || resolve(homedir(), '.config');
+  return resolve(xdgConfig, identifier);
+}
+
+function seedStorageConfig(tauriConf, dataDir, dryRun) {
+  const identifier = tauriConf.identifier || 'tools.guitarist.studio';
+  const resolvedDataDir = expandUserPath(dataDir);
+  const configDir = resolveOsConfigDir(identifier);
+  const configPath = join(configDir, 'storage-config.json');
+  const payload = `${JSON.stringify({ customDataDir: resolvedDataDir }, null, 2)}\n`;
+
+  console.log(`\nConfiguring data directory for "${identifier}" -> ${resolvedDataDir}...`);
+  if (dryRun) {
+    console.log(`  [dry-run] write ${configPath}: ${JSON.stringify({ customDataDir: resolvedDataDir })}`);
+    return;
+  }
+  mkdirSync(configDir, { recursive: true });
+  writeFileSync(configPath, payload, 'utf8');
+  console.log(`  Wrote ${configPath}`);
+}
+
+function readTauriConfig(devMode = false) {
+  const base = JSON.parse(readFileSync(TAURI_CONF_PATH, 'utf8'));
+  if (!devMode) return base;
+  const overlay = JSON.parse(readFileSync(TAURI_DEV_CONF_PATH, 'utf8'));
+  return {
+    ...base,
+    ...overlay,
+    app: { ...(base.app ?? {}), ...(overlay.app ?? {}) },
+    bundle: { ...(base.bundle ?? {}), ...(overlay.bundle ?? {}) },
+  };
+}
+
+function resolveBundleDir(opts) {
+  return opts.fastBuild ? FAST_BUNDLE_DIR : RELEASE_BUNDLE_DIR;
+}
+
+function runTauriBuild(bundles, opts) {
+  if (!opts.skipSidecars) {
+    console.log('\n0. Staging bundled standalone sidecars (FFmpeg, FFprobe)...');
+    runCmd('node', ['scripts/fetch-sidecars.mjs'], { dryRun: opts.dryRun });
+  }
+  const profileLabel = opts.fastBuild ? 'release-local' : 'release';
+  console.log(`\n1. Building native Tauri ${profileLabel} bundle (${bundles}) for ${process.platform}...`);
+  const extraEnv = opts.nativeCpu ? { GUITARIST_NATIVE_CPU: '1' } : {};
+  const args = ['scripts/run-tauri.mjs', 'build', '--bundles', bundles];
+  if (opts.devMode) {
+    args.push('--config', TAURI_DEV_CONF_PATH);
+  }
+  if (opts.fastBuild) {
+    args.push('--', '--profile', 'release-local');
+  }
+  runCmd('node', args, { dryRun: opts.dryRun, extraEnv });
 }
 
 function installMacOS(tauriConf, opts) {
   const productName = tauriConf.productName || 'Guitarist Tools';
   const appName = `${productName}.app`;
-  const sourceApp = resolve(BUNDLE_DIR, 'macos', appName);
+  const bundleDir = resolveBundleDir(opts);
+  const sourceApp = resolve(bundleDir, 'macos', appName);
 
   if (!opts.skipBuild) {
-    runTauriBuild('app', opts.dryRun, opts.skipSidecars, opts.nativeCpu);
+    runTauriBuild('app', opts);
   }
 
   if (!opts.dryRun && !existsSync(sourceApp)) {
@@ -198,23 +286,24 @@ function installMacOS(tauriConf, opts) {
 
 function installWindows(tauriConf, opts) {
   const productName = tauriConf.productName || 'Guitarist Tools';
+  const bundleDir = resolveBundleDir(opts);
   if (!opts.skipBuild) {
-    runTauriBuild('nsis', opts.dryRun, opts.skipSidecars, opts.nativeCpu);
+    runTauriBuild('nsis', opts);
   }
 
-  const nsisInstaller = findNewestByExtension(resolve(BUNDLE_DIR, 'nsis'), '.exe');
-  const msiInstaller = findNewestByExtension(resolve(BUNDLE_DIR, 'msi'), '.msi');
+  const nsisInstaller = findNewestByExtension(resolve(bundleDir, 'nsis'), '.exe');
+  const msiInstaller = findNewestByExtension(resolve(bundleDir, 'msi'), '.msi');
   const installer = nsisInstaller ?? msiInstaller;
 
   if (!opts.dryRun && !installer) {
     throw new Error(
-      `No Windows installer (.exe or .msi) found under "${BUNDLE_DIR}". Re-run without --skip-build.`,
+      `No Windows installer (.exe or .msi) found under "${bundleDir}". Re-run without --skip-build.`,
     );
   }
 
   console.log(`\n2. Launching Windows installer for "${productName}"...`);
   if (opts.dryRun) {
-    console.log(`  [dry-run] launch ${installer ?? join(BUNDLE_DIR, 'nsis', `${productName}-setup.exe`)}`);
+    console.log(`  [dry-run] launch ${installer ?? join(bundleDir, 'nsis', `${productName}-setup.exe`)}`);
     return;
   }
 
@@ -228,23 +317,25 @@ function installWindows(tauriConf, opts) {
 
 function installLinux(tauriConf, opts) {
   const productName = tauriConf.productName || 'Guitarist Tools';
+  const bundleDir = resolveBundleDir(opts);
+  const slug = opts.devMode ? 'guitarist-tools-dev' : 'guitarist-tools';
   if (!opts.skipBuild) {
-    runTauriBuild('appimage', opts.dryRun, opts.skipSidecars, opts.nativeCpu);
+    runTauriBuild('appimage', opts);
   }
 
-  const appImage = findNewestByExtension(resolve(BUNDLE_DIR, 'appimage'), '.AppImage');
+  const appImage = findNewestByExtension(resolve(bundleDir, 'appimage'), '.AppImage');
   if (!opts.dryRun && !appImage) {
     throw new Error(
-      `No Linux .AppImage bundle found under "${resolve(BUNDLE_DIR, 'appimage')}". Re-run without --skip-build.`,
+      `No Linux .AppImage bundle found under "${resolve(bundleDir, 'appimage')}". Re-run without --skip-build.`,
     );
   }
 
   const binDir = resolve(homedir(), '.local/bin');
   const appsDir = resolve(homedir(), '.local/share/applications');
   const iconsDir = resolve(homedir(), '.local/share/icons/hicolor/128x128/apps');
-  const targetBin = resolve(binDir, 'guitarist-tools');
-  const targetIcon = resolve(iconsDir, 'guitarist-tools.png');
-  const desktopFile = resolve(appsDir, 'guitarist-tools.desktop');
+  const targetBin = resolve(binDir, slug);
+  const targetIcon = resolve(iconsDir, `${slug}.png`);
+  const desktopFile = resolve(appsDir, `${slug}.desktop`);
   const sourceIcon = resolve(ROOT_DIR, 'src-tauri/icons/128x128.png');
 
   console.log(`\n2. Installing AppImage to ${targetBin} and registering desktop entry...`);
@@ -270,7 +361,7 @@ function installLinux(tauriConf, opts) {
     `Name=${productName}`,
     'Comment=Guitar Practice Studio & Multi-Track Song Trainer',
     `Exec=${targetBin}`,
-    'Icon=guitarist-tools',
+    `Icon=${slug}`,
     'Categories=AudioVideo;Audio;Music;Education;',
     'Terminal=false',
     '',
@@ -290,12 +381,16 @@ function main() {
     return;
   }
 
-  const tauriConf = readTauriConfig();
+  const tauriConf = readTauriConfig(opts.devMode);
   console.log(
     `Guitarist Tools Local Installer (${process.platform} / ${process.arch})${
-      opts.dryRun ? ' [DRY RUN]' : ''
-    }`,
+      opts.devMode ? ' [DEV]' : ''
+    }${opts.dryRun ? ' [DRY RUN]' : ''}`,
   );
+
+  if (opts.dataDir) {
+    seedStorageConfig(tauriConf, opts.dataDir, opts.dryRun);
+  }
 
   if (process.platform === 'darwin') {
     installMacOS(tauriConf, opts);

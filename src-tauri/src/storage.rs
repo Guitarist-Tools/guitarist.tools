@@ -11,6 +11,10 @@ use serde_json::Value;
 const STORAGE_CONFIG_FILE: &str = "storage-config.json";
 const MANIFEST_FILE: &str = "manifest.json";
 
+/// Optional environment variable to override the active data directory for a single launch
+/// without modifying `storage-config.json`. Ignored in portable mode.
+pub const DATA_DIR_ENV_VAR: &str = "GUITARIST_TOOLS_DATA_DIR";
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct StorageConfig {
@@ -74,12 +78,13 @@ impl DesktopStorage {
         fs::create_dir_all(&config_dir)
             .map_err(|e| format!("Failed to create config directory: {e}"))?;
 
-        let custom_dir = read_storage_config(&config_dir)
-            .custom_data_dir
-            .map(PathBuf::from)
-            .filter(|p| !p.as_os_str().is_empty());
-
-        let initial_dir = custom_dir.unwrap_or_else(|| default_data_dir.clone());
+        let env_data_dir = std::env::var(DATA_DIR_ENV_VAR).ok();
+        let initial_dir = resolve_initial_data_dir(
+            &config_dir,
+            &default_data_dir,
+            is_portable,
+            env_data_dir.as_deref(),
+        );
         ensure_layout(&initial_dir)?;
         // Migrate before the sync server starts. A damaged document must still
         // reach the normal read error path without preventing app startup.
@@ -373,6 +378,22 @@ pub fn reveal_path_in_os(path: &Path) -> Result<(), String> {
             Err(err) => Err(format!("Could not open file manager: {err}")),
         }
     }
+}
+
+fn resolve_initial_data_dir(
+    config_dir: &Path,
+    default_data_dir: &Path,
+    is_portable: bool,
+    env_data_dir: Option<&str>,
+) -> PathBuf {
+    if !is_portable && let Some(raw) = env_data_dir.map(str::trim).filter(|s| !s.is_empty()) {
+        return expand_tilde(raw);
+    }
+    read_storage_config(config_dir)
+        .custom_data_dir
+        .map(|raw| raw.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map_or_else(|| default_data_dir.to_path_buf(), |s| expand_tilde(&s))
 }
 
 fn resolve_document_filename(doc_key: &str) -> Result<&'static str, String> {
@@ -865,6 +886,75 @@ mod tests {
                 .is_file()
         );
         assert!(target_dir.join("sync-config.json").is_file());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn env_data_dir_override_precedence_and_portable_mode() {
+        let root = temp_test_dir("env-data-dir");
+        let config_dir = root.join("config");
+        let default_dir = root.join("default");
+        let configured_dir = root.join("configured");
+        let override_dir = root.join("override");
+        fs::create_dir_all(&config_dir).expect("mkdir config");
+
+        write_storage_config(
+            &config_dir,
+            &StorageConfig {
+                custom_data_dir: Some(configured_dir.to_string_lossy().to_string()),
+            },
+        )
+        .expect("write storage config");
+        let raw_before =
+            fs::read_to_string(config_dir.join(STORAGE_CONFIG_FILE)).expect("read config");
+
+        // Non-empty env var overrides storage-config.json without mutating it.
+        assert_eq!(
+            resolve_initial_data_dir(
+                &config_dir,
+                &default_dir,
+                false,
+                Some(&format!("  {}  ", override_dir.to_string_lossy())),
+            ),
+            override_dir
+        );
+        assert_eq!(
+            fs::read_to_string(config_dir.join(STORAGE_CONFIG_FILE)).expect("re-read config"),
+            raw_before
+        );
+
+        // Blank/whitespace env var falls back to storage-config.json.
+        assert_eq!(
+            resolve_initial_data_dir(&config_dir, &default_dir, false, Some("   ")),
+            configured_dir
+        );
+        assert_eq!(
+            resolve_initial_data_dir(&config_dir, &default_dir, false, None),
+            configured_dir
+        );
+
+        // Portable mode ignores GUITARIST_TOOLS_DATA_DIR.
+        let portable_config_dir = root.join("portable-config");
+        fs::create_dir_all(&portable_config_dir).expect("mkdir portable config");
+        assert_eq!(
+            resolve_initial_data_dir(
+                &portable_config_dir,
+                &default_dir,
+                true,
+                Some(&override_dir.to_string_lossy()),
+            ),
+            default_dir
+        );
+
+        // Tilde expansion works when HOME/USERPROFILE is available.
+        let expanded =
+            resolve_initial_data_dir(&config_dir, &default_dir, false, Some("~/gt-copy"));
+        assert!(
+            expanded.ends_with("gt-copy"),
+            "expected expanded path ending in gt-copy, got {}",
+            expanded.display()
+        );
 
         let _ = fs::remove_dir_all(&root);
     }

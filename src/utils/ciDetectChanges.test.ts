@@ -35,6 +35,41 @@ describe('classifyCiChanges', () => {
     });
   });
 
+  it('skips Python tracks-engine only on pure 4-file release version bump pushes', () => {
+    expect(
+      classifyCiChanges({
+        eventName: 'push',
+        files: [
+          'package.json',
+          'src-tauri/tauri.conf.json',
+          'src-tauri/Cargo.toml',
+          'src-tauri/Cargo.lock',
+        ],
+      }),
+    ).toEqual({
+      rust: true,
+      python: false,
+      reason: 'release-version-bump (push)',
+    });
+
+    expect(
+      classifyCiChanges({
+        eventName: 'push',
+        files: [
+          'package.json',
+          'src-tauri/tauri.conf.json',
+          'src-tauri/Cargo.toml',
+          'src-tauri/Cargo.lock',
+          'src-tauri/tracks-engine/app/main.py',
+        ],
+      }),
+    ).toEqual({
+      rust: true,
+      python: true,
+      reason: 'full-suite (push)',
+    });
+  });
+
   it('triggers Rust checks (and skips Python) for src-tauri Rust, Cargo, crates, bundled NAM models, and toolchain edits', () => {
     const rustOnlyFiles = [
       'src-tauri/src/audio/engine.rs',
@@ -48,6 +83,7 @@ describe('classifyCiChanges', () => {
       '.cargo/config.toml',
       'scripts/fetch-sidecars.mjs',
       'scripts/package-windows-portable.mjs',
+      'scripts/runtime-pack-hash.mjs',
     ];
 
     for (const file of rustOnlyFiles) {

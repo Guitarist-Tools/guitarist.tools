@@ -564,3 +564,114 @@ test.describe('phone reader', () => {
     errors.assertClean();
   });
 });
+
+test('keeps staff barlines aligned and string lines continuous across accidental lead padding', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await stubExternalNetwork(page);
+  await page.addInitScript(() => {
+    if (localStorage.getItem('guitarist_tools_v2_data')) return;
+    localStorage.setItem('guitarist_tools_v2_data', JSON.stringify({
+      version: 2, workspaceMode: { instrument: 'guitar', profile: 'advanced' }, globalRigEnabled: false,
+    }));
+    localStorage.setItem('color-scheme', 'manuscript');
+    const tuning = { stringCount: 6, presetId: '6-standard', midiNotes: [64, 59, 55, 50, 45, 40] };
+    const mkCol = (barIndex: number, stepInBar: number, notes: [number, number][]) => ({
+      id: `${barIndex}-${stepInBar}`, barIndex, stepInBar, isPalmMuted: false,
+      notes: notes.map(([stringIndex, fret]) => ({
+        stringIndex, fret, midiNote: tuning.midiNotes[stringIndex] + fret, durationSteps: 4,
+      })),
+    });
+    const now = new Date().toISOString();
+    const bars = [
+      { index: 0, barNumber: 1, beats: 4, beatType: 4, stepsPerBar: 8, repeatStart: true,
+        columns: [mkCol(0, 0, [[5, 6], [3, 6], [2, 7], [1, 6]]), mkCol(0, 4, [[5, 5], [3, 5], [2, 6], [1, 5]])] },
+      { index: 1, barNumber: 2, beats: 4, beatType: 4, stepsPerBar: 8,
+        columns: [mkCol(1, 0, [[3, 5], [2, 6], [1, 5], [0, 6]]), mkCol(1, 4, [[3, 4], [2, 5], [1, 4], [0, 5]])] },
+      { index: 2, barNumber: 3, beats: 4, beatType: 4, stepsPerBar: 8,
+        columns: [mkCol(2, 0, [[4, 5], [3, 7], [2, 6], [1, 5]]), mkCol(2, 4, [[4, 3], [3, 5], [2, 4], [1, 3]])] },
+      { index: 3, barNumber: 4, beats: 4, beatType: 4, stepsPerBar: 8,
+        columns: [mkCol(3, 0, [[4, 3], [3, 5], [2, 3], [1, 4]]), mkCol(3, 4, [[0, 10], [1, 10], [2, 11], [3, 10]])] },
+    ];
+    localStorage.setItem('guitarist_tools_tab_library_fallback_v1', JSON.stringify({
+      version: 1, folders: [],
+      tabs: [{ id: 'barline-align', title: 'Barline test', bpm: 90, artist: '', folderId: null, tuning, bars, createdAt: now, updatedAt: now }],
+    }));
+  });
+
+  const assertSystemGeometry = async (checkStrings: boolean) => {
+    const metrics = await page.evaluate((strings) => {
+      const svgs = Array.from(document.querySelectorAll('svg[data-tab-staff="clef"], svg[data-tab-staff="measure"]'));
+      const firstClef = svgs.find(el => el.getAttribute('data-tab-staff') === 'clef');
+      if (!firstClef) return { count: 0, rects: [], stringGaps: [] };
+      const clefTop = firstClef.getBoundingClientRect().top;
+      const row = svgs
+        .map(el => {
+          const lineEl = el.querySelector('g path');
+          return {
+            kind: el.getAttribute('data-tab-staff'),
+            rect: el.getBoundingClientRect(),
+            lineRect: (lineEl ?? el).getBoundingClientRect(),
+          };
+        })
+        .filter(item => Math.abs(item.rect.top - clefTop) < 30);
+      const stringGaps: { leadPx: number; beforeLeft: number }[] = [];
+      if (strings) {
+        const bars = Array.from(document.querySelectorAll<HTMLElement>('[style*="--staff-lead"]'));
+        for (const bar of bars) {
+          const lead = parseFloat(getComputedStyle(bar).getPropertyValue('--staff-lead')) || 0;
+          if (lead <= 0) continue;
+          const rowEl = bar.querySelector<HTMLElement>('[data-tab-strings]');
+          if (!rowEl) continue;
+          const beforeLeft = parseFloat(getComputedStyle(rowEl, '::before').left) || 0;
+          stringGaps.push({ leadPx: lead, beforeLeft });
+        }
+      }
+      return {
+        count: row.length,
+        rects: row.map(({ kind, rect, lineRect }) => ({
+          kind,
+          top: rect.top,
+          height: rect.height,
+          lineLeft: lineRect.left,
+          lineRight: lineRect.right,
+        })),
+        stringGaps,
+      };
+    }, checkStrings);
+
+    expect(metrics.count).toBeGreaterThanOrEqual(3);
+    const refTop = metrics.rects[0].top;
+    const refHeight = metrics.rects[0].height;
+    for (const rect of metrics.rects) {
+      expect(Math.abs(rect.top - refTop)).toBeLessThanOrEqual(1);
+      expect(Math.abs(rect.height - refHeight)).toBeLessThanOrEqual(1);
+    }
+    for (let i = 0; i < metrics.rects.length - 1; i += 1) {
+      const gap = metrics.rects[i + 1].lineLeft - metrics.rects[i].lineRight;
+      expect(gap).toBeLessThanOrEqual(0.5);
+    }
+    if (checkStrings) {
+      expect(metrics.stringGaps.length).toBeGreaterThan(0);
+      for (const { leadPx, beforeLeft } of metrics.stringGaps) {
+        expect(beforeLeft).toBeLessThanOrEqual(-leadPx + 0.5);
+      }
+    }
+  };
+
+  await gotoAppRoute(page, '#/tabs?tab=barline-align&view=read');
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
+  await scoreView(page, 'Both').click();
+  await expect(page.locator('svg[data-tab-staff="measure"]').first()).toBeVisible();
+  await assertSystemGeometry(true);
+
+  await scoreView(page, 'Staff').click();
+  await expect(page.locator('[data-tab-strings]')).toHaveCount(0);
+  await assertSystemGeometry(false);
+
+  await scoreView(page, 'Both').click();
+  await button(page, 'Edit tab').click();
+  await expect(page.getByRole('textbox', { name: 'Tab title' })).toBeVisible();
+  await expect(page.locator('svg[data-tab-staff="measure"]').first()).toBeVisible();
+  await assertSystemGeometry(true);
+  errors.assertClean();
+});

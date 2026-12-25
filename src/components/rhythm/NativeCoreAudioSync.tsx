@@ -180,6 +180,8 @@ export function NativeCoreAudioSync({
   const [slotGrades, setSlotGrades] = useState<Record<number, HitJudgment['grade']>>({});
   const [sessionStats, setSessionStats] = useState<RhythmTimingStats>(createEmptyTimingStats);
   const [recentJudgments, setRecentJudgments] = useState<HitJudgment[]>([]);
+  const [hintThreshold, setHintThreshold] = useState<number | null>(null);
+  const showThresholdHint = hintThreshold !== null && hintThreshold === threshold;
   const [justLogged, setJustLogged] = useState(false);
   const justLoggedTimerRef = useRef<number | null>(null);
 
@@ -232,6 +234,11 @@ export function NativeCoreAudioSync({
       return lastAudioTimeRef.current + (performance.now() - lastPerfTimeRef.current) / 1000;
     },
   });
+
+  useEffect(() => {
+    canvasStateRef.current.threshold = threshold;
+    telemetryRef.current.resetThresholdHintWindow();
+  }, [threshold]);
 
   useEffect(() => {
     patternRef.current = pattern;
@@ -659,7 +666,20 @@ export function NativeCoreAudioSync({
           setSessionStats((prev) => recordTimingHit(prev, judgment));
           setRecentJudgments((prev) => [...prev.slice(-(MAX_RECENT_JUDGMENTS - 1)), judgment]);
           telemetryRef.current.onAttackMatched(judgment, cs.barDurationSec);
+          setHintThreshold(telemetryRef.current.shouldShowThresholdHint() ? cs.threshold : null);
         } else if (!cs.isRestBar) {
+          // Flush targets that already passed maxLateSec before the next 16th-note step tick so a
+          // late dead-zone attack is attributed once instead of double-penalized.
+          for (const target of targetsRef.current) {
+            if (
+              !consumedRef.current.has(target.id) &&
+              !missedTargetIdsRef.current.has(target.id) &&
+              ev.audioTime - target.audioTime > maxLateSec
+            ) {
+              missedTargetIdsRef.current.add(target.id);
+              telemetryRef.current.onTargetExpired(target);
+            }
+          }
           // Ignore stray noise or string muting during REST bars; break streak and log stray off-grid hits during PLAY bars
           const nearestSlot = Math.round(barFrac * SLOTS_PER_BAR) % SLOTS_PER_BAR;
           cs.markers.push({ barFraction: barFrac, barIndex: cs.barIndex, grade: 'off', deltaMs: null });
@@ -671,6 +691,7 @@ export function NativeCoreAudioSync({
             isTargetSlot(patternRef.current, nearestSlot),
             cs.barDurationSec,
           );
+          setHintThreshold(telemetryRef.current.shouldShowThresholdHint() ? cs.threshold : null);
         }
       },
       onRecovered: (status) => {
@@ -833,6 +854,7 @@ export function NativeCoreAudioSync({
     updateBpm(nextBpm, false);
     setSessionStats(createEmptyTimingStats());
     setRecentJudgments([]);
+    setHintThreshold(null);
     setSlotGrades({});
     targetsRef.current = [];
     scheduledBarsRef.current.clear();
@@ -878,7 +900,10 @@ export function NativeCoreAudioSync({
     isActive: isPlaying,
     spec: nativeRhythmSpec,
     sessionKey: `${nativeRhythmSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
-    onSessionReset: () => telemetryRef.current.reset(0),
+    onSessionReset: () => {
+      telemetryRef.current.reset(0);
+      setHintThreshold(null);
+    },
     getMetrics: () => ({
       ...telemetryRef.current.toMetrics(bpm),
       targetBpm: pattern.graduationBpm,
@@ -892,6 +917,7 @@ export function NativeCoreAudioSync({
   const handleResetTiming = useCallback(() => {
     setSessionStats(createEmptyTimingStats());
     setRecentJudgments([]);
+    setHintThreshold(null);
     setSlotGrades({});
     // Mark all already-scheduled targets up to the current clock as missed/ignored so
     // pre-Reset expired slots cannot immediately break the next post-Reset streak.
@@ -904,9 +930,16 @@ export function NativeCoreAudioSync({
     barGradesRef.current.clear();
     canvasStateRef.current.markers = [];
     telemetryRef.current.onPauseOrStop();
+    telemetryRef.current.resetThresholdHintWindow();
   }, []);
 
-  const timingCard = <TimingTelemetryCard stats={sessionStats} onReset={handleResetTiming} />;
+  const timingCard = (
+    <TimingTelemetryCard
+      stats={sessionStats}
+      onReset={handleResetTiming}
+      thresholdHint={showThresholdHint}
+    />
+  );
 
   const metronomeCard = (
     <Card key="metronome" className={styles.controlCard}>

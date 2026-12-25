@@ -237,4 +237,71 @@
     font-size: var(--text-2xs);
     color: var(--text-secondary);
   }
+
+  .rhythmBreakdownGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(7.2rem, 1fr));
+    gap: var(--space-2);
+  }
+
+  .rhythmStatCell {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .rhythmStatVal {
+    font-size: var(--text-base);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+  }
+
+  .subdivTileRest {
+    border-style: dashed;
+  }
+
+  .driftTrack {
+    position: relative;
+    inline-size: 100%;
+    block-size: 0.45rem;
+    border-radius: 999px;
+    background: var(--surface-sunken);
+  }
+
+  .driftCenterTick {
+    position: absolute;
+    inset-inline-start: 50%;
+    inset-block: 0;
+    inline-size: 1px;
+    background: var(--border-strong);
+  }
+
+  .driftMarker {
+    position: absolute;
+    inset-block-start: 50%;
+    inline-size: 0.45rem;
+    block-size: 0.45rem;
+    border-radius: 999px;
+    transform: translate(-50%, -50%);
+  }
+
+  .driftGood {
+    background: var(--status-success);
+  }
+
+  .driftOff {
+    background: var(--accent-primary);
+  }
+
+  .driftScaleLegend {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: var(--text-2xs);
+    color: var(--text-muted);
+  }
 }

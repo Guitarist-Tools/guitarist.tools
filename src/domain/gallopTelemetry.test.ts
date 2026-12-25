@@ -56,7 +56,7 @@ describe('GallopTelemetryTracker', () => {
     });
   });
 
-  it('records mid-groove dropped gallop upstrokes and stray rest-slot hits accurately', () => {
+  it('records mid-groove dropped gallop upstrokes and tracks stray rest-slot hits separately', () => {
     const tracker = new GallopTelemetryTracker();
     const barDur = (60 / 150) * 4; // 1.6s
 
@@ -74,10 +74,11 @@ describe('GallopTelemetryTracker', () => {
     tracker.onAttackMatched(makeHit(6, 0, 7, 1.72, 34, 'close'), barDur);
 
     const snap = tracker.toMetrics(150);
-    expect(snap.attempts).toBe(7); // 5 matched + 1 dropped 1a + 1 stray 2e
+    expect(snap.attempts).toBe(6); // 5 matched + 1 dropped 1a (stray 2e tracked separately!)
     expect(snap.hits).toBe(5);
-    expect(snap.misses).toBe(2);
-    expect(snap.accuracyPct).toBe(71);
+    expect(snap.misses).toBe(1);
+    expect(snap.strayHits).toBe(1);
+    expect(snap.accuracyPct).toBe(83);
     expect(snap.bestStreak).toBe(2);
     expect(snap.missedTargets).toEqual({ 'Beat 1a': 1, 'Rest 2e': 1 });
     expect(snap.subdivisionStats).toEqual({
@@ -86,6 +87,56 @@ describe('GallopTelemetryTracker', () => {
       '&': { attempts: 2, hits: 2, tightHits: 1, avgOffsetMs: 19 },
       a: { attempts: 2, hits: 1, tightHits: 0, avgOffsetMs: 34 },
     });
+  });
+
+  it('attributes a late dead-zone attack once to the expired target instead of double-penalizing', () => {
+    const tracker = new GallopTelemetryTracker();
+    const barDur = (60 / 150) * 4; // 1.6s (16th = 100ms, maxLate = 72ms)
+
+    // Establish active groove on beat 1
+    tracker.onAttackMatched(makeHit(1, 0, 0, 1.0, 0, 'tight'), barDur);
+    tracker.onAttackMatched(makeHit(2, 0, 2, 1.2, 4, 'tight'), barDur);
+    tracker.onAttackMatched(makeHit(3, 0, 3, 1.3, 8, 'tight'), barDur);
+
+    // Beat 2 (1.40s) expires at 1.472s, then player strikes Beat 2 late at 1.49s (+90ms)
+    tracker.onTargetExpired({ id: 4, barIndex: 0, slotInBar: 4, audioTime: 1.4 });
+    tracker.onStrayAttack(1.49, 0, 5, false, barDur);
+
+    // Double-trigger bounce on already-hit '&' slot must not inflate '&' attempts
+    tracker.onAttackMatched(makeHit(5, 0, 6, 1.6, 5, 'tight'), barDur);
+    tracker.onStrayAttack(1.66, 0, 6, true, barDur);
+
+    const snap = tracker.toMetrics(150);
+    expect(snap.attempts).toBe(5); // 4 matched + 1 single late 'off' hit on Beat 2 (not 2 misses!)
+    expect(snap.hits).toBe(4);
+    expect(snap.misses).toBe(1);
+    expect(snap.strayHits).toBe(1); // Only the double-trigger bounce on '&'
+    expect(snap.missedTargets).toEqual({ 'Beat 2': 1 });
+    expect(snap.subdivisionStats?.['1']).toEqual({ attempts: 2, hits: 1, tightHits: 1, avgOffsetMs: 45 });
+    expect(snap.subdivisionStats?.['&']).toEqual({ attempts: 2, hits: 2, tightHits: 2, avgOffsetMs: 4.5 });
+    expect(snap.subdivisionStats?.e).toBeUndefined();
+  });
+
+  it('triggers threshold hint only once stray/ghost detections exceed count and ratio floors', () => {
+    const tracker = new GallopTelemetryTracker();
+    const barDur = (60 / 150) * 4;
+
+    for (let i = 0; i < 10; i++) {
+      tracker.onAttackMatched(makeHit(i + 1, i, 0, 1 + i * barDur, 0, 'tight'), barDur);
+    }
+    expect(tracker.shouldShowThresholdHint()).toBe(false);
+
+    for (let i = 0; i < 8; i++) {
+      tracker.onStrayAttack(1 + i * barDur + 0.1, i, 1, false, barDur);
+    }
+    expect(tracker.shouldShowThresholdHint()).toBe(true);
+
+    // Raising threshold or clicking Reset clears the live hint window without losing persisted session telemetry
+    tracker.resetThresholdHintWindow();
+    expect(tracker.shouldShowThresholdHint()).toBe(false);
+    tracker.onAttackMatched(makeHit(11, 10, 0, 1 + 10 * barDur, 0, 'tight'), barDur);
+    expect(tracker.shouldShowThresholdHint()).toBe(false);
+    expect(tracker.toMetrics(150).strayHits).toBe(8);
   });
 
   it('discards expired targets across a deliberate >1-bar pause and preserves telemetry across short stop/start', () => {

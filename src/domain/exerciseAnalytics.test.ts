@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseBackup, serializeBackup } from './backup';
+import { buildBeatSuccessBpmSeries } from './beatSuccessTrend';
+import { computeActivePlayPct } from './rhythmMetrics';
 import {
   buildExerciseMasteryOverview,
   buildSpeedAccuracyFrontier,
@@ -18,6 +20,7 @@ import {
   formatEighthSlotLabel,
   formatSixteenthSlotLabel,
   sanitizePracticeActivity,
+  sanitizePracticeMetrics,
   type PracticeActivityEntry,
 } from './practiceActivity';
 import { RhythmTelemetryAccumulator } from './telemetryAccumulators';
@@ -580,5 +583,179 @@ describe('exerciseDiagnostics & pattern coaching insights', () => {
     expect(diag.timing?.stdDevImprovementMs).toBe(9.5);
     expect(diag.timing?.tightHitDeltaPct).toBe(25);
     expect(diag.timing?.subdivisions.map((s) => s.key)).toEqual(['1', '&', 'a']);
+  });
+
+  it('separates silent rest-slot strays into restSubdivisions, filters short aborted runs, and preserves strayHits in backup round-trip', () => {
+    const entries: PracticeActivityEntry[] = [
+      makeEntry({
+        id: 'gallop-legacy-1',
+        endedAtIso: '2026-12-20T05:00:00.000Z',
+        durationSec: 600,
+        metrics: {
+          bpm: 150,
+          accuracyPct: 58,
+          hits: 1767,
+          misses: 1266,
+          attempts: 3033,
+          completedCycles: 227,
+          tightHitPct: 32.5,
+          timingStdDevMs: 29.7,
+          avgTimingOffsetMs: 7.5,
+          subdivisionStats: {
+            '1': { attempts: 832, hits: 402, tightHits: 263, avgOffsetMs: -0.3 },
+            e: { attempts: 282, hits: 0, tightHits: 0 },
+            '&': { attempts: 974, hits: 684, tightHits: 372, avgOffsetMs: 4.4 },
+            a: { attempts: 945, hits: 681, tightHits: 351, avgOffsetMs: 14.7 },
+          },
+        },
+      }),
+      makeEntry({
+        id: 'gallop-short-abort',
+        endedAtIso: '2026-12-21T05:00:00.000Z',
+        durationSec: 17,
+        metrics: {
+          bpm: 130,
+          accuracyPct: 50,
+          hits: 3,
+          misses: 3,
+          attempts: 6,
+          completedCycles: 1,
+          tightHitPct: 33.3,
+          timingStdDevMs: 26.5,
+          avgTimingOffsetMs: 5.7,
+        },
+      }),
+      makeEntry({
+        id: 'gallop-new-2',
+        endedAtIso: '2026-12-22T05:00:00.000Z',
+        durationSec: 640,
+        metrics: {
+          bpm: 150,
+          accuracyPct: 68,
+          hits: 1962,
+          misses: 910,
+          attempts: 2872,
+          strayHits: 184,
+          completedCycles: 242,
+          tightHitPct: 42.5,
+          timingStdDevMs: 25.9,
+          avgTimingOffsetMs: 9.0,
+          subdivisionStats: {
+            '1': { attempts: 954, hits: 718, tightHits: 450, avgOffsetMs: 5.0 },
+            e: { attempts: 184, hits: 0, tightHits: 0 },
+            '&': { attempts: 965, hits: 658, tightHits: 400, avgOffsetMs: 8.0 },
+            a: { attempts: 953, hits: 586, tightHits: 370, avgOffsetMs: 14.0 },
+          },
+        },
+      }),
+    ];
+
+    const summary = buildRhythmProgressionSummary(entries);
+    expect(summary).not.toBeNull();
+    // Short 17-second aborted run excluded when substantive runs exist
+    expect(summary?.runCount).toBe(2);
+    // Rest 'e' is separated into restSubdivisions instead of appearing as 0% in subdivisions
+    expect(summary?.subdivisions.map((s) => s.key)).toEqual(['1', '&', 'a']);
+    expect(summary?.restSubdivisions).toHaveLength(1);
+    expect(summary?.restSubdivisions[0]?.key).toBe('e');
+    expect(summary?.restSubdivisions[0]?.strayCount).toBe(466);
+    expect(summary?.restSubdivisions[0]?.cleanPct).toBe(76);
+    expect(summary?.strayHits).toBe(466);
+    expect(summary?.noteAccuracyPct).toBe(66);
+    expect(summary?.avgActivePlayPct).toBe(61);
+
+    // Backup JSON round-trip preserves strayHits
+    const sanitized = sanitizePracticeMetrics({ hits: 100, misses: 20, attempts: 120, strayHits: 14.4 });
+    expect(sanitized.strayHits).toBe(14);
+    const base = createInitialPracticeData();
+    const data = { ...base, practiceActivities: [entries[2]!] };
+    const parsed = parseBackup(serializeBackup(data), base);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.data.practiceActivities[0]?.metrics.strayHits).toBe(184);
+    }
+
+    // Legacy BeatSuccessBpmSeries keeps hits/attempts aligned with rest-excluded note accuracy
+    const series = buildBeatSuccessBpmSeries([entries[0]!]);
+    expect(series.points).toHaveLength(1);
+    expect(series.points[0]?.hits).toBe(1767);
+    expect(series.points[0]?.attempts).toBe(2751);
+    expect(series.points[0]?.accuracyPct).toBe(64.2);
+  });
+
+  it('guards computeActivePlayPct to gallop-sync and preserves short rhythm runs when mixed with non-rhythm entries', () => {
+    const chordRun = makeEntry({
+      id: 'chord-1',
+      category: 'chords',
+      exerciseType: 'open-chords',
+      itemId: 'exercise:open-chords:1',
+      durationSec: 600,
+      metrics: { bpm: 120, completedCycles: 6, accuracyPct: 92 },
+    });
+    const tabRun = makeEntry({
+      id: 'tab-1',
+      source: 'tab',
+      category: 'tabs',
+      exerciseType: undefined,
+      itemId: 'tab:song-1',
+      durationSec: 600,
+      metrics: { bpm: 140, completedCycles: 4 },
+    });
+    const shortGallopRun = makeEntry({
+      id: 'gallop-only-short',
+      category: 'rhythm',
+      exerciseType: 'gallop-sync',
+      itemId: 'exercise:gallop-sync:gallop',
+      durationSec: 18,
+      metrics: {
+        bpm: 140,
+        accuracyPct: 75,
+        hits: 9,
+        misses: 3,
+        attempts: 12,
+        completedCycles: 2,
+        avgTimingOffsetMs: 4.5,
+        timingStdDevMs: 18,
+      },
+    });
+
+    expect(computeActivePlayPct(chordRun)).toBeNull();
+    expect(computeActivePlayPct(tabRun)).toBeNull();
+    expect(computeActivePlayPct(shortGallopRun)).toBe(19);
+
+    // Mixed non-rhythm + only short rhythm run must NOT drop the user's sole rhythm diagnostics or chart point
+    const mixed = [chordRun, shortGallopRun];
+    const diag = buildTimingPitchDiagnostics(mixed);
+    expect(diag.timing?.runCount).toBe(1);
+    expect(diag.timing?.avgOffsetMs).toBe(4.5);
+
+    const series = buildBeatSuccessBpmSeries(mixed);
+    expect(series.points).toHaveLength(1);
+    expect(series.points[0]?.id).toBe('gallop-only-short');
+
+    // Legacy runs without subdivisionStats must not inflate expectedBeats in restSubdivisions.cleanPct
+    const legacyNoSubs = makeEntry({
+      id: 'gallop-old-no-subs',
+      durationSec: 600,
+      metrics: { bpm: 150, completedCycles: 500, accuracyPct: 80, avgTimingOffsetMs: 2 },
+    });
+    const withSubs = makeEntry({
+      id: 'gallop-with-subs',
+      durationSec: 600,
+      metrics: {
+        bpm: 150,
+        completedCycles: 100,
+        accuracyPct: 75,
+        avgTimingOffsetMs: 2,
+        subdivisionStats: {
+          '1': { attempts: 400, hits: 300, tightHits: 200, avgOffsetMs: 1 },
+          e: { attempts: 100, hits: 0, tightHits: 0 },
+          '&': { attempts: 400, hits: 300, tightHits: 200, avgOffsetMs: 2 },
+          a: { attempts: 400, hits: 300, tightHits: 200, avgOffsetMs: 3 },
+        },
+      },
+    });
+    const prog = buildRhythmProgressionSummary([legacyNoSubs, withSubs]);
+    expect(prog?.restSubdivisions[0]?.cleanPct).toBe(75);
   });
 });

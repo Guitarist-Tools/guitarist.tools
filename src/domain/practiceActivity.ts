@@ -52,6 +52,8 @@ export interface PracticeActivityMetrics {
   misses?: number;
   /** Total graded attempts, rounds, or notes evaluated. */
   attempts?: number;
+  /** Extra/stray attacks or ghost noise triggers detected outside expected note slots. */
+  strayHits?: number;
   /** Longest consecutive hit / pass streak achieved in this run. */
   bestStreak?: number;
   /** Average signed timing offset in ms (negative = early, positive = late). */
@@ -286,6 +288,9 @@ export function sanitizePracticeMetrics(raw: unknown): PracticeActivityMetrics {
 
   const attempts = cleanFinite(m.attempts, 0);
   if (attempts !== undefined) out.attempts = Math.round(attempts);
+
+  const strayHits = cleanFinite(m.strayHits, 0, 100_000);
+  if (strayHits !== undefined) out.strayHits = Math.round(strayHits);
 
   const bestStreak = cleanFinite(m.bestStreak, 0);
   if (bestStreak !== undefined) out.bestStreak = Math.round(bestStreak);

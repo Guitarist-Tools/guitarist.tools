@@ -37,6 +37,7 @@ export class RhythmTelemetryAccumulator {
   private tightCount = 0;
   private closeCount = 0;
   private offCount = 0;
+  private strayCount = 0;
   private earlyCount = 0;
   private streak = 0;
   private bestStreak = 0;
@@ -52,6 +53,7 @@ export class RhythmTelemetryAccumulator {
     this.tightCount = 0;
     this.closeCount = 0;
     this.offCount = 0;
+    this.strayCount = 0;
     this.earlyCount = 0;
     this.streak = 0;
     this.bestStreak = 0;
@@ -123,9 +125,38 @@ export class RhythmTelemetryAccumulator {
     }
   }
 
-  /** Records a missed target slot or stray off-grid strum without an attack timing delta. */
+  /** Records a missed target slot without an attack timing delta. */
   public recordMiss(slotLabel?: string, subdivisionKey?: RhythmSubdivisionKey): void {
     this.recordHit({ grade: 'off', deltaMs: null, slotLabel, subdivisionKey });
+  }
+
+  /**
+   * Records a stray/ghost attack outside expected note slots without inflating expected-note attempts.
+   * Rest-slot strays still track per-slot counts so Statistics can report rest cleanliness.
+   */
+  public recordStray(
+    slotLabel?: string,
+    subdivisionKey?: RhythmSubdivisionKey,
+    isRestSlot = false,
+  ): void {
+    this.strayCount += 1;
+    if (!isRestSlot) return;
+    this.streak = 0;
+    if (slotLabel) {
+      this.missedSlots.set(slotLabel, (this.missedSlots.get(slotLabel) ?? 0) + 1);
+    }
+    if (subdivisionKey) {
+      const bucket = this.getOrCreateSubdivision(subdivisionKey);
+      bucket.attempts += 1;
+    }
+  }
+
+  public getStrayCount(): number {
+    return this.strayCount;
+  }
+
+  public getMatchedHitCount(): number {
+    return this.tightCount + this.closeCount;
   }
 
   private buildSubdivisionStats(): Partial<Record<RhythmSubdivisionKey, SubdivisionTimingStat>> | undefined {
@@ -156,6 +187,7 @@ export class RhythmTelemetryAccumulator {
       return {
         bpm: safeBpm,
         peakBpm,
+        ...(this.strayCount > 0 ? { strayHits: this.strayCount } : {}),
         ...(this.completedBars > 0 ? { completedCycles: this.completedBars } : {}),
       };
     }
@@ -168,6 +200,7 @@ export class RhythmTelemetryAccumulator {
       hits,
       misses: this.offCount,
       attempts,
+      ...(this.strayCount > 0 ? { strayHits: this.strayCount } : {}),
       bestStreak: this.bestStreak > 0 ? this.bestStreak : undefined,
       ...(this.completedBars > 0 ? { completedCycles: this.completedBars } : {}),
       avgTimingOffsetMs:

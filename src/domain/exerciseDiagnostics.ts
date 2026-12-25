@@ -14,6 +14,12 @@ import {
   type SkillPillarScore,
   type SpeedAccuracyFrontier,
 } from './exerciseAnalytics';
+import {
+  computeActivePlayPct,
+  computeTargetNoteAccuracyPct,
+  extractEntryStrayHits,
+  filterSubstantiveRhythmEntries,
+} from './rhythmMetrics';
 
 export interface SubdivisionDiagnostic {
   readonly key: RhythmSubdivisionKey;
@@ -25,8 +31,19 @@ export interface SubdivisionDiagnostic {
   readonly avgOffsetMs: number | null;
 }
 
+export interface RestSubdivisionDiagnostic {
+  readonly key: RhythmSubdivisionKey;
+  readonly strayCount: number;
+  readonly cleanPct: number;
+}
+
 export interface RhythmProgressionSummary {
   readonly runCount: number;
+  readonly noteAccuracyPct: number | null;
+  readonly avgTightHitPct: number | null;
+  readonly strayHits: number;
+  readonly strayRatePct: number | null;
+  readonly avgActivePlayPct: number | null;
   readonly accuracyDeltaPct: number | null;
   readonly tightHitDeltaPct: number | null;
   /** Positive means timing jitter/spread shrank (tighter consistency). */
@@ -35,6 +52,7 @@ export interface RhythmProgressionSummary {
   readonly offsetImprovementMs: number | null;
   readonly bpmDelta: number | null;
   readonly subdivisions: readonly SubdivisionDiagnostic[];
+  readonly restSubdivisions: readonly RestSubdivisionDiagnostic[];
   readonly weakestSubdivision: SubdivisionDiagnostic | null;
 }
 
@@ -123,18 +141,28 @@ function findPrimaryExercise(entries: readonly PracticeActivityEntry[]): Exercis
 
 const SUBDIVISION_KEYS: readonly RhythmSubdivisionKey[] = ['1', 'e', '&', 'a'];
 
-/** Aggregates per-subdivision (`1`, `e`, `&`, `a`) accuracy, tight pocket %, and average drift across runs. */
-export function buildSubdivisionBreakdown(
+/**
+ * Splits per-subdivision metrics into played target strokes (`1`, `&`, `a`, etc.) and silent
+ * rest-slot stray counters (e.g. `e` in a gallop where `hits === 0`).
+ */
+function buildPartitionedSubdivisions(
   entries: readonly PracticeActivityEntry[],
-): SubdivisionDiagnostic[] {
+): {
+  played: SubdivisionDiagnostic[];
+  rest: RestSubdivisionDiagnostic[];
+} {
   const agg = new Map<
     RhythmSubdivisionKey,
     { attempts: number; hits: number; tightHits: number; weightedOffsetSum: number; offsetWeight: number }
   >();
+  let totalCycles = 0;
 
   for (const entry of entries) {
     const stats = entry.metrics.subdivisionStats;
     if (!stats) continue;
+    if (entry.metrics.completedCycles && entry.metrics.completedCycles > 0) {
+      totalCycles += entry.metrics.completedCycles;
+    }
     for (const key of SUBDIVISION_KEYS) {
       const s = stats[key];
       if (!s || s.attempts <= 0) continue;
@@ -154,11 +182,11 @@ export function buildSubdivisionBreakdown(
     }
   }
 
-  const out: SubdivisionDiagnostic[] = [];
+  const all: SubdivisionDiagnostic[] = [];
   for (const key of SUBDIVISION_KEYS) {
     const b = agg.get(key);
     if (!b || b.attempts <= 0) continue;
-    out.push({
+    all.push({
       key,
       attempts: b.attempts,
       hits: b.hits,
@@ -168,7 +196,31 @@ export function buildSubdivisionBreakdown(
       avgOffsetMs: b.offsetWeight > 0 ? round1(b.weightedOffsetSum / b.offsetWeight) : null,
     });
   }
-  return out;
+
+  const hasAnyPlayed = all.some((s) => s.hits > 0);
+  if (!hasAnyPlayed) {
+    return { played: all, rest: [] };
+  }
+
+  const played = all.filter((s) => s.hits > 0);
+  const maxPlayedAttempts = Math.max(...played.map((s) => s.attempts), 1);
+  const expectedBeats = Math.max(totalCycles * 4, maxPlayedAttempts);
+  const rest: RestSubdivisionDiagnostic[] = all
+    .filter((s) => s.hits === 0 && s.attempts > 0)
+    .map((s) => ({
+      key: s.key,
+      strayCount: s.attempts,
+      cleanPct: Math.max(0, Math.min(100, Math.round((1 - s.attempts / expectedBeats) * 100))),
+    }));
+
+  return { played, rest };
+}
+
+/** Aggregates per-subdivision (`1`, `&`, `a`) accuracy, tight pocket %, and average drift across runs. */
+export function buildSubdivisionBreakdown(
+  entries: readonly PracticeActivityEntry[],
+): SubdivisionDiagnostic[] {
+  return buildPartitionedSubdivisions(entries).played;
 }
 
 function halfSplitDelta(values: readonly number[], minCount = 2): number | null {
@@ -182,10 +234,11 @@ function halfSplitDelta(values: readonly number[], minCount = 2): number | null 
 export function buildRhythmProgressionSummary(
   entries: readonly PracticeActivityEntry[],
 ): RhythmProgressionSummary | null {
-  const chron = [...entries].sort((a, b) => Date.parse(a.endedAtIso) - Date.parse(b.endedAtIso));
+  const substantive = filterSubstantiveRhythmEntries(entries);
+  const chron = [...substantive].sort((a, b) => Date.parse(a.endedAtIso) - Date.parse(b.endedAtIso));
   const accs = chron
-    .map((e) => e.metrics.accuracyPct)
-    .filter((v): v is number => v !== undefined && Number.isFinite(v));
+    .map((e) => computeTargetNoteAccuracyPct(e))
+    .filter((v): v is number => v !== null);
   const tights = chron
     .map((e) => e.metrics.tightHitPct)
     .filter((v): v is number => v !== undefined && Number.isFinite(v));
@@ -199,10 +252,17 @@ export function buildRhythmProgressionSummary(
   const bpms = chron
     .map((e) => e.metrics.peakBpm ?? e.metrics.bpm)
     .filter((v): v is number => v !== undefined && Number.isFinite(v));
-  const subdivisions = buildSubdivisionBreakdown(chron);
+  const activePlayPcts = chron
+    .map((e) => computeActivePlayPct(e))
+    .filter((v): v is number => v !== null);
+  const { played: subdivisions, rest: restSubdivisions } = buildPartitionedSubdivisions(chron);
 
   const hasTimingData =
-    tights.length > 0 || stdDevs.length > 0 || absOffsets.length > 0 || subdivisions.length > 0;
+    tights.length > 0 ||
+    stdDevs.length > 0 ||
+    absOffsets.length > 0 ||
+    subdivisions.length > 0 ||
+    restSubdivisions.length > 0;
   if (!hasTimingData) return null;
 
   const stdDelta = halfSplitDelta(stdDevs, 2);
@@ -215,20 +275,53 @@ export function buildRhythmProgressionSummary(
         )[0] ?? null
       : null;
 
+  const totalSubAttempts = subdivisions.reduce((sum, s) => sum + s.attempts, 0);
+  const totalSubHits = subdivisions.reduce((sum, s) => sum + s.hits, 0);
+  const totalSubTight = subdivisions.reduce((sum, s) => sum + s.tightHits, 0);
+  const totalEntryHits = chron.reduce((sum, e) => sum + (e.metrics.hits ?? 0), 0);
+  const strayHits = chron.reduce((sum, e) => sum + extractEntryStrayHits(e), 0);
+  const totalEvaluatedHits = totalSubHits > 0 ? totalSubHits : totalEntryHits;
+
+  const noteAccuracyPct =
+    totalSubAttempts > 0
+      ? Math.round((totalSubHits / totalSubAttempts) * 100)
+      : accs.length > 0
+        ? Math.round(meanOf(accs)!)
+        : null;
+  const avgTightHitPct =
+    totalSubAttempts > 0
+      ? Math.round((totalSubTight / totalSubAttempts) * 100)
+      : tights.length > 0
+        ? Math.round(meanOf(tights)!)
+        : null;
+  const strayRatePct =
+    strayHits > 0 && totalEvaluatedHits + strayHits > 0
+      ? Math.round((strayHits / (totalEvaluatedHits + strayHits)) * 100)
+      : null;
+  const avgActivePlayPct =
+    activePlayPcts.length > 0 ? Math.round(meanOf(activePlayPcts)!) : null;
+
   return {
     runCount: chron.length,
+    noteAccuracyPct,
+    avgTightHitPct,
+    strayHits,
+    strayRatePct,
+    avgActivePlayPct,
     accuracyDeltaPct: halfSplitDelta(accs, 2),
     tightHitDeltaPct: halfSplitDelta(tights, 2),
     stdDevImprovementMs: stdDelta !== null ? round1(-stdDelta) : null,
     offsetImprovementMs: offsetDelta !== null ? round1(-offsetDelta) : null,
     bpmDelta: halfSplitDelta(bpms, 2),
     subdivisions,
+    restSubdivisions,
     weakestSubdivision,
   };
 }
 
 function buildTimingProfile(chron: readonly PracticeActivityEntry[]): TimingDiagnosticProfile | null {
-  const timingEntries = chron.filter((e) => e.metrics.avgTimingOffsetMs !== undefined);
+  const allTimingEntries = chron.filter((e) => e.metrics.avgTimingOffsetMs !== undefined);
+  const timingEntries = filterSubstantiveRhythmEntries(allTimingEntries);
   if (timingEntries.length === 0) return null;
 
   const offsets = timingEntries.map((e) => e.metrics.avgTimingOffsetMs!);

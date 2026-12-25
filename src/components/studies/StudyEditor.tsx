@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { normalizeAdvancedHeatmapSettings } from '../../domain/advancedHeatmap';
 import { DEFAULT_CHORD_SPEC } from '../../domain/chordCatalog';
 import {
-  deleteStudy, duplicateStudy, getMaterials, makeMetronome, makeRhythm, materialHeader, newId,
+  deleteStudy, duplicateStudy, getMaterials, makeMetronome, makeRhythm, makeSong, materialHeader, newId,
   reviseStudy, validateMaterial, validateStudy, type Material, type Study, type StudyRevision, type View,
 } from '../../domain/studies';
+import { createStudyBlock } from '../../domain/linkedWorkouts';
 import { blankTab } from '../../domain/studyTab';
 import { retuneStudy } from '../../domain/studyTuning';
 import { useI18n } from '../../i18n/useI18n';
@@ -18,7 +19,7 @@ import { Button, Card, ModalDialog } from '../ui/Primitives';
 import { dismissAppToast, showAppToast } from '../ui/AppToast';
 import { HarmonyFields, MelodyFields, NumberField, RhythmFields } from './StudyFields';
 import { indexOrganization, tagChanges, type OrganizationChange } from '../../domain/exerciseOrganization';
-import { TagPicker } from '../exercises/ExerciseOrganization';
+import { ExerciseFolderPicker, TagPicker } from '../exercises/ExerciseOrganization';
 import {
   attachModuleViews, detachModuleViews, moduleActiveViews, moduleKinds as kinds, moduleLabels as types,
   newBlankStudy, savedViewChoices, viewOwner, type ViewChoices,
@@ -28,6 +29,7 @@ import { StudyIconPicker } from './StudyIconPicker';
 import { StudyMetronomeEditor } from './StudyMetronome';
 import { SequenceVoicings } from '../chords/SequenceVoicings';
 import { StudyPlayer, type StudyPlayerControls } from './StudyPlayer';
+import { SongFields } from './SongFields';
 import { TabFields } from './TabFields';
 import styles from './Study.module.css';
 
@@ -62,22 +64,43 @@ function snapshot(study: Study) {
   return JSON.stringify({ ...study, views: [...study.views].sort() });
 }
 
-interface EditorProps { source?: Study; studies: Study[]; duplicate: boolean }
+interface EditorProps {
+  source?: Study;
+  studies: Study[];
+  duplicate: boolean;
+  addToRoutineId?: string;
+  returnToRoutineId?: string;
+  initialTitle?: string;
+}
 
-export default function StudyEditor({ source, studies, duplicate }: EditorProps) {
+export default function StudyEditor({
+  source,
+  studies,
+  duplicate,
+  addToRoutineId,
+  returnToRoutineId,
+  initialTitle,
+}: EditorProps) {
   const { t } = useI18n();
+  const folderSelectId = useId();
   const { setGuard, guardAction } = useNavigationGuard();
-  const { data, saveStudies, organize } = usePractice();
+  const { data, saveStudies, organize, upsertCustomWorkout } = usePractice();
   const { instrument } = useWorkspaceMode();
   const navigate = useNavigate();
+  const routineId = addToRoutineId ?? returnToRoutineId;
+  const targetRoutine = routineId ? data.customWorkouts.find((w) => w.id === routineId) : undefined;
   const moduleButtons = useRef<Partial<Record<Kind, HTMLButtonElement | null>>>({});
   const [paused, setPaused] = useState<Partial<Record<Kind, DetachedModule>>>({});
   const freshSnapshots = useRef<Partial<Record<Kind, string>>>({});
   const undoToasts = useRef(new Map<Kind, number>());
   const previewControls = useRef<StudyPlayerControls>(null);
   const focusModule = useRef<Kind | null>(null);
-  const blank = (): Study => ({ ...newBlankStudy(instrument.id), tuning: data.guitarTuning,
-    strings: data.guitarTuning.midiNotes.map((_,i) => i+1) });
+  const blank = (): Study => ({
+    ...newBlankStudy(instrument.id),
+    title: initialTitle ? initialTitle.slice(0, 100) : '',
+    tuning: data.guitarTuning,
+    strings: data.guitarTuning.midiNotes.map((_,i) => i+1),
+  });
   const initialStudy = useMemo<Study>(
     () => !source ? blank() : duplicate
       ? { ...duplicateStudy(source, t('exercises.library.copy', { title: source.title }).slice(0,100)), template: false } : source,
@@ -96,13 +119,18 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   const [failed,setFailed] = useState(false);
   const [baselineJson, setBaselineJson] = useState(() => snapshot(initialStudy));
   const organization = useMemo(() => indexOrganization(data.exerciseOrganization), [data.exerciseOrganization]);
+  const [originalFolderId, setInitialFolderId] = useState(() => organization.locations.get(source?.id ?? study.id)?.id ?? '');
+  const [selectedFolderId, setSelectedFolderId] = useState(originalFolderId);
+  const initialFolderId = organization.canonical.get(originalFolderId)?.id ?? '';
+  const folderId = organization.canonical.get(selectedFolderId)?.id ?? '';
   const [originalIds, setInitialTags] = useState(() => organization.tagsOf(source?.id ?? study.id).map(tag => tag.id));
   const [selectedIds, setTags] = useState(originalIds);
   const initialTags = useMemo(() => organization.canonicalTags(originalIds), [organization, originalIds]);
   const tags = useMemo(() => organization.canonicalTags(selectedIds), [organization, selectedIds]);
   const musicChanged = useMemo(() => snapshot(study) !== baselineJson, [baselineJson, study]);
   const hasPausedEdits = useMemo(() => Object.values(paused).some(entry => entry?.edited), [paused]);
-  const dirty = musicChanged || hasPausedEdits
+  const folderChanged = initialFolderId !== folderId;
+  const dirty = musicChanged || hasPausedEdits || folderChanged
     || initialTags.length !== tags.length || tags.some(id => !initialTags.includes(id));
   const persist = useCallback(async (row: StudyRevision, assignment?: OrganizationChange) => {
     setSaving(true);
@@ -131,28 +159,44 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   const valid = validateStudy({ ...study, title: study.title || '…' });
   const close = useCallback(() => {
     setGuard(null);
-    navigate('/exercises', { replace: true });
-  }, [navigate, setGuard]);
+    if (routineId && targetRoutine) {
+      navigate(`/workouts?id=${encodeURIComponent(routineId)}`, { replace: true });
+    } else {
+      navigate('/exercises', { replace: true });
+    }
+  }, [navigate, routineId, setGuard, targetRoutine]);
   const saveStudy = useCallback(async (asCopy = false, closeAfter = true) => {
     if (!valid || !study.title.trim()) { setWarning(true); return false; }
     const copy = asCopy || duplicate || !source;
     const value = asCopy ? duplicateStudy(study,study.title) : study;
-    const assignment = tagChanges(value.id, copy ? [] : initialTags, tags);
+    const baseTags = tagChanges(value.id, copy ? [] : initialTags, tags);
+    const assignment: OrganizationChange = {
+      ...baseTags,
+      ...(folderChanged || (copy && folderId) ? { folderId: folderId || null } : {}),
+    };
+    let savedStudyValue: Study = value;
     if (!copy && !musicChanged) {
       organize(assignment);
     } else {
       // Never revive a historical free-text category when copying a template.
       const row = reviseStudy(copy ? { ...value, category: '' } : value, library);
       if (!await persist(row, assignment)) return false;
+      if (row.value?.kind === 'study') savedStudyValue = row.value;
+    }
+    if (addToRoutineId && targetRoutine && copy) {
+      const block = { ...createStudyBlock(savedStudyValue), updatedAt: new Date().toISOString() };
+      upsertCustomWorkout({ ...targetRoutine, blocks: [...targetRoutine.blocks, block] });
+      showAppToast({ tone: 'success', message: t('builder.addedToWorkout', { name: targetRoutine.name }) });
     }
     dismissUndos();
     freshSnapshots.current = {};
     setPaused({});
+    setInitialFolderId(folderId);
     setInitialTags(tags);
     setBaselineJson(snapshot(study));
     if (closeAfter) close();
     return true;
-  }, [close, dismissUndos, duplicate, initialTags, library, musicChanged, organize, persist, source, study, tags, valid]);
+  }, [addToRoutineId, close, dismissUndos, duplicate, folderChanged, folderId, initialTags, library, musicChanged, organize, persist, source, study, t, tags, targetRoutine, upsertCustomWorkout, valid]);
   const commit = useCallback((asCopy = false) => saveStudy(asCopy, true), [saveStudy]);
 
   useEffect(() => {
@@ -169,12 +213,13 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
         dismissUndos();
         freshSnapshots.current = {};
         setPaused({});
+        setSelectedFolderId(initialFolderId);
         setTags(initialTags);
         setBaselineJson(snapshot(study));
       },
     });
     return () => setGuard(null);
-  }, [dirty, dismissUndos, initialTags, saveStudy, setGuard, stale, study, t]);
+  }, [dirty, dismissUndos, initialFolderId, initialTags, saveStudy, setGuard, stale, study, t]);
 
   // Wait for the cards to settle before scrolling the focused picker clear of the navigation.
   useLayoutEffect(() => {
@@ -227,6 +272,7 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
       case 'scale': return { ...header, kind, settings: normalizeAdvancedHeatmapSettings(data.exercisePrefs.scaleExplorer) };
       case 'tab': return blankTab(study,title);
       case 'metronome': return makeMetronome(instrument.id, title, data.metronomeSound);
+      case 'song': return makeSong(instrument.id, title);
     }
   };
   const attach = (material: Material) => {
@@ -352,6 +398,7 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
       case 'tab': return <TabFields study={study} onChange={attach}/>;
       case 'metronome': return <StudyMetronomeEditor study={study} value={m} onChange={attach} />;
       case 'scale': return <AdvancedHeatmapFields value={m.settings} onChange={settings => attach({ ...m,settings })}/>;
+      case 'song': return <SongFields value={m} onChange={attach} />;
     }
   };
   const setView = (view: View, visible: boolean) => {
@@ -439,10 +486,15 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
         <ModuleBadges study={study} />
       </div>
       <div className={styles.row}>
-        <Button onClick={() => guardAction(close)}>{t('common.cancel')}</Button>
+        <Button onClick={() => guardAction(close)}>{t(routineId && targetRoutine ? 'builder.backToRoutine' : 'common.cancel')}</Button>
         <Button variant="primary" icon="check" disabled={saving} onClick={() => void commit(stale)}>{t(stale ? 'rig.saveAsNew' : 'common.save')}</Button>
       </div>
     </div>
+    {targetRoutine && (
+      <p className={styles.note} role="status">
+        {t(addToRoutineId ? 'builder.willAddToRoutine' : 'builder.editingFromRoutine', { name: targetRoutine.name })}
+      </p>
+    )}
     {stale && <p role="alert">{t('study.stale')}</p>}
     {failed && <p role="alert">{t('study.saveFailed')}</p>}
     {(!valid || (warning && !study.title.trim())) && <p role="alert">{t('study.invalid')}</p>}
@@ -455,19 +507,32 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
               onChange={e => update({ template: e.target.checked })}/>{t('study.saveAsTemplate')}</label>
           </div>
           <div className={styles.formRow}>
-            {!source && <label className={styles.field}>{t('study.template')}
-              <select value={template} onChange={e => {
-                const nextId = e.target.value;
-                if (dirty) {
-                  setPendingTemplateId(nextId);
-                } else {
-                  applyTemplateSelection(nextId);
-                }
-              }}>
-                <option value="">{t('study.blank')}</option>
-                {templates.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
-              </select>
-            </label>}
+            {!source ? (
+              <div className={styles.metaGrid}>
+                <label className={styles.field}>{t('study.template')}
+                  <select value={template} onChange={e => {
+                    const nextId = e.target.value;
+                    if (dirty) {
+                      setPendingTemplateId(nextId);
+                    } else {
+                      applyTemplateSelection(nextId);
+                    }
+                  }}>
+                    <option value="">{t('study.blank')}</option>
+                    {templates.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
+                  </select>
+                </label>
+                <div className={styles.field}>
+                  <label htmlFor={folderSelectId} className={styles.fieldLabel}>{t('study.folder')}</label>
+                  <ExerciseFolderPicker selectId={folderSelectId} compact folders={organization.folders} value={folderId} onChange={setSelectedFolderId} />
+                </div>
+              </div>
+            ) : (
+              <div className={styles.field}>
+                <label htmlFor={folderSelectId} className={styles.fieldLabel}>{t('study.folder')}</label>
+                <ExerciseFolderPicker selectId={folderSelectId} compact folders={organization.folders} value={folderId} onChange={setSelectedFolderId} />
+              </div>
+            )}
             <div className={styles.titleRow}>
               <StudyIconPicker study={study} onChange={icon => update({ icon })} />
               <label className={styles.field}>{t('builder.exerciseTitle')}

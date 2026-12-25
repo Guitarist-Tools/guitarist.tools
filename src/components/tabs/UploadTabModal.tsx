@@ -89,9 +89,9 @@ const TRACK_ROLE_OPTIONS: readonly TrackRoleOption[] = [
   { value: 'custom', label: 'settings.tuning.custom', defaultName: 'Custom Track', icon: 'tune' },
 ];
 
-function formatFolderOptionPath(root: string, folders: readonly TabFolder[], folderId: string): string {
+function formatFolderOptionPath(folders: readonly TabFolder[], folderId: string): string {
   const trail = getFolderBreadcrumbs(folders, folderId);
-  return [root, ...trail.map((f) => f.name)].join(' / ');
+  return trail.map((f) => f.name).join(' / ');
 }
 
 export interface UploadTabModalProps {
@@ -719,10 +719,10 @@ export function UploadTabModal({
             value={targetFolderId}
             onChange={(e) => setTargetFolderId(e.target.value)}
           >
-            <option value="">{t('tabs.myTabs')}</option>
+            <option value="">{t('tabs.noFolder')}</option>
             {folders.map((folder) => (
               <option key={folder.id} value={folder.id}>
-                {formatFolderOptionPath(t('tabs.myTabs'), folders, folder.id)}
+                {formatFolderOptionPath(folders, folder.id)}
               </option>
             ))}
           </select>

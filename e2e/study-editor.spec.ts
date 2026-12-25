@@ -77,7 +77,9 @@ test('author the 7/8 reference from blank and practice after a reload without in
   await expect(keyChange.getByRole('radio', { name: 'Up' })).toBeChecked();
   await field('Count-In · Bars').fill('0');
   await button('Save').first().click();
-  await expect(page.getByText('#Voice leading', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('listitem').filter({ hasText: 'Guide-tone displacement' }).getByText('#Voice leading', { exact: true }),
+  ).toBeVisible();
   await page.reload();
   await button('Guide-tone displacement').click();
   await expect(page.getByText('F · C',{exact:true})).toBeVisible();

@@ -44,7 +44,7 @@ test('MCP opens and reopens the editor over a filtered switcher in a narrow wind
   errors.assertClean();
 });
 
-test('MCP edits a saved tab in My Tabs and reuses the changed bar in an exercise', async ({ page }) => {
+test('MCP edits a saved tab in Tabs and reuses the changed bar in an exercise', async ({ page }) => {
   const errors = attachErrorWatchers(page);
   await gotoAppRoute(page, '#/tabs');
   const { data } = await call(page, 'list_tab_folders') as { data: { folders: { id: string; name: string }[] } };

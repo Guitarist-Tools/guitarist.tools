@@ -33,10 +33,10 @@ interface DriveModalsProps {
   onConfirmDelete: () => void;
 }
 
-function formatFolderPath(root: string, folders: readonly TabFolder[], folderId: string | null): string {
-  if (!folderId) return root;
+function formatFolderPath(noFolderLabel: string, folders: readonly TabFolder[], folderId: string | null): string {
+  if (!folderId) return noFolderLabel;
   const trail = getFolderBreadcrumbs(folders, folderId);
-  return [root, ...trail.map((f) => f.name)].join(' / ');
+  return trail.map((f) => f.name).join(' / ');
 }
 
 /** Native `<dialog>` modals for folder/tab naming and destructive delete confirmation. */
@@ -122,9 +122,9 @@ export function DriveModals({
             placeholder={nameLabel}
           />
         </label>
-        {nameModal?.mode === 'create-folder' && (
+        {nameModal?.mode === 'create-folder' && nameModal.parentId !== null && (
           <p className={styles.modalHint}>
-            {t('ui.folderPath')} <strong>{formatFolderPath(t('tabs.myTabs'), library.folders, nameModal.parentId)}</strong>
+            {t('ui.folderPath')} <strong>{formatFolderPath(t('tabs.noFolder'), library.folders, nameModal.parentId)}</strong>
           </p>
         )}
       </ModalDialog>
@@ -151,10 +151,10 @@ export function DriveModals({
             onChange={(e) => onChangeMoveFolderId(e.target.value || null)}
             aria-label={t('ui.folderPath')}
           >
-            <option value="">{t('tabs.myTabs')}</option>
+            <option value="">{t('tabs.noFolder')}</option>
             {validMoveFolders.map((folder) => (
               <option key={folder.id} value={folder.id}>
-                {formatFolderPath(t('tabs.myTabs'), library.folders, folder.id)}
+                {formatFolderPath(t('tabs.noFolder'), library.folders, folder.id)}
               </option>
             ))}
           </select>

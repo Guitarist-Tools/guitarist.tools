@@ -103,22 +103,24 @@ test.describe('Batch 3 Audit Regressions (AUD-010..AUD-015)', () => {
         s.setProperty('--android-safe-right', '59px');
       });
 
-    // AUD-013: Workouts canvasCard stays position: static and never covers "Add exercises and songs"
+    // AUD-013: Workouts canvasCard stays position: static and Browse Library modal opens cleanly on phone landscape
     await gotoAppRoute(page, '#/workouts');
     await injectInsets();
     const canvasCard = page.locator('[class*="canvasCard"]').first();
     await expect(canvasCard).toBeVisible();
     await expect(canvasCard).toHaveCSS('position', 'static');
 
-    const addBtn = page.locator('summary', { hasText: /Add exercises and songs/i });
-    await addBtn.click();
-    await expect(page.getByRole('searchbox').last()).toBeVisible();
-
+    const canvasTopBefore = (await canvasCard.boundingBox())!.y;
     await page.evaluate(() => window.scrollTo({ top: 260, behavior: 'instant' }));
-    const [canvasBox, addBox] = await Promise.all([canvasCard.boundingBox(), addBtn.boundingBox()]);
-    expect(canvasBox).not.toBeNull();
-    expect(addBox).not.toBeNull();
-    expect(canvasBox!.y + canvasBox!.height).toBeLessThanOrEqual(addBox!.y + 2);
+    const canvasTopAfter = (await canvasCard.boundingBox())!.y;
+    expect(canvasTopAfter).toBeLessThan(canvasTopBefore);
+
+    await page.getByRole('button', { name: /Browse Library/i }).first().click();
+    const libDialog = page.getByRole('dialog', { name: /Add exercises and songs/i });
+    await expect(libDialog).toBeVisible();
+    await expect(libDialog.getByRole('searchbox').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(libDialog).toBeHidden();
 
     // AUD-014: Phone landscape RigPresetCatalogModal uses capped --landscape-safe-top instead of losing 59px
     await gotoAppRoute(page, '#/rig-builder');

@@ -59,6 +59,10 @@ describe('workout links to the exercise library', () => {
     expect(advanced.some((item) => item.id === 'study-guitar-heatmap')).toBe(true);
     expect(advanced.find((item) => item.id === revision.id)?.study).toEqual(revision.value);
     expect(presets('bass', 'advanced').some((item) => item.id === revision.id)).toBe(false);
+    // Legacy non-configurable presets are excluded from Builder pickers in all modes.
+    for (const list of [classic, advanced, presets('bass', 'classic'), presets('bass', 'advanced')]) {
+      expect(list.some((item) => item.id === 'timer' || item.id === 'song')).toBe(false);
+    }
   });
 
   it('keeps incompatible and mixed workouts intact in Classic, even with a saved Today selection', () => {

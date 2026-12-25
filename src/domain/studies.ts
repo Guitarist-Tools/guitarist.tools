@@ -8,7 +8,7 @@ import { studyProgression } from './studyProgressions';
 import { DEFAULT_GUIDE_TONES } from './guideTones';
 import { getDefaultTuningForInstrument } from './tuning';
 import type { ChordSequence } from './chordSequence';
-import type { Material, Study, StudyLibrary, StudyRevision, Pulse, TabMaterial, RhythmMaterial, HarmonyMaterial, MetronomeMaterial, Fraction } from './studyTypes';
+import type { Material, Study, StudyLibrary, StudyRevision, Pulse, TabMaterial, RhythmMaterial, HarmonyMaterial, MetronomeMaterial, SongMaterial, Fraction } from './studyTypes';
 import { validateMaterial, validateStudy } from './studyValidation';
 
 export * from './studyTypes';
@@ -37,6 +37,18 @@ export function newStudy(instrument: InstrumentFamily, id = newId()): Study {
 export function makeRhythm(study: Study, title: string, count = 8, duration: Fraction = [1, 8]): RhythmMaterial {
   return { ...materialHeader(study.instrument, title), kind: 'rhythm',
     steps: Array.from({ length: count }, () => ({ duration, action: 'play' })) };
+}
+
+export const STUDY_MATERIAL_KINDS = ['rhythm', 'harmony', 'melody', 'scale', 'tab', 'metronome', 'song'] as const;
+
+export function makeSong(instrument: InstrumentFamily, title: string): SongMaterial {
+  return {
+    ...materialHeader(instrument, title),
+    kind: 'song',
+    playbackRate: 1,
+    autoLoop: false,
+    autoCountIn: false,
+  };
 }
 
 export function makeMetronome(instrument: InstrumentFamily, title: string, sound: MetronomeSound): MetronomeMaterial {
@@ -77,7 +89,7 @@ export function reviseStudy(value: Study | Material, library: StudyLibrary = [])
   const snapshot = structuredClone({ ...value, title: value.title.trim(), revision: row.revision });
   if (snapshot.kind === 'study') {
     const prior = library.find(entry => entry.revision === value.revision)?.value;
-    for (const kind of ['rhythm','harmony','melody','scale','tab','metronome'] as const) {
+    for (const kind of STUDY_MATERIAL_KINDS) {
       const pin = snapshot[kind];
       if (!pin) continue;
       const saved = library.find(entry => entry.id === pin.id && entry.revision === pin.revision)?.value;
@@ -105,7 +117,7 @@ export function duplicateStudy<T extends Study | Material>(value: T, title: stri
     ...materialHeader(value.instrument, title, newId(value.kind === 'study' ? 'custom' : 'material')),
   };
   if (copy.kind === 'study') {
-    for (const kind of ['rhythm', 'harmony', 'melody', 'scale', 'tab', 'metronome'] as const) {
+    for (const kind of STUDY_MATERIAL_KINDS) {
       const pin = copy[kind];
       if (!pin) continue;
       // Inline revisions (stamped `rev-...-<kind>` by reviseStudy) belong to the source study;

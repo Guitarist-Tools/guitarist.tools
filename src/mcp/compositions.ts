@@ -1,7 +1,7 @@
 import { DEFAULT_ADVANCED_HEATMAP } from '../domain/advancedHeatmap';
 import { hiddenExerciseIds } from '../domain/exerciseLibrary';
 import {
-  duplicateStudy, fromSequence, getMaterials, getStudies, makeMetronome, materialHeader, mergeStudies, newStudy,
+  duplicateStudy, fromSequence, getMaterials, getStudies, makeMetronome, makeSong, materialHeader, mergeStudies, newStudy,
   reviseStudy, validateMaterial, validateStudy,
   type Material, type Study, type TabMaterial,
 } from '../domain/studies';
@@ -25,6 +25,7 @@ const materialFields = {
   scale: ['settings'],
   metronome: ['note', 'accent', 'sound', 'overrides', 'groupsByMeter'],
   tab: ['tuning', 'capo', 'bpm', 'bars', 'source'],
+  song: ['trackJobId', 'strictTrackJobId', 'songTitle', 'artist', 'sourceBpm', 'playbackRate', 'sectionQuery', 'sectionRange', 'autoLoop', 'autoCountIn'],
 } as const;
 const kinds = Object.keys(materialFields) as Material['kind'][];
 const headerKeys = ['kind', 'version', 'instrument', 'title', 'revision', 'id', 'basedOnRevision'];
@@ -104,7 +105,7 @@ function deepEqualJson(a: unknown, b: unknown): boolean {
 function buildMaterial(context: ToolContext, input: Fields, base?: Material): Material {
   const kind = base?.kind ?? input.kind;
   if (!kinds.some((key) => key === kind) || (input.kind !== undefined && input.kind !== kind)) {
-    throw new McpToolError('Choose a material kind from rhythm, harmony, melody, scale, tab or metronome.');
+    throw new McpToolError('Choose a material kind from rhythm, harmony, melody, scale, tab, metronome or song.');
   }
   const name = kind as Material['kind'];
   assertArgumentKeys(input, [...headerKeys, ...materialFields[name]]);
@@ -120,6 +121,7 @@ function buildMaterial(context: ToolContext, input: Fields, base?: Material): Ma
   }
   let original = base;
   if (name === 'metronome' && !base) original = makeMetronome(instrument, '', context.data.metronomeSound);
+  if (name === 'song' && !base) original = makeSong(instrument, '');
   if (sequenceId !== undefined) {
     if (fields.sequence !== undefined) throw new McpToolError('Supply sequenceId or sequence.');
     const sequence = context.data.chordSequences.find((item) => item.id === sequenceId);

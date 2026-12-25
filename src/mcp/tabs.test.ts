@@ -61,8 +61,8 @@ describe('MCP My Tabs', () => {
     const saved = state;
     expect(await run('create_tab', args)).toEqual(doc);
     expect(state).toBe(saved);
-    await expect(run('read_tab', { tabId: 'builder:starter-tab-gallop' })).rejects.toThrow(/My Tabs/);
-    await expect(run('read_tab', { tabId: 'tabs:legacy:track' })).rejects.toThrow(/My Tabs/);
+    await expect(run('read_tab', { tabId: 'builder:starter-tab-gallop' })).rejects.toThrow(/Tabs/);
+    await expect(run('read_tab', { tabId: 'tabs:legacy:track' })).rejects.toThrow(/Tabs/);
   });
 
   it('preserves a folder hidden by Advanced unless explicitly moved', async () => {

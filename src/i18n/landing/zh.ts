@@ -176,7 +176,7 @@ export const landingZh: LandingDictionary = {
   'mock.songs.stemVocals': '人声',
   'mock.songs.stemDrums': '鼓组',
   'mock.songs.stemBass': '贝斯',
-  'mock.tabs.myTabs': '我的曲谱',
+  'mock.tabs.myTabs': '曲谱',
   'mock.tabs.docTitle': 'E 小调五声音阶推弦与连音',
   'mock.tabs.export': '导出',
   'mock.tabs.saved': '已保存',

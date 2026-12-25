@@ -170,18 +170,29 @@ export function TagPicker({ selected, change }: { selected: string[]; change: (i
   </div>;
 }
 
-export function ExerciseFolderPicker({ folders, value, onChange, autoFocus, disabled, selectId }: {
+export function ExerciseFolderPicker({ folders, value, onChange, autoFocus, disabled, selectId, compact = false }: {
   folders: NamedItem[]; value: string; onChange: (id: string) => void;
-  autoFocus?: boolean; disabled?: boolean; selectId?: string;
+  autoFocus?: boolean; disabled?: boolean; selectId?: string; compact?: boolean;
 }) {
   const { t } = useI18n();
   const [creating, setCreating] = useState(false);
-  return <div className={styles.row}>
+  return <div className={compact ? styles.compactRow : styles.row}>
     <select id={selectId} disabled={disabled} autoFocus={autoFocus} aria-label={selectId ? undefined : t('ui.folderPath')} value={value} onChange={e => onChange(e.target.value)}>
       <option value="">{t('organize.unfiled')}</option>
       {folders.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
     </select>
-    <Button disabled={disabled} size="sm" icon="create_new_folder" onClick={() => setCreating(true)}>{t('ui.createFolder')}</Button>
+    {compact ? (
+      <Button
+        disabled={disabled}
+        size="sm"
+        icon="create_new_folder"
+        aria-label={t('ui.createFolder')}
+        title={t('ui.createFolder')}
+        onClick={() => setCreating(true)}
+      />
+    ) : (
+      <Button disabled={disabled} size="sm" icon="create_new_folder" onClick={() => setCreating(true)}>{t('ui.createFolder')}</Button>
+    )}
     {creating && <EditName kind="folder" close={() => setCreating(false)} created={onChange} />}
   </div>;
 }

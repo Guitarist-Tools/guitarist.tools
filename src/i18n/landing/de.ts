@@ -178,7 +178,7 @@ export const landingDe: LandingDictionary = {
   'mock.songs.stemVocals': 'Gesang',
   'mock.songs.stemDrums': 'Schlagzeug',
   'mock.songs.stemBass': 'Bass',
-  'mock.tabs.myTabs': 'Meine Tabs',
+  'mock.tabs.myTabs': 'Tabs',
   'mock.tabs.docTitle': 'E-Moll-Pentatonik Bend & Legato',
   'mock.tabs.export': 'Exportieren',
   'mock.tabs.saved': 'Gespeichert',

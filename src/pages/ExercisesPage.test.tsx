@@ -246,15 +246,32 @@ vi.mock('../state/useWorkspaceMode', () => ({
 
 vi.mock('../components/exercises/ExerciseOrganization', () => ({
   ExerciseFilters: () => null,
+  ExerciseFolderPicker: () => null,
+  TagPicker: () => null,
+}));
+
+vi.mock('../components/exercises/ExerciseLibrarySidebar', () => ({
+  EXERCISE_DRAG_MIME: 'application/x-gt-exercise-id',
+  ExerciseLibrarySidebar: () => null,
 }));
 
 vi.mock('../components/exercises/useExerciseFilter', () => ({
   useExerciseFilter: () => ({
+    scope: 'all',
+    folder: '',
+    tags: [],
+    modules: [],
+    active: false,
+    clearAll: () => undefined,
     matches: () => true,
     index: {
       keywords: () => '',
       tagsOf: () => [],
       locations: new Map(),
+      folders: [],
+      tags: [],
+      canonical: new Map(),
+      members: new Map(),
     },
   }),
 }));
@@ -265,6 +282,14 @@ vi.mock('../components/exercises/ExerciseActions', () => ({
 
 vi.mock('../components/exercises/ExerciseNotes', () => ({
   ExerciseNotes: () => null,
+}));
+
+vi.mock('../components/builder/AddToWorkoutDialog', () => ({
+  AddToWorkoutDialog: () => null,
+}));
+
+vi.mock('../components/ui/MobileDisclosure', () => ({
+  MobileDisclosure: ({ children }: { children: ReactNode }) => children,
 }));
 
 vi.mock('../components/ui/PageHeader', () => ({

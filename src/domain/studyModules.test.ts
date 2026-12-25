@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CHORD_SPEC } from './chordCatalog';
-import { makeRhythm, materialHeader, type Study } from './studies';
+import { duplicateStudy, makeRhythm, makeSong, materialHeader, reviseStudy, type Study } from './studies';
+import { studyIcon } from './studyIcons';
+import { validateMaterial, validateStudy } from './studyValidation';
 import {
-  attachModuleViews, detachModuleViews, moduleActiveViews, newBlankStudy, savedViewChoices, viewOwner,
+  attachModuleViews, detachModuleViews, isBlankStudy, moduleActiveViews, newBlankStudy, savedViewChoices, viewOwner,
   type ViewChoices,
 } from './studyModules';
 import { blankTab } from './studyTab';
@@ -78,5 +80,35 @@ describe('exercise module displays', () => {
     expect(detachModuleViews(withMelody, 'melody', choices)).toEqual(['fretboard']);
     const withHarmony: Study = { ...blank, harmony, views: ['chart', 'fretboard'] };
     expect(detachModuleViews(withHarmony, 'harmony', choices)).toEqual(['fretboard']);
+  });
+
+  it('validates, versions, duplicates, and classifies SongMaterial studies', () => {
+    const song = {
+      ...makeSong('guitar', 'Hangar 18'),
+      trackJobId: 'job-123',
+      strictTrackJobId: true,
+      songTitle: 'Hangar 18',
+      artist: 'Megadeth',
+      sourceBpm: 132,
+      playbackRate: 0.75,
+      sectionQuery: 'Solo',
+      sectionRange: { startTime: 10, endTime: 42 },
+      autoLoop: true,
+      autoCountIn: true,
+    };
+    expect(validateMaterial(song)).toBe(true);
+    expect(validateMaterial({ ...song, playbackRate: 5 })).toBe(false);
+    expect(validateMaterial({ ...song, sectionRange: { startTime: 42, endTime: 10 } })).toBe(false);
+
+    const study: Study = { ...blank, title: 'Solo Practice', song };
+    expect(validateStudy(study)).toBe(true);
+    expect(isBlankStudy(study)).toBe(false);
+    expect(studyIcon(study)).toBe('album');
+
+    const revised = reviseStudy(study, []);
+    expect(revised.value?.kind).toBe('study');
+    const copy = duplicateStudy(revised.value as Study, 'Solo Practice Copy');
+    expect(copy.song?.revision).toBe(`${song.id}-v1`);
+    expect(copy.song?.trackJobId).toBe('job-123');
   });
 });

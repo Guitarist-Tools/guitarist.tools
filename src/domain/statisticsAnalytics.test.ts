@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseBackup, serializeBackup } from './backup';
 import { DEFAULT_EXERCISE_PREFS } from './exercisePrefs';
 import { getExerciseStats, getPracticeStreak, getWeeklyMinutes } from './progress';
+import { newStudy, reviseStudy } from './studies';
 import { getRhythmBpmId, getRhythmPattern } from './rhythm';
 import {
   normalizePracticeActivities,
@@ -408,5 +409,21 @@ describe('statisticsAnalytics engine', () => {
     expect(getPracticeStreak(normalized.sessions, now)).toBe(1);
     expect(getWeeklyMinutes(normalized.sessions, now)).toBe(7);
     expect(getExerciseStats('gallop', normalized.bpmLogs).bestBpm).toBe(132);
+  });
+
+  it('resolves titles for manual-only and deleted modular study BPM logs', () => {
+    const liveStudy = reviseStudy({ ...newStudy('guitar', 'custom-live'), title: 'Odd-meter vamp' }, []);
+    const records = buildUnifiedBpmRecords(
+      [
+        { id: 'b1', exerciseId: 'custom-live', bpm: 108, subdivision: 2, dateIso: '2026-12-20T10:00:00.000Z' },
+        { id: 'b2', exerciseId: 'custom-deleted', bpm: 96, subdivision: 1, dateIso: '2026-12-21T10:00:00.000Z', note: 'Deleted étude' },
+      ],
+      [],
+      [],
+      'Gallop & Rhythm Sync',
+      [liveStudy],
+    );
+    expect(records.find((r) => r.exerciseId === 'custom-live')?.title).toBe('Odd-meter vamp');
+    expect(records.find((r) => r.exerciseId === 'custom-deleted')?.title).toBe('Deleted étude');
   });
 });

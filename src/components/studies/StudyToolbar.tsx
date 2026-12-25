@@ -30,6 +30,13 @@ interface ReaderControls {
   readonly onGoToStart: () => void;
 }
 
+interface BpmLogControl {
+  readonly bpm: number;
+  readonly logged: boolean;
+  readonly bestBpm: number | null;
+  readonly onLog: () => void;
+}
+
 export interface StudyToolbarProps {
   readonly running: boolean;
   readonly canStop: boolean;
@@ -48,6 +55,7 @@ export interface StudyToolbarProps {
   readonly onToggleControls?: () => void;
   readonly tempoInput: ReactNode;
   readonly metronomeButton: ReactNode;
+  readonly bpmLog?: BpmLogControl;
   readonly mix?: MixControls;
   readonly readerControls?: ReaderControls;
   readonly showCreateExercise: boolean;
@@ -179,6 +187,7 @@ export interface MobileStudyControlsPanelProps {
   readonly tempoInput: ReactNode;
   readonly metronomeButton: ReactNode;
   readonly metronomePanel?: ReactNode;
+  readonly bpmLog?: BpmLogControl;
   readonly mix?: MixControls;
   readonly readerControls?: ReaderControls;
   readonly showCreateExercise: boolean;
@@ -208,6 +217,7 @@ export const MobileStudyControlsPanel = memo(function MobileStudyControlsPanel({
   tempoInput,
   metronomeButton,
   metronomePanel,
+  bpmLog,
   mix,
   readerControls,
   showCreateExercise,
@@ -266,6 +276,19 @@ export const MobileStudyControlsPanel = memo(function MobileStudyControlsPanel({
       />
 
       {tempoInput}
+      {bpmLog && (
+        <button
+          type="button"
+          className={`${mobilePrimitives.tbBtn} ${mobilePrimitives.fullActionBtn}`}
+          title={bpmLog.bestBpm ? `${t('metronome.logBpm', { bpm: bpmLog.bpm })} (${bpmLog.bestBpm})` : undefined}
+          onClick={bpmLog.onLog}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            {bpmLog.logged ? 'check' : 'bookmark_add'}
+          </span>
+          <span>{bpmLog.logged ? t('metronome.logged') : t('metronome.logBpm', { bpm: bpmLog.bpm })}</span>
+        </button>
+      )}
       <CountInToggleButton countInBars={countInBars} onToggleCountIn={onToggleCountIn} fullWidth />
 
       {(mix || metronomePanel) && (
@@ -339,6 +362,7 @@ function DesktopStudyToolbar({
   effectiveTempo,
   tempoInput,
   metronomeButton,
+  bpmLog,
   mix,
   readerControls,
   showCreateExercise,
@@ -445,6 +469,19 @@ function DesktopStudyToolbar({
             ))}
           </div>
         </div>
+        {bpmLog && (
+          <button
+            type="button"
+            className={styles.tbBtn}
+            title={bpmLog.bestBpm ? `${t('metronome.logBpm', { bpm: bpmLog.bpm })} (${bpmLog.bestBpm})` : undefined}
+            onClick={bpmLog.onLog}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              {bpmLog.logged ? 'check' : 'bookmark_add'}
+            </span>
+            <span>{bpmLog.logged ? t('metronome.logged') : t('metronome.logBpm', { bpm: bpmLog.bpm })}</span>
+          </button>
+        )}
       </div>
 
       {/* Group 3 — Contextual Actions */}

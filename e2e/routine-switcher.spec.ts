@@ -172,16 +172,16 @@ test('Today finds a song by artist and opens the routine without changing the ac
   await expect(page.getByRole('button', { name: 'Use Today' })).toBeVisible();
 });
 
-test('closing the switcher preserves the exercise filter and scope', async ({ page }) => {
-  const palette = page.getByRole('searchbox', { name: 'Search exercises', exact: true });
-  await palette.fill('displacement');
+test('closing the switcher keeps quick add ready on the selected routine', async ({ page }) => {
+  const quickAdd = page.getByRole('combobox', { name: 'Quick add exercise or song…' });
+  await quickAdd.fill('displacement');
   const { toggle, search } = switcher(page);
   await toggle.click();
-  await expect(palette).toBeHidden();
   await search.fill('repertoire');
   await search.press('Enter');
-  await expect(palette).toHaveValue('displacement');
-  await expect(page.getByRole('button', { name: /Add · Rhythmic Displacement/ })).toBeVisible();
+  await expect(quickAdd).toBeVisible();
+  await quickAdd.click();
+  await expect(page.getByRole('option', { name: /Rhythmic Displacement/ })).toBeVisible();
 });
 
 test.describe('phone', () => {

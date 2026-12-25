@@ -5,6 +5,7 @@ export type ViewChoices = Partial<Record<View, boolean>>;
 export const moduleLabels = {
   rhythm: 'tabs.rhythm', harmony: 'exercises.library.progression', melody: 'study.melody',
   scale: 'tools.scaleExplorer', tab: 'tabs.title', metronome: 'tools.metronome',
+  song: 'stats.source.song',
 } as const satisfies Record<ModuleKind, string>;
 export const moduleKinds = Object.keys(moduleLabels) as ModuleKind[];
 export const moduleViews: Partial<Record<ModuleKind, View>> = {

@@ -20,6 +20,7 @@ const ICON_LABEL_KEYS: Record<StudyIcon, TranslationKey> = {
   piano: 'study.icon.piano',
   grid_on: 'study.icon.grid_on',
   graphic_eq: 'study.icon.graphic_eq',
+  album: 'stats.source.song',
 };
 
 interface Props {

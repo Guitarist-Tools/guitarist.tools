@@ -178,7 +178,7 @@ export const landingFr: LandingDictionary = {
   'mock.songs.stemVocals': 'Voix',
   'mock.songs.stemDrums': 'Batterie',
   'mock.songs.stemBass': 'Basse',
-  'mock.tabs.myTabs': 'Mes tablatures',
+  'mock.tabs.myTabs': 'Tablatures',
   'mock.tabs.docTitle': 'Pentatonique en Mi mineur · Bend & Legato',
   'mock.tabs.export': 'Exporter',
   'mock.tabs.saved': 'Enregistré',

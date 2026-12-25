@@ -120,10 +120,10 @@ function TabReader({ doc, onEdit, onBack, onCreateExercise }: {
   </div>;
 }
 
-function formatFolderPath(folders: readonly TabFolder[], folderId: string | null, root: string): string {
-  if (!folderId) return root;
+function formatFolderPath(folders: readonly TabFolder[], folderId: string | null, noFolderLabel: string): string {
+  if (!folderId) return noFolderLabel;
   const trail = getFolderBreadcrumbs(folders, folderId);
-  return [root, ...trail.map((f) => f.name)].join(' / ');
+  return trail.map((f) => f.name).join(' / ');
 }
 
 export default function TabBuilderPage() {
@@ -722,10 +722,10 @@ export default function TabBuilderPage() {
                   onChange={(e) => updateDraftTab((cur) => ({ ...cur, folderId: e.target.value || null }))}
                   aria-label={t('ui.folderPath')}
                 >
-                  <option value="">{t('tabs.myTabs')}</option>
+                  <option value="">{t('tabs.noFolder')}</option>
                   {library.folders.map((f) => (
                     <option key={f.id} value={f.id}>
-                      {formatFolderPath(library.folders, f.id, t('tabs.myTabs'))}
+                      {formatFolderPath(library.folders, f.id, t('tabs.noFolder'))}
                     </option>
                   ))}
                 </select>
@@ -771,10 +771,10 @@ export default function TabBuilderPage() {
                   onChange={(e) => updateDraftTab((cur) => ({ ...cur, folderId: e.target.value || null }))}
                   aria-label={t('ui.folderPath')}
                 >
-                  <option value="">{t('tabs.myTabs')}</option>
+                  <option value="">{t('tabs.noFolder')}</option>
                   {library.folders.map((f) => (
                     <option key={f.id} value={f.id}>
-                      {formatFolderPath(library.folders, f.id, t('tabs.myTabs'))}
+                      {formatFolderPath(library.folders, f.id, t('tabs.noFolder'))}
                     </option>
                   ))}
                 </select>
@@ -859,7 +859,7 @@ export default function TabBuilderPage() {
       ? t('tabs.starred')
       : breadcrumbs.length > 0
         ? breadcrumbs[breadcrumbs.length - 1]!.name
-        : t('tabs.myTabs');
+        : t('tabs.allTabs');
 
   const driveSheetActions: MobileSheetAction[] = [
     {
@@ -876,7 +876,7 @@ export default function TabBuilderPage() {
     },
     {
       id: 'starred-toggle',
-      label: activeView.kind === 'starred' ? t('tabs.myTabs') : t('tabs.starred'),
+      label: activeView.kind === 'starred' ? t('tabs.allTabs') : t('tabs.starred'),
       icon: activeView.kind === 'starred' ? 'folder' : 'star',
       onSelect: () => {
         setActiveView(
@@ -953,60 +953,62 @@ export default function TabBuilderPage() {
 
         <div className={styles.driveMain}>
           <div className={styles.driveTopBar}>
-            <nav className={styles.breadcrumbs} aria-label={t('ui.folderPath')}>
-              <button
-                type="button"
-                aria-current={activeView.kind === 'folder' && currentFolderId === null ? 'location' : undefined}
-                className={[
-                  styles.crumbBtn,
-                  activeView.kind === 'folder' && currentFolderId === null ? styles.crumbCurrent : '',
-                  dropZoneKey === 'crumb-root' ? styles.dropTargetActive : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                onClick={() => setActiveView({ kind: 'folder', folderId: null })}
-                onDragOver={(e) => handleCardDragOver('crumb-root', null, e)}
-                onDragLeave={() => setDropZoneKey((prev) => (prev === 'crumb-root' ? null : prev))}
-                onDrop={(e) => handleDropOnFolder(null, e)}
-              >
-                {t('tabs.myTabs')}
-              </button>
-              {activeView.kind === 'starred' ? (
-                <>
-                  <span className={styles.crumbSep} aria-hidden="true">/</span>
-                  <span className={`${styles.crumbBtn} ${styles.crumbCurrent}`} aria-current="location">
-                    {t('tabs.starred')}
-                  </span>
-                </>
-              ) : (
-                breadcrumbs.map((crumb, idx) => {
-                  const key = `crumb-${crumb.id}`;
-                  const isCurrentCrumb = idx === breadcrumbs.length - 1;
-                  return (
-                    <span key={crumb.id} className={styles.crumbPair}>
-                      <span className={styles.crumbSep} aria-hidden="true">/</span>
-                      <button
-                        type="button"
-                        aria-current={isCurrentCrumb ? 'location' : undefined}
-                        className={[
-                          styles.crumbBtn,
-                          isCurrentCrumb ? styles.crumbCurrent : '',
-                          dropZoneKey === key ? styles.dropTargetActive : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' ')}
-                        onClick={() => setActiveView({ kind: 'folder', folderId: crumb.id })}
-                        onDragOver={(e) => handleCardDragOver(key, crumb.id, e)}
-                        onDragLeave={() => setDropZoneKey((prev) => (prev === key ? null : prev))}
-                        onDrop={(e) => handleDropOnFolder(crumb.id, e)}
-                      >
-                        {crumb.name}
-                      </button>
+            {(activeView.kind === 'starred' || currentFolderId !== null || draggingItem !== null) && (
+              <nav className={styles.breadcrumbs} aria-label={t('ui.folderPath')}>
+                <button
+                  type="button"
+                  aria-current={activeView.kind === 'folder' && currentFolderId === null ? 'location' : undefined}
+                  className={[
+                    styles.crumbBtn,
+                    activeView.kind === 'folder' && currentFolderId === null ? styles.crumbCurrent : '',
+                    dropZoneKey === 'crumb-root' ? styles.dropTargetActive : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => setActiveView({ kind: 'folder', folderId: null })}
+                  onDragOver={(e) => handleCardDragOver('crumb-root', null, e)}
+                  onDragLeave={() => setDropZoneKey((prev) => (prev === 'crumb-root' ? null : prev))}
+                  onDrop={(e) => handleDropOnFolder(null, e)}
+                >
+                  {activeView.kind === 'folder' && currentFolderId === null ? t('tabs.allTabs') : t('tabs.myTabs')}
+                </button>
+                {activeView.kind === 'starred' ? (
+                  <>
+                    <span className={styles.crumbSep} aria-hidden="true">/</span>
+                    <span className={`${styles.crumbBtn} ${styles.crumbCurrent}`} aria-current="location">
+                      {t('tabs.starred')}
                     </span>
-                  );
-                })
-              )}
-            </nav>
+                  </>
+                ) : (
+                  breadcrumbs.map((crumb, idx) => {
+                    const key = `crumb-${crumb.id}`;
+                    const isCurrentCrumb = idx === breadcrumbs.length - 1;
+                    return (
+                      <span key={crumb.id} className={styles.crumbPair}>
+                        <span className={styles.crumbSep} aria-hidden="true">/</span>
+                        <button
+                          type="button"
+                          aria-current={isCurrentCrumb ? 'location' : undefined}
+                          className={[
+                            styles.crumbBtn,
+                            isCurrentCrumb ? styles.crumbCurrent : '',
+                            dropZoneKey === key ? styles.dropTargetActive : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
+                          onClick={() => setActiveView({ kind: 'folder', folderId: crumb.id })}
+                          onDragOver={(e) => handleCardDragOver(key, crumb.id, e)}
+                          onDragLeave={() => setDropZoneKey((prev) => (prev === key ? null : prev))}
+                          onDrop={(e) => handleDropOnFolder(crumb.id, e)}
+                        >
+                          {crumb.name}
+                        </button>
+                      </span>
+                    );
+                  })
+                )}
+              </nav>
+            )}
 
             <div className={styles.searchWrap}>
               <span className="material-symbols-outlined" aria-hidden="true">
@@ -1197,7 +1199,7 @@ export default function TabBuilderPage() {
                           <p className={styles.tabCardSub}>
                             {doc.artist || t('tabs.original')}
                             {normalizedQuery || activeView.kind === 'starred'
-                              ? ` · ${formatFolderPath(library.folders, doc.folderId, t('tabs.myTabs'))}`
+                              ? ` · ${formatFolderPath(library.folders, doc.folderId, t('tabs.noFolder'))}`
                               : ''}
                           </p>
                         </div>

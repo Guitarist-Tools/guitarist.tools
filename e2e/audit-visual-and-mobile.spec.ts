@@ -1137,25 +1137,34 @@ test.describe('Batch 1 Visual, Theme & Mobile Regression Audit', () => {
 
     await gotoAppRoute(page, '#/workouts');
     await page.getByRole('button', { name: /New Routine/i }).click();
-    await page.getByRole('button', { name: /Add/i }).first().click();
-    await page.getByRole('radio', { name: /Songs/i }).click();
+    const quickAdd = page.getByRole('combobox', { name: /Quick add/i });
+    await quickAdd.fill('a');
+    await quickAdd.press('Enter');
 
-    const builderGeom = await page.evaluate(() => {
+    const zoneGeom = await page.evaluate(() => {
       const zone = document.querySelector('div[class*="dropZone"]')?.getBoundingClientRect();
       const list = document.querySelector('div[class*="dropZone"] > ul')?.getBoundingClientRect();
-      const emptySongs = document
-        .querySelector('[class*="paletteList"] div[class*="emptyDrop"]')
-        ?.getBoundingClientRect();
+      const quickAddEl = document.querySelector('div[class*="dropZone"] > div:last-child')?.getBoundingClientRect();
       return {
         zoneH: zone?.height ?? -1,
         listH: list?.height ?? -1,
-        emptySongsH: emptySongs?.height ?? -1,
+        quickAddH: quickAddEl?.height ?? -1,
       };
     });
-    expect(builderGeom.zoneH).toBeGreaterThan(0);
-    expect(builderGeom.zoneH).toBeLessThanOrEqual(builderGeom.listH + 40);
-    expect(builderGeom.emptySongsH).toBeGreaterThan(0);
-    expect(builderGeom.emptySongsH).toBeLessThanOrEqual(140);
+    expect(zoneGeom.zoneH).toBeGreaterThan(0);
+    expect(zoneGeom.quickAddH).toBeGreaterThan(0);
+    expect(zoneGeom.zoneH).toBeLessThanOrEqual(zoneGeom.listH + zoneGeom.quickAddH + 40);
+
+    await page.getByRole('button', { name: /Browse Library/i }).first().click();
+    const dialog = page.getByRole('dialog', { name: /Add exercises and songs/i });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('radio', { name: /Songs/i }).click();
+    const emptySongsBox = await dialog.locator('[class*="empty"]').first().boundingBox();
+    expect(emptySongsBox).not.toBeNull();
+    expect(emptySongsBox!.height).toBeGreaterThan(0);
+    expect(emptySongsBox!.height).toBeLessThanOrEqual(140);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
 
     await gotoAppRoute(page, '#/exercises?tab=bending');
     const bendCardH = await page

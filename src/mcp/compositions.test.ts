@@ -273,4 +273,36 @@ describe('MCP study composition', () => {
     expect(study.scale?.id).toBe(savedScale.id);
     expect(study.scale?.revision).toBe(savedScale.revision);
   });
+
+  it('validates, creates, and edits song materials and song-linked exercises', async () => {
+    const { run } = harness();
+    const songMat = await run<Material>('create_material', {
+      requestId: 'song-mat-1',
+      definition: {
+        kind: 'song',
+        title: 'Hangar 18 Solo',
+        trackJobId: 'job-1',
+        songTitle: 'Hangar 18',
+        artist: 'Megadeth',
+        sourceBpm: 132,
+        playbackRate: 0.75,
+        sectionQuery: 'Solo',
+        sectionRange: { startTime: 30, endTime: 75 },
+        autoLoop: true,
+        autoCountIn: true,
+      },
+    });
+    expect(songMat.kind).toBe('song');
+    const created = await run<Study>('create_exercise', {
+      requestId: 'song-study-1',
+      definition: { title: 'Hangar 18 Drill', song: songMat },
+    });
+    expect(created.song?.trackJobId).toBe('job-1');
+    const edited = await run<Study>('edit_exercise', {
+      id: created.id,
+      expectedRevision: created.revision,
+      definition: { song: { ...songMat, playbackRate: 0.9 } },
+    });
+    expect(edited.song?.playbackRate).toBe(0.9);
+  });
 });

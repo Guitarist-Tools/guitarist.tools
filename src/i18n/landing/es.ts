@@ -178,7 +178,7 @@ export const landingEs: LandingDictionary = {
   'mock.songs.stemVocals': 'Voz',
   'mock.songs.stemDrums': 'Batería',
   'mock.songs.stemBass': 'Bajo',
-  'mock.tabs.myTabs': 'Mis tablaturas',
+  'mock.tabs.myTabs': 'Tablaturas',
   'mock.tabs.docTitle': 'Pentatónica en Mi menor · Bend y Legato',
   'mock.tabs.export': 'Exportar',
   'mock.tabs.saved': 'Guardado',

@@ -15,7 +15,6 @@ import type { InstrumentFamily, ResolvedWorkspaceMode } from './modes/types';
 import {
   createWidgetBlock,
   formatWidgetSummary,
-  getVisibleExercisePresets,
   WIDGET_META_MAP,
   type HighLevelExercisePreset,
 } from './routineWidgets';
@@ -138,10 +137,5 @@ export function getBuilderPresets(
       definition,
     };
   });
-  const other = getVisibleExercisePresets(mode).filter((preset) => preset.id === 'song');
-  const timer = {
-    id: 'timer', label: t('builder.timer'), subtitle: t('nav.tabs'),
-    defaultDurationMin: WIDGET_META_MAP.timer.defaultDurationMin,
-  };
-  return [...linked, ...composed, ...(mode.profile.id === 'advanced' ? [timer] : []), ...other];
+  return [...linked, ...composed];
 }

@@ -210,7 +210,7 @@ test('Tab score inside a ModalDialog fits cleanly and Escape clears loop before 
   await gotoAppRoute(page, '#/exercises?edit=new');
   await page.getByRole('textbox', { name: 'Exercise title' }).fill('Modal preview study');
   await button('Tabs').click();
-  await page.getByRole('combobox', { name: 'My Tabs' }).selectOption({ label: 'Modal score' });
+  await page.getByRole('combobox', { name: 'Tabs' }).selectOption({ label: 'Modal score' });
   await button('Use these bars').click();
   await button('Save').click();
   await expect(button('Modal preview study')).toBeVisible();

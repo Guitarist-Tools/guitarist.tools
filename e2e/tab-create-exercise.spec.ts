@@ -64,7 +64,7 @@ test('make several exercises from reading view, remembering only the last saved 
   await expect(location.locator('option:checked')).toHaveText('Unfiled');
   await page.keyboard.press('Escape');
   await gotoAppRoute(page, '#/exercises');
-  await page.getByLabel('Location', { exact: true }).selectOption({ label: 'Etudes (1)' });
+  await page.getByRole('complementary', { name: 'Filters' }).getByRole('button', { name: /^Etudes\s*1$/ }).click();
   await button(page, 'Middle section').click();
   await expect(page.locator('[data-measure-bar]')).toHaveCount(2);
   await expect(page.locator('[data-measure-bar="0"] [data-fret]')).toHaveText(['7']);

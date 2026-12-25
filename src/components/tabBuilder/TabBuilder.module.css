@@ -1604,7 +1604,8 @@
   .stringRow::before {
     content: '';
     position: absolute;
-    inset-inline: -0.12rem;
+    inset-inline-start: calc(-0.12rem - var(--staff-lead, 0px));
+    inset-inline-end: -0.12rem;
     inset-block-start: 50%;
     block-size: 0;
     border-block-start: 1px solid var(--tab-line);

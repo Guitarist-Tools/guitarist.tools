@@ -79,6 +79,10 @@ function isInsideNestedDialog(target: EventTarget | null, container: EventTarget
 interface Props {
   /** Only My Tabs opts in. Exercise previews and pinned excerpts have their own settings. */
   readerTabId?: string;
+  /** Optional key used solely to persist score view (`TAB | Staff | Both`) in `tabPracticeById`. */
+  scoreViewTabId?: string;
+  /** Telemetry source override when `StudyPlayer` hosts a direct Tab block. */
+  activitySource?: 'exercise' | 'tab';
   controlsRef?: React.Ref<StudyPlayerControls>;
   study: Study;
   bpm?: number;
@@ -172,7 +176,7 @@ function SongPreviewCard({ song }: { song: NonNullable<Study['song']> }) {
   );
 }
 
-function StudyTransport({ controlsRef, study: source, bpm, workoutContext, preview, editing, showNotes, shortcutScope, onEdit, onPlayingChange, onRunningChange, onMetronomeChange, onCreateExercise, readerTabId }: Props) {
+function StudyTransport({ controlsRef, study: source, bpm, workoutContext, preview, editing, showNotes, shortcutScope, onEdit, onPlayingChange, onRunningChange, onMetronomeChange, onCreateExercise, readerTabId, scoreViewTabId, activitySource }: Props) {
   const { t } = useI18n();
   const { data, logBpm, setTabPractice, updateExercisePrefs } = usePractice();
   const { chartView } = data.exercisePrefs.chords;
@@ -181,7 +185,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const patchReader = useCallback((patch: TabPracticeSettings, deferSave = false) => {
     if (readerTabId) setTabPractice(readerTabId, { ...readerSettings, ...patch }, deferSave);
   }, [readerSettings, readerTabId, setTabPractice]);
-  const changeScoreView = useCallback((scoreView: TabScoreView) => patchReader({ scoreView }), [patchReader]);
+  const scoreViewKey = readerTabId ?? scoreViewTabId ?? (source.tab ? source.id : undefined);
+  const scoreViewSettings = scoreViewKey ? data.tabPracticeById?.[scoreViewKey]?.settings : undefined;
+  const changeScoreView = useCallback((scoreView: TabScoreView) => {
+    if (scoreViewKey) setTabPractice(scoreViewKey, { ...scoreViewSettings, scoreView });
+  }, [scoreViewKey, scoreViewSettings, setTabPractice]);
   const readerScrollRef = useRef<((barIndex: number) => void) | null>(null);
   const [readerTick, setReaderTick] = useState<number>();
   const metronomePanelId = useId();
@@ -487,7 +495,12 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
 
   usePracticeActivityTracker({
     isActive: !isSongOnly && running && (useDirectEngine ? directCursor?.count === undefined && Boolean(directCursor) : cursor?.count === undefined && Boolean(cursor)),
-    spec: preview || isSongOnly ? null : {
+    spec: preview || isSongOnly ? null : activitySource === 'tab' ? {
+      itemId: scoreViewTabId ?? study.id, title: study.title, source: 'tab', exerciseType: 'tab',
+      instrument: study.instrument, route: scoreViewTabId ? '/tabs?tab=' + encodeURIComponent(scoreViewTabId) : '/tabs',
+      category: 'tabs',
+      ...workoutContext,
+    } : {
       itemId: study.id, title: study.title, source: 'exercise', exerciseType: 'study',
       instrument: study.instrument, route: '/exercises?tab=' + study.id,
       category: study.tab || study.melody ? 'lead' : study.harmony ? 'chords' : study.scale ? 'fretboard' : 'rhythm',
@@ -1220,8 +1233,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       {showTab && displayedTab && (
         <StudyTabScoreCard
           tab={displayedTab}
-          scoreView={readerSettings?.scoreView}
-          onScoreViewChange={readerTabId ? changeScoreView : undefined}
+          scoreView={scoreViewSettings?.scoreView}
+          onScoreViewChange={scoreViewKey ? changeScoreView : undefined}
           bpm={effectiveTempo}
           activeCursor={hybridActiveCursor}
           subscribeCursor={useDirectEngine ? directTab.subscribeCursor : undefined}

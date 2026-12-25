@@ -116,7 +116,7 @@ test.describe('Batch 3 Audit Regressions (AUD-010..AUD-015)', () => {
     expect(canvasTopAfter).toBeLessThan(canvasTopBefore);
 
     await page.getByRole('button', { name: /Browse Library/i }).first().click();
-    const libDialog = page.getByRole('dialog', { name: /Add exercises and songs/i });
+    const libDialog = page.getByRole('dialog', { name: /Add exercises, tabs, and songs/i });
     await expect(libDialog).toBeVisible();
     await expect(libDialog.getByRole('searchbox').first()).toBeVisible();
     await page.keyboard.press('Escape');

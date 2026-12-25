@@ -17,6 +17,8 @@ import { LEGATO_DRILLS, type LegatoDrillId } from '../../domain/legato';
 import { NOTES, SCALE_DEFINITIONS } from '../../domain/music';
 import { RHYTHM_PATTERNS, type RhythmPatternId } from '../../domain/rhythm';
 import { getHeatmapSettings, type ExerciseWidgetConfig } from '../../domain/routineWidgets';
+import { getFolderBreadcrumbs, type CustomTabDocument, type TabFolder } from '../../domain/tabBuilder';
+import { getActiveDocumentTrack, getDocumentTracks } from '../../domain/tabTracks';
 import { ExerciseFields } from '../exercises/ExerciseFields';
 import { AdvancedHeatmapFields } from '../exercises/AdvancedHeatmap';
 import {
@@ -46,6 +48,8 @@ interface WidgetConfigFieldsProps {
   readonly widget: ExerciseWidgetConfig;
   readonly extractedSongs: readonly TrackJobRecord[];
   readonly tabCandidates?: readonly SyncedTabCandidate[];
+  readonly libraryTabs?: readonly CustomTabDocument[];
+  readonly tabFolders?: readonly TabFolder[];
   readonly onChange: (next: ExerciseWidgetConfig) => void;
 }
 
@@ -65,6 +69,8 @@ const CURVE_LABELS: Record<BendCurveShapeId, TranslationKey> = {
 };
 
 const EMPTY_TAB_CANDIDATES: readonly SyncedTabCandidate[] = [];
+const EMPTY_LIBRARY_TABS: readonly CustomTabDocument[] = [];
+const EMPTY_TAB_FOLDERS: readonly TabFolder[] = [];
 
 /** Renders widget-specific configuration controls inside `BlockEditorModal`. */
 export function WidgetConfigFields({
@@ -72,6 +78,8 @@ export function WidgetConfigFields({
   widget,
   extractedSongs,
   tabCandidates = EMPTY_TAB_CANDIDATES,
+  libraryTabs = EMPTY_LIBRARY_TABS,
+  tabFolders = EMPTY_TAB_FOLDERS,
   onChange,
 }: WidgetConfigFieldsProps) {
   const { t, locale } = useI18n();
@@ -121,6 +129,77 @@ export function WidgetConfigFields({
   }, [widget.type, selectedJob, selectedSongTitle, selectedSongArtist, tabCandidates]);
 
   if (widget.type === 'timer' || widget.type === 'study') return null;
+  if (widget.type === 'tab') {
+    const selectedTab = libraryTabs.find((doc) => doc.id === widget.tabId);
+    const tracks = selectedTab ? getDocumentTracks(selectedTab) : [];
+    const activeTrackId = widget.trackId ?? selectedTab?.activeTrackId ?? tracks[0]?.id ?? '';
+    return (
+      <fieldset className={styles.cagedBox}>
+        <legend className={styles.cagedHeading}>{legend}</legend>
+        <div className={styles.cagedCompactRow}>
+          <label className={styles.cagedInlineField}>
+            <span>{t('stats.source.tab')}</span>
+            <select
+              value={widget.tabId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                const doc = libraryTabs.find((item) => item.id === nextId);
+                if (!doc) {
+                  onChange({ type: 'tab', tabId: '' });
+                  return;
+                }
+                const nextTracks = getDocumentTracks(doc);
+                const active = getActiveDocumentTrack(doc);
+                onChange({
+                  type: 'tab',
+                  tabId: doc.id,
+                  tabTitle: doc.title,
+                  artist: doc.artist || undefined,
+                  trackId: active.id,
+                  trackName: nextTracks.length > 1 ? active.name : undefined,
+                  sourceBpm: doc.bpm,
+                });
+              }}
+            >
+              <option value="">{t('ui.loadTab')}…</option>
+              {libraryTabs.map((doc) => {
+                const crumbs = getFolderBreadcrumbs(tabFolders, doc.folderId);
+                const prefix = crumbs.length > 0 ? `${crumbs.map((f) => f.name).join(' / ')} / ` : '';
+                const barLabel = t(doc.bars.length === 1 ? 'ramp.bar' : 'ramp.bars');
+                return (
+                  <option key={doc.id} value={doc.id}>
+                    {`${prefix}${doc.title} (${doc.bars.length} ${barLabel} · ${doc.bpm} BPM)`}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+          {tracks.length > 1 && (
+            <label className={styles.cagedInlineField}>
+              <span>{t('ui.trackPart')}</span>
+              <select
+                value={activeTrackId}
+                onChange={(e) => {
+                  const chosen = tracks.find((item) => item.id === e.target.value);
+                  onChange({
+                    ...widget,
+                    trackId: chosen?.id,
+                    trackName: chosen?.name,
+                  });
+                }}
+              >
+                {tracks.map((part) => (
+                  <option key={part.id} value={part.id}>
+                    {part.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      </fieldset>
+    );
+  }
   if (widget.type === 'exercise') {
     return <ExerciseFields workout definition={widget.definition}
       onChange={(definition) => onChange({ type: 'exercise', definition })} />;

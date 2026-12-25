@@ -1156,7 +1156,7 @@ test.describe('Batch 1 Visual, Theme & Mobile Regression Audit', () => {
     expect(zoneGeom.zoneH).toBeLessThanOrEqual(zoneGeom.listH + zoneGeom.quickAddH + 40);
 
     await page.getByRole('button', { name: /Browse Library/i }).first().click();
-    const dialog = page.getByRole('dialog', { name: /Add exercises and songs/i });
+    const dialog = page.getByRole('dialog', { name: /Add exercises, tabs, and songs/i });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('radio', { name: /Songs/i }).click();
     const emptySongsBox = await dialog.locator('[class*="empty"]').first().boundingBox();

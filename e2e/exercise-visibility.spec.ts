@@ -59,7 +59,7 @@ test('hiding a trainer filters the library, picker and Builder while its direct 
 
   await gotoAppRoute(page, '#/workouts');
   await button(page, 'Browse Library').first().click();
-  const libraryDialog = page.getByRole('dialog', { name: 'Add exercises and songs' });
+  const libraryDialog = page.getByRole('dialog', { name: 'Add exercises, tabs, and songs' });
   await expect(libraryDialog.getByRole('checkbox', { name: 'Gallop & Rhythm Sync', exact: true })).toBeVisible();
   await expect(libraryDialog.getByRole('checkbox', { name: title, exact: true })).toHaveCount(0);
   await libraryDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -97,8 +97,8 @@ test('a hidden, renamed built-in keeps its settings and stays playable in a link
   await gotoAppRoute(page, '#/workouts');
   await chooseSavedRoutine(page, 'Picking practice');
   await button(page, 'Browse Library').first().click();
-  await expect(page.getByRole('dialog', { name: 'Add exercises and songs' }).getByRole('checkbox', { name: title, exact: true })).toHaveCount(0);
-  await page.getByRole('dialog', { name: 'Add exercises and songs' }).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Add exercises, tabs, and songs' }).getByRole('checkbox', { name: title, exact: true })).toHaveCount(0);
+  await page.getByRole('dialog', { name: 'Add exercises, tabs, and songs' }).getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('listitem').filter({ hasText: title })).toContainText('Linked');
   await page.getByRole('button', { name: /^Run / }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);

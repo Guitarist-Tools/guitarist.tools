@@ -42,7 +42,9 @@ function summary(workout: Workout) {
 
 function describeBlock(block: WorkoutBlock) {
   const widget = resolveBlockWidget(block);
-  const tab = widget.type === 'timer' && (block.tabBars?.length || block.tab);
+  const directTab = widget.type === 'tab';
+  const legacyTab = widget.type === 'timer' && Boolean(block.tabBars?.length || block.tab);
+  const tab = directTab || legacyTab;
   const songBpm = widget.type === 'song' && widget.sourceBpm
     ? widget.sourceBpm * (widget.playbackRate ?? 1)
     : undefined;
@@ -56,7 +58,12 @@ function describeBlock(block: WorkoutBlock) {
     bpm: widget.type === 'song' ? songBpm : widget.type === 'bending' ? undefined : block.defaultBpm,
     type: tab ? 'tab' : widget.type === 'song' ? 'song' : 'exercise',
     widget,
-    ...(tab ? {
+    ...(directTab ? {
+      tabId: widget.tabId,
+      ...(widget.trackId ? { trackId: widget.trackId } : {}),
+      ...(widget.sourceBpm !== undefined ? { sourceBpm: widget.sourceBpm } : {}),
+    } : {}),
+    ...(legacyTab ? {
       barCount: block.tabBars?.length,
       tuning: block.tabTuning,
       capo: block.tabCapo ?? 0,

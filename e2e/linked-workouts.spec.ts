@@ -35,7 +35,7 @@ test('a linked workout follows library edits and keeps the last playable copy af
   await gotoAppRoute(page, '#/workouts');
   await chooseSavedRoutine(page, 'Tempo study');
   await page.getByRole('button', { name: 'Browse Library', exact: true }).first().click();
-  const libDialog = page.getByRole('dialog', { name: 'Add exercises and songs' });
+  const libDialog = page.getByRole('dialog', { name: 'Add exercises, tabs, and songs' });
   await expect(libDialog.getByRole('checkbox', { name: 'Reverse picking', exact: true })).toBeVisible();
   await libDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   const block = page.getByRole('listitem').filter({ hasText: 'Reverse picking' });
@@ -59,8 +59,8 @@ test('a linked workout follows library edits and keeps the last playable copy af
   await gotoAppRoute(page, '#/workouts');
   await chooseSavedRoutine(page, 'Tempo study');
   await page.getByRole('button', { name: 'Browse Library', exact: true }).first().click();
-  await expect(page.getByRole('dialog', { name: 'Add exercises and songs' }).getByRole('checkbox', { name: 'Reverse picking', exact: true })).toHaveCount(0);
-  await page.getByRole('dialog', { name: 'Add exercises and songs' }).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Add exercises, tabs, and songs' }).getByRole('checkbox', { name: 'Reverse picking', exact: true })).toHaveCount(0);
+  await page.getByRole('dialog', { name: 'Add exercises, tabs, and songs' }).getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(block.getByText('Linked', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: /^Run / }).click();
   await expect(page.getByRole('heading', { name: 'Reverse Gallop' })).toBeVisible();
@@ -78,7 +78,7 @@ test('Builder offers Advanced studies, keeps independent timing and can unlink a
   await gotoAppRoute(page, '#/workouts');
   await page.getByRole('button', { name: 'New Routine', exact: true }).first().click();
   await page.getByRole('button', { name: 'Browse Library', exact: true }).first().click();
-  const libDialog = page.getByRole('dialog', { name: 'Add exercises and songs' });
+  const libDialog = page.getByRole('dialog', { name: 'Add exercises, tabs, and songs' });
   await expect(libDialog.getByRole('checkbox', { name: /^(Gallop|Open Chords|Scale Heatmap)/ })).toHaveCount(0);
   await libDialog.getByRole('checkbox', { name: 'Harmonic Heatmap', exact: true }).check();
   await libDialog.getByRole('button', { name: 'Add Selected (1)', exact: true }).click();
@@ -106,7 +106,7 @@ test('a detached Open Chords block can change progression and tempo independentl
   await gotoAppRoute(page, '#/workouts');
   await page.getByRole('button', { name: 'New Routine', exact: true }).first().click();
   await page.getByRole('button', { name: 'Browse Library', exact: true }).first().click();
-  const libDialog = page.getByRole('dialog', { name: 'Add exercises and songs' });
+  const libDialog = page.getByRole('dialog', { name: 'Add exercises, tabs, and songs' });
   await libDialog.getByRole('checkbox', { name: 'Open Chords', exact: true }).check();
   await libDialog.getByRole('button', { name: 'Add Selected (1)', exact: true }).click();
   const block = page.getByRole('listitem').filter({ hasText: 'Open Chords' });

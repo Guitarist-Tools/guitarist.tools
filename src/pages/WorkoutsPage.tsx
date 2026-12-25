@@ -26,6 +26,8 @@ import {
   type SongWidgetConfig,
 } from '../domain/routineWidgets';
 import { visibleTabLibrary } from '../domain/studyTab';
+import type { CustomTabDocument } from '../domain/tabBuilder';
+import { getActiveDocumentTrack, getDocumentTracks } from '../domain/tabTracks';
 import { filterWorkoutsByInstrument } from '../domain/todayWorkout';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
@@ -282,6 +284,27 @@ export default function WorkoutsPage() {
       : preset.definition ? createLinkedBlock(preset.definition)
       : createBlockFromPresetId(preset.id);
 
+  const tabDocToBlock = (doc: CustomTabDocument): WorkoutBlock => {
+    const activeTrack = getActiveDocumentTrack(doc);
+    const hasMultipleTracks = getDocumentTracks(doc).length > 1;
+    return createWidgetBlock(
+      {
+        type: 'tab',
+        tabId: doc.id,
+        tabTitle: doc.title,
+        artist: doc.artist || undefined,
+        trackId: activeTrack.id,
+        trackName: hasMultipleTracks ? activeTrack.name : undefined,
+        sourceBpm: doc.bpm,
+      },
+      {
+        title: doc.title,
+        durationMin: 10,
+        defaultBpm: doc.bpm,
+      },
+    );
+  };
+
   const songJobToBlock = (job: TrackJobRecord): WorkoutBlock => {
     const meta = getTrackDisplayMetadata(job);
     return createWidgetBlock(
@@ -304,18 +327,26 @@ export default function WorkoutsPage() {
     if (atIndex === undefined) announce(t('builder.blockAdded', { name: block.title }));
   };
 
+  const handleAddTab = (doc: CustomTabDocument) => {
+    const block = tabDocToBlock(doc);
+    insertBlocks([block]);
+    announce(t('builder.blockAdded', { name: block.title }));
+  };
+
   const handleAddSongJob = (job: TrackJobRecord) => {
     const block = songJobToBlock(job);
     insertBlocks([block]);
     announce(t('builder.blockAdded', { name: block.title }));
   };
 
-  const handleAddBatchSelection = ({ presets: pickedPresets, songs: pickedSongs }: {
+  const handleAddBatchSelection = ({ presets: pickedPresets, tabs: pickedTabs, songs: pickedSongs }: {
     presets: BuilderPreset[];
+    tabs: CustomTabDocument[];
     songs: TrackJobRecord[];
   }) => {
     const blocks = [
       ...pickedPresets.map(presetToBlock).filter((b): b is WorkoutBlock => b !== null),
+      ...pickedTabs.map(tabDocToBlock),
       ...pickedSongs.map(songJobToBlock),
     ];
     if (blocks.length === 0) return;
@@ -430,6 +461,10 @@ export default function WorkoutsPage() {
     for (const blk of selectedWorkout.blocks) {
       const ref = blk.libraryExerciseId ?? blk.exerciseId;
       if (ref) map.set(ref, (map.get(ref) ?? 0) + 1);
+      if (blk.widget?.type === 'tab' && blk.widget.tabId) {
+        const tk = `tab:${blk.widget.tabId}`;
+        map.set(tk, (map.get(tk) ?? 0) + 1);
+      }
       if (blk.widget?.type === 'song' && blk.widget.trackJobId) {
         const sk = `song:${blk.widget.trackJobId}`;
         map.set(sk, (map.get(sk) ?? 0) + 1);
@@ -939,12 +974,12 @@ export default function WorkoutsPage() {
                                   <NumericDraftInput
                                     value={blk.defaultBpm}
                                     min={
-                                      widget.type === 'study'
+                                      widget.type === 'study' || widget.type === 'tab'
                                         ? 20
                                         : Math.max(30, (blk.tabSourceBpm ?? 0) * 0.25)
                                     }
                                     max={
-                                      widget.type === 'study'
+                                      widget.type === 'study' || widget.type === 'tab'
                                         ? 400
                                         : Math.min(300, (blk.tabSourceBpm ?? 300) * 1.5)
                                     }
@@ -1005,6 +1040,17 @@ export default function WorkoutsPage() {
                                   {t('common.edit')}
                                 </Button>
                               )}
+                              {widget.type === 'tab' && widget.tabId && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  icon="edit"
+                                  aria-label={`${t('ui.editTab')} · ${blk.title}`}
+                                  onClick={() => void navigate(`/tabs?tab=${encodeURIComponent(widget.tabId)}`)}
+                                >
+                                  {t('common.edit')}
+                                </Button>
+                              )}
                               <Button
                                 variant="secondary"
                                 size="sm"
@@ -1033,9 +1079,12 @@ export default function WorkoutsPage() {
                 )}
                 <RoutineQuickAdd
                   presets={presets}
+                  libraryTabs={tabLibrary.tabs}
+                  tabFolders={tabLibrary.folders}
                   extractedSongs={extractedJobs}
                   existingCounts={existingCounts}
                   onAddPreset={(preset) => handleAddPreset(preset)}
+                  onAddTab={handleAddTab}
                   onAddSong={handleAddSongJob}
                   onOpenLibrary={() => setLibraryPickerOpen(true)}
                   onCreateNew={handleCreateExerciseForRoutine}
@@ -1063,6 +1112,8 @@ export default function WorkoutsPage() {
       <ExerciseLibraryPickerModal
         open={libraryPickerOpen && Boolean(selectedWorkout)}
         presets={presets}
+        libraryTabs={tabLibrary.tabs}
+        tabFolders={tabLibrary.folders}
         extractedSongs={extractedJobs}
         isLoadingSongs={isLoadingSongs}
         existingCounts={existingCounts}

@@ -173,7 +173,7 @@ test('Today finds a song by artist and opens the routine without changing the ac
 });
 
 test('closing the switcher keeps quick add ready on the selected routine', async ({ page }) => {
-  const quickAdd = page.getByRole('combobox', { name: 'Quick add exercise or song…' });
+  const quickAdd = page.getByRole('combobox', { name: 'Quick add exercise, tab, or song…' });
   await quickAdd.fill('displacement');
   const { toggle, search } = switcher(page);
   await toggle.click();

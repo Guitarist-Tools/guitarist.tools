@@ -115,6 +115,11 @@
     color: var(--accent-primary);
   }
 
+  .dropReady {
+    outline: 1px dashed color-mix(in oklab, var(--accent-primary) 45%, var(--border-strong));
+    outline-offset: -1px;
+  }
+
   .dropActive {
     outline: 2px dashed var(--accent-primary);
     outline-offset: -2px;
@@ -229,5 +234,11 @@
     font-size: var(--text-2xs, 0.72rem);
     color: var(--text-muted);
     margin: 0;
+  }
+
+  @media (pointer: coarse), (max-width: 820px) {
+    .dragHint {
+      display: none;
+    }
   }
 }

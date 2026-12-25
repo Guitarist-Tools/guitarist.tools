@@ -1,14 +1,12 @@
-import { useState, type DragEvent } from 'react';
+import { useState } from 'react';
 import { nameKey, type NamedItem } from '../../domain/exerciseOrganization';
 import { moduleKinds, moduleLabels } from '../../domain/studyModules';
 import type { Study } from '../../domain/studyTypes';
 import { useI18n } from '../../i18n/useI18n';
-import { usePractice } from '../../state/store';
 import { EditName } from './ExerciseOrganization';
+import type { ActiveExerciseDrag } from './useExerciseFolderDrag';
 import type { ExerciseFilter, StudyModuleKind } from './useExerciseFilter';
 import styles from './ExerciseLibrarySidebar.module.css';
-
-export const EXERCISE_DRAG_MIME = 'application/x-gt-exercise-id';
 
 export interface SidebarExerciseItem {
   readonly id: string;
@@ -21,8 +19,7 @@ interface ExerciseLibrarySidebarProps {
   readonly items: readonly SidebarExerciseItem[];
   readonly hasStudies: boolean;
   readonly advanced: boolean;
-  readonly draggingId?: string | null;
-  readonly onClearDragging?: () => void;
+  readonly activeDrag?: ActiveExerciseDrag | null;
 }
 
 type EditState = { kind: 'folder' | 'tag'; item?: NamedItem };
@@ -32,14 +29,11 @@ export function ExerciseLibrarySidebar({
   items,
   hasStudies,
   advanced,
-  draggingId,
-  onClearDragging,
+  activeDrag = null,
 }: ExerciseLibrarySidebarProps) {
   const { t } = useI18n();
-  const { organize } = usePractice();
   const [edit, setEdit] = useState<EditState>();
   const [tagQuery, setTagQuery] = useState('');
-  const [dropKey, setDropKey] = useState<string | null>(null);
 
   const { index, scope, folder, tags, modules, setScope, setFolder, setTags, toggleModule } = filter;
 
@@ -77,27 +71,7 @@ export function ExerciseLibrarySidebar({
   const isCustomActive = scope === 'custom' && !folder;
   const isTemplatesActive = scope === 'templates' && !folder;
   const isUnfiledActive = folder === 'unfiled';
-
-  const handleDragOver = (key: string, e: DragEvent) => {
-    const hasMime = Array.from(e.dataTransfer.types).includes(EXERCISE_DRAG_MIME);
-    if (!draggingId && !hasMime) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    setDropKey(key);
-  };
-
-  const handleDragLeave = (key: string) => {
-    setDropKey((prev) => (prev === key ? null : prev));
-  };
-
-  const handleDrop = (targetFolderId: string | null, e: DragEvent) => {
-    e.preventDefault();
-    setDropKey(null);
-    const droppedId = e.dataTransfer.getData(EXERCISE_DRAG_MIME) || draggingId;
-    onClearDragging?.();
-    if (!droppedId) return;
-    organize({ action: 'assign', id: droppedId, folderId: targetFolderId });
-  };
+  const isDragging = Boolean(activeDrag);
 
   const toggleTag = (tagId: string) => {
     if (tags.includes(tagId)) {
@@ -158,19 +132,18 @@ export function ExerciseLibrarySidebar({
 
         <button
           type="button"
+          data-exercise-drop-target="unfiled"
           className={[
             styles.navBtn,
             isUnfiledActive ? styles.active : '',
-            dropKey === 'unfiled' ? styles.dropActive : '',
+            isDragging ? styles.dropReady : '',
+            activeDrag?.hoveredTarget === 'unfiled' ? styles.dropActive : '',
           ].filter(Boolean).join(' ')}
           aria-pressed={isUnfiledActive}
           onClick={() => {
             setScope('all');
             setFolder(isUnfiledActive ? '' : 'unfiled');
           }}
-          onDragOver={(e) => handleDragOver('unfiled', e)}
-          onDragLeave={() => handleDragLeave('unfiled')}
-          onDrop={(e) => handleDrop(null, e)}
         >
           <span className="material-symbols-outlined" aria-hidden="true">folder_open</span>
           <span className={styles.label}>{t('organize.unfiled')}</span>
@@ -195,51 +168,52 @@ export function ExerciseLibrarySidebar({
         </div>
 
         {index.folders.length > 0 && (
-          <ul className={styles.navList}>
-            {index.folders.map((entry) => {
-              const isActive = folder === entry.id;
-              return (
-                <li
-                  key={entry.id}
-                  className={[
-                    styles.navRow,
-                    isActive ? styles.active : '',
-                    dropKey === entry.id ? styles.dropActive : '',
-                  ].filter(Boolean).join(' ')}
-                  onDragOver={(e) => handleDragOver(entry.id, e)}
-                  onDragLeave={() => handleDragLeave(entry.id)}
-                  onDrop={(e) => handleDrop(entry.id, e)}
-                >
-                  <button
-                    type="button"
-                    className={styles.navBtn}
-                    aria-pressed={isActive}
-                    onClick={() => {
-                      setScope('all');
-                      setFolder(isActive ? '' : entry.id);
-                    }}
+          <>
+            <ul className={styles.navList}>
+              {index.folders.map((entry) => {
+                const isActive = folder === entry.id;
+                return (
+                  <li
+                    key={entry.id}
+                    data-exercise-drop-target={entry.id}
+                    className={[
+                      styles.navRow,
+                      isActive ? styles.active : '',
+                      isDragging ? styles.dropReady : '',
+                      activeDrag?.hoveredTarget === entry.id ? styles.dropActive : '',
+                    ].filter(Boolean).join(' ')}
                   >
-                    <span className="material-symbols-outlined" aria-hidden="true">
-                      {isActive ? 'folder_open' : 'folder'}
-                    </span>
-                    <span className={styles.label}>{entry.name}</span>
-                    <span className={styles.count}>{folderCounts.get(entry.id) ?? 0}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.iconBtn}
-                    aria-label={t('markers.edit', { name: entry.name })}
-                    title={t('ui.renameFolder')}
-                    onClick={() => setEdit({ kind: 'folder', item: entry })}
-                  >
-                    <span className="material-symbols-outlined" aria-hidden="true">edit</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+                    <button
+                      type="button"
+                      className={styles.navBtn}
+                      aria-pressed={isActive}
+                      onClick={() => {
+                        setScope('all');
+                        setFolder(isActive ? '' : entry.id);
+                      }}
+                    >
+                      <span className="material-symbols-outlined" aria-hidden="true">
+                        {isActive ? 'folder_open' : 'folder'}
+                      </span>
+                      <span className={styles.label}>{entry.name}</span>
+                      <span className={styles.count}>{folderCounts.get(entry.id) ?? 0}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      aria-label={t('markers.edit', { name: entry.name })}
+                      title={t('ui.renameFolder')}
+                      onClick={() => setEdit({ kind: 'folder', item: entry })}
+                    >
+                      <span className="material-symbols-outlined" aria-hidden="true">edit</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className={`${styles.hint} ${styles.dragHint}`}>{t('exercises.library.dropToMove')}</p>
+          </>
         )}
-        <p className={styles.hint}>{t('exercises.library.dropToMove')}</p>
       </div>
 
       {hasStudies && activeModules.length > 0 && (

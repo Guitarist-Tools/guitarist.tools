@@ -4,15 +4,28 @@ on:
   push:
     tags:
       - 'v*.*.*'
+    tags-ignore:
+      - 'v*.*.*-beta.*'
   workflow_dispatch:
     inputs:
       release_tag:
         description: 'Release tag to publish (e.g. v2.0.1). Leave empty to use package.json version.'
         required: false
         type: string
+      force_ci:
+        description: 'Force re-running full CI even if CI already passed on this commit or its version-bump parent.'
+        required: false
+        default: false
+        type: boolean
+      force_runtime_pack:
+        description: 'Force rebuilding content-addressed AI runtime packs even if already published.'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: "release-${{ github.ref }}"
@@ -20,13 +33,18 @@ concurrency:
 
 jobs:
   resolve-release:
-    name: Resolve Release Tag
+    name: Resolve Release Tag & Pipeline Inputs
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.resolve_tag.outputs.tag }}
       is_prerelease: ${{ steps.resolve_tag.outputs.is_prerelease }}
+      needs_ci: ${{ steps.check_pipeline.outputs.needs_ci }}
+      runtime_pack_tag: ${{ steps.check_pipeline.outputs.runtime_pack_tag }}
+      build_runtime_pack: ${{ steps.check_pipeline.outputs.build_runtime_pack }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-node@v4
         with:
@@ -60,9 +78,123 @@ jobs:
           echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
           echo "Resolved release tag: ${TAG} (prerelease=${IS_PRERELEASE})"
 
+      - name: Check existing CI status & content-addressed runtime pack
+        id: check_pipeline
+        uses: actions/github-script@v7
+        env:
+          FORCE_CI: ${{ inputs.force_ci == true && 'true' || 'false' }}
+          FORCE_RUNTIME_PACK: ${{ inputs.force_runtime_pack == true && 'true' || 'false' }}
+        with:
+          script: |
+            const { execFileSync } = require('node:child_process');
+            const { owner, repo } = context.repo;
+            const bumpFiles = new Set([
+              'package.json',
+              'src-tauri/tauri.conf.json',
+              'src-tauri/Cargo.toml',
+              'src-tauri/Cargo.lock',
+            ]);
+
+            async function hasGreenCi(sha) {
+              const { data } = await github.rest.actions.listWorkflowRuns({
+                owner,
+                repo,
+                workflow_id: 'ci.yml',
+                head_sha: sha,
+                per_page: 20,
+              });
+              return (data.workflow_runs || []).some(
+                (r) => r.status === 'completed' && r.conclusion === 'success',
+              );
+            }
+
+            let needsCi = true;
+            if (process.env.FORCE_CI === 'true') {
+              core.info('force_ci=true; will run verify-ci.');
+            } else {
+              try {
+                if (await hasGreenCi(context.sha)) {
+                  needsCi = false;
+                  core.info(`Found green CI run on ${context.sha.slice(0, 8)}; skipping verify-ci.`);
+                } else {
+                  const changedRaw = execFileSync(
+                    'git',
+                    ['diff', '--name-only', 'HEAD~1', 'HEAD'],
+                    { encoding: 'utf8' },
+                  ).trim();
+                  const changedFiles = changedRaw ? changedRaw.split('\n').map((s) => s.trim()).filter(Boolean) : [];
+                  const isVersionBumpOnly =
+                    changedFiles.length > 0 && changedFiles.every((f) => bumpFiles.has(f));
+                  if (isVersionBumpOnly) {
+                    const parentSha = execFileSync('git', ['rev-parse', 'HEAD~1'], {
+                      encoding: 'utf8',
+                    }).trim();
+                    if (await hasGreenCi(parentSha)) {
+                      needsCi = false;
+                      core.info(
+                        `HEAD (${context.sha.slice(0, 8)}) is a version-bump-only commit and parent ${parentSha.slice(0, 8)} passed CI; skipping verify-ci.`,
+                      );
+                    }
+                  }
+                }
+              } catch (err) {
+                core.warning(`Could not verify prior CI run (${err.message}); running verify-ci.`);
+                needsCi = true;
+              }
+            }
+
+            const runtimePackTag = execFileSync('node', ['scripts/runtime-pack-hash.mjs', '--tag'], {
+              encoding: 'utf8',
+            }).trim();
+            const expectedAssets = [
+              'tracks-runtime-macos-aarch64.tar.gz',
+              'tracks-runtime-macos-aarch64.tar.gz.sha256',
+              'tracks-runtime-macos-x86_64.tar.gz',
+              'tracks-runtime-macos-x86_64.tar.gz.sha256',
+              'tracks-runtime-windows-x86_64.tar.gz',
+              'tracks-runtime-windows-x86_64.tar.gz.sha256',
+              'tracks-runtime-linux-x86_64.tar.gz',
+              'tracks-runtime-linux-x86_64.tar.gz.sha256',
+            ];
+
+            let buildRuntimePack = true;
+            if (process.env.FORCE_RUNTIME_PACK === 'true') {
+              core.info(`force_runtime_pack=true; will build ${runtimePackTag}.`);
+            } else {
+              try {
+                const { data: rel } = await github.rest.repos.getReleaseByTag({
+                  owner,
+                  repo,
+                  tag: runtimePackTag,
+                });
+                if (!rel.draft) {
+                  const assetNames = new Set((rel.assets || []).map((a) => a.name));
+                  if (expectedAssets.every((name) => assetNames.has(name))) {
+                    buildRuntimePack = false;
+                    core.info(
+                      `Reusing published runtime pack release ${runtimePackTag} (all 8 assets present).`,
+                    );
+                  } else {
+                    core.info(`Runtime pack release ${runtimePackTag} is missing assets; rebuilding.`);
+                  }
+                }
+              } catch (err) {
+                if (err.status === 404) {
+                  core.info(`No existing release found for ${runtimePackTag}; will build in parallel.`);
+                } else {
+                  core.warning(`Failed checking ${runtimePackTag} (${err.message}); will build.`);
+                }
+              }
+            }
+
+            core.setOutput('needs_ci', needsCi ? 'true' : 'false');
+            core.setOutput('runtime_pack_tag', runtimePackTag);
+            core.setOutput('build_runtime_pack', buildRuntimePack ? 'true' : 'false');
+
   verify-ci:
     name: Full CI Gate on Tagged Commit
     needs: resolve-release
+    if: needs.resolve-release.outputs.needs_ci == 'true'
     permissions:
       contents: read
       pull-requests: read
@@ -71,10 +203,13 @@ jobs:
   prepare-draft:
     name: Prepare Draft Release
     needs: [resolve-release, verify-ci]
+    if: ${{ !failure() && !cancelled() && needs.resolve-release.result == 'success' && (needs.verify-ci.result == 'success' || needs.verify-ci.result == 'skipped') }}
     runs-on: ubuntu-latest
     outputs:
       release_id: ${{ steps.draft.outputs.release_id }}
       is_draft: ${{ steps.draft.outputs.is_draft }}
+      runtime_release_id: ${{ steps.runtime_draft.outputs.release_id }}
+      runtime_is_draft: ${{ steps.runtime_draft.outputs.is_draft }}
     steps:
       - name: Create or reuse single draft GitHub Release
         id: draft
@@ -148,9 +283,46 @@ jobs:
             core.setOutput('release_id', String(release.id));
             core.setOutput('is_draft', release.draft ? 'true' : 'false');
 
+      - name: Create or reuse draft content-addressed AI runtime pack release
+        id: runtime_draft
+        if: needs.resolve-release.outputs.build_runtime_pack == 'true'
+        uses: actions/github-script@v7
+        env:
+          RUNTIME_TAG: ${{ needs.resolve-release.outputs.runtime_pack_tag }}
+        with:
+          script: |
+            const tag = process.env.RUNTIME_TAG;
+            const { owner, repo } = context.repo;
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              owner,
+              repo,
+              per_page: 100,
+            });
+            let release = releases.find((r) => r.tag_name === tag);
+            if (release) {
+              core.info(`Reusing existing runtime pack release ${release.id} for ${tag} (draft=${release.draft}).`);
+            } else {
+              const created = await github.rest.repos.createRelease({
+                owner,
+                repo,
+                tag_name: tag,
+                target_commitish: context.sha,
+                name: `AI Runtime Pack (${tag})`,
+                body: `Content-addressed standalone Python 3.12 + AI separation runtime packs for \`${tag}\`. Reused automatically by stable and beta releases until Python runtime dependencies change.`,
+                draft: true,
+                prerelease: true,
+                make_latest: 'false',
+              });
+              release = created.data;
+              core.info(`Created draft runtime pack release ${release.id} for ${tag}.`);
+            }
+            core.setOutput('release_id', String(release.id));
+            core.setOutput('is_draft', release.draft ? 'true' : 'false');
+
   build-desktop:
-    name: Build Desktop & AI Runtime (${{ matrix.label }})
+    name: Build Desktop (${{ matrix.label }})
     needs: [resolve-release, verify-ci, prepare-draft]
+    if: ${{ !failure() && !cancelled() && needs.prepare-draft.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -226,17 +398,11 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Check Rust formatting (macOS Intel — other targets verified by verify-ci)
-        if: matrix.target == 'x86_64-apple-darwin'
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-
-      - name: Run Rust Clippy lints (macOS Intel — other targets verified by verify-ci)
-        if: matrix.target == 'x86_64-apple-darwin'
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-
-      - name: Run Rust audio backend unit tests (macOS Intel — other targets verified by verify-ci)
-        if: matrix.target == 'x86_64-apple-darwin'
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Cache FFmpeg/FFprobe sidecars
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/sidecars
+          key: sidecars-${{ matrix.target }}-${{ hashFiles('scripts/fetch-sidecars.mjs') }}
 
       - name: Stage bundled standalone sidecars (FFmpeg, FFprobe)
         run: node scripts/fetch-sidecars.mjs --target ${{ matrix.target }}
@@ -343,6 +509,41 @@ jobs:
           done
           exit 1
 
+  build-runtime-pack:
+    name: Build AI Runtime Pack (${{ matrix.label }})
+    needs: [resolve-release, verify-ci, prepare-draft]
+    if: ${{ !failure() && !cancelled() && needs.prepare-draft.result == 'success' && needs.resolve-release.outputs.build_runtime_pack == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS Apple Silicon (ARM64)
+            platform: macos-15
+            os: macos
+            arch: aarch64
+          - label: macOS Intel (x64)
+            platform: macos-15-intel
+            os: macos
+            arch: x86_64
+          - label: Windows (x64)
+            platform: windows-latest
+            os: windows
+            arch: x86_64
+          - label: Linux (x64)
+            platform: ubuntu-22.04
+            os: linux
+            arch: x86_64
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Install Astral uv
         uses: astral-sh/setup-uv@v5
 
@@ -358,10 +559,10 @@ jobs:
         if: matrix.os != 'linux'
         run: node scripts/build-runtime-pack.mjs --out-dir dist-runtime --os ${{ matrix.os }} --arch ${{ matrix.arch }}
 
-      - name: Upload verified runtime pack & SHA-256 manifest to draft GitHub Release
+      - name: Upload verified runtime pack & SHA-256 manifest to draft runtime release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.resolve-release.outputs.tag }}
+          TAG: ${{ needs.resolve-release.outputs.runtime_pack_tag }}
         shell: bash
         run: |
           for attempt in 1 2 3; do
@@ -378,7 +579,8 @@ jobs:
 
   publish-release:
     name: Publish Verified GitHub Release
-    needs: [resolve-release, verify-ci, prepare-draft, build-desktop]
+    needs: [resolve-release, verify-ci, prepare-draft, build-desktop, build-runtime-pack]
+    if: ${{ !failure() && !cancelled() && needs.build-desktop.result == 'success' && (needs.build-runtime-pack.result == 'success' || needs.build-runtime-pack.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -397,21 +599,38 @@ jobs:
           RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
         run: node scripts/build-updater-manifest.mjs
 
-      - name: Promote draft release to published
+      - name: Promote draft releases to published
         uses: actions/github-script@v7
         env:
           RELEASE_ID: ${{ needs.prepare-draft.outputs.release_id }}
           IS_DRAFT: ${{ needs.prepare-draft.outputs.is_draft }}
           RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
+          RUNTIME_RELEASE_ID: ${{ needs.prepare-draft.outputs.runtime_release_id }}
+          RUNTIME_IS_DRAFT: ${{ needs.prepare-draft.outputs.runtime_is_draft }}
+          RUNTIME_TAG: ${{ needs.resolve-release.outputs.runtime_pack_tag }}
         with:
           script: |
+            const { owner, repo } = context.repo;
+
+            if (process.env.RUNTIME_RELEASE_ID && process.env.RUNTIME_IS_DRAFT === 'true') {
+              const runtimeId = Number(process.env.RUNTIME_RELEASE_ID);
+              await github.rest.repos.updateRelease({
+                owner,
+                repo,
+                release_id: runtimeId,
+                draft: false,
+                prerelease: true,
+                make_latest: 'false',
+              });
+              core.info(`Published content-addressed runtime pack release ${process.env.RUNTIME_TAG} (${runtimeId}).`);
+            }
+
             const releaseId = Number(process.env.RELEASE_ID);
             const tag = process.env.RELEASE_TAG;
             if (process.env.IS_DRAFT !== 'true') {
               core.info(`Release ${tag} (${releaseId}) is already published.`);
               return;
             }
-            const { owner, repo } = context.repo;
             await github.rest.repos.updateRelease({
               owner,
               repo,

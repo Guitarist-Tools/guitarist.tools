@@ -46,16 +46,44 @@ pub fn resolve_runtime_pack_name(os: &str, arch: &str) -> Option<String> {
     Some(format!("tracks-runtime-{norm_os}-{norm_arch}.tar.gz"))
 }
 
-/// Builds the GitHub Release download base URL for the current app version (overridable via env).
-pub fn runtime_pack_base_url() -> String {
+/// Content-addressed 12-char SHA-256 hash of runtime pack inputs computed by `build.rs`.
+pub const RUNTIME_PACK_HASH: &str = env!("GUITARIST_RUNTIME_PACK_HASH");
+
+/// Builds the ordered candidate GitHub Release base URLs for resolving the AI runtime pack.
+///
+/// Order:
+/// 1. `GUITARIST_TOOLS_RUNTIME_BASE_URL` (exclusive override when set)
+/// 2. Content-addressed `runtime-pack-<hash12>` release (shared across unchanged app versions)
+/// 3. Legacy per-version release `v<CARGO_PKG_VERSION>`
+/// 4. Latest stable release fallback (for beta and local source builds)
+pub fn runtime_pack_candidate_base_urls() -> Vec<String> {
     if let Ok(custom) = std::env::var("GUITARIST_TOOLS_RUNTIME_BASE_URL") {
         let trimmed = custom.trim().trim_end_matches('/');
         if !trimmed.is_empty() {
-            return trimmed.to_string();
+            return vec![trimmed.to_string()];
         }
     }
-    let version = env!("CARGO_PKG_VERSION");
-    format!("https://github.com/{DEFAULT_RELEASE_REPO}/releases/download/v{version}")
+    resolve_candidate_base_urls(None, RUNTIME_PACK_HASH, env!("CARGO_PKG_VERSION"))
+}
+
+fn resolve_candidate_base_urls(
+    custom_override: Option<&str>,
+    pack_hash: &str,
+    pkg_version: &str,
+) -> Vec<String> {
+    if let Some(trimmed) = custom_override
+        .map(|s| s.trim().trim_end_matches('/'))
+        .filter(|s| !s.is_empty())
+    {
+        return vec![trimmed.to_string()];
+    }
+    vec![
+        format!(
+            "https://github.com/{DEFAULT_RELEASE_REPO}/releases/download/runtime-pack-{pack_hash}"
+        ),
+        format!("https://github.com/{DEFAULT_RELEASE_REPO}/releases/download/v{pkg_version}"),
+        format!("https://github.com/{DEFAULT_RELEASE_REPO}/releases/latest/download"),
+    ]
 }
 
 /// Streams one or more ordered URLs into `dest_path` atomically, emitting cumulative progress
@@ -206,28 +234,60 @@ where
     download_parts_verified(&[url], dest_path, expected_sha256, 0, on_progress)
 }
 
-/// Fetches a small UTF-8 text resource (such as a `.sha256` digest file).
-pub fn fetch_text(url: &str) -> Result<String, String> {
+enum FetchTextError {
+    NotFound,
+    Other(String),
+}
+
+fn fetch_text_with_status(url: &str) -> Result<String, FetchTextError> {
     let client = Client::builder()
         .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
         .timeout(Duration::from_secs(30))
         .user_agent(concat!("guitarist.tools/", env!("CARGO_PKG_VERSION")))
         .build()
-        .map_err(|e| format!("Failed to initialize HTTPS client: {e}"))?;
+        .map_err(|e| FetchTextError::Other(format!("Failed to initialize HTTPS client: {e}")))?;
 
     let response = client
         .get(url)
         .send()
-        .map_err(|e| format!("Network error fetching {url}: {e}"))?;
+        .map_err(|e| FetchTextError::Other(format!("Network error fetching {url}: {e}")))?;
+    if response.status().as_u16() == 404 {
+        return Err(FetchTextError::NotFound);
+    }
     if !response.status().is_success() {
-        return Err(format!(
+        return Err(FetchTextError::Other(format!(
             "HTTP {} fetching {url}",
             response.status().as_u16()
-        ));
+        )));
     }
     response
         .text()
-        .map_err(|e| format!("Failed to read response text: {e}"))
+        .map_err(|e| FetchTextError::Other(format!("Failed to read response text: {e}")))
+}
+
+fn resolve_runtime_pack_manifest<F>(
+    candidate_base_urls: &[String],
+    pack_name: &str,
+    mut fetch_manifest: F,
+) -> Result<(String, String), String>
+where
+    F: FnMut(&str) -> Result<String, FetchTextError>,
+{
+    let mut tried = Vec::new();
+    for base_url in candidate_base_urls {
+        let sha_url = format!("{base_url}/{pack_name}.sha256");
+        match fetch_manifest(&sha_url) {
+            Ok(contents) => return Ok((base_url.clone(), contents)),
+            Err(FetchTextError::NotFound) => {
+                tried.push(sha_url);
+            }
+            Err(FetchTextError::Other(err)) => return Err(err),
+        }
+    }
+    Err(format!(
+        "No pre-built runtime pack manifest found (HTTP 404 for: {})",
+        tried.join(", ")
+    ))
 }
 
 /// Parses the leading hex digest from standard `sha256sum` output (`<hex>  <filename>`).
@@ -290,16 +350,15 @@ pub fn install_verified_runtime_pack(
             )
         })?;
 
-    let base_url = runtime_pack_base_url();
-    let archive_url = format!("{base_url}/{pack_name}");
-    let sha_url = format!("{archive_url}.sha256");
-
     let _ = app.emit(
         "tracks:setup-log",
         format!("Checking verified Studio Runtime Pack ({pack_name})..."),
     );
 
-    let sha_contents = fetch_text(&sha_url)?;
+    let candidates = runtime_pack_candidate_base_urls();
+    let (base_url, sha_contents) =
+        resolve_runtime_pack_manifest(&candidates, &pack_name, fetch_text_with_status)?;
+    let archive_url = format!("{base_url}/{pack_name}");
     let expected_sha = parse_sha256_file(&sha_contents)
         .ok_or_else(|| "Release SHA-256 manifest was invalid.".to_string())?;
 
@@ -614,5 +673,80 @@ mod tests {
         assert!(err.contains("Failed to finalize download"), "err={err}");
         assert!(!dest.with_extension("download.tmp").exists());
         let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn runtime_pack_hash_matches_node_script_and_builds_expected_candidate_urls() {
+        assert_eq!(RUNTIME_PACK_HASH.len(), 12);
+        assert!(
+            RUNTIME_PACK_HASH
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "RUNTIME_PACK_HASH must be lowercase hex, got {RUNTIME_PACK_HASH}"
+        );
+
+        let override_urls = resolve_candidate_base_urls(
+            Some("https://mirror.example/rt/"),
+            "abcdef012345",
+            "2.40.0",
+        );
+        assert_eq!(override_urls, vec!["https://mirror.example/rt"]);
+
+        let defaults = resolve_candidate_base_urls(None, "abcdef012345", "2.40.0");
+        assert_eq!(
+            defaults,
+            vec![
+                "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/runtime-pack-abcdef012345",
+                "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/v2.40.0",
+                "https://github.com/Guitarist-Tools/guitarist.tools/releases/latest/download",
+            ]
+        );
+
+        // Verify exact parity with scripts/runtime-pack-hash.mjs when node is available.
+        let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("repo root")
+            .to_path_buf();
+        let output = std::process::Command::new("node")
+            .arg(repo_root.join("scripts/runtime-pack-hash.mjs"))
+            .current_dir(&repo_root)
+            .output();
+        if let Ok(out) = output
+            && out.status.success()
+        {
+            let node_hash = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            assert_eq!(
+                RUNTIME_PACK_HASH, node_hash,
+                "build.rs RUNTIME_PACK_HASH must match scripts/runtime-pack-hash.mjs"
+            );
+        }
+    }
+
+    #[test]
+    fn resolves_runtime_pack_manifest_advances_only_on_404() {
+        let candidates = vec![
+            "https://example.test/hash".to_string(),
+            "https://example.test/ver".to_string(),
+            "https://example.test/latest".to_string(),
+        ];
+        let mut seen = Vec::new();
+        let (matched, body) = resolve_runtime_pack_manifest(&candidates, "pack.tar.gz", |url| {
+            seen.push(url.to_string());
+            if url.starts_with("https://example.test/hash") {
+                Err(FetchTextError::NotFound)
+            } else {
+                Ok("deadbeef  pack.tar.gz".to_string())
+            }
+        })
+        .expect("falls back on 404");
+        assert_eq!(matched, "https://example.test/ver");
+        assert_eq!(body, "deadbeef  pack.tar.gz");
+        assert_eq!(seen.len(), 2);
+
+        let err = resolve_runtime_pack_manifest(&candidates, "pack.tar.gz", |_url| {
+            Err(FetchTextError::Other("HTTP 500 server error".to_string()))
+        })
+        .expect_err("non-404 error must fail immediately");
+        assert!(err.contains("HTTP 500"));
     }
 }

@@ -43,7 +43,30 @@ jobs:
             const { classifyCiChanges, MAX_SAFE_PR_FILES } = await import(modUrl);
 
             let result;
-            if (context.eventName !== 'pull_request') {
+            if (context.eventName === 'push') {
+              const before = context.payload.before;
+              if (before && !/^0+$/.test(before) && context.sha) {
+                try {
+                  const { data } = await github.rest.repos.compareCommitsWithBasehead({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    basehead: `${before}...${context.sha}`,
+                  });
+                  const files = [];
+                  for (const item of data.files ?? []) {
+                    files.push(item.filename);
+                    if (item.previous_filename) files.push(item.previous_filename);
+                  }
+                  const truncated = (data.files?.length ?? 0) >= MAX_SAFE_PR_FILES;
+                  result = classifyCiChanges({ eventName: 'push', files, truncated });
+                } catch (err) {
+                  core.warning(`Failed to compare push commits (${err.message}); falling back to full suite.`);
+                  result = { rust: true, python: true, reason: 'full-suite (push-api-error)' };
+                }
+              } else {
+                result = classifyCiChanges({ eventName: 'push' });
+              }
+            } else if (context.eventName !== 'pull_request') {
               result = classifyCiChanges({ eventName: context.eventName });
             } else {
               try {

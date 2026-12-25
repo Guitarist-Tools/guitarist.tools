@@ -4,8 +4,7 @@ on:
   push:
     tags:
       - 'v*.*.*'
-    tags-ignore:
-      - 'v*.*.*-beta.*'
+      - '!v*.*.*-beta.*'
   workflow_dispatch:
     inputs:
       release_tag:
@@ -234,6 +233,7 @@ jobs:
                   owner,
                   repo,
                   release_id: release.id,
+                  tag_name: tag,
                   target_commitish: context.sha,
                   prerelease,
                 });
@@ -618,6 +618,7 @@ jobs:
                 owner,
                 repo,
                 release_id: runtimeId,
+                tag_name: process.env.RUNTIME_TAG,
                 draft: false,
                 prerelease: true,
                 make_latest: 'false',
@@ -635,6 +636,7 @@ jobs:
               owner,
               repo,
               release_id: releaseId,
+              tag_name: tag,
               draft: false,
             });
             core.info(`Published release ${tag} (${releaseId}) after all CI and platform builds succeeded.`);

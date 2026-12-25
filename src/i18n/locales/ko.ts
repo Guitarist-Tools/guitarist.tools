@@ -3914,7 +3914,7 @@ export const ko: TranslationDictionary = {
   'exercises.library.batchAddToRoutine': '루틴에 추가',
   'exercises.library.batchMove': '폴더로 이동',
   'exercises.library.batchTag': '태그 추가',
-  'exercises.library.dropToMove': '폴더로 드래그해 정리',
+  'exercises.library.dropToMove': '연습을 폴더로 드래그하여 이동',
   'builder.quickAddPlaceholder': '연습 또는 곡 빠르게 추가…',
   'builder.browseLibrary': '라이브러리 찾아보기',
   'builder.addSelected': '선택 항목 추가 ({count})',

@@ -3958,7 +3958,7 @@ export const en = {
   'exercises.library.batchAddToRoutine': 'Add to routine',
   'exercises.library.batchMove': 'Move to folder',
   'exercises.library.batchTag': 'Add tags',
-  'exercises.library.dropToMove': 'Drag onto a folder to file',
+  'exercises.library.dropToMove': 'Drag an exercise onto a folder to move it',
   'builder.quickAddPlaceholder': 'Quick add exercise or song…',
   'builder.browseLibrary': 'Browse Library',
   'builder.addSelected': 'Add Selected ({count})',

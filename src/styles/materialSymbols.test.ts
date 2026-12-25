@@ -220,7 +220,7 @@ function collectStaticIconNames(repoRoot: string): Map<string, Set<string>> {
     }
 
     if (!rel.endsWith('.html')) {
-      for (const m of txt.matchAll(/\bicon\s*[:=]\s*(?:\{([^}]+)\}|['"]([a-z0-9_]+)['"])/g)) {
+      for (const m of txt.matchAll(/(?<!-)\bicon\s*[:=]\s*(?:\{([^}]+)\}|['"]([a-z0-9_]+)['"])/g)) {
         if (m[2]) add(m[2], rel);
         else if (m[1] && !/^[a-zA-Z0-9_.?]+$/.test(m[1].trim())) {
           for (const lit of extractResultLiterals(m[1])) add(lit, rel);

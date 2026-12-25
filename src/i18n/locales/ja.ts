@@ -3914,7 +3914,7 @@ export const ja: TranslationDictionary = {
   'exercises.library.batchAddToRoutine': 'ルーティンに追加',
   'exercises.library.batchMove': 'フォルダに移動',
   'exercises.library.batchTag': 'タグを追加',
-  'exercises.library.dropToMove': 'フォルダへドラッグして整理',
+  'exercises.library.dropToMove': '演習をフォルダへドラッグして移動',
   'builder.quickAddPlaceholder': '練習や曲をクイック追加…',
   'builder.browseLibrary': 'ライブラリを開く',
   'builder.addSelected': '選択を追加 ({count})',

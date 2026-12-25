@@ -3914,7 +3914,7 @@ export const pt: TranslationDictionary = {
   'exercises.library.batchAddToRoutine': 'Adicionar à rotina',
   'exercises.library.batchMove': 'Mover para pasta',
   'exercises.library.batchTag': 'Adicionar tags',
-  'exercises.library.dropToMove': 'Arraste para uma pasta para arquivar',
+  'exercises.library.dropToMove': 'Arraste um exercício para uma pasta para movê-lo',
   'builder.quickAddPlaceholder': 'Adicionar exercício ou música rápido…',
   'builder.browseLibrary': 'Explorar biblioteca',
   'builder.addSelected': 'Adicionar selecionados ({count})',

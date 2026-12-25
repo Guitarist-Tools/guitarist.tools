@@ -3914,7 +3914,7 @@ export const hi: TranslationDictionary = {
   'exercises.library.batchAddToRoutine': 'रूटीन में जोड़ें',
   'exercises.library.batchMove': 'फ़ोल्डर में ले जाएँ',
   'exercises.library.batchTag': 'टैग जोड़ें',
-  'exercises.library.dropToMove': 'फ़ाइल करने के लिए फ़ोल्डर पर खींचें',
+  'exercises.library.dropToMove': 'स्थानांतरित करने के लिए अभ्यास को फ़ोल्डर पर खींचें',
   'builder.quickAddPlaceholder': 'अभ्यास या गाना जल्दी जोड़ें…',
   'builder.browseLibrary': 'लाइब्रेरी देखें',
   'builder.addSelected': 'चुने हुए जोड़ें ({count})',

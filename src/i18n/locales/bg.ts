@@ -3930,7 +3930,7 @@ export const bg: TranslationDictionary = {
   'exercises.library.batchAddToRoutine': 'Добави в програма',
   'exercises.library.batchMove': 'Премести в папка',
   'exercises.library.batchTag': 'Добави етикети',
-  'exercises.library.dropToMove': 'Плъзни върху папка за подреждане',
+  'exercises.library.dropToMove': 'Плъзни упражнение върху папка, за да го преместиш',
   'builder.quickAddPlaceholder': 'Бързо добавяне на упражнение, таб или песен…',
   'builder.tabNotFound': 'Табът не е намерен в библиотеката.',
   'builder.noTabs': 'Все още няма табове в библиотеката.',

@@ -318,3 +318,61 @@ test('StudyEditor tag-only dirty guard and backup export -> reset -> import roun
   await expect(studyRow.getByText('#GuardTag')).toBeVisible();
   errors.assertClean();
 });
+
+test('pointer drag moves an exercise into a folder, supports Escape cancel, unfiles, and preserves click-to-open', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await initTheme(page, 'dark');
+  const errors = attachErrorWatchers(page);
+  await gotoAppRoute(page, '#/exercises');
+
+  // Hint is hidden when there are no folders yet
+  const hint = page.getByText('Drag an exercise onto a folder to move it', { exact: true });
+  await expect(hint).toHaveCount(0);
+
+  // Create a folder — hint now appears
+  await create(page, 'folder', 'Warmups');
+  await expect(hint).toBeVisible();
+
+  const sidebar = page.getByRole('complementary', { name: 'Filters' });
+  const folderRow = sidebar.locator('[data-exercise-drop-target]').filter({ hasText: 'Warmups' });
+  const unfiledBtn = sidebar.locator('[data-exercise-drop-target="unfiled"]');
+  const exerciseBtn = button(page, 'Open Chords');
+  const exerciseRow = page.locator('main ul li').filter({ hasText: 'Open Chords' }).first();
+
+  // Start drag from the exercise title button (covering the stretched ::after button), then cancel with Escape
+  const exBox = (await exerciseBtn.boundingBox())!;
+  const folderBox = (await folderRow.boundingBox())!;
+  await page.mouse.move(exBox.x + exBox.width / 2, exBox.y + exBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(folderBox.x + folderBox.width / 2, folderBox.y + folderBox.height / 2, { steps: 6 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page).toHaveURL(/#\/exercises$/);
+  await expect(folderRow).toContainText('0');
+  await expect(exerciseRow.getByText('Warmups')).toHaveCount(0);
+
+  // Drag onto Warmups folder -> moves exercise and does NOT open it
+  await page.mouse.move(exBox.x + exBox.width / 2, exBox.y + exBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(folderBox.x + folderBox.width / 2, folderBox.y + folderBox.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(page).toHaveURL(/#\/exercises$/);
+  await expect(folderRow).toContainText('1');
+  await expect(exerciseRow.getByText('Warmups')).toBeVisible();
+
+  // Drag from Warmups back onto Unfiled -> unfiles exercise
+  const filedBox = (await exerciseBtn.boundingBox())!;
+  const unfiledBox = (await unfiledBtn.boundingBox())!;
+  await page.mouse.move(filedBox.x + filedBox.width / 2, filedBox.y + filedBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(unfiledBox.x + unfiledBox.width / 2, unfiledBox.y + unfiledBox.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(page).toHaveURL(/#\/exercises$/);
+  await expect(folderRow).toContainText('0');
+  await expect(exerciseRow.getByText('Warmups')).toHaveCount(0);
+
+  // Normal click still opens the exercise
+  await exerciseBtn.click();
+  await expect(page).toHaveURL(/#\/exercises\?tab=open-chords/);
+  errors.assertClean();
+});

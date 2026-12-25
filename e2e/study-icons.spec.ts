@@ -19,7 +19,7 @@ async function newExercise(page: Page) {
   const icon = button('Icon');
   const picker = page.getByRole('dialog', { name: 'Icon' });
   const glyph = (name: string) => page.getByRole('listitem').filter({ has: button(name) })
-    .locator('.material-symbols-outlined').first();
+    .locator('[data-exercise-icon="true"]');
   await button('New exercise').click();
   return { errors, button, title, icon, picker, glyph };
 }

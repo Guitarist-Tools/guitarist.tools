@@ -3914,7 +3914,7 @@ export const zh: TranslationDictionary = {
   'exercises.library.batchAddToRoutine': '添加到计划',
   'exercises.library.batchMove': '移动到文件夹',
   'exercises.library.batchTag': '添加标签',
-  'exercises.library.dropToMove': '拖到文件夹以归档',
+  'exercises.library.dropToMove': '将练习拖到文件夹以移动',
   'builder.quickAddPlaceholder': '快速添加练习、谱子或歌曲…',
   'builder.tabNotFound': '在库中找不到该谱子。',
   'builder.noTabs': '库中还没有谱子。',

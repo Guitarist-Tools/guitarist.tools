@@ -3914,7 +3914,7 @@ export const de: TranslationDictionary = {
   'exercises.library.batchAddToRoutine': 'Zur Routine hinzufügen',
   'exercises.library.batchMove': 'In Ordner verschieben',
   'exercises.library.batchTag': 'Tags hinzufügen',
-  'exercises.library.dropToMove': 'Zum Einsortieren auf einen Ordner ziehen',
+  'exercises.library.dropToMove': 'Übung zum Verschieben auf einen Ordner ziehen',
   'builder.quickAddPlaceholder': 'Übung, Tab oder Song schnell hinzufügen…',
   'builder.tabNotFound': 'Tab wurde in der Bibliothek nicht gefunden.',
   'builder.noTabs': 'Noch keine Tabs in der Bibliothek.',

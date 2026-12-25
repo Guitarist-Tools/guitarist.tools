@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type Ref } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { getStudies, studyAlias, type Study } from '../domain/studies';
 import { resolveWorkspaceMode } from '../domain/modes/specs';
@@ -9,7 +9,12 @@ import { resolveAdvancedHeatmap } from '../domain/advancedHeatmap';
 import { formatChordSymbol } from '../domain/chordCatalog';
 import { ModuleBadges } from '../components/studies/ModuleBadges';
 import { ExerciseFilters, ExerciseFolderPicker, TagPicker } from '../components/exercises/ExerciseOrganization';
-import { EXERCISE_DRAG_MIME, ExerciseLibrarySidebar } from '../components/exercises/ExerciseLibrarySidebar';
+import { ExerciseLibrarySidebar } from '../components/exercises/ExerciseLibrarySidebar';
+import {
+  useExerciseFolderDrag,
+  type ActiveExerciseDrag,
+  type ExerciseDragPayload,
+} from '../components/exercises/useExerciseFolderDrag';
 import { useExerciseFilter, type ExerciseFilter } from '../components/exercises/useExerciseFilter';
 import { ExerciseActions } from '../components/exercises/ExerciseActions';
 import { ExerciseNotes } from '../components/exercises/ExerciseNotes';
@@ -116,8 +121,8 @@ function ExerciseList({
   selectedIds,
   onToggleSelect,
   onAddSingle,
-  onDragStartRow,
-  onDragEndRow,
+  activeDrag,
+  onStartRowDrag,
 }: {
   filter: ExerciseFilter;
   showHidden?: boolean;
@@ -132,8 +137,8 @@ function ExerciseList({
   selectedIds?: ReadonlySet<string>;
   onToggleSelect?: (id: string) => void;
   onAddSingle?: (row: LibraryRow) => void;
-  onDragStartRow?: (key: string) => void;
-  onDragEndRow?: () => void;
+  activeDrag?: ActiveExerciseDrag | null;
+  onStartRowDrag?: (payload: ExerciseDragPayload, e: ReactPointerEvent<HTMLElement>) => void;
 }) {
   const { t } = useI18n();
   const { setExerciseHidden } = usePractice();
@@ -191,19 +196,15 @@ function ExerciseList({
         return (
           <li
             key={id}
-            className={`${styles.row} ${isChecked ? styles.rowSelected : ''}`}
-            draggable={!activeId && !selectMode}
-            onDragStart={(e) => {
-              if (activeId || selectMode) return;
-              e.dataTransfer.setData(EXERCISE_DRAG_MIME, rowKey);
-              e.dataTransfer.setData('text/plain', rowKey);
-              e.dataTransfer.effectAllowed = 'move';
-              onDragStartRow?.(rowKey);
-            }}
-            onDragEnd={() => onDragEndRow?.()}
+            className={[
+              styles.row,
+              isChecked ? styles.rowSelected : '',
+              activeDrag?.payload.key === rowKey ? styles.rowDragging : '',
+            ].filter(Boolean).join(' ')}
+            onPointerDown={!activeId && !selectMode ? (e) => onStartRowDrag?.({ key: rowKey, title }, e) : undefined}
           >
             {selectMode && !activeId && (
-              <label className={styles.selectCheck}>
+              <label className={styles.selectCheck} data-no-row-drag="true">
                 <input
                   type="checkbox"
                   aria-label={`${t('exercises.library.select')} · ${title}`}
@@ -213,7 +214,12 @@ function ExerciseList({
               </label>
             )}
             <div className={styles.open}>
-              <span className={`material-symbols-outlined ${styles.icon}`} aria-hidden="true">{study ? studyIcon(study) : spec?.icon}</span>
+              {!activeId && !selectMode && (
+                <span className={`material-symbols-outlined ${styles.dragGrip}`} aria-hidden="true">
+                  drag_indicator
+                </span>
+              )}
+              <span className={`material-symbols-outlined ${styles.icon}`} aria-hidden="true" data-exercise-icon="true">{study ? studyIcon(study) : spec?.icon}</span>
               <span className={styles.copy}>
                 <span className={styles.exerciseTitle}>
                 <button
@@ -255,7 +261,7 @@ function ExerciseList({
               )}
             </div>
             {!activeId && !selectMode && (
-              <div className={styles.rowActions}>
+              <div className={styles.rowActions} data-no-row-drag="true">
                 {onAddSingle && (
                   <Button
                     variant="ghost"
@@ -403,7 +409,6 @@ export default function ExercisesPage() {
   const [showHidden, setShowHidden] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
-  const [draggingId, setDraggingId] = useState<string | null>(null);
   const [quickAddRow, setQuickAddRow] = useState<LibraryRow | null>(null);
   const [batchAction, setBatchAction] = useState<'add' | 'move' | 'tag' | null>(null);
   const [batchFolderId, setBatchFolderId] = useState('');
@@ -487,6 +492,17 @@ export default function ExercisesPage() {
     return map;
   }, [visibleWorkouts]);
   const orgIndex = useMemo(() => indexOrganization(data.exerciseOrganization), [data.exerciseOrganization]);
+  const handleDropExerciseOnFolder = useCallback(
+    (exerciseKey: string, targetFolderId: string | null) => {
+      const currentFolderId = orgIndex.locations.get(exerciseKey)?.id ?? null;
+      if (currentFolderId === targetFolderId) return;
+      organize({ action: 'assign', id: exerciseKey, folderId: targetFolderId });
+    },
+    [orgIndex.locations, organize],
+  );
+  const { activeDrag, startPointerDrag } = useExerciseFolderDrag({
+    onDropOnFolder: handleDropExerciseOnFolder,
+  });
   const sidebarItems = useMemo(
     () => rows
       .filter((row) => !row.hidden || showHidden)
@@ -862,8 +878,7 @@ export default function ExercisesPage() {
               items={sidebarItems}
               hasStudies={studies.length > 0}
               advanced={advanced}
-              draggingId={draggingId}
-              onClearDragging={() => setDraggingId(null)}
+              activeDrag={activeDrag}
             />
           </MobileDisclosure>
           <div className={styles.libraryMain}>
@@ -929,8 +944,8 @@ export default function ExercisesPage() {
               selectedIds={selectedKeys}
               onToggleSelect={toggleSelectKey}
               onAddSingle={(row) => setQuickAddRow(row)}
-              onDragStartRow={setDraggingId}
-              onDragEndRow={() => setDraggingId(null)}
+              activeDrag={activeDrag}
+              onStartRowDrag={startPointerDrag}
               onSelect={(id) => {
                 libraryReturn.current = { id, top: window.scrollY };
                 void navigate(`/exercises?tab=${id}`, { state: { fromLibrary: true } });
@@ -1014,6 +1029,28 @@ export default function ExercisesPage() {
             <TagPicker selected={batchTagIds} change={setBatchTagIds} />
           </ModalDialog>
         )}
+        {activeDrag && (() => {
+          const targetLabel = activeDrag.hoveredTarget === 'unfiled'
+            ? t('organize.unfiled')
+            : activeDrag.hoveredTarget
+              ? orgIndex.canonical.get(activeDrag.hoveredTarget)?.name
+              : undefined;
+          return (
+            <div
+              className={styles.dragGhost}
+              style={{
+                transform: `translate3d(${activeDrag.clientX + 14}px, ${activeDrag.clientY + 14}px, 0)`,
+              }}
+              aria-hidden="true"
+            >
+              <span className="material-symbols-outlined">
+                {targetLabel ? 'drive_file_move' : 'drag_indicator'}
+              </span>
+              <span>{activeDrag.payload.title}</span>
+              {targetLabel && <span className={styles.dragGhostTarget}>→ {targetLabel}</span>}
+            </div>
+          );
+        })()}
       </>
     );
   }

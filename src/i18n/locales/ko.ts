@@ -3914,7 +3914,7 @@ export const ko: TranslationDictionary = {
   'exercises.library.batchAddToRoutine': '루틴에 추가',
   'exercises.library.batchMove': '폴더로 이동',
   'exercises.library.batchTag': '태그 추가',
-  'exercises.library.dropToMove': '폴더로 드래그해 정리',
+  'exercises.library.dropToMove': '연습을 폴더로 드래그하여 이동',
   'builder.quickAddPlaceholder': '연습, 타브 또는 곡 빠르게 추가…',
   'builder.tabNotFound': '라이브러리에서 타브를 찾을 수 없습니다.',
   'builder.noTabs': '라이브러리에 아직 타브가 없습니다.',

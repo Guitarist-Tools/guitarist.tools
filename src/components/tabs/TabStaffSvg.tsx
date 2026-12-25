@@ -193,7 +193,8 @@ export default memo(function TabStaffSvg(props: StaffMeasureProps | { staff: Tab
     viewBox={`${-lead} ${-staff.centerY} ${width + lead} ${staff.heightPx / staff.zoom}`} preserveAspectRatio="none"
     style={{
       flexShrink: 0, overflow: 'visible', pointerEvents: 'none', color: 'var(--tab-ink)', position: 'relative', zIndex: 2,
-      ...(leadPx > 0 ? { marginInlineStart: -leadPx, inlineSize: `calc(100% + ${leadPx}px)` } : undefined),
+      blockSize: staff.heightPx, maxInlineSize: 'none',
+      ...(leadPx > 0 ? { marginInlineStart: -leadPx, inlineSize: `calc(100% + ${leadPx}px)` } : { inlineSize: '100%' }),
     }}>
     <g fill="none" stroke="currentColor" strokeWidth="0.85" opacity="0.62">
       {[-4,-2,0,2,4].map(i => <path key={i} d={`M${start} ${i * step} H${end}`} />)}

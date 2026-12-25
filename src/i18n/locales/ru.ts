@@ -3914,7 +3914,7 @@ export const ru: TranslationDictionary = {
   'exercises.library.batchAddToRoutine': 'Добавить в программу',
   'exercises.library.batchMove': 'Переместить в папку',
   'exercises.library.batchTag': 'Добавить теги',
-  'exercises.library.dropToMove': 'Перетащите в папку',
+  'exercises.library.dropToMove': 'Перетащите упражнение в папку, чтобы переместить',
   'builder.quickAddPlaceholder': 'Быстро добавить упражнение, таб или песню…',
   'builder.tabNotFound': 'Таб не найден в вашей библиотеке.',
   'builder.noTabs': 'В библиотеке пока нет табов.',

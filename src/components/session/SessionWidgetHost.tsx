@@ -8,12 +8,16 @@ import {
   widgetToCagedConfig,
   type CagedWidgetConfig,
   type ExerciseWidgetConfig,
+  type TabWidgetConfig,
 } from '../../domain/routineWidgets';
+import { tabFromDocument, tabReaderStudy } from '../../domain/studyTab';
 import { resolveWorkoutStudy } from '../../domain/studyWorkouts';
+import { getDocumentTracks } from '../../domain/tabTracks';
 import type { Subdivision, WorkoutBlock } from '../../domain/types';
 import { ExerciseIdentity, type ExerciseActivityIdentity, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
+import { useTabLibrary } from '../../state/tabLibraryDb';
 import { BendingDrill } from '../bending/BendingDrill';
 import { ExerciseNotes } from '../exercises/ExerciseNotes';
 import { ExerciseTrainer } from '../exercises/ExerciseTrainer';
@@ -192,6 +196,99 @@ function StudySessionWidget({
   );
 }
 
+function TabSessionWidget({
+  block,
+  widget,
+  workoutContext,
+  onPlayingChange,
+  onRegisterTransport,
+}: {
+  readonly block: WorkoutBlock;
+  readonly widget: TabWidgetConfig;
+  readonly workoutContext?: WorkoutContext;
+  readonly onPlayingChange?: (playing: boolean) => void;
+  readonly onRegisterTransport?: RegisterMetronomeTransport;
+}) {
+  const { t } = useI18n();
+  const { library, isLoaded } = useTabLibrary();
+  const doc = useMemo(
+    () => library.tabs.find((item) => item.id === widget.tabId),
+    [library.tabs, widget.tabId],
+  );
+  const tracks = useMemo(() => (doc ? getDocumentTracks(doc) : []), [doc]);
+  const [selectedTrackId, setSelectedTrackId] = useState<string | undefined>(widget.trackId);
+  const effectiveTrackId = selectedTrackId ?? widget.trackId ?? doc?.activeTrackId;
+  const track = useMemo(
+    () => tracks.find((item) => item.id === effectiveTrackId) ?? tracks[0],
+    [effectiveTrackId, tracks],
+  );
+  const study = useMemo(() => {
+    if (!doc || !track || !track.bars.length) return undefined;
+    const base = tabReaderStudy(tabFromDocument(doc, track));
+    return { ...base, id: `tab:${doc.id}:${track.id}` };
+  }, [doc, track]);
+
+  const controlsRef = useRef<StudyPlayerControls>(null);
+  const runningRef = useRef(false);
+  const onPlayingChangeRef = useRef(onPlayingChange);
+  useEffect(() => {
+    onPlayingChangeRef.current = onPlayingChange;
+  }, [onPlayingChange]);
+
+  const handleRunningChange = useCallback((next: boolean) => {
+    runningRef.current = next;
+    onPlayingChangeRef.current?.(next);
+  }, []);
+
+  useEffect(() => {
+    if (!onRegisterTransport) return;
+    onRegisterTransport((next) => {
+      if (next) {
+        if (!runningRef.current) controlsRef.current?.play();
+      } else if (runningRef.current) {
+        controlsRef.current?.pause();
+      }
+    });
+    return () => onRegisterTransport(null);
+  }, [onRegisterTransport]);
+
+  if (!doc) {
+    return <Card>{t(isLoaded ? 'builder.tabNotFound' : 'common.loading')}</Card>;
+  }
+  if (!track || !study) {
+    return <Card>{t('studyTab.noTrack')}</Card>;
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+      {tracks.length > 1 && (
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', alignSelf: 'flex-start' }}>
+          <span>{t('ui.trackPart')}</span>
+          <select
+            aria-label={t('ui.trackPart')}
+            value={track.id}
+            onChange={(e) => setSelectedTrackId(e.target.value)}
+          >
+            {tracks.map((part) => (
+              <option key={part.id} value={part.id}>{part.name}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      <StudyPlayer
+        key={study.id}
+        controlsRef={controlsRef}
+        study={study}
+        bpm={block.defaultBpm}
+        scoreViewTabId={doc.id}
+        activitySource="tab"
+        workoutContext={workoutContext}
+        onRunningChange={handleRunningChange}
+      />
+    </div>
+  );
+}
+
 function SessionTrainer({ block, workoutContext, onPlayingChange, onRegisterTransport }: SessionWidgetHostProps) {
   const widget: ExerciseWidgetConfig = resolveBlockWidget(block);
   const { isDesktopApp } = getRuntimeCapabilities();
@@ -306,6 +403,18 @@ function SessionTrainer({ block, workoutContext, onPlayingChange, onRegisterTran
           key={block.id}
           settings={getHeatmapSettings(widget)}
           bpm={block.defaultBpm}
+          workoutContext={workoutContext}
+          onPlayingChange={onPlayingChange}
+          onRegisterTransport={onRegisterTransport}
+        />
+      );
+
+    case 'tab':
+      return (
+        <TabSessionWidget
+          key={`${block.id}-${widget.tabId}-${widget.trackId ?? ''}`}
+          block={block}
+          widget={widget}
           workoutContext={workoutContext}
           onPlayingChange={onPlayingChange}
           onRegisterTransport={onRegisterTransport}

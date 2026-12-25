@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import type { BuilderPreset } from '../../domain/linkedWorkouts';
 import { studyIcon } from '../../domain/studyIcons';
 import { moduleKinds, moduleLabels } from '../../domain/studyModules';
+import { getFolderBreadcrumbs, type CustomTabDocument, type TabFolder } from '../../domain/tabBuilder';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
@@ -15,18 +16,26 @@ import styles from './ExerciseLibraryPickerModal.module.css';
 interface ExerciseLibraryPickerModalProps {
   readonly open: boolean;
   readonly presets: readonly BuilderPreset[];
+  readonly libraryTabs: readonly CustomTabDocument[];
+  readonly tabFolders: readonly TabFolder[];
   readonly extractedSongs: readonly TrackJobRecord[];
   readonly isLoadingSongs: boolean;
   readonly existingCounts: ReadonlyMap<string, number>;
   readonly advanced: boolean;
   readonly onClose: () => void;
-  readonly onAddSelection: (selection: { presets: BuilderPreset[]; songs: TrackJobRecord[] }) => void;
+  readonly onAddSelection: (selection: {
+    presets: BuilderPreset[];
+    tabs: CustomTabDocument[];
+    songs: TrackJobRecord[];
+  }) => void;
   readonly onCreateNew: () => void;
 }
 
 export function ExerciseLibraryPickerModal({
   open,
   presets,
+  libraryTabs,
+  tabFolders,
   extractedSongs,
   isLoadingSongs,
   existingCounts,
@@ -39,7 +48,8 @@ export function ExerciseLibraryPickerModal({
   const { data } = usePractice();
   const presetIds = useMemo(() => presets.map((p) => p.id), [presets]);
   const filter = useExerciseFilter(presetIds);
-  const [tab, setTab] = useState<'exercises' | 'songs'>('exercises');
+  const [tab, setTab] = useState<'exercises' | 'tabs' | 'songs'>('exercises');
+  const [tabFolder, setTabFolder] = useState('');
   const [query, setQuery] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<string[]>([]);
   const [templatesOpen, setTemplatesOpen] = useState(true);
@@ -55,22 +65,27 @@ export function ExerciseLibraryPickerModal({
   const resetAndClose = () => {
     setSelectedOrder([]);
     setQuery('');
+    setTabFolder('');
     onClose();
   };
 
   const handleConfirm = () => {
     const presetMap = new Map(presets.map((p) => [`preset:${p.id}`, p]));
+    const tabMap = new Map(libraryTabs.map((doc) => [`tab:${doc.id}`, doc]));
     const songMap = new Map(extractedSongs.map((s) => [`song:${s.id}`, s]));
     const chosenPresets: BuilderPreset[] = [];
+    const chosenTabs: CustomTabDocument[] = [];
     const chosenSongs: TrackJobRecord[] = [];
     for (const key of selectedOrder) {
       const p = presetMap.get(key);
       if (p) chosenPresets.push(p);
+      const doc = tabMap.get(key);
+      if (doc) chosenTabs.push(doc);
       const s = songMap.get(key);
       if (s) chosenSongs.push(s);
     }
-    if (chosenPresets.length === 0 && chosenSongs.length === 0) return;
-    onAddSelection({ presets: chosenPresets, songs: chosenSongs });
+    if (chosenPresets.length === 0 && chosenTabs.length === 0 && chosenSongs.length === 0) return;
+    onAddSelection({ presets: chosenPresets, tabs: chosenTabs, songs: chosenSongs });
     resetAndClose();
   };
 
@@ -85,6 +100,14 @@ export function ExerciseLibraryPickerModal({
 
   const personal = filteredPresets.filter((p) => p.id.startsWith('custom-'));
   const templates = filteredPresets.filter((p) => !p.id.startsWith('custom-'));
+
+  const filteredTabs = useMemo(() => libraryTabs.filter((doc) => {
+    if (tabFolder === 'unfiled' && doc.folderId) return false;
+    if (tabFolder && tabFolder !== 'unfiled' && doc.folderId !== tabFolder) return false;
+    if (!search) return true;
+    const folderPath = getFolderBreadcrumbs(tabFolders, doc.folderId).map((f) => f.name).join(' / ');
+    return [doc.title, doc.artist ?? '', folderPath].some((s) => s.toLocaleLowerCase().includes(search));
+  }), [libraryTabs, search, tabFolder, tabFolders]);
 
   const filteredSongs = useMemo(() => extractedSongs.filter((job) => {
     if (!search) return true;
@@ -184,6 +207,7 @@ export function ExerciseLibraryPickerModal({
             onChange={setTab}
             options={[
               { value: 'exercises', label: `${t('nav.exercises')} (${presets.length})` },
+              { value: 'tabs', label: `${t('nav.tabs')} (${libraryTabs.length})` },
               { value: 'songs', label: `${t('nav.songs')} (${extractedSongs.length})` },
             ]}
           />
@@ -191,8 +215,8 @@ export function ExerciseLibraryPickerModal({
             type="search"
             className={styles.search}
             value={query}
-            aria-label={t('exercises.library.search')}
-            placeholder={t('exercises.library.search')}
+            aria-label={tab === 'exercises' ? t('exercises.library.search') : t('common.search')}
+            placeholder={tab === 'exercises' ? t('exercises.library.search') : t('common.search')}
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
@@ -314,6 +338,97 @@ export function ExerciseLibraryPickerModal({
               </>
             ) : (
               <ul className={styles.list}>{filteredPresets.map(renderPresetRow)}</ul>
+            )}
+          </>
+        ) : tab === 'tabs' ? (
+          <>
+            {tabFolders.length > 0 && (
+              <div className={styles.chipGroup} role="group" aria-label={t('ui.folderPath')}>
+                <button
+                  type="button"
+                  aria-pressed={tabFolder === ''}
+                  className={`${styles.chip} ${tabFolder === '' ? styles.chipActive : ''}`}
+                  onClick={() => setTabFolder('')}
+                >
+                  {t('common.all')}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={tabFolder === 'unfiled'}
+                  className={`${styles.chip} ${tabFolder === 'unfiled' ? styles.chipActive : ''}`}
+                  onClick={() => setTabFolder('unfiled')}
+                >
+                  {t('organize.unfiled')}
+                </button>
+                {tabFolders.map((folder) => {
+                  const pressed = tabFolder === folder.id;
+                  return (
+                    <button
+                      key={folder.id}
+                      type="button"
+                      aria-pressed={pressed}
+                      className={`${styles.chip} ${pressed ? styles.chipActive : ''}`}
+                      onClick={() => setTabFolder(pressed ? '' : folder.id)}
+                    >
+                      {folder.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {libraryTabs.length === 0 ? (
+              <div className={styles.empty}>
+                <p>{t('builder.noTabs')}</p>
+                <Link to="/tabs" onClick={resetAndClose} style={{ color: 'var(--accent-primary)' }}>
+                  {t('builder.openTabs')}
+                </Link>
+              </div>
+            ) : filteredTabs.length === 0 ? (
+              <div className={styles.empty}>
+                <p role="status">{t('exercises.library.none')}</p>
+              </div>
+            ) : (
+              <ul className={styles.list}>
+                {filteredTabs.map((doc) => {
+                  const key = `tab:${doc.id}`;
+                  const checked = selectedSet.has(key);
+                  const folderPath = getFolderBreadcrumbs(tabFolders, doc.folderId).map((f) => f.name).join(' / ');
+                  const barLabel = t(doc.bars.length === 1 ? 'ramp.bar' : 'ramp.bars');
+                  const count = existingCounts.get(key) ?? 0;
+                  return (
+                    <li
+                      key={doc.id}
+                      className={`${styles.item} ${checked ? styles.itemSelected : ''}`}
+                      onClick={() => toggleKey(key)}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        aria-label={doc.title}
+                        onChange={() => toggleKey(key)}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                      <span className={`material-symbols-outlined ${styles.icon}`} aria-hidden="true">queue_music</span>
+                      <div className={styles.info}>
+                        <div className={styles.nameRow}>
+                          <span>{doc.title}</span>
+                          {count > 0 && (
+                            <Badge tone="neutral">
+                              {count === 1 ? t('builder.inRoutine') : t('builder.inRoutineCount', { count })}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className={styles.meta}>
+                          {[doc.artist, folderPath, `${doc.bars.length} ${barLabel}`, `${doc.bpm} BPM`]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </>
         ) : isLoadingSongs ? (

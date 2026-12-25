@@ -14,6 +14,7 @@ export function filterWorkoutsByInstrument(
     // Never edit a partial routine. Mixed routines remain intact and available in Classic.
     return workout.blocks.every((block) => {
       if (block.widget?.type === 'study') return block.widget.instrument === instrument;
+      if (block.widget?.type === 'tab') return true;
       if (block.widget?.type === 'song') return true;
       if (block.widget && block.widget.type !== 'timer') return false;
       return !block.caged && !block.songId && block.mode !== 'caged-stepper' &&

@@ -189,6 +189,10 @@ export function BlockEditorModal({
       if (block.widget?.type === 'study') setWidget(block.widget);
       return;
     }
+    if (nextType === 'tab') {
+      if (block.widget?.type === 'tab') setWidget(block.widget);
+      return;
+    }
     if (nextType === 'exercise') {
       if (snapshot) setWidget(snapshot);
       return;
@@ -243,8 +247,9 @@ export function BlockEditorModal({
     showAppToast({ tone: 'success', message: t('common.saved') });
   };
 
-  const minBpm = widget.type === 'study' ? 20 : tabSourceBpm ? Math.max(30, tabSourceBpm * 0.25) : 30;
-  const maxBpm = widget.type === 'study' ? 400 : tabSourceBpm ? Math.min(300, tabSourceBpm * 1.5) : 300;
+  const isWideBpm = widget.type === 'study' || widget.type === 'tab';
+  const minBpm = isWideBpm ? 20 : tabSourceBpm ? Math.max(30, tabSourceBpm * 0.25) : 30;
+  const maxBpm = isWideBpm ? 400 : tabSourceBpm ? Math.min(300, tabSourceBpm * 1.5) : 300;
   const handleSubmit = () => {
     const cues = cuesText
       .split('\n')
@@ -312,6 +317,7 @@ export function BlockEditorModal({
     gallop: t('exercises.tab.gallopSync'),
     bending: t('exercises.tab.bending'),
     legato: t('exercises.tab.legato'),
+    tab: t('stats.source.tab'),
     song: t('builder.songPlayer'),
     timer: t('builder.timer'),
   };
@@ -372,6 +378,7 @@ export function BlockEditorModal({
             >
               {WIDGET_TYPE_LIST.filter((item) =>
                 item.type === 'study' ? block.widget?.type === 'study'
+                  : item.type === 'tab' ? widget.type === 'tab'
                   : item.type === 'exercise' ? Boolean(snapshot)
                   : item.type === 'timer' ? widget.type === 'timer'
                   : mode.profile.id === 'advanced' ? item.type === 'song' && widget.type === 'song'
@@ -386,7 +393,7 @@ export function BlockEditorModal({
         </div>
       )}
 
-      <div className={linked || widget.type === 'study' ? styles.gridTwo : styles.gridThree}>
+      <div className={linked || isWideBpm ? styles.gridTwo : styles.gridThree}>
         <label className={styles.field}>
           <span>{t('builder.duration')}</span>
           <NumericDraftInput
@@ -418,7 +425,7 @@ export function BlockEditorModal({
           />
         </label>
 
-        {!linked && widget.type !== 'study' && (
+        {!linked && !isWideBpm && (
           <label className={styles.field}>
             <span>{t('builder.subdivision')}</span>
             <select value={subdivision} onChange={(e) => setSubdivision(Number(e.target.value) as Subdivision)}>
@@ -438,6 +445,8 @@ export function BlockEditorModal({
             widget={widget}
             extractedSongs={extractedJobs}
             tabCandidates={tabCandidates}
+            libraryTabs={library.tabs}
+            tabFolders={library.folders}
             onChange={setWidget}
           />
 

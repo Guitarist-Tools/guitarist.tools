@@ -41,6 +41,7 @@ export type ExerciseWidgetType =
   | 'legato'
   | 'caged'
   | 'scale-heatmap'
+  | 'tab'
   | 'song'
   | 'timer';
 
@@ -89,6 +90,16 @@ export interface ScaleHeatmapWidgetConfig {
   readonly advanced?: AdvancedHeatmapSettings;
 }
 
+export interface TabWidgetConfig {
+  readonly type: 'tab';
+  readonly tabId: string;
+  readonly tabTitle?: string;
+  readonly artist?: string;
+  readonly trackId?: string;
+  readonly trackName?: string;
+  readonly sourceBpm?: number;
+}
+
 export interface SongWidgetConfig {
   readonly type: 'song';
   readonly trackJobId?: string;
@@ -128,6 +139,7 @@ export type ExerciseWidgetConfig =
   | LegatoWidgetConfig
   | CagedWidgetConfig
   | ScaleHeatmapWidgetConfig
+  | TabWidgetConfig
   | SongWidgetConfig
   | TimerWidgetConfig;
 
@@ -225,6 +237,18 @@ export const WIDGET_TYPE_LIST: readonly WidgetTypeMeta[] = [
     defaultDurationMin: 10,
     defaultBpm: 95,
     description: 'Hammer-on, pull-off, trill, and 3NPS legato purity & speed trainer.',
+    requirement: { instruments: ['guitar', 'bass'] },
+  },
+  {
+    type: 'tab',
+    label: 'Tablature',
+    shortLabel: 'Tab',
+    icon: 'queue_music',
+    defaultCategory: 'custom',
+    defaultTitle: 'Tab Practice',
+    defaultDurationMin: 10,
+    defaultBpm: 90,
+    description: 'Play a saved tab from your library with tempo, loop, and staff view.',
     requirement: { instruments: ['guitar', 'bass'] },
   },
   {
@@ -419,6 +443,7 @@ export function createDefaultWidgetConfig(type: StandaloneWidgetType): ExerciseW
       keyIndex: 4,
       scaleType: 'minor-pentatonic',
     }),
+    tab: () => ({ type: 'tab', tabId: '' }),
     song: () => ({ type: 'song', playbackRate: DEFAULT_SONG_PLAYBACK_RATE }),
     timer: () => ({ type: 'timer' }),
   };
@@ -459,6 +484,7 @@ export function hasDedicatedSessionWidget(block: WorkoutBlock): boolean {
 /** Returns a concise human-readable badge label for a block's widget (or legacy song block). */
 export function getWidgetBadgeLabel(widget: ExerciseWidgetConfig, block?: Pick<WorkoutBlock, 'songId'>, t?: TranslateFn): string {
   if (widget.type === 'study' && t) return t('stats.source.exercise');
+  if (widget.type === 'tab' && t) return t('stats.source.tab');
   if (widget.type === 'caged') {
     return widget.drillMode === 'heatmap' ? 'CAGED Heatmap' : 'CAGED Shapes';
   }
@@ -557,6 +583,13 @@ export function formatWidgetSummary(block: WorkoutBlock): string {
       const spec = getLegatoDrillSpec(widget.drillId ?? 'hammer-climb');
       return `${spec.shortName} · Fret ${fret}`;
     }
+    case 'tab':
+      return [
+        widget.tabTitle && widget.tabTitle !== block.title ? widget.tabTitle : undefined,
+        widget.artist,
+        widget.trackName,
+        `${block.defaultBpm} BPM`,
+      ].filter(Boolean).join(' · ');
     case 'song': {
       const pct = Math.round(clampSongPlaybackRate(widget.playbackRate ?? DEFAULT_SONG_PLAYBACK_RATE) * 100);
       const songLabel = widget.songTitle
@@ -596,12 +629,22 @@ export function createWidgetBlock(
   const caged = widget.type === 'caged' ? widgetToCagedConfig(widget, overrides.caged) : overrides.caged;
   const bpm =
     overrides.defaultBpm ??
-    (widget.type === 'gallop' && widget.bpm ? widget.bpm : meta.defaultBpm);
+    (widget.type === 'gallop' && widget.bpm
+      ? widget.bpm
+      : widget.type === 'tab' && widget.sourceBpm
+        ? widget.sourceBpm
+        : meta.defaultBpm);
 
   return {
     id,
     exerciseId: overrides.exerciseId ?? `widget-${widget.type}-${id}`,
-    title: overrides.title ?? (widget.type === 'song' && widget.songTitle ? widget.songTitle : meta.defaultTitle),
+    title:
+      overrides.title ??
+      (widget.type === 'song' && widget.songTitle
+        ? widget.songTitle
+        : widget.type === 'tab' && widget.tabTitle
+          ? widget.tabTitle
+          : meta.defaultTitle),
     subtitle: overrides.subtitle ?? meta.description,
     category: overrides.category ?? meta.defaultCategory,
     mode: widget.type === 'caged' ? 'caged-stepper' : 'timer',

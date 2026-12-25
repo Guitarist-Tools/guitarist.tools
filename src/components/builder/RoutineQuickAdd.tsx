@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { indexOrganization } from '../../domain/exerciseOrganization';
 import type { BuilderPreset } from '../../domain/linkedWorkouts';
 import { studyIcon } from '../../domain/studyIcons';
+import { getFolderBreadcrumbs, type CustomTabDocument, type TabFolder } from '../../domain/tabBuilder';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
@@ -13,20 +14,24 @@ import styles from './RoutineQuickAdd.module.css';
 
 interface QuickAddItem {
   readonly key: string;
-  readonly kind: 'preset' | 'song' | 'create';
+  readonly kind: 'preset' | 'tab' | 'song' | 'create';
   readonly label: string;
   readonly subtitle?: string;
   readonly icon: string;
   readonly preset?: BuilderPreset;
+  readonly tabDoc?: CustomTabDocument;
   readonly song?: TrackJobRecord;
   readonly existingCount?: number;
 }
 
 interface RoutineQuickAddProps {
   readonly presets: readonly BuilderPreset[];
+  readonly libraryTabs: readonly CustomTabDocument[];
+  readonly tabFolders: readonly TabFolder[];
   readonly extractedSongs: readonly TrackJobRecord[];
   readonly existingCounts: ReadonlyMap<string, number>;
   readonly onAddPreset: (preset: BuilderPreset) => void;
+  readonly onAddTab: (doc: CustomTabDocument) => void;
   readonly onAddSong: (job: TrackJobRecord) => void;
   readonly onOpenLibrary: () => void;
   readonly onCreateNew: (initialTitle?: string) => void;
@@ -34,9 +39,12 @@ interface RoutineQuickAddProps {
 
 export function RoutineQuickAdd({
   presets,
+  libraryTabs,
+  tabFolders,
   extractedSongs,
   existingCounts,
   onAddPreset,
+  onAddTab,
   onAddSong,
   onOpenLibrary,
   onCreateNew,
@@ -87,6 +95,28 @@ export function RoutineQuickAdd({
       else templatePresets.push(entry);
     }
 
+    const tabs: QuickAddItem[] = [];
+    for (const doc of libraryTabs) {
+      const folderPath = getFolderBreadcrumbs(tabFolders, doc.folderId).map((f) => f.name).join(' / ');
+      if (q && ![doc.title, doc.artist ?? '', folderPath].some((s) => s.toLocaleLowerCase().includes(q))) {
+        continue;
+      }
+      tabs.push({
+        key: `tab:${doc.id}`,
+        kind: 'tab',
+        label: doc.title,
+        subtitle: [
+          doc.artist,
+          folderPath,
+          `${doc.bars.length} ${t(doc.bars.length === 1 ? 'ramp.bar' : 'ramp.bars')}`,
+          `${doc.bpm} BPM`,
+        ].filter(Boolean).join(' · '),
+        icon: 'queue_music',
+        tabDoc: doc,
+        existingCount: existingCounts.get(`tab:${doc.id}`) ?? 0,
+      });
+    }
+
     const songs: QuickAddItem[] = [];
     for (const job of extractedSongs) {
       const meta = getTrackDisplayMetadata(job);
@@ -107,7 +137,7 @@ export function RoutineQuickAdd({
       });
     }
 
-    const results = [...userPresets, ...templatePresets, ...songs].slice(0, 12);
+    const results = [...userPresets, ...tabs, ...songs, ...templatePresets].slice(0, 12);
     if (query.trim()) {
       results.push({
         key: 'create-new',
@@ -117,7 +147,7 @@ export function RoutineQuickAdd({
       });
     }
     return results;
-  }, [existingCounts, extractedSongs, org, presets, query, t]);
+  }, [existingCounts, extractedSongs, libraryTabs, org, presets, query, t, tabFolders]);
 
   const safeIdx = items.length > 0 ? Math.min(activeIndex, items.length - 1) : 0;
   const activeItem = items[safeIdx] ?? null;
@@ -125,6 +155,10 @@ export function RoutineQuickAdd({
   const commitItem = (item: QuickAddItem) => {
     if (item.kind === 'preset' && item.preset) {
       onAddPreset(item.preset);
+      setQuery('');
+      setActiveIndex(0);
+    } else if (item.kind === 'tab' && item.tabDoc) {
+      onAddTab(item.tabDoc);
       setQuery('');
       setActiveIndex(0);
     } else if (item.kind === 'song' && item.song) {

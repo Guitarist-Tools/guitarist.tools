@@ -66,7 +66,7 @@ test('combines folders, tags and search in the library, switcher and Workout Bui
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Builder', exact: true }).click();
   await expect(page).toHaveURL(/#\/workouts$/);
   await button(page, 'Browse Library').first().click();
-  const libDialog = page.getByRole('dialog', { name: 'Add exercises and songs' });
+  const libDialog = page.getByRole('dialog', { name: 'Add exercises, tabs, and songs' });
   await libDialog.getByRole('button', { name: '#Fast', exact: true }).click();
   await expect(libDialog.getByRole('checkbox', { name: title, exact: true })).toBeVisible();
   await expect(libDialog.getByRole('checkbox', { name: second, exact: true })).toHaveCount(0);

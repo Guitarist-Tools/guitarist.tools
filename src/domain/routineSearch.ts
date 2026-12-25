@@ -44,6 +44,7 @@ function blockLabel({ title, widget, songId }: WorkoutBlock): string {
   const trimmedTitle = title.trim();
   const lowerTitle = trimmedTitle.toLowerCase();
   const rawDetails = widget?.type === 'song' ? [widget.songTitle, widget.artist, widget.sectionQuery]
+    : widget?.type === 'tab' ? [widget.tabTitle, widget.artist, widget.trackName]
     : widget?.type === 'exercise' ? [widget.definition.title]
     : [song?.title, song?.artist];
   const seen = new Set<string>();

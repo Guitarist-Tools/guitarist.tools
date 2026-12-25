@@ -3,7 +3,12 @@ import { Link } from 'react-router-dom';
 import type { BuilderPreset } from '../../domain/linkedWorkouts';
 import { studyIcon } from '../../domain/studyIcons';
 import { moduleKinds, moduleLabels } from '../../domain/studyModules';
-import { getFolderBreadcrumbs, type CustomTabDocument, type TabFolder } from '../../domain/tabBuilder';
+import {
+  getFolderBreadcrumbs,
+  isFolderDescendant,
+  type CustomTabDocument,
+  type TabFolder,
+} from '../../domain/tabBuilder';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
@@ -103,7 +108,7 @@ export function ExerciseLibraryPickerModal({
 
   const filteredTabs = useMemo(() => libraryTabs.filter((doc) => {
     if (tabFolder === 'unfiled' && doc.folderId) return false;
-    if (tabFolder && tabFolder !== 'unfiled' && doc.folderId !== tabFolder) return false;
+    if (tabFolder && tabFolder !== 'unfiled' && (!doc.folderId || !isFolderDescendant(tabFolders, doc.folderId, tabFolder))) return false;
     if (!search) return true;
     const folderPath = getFolderBreadcrumbs(tabFolders, doc.folderId).map((f) => f.name).join(' / ');
     return [doc.title, doc.artist ?? '', folderPath].some((s) => s.toLocaleLowerCase().includes(search));

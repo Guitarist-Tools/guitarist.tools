@@ -43,6 +43,19 @@ export function findHoveredFolderTarget(
   return null;
 }
 
+/**
+ * Resolves the folder id to commit on pointer release from the live release coordinates
+ * and cached drop-target rects (never relying solely on the last RAF-flushed hover state).
+ */
+export function resolveCommitFolderDrop(
+  clientX: number,
+  clientY: number,
+  targets: readonly CachedFolderDropTarget[],
+): string | null | undefined {
+  const target = findHoveredFolderTarget(clientX, clientY, targets);
+  return target === null ? undefined : resolveDropFolderId(target);
+}
+
 /** Maps a sidebar drop target identifier (`'unfiled'` or a folder id) to an `assign` folderId. */
 export function resolveDropFolderId(target: string): string | null {
   return target === 'unfiled' ? null : target;
@@ -113,8 +126,10 @@ export function useExerciseFolderDrag({ onDropOnFolder }: UseExerciseFolderDragO
       }, 0);
     }
 
-    if (!shouldCommit || !session.started || session.hoveredTarget === null) return;
-    onDropRef.current(session.payload.key, resolveDropFolderId(session.hoveredTarget));
+    if (!shouldCommit || !session.started) return;
+    const folderId = resolveCommitFolderDrop(session.lastX, session.lastY, session.targets);
+    if (folderId === undefined) return;
+    onDropRef.current(session.payload.key, folderId);
   }, []);
 
   useEffect(() => {
@@ -177,6 +192,8 @@ export function useExerciseFolderDrag({ onDropOnFolder }: UseExerciseFolderDragO
     const onPointerUp = (e: PointerEvent) => {
       const session = sessionRef.current;
       if (!session || e.pointerId !== session.pointerId) return;
+      session.lastX = e.clientX;
+      session.lastY = e.clientY;
       endDrag(true);
     };
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { normalizeAdvancedHeatmapSettings } from '../../domain/advancedHeatmap';
 import { DEFAULT_CHORD_SPEC } from '../../domain/chordCatalog';
@@ -82,6 +82,7 @@ export default function StudyEditor({
   initialTitle,
 }: EditorProps) {
   const { t } = useI18n();
+  const folderSelectId = useId();
   const { setGuard, guardAction } = useNavigationGuard();
   const { data, saveStudies, organize, upsertCustomWorkout } = usePractice();
   const { instrument } = useWorkspaceMode();
@@ -506,19 +507,32 @@ export default function StudyEditor({
               onChange={e => update({ template: e.target.checked })}/>{t('study.saveAsTemplate')}</label>
           </div>
           <div className={styles.formRow}>
-            {!source && <label className={styles.field}>{t('study.template')}
-              <select value={template} onChange={e => {
-                const nextId = e.target.value;
-                if (dirty) {
-                  setPendingTemplateId(nextId);
-                } else {
-                  applyTemplateSelection(nextId);
-                }
-              }}>
-                <option value="">{t('study.blank')}</option>
-                {templates.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
-              </select>
-            </label>}
+            {!source ? (
+              <div className={styles.metaGrid}>
+                <label className={styles.field}>{t('study.template')}
+                  <select value={template} onChange={e => {
+                    const nextId = e.target.value;
+                    if (dirty) {
+                      setPendingTemplateId(nextId);
+                    } else {
+                      applyTemplateSelection(nextId);
+                    }
+                  }}>
+                    <option value="">{t('study.blank')}</option>
+                    {templates.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
+                  </select>
+                </label>
+                <div className={styles.field}>
+                  <label htmlFor={folderSelectId} className={styles.fieldLabel}>{t('study.folder')}</label>
+                  <ExerciseFolderPicker selectId={folderSelectId} compact folders={organization.folders} value={folderId} onChange={setSelectedFolderId} />
+                </div>
+              </div>
+            ) : (
+              <div className={styles.field}>
+                <label htmlFor={folderSelectId} className={styles.fieldLabel}>{t('study.folder')}</label>
+                <ExerciseFolderPicker selectId={folderSelectId} compact folders={organization.folders} value={folderId} onChange={setSelectedFolderId} />
+              </div>
+            )}
             <div className={styles.titleRow}>
               <StudyIconPicker study={study} onChange={icon => update({ icon })} />
               <label className={styles.field}>{t('builder.exerciseTitle')}
@@ -527,10 +541,6 @@ export default function StudyEditor({
             </div>
           </div>
           <div className={styles.extras}>
-            <details>
-              <summary>{t('study.folder')} · {organization.canonical.get(folderId)?.name ?? t('organize.unfiled')}</summary>
-              <ExerciseFolderPicker folders={organization.folders} value={folderId} onChange={setSelectedFolderId} />
-            </details>
             <details>
               <summary>{t('organize.tags')} · {tags.map(id => organization.canonical.get(id)?.name).filter(Boolean).join(', ') || t('organize.untagged')}</summary>
               <TagPicker selected={tags} change={setTags} />

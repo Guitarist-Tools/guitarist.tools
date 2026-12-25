@@ -78,7 +78,7 @@ test.describe('phone icon picker', () => {
     await icon.tap();
     await expect(picker).toBeVisible();
     const choices = picker.locator('button[aria-pressed]');
-    await expect(choices).toHaveCount(13);
+    await expect(choices).toHaveCount(14);
     expect(await choices.evaluateAll(nodes => nodes.every(node => {
       const r = node.getBoundingClientRect();
       return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight

@@ -195,16 +195,43 @@ test.describe('Core End-to-End User Workflows', () => {
     }
     await page.waitForTimeout(350);
 
-    // 2. Open Routine Builder, configure a block as Timer, load the multi-track tab, edit & Save to Library
-    await gotoAppRoute(page, '#/workouts');
+    // 2. Seed a legacy routine with a Timer block before reload (so pagehide doesn't overwrite it),
+    // open Routine Builder, load the multi-track tab, edit & Save to Library
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('__seeded_legacy_timer')) return;
+      sessionStorage.setItem('__seeded_legacy_timer', '1');
+      const raw = localStorage.getItem('guitarist_tools_v2_data');
+      const parsed = raw ? JSON.parse(raw) : { version: 2, customWorkouts: [] };
+      const existing = Array.isArray(parsed.customWorkouts) ? parsed.customWorkouts : [];
+      const legacyRoutine = {
+        id: 'legacy-timer-routine',
+        name: 'Legacy Timer Routine',
+        blocks: [{
+          id: 'blk-legacy-timer',
+          exerciseId: 'ex-legacy-timer',
+          title: 'Legacy Timer Drill',
+          category: 'rhythm',
+          mode: 'timer',
+          durationMin: 10,
+          defaultBpm: 120,
+          subdivision: 2,
+          beatsPerBar: 4,
+          cues: [],
+          widget: { type: 'timer' },
+        }],
+        updatedAt: new Date().toISOString(),
+      };
+      parsed.customWorkouts = [legacyRoutine, ...existing.filter((w: { id: string }) => w.id !== legacyRoutine.id)];
+      localStorage.setItem('guitarist_tools_v2_data', JSON.stringify(parsed));
+    });
+    await page.reload();
+    await gotoAppRoute(page, '#/workouts?id=legacy-timer-routine');
     const configureBtn = page.getByRole('button', { name: /^Configure\b/ }).first();
     await expect(configureBtn).toBeVisible();
     await configureBtn.click();
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    const typeSelect = dialog.getByLabel(/Exercise type/i);
-    await typeSelect.selectOption('timer');
 
     const loadSelect = dialog.getByRole('combobox', { name: /Load saved tab/i });
     await expect(loadSelect).toBeVisible();

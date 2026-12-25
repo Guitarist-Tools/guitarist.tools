@@ -64,6 +64,18 @@
     min-inline-size: 0;
     gap: var(--space-3);
   }
+  .metaGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: var(--space-2);
+    flex: 1 1 18rem;
+    min-inline-size: 0;
+  }
+  .metaGrid select {
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
   .fieldGrid {
     --control-height: var(--control-height-md);
     display: grid;
@@ -142,7 +154,7 @@
   }
   .extras {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: var(--space-3);
   }
   .stack .extras summary {

@@ -37,7 +37,6 @@ test('Builder excludes legacy presets, supports Quick-Add, multi-select modal, a
   await expect(page.getByRole('status').filter({ hasText: 'Will be added to' })).toBeVisible();
   await page.getByRole('button', { name: 'Song', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Song', exact: true })).toBeVisible();
-  await page.locator('summary').filter({ hasText: 'Folder · Unfiled' }).click();
   await page.getByRole('button', { name: 'Create folder', exact: true }).click();
   const folderDialog = page.getByRole('dialog', { name: 'Create folder' });
   await folderDialog.getByRole('textbox').fill('Songs Study');

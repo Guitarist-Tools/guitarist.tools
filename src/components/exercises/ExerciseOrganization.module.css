@@ -23,6 +23,23 @@
   }
 
   .row, .choices { flex-wrap: wrap; }
+  .compactRow {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    min-inline-size: 0;
+    gap: var(--space-1);
+  }
+  .compactRow select {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    inline-size: 100%;
+    min-block-size: var(--control-height, var(--control-height-md));
+  }
+  .compactRow button {
+    flex-shrink: 0;
+    min-block-size: var(--control-height, var(--control-height-md));
+  }
   .row select, .search { flex: 1 1 10rem; min-inline-size: 0; max-inline-size: min(100%, 22rem); }
   .row button { max-inline-size: 100%; white-space: normal; }
   .choices { max-block-size: 14rem; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-1); }

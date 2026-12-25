@@ -95,7 +95,15 @@ npm run tauri:dev
 
 # Build native Desktop installer for your current OS
 npm run tauri:build
+
+# Install side-by-side "Guitarist Tools Dev" (tools.guitarist.studio.dev)
+npm run install:dev -- --open --data-dir "<path-to-data-dir>"
+
+# One-off launch against a copied data dir without editing storage-config.json
+GUITARIST_TOOLS_DATA_DIR=/path/to/copy open -a "Guitarist Tools Dev"
 ```
+
+`npm run install:dev` uses `[profile.release-local]` (`opt-level = 3`, `lto = false`) and `src-tauri/tauri.dev.conf.json` to keep the `.app`, OS config, Keychain/TCC identity, and WebView storage isolated from the released app, with auto-update disabled. That lets you dogfood source builds against your primary data folder (e.g. Dropbox) or a copy—just avoid running both apps at the same time.
 
 ### Building the Linux AppImage on NixOS
 

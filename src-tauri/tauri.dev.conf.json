@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Guitarist Tools Dev",
+  "identifier": "tools.guitarist.studio.dev",
+  "app": {
+    "windows": [
+      {
+        "title": "guitarist.tools [DEV] — Studio Precision"
+      }
+    ]
+  },
+  "bundle": {
+    "createUpdaterArtifacts": false
+  }
+}

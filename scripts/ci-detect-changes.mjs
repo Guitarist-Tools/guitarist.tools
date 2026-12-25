@@ -37,6 +37,14 @@ const RUST_EXACT_FILES = new Set([
   'scripts/fetch-sidecars.mjs',
   'scripts/package-windows-portable.mjs',
   'scripts/build-runtime-pack.mjs',
+  'scripts/runtime-pack-hash.mjs',
+]);
+
+const RELEASE_VERSION_BUMP_FILES = new Set([
+  'package.json',
+  'src-tauri/tauri.conf.json',
+  'src-tauri/Cargo.toml',
+  'src-tauri/Cargo.lock',
 ]);
 
 const FULL_SUITE_EXACT_FILES = new Set([
@@ -82,6 +90,27 @@ function isRustFile(normalized) {
  * @returns {{ rust: boolean; python: boolean; reason: string }}
  */
 export function classifyCiChanges({ eventName, files, truncated = false }) {
+  if (eventName === 'push') {
+    if (!truncated && Array.isArray(files) && files.length > 0 && files.length < MAX_SAFE_PR_FILES) {
+      let allReleaseBump = true;
+      for (const raw of files) {
+        if (typeof raw !== 'string') {
+          allReleaseBump = false;
+          break;
+        }
+        const normalized = normalizePath(raw);
+        if (!normalized || !RELEASE_VERSION_BUMP_FILES.has(normalized)) {
+          allReleaseBump = false;
+          break;
+        }
+      }
+      if (allReleaseBump) {
+        return { rust: true, python: false, reason: 'release-version-bump (push)' };
+      }
+    }
+    return { rust: true, python: true, reason: 'full-suite (push)' };
+  }
+
   if (eventName !== 'pull_request') {
     return { rust: true, python: true, reason: `full-suite (${eventName || 'unknown'})` };
   }

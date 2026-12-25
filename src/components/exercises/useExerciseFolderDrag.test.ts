@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   findHoveredFolderTarget,
+  resolveCommitFolderDrop,
   resolveDropFolderId,
   type CachedFolderDropTarget,
 } from './useExerciseFolderDrag';
@@ -31,5 +32,11 @@ describe('useExerciseFolderDrag helpers', () => {
   it('maps unfiled to null and preserves real folder ids', () => {
     expect(resolveDropFolderId('unfiled')).toBeNull();
     expect(resolveDropFolderId('folder-warmups')).toBe('folder-warmups');
+  });
+
+  it('commits using release coordinates even before a RAF hover flush occurs', () => {
+    expect(resolveCommitFolderDrop(100, 120, targets)).toBeNull();
+    expect(resolveCommitFolderDrop(100, 200, targets)).toBe('folder-warmups');
+    expect(resolveCommitFolderDrop(300, 200, targets)).toBeUndefined();
   });
 });

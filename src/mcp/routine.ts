@@ -272,7 +272,7 @@ function editBlock(
   validateKeys(input, ['blockId', 'title', 'durationMin', 'bpm', 'playbackRate', 'settings', 'cues']);
   let widget = resolveBlockWidget(current);
   const exerciseId = widget.type === 'gallop' ? 'galloping' : widget.type;
-  const bpm = optionalTempo(input, widget.type === 'study');
+  const bpm = optionalTempo(input, widget.type === 'study' || widget.type === 'tab');
   let defaultBpm = bpm ?? current.defaultBpm;
   let tabSourceBpm = current.tabSourceBpm;
   const cues = coachingCues(input.cues);

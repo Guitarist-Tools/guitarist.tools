@@ -28,10 +28,31 @@ pub const JAM_MODEL_IDS: &[&str] = &[
 const APPLE_SILICON_PLATFORM_NOTE: &str = "Requires an Apple Silicon Mac (M1 Pro+ for 8-bit Compact / 6-bit / Mixed / 4-bit; M2 Max / M3 Max / M4 Pro+ for 8-bit Studio).";
 const INTEL_MACOS_UNSUPPORTED_NOTE: &str =
     "Requires Apple Silicon macOS, Windows, or Linux (unavailable on legacy Intel macOS).";
+const HTDEMUCS_6S_CKPT_SHA256: &str =
+    "34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd";
+const MDX_HQ4_ONNX_SHA256: &str =
+    "3c4b5b9b05090fdf238f38ba5046813982d50e2a652e9cb3324ea79720c3c9c8";
+const BEAT_THIS_FINAL0_CKPT_SHA256: &str =
+    "8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331";
+const BS_ROFORMER_EP317_CKPT_SHA256: &str =
+    "5b84f37e8d444c8cb30c79d77f613a41c05868ff9c9ac6c7049c00aefae115aa";
 const BS_ROFORMER_SW_CKPT_SHA256: &str =
     "24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e";
 const BS_ROFORMER_SW_YAML_SHA256: &str =
     "b558996f1e25eb48798bd6502505a5de94c4f966d6edfb1a0420f06cc40b501a";
+const MRT3_SPM_SHA256: &str = "ff325a99b61ba5726cf6437cde6eefbb633dbaa363a684f7a97ed99b55202cca";
+const MRT3_VQ_SHA256: &str = "7a8a19e2119ad405818eae84a331a970f1a582b3389d4bfd27814f75b455a444";
+const MRT3_MAPPER_SHA256: &str = "2f9743cc8f121a588b69c7f4d79a2a4111ce81864cbde8830054cd5e97f3d717";
+const MRT3_TEXT_ENCODER_SHA256: &str =
+    "e1222e3418cbe8cc2623939571bae8e9ab6f0d511404b0d83da69f4e6e11b272";
+const MRT3_SS_STATE_SHA256: &str =
+    "7bfe9ad28fe12e1b227f868712e8bdfa84ebab27b25d710f326018e0723b7997";
+const MRT3_SS_ENCODER_SHA256: &str =
+    "a44a3feed1f727072180be7124382163738fbf66973aedc50fea94e7502f4961";
+const MRT3_BASE_STATE_SHA256: &str =
+    "52fb8edcf2005bc1b559d6f6e8332f1240ee1097ba80cb807aa8245b6aaebb1c";
+const MRT3_BASE_MLXFN_SHA256: &str =
+    "a03e8611f1ac79c47970868c54566ed11bc0dfac205003028e3b390c8016edb1";
 const Q8_CB8_MLXFN_SHA256: &str =
     "86316420966003524f579bd7ad02ce86cce550282f166ed6fe5c1724640ac104";
 const Q6_MLXFN_SHA256: &str = "d6bbdea8f4b424a1029512dcacdef26df95c1c8e48ec0c1440ace55b38e37ea8";
@@ -139,7 +160,7 @@ const MRT3_SPM_FILE: ModelFileSpec = ModelFileSpec {
     ],
     fallback_urls: &[],
     inline_content: None,
-    sha256: None,
+    sha256: Some(MRT3_SPM_SHA256),
     approx_bytes: 500_000,
 };
 const MRT3_VQ_FILE: ModelFileSpec = ModelFileSpec {
@@ -149,7 +170,7 @@ const MRT3_VQ_FILE: ModelFileSpec = ModelFileSpec {
     ],
     fallback_urls: &[],
     inline_content: None,
-    sha256: None,
+    sha256: Some(MRT3_VQ_SHA256),
     approx_bytes: 72_400_000,
 };
 const MRT3_MAPPER_FILE: ModelFileSpec = ModelFileSpec {
@@ -159,7 +180,7 @@ const MRT3_MAPPER_FILE: ModelFileSpec = ModelFileSpec {
     ],
     fallback_urls: &[],
     inline_content: None,
-    sha256: None,
+    sha256: Some(MRT3_MAPPER_SHA256),
     approx_bytes: 86_200_000,
 };
 const MRT3_TEXT_ENCODER_FILE: ModelFileSpec = ModelFileSpec {
@@ -169,7 +190,7 @@ const MRT3_TEXT_ENCODER_FILE: ModelFileSpec = ModelFileSpec {
     ],
     fallback_urls: &[],
     inline_content: None,
-    sha256: None,
+    sha256: Some(MRT3_TEXT_ENCODER_SHA256),
     approx_bytes: 418_700_000,
 };
 const MRT3_SS_STATE_FILE: ModelFileSpec = ModelFileSpec {
@@ -179,7 +200,7 @@ const MRT3_SS_STATE_FILE: ModelFileSpec = ModelFileSpec {
     ],
     fallback_urls: &[],
     inline_content: None,
-    sha256: None,
+    sha256: Some(MRT3_SS_STATE_SHA256),
     approx_bytes: 1_700_000,
 };
 const MRT3_SS_ENCODER_FILE: ModelFileSpec = ModelFileSpec {
@@ -189,7 +210,7 @@ const MRT3_SS_ENCODER_FILE: ModelFileSpec = ModelFileSpec {
     ],
     fallback_urls: &[],
     inline_content: None,
-    sha256: None,
+    sha256: Some(MRT3_SS_ENCODER_SHA256),
     approx_bytes: 104_500_000,
 };
 
@@ -210,7 +231,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 ],
                 fallback_urls: &[],
                 inline_content: None,
-                sha256: None,
+                sha256: Some(HTDEMUCS_6S_CKPT_SHA256),
                 approx_bytes: 55_500_000,
             },
             ModelFileSpec {
@@ -238,7 +259,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
             ],
             fallback_urls: &[],
             inline_content: None,
-            sha256: None,
+            sha256: Some(MDX_HQ4_ONNX_SHA256),
             approx_bytes: 58_700_000,
         }],
     },
@@ -255,7 +276,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
             urls: &["https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt"],
             fallback_urls: &[],
             inline_content: None,
-            sha256: None,
+            sha256: Some(BEAT_THIS_FINAL0_CKPT_SHA256),
             approx_bytes: 81_800_000,
         }],
     },
@@ -307,7 +328,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
             ],
             fallback_urls: &[],
             inline_content: None,
-            sha256: None,
+            sha256: Some(BS_ROFORMER_EP317_CKPT_SHA256),
             approx_bytes: 639_600_000,
         }],
     },
@@ -482,7 +503,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 ],
                 fallback_urls: &[],
                 inline_content: None,
-                sha256: None,
+                sha256: Some(MRT3_BASE_STATE_SHA256),
                 approx_bytes: 23_100_000,
             },
             ModelFileSpec {
@@ -492,7 +513,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                 ],
                 fallback_urls: &[],
                 inline_content: None,
-                sha256: None,
+                sha256: Some(MRT3_BASE_MLXFN_SHA256),
                 approx_bytes: 2_687_000_000,
             },
         ],
@@ -977,6 +998,86 @@ mod tests {
         assert_eq!(fs::read(&dest).expect("read dest"), payload);
 
         server.join().expect("server thread");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn all_downloaded_catalog_files_pin_lowercase_hex_sha256() {
+        for spec in LOCAL_MODEL_CATALOG {
+            for file in spec.files {
+                if file.urls.is_empty() {
+                    continue;
+                }
+                let digest = file.sha256.unwrap_or_else(|| {
+                    panic!(
+                        "model {} file {} is missing pinned sha256",
+                        spec.id, file.rel_path
+                    )
+                });
+                assert_eq!(
+                    digest.len(),
+                    64,
+                    "model {} file {} sha256 must be 64 hex chars",
+                    spec.id,
+                    file.rel_path
+                );
+                assert!(
+                    digest
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                    "model {} file {} sha256 must be lowercase hex",
+                    spec.id,
+                    file.rel_path
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn download_file_with_mirrors_rejects_tampered_payloads_on_sha256_mismatch() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock server");
+        let port = listener.local_addr().expect("addr").port();
+        let server = thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut req_buf = [0u8; 1024];
+                let _ = stream.read(&mut req_buf);
+                let body = b"tampered-model-bytes";
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(body);
+            }
+        });
+
+        let tmp = std::env::temp_dir().join(format!("gt-mirror-sha-reject-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).expect("mkdir");
+        let dest = tmp.join("model.ckpt");
+
+        let primary = format!("http://127.0.0.1:{port}/primary");
+        let fallback = format!("http://127.0.0.1:{port}/mirror");
+        let expected_sha = "0000000000000000000000000000000000000000000000000000000000000000";
+        let err = download_file_with_mirrors(
+            &[primary.as_str()],
+            &[fallback.as_str()],
+            &dest,
+            Some(expected_sha),
+            20,
+            |_, _| {},
+        )
+        .unwrap_err();
+
+        server.join().expect("server thread");
+        assert!(err.contains("SHA-256 checksum mismatch"), "err={err}");
+        assert!(!dest.exists());
+        assert!(!dest.with_extension("download.tmp").exists());
         let _ = fs::remove_dir_all(&tmp);
     }
 }

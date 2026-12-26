@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import urllib.request
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,7 +11,10 @@ import numpy as np
 import onnxruntime as ort
 import soundfile as sf
 
+from app.engines.download_verify import compute_file_sha256, download_file_verified
 from app.engines.tab_extractor.types import DetectedNote
+
+logger = logging.getLogger(__name__)
 
 BASIC_PITCH_SR = 22050
 FFT_HOP = 256
@@ -23,10 +26,13 @@ HALF_OVERLAP_FRAMES = OVERLAP_FRAMES // 2
 MIDI_OFFSET = 21  # Bin 0 = A0 (MIDI 21), Bin 87 = C8 (MIDI 108)
 CONTOUR_BINS_PER_SEMITONE = 3
 
+NMP_ONNX_COMMIT = "dfb20ef559dff1792e11e022f3f0c7008c1dee6d"
 NMP_ONNX_URL = (
-    "https://raw.githubusercontent.com/spotify/basic-pitch/main/"
+    f"https://raw.githubusercontent.com/spotify/basic-pitch/{NMP_ONNX_COMMIT}/"
     "basic_pitch/saved_models/icassp_2022/nmp.onnx"
 )
+NMP_ONNX_SHA256 = "2c3c1d144bfa61ad236e92e169c13535c880469a12a047d4e73451f2c059a0ec"
+NMP_ONNX_DOWNLOAD_TIMEOUT_SEC = 30.0
 
 
 @dataclass(frozen=True)
@@ -41,15 +47,25 @@ class BasicPitchPosteriorgram:
 
 
 def ensure_basic_pitch_model(models_cache_dir: Path) -> Path:
-    """Return cached nmp.onnx path, downloading the 230 KB model once if absent."""
+    """Return cached nmp.onnx path, downloading and SHA-256 verifying it once if absent."""
     target = models_cache_dir / "basic_pitch" / "nmp.onnx"
     if target.is_file() and target.stat().st_size > 100_000:
-        return target
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(".onnx.tmp")
-    urllib.request.urlretrieve(NMP_ONNX_URL, tmp)
-    tmp.replace(target)
-    return target
+        actual_sha = compute_file_sha256(target)
+        if actual_sha == NMP_ONNX_SHA256:
+            return target
+        logger.warning(
+            "Cached Basic Pitch model %s failed SHA-256 check (got %s); re-downloading.",
+            target.name,
+            actual_sha,
+        )
+        target.unlink(missing_ok=True)
+    return download_file_verified(
+        NMP_ONNX_URL,
+        target,
+        NMP_ONNX_SHA256,
+        timeout_sec=NMP_ONNX_DOWNLOAD_TIMEOUT_SEC,
+        label="Basic Pitch nmp.onnx",
+    )
 
 
 class BasicPitchOnnxEngine:

@@ -227,3 +227,133 @@ test('CAGED Heatmap and Scale Heatmap bidirectionally sync Metronome and Timer S
   await expect(button('Start')).toBeVisible();
   await expect(button('Start Timer')).toBeVisible();
 });
+
+test('multi-step mobile portrait study workout stays free of horizontal drift across step switches, rotation, and safe-top scroll', async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 393, height: 852 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const page = await context.newPage();
+  try {
+    await stubExternalNetwork(page);
+    await page.addInitScript(() => {
+      const studyId = 'study-guitar-articulation';
+      const base = {
+        mode: 'timer',
+        durationMin: 10,
+        defaultBpm: 88,
+        subdivision: 2,
+        beatsPerBar: 4,
+        cues: [],
+      };
+      const blocks = Array.from({ length: 7 }, (_, i) => ({
+        ...base,
+        id: `blk-step-${i + 1}`,
+        exerciseId: studyId,
+        title: `War Pigs · Section ${i + 1} · Bars ${i * 8 + 1}–${(i + 1) * 8}`,
+        category: 'custom',
+        widget: { type: 'study', studyId, revision: `${studyId}-v2`, instrument: 'guitar' },
+      }));
+      localStorage.setItem(
+        'guitarist_tools_v2_data',
+        JSON.stringify({
+          version: 2,
+          globalRigEnabled: true,
+          customWorkouts: [{ id: 'mobile-seven-step-study', name: 'Seven Step Study', blocks }],
+        }),
+      );
+    });
+
+    await gotoAppRoute(page, '#/session/mobile-seven-step-study?step=6');
+    await page.addStyleTag({ content: ':root { --safe-top: 59px; --safe-bottom: 34px; }' });
+    await expect(page.locator('[data-tab-scroll-viewport="true"]')).toBeVisible();
+
+    const step7Metrics = await page.evaluate(() => {
+      const strip = document.querySelector<HTMLElement>('header[data-testid="session-header"] nav');
+      const activePill = strip?.querySelector<HTMLElement>('[aria-current="step"]');
+      const shield = document.querySelector<HTMLElement>('[data-mobile-safe-top-shield="true"]');
+      return {
+        docSw: document.documentElement.scrollWidth,
+        vw: window.innerWidth,
+        scrollX: window.scrollX,
+        stripScrollLeft: strip?.scrollLeft ?? 0,
+        activeRightWithinStrip:
+          Boolean(strip && activePill) &&
+          activePill!.getBoundingClientRect().right <= strip!.getBoundingClientRect().right + 2,
+        shieldHeight: shield ? Math.round(shield.getBoundingClientRect().height) : 0,
+      };
+    });
+    expect(step7Metrics.docSw).toBeLessThanOrEqual(step7Metrics.vw + 1);
+    expect(step7Metrics.scrollX).toBe(0);
+    expect(step7Metrics.stripScrollLeft).toBeGreaterThan(0);
+    expect(step7Metrics.activeRightWithinStrip).toBe(true);
+    expect(step7Metrics.shieldHeight).toBe(59);
+
+    // Switching steps in the overflowing strip must keep window.scrollX pinned at 0
+    const stepStrip = page.locator('header[data-testid="session-header"] nav');
+    await stepStrip.getByRole('button', { name: /6\./ }).click();
+    await stepStrip.getByRole('button', { name: /7\./ }).click();
+    const afterStepSwitch = await page.evaluate(() => ({
+      docSw: document.documentElement.scrollWidth,
+      vw: window.innerWidth,
+      scrollX: window.scrollX,
+    }));
+    expect(afterStepSwitch.docSw).toBeLessThanOrEqual(afterStepSwitch.vw + 1);
+    expect(afterStepSwitch.scrollX).toBe(0);
+
+    // Scrolling vertically in portrait keeps the safe-area top shield pinned at top: 0
+    await page.evaluate(() => window.scrollTo(0, 120));
+    const shieldWhileScrolled = await page.evaluate(() => {
+      const shield = document.querySelector<HTMLElement>('[data-mobile-safe-top-shield="true"]');
+      const rect = shield?.getBoundingClientRect();
+      return {
+        top: rect ? Math.round(rect.top) : -1,
+        height: rect ? Math.round(rect.height) : 0,
+        scrollX: window.scrollX,
+      };
+    });
+    expect(shieldWhileScrolled).toEqual({ top: 0, height: 59, scrollX: 0 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+
+    // Rotate Landscape -> wait for actual landscape layout & widened score -> rotate back to Portrait
+    await page.setViewportSize({ width: 852, height: 393 });
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const shield = document.querySelector<HTMLElement>('[data-mobile-safe-top-shield="true"]');
+          const vp = document.querySelector<HTMLElement>('[data-tab-scroll-viewport="true"]');
+          return {
+            shieldHeight: shield ? Math.round(shield.getBoundingClientRect().height) : 0,
+            vpWidth: vp ? Math.round(vp.clientWidth) : 0,
+          };
+        }),
+      )
+      .toEqual({ shieldHeight: 0, vpWidth: expect.any(Number) });
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const vp = document.querySelector<HTMLElement>('[data-tab-scroll-viewport="true"]');
+          return vp ? Math.round(vp.clientWidth) : 0;
+        }),
+      )
+      .toBeGreaterThan(600);
+
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.waitForTimeout(100);
+    const portraitAfterRotate = await page.evaluate(() => {
+      const vp = document.querySelector<HTMLElement>('[data-tab-scroll-viewport="true"]');
+      return {
+        docSw: document.documentElement.scrollWidth,
+        vw: window.innerWidth,
+        scrollX: window.scrollX,
+        vpOverflow: vp ? vp.scrollWidth - vp.clientWidth : 0,
+      };
+    });
+    expect(portraitAfterRotate.docSw).toBeLessThanOrEqual(portraitAfterRotate.vw + 1);
+    expect(portraitAfterRotate.scrollX).toBe(0);
+    expect(portraitAfterRotate.vpOverflow).toBeLessThanOrEqual(2);
+  } finally {
+    await context.close();
+  }
+});

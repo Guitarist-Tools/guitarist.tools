@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { scrollElementIntoHorizontalContainer } from '../../utils/scrollIntoContainer';
 import styles from './Tabs.module.css';
 
 export interface TabOption<T extends string> {
@@ -38,13 +39,12 @@ function resolveNextTabIndex(
   return null;
 }
 
-function scrollTabIntoView(button: HTMLButtonElement | undefined): void {
-  if (!button || typeof button.scrollIntoView !== 'function') return;
-  button.scrollIntoView({
-    block: 'nearest',
-    inline: 'nearest',
-    container: 'nearest',
-  } as ScrollIntoViewOptions);
+function scrollTabIntoView(
+  tablist: HTMLDivElement | null,
+  button: HTMLButtonElement | undefined,
+): void {
+  // Clear `--tab-fade-size` (2.5rem / 40px) so newly revealed tabs sit outside edge fade masks.
+  scrollElementIntoHorizontalContainer(tablist, button ?? null, 40);
 }
 
 function useTabOverflowFade(scrollerRef: RefObject<HTMLDivElement | null>, tabCount: number): void {
@@ -104,7 +104,7 @@ export function Tabs<T extends string>({
   const getTabDomId = (id: T) => `${baseId}-tab-${id}`;
 
   useEffect(() => {
-    scrollTabIntoView(tabRefs.current.get(activeTab));
+    scrollTabIntoView(tablistRef.current, tabRefs.current.get(activeTab));
   }, [activeTab]);
 
   useTabOverflowFade(tablistRef, tabs.length);
@@ -120,8 +120,8 @@ export function Tabs<T extends string>({
     if (!targetTab) return;
 
     const targetButton = tabRefs.current.get(targetTab.id);
-    targetButton?.focus();
-    scrollTabIntoView(targetButton);
+    targetButton?.focus({ preventScroll: true });
+    scrollTabIntoView(tablistRef.current, targetButton);
     if (activationMode === 'automatic') onChange(targetTab.id);
   };
 

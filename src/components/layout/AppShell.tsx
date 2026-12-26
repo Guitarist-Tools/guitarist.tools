@@ -20,6 +20,7 @@ import { blocksAppShortcut, desktopHistoryDelta, hasOpenModalDialog, isMacKeyboa
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
 import { useIsPhone } from '../../hooks/useIsPhone';
+import { useResetHorizontalViewportDrift } from '../../hooks/useResetHorizontalViewportDrift';
 import { AppToastHost } from '../ui/AppToastHost';
 import { showAppToast } from '../ui/AppToast';
 import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
@@ -262,6 +263,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [location.pathname, location.search, t]);
 
   const prevPathnameRef = useRef(location.pathname);
+  useResetHorizontalViewportDrift(`${location.pathname}${location.search}`);
 
   // Reset window scroll when navigating to a different route pathname, while preserving
   // scroll for same-route search-param changes or explicit fragment element targets.
@@ -504,6 +506,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {sidebarCollapsed && <SidebarTooltip sidebarRef={sidebarRef} />}
       </aside>
 
+      <div className={styles.mobileSafeTopShield} data-mobile-safe-top-shield="true" aria-hidden="true" />
       <div className={styles.contentColumn}>
         <header className={styles.mobileHeader}>
           <div className={styles.mobileBrand}>

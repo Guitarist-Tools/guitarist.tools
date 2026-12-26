@@ -277,6 +277,8 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
+    min-inline-size: 0;
+    max-inline-size: 100%;
     min-block-size: calc(max(1.75rem, var(--target-size)) + 0.7rem);
     padding-block: 0.35rem;
     padding-inline: clamp(var(--space-4), 3vw, var(--space-8));
@@ -313,6 +315,7 @@
     align-items: center;
     gap: 0.45rem;
     min-inline-size: 0;
+    max-inline-size: 100%;
     min-block-size: max(1.75rem, var(--target-size));
     padding-block: 0.2rem;
     border-radius: var(--radius-xs);
@@ -515,6 +518,10 @@
     }
   }
 
+  .mobileSafeTopShield {
+    display: none;
+  }
+
   .mobileHeader {
     display: none;
   }
@@ -534,6 +541,8 @@
   .mainChords { padding-inline: var(--space-3); }
 
   .container {
+    inline-size: 100%;
+    min-inline-size: 0;
     max-inline-size: var(--content-max-width);
     margin-inline: auto;
     display: flex;
@@ -554,6 +563,17 @@
   @media (max-width: 900px) {
     .sidebar {
       display: none;
+    }
+
+    .mobileSafeTopShield {
+      display: block;
+      position: fixed;
+      inset-block-start: 0;
+      inset-inline: 0;
+      block-size: var(--safe-top);
+      background: var(--surface-rail);
+      z-index: calc(var(--z-sticky) + 5);
+      pointer-events: none;
     }
 
     .mobileHeader {
@@ -682,6 +702,7 @@
       font-weight: var(--weight-medium);
     }
 
+    .shell[data-mobile-immersive='true'] .mobileSafeTopShield,
     .shell[data-mobile-immersive='true'] .mobileHeader,
     .shell[data-mobile-immersive='true'] .mobileBar {
       display: none;
@@ -696,6 +717,7 @@
   /* ─── First-Class Phone Landscape Rail (e.g. iPhone 852×393 on a music stand) ─── */
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .sidebar,
+    .mobileSafeTopShield,
     .mobileHeader {
       display: none;
     }

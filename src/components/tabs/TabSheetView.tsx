@@ -1005,24 +1005,36 @@ export const TabSheetView = memo(function TabSheetView({
   const [isDraggingLoop, setIsDraggingLoop] = useState(false);
   const [draftLoop, setDraftLoop] = useState<TabLoopRange | null>(null);
   const [containerWidthPx, setContainerWidthPx] = useState<number>(DEFAULT_SHEET_WIDTH_PX);
+  const committedWidthRef = useRef<number>(DEFAULT_SHEET_WIDTH_PX);
 
-  // Measure available container width with settle debounce + startTransition so window resize stays 60fps
-  useEffect(() => {
+  // Measure available container width before paint so narrow viewports never flash a 1040px
+  // first frame, and re-pack immediately when shrinking sharply (e.g. phone landscape -> portrait).
+  useLayoutEffect(() => {
     const el = sheetRef.current;
     if (!el) return;
     let settleTimer: number | null = null;
     const commitWidth = (nextWidth: number, immediate: boolean) => {
       const rounded = Math.floor(nextWidth);
       if (rounded <= 0) return;
-      if (immediate) {
-        setContainerWidthPx((prev) => (Math.abs(prev - rounded) >= 4 ? rounded : prev));
+      const shouldCommitNow = immediate || rounded < committedWidthRef.current - 40;
+      if (shouldCommitNow) {
+        if (settleTimer !== null) {
+          window.clearTimeout(settleTimer);
+          settleTimer = null;
+        }
+        if (Math.abs(committedWidthRef.current - rounded) >= 4) {
+          committedWidthRef.current = rounded;
+          setContainerWidthPx(rounded);
+        }
         return;
       }
       if (settleTimer !== null) window.clearTimeout(settleTimer);
       settleTimer = window.setTimeout(() => {
         settleTimer = null;
+        if (Math.abs(committedWidthRef.current - rounded) < 12) return;
+        committedWidthRef.current = rounded;
         startTransition(() => {
-          setContainerWidthPx((prev) => (Math.abs(prev - rounded) >= 12 ? rounded : prev));
+          setContainerWidthPx(rounded);
         });
       }, 240);
     };

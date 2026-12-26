@@ -3,6 +3,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
+    min-inline-size: 0;
   }
 
   .topBar {
@@ -81,6 +82,9 @@
     flex-wrap: wrap;
     gap: var(--space-2);
     flex: 1 0 100%;
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
@@ -105,6 +109,7 @@
     .stepStrip {
       flex-wrap: nowrap;
       overflow-x: auto;
+      overscroll-behavior-inline: contain;
       padding-block-end: 2px;
       padding-inline-end: var(--space-5);
       scrollbar-width: none;

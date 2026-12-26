@@ -28,6 +28,7 @@ import { SessionWidgetHost } from '../components/session/SessionWidgetHost';
 import { parseAsciiTabToBars, type TabTrack } from '../domain/tabModel';
 import { resolveBlockTabTuning } from '../domain/tuning';
 import { releasePointerFocus } from '../utils/keyboardShortcuts';
+import { scrollElementIntoHorizontalContainer } from '../utils/scrollIntoContainer';
 import styles from './SessionPage.module.css';
 
 function parseSessionStepParam(raw: string | null): number {
@@ -509,8 +510,10 @@ function SessionRunner({
   }, [sessionActivityFingerprint, markBlockPracticed]);
 
   useEffect(() => {
-    const activePill = stepStripRef.current?.querySelector<HTMLElement>('[aria-current="step"]');
-    activePill?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    const strip = stepStripRef.current;
+    const activePill = strip?.querySelector<HTMLElement>('[aria-current="step"]') ?? null;
+    // Clear the trailing 1.25rem fade mask so the active step pill is never partially dimmed.
+    scrollElementIntoHorizontalContainer(strip, activePill, 24);
   }, [safeStepIndex]);
 
   const workoutContext = useMemo<WorkoutContext>(

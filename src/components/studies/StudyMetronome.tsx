@@ -24,7 +24,6 @@ interface Props {
 }
 
 export const StudyMetronome = memo(function StudyMetronome({ value, meter, study, elapsedTicks, elapsedGroups, activeTick, expanded, onChange, disabled, hideSound, children }: Props) {
-  const { t } = useI18n();
   const tickStride = useMemo(() => studyTickStride(study, meter), [study, meter]);
   const pulses = useMemo(() => studyPulses(value, meter, elapsedTicks, elapsedGroups, tickStride),
     [value, meter, elapsedTicks, elapsedGroups, tickStride]);
@@ -36,8 +35,8 @@ export const StudyMetronome = memo(function StudyMetronome({ value, meter, study
       grouping={{ ...clickMeter(meter, value.groupsByMeter), overrides: value.overrides[meterKey(meter)] ?? {},
         onApply: (entry, target) => onChange(withStudyGroups(value, target, entry, study)) }}
       settings={!hideSound && <div>
-        {t('metronome.sound')}
-        <MetronomeSoundPicker value={value.sound} disabled={disabled} onChange={sound => onChange({ ...value, sound })} />
+        <MetronomeSoundPicker value={value.sound} accentSound={value.accentSound} disabled={disabled}
+          onChange={(sound, accentSound) => onChange({ ...value, sound, accentSound })} />
       </div>} />
   </div>;
 });

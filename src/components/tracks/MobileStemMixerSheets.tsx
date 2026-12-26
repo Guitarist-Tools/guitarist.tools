@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { MetronomeSound } from '../../domain/types';
 import { useI18n } from '../../i18n/useI18n';
 import {
   clampSongPitchSemitones,
@@ -187,7 +188,7 @@ interface ClickSheetProps {
   readonly metronome: SmartMetronomeSettings;
   readonly countInBars: number;
   readonly onToggleClick: () => void;
-  readonly onChangeSound: (sound: SmartMetronomeSettings['soundType']) => void;
+  readonly onChangeSound: (sound: MetronomeSound, accentSound?: MetronomeSound) => void;
   readonly onChangeVolume: (vol: number) => void;
   readonly onChangeCountIn: (bars: number) => void;
   readonly onClose: () => void;
@@ -234,10 +235,11 @@ export function MobileClickSheet({
           </button>
         </div>
 
-        <div className={styles.sheetToggleRow}>
-          <span className={styles.sheetLabel}>{t('metronome.sound')}</span>
-          <MetronomeSoundPicker value={metronome.soundType} onChange={onChangeSound} />
-        </div>
+        <MetronomeSoundPicker
+          value={metronome.soundType}
+          accentSound={metronome.accentSound}
+          onChange={onChangeSound}
+        />
 
         <div className={styles.sheetSliderRow}>
           <span className={styles.sheetLabel}>{t('songs.volume')}</span>

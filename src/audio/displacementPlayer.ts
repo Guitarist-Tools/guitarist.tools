@@ -5,7 +5,7 @@ import {
   type DisplacementScore,
   type PhraseStep,
 } from '../domain/displacementPlayback';
-import type { MetronomeSound } from '../domain/types';
+import { metronomeTone, type MetronomeSound } from '../domain/types';
 import type { Meter, MetronomeMaterial } from '../domain/studyTypes';
 import { STUDIO_TICKS_PER_QUARTER } from '../domain/studioMetronome';
 import { getSharedAudioContext, unlockAudioContextSynchronously } from './audioContext';
@@ -32,6 +32,7 @@ export function startDisplacementPlayer(
   onFrame: (step: DisplacementFrame) => void,
   pattern?: MetronomeMaterial,
   playBacking = true,
+  accentSound?: MetronomeSound,
 ) {
   const ctx = getSharedAudioContext();
   unlockAudioContextSynchronously(ctx);
@@ -73,7 +74,8 @@ export function startDisplacementPlayer(
           step.slot % clock.bar * ticksPerStep, ticksPerStep, countIn ? 0 : Math.floor(index / clock.bar), .5);
       } else if (step.click) {
         const accent = step.click === 2;
-        triggerMetronomeClick(ctx, target, when, 0.5, pattern?.sound ?? sound, accent, true);
+        const tone = metronomeTone(pattern?.sound ?? sound, pattern ? pattern.accentSound : accentSound, accent);
+        triggerMetronomeClick(ctx, target, when, 0.5, tone, accent, true);
       }
       if (step.chug) triggerCallGuitarChug(ctx, backing, when, step.chug === 2);
     }

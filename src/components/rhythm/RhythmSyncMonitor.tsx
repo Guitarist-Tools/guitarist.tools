@@ -129,6 +129,7 @@ export function RhythmSyncMonitor({
   const clickSubdivision = savedGallop.clickSubdivision;
   const clickLabel = clickPattern ? t('metronome.pulsePattern') : `${clickSubdivision} ${t('metronome.click')}`;
   const sound = clickPattern?.sound ?? data.metronomeSound;
+  const accentSound = clickPattern ? clickPattern.accentSound : data.metronomeAccentSound;
   const [isPlaying, setIsPlaying] = useState(false);
   const [pulse, setPulse] = useState<TrainerPulsePosition>();
   const [activeSlot, setActiveSlot] = useState<number>(-1);
@@ -200,13 +201,13 @@ export function RhythmSyncMonitor({
     const engine = metronomeRef.current;
     if (!engine) return;
     engine.setStudioPattern(fourBeatPattern(clickPattern));
-    engine.setSoundType(clickPattern?.sound ?? data.metronomeSound);
+    engine.setSoundType(sound, accentSound);
     engine.onTick = clickPattern
       ? ({ barIndex, studioTick }) => {
           if (studioTick !== undefined) setPulse({ bar: barIndex ?? 0, tick: studioTick });
         }
       : null;
-  }, [clickPattern, data.metronomeSound]);
+  }, [clickPattern, sound, accentSound]);
 
   // Mount persistent MetronomeEngine & audio-clock scheduler
   useEffect(() => {
@@ -215,7 +216,8 @@ export function RhythmSyncMonitor({
       tempo: bpm,
       beatsPerBar: 4,
       subdivision: clickSubdivision === '1/16' ? 4 : clickSubdivision === '1/8' ? 2 : 1,
-      soundType: data.metronomeSound,
+      soundType: sound,
+      accentSound,
     });
     engine.halfNoteClick = clickSubdivision === '1/2';
 
@@ -628,9 +630,9 @@ export function RhythmSyncMonitor({
           <h3 className={styles.cardHeading}>{t('tools.metronome')}</h3>
           <p className={styles.cardHint}>{t('rhythm.spacebarHint')}</p>
         </div>
-        <MetronomeSoundPicker value={sound} onChange={next => {
-          if (clickPattern) setClickPattern({ ...clickPattern, sound: next });
-          else setMetronomeSound(next);
+        <MetronomeSoundPicker value={sound} accentSound={accentSound} onChange={(next, accent) => {
+          if (clickPattern) setClickPattern({ ...clickPattern, sound: next, accentSound: accent });
+          else setMetronomeSound(next, accent);
         }} />
       </div>
 

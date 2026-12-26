@@ -140,6 +140,7 @@ export function NativeCoreAudioSync({
   const clickSubdivision = savedGallop.clickSubdivision;
   const clickLabel = clickPattern ? t('metronome.pulsePattern') : `${clickSubdivision} ${t('metronome.click')}`;
   const sound = clickPattern?.sound ?? data.metronomeSound;
+  const accentSound = clickPattern ? clickPattern.accentSound : data.metronomeAccentSound;
   const clickPulses = useMemo(() => nativeRhythmPulses(clickPattern), [clickPattern]);
   // Positions are stable across bars, even when dotted pulses change state.
   const pulseGrid = useMemo(() => (clickPattern ? trainerPulses(clickPattern, 4, 0) : []), [clickPattern]);
@@ -193,6 +194,7 @@ export function NativeCoreAudioSync({
     threshold,
     fineTrimMs,
     sound,
+    accentSound,
     clickSubdivision,
     clickPulses,
   });
@@ -203,10 +205,11 @@ export function NativeCoreAudioSync({
       threshold,
       fineTrimMs,
       sound,
+      accentSound,
       clickSubdivision,
       clickPulses,
     };
-  }, [bpm, bufferFrames, clickPulses, clickSubdivision, fineTrimMs, sound, threshold]);
+  }, [accentSound, bpm, bufferFrames, clickPulses, clickSubdivision, fineTrimMs, sound, threshold]);
 
   const patternRef = useRef(pattern);
   const cycleRef = useRef({ playBars, restBars });
@@ -257,12 +260,13 @@ export function NativeCoreAudioSync({
         clickSubdivision,
         clickPulses,
         soundType: sound,
+        accentSound: accentSound ?? sound,
         pitchWindowMs: dspConfig.pitchWindowMs,
         minPitchHz: dspConfig.minPitchHz,
         onsetProfile: dspConfig.onsetProfile,
       });
     }
-  }, [clickPulses, clickSubdivision, dspConfig, engineRunning, sound]);
+  }, [accentSound, clickPulses, clickSubdivision, dspConfig, engineRunning, sound]);
 
   const clearPulseTimers = useCallback(() => {
     for (const timer of pulseTimers.current) window.clearTimeout(timer);
@@ -315,6 +319,7 @@ export function NativeCoreAudioSync({
       gate: number;
       trim: number;
       snd: MetronomeSound;
+      accentSound?: MetronomeSound;
       clickSub: ClickSubdivision;
       clickPulses: number[];
     }) => {
@@ -332,6 +337,7 @@ export function NativeCoreAudioSync({
           bpm: opts.curBpm,
           threshold: opts.gate,
           soundType: opts.snd,
+          accentSound: opts.accentSound ?? opts.snd,
           fineTrimMs: opts.trim,
           clickSubdivision: opts.clickSub,
           clickPulses: opts.clickPulses,
@@ -427,6 +433,7 @@ export function NativeCoreAudioSync({
           gate: threshold,
           trim: fineTrimMs,
           snd: sound,
+          accentSound,
           clickSub: clickSubdivision,
           clickPulses,
         });
@@ -483,6 +490,7 @@ export function NativeCoreAudioSync({
               gate: params.threshold,
               trim: params.fineTrimMs,
               snd: params.sound,
+              accentSound: params.accentSound,
               clickSub: params.clickSubdivision,
               clickPulses: params.clickPulses,
             });
@@ -948,9 +956,9 @@ export function NativeCoreAudioSync({
           <h3 className={styles.cardHeading}>{t('tools.metronome')}</h3>
           <p className={styles.cardHint}>{t('rhythm.clockHint')}</p>
         </div>
-        <MetronomeSoundPicker value={sound} onChange={next => {
-          if (clickPattern) setClickPattern({ ...clickPattern, sound: next });
-          else setMetronomeSound(next);
+        <MetronomeSoundPicker value={sound} accentSound={accentSound} onChange={(next, accent) => {
+          if (clickPattern) setClickPattern({ ...clickPattern, sound: next, accentSound: accent });
+          else setMetronomeSound(next, accent);
         }} />
       </div>
 

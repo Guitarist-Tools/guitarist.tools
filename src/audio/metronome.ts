@@ -1,4 +1,4 @@
-import type { MetronomeSound, Subdivision } from '../domain/types';
+import { metronomeTone, type MetronomeSound, type Subdivision } from '../domain/types';
 import {
   METRONOME_BPM_RANGE, STUDIO_NOTE_TICKS, studioBarTicks, studioPulses, studioTempoNote,
   type StudioMetronomePattern, type StudioPulse,
@@ -37,6 +37,7 @@ export interface MetronomeOptions {
   subdivision?: Subdivision;
   volume?: number;
   soundType?: MetronomeSound;
+  accentSound?: MetronomeSound;
 }
 
 /** Tracks the currently playing Web Audio metronome so two engines can never overlap. */
@@ -87,6 +88,7 @@ export class MetronomeEngine {
   public halfNoteClick = false;
   public volume: number;
   public soundType: MetronomeSound;
+  public accentSound?: MetronomeSound;
   public onTick: ((info: MetronomeTickInfo) => void) | null = null;
   /** Fires at lookahead schedule time on the exact Web Audio clock for every grid tick. */
   public onStep: ((info: MetronomeStepInfo) => void) | null = null;
@@ -108,6 +110,7 @@ export class MetronomeEngine {
         ? Math.max(0, Math.min(1, options.volume))
         : 0.85;
     this.soundType = options.soundType ?? 'woodblock';
+    this.accentSound = options.accentSound;
   }
 
   public start(): number {
@@ -224,8 +227,9 @@ export class MetronomeEngine {
     this.volume = Math.max(0, Math.min(1, vol));
   }
 
-  public setSoundType(sound: MetronomeSound): void {
+  public setSoundType(sound: MetronomeSound, accentSound?: MetronomeSound): void {
     this.soundType = sound;
+    this.accentSound = accentSound;
   }
 
   private scheduleLoop(): void {
@@ -318,6 +322,7 @@ export class MetronomeEngine {
     const fullBeat = info.studioTick !== undefined || info.isBeat;
     const ctx = this.audioContext;
     if (!ctx) return;
-    triggerMetronomeClick(ctx, this.outputBus ?? ctx.destination, audioTime, this.volume, this.soundType, info.isAccent, fullBeat);
+    const tone = metronomeTone(this.soundType, this.accentSound, info.isAccent);
+    triggerMetronomeClick(ctx, this.outputBus ?? ctx.destination, audioTime, this.volume, tone, info.isAccent, fullBeat);
   }
 }

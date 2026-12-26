@@ -79,6 +79,7 @@ function CagedSessionWidget({
         subdivision={subdivision}
         beatsPerBar={block.beatsPerBar}
         soundType={data.metronomeSound}
+        accentSound={data.metronomeAccentSound}
         onBpmChange={(next) => {
           setBpm(next);
           rememberExerciseBpm(block.exerciseId, next);

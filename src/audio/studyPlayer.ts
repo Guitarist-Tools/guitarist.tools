@@ -6,7 +6,7 @@ import { resolveStudy, studyBarFrames, ticks, type StudyFrame, type StudyRange, 
 import type { Study } from '../domain/studyTypes';
 import { prepareVariations, queueVariation, withVariations, type VariationPlan } from '../domain/studyVariations';
 import type { TabBar, TabColumn } from '../domain/tabModel';
-import type { PracticeData } from '../domain/types';
+import { metronomeTone, type PracticeData } from '../domain/types';
 
 export interface Cursor {
   timeline: StudyTimeline;
@@ -121,7 +121,7 @@ function studyBarSeconds(timeline: StudyTimeline) {
 }
 
 export function playStudy(study: Study, range: StudyRange | undefined,
-  { metronomeSound, pedalboard }: Pick<PracticeData, 'metronomeSound' | 'pedalboard'>,
+  { metronomeSound, metronomeAccentSound, pedalboard }: Pick<PracticeData, 'metronomeSound' | 'metronomeAccentSound' | 'pedalboard'>,
   onFrame: (cursor: Cursor) => void, onEnd: () => void,
   onChord?: (index: number, symbol: string, atMs: number, root: number) => void,
   initialPlan: VariationPlan | null = prepareVariations(study.harmony) ?? null,
@@ -180,9 +180,11 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   let visible: Cursor | undefined;
 
   function scheduleClick({ when, cursor, frame }: QueuedFrame) {
-    const voice = mix.metronome?.sound ?? metronomeSound;
     if (!frame.click || (!cursor.count && !mix.click)) return;
     const accent = frame.click === 2;
+    const voice = mix.metronome
+      ? metronomeTone(mix.metronome.sound, mix.metronome.accentSound, accent)
+      : metronomeTone(metronomeSound, metronomeAccentSound, accent);
     triggerMetronomeClick(ctx, bus, when, cursor.count ? .44 : .4, voice, accent, true);
   }
 

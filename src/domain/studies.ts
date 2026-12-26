@@ -51,8 +51,8 @@ export function makeSong(instrument: InstrumentFamily, title: string): SongMater
   };
 }
 
-export function makeMetronome(instrument: InstrumentFamily, title: string, sound: MetronomeSound): MetronomeMaterial {
-  return { ...materialHeader(instrument, title), kind: 'metronome', note: 'beat', accent: 'group', sound, overrides: {} };
+export function makeMetronome(instrument: InstrumentFamily, title: string, sound: MetronomeSound, accentSound?: MetronomeSound): MetronomeMaterial {
+  return { ...materialHeader(instrument, title), kind: 'metronome', note: 'beat', accent: 'group', sound, accentSound, overrides: {} };
 }
 
 export function fromSequence(study: Study, sequence: ChordSequence, previous?: HarmonyMaterial): HarmonyMaterial {

@@ -256,11 +256,13 @@ export function StemMixer({
       enabled: trackPrefs.smartMetronomeEnabled,
       volume: trackPrefs.smartMetronomeVolume,
       soundType: practiceData.metronomeSound,
+      accentSound: practiceData.metronomeAccentSound,
       subdivision: trackPrefs.smartMetronomeSubdivision,
       accentDownbeat: trackPrefs.smartMetronomeAccentDownbeat,
     }),
     [
       practiceData.metronomeSound,
+      practiceData.metronomeAccentSound,
       trackPrefs.smartMetronomeAccentDownbeat,
       trackPrefs.smartMetronomeEnabled,
       trackPrefs.smartMetronomeSubdivision,
@@ -2093,7 +2095,7 @@ export function StemMixer({
   const handleMetronomeSettingsChange = useCallback(
     (patch: Partial<SmartMetronomeSettings>) => {
       if (patch.soundType) {
-        setMetronomeSound(patch.soundType);
+        setMetronomeSound(patch.soundType, patch.accentSound);
       }
       if (patch.subdivision !== undefined) {
         setMetronomeSubdivision(patch.subdivision);

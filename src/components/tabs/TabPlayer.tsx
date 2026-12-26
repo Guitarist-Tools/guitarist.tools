@@ -269,6 +269,7 @@ export function TabPlayer({
       volume,
       metronome,
       metronomeSound: data.metronomeSound,
+      metronomeAccentSound: data.metronomeAccentSound,
       loopEnabled,
       loopRange: effectiveLoopRange,
     });
@@ -281,6 +282,7 @@ export function TabPlayer({
     speedRatio,
     data.pedalboard,
     data.metronomeSound,
+    data.metronomeAccentSound,
     volume,
     metronome,
     loopEnabled,

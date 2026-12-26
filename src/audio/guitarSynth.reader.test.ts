@@ -77,7 +77,7 @@ describe('Reading view playback', () => {
       { fraction: 0.75, tick: 72, state: 'normal' },
     ] as const);
     engine.configure({
-      ...options, bars, loopEnabled: true,
+      ...options, bars, loopEnabled: true, metronomeAccentSound: 'clave-african',
       loopRange: { startBar: 1, startStep: 2, endBar: 1, endStep: 2 },
       readerPractice: { sourceBpm: 120, countInBars: 0, pulsesForBar },
     });
@@ -87,7 +87,7 @@ describe('Reading view playback', () => {
     expect(pulsesForBar.mock.calls).toEqual([[1, 0], [1, 1]]);
     expect(clickTimes()).toEqual([0, 250, 500, 750]);
     expect(vi.mocked(triggerMetronomeClick).mock.calls.map(call => call.slice(4, 6))).toEqual([
-      ['cowbell', false], ['cowbell', true], ['cowbell', false], ['cowbell', true],
+      ['cowbell', false], ['clave-african', true], ['cowbell', false], ['clave-african', true],
     ]);
     engine.stop();
     await vi.advanceTimersByTimeAsync(1000);

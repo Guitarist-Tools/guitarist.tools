@@ -10,6 +10,21 @@ it.each(CLAVE_SOUNDS)('offers %s and retains it through a settings reload', soun
   expect(getMetronome(normalizePracticeData(JSON.parse(JSON.stringify(updated)))).sound).toBe(sound);
 });
 
+it('persists a separate accent until explicitly linked, including when both tones match', () => {
+  const initial = createInitialPracticeData();
+  expect(getMetronome(initial).accentSound).toBeNull();
+  const split = setMetronome(initial, { sound: 'clave-low', accentSound: 'clave-african' });
+  const saved = normalizePracticeData(JSON.parse(JSON.stringify(split)));
+  const matching = setMetronome(saved, { sound: 'clave-african' });
+  expect(getMetronome(setMetronome(matching, { sound: 'synth' }))).toMatchObject({
+    sound: 'synth', accentSound: 'clave-african',
+  });
+  expect(getMetronome(setMetronome(saved, { accentSound: null }))).toMatchObject({ sound: 'clave-low', accentSound: null });
+  expect(() => setMetronome(saved, { accentSound: 'invalid' })).toThrow('Choose accentSound');
+  const corrupted = JSON.parse(JSON.stringify({ ...saved, metronomeAccentSound: 'invalid' }));
+  expect(normalizePracticeData(corrupted).metronomeAccentSound).toBeUndefined();
+});
+
 it('rejects unsupported sounds and falls back to wood for corrupt stored settings', () => {
   const data = createInitialPracticeData();
   expect(() => setMetronome(data, { sound: 'clave' })).toThrow('Choose sound');

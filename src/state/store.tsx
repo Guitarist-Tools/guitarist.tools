@@ -632,8 +632,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     setData((prev) => ({ ...prev, routineLength }));
   }, []);
 
-  const setMetronomeSound = useCallback((metronomeSound: MetronomeSound) => {
-    setData((prev) => ({ ...prev, metronomeSound }));
+  const setMetronomeSound = useCallback((metronomeSound: MetronomeSound, metronomeAccentSound?: MetronomeSound) => {
+    setData((prev) => ({ ...prev, metronomeSound, metronomeAccentSound }));
   }, []);
 
   const setMetronomeSubdivision = useCallback((subdivision: Subdivision) => {

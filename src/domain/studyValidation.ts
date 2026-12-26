@@ -48,13 +48,15 @@ function pulseOverrides(value: unknown): boolean {
   });
 }
 
-export type StudyClickPattern = Pick<MetronomeMaterial, 'sound' | 'note' | 'accent' | 'overrides'>;
+export type StudyClickPattern = Pick<MetronomeMaterial, 'sound' | 'accentSound' | 'note' | 'accent' | 'overrides'>;
 
 export function validStudyClickPattern(raw: unknown): raw is StudyClickPattern {
   const v = raw as StudyClickPattern;
   return !!v && (v.note === 'beat' || STUDIO_NOTES.includes(v.note))
     && (v.accent === 'group' || v.accent === 'bar' || v.accent === 'none' || STUDIO_ACCENT_INTERVALS.includes(v.accent))
-    && METRONOME_SOUNDS.includes(v.sound) && pulseOverrides(v.overrides);
+    && METRONOME_SOUNDS.includes(v.sound)
+    && (v.accentSound === undefined || METRONOME_SOUNDS.includes(v.accentSound))
+    && pulseOverrides(v.overrides);
 }
 
 function tab(v: TabMaterial) {

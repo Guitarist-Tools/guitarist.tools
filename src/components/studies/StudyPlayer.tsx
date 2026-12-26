@@ -292,11 +292,12 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const practicePattern = practiceOverride?.revision === source.revision ? practiceOverride.pattern : undefined;
   const useDirectEngine = canUseDirectTabEngine(source, Boolean((source.metronome || practicePattern?.ramp) && !readerTabId));
   const defaultPattern = useMemo<MetronomeMaterial>(() => ({
-    ...makeMetronome(source.instrument, t('tools.metronome'), data.metronomeSound),
+    ...makeMetronome(source.instrument, t('tools.metronome'), data.metronomeSound,
+      readerSettings?.metronome ? undefined : data.metronomeAccentSound),
     accent: useDirectEngine ? 'bar' : 'group',
     ...readerSettings?.metronome,
     groupsByMeter: readerSettings?.groupsByMeter,
-  }), [data.metronomeSound, readerSettings?.groupsByMeter, readerSettings?.metronome, source.instrument, t, useDirectEngine]);
+  }), [data.metronomeSound, data.metronomeAccentSound, readerSettings?.groupsByMeter, readerSettings?.metronome, source.instrument, t, useDirectEngine]);
   const setPracticePattern = useCallback(
     (next?: MetronomeMaterial) =>
       setPracticeOverride(next ? { revision: source.revision, pattern: next } : undefined),
@@ -432,6 +433,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     loopRange: effectiveLoopRange,
     pedalboard: readerTabId ? resolveTabPlaybackRig(data, source.instrument, playbackRig) : data.pedalboard,
     metronomeSound: metronome.sound,
+    metronomeAccentSound: metronome.accentSound,
     readerPractice,
     skipCountInOnSeek: Boolean(readerTabId),
     backingEnabled: backing,
@@ -738,8 +740,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     [],
   );
 
-  const changeReaderPattern = useCallback(({ sound, note, accent, overrides, groupsByMeter }: MetronomeMaterial) => {
-    patchReader({ groupsByMeter, metronome: { sound, note, accent, overrides } });
+  const changeReaderPattern = useCallback(({ sound, accentSound, note, accent, overrides, groupsByMeter }: MetronomeMaterial) => {
+    patchReader({ groupsByMeter, metronome: { sound, accentSound, note, accent, overrides } });
   }, [patchReader]);
   const handleMetronomePatternChange = readerTabId ? changeReaderPattern : onMetronomeChange ?? setPracticePattern;
 

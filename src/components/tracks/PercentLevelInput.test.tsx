@@ -197,11 +197,12 @@ describe('StemTrackRow & SmartMetronomeBar controls', () => {
     expect(html).not.toContain('Metronome subdivision');
   });
 
-  it('renders editable metronome volume and visible sound reset button in SmartMetronomeBar', () => {
+  it('renders editable volume and enables reset when only the accent tone differs from the default', () => {
     const settings: SmartMetronomeSettings = {
       enabled: true,
       volume: 1.4,
-      soundType: 'cowbell',
+      soundType: 'woodblock',
+      accentSound: 'clave-african',
       subdivision: 1,
       accentDownbeat: true,
     };
@@ -227,6 +228,9 @@ describe('StemTrackRow & SmartMetronomeBar controls', () => {
     expect(html).toContain('aria-label="Metronome volume percentage"');
     expect(html).toContain('value="140"');
     expect(html).toContain('aria-label="Reset metronome volume to default"');
-    expect(html).toContain('aria-label="Reset metronome sound to default"');
+    expect(html).toContain('value="clave-african" selected=""');
+    const reset = html.match(/<button[^>]*aria-label="Reset metronome sound to default"[^>]*>/)?.[0];
+    expect(reset).toBeDefined();
+    expect(reset).not.toContain('disabled');
   });
 });

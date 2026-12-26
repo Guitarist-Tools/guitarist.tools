@@ -2,7 +2,7 @@ import { STUDIO_TICKS_PER_WHOLE } from '../domain/studioMetronome';
 import type { MetronomeMaterial } from '../domain/studyTypes';
 import { playTrainerPulses, trainerCountInPattern, type TrainerPulsePosition } from './trainerPulse';
 import type { InstrumentFamily } from '../domain/modes/types';
-import type { MetronomeSound } from '../domain/types';
+import { metronomeTone, type MetronomeSound } from '../domain/types';
 import { triggerMetronomeClick } from './clickSynth';
 import { audioOutputTime } from './playbackClock';
 
@@ -94,6 +94,7 @@ export function scheduleCallResponseCycle(opts: {
   includeCountIn: boolean;
   clickEnabled: boolean;
   clickSound: MetronomeSound;
+  accentSound?: MetronomeSound;
   clickPattern?: MetronomeMaterial;
   instrument?: InstrumentFamily;
 }): ScheduledCallResponseTimings {
@@ -105,9 +106,10 @@ export function scheduleCallResponseCycle(opts: {
     accentSlots,
     includeCountIn,
     clickEnabled,
-    clickSound,
     instrument = 'guitar',
   } = opts;
+  const clickSound = opts.clickPattern?.sound ?? opts.clickSound;
+  const accentSound = opts.clickPattern ? opts.clickPattern.accentSound : opts.accentSound;
   const safeBpm = Math.max(40, Math.min(240, bpm));
   const beatSec = 60 / safeBpm;
   const sixteenthSec = beatSec / 4;
@@ -160,7 +162,7 @@ export function scheduleCallResponseCycle(opts: {
     } else {
       for (let b = 0; b < 4; b++) {
         triggerMetronomeClick(ctx, cycleBus, countInStartAudio + b * beatSec,
-          0.72, clickSound, b === 0, true);
+          0.72, metronomeTone(clickSound, accentSound, b === 0), b === 0, true);
       }
     }
   }
@@ -175,7 +177,8 @@ export function scheduleCallResponseCycle(opts: {
     }
     for (let b = 0; b < bars * 4; b++) {
       const accent = b % 4 === 0;
-      triggerMetronomeClick(ctx, clickBus, start + b * beatSec, volume, clickSound, accent, true);
+      const tone = metronomeTone(clickSound, accentSound, accent);
+      triggerMetronomeClick(ctx, clickBus, start + b * beatSec, volume, tone, accent, true);
     }
   }
 

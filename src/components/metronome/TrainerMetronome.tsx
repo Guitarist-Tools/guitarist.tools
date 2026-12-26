@@ -40,10 +40,10 @@ export const TrainerMetronome = memo(function TrainerMetronome({
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(false);
   const previewPattern = useMemo<MetronomeMaterial>(() => ({
-    ...makeMetronome(instrument.id, t('tools.metronome'), data.metronomeSound),
+    ...makeMetronome(instrument.id, t('tools.metronome'), data.metronomeSound, data.metronomeAccentSound),
     note: initialNote,
     accent: typeof beats === 'number' ? 'bar' : 'group',
-  }), [beats, data.metronomeSound, initialNote, instrument.id, t]);
+  }), [beats, data.metronomeSound, data.metronomeAccentSound, initialNote, instrument.id, t]);
 
   const activeValue = pattern ?? previewPattern;
 

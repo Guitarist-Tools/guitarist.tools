@@ -116,6 +116,7 @@ export interface SmartMetronomeSettings {
   readonly enabled: boolean;
   readonly volume: number;
   readonly soundType: MetronomeSound;
+  readonly accentSound?: MetronomeSound;
   readonly subdivision: Subdivision;
   readonly accentDownbeat: boolean;
 }

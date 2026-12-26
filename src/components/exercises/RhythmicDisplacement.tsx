@@ -231,7 +231,7 @@ export function RhythmicDisplacement({ settings, bpm = 90, workoutContext }: Rhy
       player.current = startDisplacementPlayer(phrase, tempo, data.metronomeSound, click, score, (step) => {
         setCurrent(step);
         setView(score.snapshot(tempo));
-      }, metronome, backing);
+      }, metronome, backing, data.metronomeAccentSound);
     } catch {
       setAudioError(true);
     }

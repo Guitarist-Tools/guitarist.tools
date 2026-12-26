@@ -137,6 +137,7 @@ function CagedExercisePanel({
           bpm={bpm}
           subdivision={subdivision}
           soundType={data.metronomeSound}
+          accentSound={data.metronomeAccentSound}
           onBpmChange={(next) => {
             setBpm(next);
             rememberExerciseBpm(exerciseId, next);

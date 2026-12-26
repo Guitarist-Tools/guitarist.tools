@@ -64,9 +64,10 @@ interface DeckProps {
   subdivision: Subdivision;
   beatsPerBar?: number;
   soundType: MetronomeSound;
+  accentSound?: MetronomeSound;
   onBpmChange: (bpm: number) => void;
   onSubdivisionChange: (sub: Subdivision) => void;
-  onSoundChange: (sound: MetronomeSound) => void;
+  onSoundChange: (sound: MetronomeSound, accentSound?: MetronomeSound) => void;
   onBeatsPerBarChange?: (beats: number) => void;
   onLogBpm?: (bpm: number, sub: Subdivision) => void;
   logBpmDisabled?: boolean;
@@ -89,7 +90,7 @@ export function CagedMetronomeDeck(props: DeckProps) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const [pattern, setPattern] = useState<StudioMetronomePattern>();
-  const [sound, setSound] = useState<MetronomeSound>();
+  const [sound, setSound] = useState<Pick<DeckProps, 'soundType' | 'accentSound'>>();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const subdivision = pattern ? subdivisionForStudioNote(pattern.note) : props.subdivision;
   return <div className={styles.disclosureStack}>
@@ -113,7 +114,9 @@ export function CagedMetronomeDeck(props: DeckProps) {
     </div>
     <MetronomeDeck {...props}
       patternExpanded={expanded} studioPattern={pattern} onStudioPatternChange={setPattern}
-      soundType={sound ?? props.soundType} onSoundChange={expanded || pattern || sound ? setSound : props.onSoundChange}
+      {...sound}
+      onSoundChange={expanded || pattern || sound
+        ? (soundType, accentSound) => setSound({ soundType, accentSound }) : props.onSoundChange}
       subdivision={subdivision ?? props.subdivision}
       logBpmDisabled={!subdivision || props.logBpmDisabled}
       logBpmDisabledReason={subdivision ? props.logBpmDisabledReason
@@ -127,6 +130,7 @@ const MetronomeConfigRow = memo(function MetronomeConfigRow({
   subdivision,
   beats,
   soundType,
+  accentSound,
   onSubdivisionChange,
   onSoundChange,
   onBeatsChange,
@@ -135,8 +139,9 @@ const MetronomeConfigRow = memo(function MetronomeConfigRow({
   readonly subdivision: Subdivision;
   readonly beats: number;
   readonly soundType: MetronomeSound;
+  readonly accentSound?: MetronomeSound;
   readonly onSubdivisionChange: (sub: Subdivision) => void;
-  readonly onSoundChange: (sound: MetronomeSound) => void;
+  readonly onSoundChange: DeckProps['onSoundChange'];
   readonly onBeatsChange: (beats: number) => void;
 }) {
   const { t } = useI18n();
@@ -191,7 +196,7 @@ const MetronomeConfigRow = memo(function MetronomeConfigRow({
           </label>
         )}
 
-        <MetronomeSoundPicker value={soundType} onChange={onSoundChange} />
+        <MetronomeSoundPicker value={soundType} accentSound={accentSound} onChange={onSoundChange} />
       </div>
     </div>
   );
@@ -204,6 +209,7 @@ export function MetronomeDeck({
   subdivision,
   beatsPerBar = 4,
   soundType,
+  accentSound,
   onBpmChange,
   onSubdivisionChange,
   onSoundChange,
@@ -236,7 +242,7 @@ export function MetronomeDeck({
   const beats = beatsOverride ?? beatsPerBar;
 
   useEffect(() => {
-    const engine = new MetronomeEngine({ tempo: bpm, beatsPerBar: beats, subdivision, soundType });
+    const engine = new MetronomeEngine({ tempo: bpm, beatsPerBar: beats, subdivision, soundType, accentSound });
     engine.onTick = (info) => {
       setLastTick((prev) =>
         prev &&
@@ -289,8 +295,8 @@ export function MetronomeDeck({
   }, [subdivision]);
 
   useEffect(() => {
-    engineRef.current?.setSoundType(soundType);
-  }, [soundType]);
+    engineRef.current?.setSoundType(soundType, accentSound);
+  }, [soundType, accentSound]);
 
   useEffect(() => {
     engineRef.current?.setBeatsPerBar(beats);
@@ -493,6 +499,7 @@ export function MetronomeDeck({
         subdivision={subdivision}
         beats={beats}
         soundType={soundType}
+        accentSound={accentSound}
         onSubdivisionChange={onSubdivisionChange}
         onSoundChange={onSoundChange}
         onBeatsChange={handleBeatsChange}

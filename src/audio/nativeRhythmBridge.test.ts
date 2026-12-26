@@ -5,6 +5,7 @@ import {
   loadNativeAudioPrefs,
   startNativeAudioEngine,
   stopNativeAudioEngine,
+  updateNativeAudioParams,
 } from './nativeRhythmBridge';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
@@ -38,6 +39,18 @@ it.each(['succeeds', 'fails'])('finishes tuner teardown before the next start wh
   await Promise.all([stop, next]);
   expect(mockInvoke.mock.calls.map(([name]) => name)).toEqual([
     'start_audio_engine', 'stop_audio_engine', 'start_audio_engine',
+  ]);
+});
+
+it('forwards both click voices on start and live updates without restarting', async () => {
+  const mockInvoke = vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
+  const split = { ...config, soundType: 'clave-low', accentSound: 'clave-african' } as const;
+  await startNativeAudioEngine(split);
+  const linked = { soundType: 'clave-low', accentSound: 'clave-low' } as const;
+  await updateNativeAudioParams(linked);
+  expect(mockInvoke.mock.calls).toEqual([
+    ['start_audio_engine', { config: split }],
+    ['update_audio_params', { patch: linked }],
   ]);
 });
 

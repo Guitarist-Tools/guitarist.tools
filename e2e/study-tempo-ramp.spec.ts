@@ -33,6 +33,10 @@ test('an Exercise saves a ramp, advances on the audio clock and resets the tempo
   await field('Exercise title').fill('Ramp practice');
   await button('Metronome').click();
   await expect(toggle).not.toBeChecked();
+  const normal = page.getByRole('combobox', { name: 'Normal', exact: true });
+  const accent = page.getByRole('combobox', { name: 'Accent', exact: true });
+  await normal.selectOption('clave-low');
+  await accent.selectOption('clave-african');
   await toggle.check();
   await field('Start (BPM)').fill('180');
   await field('Target (BPM)').fill('300');
@@ -44,6 +48,8 @@ test('an Exercise saves a ramp, advances on the audio clock and resets the tempo
   await page.reload();
   await button('Ramp practice').click();
   await expect(toggle).toBeChecked();
+  await expect(normal).toHaveValue('clave-low');
+  await expect(accent).toHaveValue('clave-african');
   await expect(tempo).toHaveValue('180');
   await expect(field('Ramp interval')).toHaveValue('loops');
   await expect(field('Increase by (BPM)')).toHaveValue('50');
@@ -95,8 +101,8 @@ test.describe('phone', () => {
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
     await button('Controls').tap();
     await button('Metronome').tap();
-    await page.getByRole('radio', { name: 'Clave', exact: true }).tap();
-    await page.getByRole('radio', { name: 'African', exact: true }).tap();
+    await page.getByRole('combobox', { name: 'Normal', exact: true }).selectOption('clave-low');
+    await page.getByRole('combobox', { name: 'Accent', exact: true }).selectOption('clave-african');
     await toggle.check();
     await field('Start (BPM)').fill('60');
     await field('Target (BPM)').fill('120');
@@ -116,6 +122,13 @@ test.describe('phone', () => {
     await expect(slider).toHaveAttribute('aria-valuetext', '90 BPM');
     await button('Reset · Metronome').tap();
     await expect(toggle).not.toBeChecked();
+    await page.setViewportSize({ width: 320, height: 760 });
+    const normal = page.getByRole('combobox', { name: 'Normal', exact: true });
+    const accent = page.getByRole('combobox', { name: 'Accent', exact: true });
+    await expect(accent).toHaveValue('');
+    await accent.scrollIntoViewIfNeeded();
+    await expect.poll(async () => (await accent.boundingBox())!.y > (await normal.boundingBox())!.y).toBe(true);
+    await expect(accent).toBeInViewport({ ratio: 1 });
     errors.assertClean();
   });
 });

@@ -292,7 +292,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
         accentSlots: targetPattern.accentSlots,
         includeCountIn,
         clickEnabled,
-        clickPattern, clickSound: clickPattern?.sound ?? data.metronomeSound,
+        clickPattern, clickSound: data.metronomeSound, accentSound: data.metronomeAccentSound,
         instrument: activeInstrument,
       });
       timingsRef.current = timings;
@@ -431,7 +431,8 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
 
       rafRef.current = window.requestAnimationFrame(tick);
     },
-    [activeInstrument, autoLoop, bars, clickEnabled, clickPattern, data.metronomeSound, difficulty, t, updateActiveSlot, updateBpm, updateCountInBeat],
+    [activeInstrument, autoLoop, bars, clickEnabled, clickPattern, data.metronomeSound, data.metronomeAccentSound,
+      difficulty, t, updateActiveSlot, updateBpm, updateCountInBeat],
   );
 
   useEffect(() => {

@@ -196,6 +196,7 @@ export function MobileStemMixer({
     enabled: false,
     volume: 0.7,
     soundType: practiceData.metronomeSound,
+    accentSound: practiceData.metronomeAccentSound,
     subdivision: 1,
     accentDownbeat: true,
   }));
@@ -1041,7 +1042,7 @@ export function MobileStemMixer({
         metronome={metronome}
         countInBars={countInBars}
         onToggleClick={() => setMetronome((prev) => ({ ...prev, enabled: !prev.enabled }))}
-        onChangeSound={soundType => setMetronome(prev => ({ ...prev, soundType }))}
+        onChangeSound={(soundType, accentSound) => setMetronome(prev => ({ ...prev, soundType, accentSound }))}
         onChangeVolume={(volume) => setMetronome((prev) => ({ ...prev, volume }))}
         onChangeCountIn={handleChangeCountIn}
         onClose={() => setActiveSheet(null)}

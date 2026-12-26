@@ -247,6 +247,7 @@ export interface EngineStartConfig {
   bpm: number;
   threshold: number;
   soundType: MetronomeSound;
+  accentSound?: MetronomeSound;
   fineTrimMs: number;
   clickSubdivision?: ClickSubdivision;
   clickPulses?: number[];
@@ -262,6 +263,7 @@ export interface EngineParamPatch {
   threshold?: number;
   channelMode?: string;
   soundType?: MetronomeSound;
+  accentSound?: MetronomeSound;
   fineTrimMs?: number;
   clickSubdivision?: ClickSubdivision;
   clickPulses?: number[];

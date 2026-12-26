@@ -8,6 +8,7 @@ import { MetronomeTempoControls } from '../metronome/MetronomeTempoControls';
 import { TrainerMetronome } from '../metronome/TrainerMetronome';
 import { playTrainerPulses, trainerPulseDisplay, type TrainerPulsePosition } from '../../audio/trainerPulse';
 import type { MetronomeMaterial } from '../../domain/studies';
+import { metronomeTone } from '../../domain/types';
 import { triggerMetronomeClick } from '../../audio/clickSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import {
@@ -129,6 +130,7 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
   const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
   const clickPatternRef = useRef(clickPattern);
   const soundRef = useRef(data.metronomeSound);
+  const accentSoundRef = useRef(data.metronomeAccentSound);
   const chordSequenceRef = useRef(chordSequence);
   const chordIndexRef = useRef(chordIndex);
   const chordMatchedRef = useRef(false);
@@ -152,6 +154,7 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
     beatsPerChordRef.current = beatsPerChord;
     clickPatternRef.current = clickPattern;
     soundRef.current = data.metronomeSound;
+    accentSoundRef.current = data.metronomeAccentSound;
     chordSequenceRef.current = chordSequence;
     chordIndexRef.current = chordIndex;
     tuningRef.current = tuning;
@@ -362,7 +365,8 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
           playTrainerPulses(ctx, clickBus, clickPatternRef.current, totalBeats, beatTime,
             beatDurationSec, (beatNum - 1) * 24, 24, clickBar, 0.6, showPulse);
         } else {
-          triggerMetronomeClick(ctx, clickBus, beatTime, 0.6, soundRef.current, isAccent, true);
+          const sound = metronomeTone(soundRef.current, accentSoundRef.current, isAccent);
+          triggerMetronomeClick(ctx, clickBus, beatTime, 0.6, sound, isAccent, true);
         }
 
         uiTimersRef.current.schedule(ctx, beatTime, () => {

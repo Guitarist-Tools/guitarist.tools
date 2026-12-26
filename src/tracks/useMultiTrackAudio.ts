@@ -18,6 +18,7 @@ import {
   DEFAULT_SONG_PLAYBACK_RATE,
   type TrackMixPreset,
 } from '../domain/trackStudioPrefs';
+import { metronomeTone } from '../domain/types';
 import type { EffectiveBeat } from './beatMapMath';
 import { hasGuitarMixModes, isStemActiveForGuitarMode } from './guitarMix';
 import {
@@ -314,7 +315,7 @@ function scheduleCountInClicks(
       destination,
       Math.max(now, clickTime),
       1,
-      settings.soundType,
+      metronomeTone(settings.soundType, settings.accentSound, click.isAccent),
       click.isAccent,
       true,
     );

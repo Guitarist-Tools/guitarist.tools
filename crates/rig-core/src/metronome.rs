@@ -331,6 +331,8 @@ pub struct MetronomeConfig {
     pub subdivision: MetronomeSubdivision,
     pub volume: f32,
     pub sound: ClickSound,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_sound: Option<ClickSound>,
 }
 
 impl Default for MetronomeConfig {
@@ -342,6 +344,7 @@ impl Default for MetronomeConfig {
             subdivision: MetronomeSubdivision::Beat,
             volume: 0.7,
             sound: ClickSound::Wood,
+            accent_sound: None,
         }
     }
 }
@@ -634,11 +637,13 @@ impl MetronomeEngine {
                 } else {
                     0
                 };
-                self.voice.trigger_click(
-                    self.sample_rate as f32,
-                    tier,
-                    self.config.sound.as_code(),
-                );
+                let sound = if tier == 2 {
+                    self.config.accent_sound.unwrap_or(self.config.sound)
+                } else {
+                    self.config.sound
+                };
+                self.voice
+                    .trigger_click(self.sample_rate as f32, tier, sound.as_code());
             }
 
             let total_beats = self.quarter_pos / beat_q;
@@ -785,6 +790,45 @@ mod tests {
     }
 
     #[test]
+    fn split_tones_preserve_preset_compatibility_and_use_normal_for_subdivisions() {
+        let config = MetronomeConfig {
+            playing: true,
+            subdivision: MetronomeSubdivision::Eighth,
+            sound: ClickSound::ClaveLow,
+            ..MetronomeConfig::default()
+        };
+        let linked = serde_json::json!(config);
+        assert!(linked.get("accentSound").is_none());
+        assert_eq!(
+            serde_json::from_value::<MetronomeConfig>(linked).ok(),
+            Some(config)
+        );
+        let split = MetronomeConfig {
+            accent_sound: Some(ClickSound::ClaveAfrican),
+            ..config
+        };
+        assert_eq!(serde_json::json!(split)["accentSound"], "clave-african");
+        let mut met = MetronomeEngine::new(48_000.0);
+        met.set_config(split);
+        let mut reference = MetronomeEngine::new(48_000.0);
+        reference.set_config(MetronomeConfig {
+            sound: ClickSound::ClaveAfrican,
+            ..config
+        });
+        // At 120 BPM, 12,000 frames separate clicks. Reconfigure the reference
+        // between hits to compare the accent, subdivision and next full beat.
+        for frame in 0..30_000 {
+            if frame == 6000 {
+                reference.set_config(config);
+            }
+            assert_eq!(
+                met.next_sample().to_bits(),
+                reference.next_sample().to_bits()
+            );
+        }
+    }
+
+    #[test]
     fn metronome_fires_clicks_on_exact_beats_for_3_4_and_4_4() {
         let sr = 48_000.0;
         let mut met = MetronomeEngine::new(sr);
@@ -795,6 +839,7 @@ mod tests {
             subdivision: MetronomeSubdivision::Beat,
             volume: 1.0,
             sound: ClickSound::Wood,
+            accent_sound: None,
         });
 
         // 1.5 seconds at 120 BPM in 3/4 = 1 full bar (beats 0, 1, 2) + start of bar 1.

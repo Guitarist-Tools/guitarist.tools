@@ -47,6 +47,21 @@ describe('single study clock', () => {
     vi.useRealTimers();
   });
 
+  it('follows accent edits and relinks future clicks without restarting a ramp', () => {
+    const ramp = { startBpm: 120, targetBpm: 240, stepBpm: 120, every: 1, unit: 'bars' as const };
+    const pattern = { ...makeMetronome('guitar', 'Click', 'clave-low', 'clave-african'), ramp,
+      note: 'eighth' as const, accent: 'bar' as const, overrides: { '4/4': { 12: 'off', 36: 'accent' } } as const };
+    const score = { ...study, metronome: pattern };
+    const transport = playStudy(score, undefined, { ...options, metronomeAccentSound: 'synth' }, vi.fn(), vi.fn());
+    vi.advanceTimersByTime(4000);
+    const bar = ['clave-african', 'clave-low', 'clave-african', ...Array(4).fill('clave-low')];
+    expect(clicks().map(call => call[4])).toEqual([...bar, ...bar, 'clave-african']);
+    transport.setMix({ ...score, metronome: { ...pattern, accentSound: undefined } });
+    vi.advanceTimersByTime(400);
+    expect(audibleFrom(4000)).toEqual([[4080, 'clave-low'], [4330, 'clave-low'], [4455, 'clave-low']]);
+    transport.stop();
+  });
+
   it('counts in once, steps after played bars and publishes the new BPM on the output clock', () => {
     output.delay = .15;
     const ramp = { startBpm: 120, targetBpm: 240, stepBpm: 120, every: 2, unit: 'bars' as const };

@@ -1,4 +1,4 @@
-import type { MetronomeSound } from '../domain/types';
+import { metronomeTone, type MetronomeSound } from '../domain/types';
 import {
   getEffectiveBpmAtBar as writtenBpmAtBar,
   type DynamicLevel, type TabBar, type TabColumn, type TabNote,
@@ -454,6 +454,7 @@ export class TabPlaybackEngine {
   private volume = 0.82;
   private metronome: TabMetronomeConfig = { ...DEFAULT_TAB_METRONOME };
   private metronomeSound: MetronomeSound = 'woodblock';
+  private metronomeAccentSound?: MetronomeSound;
   private readerPractice?: TabReaderPractice;
   private practiceSteps: ReaderStep[] = [];
   private practiceAttacks: Parameters<TabPlaybackEngine['pluckMidi']>[] = [];
@@ -507,6 +508,7 @@ export class TabPlaybackEngine {
     clickEnabled?: boolean;
     metronome?: TabMetronomeConfig;
     metronomeSound?: MetronomeSound;
+    metronomeAccentSound?: MetronomeSound;
     readerPractice?: TabReaderPractice;
     loopEnabled: boolean;
     loopRange: TabLoopRange | null;
@@ -520,6 +522,7 @@ export class TabPlaybackEngine {
     this.autoLetRing = Boolean(opts.autoLetRing);
     const previousPractice = this.readerPractice;
     const previousSound = this.metronomeSound;
+    const previousAccentSound = this.metronomeAccentSound;
     const previousClick = this.metronome.enabled;
     this.readerPractice = opts.readerPractice;
     const bounds = opts.readerPractice ? { min: 20, max: 400 } : METRONOME_BPM_RANGE;
@@ -530,6 +533,7 @@ export class TabPlaybackEngine {
     if (opts.metronomeSound) {
       this.metronomeSound = opts.metronomeSound;
     }
+    this.metronomeAccentSound = opts.metronomeAccentSound;
     if (opts.metronome) {
       this.metronome = {
         enabled: opts.metronome.enabled,
@@ -543,7 +547,8 @@ export class TabPlaybackEngine {
     }
     if (previousPractice && this.isPlaying && this.ctx && (
       previousPractice.pulsesForBar !== this.readerPractice?.pulsesForBar ||
-      previousSound !== this.metronomeSound || previousClick !== this.metronome.enabled
+      previousSound !== this.metronomeSound || previousAccentSound !== this.metronomeAccentSound ||
+      previousClick !== this.metronome.enabled
     )) {
       // Slow steps can contain seconds of queued pulses. Leave notes and count-ins alone.
       this.clearPracticePulses();
@@ -2055,7 +2060,7 @@ export class TabPlaybackEngine {
       bus ?? this.ctx.destination,
       time,
       0.55,
-      this.metronomeSound,
+      metronomeTone(this.metronomeSound, this.metronomeAccentSound, isAccent),
       isAccent,
       true,
     );

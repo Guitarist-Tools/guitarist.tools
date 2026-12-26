@@ -1,4 +1,5 @@
 import { triggerMetronomeClick } from '../audio/clickSynth';
+import { metronomeTone } from '../domain/types';
 import { buildScheduledClickEvents, MIN_CLICK_SPACING_SEC, type EffectiveBeat } from './beatMapMath';
 import { splitElapsedWindowForLoop, type TrackLoopRange } from './trackLoopMath';
 import type { SmartMetronomeSettings } from './types';
@@ -60,8 +61,8 @@ export class TrackBeatScheduler {
       this.gainNode.gain.setTargetAtTime(target, this.ctx.currentTime, 0.01);
     }
     if (previous.enabled !== next.enabled || (previous.volume > 0) !== (next.volume > 0) ||
-        previous.soundType !== next.soundType || previous.subdivision !== next.subdivision ||
-        previous.accentDownbeat !== next.accentDownbeat) {
+        previous.soundType !== next.soundType || previous.accentSound !== next.accentSound ||
+        previous.subdivision !== next.subdivision || previous.accentDownbeat !== next.accentDownbeat) {
       this.reschedule();
     }
   }
@@ -241,7 +242,7 @@ export class TrackBeatScheduler {
           this.gainNode,
           scheduledAt,
           1,
-          this.settings.soundType,
+          metronomeTone(this.settings.soundType, this.settings.accentSound, isAccent),
           isAccent,
           event.isBeat,
         );

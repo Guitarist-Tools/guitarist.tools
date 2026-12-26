@@ -413,6 +413,7 @@ export function normalizePracticeDataWithDefaults(
       ? parsed.experimentalAiJamModel
       : defaults.experimentalAiJamModel,
     metronomeSound: METRONOME_SOUNDS.find(sound => sound === parsed.metronomeSound) ?? 'woodblock',
+    metronomeAccentSound: METRONOME_SOUNDS.find(sound => sound === parsed.metronomeAccentSound),
     metronomeSubdivision,
     lastSubdivisionByExercise: normalizeLastSubdivisions(parsed.lastSubdivisionByExercise),
     guitarTuning: normalizeGuitarTuning(tuningInput, workspaceMode.instrument),

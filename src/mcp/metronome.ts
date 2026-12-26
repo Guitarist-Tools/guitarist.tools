@@ -12,6 +12,7 @@ export function getMetronome(data: PracticeData) {
   return {
     bpm: metronomeBpm,
     sound: data.metronomeSound,
+    accentSound: data.metronomeAccentSound ?? null,
     meter: pattern.meter,
     groups: studioMeter(pattern).groups,
     tempoNote: studioTempoNote(pattern.meter),
@@ -30,7 +31,7 @@ function choice<T extends string | number>(value: unknown, options: readonly T[]
 
 export function setMetronome(data: PracticeData, args: Record<string, unknown>): PracticeData {
   const keys = Object.keys(args);
-  const allowed = ['bpm', 'sound', 'meter', 'note', 'accent', 'pulses', 'resetPulses'];
+  const allowed = ['bpm', 'sound', 'accentSound', 'meter', 'note', 'accent', 'pulses', 'resetPulses'];
   if (!keys.length || keys.some((field) => !allowed.includes(field))) {
     throw new Error(`Supply one or more metronome settings: ${allowed.join(', ')}.`);
   }
@@ -41,6 +42,8 @@ export function setMetronome(data: PracticeData, args: Record<string, unknown>):
     throw new Error(`bpm must be an integer from ${min} to ${max}.`);
   }
   const sound = args.sound === undefined ? data.metronomeSound : choice(args.sound, METRONOME_SOUNDS, 'sound');
+  const accentSound = args.accentSound === undefined ? data.metronomeAccentSound
+    : args.accentSound === null ? undefined : choice(args.accentSound, METRONOME_SOUNDS, 'accentSound');
   const current = tools.metronomePattern;
   const meter = args.meter === undefined ? current.meter : choice(args.meter, STUDIO_METERS, 'meter');
   const defaultNote = current.note === studioTempoNote(current.meter) ? studioTempoNote(meter) : current.note;
@@ -70,6 +73,7 @@ export function setMetronome(data: PracticeData, args: Record<string, unknown>):
   return {
     ...data,
     metronomeSound: sound,
+    metronomeAccentSound: accentSound,
     ...(shared ? {
       metronomeSubdivision: shared,
       trackStudio: { ...data.trackStudio, smartMetronomeSubdivision: shared },

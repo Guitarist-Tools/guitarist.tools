@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MetronomeEngine, stopAllWebMetronomes } from './metronome';
 import { DEFAULT_STUDIO_METRONOME_PATTERN } from '../domain/studioMetronome';
+import * as clickSynth from './clickSynth';
 
 function createMockAudioContext() {
   const buses: Array<{
@@ -152,7 +153,7 @@ describe('MetronomeEngine', () => {
     Object.defineProperty(mockCtx, 'currentTime', { get: () => 1 + (Date.now() - startMs) / 1000 });
     vi.mocked(getSharedAudioContext).mockReturnValue(mockCtx as unknown as AudioContext);
 
-    const engine = new MetronomeEngine({ tempo: 120 });
+    const engine = new MetronomeEngine({ tempo: 120, soundType: 'synth', accentSound: 'clave-african' });
     engine.setStudioPattern({ meter: '6/8', note: 'eighth', accent: 1,
       overrides: { 0: 'off', 24: 'accent' } });
     const onTick = vi.fn();
@@ -167,11 +168,41 @@ describe('MetronomeEngine', () => {
     }
     const [beat, accent] = sources;
     expect(beat.buffer).not.toBe(accent.buffer);
+    expect(beat.buffer.duration).toBe(0.05);
+    expect(accent.buffer.duration).toBe(0.1);
     expect(sources.map(source => source.buffer)).toEqual([
       beat.buffer, accent.buffer, accent.buffer, beat.buffer, beat.buffer,
     ]);
     expect(onTick.mock.calls.map(([info]) => info.studioTick)).toEqual([0, 12, 24, 36, 48, 60]);
     expect(onTick.mock.calls[0]![0]).toMatchObject({ barIndex: 0, isBeat: true, isAccent: false });
+  });
+
+  it('changes and relinks the accent on a running clock while subdivisions keep the normal voice', () => {
+    const { mockCtx } = createMockAudioContext();
+    const startMs = Date.now();
+    Object.defineProperty(mockCtx, 'currentTime', { get: () => 1 + (Date.now() - startMs) / 1000 });
+    vi.mocked(getSharedAudioContext).mockReturnValue(mockCtx as unknown as AudioContext);
+    const clicks = vi.spyOn(clickSynth, 'triggerMetronomeClick');
+    const engine = new MetronomeEngine({
+      tempo: 120, beatsPerBar: 2, subdivision: 2, soundType: 'clave-low', accentSound: 'clave-african',
+    });
+    const start = engine.start();
+    vi.advanceTimersByTime(830);
+    engine.setSoundType('clave-warm', 'clave-meinl');
+    vi.advanceTimersByTime(1000);
+    engine.setSoundType('clave-warm');
+    vi.advanceTimersByTime(200);
+    const calls = clicks.mock.calls;
+    clicks.mockRestore();
+    expect(calls.map(call => call[4])).toEqual([
+      'clave-african', 'clave-low', 'clave-low', 'clave-low',
+      'clave-meinl', 'clave-warm', 'clave-warm', 'clave-warm', 'clave-warm',
+    ]);
+    calls.forEach(([, , time, , , accent, beat], i) => {
+      expect(time).toBeCloseTo(start + i / 4);
+      expect(accent).toBe(i % 4 === 0);
+      expect(beat).toBe(i % 2 === 0);
+    });
   });
 
   it('applies live edits without restarting and resets the accent phase when restarted', () => {

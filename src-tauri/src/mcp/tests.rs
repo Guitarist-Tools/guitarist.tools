@@ -339,6 +339,10 @@ fn assert_metronome_tools(tools: &[Value]) {
     );
     assert_eq!(material["sound"], studio["sound"]);
     assert_eq!(exercise["sound"], studio["sound"]);
+    assert_eq!(studio["accentSound"]["anyOf"][0], studio["sound"]);
+    assert_eq!(studio["accentSound"]["anyOf"][1]["type"], "null");
+    assert_eq!(material["accentSound"], studio["accentSound"]);
+    assert_eq!(exercise["accentSound"], studio["accentSound"]);
     assert_eq!(exercise["ramp"], material["ramp"]);
     assert_eq!(
         exercise["ramp"]["properties"]["unit"]["enum"],

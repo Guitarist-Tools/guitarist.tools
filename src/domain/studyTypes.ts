@@ -78,6 +78,7 @@ export interface MetronomeMaterial extends MaterialHeader {
   note: StudioNote | 'beat';
   accent: StudioAccent | 'group';
   sound: MetronomeSound;
+  accentSound?: MetronomeSound;
   ramp?: StudyTempoRamp;
   /** Optional click grouping for each signature, independent of the written arrangement. */
   groupsByMeter?: Readonly<Record<string, number[]>>;

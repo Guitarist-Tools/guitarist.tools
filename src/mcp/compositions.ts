@@ -23,7 +23,7 @@ const materialFields = {
   melody: ['mode', 'values'],
   harmony: ['sequence', 'sequenceId', 'durations', 'source', 'showChordTab', 'voicingOptions', 'variationCycles'],
   scale: ['settings'],
-  metronome: ['note', 'accent', 'sound', 'overrides', 'groupsByMeter', 'ramp'],
+  metronome: ['note', 'accent', 'sound', 'accentSound', 'overrides', 'groupsByMeter', 'ramp'],
   tab: ['tuning', 'capo', 'bpm', 'bars', 'source'],
   song: ['trackJobId', 'strictTrackJobId', 'songTitle', 'artist', 'sourceBpm', 'playbackRate', 'sectionQuery', 'sectionRange', 'autoLoop', 'autoCountIn'],
 } as const;
@@ -121,11 +121,12 @@ function buildMaterial(context: ToolContext, input: Fields, base?: Material): Ma
   }
   let original = base;
   if (name === 'metronome') {
+    if (fields.accentSound === null) fields.accentSound = undefined;
     if (fields.ramp === null) fields.ramp = undefined;
     if (fields.ramp !== undefined) {
       assertArgumentKeys(objectField(fields.ramp, 'ramp'), ['startBpm', 'targetBpm', 'stepBpm', 'every', 'unit']);
     }
-    if (!base) original = makeMetronome(instrument, '', context.data.metronomeSound);
+    if (!base) original = makeMetronome(instrument, '', context.data.metronomeSound, context.data.metronomeAccentSound);
   }
   if (name === 'song' && !base) original = makeSong(instrument, '');
   if (sequenceId !== undefined) {

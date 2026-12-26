@@ -24,7 +24,8 @@ for (const trainer of ['open-chords', 'barre-chords', 'strumming', 'call-respons
         await page.getByRole('main').press('Space');
         await expect(start).toBeVisible();
         await start.click();
-        await expect(page.getByRole('radiogroup', { name: 'Metronome sound' }).getByRole('radio', { name: 'Bell' })).toBeDisabled();
+        await expect(page.getByRole('combobox', { name: 'Normal', exact: true })).toBeDisabled();
+        await expect(page.getByRole('combobox', { name: 'Accent', exact: true })).toBeDisabled();
       } else {
         await page.keyboard.press('Space');
       }
@@ -72,12 +73,14 @@ test('TrainerMetronome does not mutate Gallop radios on open and restores focus 
   const panel = page.getByRole('button', { name: 'Metronome', exact: true });
   const radios = page.getByRole('radiogroup', { name: 'Click Subdivision' }).getByRole('radio');
   await expect(panel.locator('svg[aria-hidden="true"]')).toBeVisible();
-  const sound = page.getByRole('radiogroup', { name: 'Metronome sound' });
-  await sound.getByRole('radio', { name: 'Click' }).click();
+  const sound = page.getByRole('combobox', { name: 'Normal', exact: true });
+  const accent = page.getByRole('combobox', { name: 'Accent', exact: true });
+  await sound.selectOption('synth');
+  await accent.selectOption('clave-african');
   // Opening and closing without editing preserves the active Gallop subdivision radio.
   await panel.click();
   await expect(sound).toHaveCount(1);
-  await expect(page.getByRole('combobox', { name: 'Metronome sound' })).toHaveCount(0);
+  await expect(accent).toHaveValue('clave-african');
   await expect(radios.locator('xpath=self::*[@aria-checked="true"]')).toHaveCount(1);
   await panel.click();
   await expect(radios.locator('xpath=self::*[@aria-checked="true"]')).toHaveCount(1);
@@ -85,13 +88,16 @@ test('TrainerMetronome does not mutate Gallop radios on open and restores focus 
   // Editing activates the custom pattern and shows the Reset button. Reset restores radio & focus.
   await panel.click();
   await page.getByRole('combobox', { name: 'Note value' }).selectOption('eighth-triplet');
-  await sound.getByRole('radio', { name: 'Bell' }).click();
-  await expect(sound.getByRole('radio', { name: 'Bell' })).toBeChecked();
+  await sound.selectOption('cowbell');
+  await accent.selectOption('');
+  await expect(sound).toHaveValue('cowbell');
+  await expect(accent).toHaveValue('');
   await expect(radios.locator('xpath=self::*[@aria-checked="true"]')).toHaveCount(0);
   const resetBtn = page.getByRole('button', { name: 'Reset · Metronome', exact: true });
   await expect(resetBtn).toBeVisible();
   await resetBtn.click();
-  await expect(sound.getByRole('radio', { name: 'Click' })).toBeChecked();
+  await expect(sound).toHaveValue('synth');
+  await expect(accent).toHaveValue('clave-african');
   await expect(resetBtn).toHaveCount(0);
   await expect(panel).toBeFocused();
   await expect(panel).toHaveAttribute('aria-expanded', 'true');

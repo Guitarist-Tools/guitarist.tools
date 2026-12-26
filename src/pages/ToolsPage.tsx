@@ -148,6 +148,7 @@ export default function ToolsPage() {
                 onStudioPatternChange={setStudioPattern}
                 subdivision={data.metronomeSubdivision}
                 soundType={data.metronomeSound}
+                accentSound={data.metronomeAccentSound}
                 onBpmChange={(metronomeBpm) => updateExercisePrefs('tools', { metronomeBpm })}
                 onSubdivisionChange={setMetronomeSubdivision}
                 onSoundChange={setMetronomeSound}

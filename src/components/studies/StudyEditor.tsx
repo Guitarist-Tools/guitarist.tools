@@ -277,7 +277,7 @@ export default function StudyEditor({
       case 'melody': return { ...header, kind, mode: 'degrees', values: [1,2,3,5] };
       case 'scale': return { ...header, kind, settings: normalizeAdvancedHeatmapSettings(data.exercisePrefs.scaleExplorer) };
       case 'tab': return blankTab(study,title);
-      case 'metronome': return makeMetronome(instrument.id, title, data.metronomeSound);
+      case 'metronome': return makeMetronome(instrument.id, title, data.metronomeSound, data.metronomeAccentSound);
       case 'song': return makeSong(instrument.id, title);
     }
   };

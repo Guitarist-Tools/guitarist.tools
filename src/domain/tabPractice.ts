@@ -65,8 +65,9 @@ function readSettings(raw: unknown, prior?: TabPracticeSettings | null): TabPrac
   if (prior?.metronome && raw.metronome === prior.metronome) {
     result.metronome = prior.metronome;
   } else if (validStudyClickPattern(raw.metronome)) {
-    const { sound, note, accent, overrides } = raw.metronome;
+    const { sound, accentSound, note, accent, overrides } = raw.metronome;
     result.metronome = { sound, note, accent, overrides };
+    if (accentSound) result.metronome.accentSound = accentSound;
   }
   return Object.keys(result).length ? result : undefined;
 }

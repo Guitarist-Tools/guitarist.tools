@@ -37,7 +37,7 @@ A blank exercise starts with no modules, click or count-in. You can save just a 
 - **Modules → Metronome** saves the pattern with the exercise. It can be the only module.
 - **Tempo ramp** starts at the exercise BPM. Set the increase, the number of bars or loops between increases, and the target BPM. Playback counts in once if enabled, then holds the target when reached. Turn on **Loop** if the exercise ends too soon.
 - In the player, select a step on the ramp before pressing **Play** to start partway through. **Stop** returns to the start. TAB loops use whole bars while ramping.
-- Under **Metronome sound → Clave**, choose **Warm**, **Low**, **African** or **Meinl**.
+- **Normal** sets the sound for regular beats and subdivisions. **Accent** follows it by default. To hear a different sound on accented pulses, choose **Clave Low** for Normal and **African** for Accent. Choose **Same as normal** to link them again.
 - **Click** turns the metronome on or off. The arrow beside it shows or hides the pattern. Changes last for this run. **Reset** restores the original pattern.
 
 Use **Settings → General → Tempo nudge** to set the ± buttons in BPM or percent on this device. The default is 5 BPM. Nudges, **÷2** and **×2** change the base tempo and keep **Speed** at its current percentage.
@@ -195,6 +195,8 @@ Without `startBar`, `bars` replaces the entire track. Changing its length requir
 Use `list_materials` for saved modules and compatible sequences. Set `definition.metronome` to `{}` for meter beats and group accents, or `null` to remove it when editing. `list_exercises` and `read_exercise` expose the current collection. Both material and exercise tools support validation, creation, editing and duplication.
 
 For a tempo ramp, set `definition.metronome.ramp` to `{"startBpm":60,"stepBpm":5,"every":4,"unit":"bars","targetBpm":120}`. Use `"loops"` to count complete passes. Omit exercise `bpm` or match `startBpm`. Set `ramp` to `null` to restore fixed tempo.
+
+In `definition.metronome` and `set_metronome`, use `sound` for normal beats and `accentSound` for accents. Set `accentSound` to `null` to follow `sound`.
 
 The optional `icon` field takes a Material Symbols name from the picker, such as `graph_3`. Send `null` in an edit to restore **Automatic**.
 

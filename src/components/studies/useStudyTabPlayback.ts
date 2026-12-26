@@ -108,6 +108,7 @@ export interface UseStudyTabPlaybackOptions {
   readonly loopRange: TabLoopRange | null;
   readonly pedalboard: PedalboardConfig;
   readonly metronomeSound: MetronomeSound;
+  readonly metronomeAccentSound?: MetronomeSound;
   readonly readerPractice?: TabReaderPractice;
   readonly skipCountInOnSeek?: boolean;
   readonly backingEnabled?: boolean;
@@ -132,6 +133,7 @@ export function useStudyTabPlayback({
   loopRange,
   pedalboard,
   metronomeSound,
+  metronomeAccentSound,
   readerPractice,
   skipCountInOnSeek,
   backingEnabled = true,
@@ -295,6 +297,7 @@ export function useStudyTabPlayback({
       volume: 0.85,
       metronome: metronomeConfig,
       metronomeSound,
+      metronomeAccentSound,
       loopEnabled,
       loopRange,
     });
@@ -310,6 +313,7 @@ export function useStudyTabPlayback({
     loopRange,
     metronomeConfig,
     metronomeSound,
+    metronomeAccentSound,
     pedalboard,
     speedRatio,
   ]);

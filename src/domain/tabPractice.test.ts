@@ -7,7 +7,7 @@ import { applyTabPractice, mergeTabPractice, normalizeTabPractice, type TabPract
 const stamp = '2026-12-01T00:00:00.000Z';
 const now = Date.parse(stamp);
 const pattern = {
-  sound: 'clave-low', accent: 'group', note: 'eighth', overrides: { '7/8': { 0: 'off', 48: 'accent' } },
+  sound: 'clave-low', accentSound: 'clave-african', accent: 'group', note: 'eighth', overrides: { '7/8': { 0: 'off', 48: 'accent' } },
 } as const;
 
 describe('tab reader settings', () => {

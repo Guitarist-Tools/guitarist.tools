@@ -117,9 +117,11 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
 
   return (
     <Card className={styles.scoreCard}>
-      <div ref={headerRef} className={styles.scoreHeader}>
+      <div ref={headerRef} className={styles.scoreHeader} data-study-score-header="true">
         <div className={styles.scoreHeaderLeft}>
-          <span className={styles.scoreTuning}>{tuningLabel}</span>
+          <span className={styles.scoreTuning} data-study-score-tuning="true" title={tuningLabel}>
+            {tuningLabel}
+          </span>
           <span className={styles.scoreHint} aria-hidden="true">
             ·
           </span>

@@ -577,15 +577,19 @@
 
   @media (max-width: 640px) {
     .scoreHeader {
-      padding: 0.35rem var(--space-2);
+      gap: 0.35rem;
+      padding: 0.3rem var(--space-2);
     }
 
     .scoreHeaderLeft {
-      flex: 1 1 auto;
+      flex: 1 1 4.5rem;
+      min-inline-size: 0;
       overflow: hidden;
     }
 
     .scoreTuning {
+      display: block;
+      max-inline-size: 100%;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -593,6 +597,10 @@
 
     .scoreHint {
       display: none;
+    }
+
+    .scoreHeaderRight {
+      gap: 0.35rem;
     }
 
     .scoreViewport {

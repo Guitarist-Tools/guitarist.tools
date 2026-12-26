@@ -102,6 +102,30 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
+test('browse routines beside the editor after opening a routine link', async ({ page }) => {
+  await gotoAppRoute(page, '#/workouts?id=routine-0');
+  const { toggle, name, region, results, sort } = switcher(page);
+  await toggle.click();
+  await sort.selectOption('name');
+  const repertoire = results.filter({ hasText: 'Repertoire' });
+  const fundamentals = results.filter({ hasText: 'Fundamentals' });
+  await repertoire.click();
+  await expect(page).toHaveURL(/\/workouts$/);
+  await expect(name).toHaveValue('Repertoire');
+  await expect(page.getByText('Practice the bridge', { exact: true })).toBeVisible();
+  await expect(repertoire).toHaveAttribute('aria-current', 'true');
+  await expect(fundamentals).toContainText('Today');
+  await expect(sort).toHaveValue('name');
+
+  await fundamentals.click();
+  await expect(name).toHaveValue('Fundamentals');
+  await expect(page.getByText('7-String Permutations', { exact: true })).toBeVisible();
+  await expect(fundamentals).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('Escape');
+  await expect(region).toBeHidden();
+  await expect(toggle).toBeFocused();
+});
+
 test('keyboard search finds exercise and song matches without changing Today', async ({ page }) => {
   const { toggle, name, search, results, region } = switcher(page);
   await expect(name).toHaveValue('Fundamentals');
@@ -121,18 +145,21 @@ test('keyboard search finds exercise and song matches without changing Today', a
   await toggle.press('Enter');
   await search.fill('Jobim');
   await search.press('Enter');
-  await expect(region).toBeHidden();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('Jobim');
   await expect(name).toHaveValue('Repertoire');
   await expect(page.getByRole('button', { name: 'Use Today' })).toBeVisible();
 
-  await toggle.click();
   await search.fill('permutations');
   await expect(results).toContainText('7-String Permutations');
   await expect(results.locator('mark')).toHaveText('Permutations');
   await search.press('ArrowDown');
   await page.keyboard.press('Enter');
+  await expect(results).toBeFocused();
   await expect(name).toHaveValue('Fundamentals');
   await expect(page.getByText('Active Today', { exact: true })).toBeVisible();
+  await toggle.click();
+  await expect(region).toBeHidden();
 });
 
 test('sorting and pinning surface routines independently of the active editor', async ({ page }) => {
@@ -175,17 +202,30 @@ test('Today finds a song by artist and opens the routine without changing the ac
 test('closing the switcher keeps quick add ready on the selected routine', async ({ page }) => {
   const quickAdd = page.getByRole('combobox', { name: 'Quick add exercise, tab, or song…' });
   await quickAdd.fill('displacement');
-  const { toggle, search } = switcher(page);
+  const { toggle, search, region } = switcher(page);
   await toggle.click();
   await search.fill('repertoire');
   await search.press('Enter');
+  await region.getByRole('button', { name: 'Close' }).click();
+  await expect(region).toBeHidden();
   await expect(quickAdd).toBeVisible();
   await quickAdd.click();
   await expect(page.getByRole('option', { name: /Rhythmic Displacement/ })).toBeVisible();
 });
 
+test('selection reveals the editor when a narrow window only fits the list', async ({ page }) => {
+  const { toggle, region, results, name } = switcher(page);
+  await toggle.click();
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect(name).toBeHidden();
+  await results.first().click();
+  await expect(region).toBeHidden();
+  await expect(name).toHaveValue('Repertoire');
+});
+
 test.describe('phone', () => {
-  test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true });
+  // Keep the mocked update check interceptable after reloading in WebKit.
+  test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
 
   test('the last routine and pin stay reachable above the bottom navigation', async ({ page }) => {
     const { toggle, sort, results, name } = switcher(page);

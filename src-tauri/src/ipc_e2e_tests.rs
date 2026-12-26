@@ -679,3 +679,25 @@ fn desktop_updater_ipc_reports_capability_and_falls_back_in_debug_and_portable_b
         "install_desktop_update must reject cleanly when auto-update is ineligible"
     );
 }
+
+#[test]
+fn tauri_config_enforces_explicit_webview_csp() {
+    let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tauri.conf.json"))
+        .expect("read tauri.conf.json");
+    let conf: serde_json::Value = serde_json::from_str(&raw).expect("parse tauri.conf.json");
+    let csp = conf["app"]["security"]["csp"]
+        .as_str()
+        .expect("app.security.csp must be a non-null string");
+
+    for required in [
+        "object-src 'none'",
+        "base-uri 'self'",
+        "frame-ancestors 'none'",
+        "'wasm-unsafe-eval'",
+    ] {
+        assert!(
+            csp.contains(required),
+            "app.security.csp missing required directive `{required}`: {csp}"
+        );
+    }
+}

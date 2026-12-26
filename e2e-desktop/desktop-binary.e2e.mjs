@@ -255,12 +255,20 @@ async function main() {
 
     await session.evaluate(() => {
       window.__gtDesktopErrors = [];
+      window.__gtCspViolations = [];
       window.addEventListener('error', (e) =>
         window.__gtDesktopErrors.push(String(e.message || e.error)),
       );
       window.addEventListener('unhandledrejection', (e) =>
         window.__gtDesktopErrors.push(String(e.reason)),
       );
+      window.addEventListener('securitypolicyviolation', (e) => {
+        window.__gtCspViolations.push({
+          violatedDirective: e.violatedDirective,
+          effectiveDirective: e.effectiveDirective,
+          blockedURI: e.blockedURI,
+        });
+      });
       return true;
     });
 
@@ -273,7 +281,12 @@ async function main() {
       Array.isArray(errors) && errors.length === 0,
       `Uncaught errors in Desktop WebView: ${JSON.stringify(errors)}`,
     );
-    console.log('\nDesktop Binary E2E PASSED (zero runtime or IPC errors).');
+    const cspViolations = await session.evaluate(() => window.__gtCspViolations || []);
+    assert(
+      Array.isArray(cspViolations) && cspViolations.length === 0,
+      `CSP violations in Desktop WebView: ${JSON.stringify(cspViolations)}`,
+    );
+    console.log('\nDesktop Binary E2E PASSED (zero runtime, IPC, or CSP errors).');
   } catch (err) {
     const logs = session.getLogs().trim();
     if (logs) {

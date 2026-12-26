@@ -151,7 +151,11 @@ export function RoutineSwitcher({
                 type="button"
                 className={styles.result}
                 aria-current={selectedId === workout.id ? 'true' : undefined}
-                onClick={() => onSelect(workout)}
+                onClick={(event) => {
+                  // WebKit doesn't focus clicked buttons. Keep Escape and arrow keys in the list.
+                  event.currentTarget.focus({ preventScroll: true });
+                  onSelect(workout);
+                }}
                 onKeyDown={(event) => navigateResults(event, index)}
               >
                 <span className={styles.line}>

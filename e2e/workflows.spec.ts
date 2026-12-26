@@ -100,7 +100,6 @@ test.describe('Core End-to-End User Workflows', () => {
     await name.fill('F♯ major');
     await chooseSavedRoutine(page, 'F major');
 
-    await page.getByRole('button', { name: /Routines/ }).click();
     const region = page.getByRole('region', { name: 'Saved Routines' });
     await region.getByRole('button', { name: 'Pin F major', exact: true }).click();
     const search = region.getByRole('searchbox');

@@ -115,15 +115,18 @@ export default function WorkoutsPage() {
   const { key: locationKey } = useLocation();
   const requestedId = searchParams.get('id');
   // A workspace change can resolve an existing link. MCP can also reopen the same ID.
-  const editorKey = `${locationKey}:${activeInstrument}:${mode.profile.id}:${requestedId ?? ''}`;
-  const [trackedEditorKey, setTrackedEditorKey] = useState(editorKey);
+  const workspaceKey = `${activeInstrument}:${mode.profile.id}`;
+  const linkKey = `${locationKey}:${requestedId ?? ''}`;
+  const [trackedEditor, setTrackedEditor] = useState({ workspaceKey, linkKey });
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string>(
     () => requestedId || data.activeTodayWorkoutId || visibleWorkouts[0]?.id || '',
   );
-  if (trackedEditorKey !== editorKey) {
-    setTrackedEditorKey(editorKey);
-    setSwitcherOpen(false);
+  const workspaceChanged = trackedEditor.workspaceKey !== workspaceKey;
+  if (workspaceChanged || trackedEditor.linkKey !== linkKey) {
+    setTrackedEditor({ workspaceKey, linkKey });
+    // Clearing ?id after a local selection should keep the list mounted.
+    if (workspaceChanged || requestedId) setSwitcherOpen(false);
     if (requestedId) {
       setSelectedId(requestedId);
     }
@@ -597,7 +600,8 @@ export default function WorkoutsPage() {
               setSelectedId(routine.id);
               clearIdParamIfPresent();
               announce(routineLabel(routine));
-              closeSwitcher();
+              // Only dismiss the list when the single-column layout hides the editor.
+              if (!routineTitleInputRef.current?.getClientRects().length) closeSwitcher();
             }}
           />
         )}

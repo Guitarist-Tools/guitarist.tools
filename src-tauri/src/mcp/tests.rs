@@ -264,6 +264,7 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
     let tools = listed["result"]["tools"].as_array().unwrap();
     assert_tab_tools(tools);
     assert_metronome_tools(tools);
+    assert_organization_tools(tools);
     let create = tools
         .iter()
         .find(|tool| tool["name"] == "create_exercise")
@@ -273,6 +274,9 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
         definition["examples"][0]["meters"][0]["groups"],
         json!([3, 2, 2])
     );
+    assert_eq!(definition["properties"]["backing"]["type"], "boolean");
+    assert_eq!(definition["properties"]["transpose"]["minimum"], -24);
+    assert_eq!(definition["properties"]["transpose"]["maximum"], 24);
     assert!(
         definition["description"]
             .as_str()
@@ -308,6 +312,8 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
             "create_material",
             "edit_material",
             "duplicate_material",
+            "list_exercise_organization",
+            "organize_exercises",
             "lookup_scales",
             "lookup_chords",
             "get_metronome",
@@ -372,4 +378,17 @@ fn assert_tab_tools(tools: &[Value]) {
     assert_eq!(edit["properties"]["startBar"]["minimum"], 1);
     assert_eq!(edit["properties"]["allowResize"]["default"], false);
     assert!(edit["properties"].get("midiNotes").is_none());
+}
+
+fn assert_organization_tools(tools: &[Value]) {
+    let find = |name: &str| tools.iter().find(|tool| tool["name"] == name).unwrap();
+    assert_eq!(
+        find("list_exercise_organization")["annotations"]["readOnlyHint"],
+        true
+    );
+    let write = find("organize_exercises");
+    assert_eq!(write["annotations"]["readOnlyHint"], false);
+    assert_eq!(write["annotations"]["destructiveHint"], false);
+    assert_eq!(write["inputSchema"]["required"], json!(["exerciseIds"]));
+    assert_eq!(write["inputSchema"]["minProperties"], 2);
 }

@@ -50,6 +50,7 @@ impl<R: Runtime> ServerHandler for Handler<R> {
                 "For Tabs, use list_tab_folders and create_tab. Before edit_tab, call ",
                 "read_tab for editable bars and updatedAt. Set startBar for partial edits. ",
                 "Use list_exercises and list_materials to find reusable definitions. ",
+                "Use list_exercise_organization and organize_exercises to manage exercise folders and tags. ",
                 "To start from scratch call validate_exercise with definition.title, add musical ",
                 "fields to the returned draft and call create_exercise with a new requestId. ",
                 "Read a definition before editing. To include a complete tab passage ",
@@ -260,6 +261,7 @@ fn tool_definitions() -> Vec<Tool> {
     ];
     tools.extend(tab_tools());
     tools.extend(composition_tools());
+    tools.extend(organization_tools());
     tools.extend(theory_tools());
     tools.extend(metronome_tools());
     tools
@@ -463,9 +465,22 @@ fn composition_definition(exercise: bool) -> Value {
         "examples": [{"title": "Seven", "meters": [{"beats": 7, "unit": 8, "groups": [3,2,2]}], "rhythm": {"steps": [{"action": "play", "duration": [1,8]}]}}],
         "properties": {
             "title": {"type": "string", "minLength": 1, "maxLength": 200},
+            "cues": {"type": "string", "description": "Coaching notes displayed with the exercise."},
+            "template": {"type": "boolean"},
             "bpm": {"type": "integer", "minimum": 20, "maximum": 400},
             "beat": {"type": "array", "description": "Tempo unit as a whole-note fraction, e.g. [1,4]."},
             "meters": {"type": "array", "description": "One entry per bar. Group lengths must total beats."},
+            "countIn": {"type": "integer", "minimum": 0, "maximum": 8},
+            "click": {"type": "boolean"},
+            "backing": {"type": "boolean"},
+            "loop": {"type": "boolean"},
+            "echo": {"type": "boolean"},
+            "random": {"type": "boolean"},
+            "advancePosition": {"type": "boolean"},
+            "repeats": {"type": "integer", "minimum": 1, "maximum": 999},
+            "transpose": {"type": "integer", "minimum": -24, "maximum": 24},
+            "rotation": {"type": "integer", "minimum": -12, "maximum": 12},
+            "displacement": {"type": "integer", "minimum": -4096, "maximum": 4096},
             "views": {"type": "array", "items": {"enum": ["grid", "chart", "fretboard", "tab"]}},
             "rhythm": {"type": ["object","null"], "properties": {"steps": rhythm}},
             "harmony": {"type": ["object","null"], "description": "Use sequenceId from list_materials and optional durations as whole-note fractions."},
@@ -592,6 +607,76 @@ fn composition_tools() -> Vec<Tool> {
         }
     }
     result
+}
+
+fn organization_tools() -> [Tool; 2] {
+    [
+        tool(
+            "list_exercise_organization",
+            "List exercise folders, tags, and current folder/tag assignments for visible exercises in the active instrument.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "exerciseIds": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {"type": "string"},
+                        "description": "Filter to specific visible exercise IDs."
+                    },
+                    "folder": {
+                        "type": ["string", "null"],
+                        "description": "Folder ID or name to filter by, or null for unfiled exercises."
+                    },
+                    "tag": {
+                        "type": "string",
+                        "description": "Tag ID or name to filter by."
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "Filter exercises by title."
+                    }
+                }
+            }),
+            true,
+        ),
+        tool(
+            "organize_exercises",
+            "Assign a folder and/or add or remove tags across one or more visible exercises. Passing a new folder or tag name creates it automatically.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["exerciseIds"],
+                "minProperties": 2,
+                "properties": {
+                    "exerciseIds": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "items": {"type": "string"},
+                        "description": "Visible exercise IDs from list_exercises."
+                    },
+                    "folder": {
+                        "type": ["string", "null"],
+                        "description": "Folder ID or name to assign, or null to unfile."
+                    },
+                    "addTags": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "items": {"type": "string", "minLength": 1, "maxLength": 64},
+                        "description": "Tag IDs or names to add. Missing tag names are created."
+                    },
+                    "removeTags": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "items": {"type": "string", "minLength": 1, "maxLength": 64},
+                        "description": "Tag IDs or names to remove. Unknown tag names are ignored."
+                    }
+                }
+            }),
+            false,
+        ),
+    ]
 }
 
 fn theory_tools() -> [Tool; 2] {

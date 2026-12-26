@@ -9,6 +9,7 @@ import type { PracticeContextValue } from '../state/practiceContext';
 import { assertArgumentKeys, boundedInteger, McpToolError, optionalInteger, optionalString } from './arguments';
 import { getBuilderCatalog, loadMcpLibrary, readTabExcerpt, searchLibrary } from './library';
 import { getMetronome, setMetronome } from './metronome';
+import { organizationTool } from './organization';
 import { getMcpRoutineId, prepareMcpRoutine, prepareMcpRoutineEdit } from './routine';
 import { tabTool } from './tabs';
 import { lookupChords, lookupScales } from './theory';
@@ -186,6 +187,8 @@ async function runTool({ tool, arguments: args }: ToolRequest, context: ToolCont
     case 'read_tab':
     case 'create_tab':
     case 'edit_tab': return tabTool(tool, args, context);
+    case 'list_exercise_organization':
+    case 'organize_exercises': return organizationTool(tool, args, context);
     case 'search_library': return searchLibrary(await loadMcpLibrary(data), args);
     case 'read_tab_excerpt': {
       const trimmedTabId = typeof args.tabId === 'string' ? args.tabId.trim() : '';

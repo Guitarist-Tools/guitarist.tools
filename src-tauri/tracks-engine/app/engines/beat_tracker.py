@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import os
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,6 +15,7 @@ import soundfile as sf
 from scipy import signal as sp_signal
 
 from app.engines.beat_postprocess import build_beat_map
+from app.engines.download_verify import compute_file_sha256, verify_file_sha256
 from app.engines.torch_runtime import load_torch
 from app.errors import BeatAnalysisError
 from app.models import BeatMap
@@ -21,6 +23,9 @@ from app.models import BeatMap
 logger = logging.getLogger(__name__)
 
 BEAT_THIS_CHECKPOINT_BASE_URL = "https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp"
+BEAT_THIS_CHECKPOINT_SHA256: dict[str, str] = {
+    "final0": "8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331",
+}
 DSP_HOP_LENGTH = 512
 DSP_N_FFT = 2048
 
@@ -110,18 +115,44 @@ class BeatThisTracker:
         return self._runner
 
     def _resolve_checkpoint_file(self, torch_module: object) -> Path:
+        expected_sha256 = BEAT_THIS_CHECKPOINT_SHA256.get(self._model_name)
+        if expected_sha256 is None:
+            raise BeatAnalysisError(
+                f"Unsupported Beat This! checkpoint without pinned SHA-256: {self._model_name}"
+            )
+
         cache_dir = self._models_cache_dir / "beat_this"
         cache_dir.mkdir(parents=True, exist_ok=True)
         local_ckpt = cache_dir / f"beat_this-{self._model_name}.ckpt"
         if local_ckpt.is_file() and local_ckpt.stat().st_size > 1_000_000:
-            return local_ckpt
+            actual_sha = compute_file_sha256(local_ckpt)
+            if actual_sha == expected_sha256:
+                return local_ckpt
+            logger.warning(
+                "Cached Beat This! checkpoint %s failed SHA-256 check (got %s); re-downloading.",
+                local_ckpt.name,
+                actual_sha,
+            )
+            local_ckpt.unlink(missing_ok=True)
 
         url = f"{BEAT_THIS_CHECKPOINT_BASE_URL}/{self._model_name}.ckpt"
-        tmp_path = cache_dir / f".beat_this-{self._model_name}.ckpt.tmp"
+        tmp_path = cache_dir / f".beat_this-{self._model_name}.{os.getpid()}.ckpt.tmp"
         logger.info("Downloading Beat This! weights (%s) to %s", self._model_name, local_ckpt)
-        torch_module.hub.download_url_to_file(url, str(tmp_path), progress=False)  # type: ignore[attr-defined]
-        tmp_path.replace(local_ckpt)
-        return local_ckpt
+        try:
+            torch_module.hub.download_url_to_file(url, str(tmp_path), progress=False)  # type: ignore[attr-defined]
+            verify_file_sha256(
+                tmp_path,
+                expected_sha256,
+                label=f"Beat This! checkpoint ({self._model_name})",
+            )
+            tmp_path.replace(local_ckpt)
+            return local_ckpt
+        except ValueError as exc:
+            tmp_path.unlink(missing_ok=True)
+            raise BeatAnalysisError(str(exc)) from exc
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
 
 
 class DspFallbackTracker:

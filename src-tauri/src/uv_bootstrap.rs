@@ -17,7 +17,9 @@ use crate::python_env;
 use crate::runtime_pack;
 use crate::storage::DesktopStorage;
 
-const UV_RELEASE_BASE: &str = "https://github.com/astral-sh/uv/releases/latest/download";
+#[cfg(test)]
+const UV_VERSION: &str = "0.14.0";
+const UV_RELEASE_BASE: &str = "https://github.com/astral-sh/uv/releases/download/0.14.0";
 const MANAGED_PYTHON_VERSION: &str = "3.12";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +27,7 @@ pub struct UvAssetSpec {
     pub archive_name: &'static str,
     pub binary_name: &'static str,
     pub is_zip: bool,
+    pub sha256: &'static str,
 }
 
 /// Returns the Astral `uv` release asset spec for the specified OS and CPU architecture.
@@ -34,21 +37,25 @@ pub fn resolve_uv_asset(os: &str, arch: &str) -> Option<UvAssetSpec> {
             archive_name: "uv-aarch64-apple-darwin.tar.gz",
             binary_name: "uv",
             is_zip: false,
+            sha256: "9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1",
         }),
         ("macos", "x86_64") => Some(UvAssetSpec {
             archive_name: "uv-x86_64-apple-darwin.tar.gz",
             binary_name: "uv",
             is_zip: false,
+            sha256: "07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45",
         }),
         ("windows", "x86_64") => Some(UvAssetSpec {
             archive_name: "uv-x86_64-pc-windows-msvc.zip",
             binary_name: "uv.exe",
             is_zip: true,
+            sha256: "4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f",
         }),
         ("windows", "aarch64") => Some(UvAssetSpec {
             archive_name: "uv-aarch64-pc-windows-msvc.zip",
             binary_name: "uv.exe",
             is_zip: true,
+            sha256: "8499027486706f43a068b484e8ff22cc2eafe84d9207da46de848832544ff404",
         }),
         // Linux uses the static musl builds: the gnu builds need libgcc_s,
         // which is not reliably visible to the downloaded binary inside the
@@ -57,11 +64,13 @@ pub fn resolve_uv_asset(os: &str, arch: &str) -> Option<UvAssetSpec> {
             archive_name: "uv-x86_64-unknown-linux-musl.tar.gz",
             binary_name: "uv",
             is_zip: false,
+            sha256: "faea6f7a44be208b108a0356a889cad02491e558920276c8622cf8c9d2caca08",
         }),
         ("linux", "aarch64") => Some(UvAssetSpec {
             archive_name: "uv-aarch64-unknown-linux-musl.tar.gz",
             binary_name: "uv",
             is_zip: false,
+            sha256: "b2e6fd5c9810c7a510850c23d53b673c46c38cbdf88c20c20a4e2f2fcc6c699c",
         }),
         _ => None,
     }
@@ -132,7 +141,7 @@ pub fn ensure_uv_binary(
         "Downloading self-contained Python manager (uv) into desktop app data...",
     );
 
-    download_file(&url, &archive_path)?;
+    download_file(&url, &archive_path, spec.sha256)?;
     let extract_dir = bin_dir.join("uv-unpack");
     let _ = fs::remove_dir_all(&extract_dir);
     fs::create_dir_all(&extract_dir)
@@ -352,8 +361,8 @@ fn probe_uv_detail(bin: &Path, path_env: &str) -> Result<(), String> {
     ))
 }
 
-fn download_file(url: &str, dest: &Path) -> Result<(), String> {
-    runtime_pack::download_file_verified(url, dest, None, |_, _| {})?;
+fn download_file(url: &str, dest: &Path, expected_sha256: &str) -> Result<(), String> {
+    runtime_pack::download_file_verified(url, dest, Some(expected_sha256), |_, _| {})?;
     Ok(())
 }
 
@@ -543,5 +552,82 @@ mod tests {
         let summary = extract_concise_stderr(sample);
         assert!(summary.contains("ModuleNotFoundError: No module named 'encodings'"));
         assert!(!summary.contains("uv pip install encodings"));
+    }
+
+    #[test]
+    fn pins_uv_release_version_and_sha256_for_all_desktop_platforms() {
+        assert!(!UV_RELEASE_BASE.contains("/latest/"));
+        assert!(UV_RELEASE_BASE.ends_with(&format!("/download/{UV_VERSION}")));
+
+        for (os, arch) in [
+            ("macos", "aarch64"),
+            ("macos", "x86_64"),
+            ("windows", "x86_64"),
+            ("windows", "aarch64"),
+            ("linux", "x86_64"),
+            ("linux", "aarch64"),
+        ] {
+            let spec = resolve_uv_asset(os, arch).expect("supported platform");
+            assert_eq!(spec.sha256.len(), 64, "{os}/{arch} digest length");
+            assert!(
+                spec.sha256
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                "{os}/{arch} digest must be lowercase hex"
+            );
+        }
+    }
+
+    #[test]
+    fn download_file_verifies_sha256_and_rejects_mismatch() {
+        use sha2::{Digest, Sha256};
+        use std::fmt::Write as _;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let payload = b"astral-uv-archive-bytes";
+        let valid_sha =
+            Sha256::digest(payload)
+                .iter()
+                .fold(String::with_capacity(64), |mut acc, b| {
+                    let _ = write!(acc, "{b:02x}");
+                    acc
+                });
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let port = listener.local_addr().expect("local addr").port();
+        let server = thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut req_buf = [0u8; 1024];
+                let _ = stream.read(&mut req_buf);
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                );
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(payload);
+            }
+        });
+
+        let tmp = std::env::temp_dir().join(format!("gt-uv-sha-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).expect("mkdir");
+        let url = format!("http://127.0.0.1:{port}/uv.tar.gz");
+
+        let bad_dest = tmp.join("bad.tar.gz");
+        let wrong_sha = "0000000000000000000000000000000000000000000000000000000000000000";
+        let err = download_file(&url, &bad_dest, wrong_sha).unwrap_err();
+        assert!(err.contains("SHA-256 checksum mismatch"), "err={err}");
+        assert!(!bad_dest.exists());
+        assert!(!bad_dest.with_extension("download.tmp").exists());
+
+        let good_dest = tmp.join("good.tar.gz");
+        download_file(&url, &good_dest, &valid_sha).expect("matching digest succeeds");
+        assert_eq!(fs::read(&good_dest).expect("read good"), payload);
+
+        server.join().expect("server thread");
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

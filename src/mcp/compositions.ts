@@ -1,8 +1,9 @@
 import { DEFAULT_ADVANCED_HEATMAP } from '../domain/advancedHeatmap';
 import { hiddenExerciseIds } from '../domain/exerciseLibrary';
+import { indexOrganization, organizeExercises, type NamedItem } from '../domain/exerciseOrganization';
 import {
-  duplicateStudy, fromSequence, getMaterials, getStudies, makeMetronome, makeSong, materialHeader, mergeStudies, newStudy,
-  reviseStudy, validateMaterial, validateStudy,
+  deleteStudy, duplicateStudy, fromSequence, getMaterials, getStudies, makeMetronome, makeSong, materialHeader,
+  mergeStudies, newStudy, reviseStudy, validateMaterial, validateStudy,
   type Material, type Study, type TabMaterial,
 } from '../domain/studies';
 import { moduleKinds, moduleViews, newBlankStudy } from '../domain/studyModules';
@@ -14,6 +15,7 @@ import { en } from '../i18n/locales/en';
 import type { TranslateFn } from '../i18n/useI18n';
 import { assertArgumentKeys, boundedInteger, creationId, McpToolError, objectField, optionalInteger, optionalString } from './arguments';
 import { loadMcpLibrary, resolveTabExcerpt } from './library';
+import { findOrgItem } from './organization';
 import type { ToolContext, ToolRequest } from './tools';
 
 type Draft = Study | Material;
@@ -41,12 +43,45 @@ function catalog(context: ToolContext, exercise: boolean): Draft[] {
 }
 
 function list(context: ToolContext, exercise: boolean, args: Fields) {
-  assertArgumentKeys(args, ['query', 'offset', 'limit']);
+  assertArgumentKeys(args, exercise ? ['query', 'folder', 'tag', 'offset', 'limit'] : ['query', 'offset', 'limit']);
   const query = optionalString(args.query, 'query')?.toLowerCase().trim() ?? '';
   const offset = boundedInteger(optionalInteger(args.offset, 'offset') ?? 0, 'offset', 0);
   const limit = boundedInteger(optionalInteger(args.limit, 'limit') ?? 20, 'limit', 1, 50);
-  const choices = catalog(context, exercise).filter(({ title }) => title.toLowerCase().includes(query));
-  const page = choices.slice(offset, offset + limit).map(({ id, revision, kind, title }) => ({ id, revision, kind, title }));
+  const orgIndex = exercise ? indexOrganization(context.data.exerciseOrganization) : undefined;
+  let folderFilter: NamedItem | null | undefined;
+  let tagFilter: NamedItem | undefined;
+  let missingFilter = false;
+  if (exercise && orgIndex) {
+    if (args.folder === null) {
+      folderFilter = null;
+    } else if (args.folder !== undefined) {
+      const raw = optionalString(args.folder, 'folder');
+      if (!raw?.trim()) throw new McpToolError('folder must be a non-empty string or null.');
+      folderFilter = findOrgItem(orgIndex, 'folder', raw);
+      if (!folderFilter) missingFilter = true;
+    }
+    if (args.tag !== undefined) {
+      const raw = optionalString(args.tag, 'tag');
+      if (!raw?.trim()) throw new McpToolError('tag must be a non-empty string.');
+      tagFilter = findOrgItem(orgIndex, 'tag', raw);
+      if (!tagFilter) missingFilter = true;
+    }
+  }
+  const choices = missingFilter
+    ? []
+    : catalog(context, exercise).filter(({ id, title }) => {
+        if (query && !title.toLowerCase().includes(query)) return false;
+        if (orgIndex && folderFilter !== undefined) {
+          const current = orgIndex.locations.get(id) ?? null;
+          if (folderFilter === null ? current !== null : current?.id !== folderFilter.id) return false;
+        }
+        if (orgIndex && tagFilter && !orgIndex.tagsOf(id).some((item) => item.id === tagFilter.id)) return false;
+        return true;
+      });
+  const page = choices.slice(offset, offset + limit).map(({ id, revision, kind, title }) => ({
+    id, revision, kind, title,
+    ...(orgIndex ? { folder: orgIndex.locations.get(id) ?? null, tags: orgIndex.tagsOf(id) } : {}),
+  }));
   const instrument = context.mode.instrument.id;
   return {
     instrument, total: choices.length, nextOffset: offset + limit < choices.length ? offset + limit : null,
@@ -259,6 +294,33 @@ export async function compositionTool({ tool, arguments: args }: Pick<ToolReques
   if (action === 'read') {
     assertArgumentKeys(args, ['id']);
     return find(context, exercise, args);
+  }
+  if (action === 'delete') {
+    assertArgumentKeys(args, ['id', 'expectedRevision']);
+    const prior = find(context, exercise, args);
+    if (args.expectedRevision !== prior.revision) {
+      throw new McpToolError('The definition changed. Read it again before deleting.');
+    }
+    const stored = context.data.studies?.find((row) => row.id === prior.id)?.value;
+    if (!stored) {
+      throw new McpToolError('Built-in definitions cannot be deleted. Hide them with set_exercise_visibility instead.');
+    }
+    let removedRevision = '';
+    await context.persistPracticeChange((latest) => {
+      if (latest.workspaceMode !== context.data.workspaceMode) {
+        throw new McpToolError('The instrument changed. Refresh the catalog.');
+      }
+      if (find({ ...context, data: latest }, exercise, args).revision !== prior.revision) {
+        throw new McpToolError('The definition changed. Read it again before deleting.');
+      }
+      const removal = deleteStudy(prior.id, latest.studies);
+      removedRevision = removal.revision;
+      const next = refreshStudyWorkouts({ ...latest, studies: mergeStudies(latest.studies ?? [], [removal]) });
+      return exercise && prior.id.startsWith('custom-')
+        ? organizeExercises(next, { action: 'purge', id: prior.id }, Date.now())
+        : next;
+    });
+    return { deleted: true, id: prior.id, revision: removedRevision, kind: prior.kind, title: prior.title };
   }
   const needsPrior = action === 'edit' || action === 'duplicate';
   const creates = action === 'create' || action === 'duplicate';

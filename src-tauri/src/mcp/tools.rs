@@ -50,6 +50,9 @@ impl<R: Runtime> ServerHandler for Handler<R> {
                 "For Tabs, use list_tab_folders and create_tab. Before edit_tab, call ",
                 "read_tab for editable bars and updatedAt. Set startBar for partial edits. ",
                 "Use list_exercises and list_materials to find reusable definitions. ",
+                "Use list_exercise_organization, organize_exercises, edit_exercise_organization, set_exercise_visibility, get_exercise_note and set_exercise_note to organize exercises and notes. ",
+                "Use list_chord_sequences, read_chord_sequence, create_chord_sequence, edit_chord_sequence and delete_chord_sequence for Chord Explorer progressions. ",
+                "Use get_practice_stats and list_practice_history to inspect recent sessions, tempos and weak spots before designing new drills. ",
                 "To start from scratch call validate_exercise with definition.title, add musical ",
                 "fields to the returned draft and call create_exercise with a new requestId. ",
                 "Read a definition before editing. To include a complete tab passage ",
@@ -122,7 +125,7 @@ fn tool(name: &'static str, description: &'static str, schema: Value, read_only:
     .with_annotations(
         ToolAnnotations::new()
             .read_only(read_only)
-            .destructive(name.starts_with("edit_"))
+            .destructive(name.starts_with("edit_") || name.starts_with("delete_"))
             .idempotent(true)
             .open_world(false),
     )
@@ -257,9 +260,27 @@ fn tool_definitions() -> Vec<Tool> {
             }),
             false,
         ),
+        tool(
+            "delete_routine",
+            "Delete a saved editable routine at expectedUpdatedAt and record a sync tombstone.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "routineId": {"type": "string", "description": "The routine ID from get_routines."},
+                    "expectedUpdatedAt": {"type": "string", "description": "The exact updatedAt value from get_routines."}
+                },
+                "required": ["routineId", "expectedUpdatedAt"],
+                "additionalProperties": false
+            }),
+            false,
+        ),
     ];
     tools.extend(tab_tools());
     tools.extend(composition_tools());
+    tools.extend(organization_tools());
+    tools.extend(exercise_note_tools());
+    tools.extend(chord_sequence_tools());
+    tools.extend(stats_tools());
     tools.extend(theory_tools());
     tools.extend(metronome_tools());
     tools
@@ -339,7 +360,7 @@ fn tab_write_schema(for_edit: bool) -> Value {
     })
 }
 
-fn tab_tools() -> [Tool; 4] {
+fn tab_tools() -> [Tool; 5] {
     [
         tool(
             "list_tab_folders",
@@ -352,6 +373,20 @@ fn tab_tools() -> [Tool; 4] {
                 }
             }),
             true,
+        ),
+        tool(
+            "create_tab_folder",
+            "Create a Tabs folder at the root or under a visible parent folder. Reuse requestId to retry.",
+            json!({
+                "type": "object", "additionalProperties": false,
+                "required": ["requestId", "name"],
+                "properties": {
+                    "requestId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},
+                    "name": {"type": "string", "minLength": 1, "maxLength": 100},
+                    "parentId": {"type": ["string", "null"], "description": "Parent folder ID from list_tab_folders, or null for root."}
+                }
+            }),
+            false,
         ),
         tool(
             "read_tab",
@@ -463,9 +498,22 @@ fn composition_definition(exercise: bool) -> Value {
         "examples": [{"title": "Seven", "meters": [{"beats": 7, "unit": 8, "groups": [3,2,2]}], "rhythm": {"steps": [{"action": "play", "duration": [1,8]}]}}],
         "properties": {
             "title": {"type": "string", "minLength": 1, "maxLength": 200},
+            "cues": {"type": "string", "description": "Coaching notes displayed with the exercise."},
+            "template": {"type": "boolean"},
             "bpm": {"type": "integer", "minimum": 20, "maximum": 400},
             "beat": {"type": "array", "description": "Tempo unit as a whole-note fraction, e.g. [1,4]."},
             "meters": {"type": "array", "description": "One entry per bar. Group lengths must total beats."},
+            "countIn": {"type": "integer", "minimum": 0, "maximum": 8},
+            "click": {"type": "boolean"},
+            "backing": {"type": "boolean"},
+            "loop": {"type": "boolean"},
+            "echo": {"type": "boolean"},
+            "random": {"type": "boolean"},
+            "advancePosition": {"type": "boolean"},
+            "repeats": {"type": "integer", "minimum": 1, "maximum": 999},
+            "transpose": {"type": "integer", "minimum": -24, "maximum": 24},
+            "rotation": {"type": "integer", "minimum": -12, "maximum": 12},
+            "displacement": {"type": "integer", "minimum": -4096, "maximum": 4096},
             "views": {"type": "array", "items": {"enum": ["grid", "chart", "fretboard", "tab"]}},
             "rhythm": {"type": ["object","null"], "properties": {"steps": rhythm}},
             "harmony": {"type": ["object","null"], "description": "Use sequenceId from list_materials and optional durations as whole-note fractions."},
@@ -485,40 +533,33 @@ fn composition_definition(exercise: bool) -> Value {
     })
 }
 
-fn composition_tools() -> Vec<Tool> {
-    let mut result = Vec::with_capacity(12);
-    for [list, read, validate, create, edit, duplicate] in [
-        [
-            "list_exercises",
-            "read_exercise",
-            "validate_exercise",
-            "create_exercise",
-            "edit_exercise",
-            "duplicate_exercise",
-        ],
-        [
-            "list_materials",
-            "read_material",
-            "validate_material",
-            "create_material",
-            "edit_material",
-            "duplicate_material",
-        ],
-    ] {
-        result.push(tool(
+fn composition_discovery_tools(
+    list: &'static str,
+    read: &'static str,
+    delete: &'static str,
+) -> [Tool; 3] {
+    let is_exercise = list == "list_exercises";
+    let mut list_props = json!({
+        "query": {"type": "string"},
+        "offset": {"type": "integer", "minimum": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 50}
+    });
+    if is_exercise {
+        list_props["folder"] = json!({"type": ["string", "null"], "description": "Filter by folder ID or name, or null for unfiled."});
+        list_props["tag"] = json!({"type": "string", "description": "Filter by tag ID or name."});
+    }
+    [
+        tool(
             list,
-            "Browse compatible definitions for the active instrument. Returns IDs and revisions.",
-            json!({
-                "type": "object", "additionalProperties": false,
-                "properties": {
-                    "query": {"type": "string"},
-                    "offset": {"type": "integer", "minimum": 0},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 50}
-                }
-            }),
+            if is_exercise {
+                "Browse compatible exercises for the active instrument with IDs, revisions, folder and tags."
+            } else {
+                "Browse compatible definitions for the active instrument. Returns IDs and revisions."
+            },
+            json!({"type": "object", "additionalProperties": false, "properties": list_props}),
             true,
-        ));
-        result.push(tool(
+        ),
+        tool(
             read,
             "Read a full definition and its exact revision. Reuse musical fields in a new definition.",
             json!({
@@ -527,7 +568,47 @@ fn composition_tools() -> Vec<Tool> {
                 "required": ["id"]
             }),
             true,
-        ));
+        ),
+        tool(
+            delete,
+            if is_exercise {
+                "Delete a saved custom exercise (or reset a built-in override) at expectedRevision. Purges organization edges and notes for custom exercises."
+            } else {
+                "Delete a saved material at expectedRevision."
+            },
+            json!({
+                "type": "object", "additionalProperties": false,
+                "required": ["id", "expectedRevision"],
+                "properties": {"id": {"type": "string"}, "expectedRevision": {"type": "string"}}
+            }),
+            false,
+        ),
+    ]
+}
+
+fn composition_tools() -> Vec<Tool> {
+    let mut result = Vec::with_capacity(14);
+    for [list, read, validate, create, edit, duplicate, delete] in [
+        [
+            "list_exercises",
+            "read_exercise",
+            "validate_exercise",
+            "create_exercise",
+            "edit_exercise",
+            "duplicate_exercise",
+            "delete_exercise",
+        ],
+        [
+            "list_materials",
+            "read_material",
+            "validate_material",
+            "create_material",
+            "edit_material",
+            "duplicate_material",
+            "delete_material",
+        ],
+    ] {
+        result.extend(composition_discovery_tools(list, read, delete));
         for (name, description) in [
             (
                 validate,
@@ -592,6 +673,273 @@ fn composition_tools() -> Vec<Tool> {
         }
     }
     result
+}
+
+fn organization_tools() -> [Tool; 4] {
+    [
+        tool(
+            "list_exercise_organization",
+            "List exercise folders, tags, and current folder/tag assignments for visible exercises in the active instrument.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "exerciseIds": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {"type": "string"},
+                        "description": "Filter to specific visible exercise IDs."
+                    },
+                    "folder": {
+                        "type": ["string", "null"],
+                        "description": "Folder ID or name to filter by, or null for unfiled exercises."
+                    },
+                    "tag": {
+                        "type": "string",
+                        "description": "Tag ID or name to filter by."
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "Filter exercises by title."
+                    }
+                }
+            }),
+            true,
+        ),
+        tool(
+            "organize_exercises",
+            "Assign a folder and/or add or remove tags across one or more visible exercises. Passing a new folder or tag name creates it automatically.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["exerciseIds"],
+                "minProperties": 2,
+                "properties": {
+                    "exerciseIds": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "items": {"type": "string"},
+                        "description": "Visible exercise IDs from list_exercises."
+                    },
+                    "folder": {
+                        "type": ["string", "null"],
+                        "description": "Folder ID or name to assign, or null to unfile."
+                    },
+                    "addTags": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "items": {"type": "string", "minLength": 1, "maxLength": 64},
+                        "description": "Tag IDs or names to add. Missing tag names are created."
+                    },
+                    "removeTags": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "items": {"type": "string", "minLength": 1, "maxLength": 64},
+                        "description": "Tag IDs or names to remove. Unknown tag names are ignored."
+                    }
+                }
+            }),
+            false,
+        ),
+        tool(
+            "edit_exercise_organization",
+            "Rename or delete an exercise folder or tag, or merge one tag into another.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind", "action", "id"],
+                "properties": {
+                    "kind": {"type": "string", "enum": ["folder", "tag"]},
+                    "action": {"type": "string", "enum": ["rename", "delete", "merge"]},
+                    "id": {"type": "string", "description": "Existing folder/tag ID or exact name."},
+                    "name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "New name when action is rename."},
+                    "mergeInto": {"type": "string", "description": "Destination tag ID or name when action is merge (tag only)."}
+                }
+            }),
+            false,
+        ),
+        tool(
+            "set_exercise_visibility",
+            "Hide or unhide one or more exercises in the active instrument, including currently hidden exercises.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["exerciseIds", "hidden"],
+                "properties": {
+                    "exerciseIds": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"type": "string"}},
+                    "hidden": {"type": "boolean"}
+                }
+            }),
+            false,
+        ),
+    ]
+}
+
+fn exercise_note_tools() -> [Tool; 2] {
+    [
+        tool(
+            "get_exercise_note",
+            "Read the personal note attached to a visible exercise.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id"],
+                "properties": {"id": {"type": "string"}}
+            }),
+            true,
+        ),
+        tool(
+            "set_exercise_note",
+            "Set or clear (null or empty string) the personal note on a visible exercise.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "note"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "note": {"type": ["string", "null"], "maxLength": 4000}
+                }
+            }),
+            false,
+        ),
+    ]
+}
+
+fn chord_sequence_tools() -> [Tool; 5] {
+    let key_schema = json!({
+        "type": ["object", "null"],
+        "required": ["rootPc", "mode"],
+        "additionalProperties": false,
+        "properties": {
+            "rootPc": {"type": "integer", "minimum": 0, "maximum": 11},
+            "mode": {"type": "string", "enum": ["major", "minor"]}
+        }
+    });
+    let chords_schema = json!({
+        "type": "array", "minItems": 1, "maxItems": 256,
+        "description": "Ordered ChordSequence entries matching the tuning string count.",
+        "items": {"type": "object"}
+    });
+    let tuning_schema = json!({
+        "type": "object",
+        "description": "Guitar/bass tuning config (stringCount and midiNotes high-to-low). Defaults to active tuning on create."
+    });
+    [
+        tool(
+            "list_chord_sequences",
+            "List saved Chord Explorer sequences for the active instrument.",
+            json!({
+                "type": "object", "additionalProperties": false,
+                "properties": {
+                    "query": {"type": "string"},
+                    "offset": {"type": "integer", "minimum": 0},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 50}
+                }
+            }),
+            true,
+        ),
+        tool(
+            "read_chord_sequence",
+            "Read a saved Chord Explorer sequence with chords, tuning and updatedAt.",
+            json!({
+                "type": "object", "additionalProperties": false,
+                "required": ["sequenceId"],
+                "properties": {"sequenceId": {"type": "string"}}
+            }),
+            true,
+        ),
+        tool(
+            "create_chord_sequence",
+            "Create a saved Chord Explorer sequence for the active instrument. Reuse requestId to retry.",
+            json!({
+                "type": "object", "additionalProperties": false,
+                "required": ["requestId", "name", "chords"],
+                "properties": {
+                    "requestId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},
+                    "name": {"type": "string", "minLength": 1, "maxLength": 160},
+                    "key": key_schema,
+                    "tuning": tuning_schema,
+                    "chords": chords_schema
+                }
+            }),
+            false,
+        ),
+        tool(
+            "edit_chord_sequence",
+            "Update a saved Chord Explorer sequence at expectedUpdatedAt.",
+            json!({
+                "type": "object", "additionalProperties": false,
+                "required": ["sequenceId", "expectedUpdatedAt"],
+                "minProperties": 3,
+                "properties": {
+                    "sequenceId": {"type": "string"},
+                    "expectedUpdatedAt": {"type": "string"},
+                    "name": {"type": "string", "minLength": 1, "maxLength": 160},
+                    "key": key_schema,
+                    "tuning": tuning_schema,
+                    "chords": chords_schema
+                }
+            }),
+            false,
+        ),
+        tool(
+            "delete_chord_sequence",
+            "Delete a saved Chord Explorer sequence at expectedUpdatedAt.",
+            json!({
+                "type": "object", "additionalProperties": false,
+                "required": ["sequenceId", "expectedUpdatedAt"],
+                "properties": {
+                    "sequenceId": {"type": "string"},
+                    "expectedUpdatedAt": {"type": "string"}
+                }
+            }),
+            false,
+        ),
+    ]
+}
+
+fn stats_tools() -> [Tool; 2] {
+    let category_enum = json!([
+        "rhythm",
+        "chords",
+        "lead",
+        "fretboard",
+        "tabs",
+        "songs",
+        "workout"
+    ]);
+    [
+        tool(
+            "get_practice_stats",
+            "Summarize practice streak, weekly minutes, mastery pillars, tempo frontier, timing/pitch diagnostics, weak-spot hotspots and BPM records for the active instrument.",
+            json!({
+                "type": "object", "additionalProperties": false,
+                "properties": {
+                    "days": {"type": "integer", "minimum": 1, "maximum": 365, "default": 30},
+                    "category": {"type": "string", "enum": category_enum}
+                }
+            }),
+            true,
+        ),
+        tool(
+            "list_practice_history",
+            "List recent practice activity runs (newest first) for the active instrument with tempos, accuracy and timing metrics.",
+            json!({
+                "type": "object", "additionalProperties": false,
+                "properties": {
+                    "source": {"type": "string", "enum": ["workout", "exercise", "tab", "song"]},
+                    "category": {"type": "string", "enum": category_enum},
+                    "itemId": {"type": "string"},
+                    "query": {"type": "string"},
+                    "days": {"type": "integer", "minimum": 1, "maximum": 365},
+                    "offset": {"type": "integer", "minimum": 0},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20}
+                }
+            }),
+            true,
+        ),
+    ]
 }
 
 fn theory_tools() -> [Tool; 2] {

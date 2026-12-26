@@ -1,5 +1,5 @@
 import { visibleTabLibrary } from '../domain/studyTab';
-import { getFolderBreadcrumbs, type CustomTabDocument, type TabLibraryState } from '../domain/tabBuilder';
+import { getFolderBreadcrumbs, type CustomTabDocument, type TabFolder, type TabLibraryState } from '../domain/tabBuilder';
 import { getActiveDocumentTrack } from '../domain/tabTracks';
 import {
   getDefaultTuningForInstrument, inferTuningInstrument, MAX_OPEN_STRING_MIDI, MIN_OPEN_STRING_MIDI,
@@ -153,6 +153,36 @@ function editDocument(args: Args, selected: Selection, context: ToolContext, now
 export async function tabTool(tool: string, args: Args, context: ToolContext) {
   const visible = (state: TabLibraryState) => visibleTabLibrary(state, context.mode.profile.id);
   if (tool === 'list_tab_folders') return listFolders(visible(await loadTabLibrary(true)), args);
+  if (tool === 'create_tab_folder') {
+    assertArgumentKeys(args, ['requestId', 'name', 'parentId']);
+    const id = await creationId(args.requestId, 'folder');
+    const name = textField(args.name, 'name');
+    const parentId = args.parentId === undefined || args.parentId === null
+      ? null
+      : optionalString(args.parentId, 'parentId')?.trim();
+    if (parentId === '') throw new McpToolError('parentId must be a folderId from list_tab_folders or null.');
+    const now = new Date().toISOString();
+    const saved = await persistTabLibraryChange(state => {
+      if (state.folders.some(folder => folder.id === id)) return state;
+      const visibleFolders = visible(state).folders;
+      if (parentId && !visibleFolders.some(folder => folder.id === parentId)) {
+        throw new McpToolError('Use a parentId from list_tab_folders or null for the Tabs root.');
+      }
+      const folder: TabFolder = { id, name, parentId: parentId ?? null, createdAt: now, updatedAt: now };
+      return { ...state, folders: [...state.folders, folder] };
+    });
+    const folders = visible(saved).folders;
+    const created = folders.find(folder => folder.id === id);
+    if (!created) throw new McpToolError('This requestId is unavailable. Choose a new requestId.');
+    return {
+      id: created.id,
+      name: created.name,
+      parentId: created.parentId,
+      path: getFolderBreadcrumbs(folders, created.id).map(folder => folder.name),
+      createdAt: created.createdAt,
+      updatedAt: created.updatedAt,
+    };
+  }
   if (tool === 'create_tab') {
     assertArgumentKeys(args, ['requestId', 'midiNotes', ...editFields]);
     const id = await creationId(args.requestId, 'tabdoc');

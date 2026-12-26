@@ -65,6 +65,27 @@ describe('MCP My Tabs', () => {
     await expect(run('read_tab', { tabId: 'tabs:legacy:track' })).rejects.toThrow(/Tabs/);
   });
 
+  it('creates root and nested folders idempotently and rejects hidden parent IDs', async () => {
+    const args = { requestId: 'tab-folder-root', name: 'Studies' };
+    const root = (await run('create_tab_folder', args)) as unknown as {
+      id: string; name: string; parentId: string | null; path: string[];
+    };
+    expect(root).toMatchObject({ name: 'Studies', parentId: null, path: ['Studies'] });
+    expect(await run('create_tab_folder', args)).toEqual(root);
+
+    const nested = await run('create_tab_folder', {
+      requestId: 'tab-folder-nested',
+      name: 'Triads',
+      parentId: root.id,
+    });
+    expect(nested).toMatchObject({ name: 'Triads', parentId: root.id, path: ['Studies', 'Triads'] });
+    await expect(run('create_tab_folder', {
+      requestId: 'tab-folder-hidden',
+      name: 'Bad',
+      parentId: 'folder-riffs',
+    })).rejects.toThrow(/parentId/);
+  });
+
   it('preserves a folder hidden by Advanced unless explicitly moved', async () => {
     const { tabId, updatedAt } = await run('create_tab', create);
     state.tabs[0]!.folderId = 'folder-riffs';

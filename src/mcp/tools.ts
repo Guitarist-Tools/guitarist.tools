@@ -6,11 +6,14 @@ import { resolveBlockWidget } from '../domain/routineWidgets';
 import { filterWorkoutsByInstrument } from '../domain/todayWorkout';
 import type { PracticeData, Workout, WorkoutBlock } from '../domain/types';
 import type { PracticeContextValue } from '../state/practiceContext';
+import { removeCustomWorkout } from '../state/storage';
 import { assertArgumentKeys, boundedInteger, McpToolError, optionalInteger, optionalString } from './arguments';
+import { chordSequenceTool } from './chordSequences';
 import { getBuilderCatalog, loadMcpLibrary, readTabExcerpt, searchLibrary } from './library';
 import { getMetronome, setMetronome } from './metronome';
 import { organizationTool } from './organization';
 import { getMcpRoutineId, prepareMcpRoutine, prepareMcpRoutineEdit } from './routine';
+import { statsTool } from './stats';
 import { tabTool } from './tabs';
 import { lookupChords, lookupScales } from './theory';
 
@@ -165,12 +168,34 @@ async function reportSaved(workout: Workout, openRoutine: ToolContext['openRouti
   return { ...summary(workout), opened, status: opened ? 'saved, opened' : 'saved, opening deferred' };
 }
 
+async function deleteRoutine(context: ToolContext, args: Arguments) {
+  assertArgumentKeys(args, ['routineId', 'expectedUpdatedAt']);
+  const previous = findRoutine(context, args.routineId);
+  if (typeof args.expectedUpdatedAt !== 'string' || args.expectedUpdatedAt !== (previous.updatedAt ?? '')) {
+    throw new McpToolError('The routine changed. Read it again before deleting.');
+  }
+  if (context.editingBlock(previous.id)) {
+    throw new McpToolError('This routine is open in the Builder. Finish editing it before deleting.');
+  }
+  await context.persistPracticeChange((latest) => {
+    const current = latest.customWorkouts.find((item) => item.id === previous.id);
+    if (!current || (current.updatedAt ?? '') !== (previous.updatedAt ?? '')) {
+      throw new McpToolError('The routine changed. Read it again before deleting.');
+    }
+    if (context.editingBlock(previous.id)) {
+      throw new McpToolError('This routine is open in the Builder. Finish editing it before deleting.');
+    }
+    return removeCustomWorkout(latest, previous.id, new Date().toISOString());
+  });
+  return { deleted: true, routineId: previous.id, name: previous.name };
+}
+
 async function runTool({ tool, arguments: args }: ToolRequest, context: ToolContext) {
   const { data, mode, persistPracticeChange } = context;
   if ((tool === 'get_builder_catalog' || tool === 'get_metronome') && Object.keys(args).length) {
     throw new Error(`${tool} takes no arguments.`);
   }
-  if (/^(?:list_(?:exercises|materials)|(?:read|validate|create|edit|duplicate)_(?:exercise|material))$/.test(tool)) {
+  if (/^(?:list_(?:exercises|materials)|(?:read|validate|create|edit|duplicate|delete)_(?:exercise|material))$/.test(tool)) {
     return compositionTool({ tool, arguments: args }, context);
   }
   switch (tool) {
@@ -184,11 +209,23 @@ async function runTool({ tool, arguments: args }: ToolRequest, context: ToolCont
     case 'get_metronome': return getMetronome(data);
     case 'set_metronome': return getMetronome(await persistPracticeChange((state) => setMetronome(state, args)));
     case 'list_tab_folders':
+    case 'create_tab_folder':
     case 'read_tab':
     case 'create_tab':
     case 'edit_tab': return tabTool(tool, args, context);
     case 'list_exercise_organization':
-    case 'organize_exercises': return organizationTool(tool, args, context);
+    case 'organize_exercises':
+    case 'edit_exercise_organization':
+    case 'set_exercise_visibility':
+    case 'get_exercise_note':
+    case 'set_exercise_note': return organizationTool(tool, args, context);
+    case 'list_chord_sequences':
+    case 'read_chord_sequence':
+    case 'create_chord_sequence':
+    case 'edit_chord_sequence':
+    case 'delete_chord_sequence': return chordSequenceTool(tool, args, context);
+    case 'get_practice_stats':
+    case 'list_practice_history': return statsTool(tool, args, context);
     case 'search_library': return searchLibrary(await loadMcpLibrary(data), args);
     case 'read_tab_excerpt': {
       const trimmedTabId = typeof args.tabId === 'string' ? args.tabId.trim() : '';
@@ -198,6 +235,7 @@ async function runTool({ tool, arguments: args }: ToolRequest, context: ToolCont
     case 'get_routines': return getRoutines(context, args);
     case 'create_routine': return saveRoutine(context, args, false);
     case 'edit_routine': return saveRoutine(context, args, true);
+    case 'delete_routine': return deleteRoutine(context, args);
     default: throw new Error('Unknown MCP tool.');
   }
 }

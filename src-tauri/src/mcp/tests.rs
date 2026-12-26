@@ -265,6 +265,7 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
     assert_tab_tools(tools);
     assert_metronome_tools(tools);
     assert_organization_tools(tools);
+    assert_extra_tools(tools);
     let create = tools
         .iter()
         .find(|tool| tool["name"] == "create_exercise")
@@ -296,24 +297,39 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
             "create_routine",
             "get_routines",
             "edit_routine",
+            "delete_routine",
             "list_tab_folders",
+            "create_tab_folder",
             "read_tab",
             "create_tab",
             "edit_tab",
             "list_exercises",
             "read_exercise",
+            "delete_exercise",
             "validate_exercise",
             "create_exercise",
             "edit_exercise",
             "duplicate_exercise",
             "list_materials",
             "read_material",
+            "delete_material",
             "validate_material",
             "create_material",
             "edit_material",
             "duplicate_material",
             "list_exercise_organization",
             "organize_exercises",
+            "edit_exercise_organization",
+            "set_exercise_visibility",
+            "get_exercise_note",
+            "set_exercise_note",
+            "list_chord_sequences",
+            "read_chord_sequence",
+            "create_chord_sequence",
+            "edit_chord_sequence",
+            "delete_chord_sequence",
+            "get_practice_stats",
+            "list_practice_history",
             "lookup_scales",
             "lookup_chords",
             "get_metronome",
@@ -391,4 +407,39 @@ fn assert_organization_tools(tools: &[Value]) {
     assert_eq!(write["annotations"]["destructiveHint"], false);
     assert_eq!(write["inputSchema"]["required"], json!(["exerciseIds"]));
     assert_eq!(write["inputSchema"]["minProperties"], 2);
+}
+
+fn assert_extra_tools(tools: &[Value]) {
+    let find = |name: &str| tools.iter().find(|tool| tool["name"] == name).unwrap();
+    for name in [
+        "delete_routine",
+        "delete_exercise",
+        "delete_material",
+        "delete_chord_sequence",
+        "edit_exercise_organization",
+        "edit_chord_sequence",
+    ] {
+        assert_eq!(find(name)["annotations"]["destructiveHint"], true);
+    }
+    for name in [
+        "get_exercise_note",
+        "list_chord_sequences",
+        "read_chord_sequence",
+        "get_practice_stats",
+        "list_practice_history",
+    ] {
+        assert_eq!(find(name)["annotations"]["readOnlyHint"], true);
+    }
+    for name in [
+        "create_tab_folder",
+        "set_exercise_visibility",
+        "set_exercise_note",
+        "create_chord_sequence",
+    ] {
+        assert_eq!(find(name)["annotations"]["destructiveHint"], false);
+    }
+    assert_eq!(
+        find("list_exercises")["inputSchema"]["properties"]["tag"]["type"],
+        "string"
+    );
 }

@@ -1,11 +1,42 @@
 @layer components {
   .control {
-    --control-height: max(1.875rem, var(--target-size));
+    --control-height: 1.875rem;
     display: inline-flex;
     max-inline-size: 100%;
+    flex-shrink: 0;
   }
 
   .control [role='radio'] {
     padding-inline: var(--space-1);
+  }
+
+  /* Match TabZoomControl's slim mobile footprint while extending vertical touch area cleanly. */
+  @media (pointer: coarse), (max-width: 640px) {
+    .control {
+      --control-height: 1.75rem;
+    }
+
+    .control [role='radiogroup'] {
+      padding: 2px;
+      gap: 1px;
+    }
+
+    .control [role='radio'] {
+      position: relative;
+      flex: 0 0 auto;
+      min-block-size: 1.75rem;
+      min-inline-size: 1.75rem;
+      border-width: 1px;
+      padding: 0.1rem 0.42rem;
+      font-size: 0.7rem;
+      line-height: 1;
+    }
+
+    .control [role='radio']::after {
+      content: '';
+      position: absolute;
+      inset-block: -0.45rem;
+      inset-inline: 0;
+    }
   }
 }

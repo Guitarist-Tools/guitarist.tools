@@ -273,6 +273,14 @@ test('multi-step mobile portrait study workout stays free of horizontal drift ac
       const strip = document.querySelector<HTMLElement>('header[data-testid="session-header"] nav');
       const activePill = strip?.querySelector<HTMLElement>('[aria-current="step"]');
       const shield = document.querySelector<HTMLElement>('[data-mobile-safe-top-shield="true"]');
+      const scoreHeader = document.querySelector<HTMLElement>('[data-study-score-header="true"]');
+      const tuningEl = scoreHeader?.querySelector<HTMLElement>('[data-study-score-tuning="true"]') ?? null;
+      const scoreView = scoreHeader?.querySelector<HTMLElement>('[data-tab-score-view-control="true"]') ?? null;
+      const zoomEl = scoreHeader?.querySelector<HTMLElement>('[data-tab-zoom-control="true"]') ?? null;
+      const rHeader = scoreHeader?.getBoundingClientRect();
+      const rTuning = tuningEl?.getBoundingClientRect();
+      const rScoreView = scoreView?.getBoundingClientRect();
+      const rZoom = zoomEl?.getBoundingClientRect();
       return {
         docSw: document.documentElement.scrollWidth,
         vw: window.innerWidth,
@@ -282,6 +290,20 @@ test('multi-step mobile portrait study workout stays free of horizontal drift ac
           Boolean(strip && activePill) &&
           activePill!.getBoundingClientRect().right <= strip!.getBoundingClientRect().right + 2,
         shieldHeight: shield ? Math.round(shield.getBoundingClientRect().height) : 0,
+        scoreHeaderHeight: rHeader ? Math.round(rHeader.height) : 0,
+        scoreViewHeight: rScoreView ? Math.round(rScoreView.height) : 0,
+        tuningWidth: rTuning ? Math.round(rTuning.width) : 0,
+        scoreHeaderSingleRow: Boolean(
+          rHeader &&
+            rTuning &&
+            rScoreView &&
+            rZoom &&
+            Math.abs(rTuning.top - rScoreView.top) <= 12 &&
+            Math.abs(rScoreView.top - rZoom.top) <= 4 &&
+            rTuning.right <= rScoreView.left + 1 &&
+            rScoreView.right <= rZoom.left + 1 &&
+            rZoom.right <= rHeader.right + 1,
+        ),
       };
     });
     expect(step7Metrics.docSw).toBeLessThanOrEqual(step7Metrics.vw + 1);
@@ -289,6 +311,50 @@ test('multi-step mobile portrait study workout stays free of horizontal drift ac
     expect(step7Metrics.stripScrollLeft).toBeGreaterThan(0);
     expect(step7Metrics.activeRightWithinStrip).toBe(true);
     expect(step7Metrics.shieldHeight).toBe(59);
+    expect(step7Metrics.scoreHeaderHeight).toBeGreaterThan(0);
+    expect(step7Metrics.scoreHeaderHeight).toBeLessThanOrEqual(48);
+    expect(step7Metrics.scoreViewHeight).toBeGreaterThan(0);
+    expect(step7Metrics.scoreViewHeight).toBeLessThanOrEqual(36);
+    expect(step7Metrics.tuningWidth).toBeGreaterThanOrEqual(40);
+    expect(step7Metrics.scoreHeaderSingleRow).toBe(true);
+
+    // Narrow 320px viewport must wrap cleanly without clipping controls or overflowing horizontally
+    await page.setViewportSize({ width: 320, height: 667 });
+    const narrowMetrics = await page.evaluate(() => {
+      const scoreHeader = document.querySelector<HTMLElement>('[data-study-score-header="true"]');
+      const tuningEl = scoreHeader?.querySelector<HTMLElement>('[data-study-score-tuning="true"]') ?? null;
+      const scoreView = scoreHeader?.querySelector<HTMLElement>('[data-tab-score-view-control="true"]') ?? null;
+      const zoomEl = scoreHeader?.querySelector<HTMLElement>('[data-tab-zoom-control="true"]') ?? null;
+      const rHeader = scoreHeader?.getBoundingClientRect();
+      const rTuning = tuningEl?.getBoundingClientRect();
+      const rScoreView = scoreView?.getBoundingClientRect();
+      const rZoom = zoomEl?.getBoundingClientRect();
+      return {
+        docSw: document.documentElement.scrollWidth,
+        vw: window.innerWidth,
+        tuningWidth: rTuning ? Math.round(rTuning.width) : 0,
+        controlsWithinHeader: Boolean(
+          rHeader &&
+            rScoreView &&
+            rZoom &&
+            rScoreView.left >= rHeader.left - 1 &&
+            rScoreView.right <= rHeader.right + 1 &&
+            rZoom.left >= rHeader.left - 1 &&
+            rZoom.right <= rHeader.right + 1,
+        ),
+      };
+    });
+    expect(narrowMetrics.docSw).toBeLessThanOrEqual(narrowMetrics.vw + 1);
+    expect(narrowMetrics.tuningWidth).toBeGreaterThanOrEqual(40);
+    expect(narrowMetrics.controlsWithinHeader).toBe(true);
+
+    const scoreViewGroup = page.getByRole('radiogroup', { name: 'Score view' });
+    await scoreViewGroup.getByRole('radio', { name: 'Staff', exact: true }).click();
+    await expect(scoreViewGroup.getByRole('radio', { name: 'Staff', exact: true })).toBeChecked();
+    await scoreViewGroup.getByRole('radio', { name: 'TAB', exact: true }).click();
+    await expect(scoreViewGroup.getByRole('radio', { name: 'TAB', exact: true })).toBeChecked();
+
+    await page.setViewportSize({ width: 393, height: 852 });
 
     // Switching steps in the overflowing strip must keep window.scrollX pinned at 0
     const stepStrip = page.locator('header[data-testid="session-header"] nav');

@@ -731,32 +731,33 @@ mod tests {
         // Small bounded channel exercises non-blocking `try_send` backpressure in `InputAccumulator`.
         let (pkt_tx, pkt_rx) = bounded::<Vec<u8>>(2);
         let stop = Arc::new(AtomicBool::new(false));
-        let reader = spawn_stereo_ring_reader(
-            Arc::clone(&ring),
-            48_000,
-            Arc::clone(&shared),
-            pkt_tx,
-            Arc::clone(&stop),
-        );
-
         // 4-channel interleaved callback frames where Ch1-2 = 0.0 and Ch3-4 = (0.35, -0.7).
         let mut cb_frames = Vec::with_capacity(256 * 4);
         for _ in 0..256 {
             cb_frames.extend_from_slice(&[0.0_f32, 0.0, 0.35, -0.7]);
         }
 
-        // First push fills 256 stereo pairs (512 floats) cleanly without splitting L/R pairs.
+        // First verify single-threaded full-ring backpressure before spawning the reader thread,
+        // avoiding a race where the reader pops L before R between the producer's checks.
         assert_eq!(
             push_downmixed_stereo_to_ring(&ring, &cb_frames, 4, RecordingChannelMode::Ch34),
             256
         );
-        // Immediate backpressure push on a full 512-float ring drops cleanly without blocking or corrupting parity.
         let extra = push_downmixed_stereo_to_ring(&ring, &cb_frames, 4, RecordingChannelMode::Ch34);
-        assert!(extra <= 256);
+        assert_eq!(extra, 0);
+        assert_eq!(ring.len(), 512);
         assert_eq!(
             ring.len() % 2,
             0,
             "ring must always hold complete [L, R] pairs"
+        );
+
+        let reader = spawn_stereo_ring_reader(
+            Arc::clone(&ring),
+            48_000,
+            Arc::clone(&shared),
+            pkt_tx,
+            Arc::clone(&stop),
         );
 
         // Sustain steady-state pushes while draining packets and verify exact downmixed PCM content.
@@ -809,5 +810,10 @@ mod tests {
 
         stop.store(true, Ordering::Release);
         reader.join().expect("reader thread should join cleanly");
+        assert_eq!(
+            ring.len() % 2,
+            0,
+            "ring must hold complete [L, R] pairs after reader stops"
+        );
     }
 }

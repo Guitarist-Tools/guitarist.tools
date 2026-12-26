@@ -1079,15 +1079,32 @@ pub fn read_sync_config(storage: &DesktopStorage) -> PersistedSyncConfig {
 
 fn read_sync_config_unlocked(storage: &DesktopStorage) -> PersistedSyncConfig {
     let target = storage.sync_config_dir().join(SYNC_CONFIG_FILE);
+    let legacy = storage.data_dir().join(SYNC_CONFIG_FILE);
+    let has_distinct_legacy =
+        legacy.is_file() && !crate::storage::same_normalized_path(&target, &legacy);
+
     if target.is_file() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(meta) = fs::metadata(&target)
+                && (meta.permissions().mode() & 0o777) != 0o600
+            {
+                let _ = fs::set_permissions(&target, fs::Permissions::from_mode(0o600));
+            }
+        }
         return fs::read_to_string(&target)
             .ok()
-            .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_default();
+            .and_then(|raw| serde_json::from_str::<PersistedSyncConfig>(&raw).ok())
+            .map_or_else(PersistedSyncConfig::default, |cfg| {
+                if has_distinct_legacy {
+                    let _ = fs::remove_file(&legacy);
+                }
+                cfg
+            });
     }
 
-    let legacy = storage.data_dir().join(SYNC_CONFIG_FILE);
-    if legacy.is_file() && !crate::storage::same_normalized_path(&target, &legacy) {
+    if has_distinct_legacy {
         let Some(cfg) = fs::read_to_string(&legacy)
             .ok()
             .and_then(|raw| serde_json::from_str::<PersistedSyncConfig>(&raw).ok())
@@ -1589,6 +1606,19 @@ mod tests {
         let loaded = read_sync_config(&storage);
         assert_eq!(loaded.paired_token.as_deref(), Some("fresh-local"));
         assert!(local_path.is_file());
+        assert!(
+            !legacy_path.exists(),
+            "stale legacy sync-config.json should be removed when local config is valid"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&local_path)
+                .expect("metadata")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600, "expected 0o600, got {mode:#o}");
+        }
         let _ = fs::remove_dir_all(&root);
     }
 

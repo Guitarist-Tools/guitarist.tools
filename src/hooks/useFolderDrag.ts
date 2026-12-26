@@ -119,6 +119,13 @@ export function useFolderDrag<Payload>(options: Options<Payload>) {
       const session = sessionRef.current;
       sessionRef.current = null;
       if (!session?.started) return;
+      try {
+        if (session.source.hasPointerCapture?.(session.pointerId)) {
+          session.source.releasePointerCapture(session.pointerId);
+        }
+      } catch {
+        // Ignore if capture was already released or the source element unmounted.
+      }
       if (frame !== null) window.cancelAnimationFrame(frame);
       frame = null;
       document.documentElement.classList.remove(DRAGGING_ROOT_CLASS);
@@ -142,6 +149,7 @@ export function useFolderDrag<Payload>(options: Options<Payload>) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && sessionRef.current) {
         e.preventDefault();
+        e.stopPropagation();
         endDrag();
       }
     };

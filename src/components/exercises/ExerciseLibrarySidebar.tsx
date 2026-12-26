@@ -137,7 +137,7 @@ export function ExerciseLibrarySidebar({
             styles.navBtn,
             isUnfiledActive ? styles.active : '',
             isDragging ? styles.dropReady : '',
-            activeDrag?.hoveredTarget === 'unfiled' ? styles.dropActive : '',
+            activeDrag?.hoveredTarget?.folderId === null ? styles.dropActive : '',
           ].filter(Boolean).join(' ')}
           aria-pressed={isUnfiledActive}
           onClick={() => {
@@ -179,7 +179,7 @@ export function ExerciseLibrarySidebar({
                     styles.navRow,
                     isActive ? styles.active : '',
                     isDragging ? styles.dropReady : '',
-                    activeDrag?.hoveredTarget === entry.id ? styles.dropActive : '',
+                    activeDrag?.hoveredTarget?.folderId === entry.id ? styles.dropActive : '',
                   ].filter(Boolean).join(' ')}
                 >
                   <button

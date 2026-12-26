@@ -5,7 +5,6 @@ import {
   useEffect,
   useMemo,
   useState,
-  type DragEvent,
   type MouseEvent,
 } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -59,13 +58,9 @@ import { useIsPhone } from '../hooks/useIsPhone';
 import { TabTuningControl } from '../components/tabs/TabTuningControl';
 import { CreateTabExerciseDialog } from '../components/exercises/CreateTabExerciseDialog';
 import { FolderTreeSidebar, type DriveViewTarget } from '../components/tabBuilder/FolderTreeSidebar';
-import {
-  canAcceptDrop,
-  DRIVE_DRAG_MIME,
-  parseDragPayload,
-  serializeDragPayload,
-  type DriveDragPayload,
-} from '../components/tabBuilder/driveDrag';
+import { driveDropTargetAt, type DriveDragPayload } from '../components/tabBuilder/driveDrag';
+import { useFolderDrag } from '../hooks/useFolderDrag';
+import { FolderDragPreview } from '../components/ui/FolderDragPreview';
 import {
   DriveContextMenu,
   type DriveContextMenuState,
@@ -237,9 +232,27 @@ export default function TabBuilderPage() {
   const [activeView, setActiveView] = useState<DriveViewTarget>({ kind: 'folder', folderId: null });
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Drag-and-drop state for nesting folders and moving tabs between directories
-  const [draggingItem, setDraggingItem] = useState<DriveDragPayload | null>(null);
-  const [dropZoneKey, setDropZoneKey] = useState<string | null>(null);
+  const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleExpand = (id: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const { activeDrag, startPointerDrag, previewRef } = useFolderDrag<DriveDragPayload>({
+    targetAt: (item, x, y) => driveDropTargetAt(item, x, y, library),
+    onDrop: (item, folderId) => {
+      commit((prev) => item.kind === 'folder'
+        ? moveFolderInLibrary(prev, item.id, folderId)
+        : moveTabInLibrary(prev, item.id, folderId));
+      if (folderId && collapsedIds.has(folderId)) toggleExpand(folderId);
+    },
+  });
+  const draggingItem = activeDrag?.payload ?? null;
+  const dropTarget = activeDrag?.hoveredTarget ?? null;
 
   // Right-click contextual menu & modal state (rename + delete confirmation + upload)
   const isPhone = useIsPhone();
@@ -416,43 +429,6 @@ export default function TabBuilderPage() {
       deleteTab(deleteTarget.item.id);
     }
     setDeleteTarget(null);
-  };
-
-  const handleDragStartItem = (item: DriveDragPayload, e: DragEvent) => {
-    e.stopPropagation();
-    const raw = serializeDragPayload(item);
-    e.dataTransfer.setData(DRIVE_DRAG_MIME, raw);
-    e.dataTransfer.setData('text/plain', raw);
-    e.dataTransfer.effectAllowed = 'move';
-    setDraggingItem(item);
-  };
-
-  const handleDragEndItem = () => {
-    setDraggingItem(null);
-    setDropZoneKey(null);
-  };
-
-  const handleDropOnFolder = (targetFolderId: string | null, e: DragEvent) => {
-    e.preventDefault();
-    const payload = draggingItem ?? parseDragPayload(e.dataTransfer);
-    setDraggingItem(null);
-    setDropZoneKey(null);
-    if (!payload) return;
-
-    if (payload.kind === 'folder') {
-      commit((prev) => moveFolderInLibrary(prev, payload.id, targetFolderId));
-      return;
-    }
-    commit((prev) => moveTabInLibrary(prev, payload.id, targetFolderId));
-  };
-
-  const handleCardDragOver = (key: string, targetFolderId: string | null, e: DragEvent) => {
-    if (draggingItem && !canAcceptDrop(draggingItem, targetFolderId, library.folders, library.tabs)) {
-      return;
-    }
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    setDropZoneKey(key);
   };
 
   if (!isLoaded && editingTabId && !activeTab) {
@@ -942,9 +918,10 @@ export default function TabBuilderPage() {
               setSearchQuery('');
             }}
             onCreateFolder={openCreateFolderModal}
-            onDragStartItem={handleDragStartItem}
-            onDragEndItem={handleDragEndItem}
-            onDropOnFolder={handleDropOnFolder}
+            onDragStartItem={startPointerDrag}
+            dropTarget={dropTarget}
+            collapsedIds={collapsedIds}
+            onToggleExpand={toggleExpand}
             onOpenContextMenuFolder={(folder, x, y) =>
               openContextMenuAtCoords({ kind: 'folder', item: folder }, x, y)
             }
@@ -961,14 +938,12 @@ export default function TabBuilderPage() {
                   className={[
                     styles.crumbBtn,
                     activeView.kind === 'folder' && currentFolderId === null ? styles.crumbCurrent : '',
-                    dropZoneKey === 'crumb-root' ? styles.dropTargetActive : '',
+                    dropTarget?.zone === 'crumb' && dropTarget.folderId === null ? styles.dropTargetActive : '',
                   ]
                     .filter(Boolean)
                     .join(' ')}
                   onClick={() => setActiveView({ kind: 'folder', folderId: null })}
-                  onDragOver={(e) => handleCardDragOver('crumb-root', null, e)}
-                  onDragLeave={() => setDropZoneKey((prev) => (prev === 'crumb-root' ? null : prev))}
-                  onDrop={(e) => handleDropOnFolder(null, e)}
+                  data-drive-drop-target="crumb"
                 >
                   {activeView.kind === 'folder' && currentFolderId === null ? t('tabs.allTabs') : t('tabs.myTabs')}
                 </button>
@@ -981,7 +956,6 @@ export default function TabBuilderPage() {
                   </>
                 ) : (
                   breadcrumbs.map((crumb, idx) => {
-                    const key = `crumb-${crumb.id}`;
                     const isCurrentCrumb = idx === breadcrumbs.length - 1;
                     return (
                       <span key={crumb.id} className={styles.crumbPair}>
@@ -992,14 +966,13 @@ export default function TabBuilderPage() {
                           className={[
                             styles.crumbBtn,
                             isCurrentCrumb ? styles.crumbCurrent : '',
-                            dropZoneKey === key ? styles.dropTargetActive : '',
+                            dropTarget?.zone === 'crumb' && dropTarget.folderId === crumb.id ? styles.dropTargetActive : '',
                           ]
                             .filter(Boolean)
                             .join(' ')}
                           onClick={() => setActiveView({ kind: 'folder', folderId: crumb.id })}
-                          onDragOver={(e) => handleCardDragOver(key, crumb.id, e)}
-                          onDragLeave={() => setDropZoneKey((prev) => (prev === key ? null : prev))}
-                          onDrop={(e) => handleDropOnFolder(crumb.id, e)}
+                          data-drive-drop-target="crumb"
+                          data-folder-id={crumb.id}
                         >
                           {crumb.name}
                         </button>
@@ -1031,25 +1004,21 @@ export default function TabBuilderPage() {
                 {visibleFolders.map((folder) => {
                   const nestedTabCount = library.tabs.filter((t) => t.folderId === folder.id).length;
                   const nestedSubCount = library.folders.filter((f) => f.parentId === folder.id).length;
-                  const cardKey = `folder-${folder.id}`;
                   const isDraggingSelf = draggingItem?.kind === 'folder' && draggingItem.id === folder.id;
 
                   return (
                     <div
                       key={folder.id}
-                      draggable
                       className={[
                         styles.folderCard,
                         isDraggingSelf ? styles.draggingItem : '',
-                        dropZoneKey === cardKey ? styles.dropTargetActive : '',
+                        dropTarget?.zone === 'card' && dropTarget.folderId === folder.id ? styles.dropTargetActive : '',
                       ]
                         .filter(Boolean)
                         .join(' ')}
-                      onDragStart={(e) => handleDragStartItem({ kind: 'folder', id: folder.id }, e)}
-                      onDragEnd={handleDragEndItem}
-                      onDragOver={(e) => handleCardDragOver(cardKey, folder.id, e)}
-                      onDragLeave={() => setDropZoneKey((prev) => (prev === cardKey ? null : prev))}
-                      onDrop={(e) => handleDropOnFolder(folder.id, e)}
+                      data-drive-drop-target="card"
+                      data-folder-id={folder.id}
+                      onPointerDown={(e) => startPointerDrag({ kind: 'folder', id: folder.id, title: folder.name }, e)}
                       onContextMenu={(e) => handleItemContextMenu({ kind: 'folder', item: folder }, e)}
                       onPointerUp={(e) => handleItemContextMenu({ kind: 'folder', item: folder }, e)}
                     >
@@ -1077,6 +1046,7 @@ export default function TabBuilderPage() {
                       <button
                         type="button"
                         className={styles.iconBtn}
+                        data-no-row-drag
                         aria-label={`${t('tabs.folderActions')} · ${folder.name}`}
                         aria-haspopup="menu"
                         aria-expanded={
@@ -1140,10 +1110,11 @@ export default function TabBuilderPage() {
                   return (
                     <div
                       key={doc.id}
-                      draggable
                       className={isDraggingSelf ? styles.draggingItem : undefined}
-                      onDragStart={(e) => handleDragStartItem({ kind: 'tab', id: doc.id }, e)}
-                      onDragEnd={handleDragEndItem}
+                      onPointerDown={(e) => {
+                        if ((e.target as Element).closest('button')) return;
+                        startPointerDrag({ kind: 'tab', id: doc.id, title: doc.title }, e);
+                      }}
                       onContextMenu={(e) => handleItemContextMenu({ kind: 'tab', item: doc }, e)}
                       onPointerUp={(e) => handleItemContextMenu({ kind: 'tab', item: doc }, e)}
                     >
@@ -1235,6 +1206,16 @@ export default function TabBuilderPage() {
           </section>
         </div>
       </div>
+
+      {activeDrag && (
+        <FolderDragPreview
+          ref={previewRef}
+          title={activeDrag.payload.title}
+          targetLabel={dropTarget?.folderId === null
+            ? t('tabs.allTabs')
+            : library.folders.find((folder) => folder.id === dropTarget?.folderId)?.name}
+        />
+      )}
 
       <DriveContextMenu
         menuState={contextMenu}

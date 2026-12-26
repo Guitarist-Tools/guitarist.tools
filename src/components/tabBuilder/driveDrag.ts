@@ -1,46 +1,28 @@
-import {
-  canMoveFolder,
-  type CustomTabDocument,
-  type TabFolder,
-} from '../../domain/tabBuilder';
+import { canMoveFolder, type TabLibraryState } from '../../domain/tabBuilder';
+import type { FolderDropTarget } from '../../hooks/useFolderDrag';
 
-export type DriveDragPayload =
-  | { kind: 'folder'; id: string }
-  | { kind: 'tab'; id: string };
-
-export const DRIVE_DRAG_MIME = 'application/x-guitarist-drive-item';
-
-/** Serializes a folder or tab drag payload for HTML5 DataTransfer. */
-export function serializeDragPayload(payload: DriveDragPayload): string {
-  return JSON.stringify(payload);
+export interface DriveDragPayload {
+  kind: 'folder' | 'tab';
+  id: string;
+  title: string;
 }
 
-/** Parses a dragged folder or tab payload from HTML5 DataTransfer. */
-export function parseDragPayload(dt: DataTransfer): DriveDragPayload | null {
-  const raw = dt.getData(DRIVE_DRAG_MIME) || dt.getData('text/plain');
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<DriveDragPayload>;
-    if ((parsed.kind === 'folder' || parsed.kind === 'tab') && typeof parsed.id === 'string') {
-      return { kind: parsed.kind, id: parsed.id };
-    }
-    return null;
-  } catch {
-    return null;
+/** Hit-test the visible element, including breadcrumbs that appear once dragging starts. */
+export function driveDropTargetAt(
+  item: DriveDragPayload,
+  x: number,
+  y: number,
+  { folders, tabs }: TabLibraryState,
+): FolderDropTarget | null {
+  const node = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-drive-drop-target]');
+  const zone = node?.dataset.driveDropTarget;
+  if (!zone) return null;
+  const folderId = node.dataset.folderId ?? null;
+  if (item.kind === 'folder') {
+    if (!canMoveFolder(folders, item.id, folderId)) return null;
+  } else {
+    const tab = tabs.find((t) => t.id === item.id);
+    if (!tab || tab.folderId === folderId) return null;
   }
-}
-
-/** Checks whether `dragItem` can validly drop into `targetFolderId` (blocking no-ops & folder cycles). */
-export function canAcceptDrop(
-  dragItem: DriveDragPayload | null,
-  targetFolderId: string | null,
-  folders: readonly TabFolder[],
-  tabs: readonly CustomTabDocument[],
-): boolean {
-  if (!dragItem) return false;
-  if (dragItem.kind === 'folder') {
-    return canMoveFolder(folders, dragItem.id, targetFolderId);
-  }
-  const tab = tabs.find((t) => t.id === dragItem.id);
-  return Boolean(tab && tab.folderId !== targetFolderId);
+  return { zone, folderId };
 }

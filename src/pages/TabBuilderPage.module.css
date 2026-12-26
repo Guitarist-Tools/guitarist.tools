@@ -633,8 +633,17 @@
   }
 
   .dragHintTag {
+    cursor: grab;
     font-size: 0.68rem;
     color: var(--text-muted);
+  }
+
+  /* Avoid starting a native text drag before the pointer crosses the movement threshold. */
+  .tabCard,
+  .folderCard,
+  .treeRow {
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   /* Drag-and-drop nesting visual feedback */

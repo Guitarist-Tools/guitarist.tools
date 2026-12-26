@@ -238,12 +238,16 @@ test.describe('Mobile Recording Studio UX & Controls', () => {
     const metronome = page.getByRole('button', { name: 'Metronome Off', exact: true });
     await metronome.click();
     const panel = page.getByRole('dialog', { name: /Metronome/ });
-    const bell = panel.getByRole('radio', { name: 'Bell' });
-    await bell.click();
-    await expect(bell).toHaveAttribute('aria-checked', 'true');
+    const normal = panel.getByRole('combobox', { name: 'Normal', exact: true });
+    const accent = panel.getByRole('combobox', { name: 'Accent', exact: true });
+    await normal.selectOption('cowbell');
+    await accent.selectOption('clave-low');
+    await expect(normal).toHaveValue('cowbell');
+    await expect(accent).toHaveValue('clave-low');
     await page.keyboard.press('Escape');
     await metronome.click();
-    await expect(bell).toHaveAttribute('aria-checked', 'true');
+    await expect(normal).toHaveValue('cowbell');
+    await expect(accent).toHaveValue('clave-low');
     await page.keyboard.press('Escape');
 
     await page.goBack();

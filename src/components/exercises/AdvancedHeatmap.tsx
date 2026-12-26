@@ -265,13 +265,14 @@ export const AdvancedHeatmap = memo(function AdvancedHeatmap({
     const click = clickRef.current;
     if (!click) return;
     click.setTempo(tempo);
-    click.setSoundType(clickPattern?.sound ?? data.metronomeSound);
+    click.setSoundType(clickPattern?.sound ?? data.metronomeSound,
+      clickPattern ? clickPattern.accentSound : data.metronomeAccentSound);
     click.setStudioPattern(fourBeatPattern(clickPattern));
     click.setSubdivision(data.metronomeSubdivision);
     if (playing) {
       clickMetrics.current = { bpm: tempo, peakBpm: Math.max(clickMetrics.current.peakBpm ?? 0, tempo) };
     }
-  }, [tempo, clickPattern, data.metronomeSound, data.metronomeSubdivision, playing, sessionKey]);
+  }, [tempo, clickPattern, data.metronomeSound, data.metronomeAccentSound, data.metronomeSubdivision, playing, sessionKey]);
 
   const setMetronomePlaying = useCallback((next: boolean, notifyParent: boolean) => {
     const click = clickRef.current;

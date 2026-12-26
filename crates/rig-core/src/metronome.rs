@@ -14,23 +14,52 @@ pub const DEFAULT_BPM: f64 = 120.0;
 
 /// Click timbre options matching the desktop and web metronome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
+#[repr(u8)]
 pub enum ClickSound {
     #[default]
-    Wood,
-    Synth,
-    Cowbell,
+    Wood = 0,
+    Synth = 1,
+    Cowbell = 2,
+    ClaveWarm = 3,
+    ClaveLow = 4,
+    ClaveAfrican = 5,
+    ClaveMeinl = 6,
 }
 
 impl ClickSound {
-    pub const ALL: &'static [Self] = &[Self::Wood, Self::Synth, Self::Cowbell];
+    pub const ALL: &'static [Self] = &[
+        Self::Wood,
+        Self::Synth,
+        Self::Cowbell,
+        Self::ClaveWarm,
+        Self::ClaveLow,
+        Self::ClaveAfrican,
+        Self::ClaveMeinl,
+    ];
 
     pub const fn as_code(self) -> u8 {
+        self as u8
+    }
+
+    /// The web app calls the standalone rig's historic `wood` preset `woodblock`.
+    pub const fn web_key(self) -> &'static str {
         match self {
-            Self::Wood => 0,
-            Self::Synth => 1,
-            Self::Cowbell => 2,
+            Self::Wood => "woodblock",
+            Self::Synth => "synth",
+            Self::Cowbell => "cowbell",
+            Self::ClaveWarm => "clave-warm",
+            Self::ClaveLow => "clave-low",
+            Self::ClaveAfrican => "clave-african",
+            Self::ClaveMeinl => "clave-meinl",
         }
+    }
+
+    pub fn from_web_key(key: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|sound| sound.web_key() == key)
     }
 
     pub const fn label(self) -> &'static str {
@@ -38,6 +67,10 @@ impl ClickSound {
             Self::Wood => "Wood",
             Self::Synth => "Synth",
             Self::Cowbell => "Cowbell",
+            Self::ClaveWarm => "Clave Warm",
+            Self::ClaveLow => "Clave Low",
+            Self::ClaveAfrican => "African",
+            Self::ClaveMeinl => "Meinl",
         }
     }
 }
@@ -298,6 +331,8 @@ pub struct MetronomeConfig {
     pub subdivision: MetronomeSubdivision,
     pub volume: f32,
     pub sound: ClickSound,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_sound: Option<ClickSound>,
 }
 
 impl Default for MetronomeConfig {
@@ -309,6 +344,7 @@ impl Default for MetronomeConfig {
             subdivision: MetronomeSubdivision::Beat,
             volume: 0.7,
             sound: ClickSound::Wood,
+            accent_sound: None,
         }
     }
 }
@@ -345,7 +381,7 @@ pub struct MetronomeStatus {
 }
 
 // The web player uses the same mono PCM16 WAVs. Each tier includes its own gain.
-const CLICK_WAVS: [[&[u8]; 3]; 3] = [
+const CLICK_WAVS: [[&[u8]; 3]; ClickSound::ALL.len()] = [
     [
         include_bytes!("../assets/metronome/woodblock-subdivision.wav"),
         include_bytes!("../assets/metronome/woodblock-beat.wav"),
@@ -360,6 +396,26 @@ const CLICK_WAVS: [[&[u8]; 3]; 3] = [
         include_bytes!("../assets/metronome/cowbell-subdivision.wav"),
         include_bytes!("../assets/metronome/cowbell-beat.wav"),
         include_bytes!("../assets/metronome/cowbell-accent.wav"),
+    ],
+    [
+        include_bytes!("../assets/metronome/clave-warm-subdivision.wav"),
+        include_bytes!("../assets/metronome/clave-warm-beat.wav"),
+        include_bytes!("../assets/metronome/clave-warm-accent.wav"),
+    ],
+    [
+        include_bytes!("../assets/metronome/clave-low-subdivision.wav"),
+        include_bytes!("../assets/metronome/clave-low-beat.wav"),
+        include_bytes!("../assets/metronome/clave-low-accent.wav"),
+    ],
+    [
+        include_bytes!("../assets/metronome/clave-african-subdivision.wav"),
+        include_bytes!("../assets/metronome/clave-african-beat.wav"),
+        include_bytes!("../assets/metronome/clave-african-accent.wav"),
+    ],
+    [
+        include_bytes!("../assets/metronome/clave-meinl-subdivision.wav"),
+        include_bytes!("../assets/metronome/clave-meinl-beat.wav"),
+        include_bytes!("../assets/metronome/clave-meinl-accent.wav"),
     ],
 ];
 const CLICK_RATE: f64 = 48_000.0;
@@ -581,11 +637,13 @@ impl MetronomeEngine {
                 } else {
                     0
                 };
-                self.voice.trigger_click(
-                    self.sample_rate as f32,
-                    tier,
-                    self.config.sound.as_code(),
-                );
+                let sound = if tier == 2 {
+                    self.config.accent_sound.unwrap_or(self.config.sound)
+                } else {
+                    self.config.sound
+                };
+                self.voice
+                    .trigger_click(self.sample_rate as f32, tier, sound.as_code());
             }
 
             let total_beats = self.quarter_pos / beat_q;
@@ -617,12 +675,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn click_choices_keep_their_native_codes_and_saved_keys() {
+        for (index, &sound) in ClickSound::ALL.iter().enumerate() {
+            assert_eq!(index, usize::from(sound.as_code()));
+            assert_eq!(ClickSound::from_web_key(sound.web_key()), Some(sound));
+            let preset_key = if sound == ClickSound::Wood {
+                "wood"
+            } else {
+                sound.web_key()
+            };
+            let saved = serde_json::json!(sound);
+            assert_eq!(saved, preset_key);
+            assert_eq!(
+                serde_json::from_value::<ClickSound>(saved).ok(),
+                Some(sound)
+            );
+        }
+        assert_eq!(ClickSound::from_web_key("unknown"), None);
+    }
+
+    #[test]
     fn matches_every_pcm_frame_and_level_at_48_khz() {
-        for (sound, length) in [
-            (ClickSound::Wood, 2880),
-            (ClickSound::Synth, 2400),
-            (ClickSound::Cowbell, 4800),
-        ] {
+        for &sound in ClickSound::ALL {
+            let length = match sound {
+                ClickSound::Wood => 2880,
+                ClickSound::Synth => 2400,
+                _ => 4800,
+            };
             let mut previous_peak = 0.0;
             for tier in 0..=2 {
                 let wav = CLICK_WAVS[usize::from(sound.as_code())][usize::from(tier)];
@@ -711,6 +790,45 @@ mod tests {
     }
 
     #[test]
+    fn split_tones_preserve_preset_compatibility_and_use_normal_for_subdivisions() {
+        let config = MetronomeConfig {
+            playing: true,
+            subdivision: MetronomeSubdivision::Eighth,
+            sound: ClickSound::ClaveLow,
+            ..MetronomeConfig::default()
+        };
+        let linked = serde_json::json!(config);
+        assert!(linked.get("accentSound").is_none());
+        assert_eq!(
+            serde_json::from_value::<MetronomeConfig>(linked).ok(),
+            Some(config)
+        );
+        let split = MetronomeConfig {
+            accent_sound: Some(ClickSound::ClaveAfrican),
+            ..config
+        };
+        assert_eq!(serde_json::json!(split)["accentSound"], "clave-african");
+        let mut met = MetronomeEngine::new(48_000.0);
+        met.set_config(split);
+        let mut reference = MetronomeEngine::new(48_000.0);
+        reference.set_config(MetronomeConfig {
+            sound: ClickSound::ClaveAfrican,
+            ..config
+        });
+        // At 120 BPM, 12,000 frames separate clicks. Reconfigure the reference
+        // between hits to compare the accent, subdivision and next full beat.
+        for frame in 0..30_000 {
+            if frame == 6000 {
+                reference.set_config(config);
+            }
+            assert_eq!(
+                met.next_sample().to_bits(),
+                reference.next_sample().to_bits()
+            );
+        }
+    }
+
+    #[test]
     fn metronome_fires_clicks_on_exact_beats_for_3_4_and_4_4() {
         let sr = 48_000.0;
         let mut met = MetronomeEngine::new(sr);
@@ -721,6 +839,7 @@ mod tests {
             subdivision: MetronomeSubdivision::Beat,
             volume: 1.0,
             sound: ClickSound::Wood,
+            accent_sound: None,
         });
 
         // 1.5 seconds at 120 BPM in 3/4 = 1 full bar (beats 0, 1, 2) + start of bar 1.

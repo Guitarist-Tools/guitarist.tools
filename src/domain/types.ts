@@ -34,7 +34,14 @@ export type ScaleType =
 
 export type Subdivision = 1 | 2 | 3 | 4;
 
-export type MetronomeSound = 'woodblock' | 'synth' | 'cowbell';
+export const CLAVE_SOUNDS = ['clave-warm', 'clave-low', 'clave-african', 'clave-meinl'] as const;
+export const METRONOME_SOUNDS = ['woodblock', 'synth', 'cowbell', ...CLAVE_SOUNDS] as const;
+export type MetronomeSound = (typeof METRONOME_SOUNDS)[number];
+
+/** Omitting an accent override keeps it linked to the normal voice. */
+export function metronomeTone(sound: MetronomeSound, accentSound: MetronomeSound | undefined, isAccent: boolean): MetronomeSound {
+  return isAccent ? accentSound ?? sound : sound;
+}
 
 export type ExerciseCategory =
   | 'scale-caged'
@@ -277,6 +284,7 @@ export interface PracticeData {
   /** Optional explicit Magenta RealTime 3 model variant (`magenta_mrt3_q4` or `magenta_mrt3_base`); omitted auto-selects per Apple Silicon chip. */
   experimentalAiJamModel?: JamModelId;
   metronomeSound: MetronomeSound;
+  metronomeAccentSound?: MetronomeSound;
   metronomeSubdivision: Subdivision;
   lastSubdivisionByExercise: Record<string, Subdivision>;
   guitarTuning: GuitarTuningConfig;

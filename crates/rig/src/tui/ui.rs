@@ -11,7 +11,7 @@ use ratatui::widgets::{
     Block, BorderType, Borders, Cell, Clear, Paragraph, Row, Scrollbar, ScrollbarOrientation,
     ScrollbarState, Table, TableState, Tabs, Widget,
 };
-use rig_core::metronome::NoteDuration;
+use rig_core::metronome::{ClickSound, NoteDuration};
 use rig_core::rig::gate::{INPUT_GATE_MAX_DB, INPUT_GATE_MIN_DB, INPUT_GATE_OFF_DB};
 use rig_core::rig::plugin_host::plugins_supported;
 use rig_session::{ChainBlock, PedalPosition, Rgb, RigSession, find_pedal_def, pedal_sync_meta};
@@ -443,6 +443,23 @@ fn render_transport_bar(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp, ses
     spans.push(Span::raw(" "));
     x += 1;
 
+    let (tuner_spans, tuner_w) = build_live_tuner_spans(session);
+    let left_w = area.width.saturating_sub(tuner_w + 2);
+    // Reserve the longest accent label so cycling never hides the control.
+    app.hits.btn_metro_accent = Rect::default();
+    if x - area.x + 25 + vol_txt.chars().count() as u16 <= left_w {
+        let accent = metro
+            .accent_sound
+            .map_or("Same as normal", ClickSound::label);
+        let label = format!(" Accent {accent} ");
+        app.hits.btn_metro_accent = push_hit(&mut x, label.chars().count());
+        spans.push(Span::styled(
+            label,
+            Style::default().fg(ACCENT_AMBER).bg(BG_TILE),
+        ));
+        spans.push(Span::raw(" "));
+        x += 1;
+    }
     app.hits.btn_metro_vol = push_hit(&mut x, vol_txt.chars().count());
     spans.push(Span::styled(
         vol_txt,
@@ -460,11 +477,9 @@ fn render_transport_bar(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp, ses
     }
 
     // Right-aligned live chromatic tuner strip
-    let (tuner_spans, tuner_w) = build_live_tuner_spans(session);
     let tx = area.x + area.width.saturating_sub(tuner_w + 1);
     app.hits.btn_tuner_strip = Rect::new(tx, area.y, tuner_w, 1);
 
-    let left_w = area.width.saturating_sub(tuner_w + 2);
     frame.render_widget(
         Paragraph::new(Line::from(spans)),
         Rect::new(area.x, area.y, left_w, 1),

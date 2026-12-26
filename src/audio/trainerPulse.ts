@@ -1,6 +1,7 @@
 import { clickMeter } from '../domain/metronomeGroups';
 import { pulsesForMeter, STUDIO_TICKS_PER_QUARTER, STUDIO_TICKS_PER_WHOLE, type StudioMetronomePattern } from '../domain/studioMetronome';
 import type { Meter, MetronomeMaterial } from '../domain/studyTypes';
+import { metronomeTone } from '../domain/types';
 import { triggerMetronomeClick } from './clickSynth';
 import type { OutputCues } from './playbackClock';
 
@@ -41,7 +42,8 @@ export function playTrainerPulses(
     onPulse?.({ bar, tick }, time);
     if (state === 'off') continue;
     const accent = state === 'accent';
-    triggerMetronomeClick(ctx, bus, time, volume, pattern.sound, accent, true);
+    const sound = metronomeTone(pattern.sound, pattern.accentSound, accent);
+    triggerMetronomeClick(ctx, bus, time, volume, sound, accent, true);
   }
 }
 

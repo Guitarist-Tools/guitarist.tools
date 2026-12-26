@@ -57,7 +57,7 @@ export interface PracticeContextValue {
   graduateStage: (stageId: string) => void;
   setActiveSong: (songId: string, part?: 'rhythm' | 'solo') => void;
   setRoutineLength: (length: RoutineLength) => void;
-  setMetronomeSound: (sound: MetronomeSound) => void;
+  setMetronomeSound: (sound: MetronomeSound, accentSound?: MetronomeSound) => void;
   setMetronomeSubdivision: (subdivision: Subdivision) => void;
   rememberExerciseSubdivision: (exerciseId: string, subdivision: Subdivision) => void;
   updateExercisePrefs: <K extends ExercisePrefsSection>(

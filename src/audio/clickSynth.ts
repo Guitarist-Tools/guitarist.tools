@@ -8,11 +8,27 @@ import clickSubdivision from '../../crates/rig-core/assets/metronome/synth-subdi
 import bellAccent from '../../crates/rig-core/assets/metronome/cowbell-accent.wav?inline';
 import bellBeat from '../../crates/rig-core/assets/metronome/cowbell-beat.wav?inline';
 import bellSubdivision from '../../crates/rig-core/assets/metronome/cowbell-subdivision.wav?inline';
+import warmAccent from '../../crates/rig-core/assets/metronome/clave-warm-accent.wav?inline';
+import warmBeat from '../../crates/rig-core/assets/metronome/clave-warm-beat.wav?inline';
+import warmSubdivision from '../../crates/rig-core/assets/metronome/clave-warm-subdivision.wav?inline';
+import lowAccent from '../../crates/rig-core/assets/metronome/clave-low-accent.wav?inline';
+import lowBeat from '../../crates/rig-core/assets/metronome/clave-low-beat.wav?inline';
+import lowSubdivision from '../../crates/rig-core/assets/metronome/clave-low-subdivision.wav?inline';
+import africanAccent from '../../crates/rig-core/assets/metronome/clave-african-accent.wav?inline';
+import africanBeat from '../../crates/rig-core/assets/metronome/clave-african-beat.wav?inline';
+import africanSubdivision from '../../crates/rig-core/assets/metronome/clave-african-subdivision.wav?inline';
+import meinlAccent from '../../crates/rig-core/assets/metronome/clave-meinl-accent.wav?inline';
+import meinlBeat from '../../crates/rig-core/assets/metronome/clave-meinl-beat.wav?inline';
+import meinlSubdivision from '../../crates/rig-core/assets/metronome/clave-meinl-subdivision.wav?inline';
 
-const voices = {
+const voices: Record<MetronomeSound, { accent: string; beat: string; subdivision: string }> = {
   woodblock: { accent: woodAccent, beat: woodBeat, subdivision: woodSubdivision },
   synth: { accent: clickAccent, beat: clickBeat, subdivision: clickSubdivision },
   cowbell: { accent: bellAccent, beat: bellBeat, subdivision: bellSubdivision },
+  'clave-warm': { accent: warmAccent, beat: warmBeat, subdivision: warmSubdivision },
+  'clave-low': { accent: lowAccent, beat: lowBeat, subdivision: lowSubdivision },
+  'clave-african': { accent: africanAccent, beat: africanBeat, subdivision: africanSubdivision },
+  'clave-meinl': { accent: meinlAccent, beat: meinlBeat, subdivision: meinlSubdivision },
 };
 
 const buffers = new WeakMap<AudioContext, Map<string, AudioBuffer>>();
@@ -29,7 +45,7 @@ function clickBuffer(ctx: AudioContext, url: string): AudioBuffer {
   if (cached) return cached;
 
   const wav = atob(url.slice(url.indexOf(',') + 1));
-  // scripts/render-metronome.mjs writes a fixed 44-byte header and 48 kHz samples.
+  // All shared WAVs use a fixed 44-byte header and 48 kHz samples.
   const buffer = ctx.createBuffer(1, (wav.length - 44) / 2, 48_000);
   const samples = buffer.getChannelData(0);
   for (let i = 0, offset = 44; i < samples.length; i++, offset += 2) {

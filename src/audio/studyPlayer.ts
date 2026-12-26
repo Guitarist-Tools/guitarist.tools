@@ -6,7 +6,7 @@ import { resolveStudy, studyBarFrames, ticks, type StudyFrame, type StudyRange, 
 import type { Study } from '../domain/studyTypes';
 import { prepareVariations, queueVariation, withVariations, type VariationPlan } from '../domain/studyVariations';
 import type { TabBar, TabColumn } from '../domain/tabModel';
-import type { PracticeData } from '../domain/types';
+import { metronomeTone, type PracticeData } from '../domain/types';
 
 export interface Cursor {
   timeline: StudyTimeline;
@@ -116,8 +116,12 @@ type StudyMix = Pick<Study, 'click' | 'metronome' | 'backing'> & { readonly coun
 interface QueuedFrame { when: number; cursor: Cursor; frame: StudyFrame }
 interface ScheduledBar { timeline: StudyTimeline; pass: number; barIndex: number; start: number; countBars: number }
 
+function studyBarSeconds(timeline: StudyTimeline) {
+  return new Map(timeline.bars.map(({ index, meter, rate }) => [index, ticks([meter.beats, meter.unit]) * rate]));
+}
+
 export function playStudy(study: Study, range: StudyRange | undefined,
-  { metronomeSound, pedalboard }: Pick<PracticeData, 'metronomeSound' | 'pedalboard'>,
+  { metronomeSound, metronomeAccentSound, pedalboard }: Pick<PracticeData, 'metronomeSound' | 'metronomeAccentSound' | 'pedalboard'>,
   onFrame: (cursor: Cursor) => void, onEnd: () => void,
   onChord?: (index: number, symbol: string, atMs: number, root: number) => void,
   initialPlan: VariationPlan | null = prepareVariations(study.harmony) ?? null,
@@ -126,7 +130,8 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   unlockAudioContextSynchronously(ctx);
   let bus = ctx.createGain(), backingBus = ctx.createGain();
   let tab: TabPlaybackEngine | undefined;
-  let syncedTab: StudyTimeline['tab'];
+  let syncedTimeline: StudyTimeline | undefined;
+  const ramp = study.metronome?.ramp;
   let pass = 0, barIndex = 0, index = 0;
   let mix: StudyMix = study;
   let plan = initialPlan ?? undefined;
@@ -149,12 +154,12 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   connectBuses();
   tab = study.tab && new TabPlaybackEngine();
   if (tab && study.tab && timeline.tab) {
-    syncedTab = timeline.tab;
-    const bars = studyAudioBars(syncedTab.bars, range);
+    syncedTimeline = timeline;
+    const bars = studyAudioBars(timeline.tab.bars, range);
     tab.configure({ bars, activeTrackInstrument: study.instrument, capo: study.tab.capo,
-      studyBarSeconds: new Map(timeline.bars.map(({ index, meter, rate }) => [index, ticks([meter.beats, meter.unit]) * rate])),
+      studyBarSeconds: studyBarSeconds(timeline),
       baseBpm: study.bpm, speedRatio: 1, volume: .8, pedalboard, loopEnabled: false, loopRange: null, clickEnabled: false });
-    tab.startStudyPlayback(bars, study.bpm, study.tab.bpm);
+    tab.startStudyPlayback();
   }
   let countBars = study.countIn;
   let start = ctx.currentTime + .08;
@@ -175,9 +180,11 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   let visible: Cursor | undefined;
 
   function scheduleClick({ when, cursor, frame }: QueuedFrame) {
-    const voice = mix.metronome?.sound ?? metronomeSound;
     if (!frame.click || (!cursor.count && !mix.click)) return;
     const accent = frame.click === 2;
+    const voice = mix.metronome
+      ? metronomeTone(mix.metronome.sound, mix.metronome.accentSound, accent)
+      : metronomeTone(metronomeSound, metronomeAccentSound, accent);
     triggerMetronomeClick(ctx, bus, when, cursor.count ? .44 : .4, voice, accent, true);
   }
 
@@ -188,10 +195,11 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       if (frame.column !== undefined && timeline.tab && tab) {
         const column = studyAttackColumn(timeline, frame.bar, frame.column);
         if (column) {
-          // Queued frames may belong to another transposed pass after a pause.
-          if (syncedTab !== timeline.tab) {
-            syncedTab = timeline.tab;
-            tab.syncStudyPass(studyAudioBars(syncedTab.bars, range));
+          // A resumed frame can belong to another pass. Ties need that pass's
+          // bar durations even when no transposition changed the TAB notes.
+          if (syncedTimeline?.tab !== timeline.tab || (ramp && syncedTimeline.pass !== timeline.pass)) {
+            syncedTimeline = timeline;
+            tab.syncStudyPass(studyAudioBars(timeline.tab.bars, range), studyBarSeconds(timeline));
           }
           tab.playStudyColumn(timeline.tab.bars[frame.bar]!, column, when, frame.stepSeconds!);
         }
@@ -282,7 +290,8 @@ export function playStudy(study: Study, range: StudyRange | undefined,
           pass++;
           timeline = compile();
           barIndex = 0;
-          countBars = study.loop && !timeline.response ? mix.countIn ?? study.countIn : 0;
+          // A ramp runs continuously after the initial count-in.
+          countBars = study.loop && !ramp && !timeline.response ? mix.countIn ?? study.countIn : 0;
         }
         index = 0;
         scheduledBars.push({ timeline, pass, barIndex, start, countBars });

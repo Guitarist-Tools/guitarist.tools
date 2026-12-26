@@ -725,6 +725,7 @@ function TrackEditor({
       volume,
       metronome,
       metronomeSound: data.metronomeSound,
+      metronomeAccentSound: data.metronomeAccentSound,
       loopEnabled,
       loopRange: activeLoopRange,
     });
@@ -736,6 +737,7 @@ function TrackEditor({
     bars,
     bpm,
     data.metronomeSound,
+    data.metronomeAccentSound,
     data.pedalboard,
     effectiveAutoLetRing,
     effectiveCapo,

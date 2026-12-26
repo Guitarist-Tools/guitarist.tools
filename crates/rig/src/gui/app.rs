@@ -1151,9 +1151,17 @@ impl GuiFrame<'_> {
                             }
                         });
 
-                    // Click timbre
+                    let wide = ui.available_width() >= 560.0;
+                    if wide {
+                        ui.label(
+                            RichText::new("NORMAL")
+                                .monospace()
+                                .size(9.5)
+                                .color(TEXT_MUTED),
+                        );
+                    }
                     egui::ComboBox::from_id_salt("met_sound")
-                        .width(64.0)
+                        .width(94.0)
                         .selected_text(
                             RichText::new(self.metronome.sound.label())
                                 .monospace()
@@ -1168,7 +1176,39 @@ impl GuiFrame<'_> {
                                     self.metronome_dirty = true;
                                 }
                             }
-                        });
+                        })
+                        .response
+                        .on_hover_text("Normal beats and subdivisions");
+
+                    if wide {
+                        ui.label(
+                            RichText::new("ACCENT")
+                                .monospace()
+                                .size(9.5)
+                                .color(ACCENT_AMBER),
+                        );
+                    }
+                    let mut accent = self.metronome.accent_sound;
+                    egui::ComboBox::from_id_salt("met_accent_sound")
+                        .width(122.0)
+                        .selected_text(
+                            RichText::new(accent.map_or("Same as normal", ClickSound::label))
+                                .monospace()
+                                .size(10.5)
+                                .color(ACCENT_AMBER),
+                        )
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut accent, None, "Same as normal");
+                            for &snd in ClickSound::ALL {
+                                ui.selectable_value(&mut accent, Some(snd), snd.label());
+                            }
+                        })
+                        .response
+                        .on_hover_text("Accented beats");
+                    if accent != self.metronome.accent_sound {
+                        self.metronome.accent_sound = accent;
+                        self.metronome_dirty = true;
+                    }
 
                     // Click volume
                     ui.add_space(2.0);

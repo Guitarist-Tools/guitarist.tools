@@ -10,6 +10,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, SampleFormat, Stream, StreamConfig};
 use crossbeam_channel::{Receiver, Sender, bounded};
 use rig_core::devices::is_guitar_interface_or_modeler;
+use rig_core::metronome::ClickSound;
 use rig_core::rig::chain::MAX_BLOCK;
 use rig_core::rig::engine::{
     ExternalHostInfo, ExternalRigCommandTx, ExternalRigProcessor, LiveRigEngine,
@@ -86,6 +87,7 @@ pub struct EngineStartConfig {
     pub bpm: u32,
     pub threshold: f32,
     pub sound_type: String,
+    pub accent_sound: Option<String>,
     pub fine_trim_ms: f64,
     #[serde(default)]
     pub click_subdivision: Option<String>,
@@ -113,6 +115,7 @@ pub struct EngineParamPatch {
     pub threshold: Option<f32>,
     pub channel_mode: Option<String>,
     pub sound_type: Option<String>,
+    pub accent_sound: Option<String>,
     pub fine_trim_ms: Option<f64>,
     pub click_subdivision: Option<String>,
     /// Complete 4/4 Studio cycle. Empty restores the legacy subdivision.
@@ -288,7 +291,8 @@ struct SharedParams {
     bpm: AtomicU32,
     threshold_milli: AtomicU32,
     channel_mode_code: AtomicU8, // 0=auto, 1=ch1-2, 2=ch3-4, 3=ch1, 4=ch2, 5=ch3, 6=ch4
-    sound_kind: AtomicU8,        // 0=wood, 1=synth, 2=bell
+    sound_kind: AtomicU8,        // ClickSound::as_code()
+    accent_sound_kind: AtomicU8,
     click_cycle: ClickCycle,
     click_subdivision_code: AtomicU8, // 0=1/2, 1=1/4, 2=1/8, 3=1/16
     fine_trim_micros: AtomicI32,
@@ -320,7 +324,8 @@ impl SharedParams {
             bpm: AtomicU32::new(135),
             threshold_milli: AtomicU32::new(45),
             channel_mode_code: AtomicU8::new(0), // Default Auto (works on any 1–8ch interface/modeler)
-            sound_kind: AtomicU8::new(0),
+            sound_kind: AtomicU8::new(ClickSound::Wood.as_code()),
+            accent_sound_kind: AtomicU8::new(ClickSound::Wood.as_code()),
             click_cycle: ClickCycle::new(),
             click_subdivision_code: AtomicU8::new(1), // Default 1/4 quarter notes
             fine_trim_micros: AtomicI32::new(0),
@@ -392,7 +397,7 @@ impl SharedParams {
             Ordering::Relaxed,
         );
         self.set_channel_mode_str(&cfg.channel_mode);
-        self.set_sound_str(&cfg.sound_type);
+        self.set_sounds(Some(&cfg.sound_type), cfg.accent_sound.as_deref());
         // Always reset first so a malformed Start config never leaks a previous session's cycle.
         self.click_cycle.set(&[]);
         if let Some(ref pulses) = cfg.click_pulses {
@@ -464,13 +469,24 @@ impl SharedParams {
         self.channel_mode_code.store(code, Ordering::Relaxed);
     }
 
-    fn set_sound_str(&self, sound: &str) {
-        let code = match sound {
-            "synth" => 1,
-            "cowbell" => 2,
-            _ => 0,
-        };
-        self.sound_kind.store(code, Ordering::Relaxed);
+    fn set_sounds(&self, sound: Option<&str>, accent: Option<&str>) {
+        let normal = sound.map(|key| ClickSound::from_web_key(key).unwrap_or_default());
+        if let Some(voice) = normal {
+            self.sound_kind.store(voice.as_code(), Ordering::Relaxed);
+        }
+        // Legacy clients send only soundType. Keep those accents linked to the beat.
+        if let Some(voice) = accent.and_then(ClickSound::from_web_key).or(normal) {
+            self.accent_sound_kind
+                .store(voice.as_code(), Ordering::Relaxed);
+        }
+    }
+
+    fn sound_for_tier(&self, tier: u8) -> u8 {
+        if tier == 2 {
+            self.accent_sound_kind.load(Ordering::Relaxed)
+        } else {
+            self.sound_kind.load(Ordering::Relaxed)
+        }
     }
 
     fn set_click_subdivision_str(&self, sub: &str) {
@@ -682,9 +698,8 @@ impl CoreAudioEngine {
                 running.channel_mode.clone_from(mode);
             }
         }
-        if let Some(ref sound) = patch.sound_type {
-            self.params.set_sound_str(sound);
-        }
+        self.params
+            .set_sounds(patch.sound_type.as_deref(), patch.accent_sound.as_deref());
         if let Some(ref pulses) = patch.click_pulses {
             self.params.click_cycle.set(pulses);
         }
@@ -1830,7 +1845,6 @@ where
 
                 let playing = params.rhythm_running();
                 let bpm = f64::from(params.bpm.load(Ordering::Relaxed).max(30));
-                let sound_kind = params.sound_kind.load(Ordering::Relaxed);
                 let click_sub_code = params.click_subdivision_code.load(Ordering::Relaxed);
                 let bar_dur_sec = (60.0 / bpm) * 4.0;
                 let samples_per_tick = bar_dur_sec * sr / f64::from(TICKS_PER_BAR);
@@ -1873,7 +1887,7 @@ where
                         return;
                     };
                     if let Some(tier) = params.click_cycle.tier(bar_index, tick, click_sub_code) {
-                        voice.trigger_click(sr_f32, tier, sound_kind);
+                        voice.trigger_click(sr_f32, tier, params.sound_for_tier(tier));
                     }
                     let Some(slot_in_bar) = grade_slot(tick) else {
                         return;
@@ -2079,6 +2093,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn web_sound_keys_select_the_matching_native_voice_and_fall_back_to_wood() {
+        let params = SharedParams::new();
+        for &sound in ClickSound::ALL {
+            params.set_sounds(Some(sound.web_key()), None);
+            assert_eq!(params.sound_for_tier(1), sound.as_code());
+            assert_eq!(params.sound_for_tier(2), sound.as_code());
+        }
+        params.set_sounds(Some("unknown"), None);
+        assert_eq!(params.sound_for_tier(1), ClickSound::Wood.as_code());
+    }
+
+    #[test]
+    fn only_accented_pulses_use_the_second_voice() {
+        let params = SharedParams::new();
+        params.set_sounds(Some("clave-low"), Some("clave-african"));
+        params.set_sounds(None, None);
+        assert_eq!(params.sound_for_tier(0), ClickSound::ClaveLow.as_code());
+        assert_eq!(params.sound_for_tier(1), ClickSound::ClaveLow.as_code());
+        assert_eq!(params.sound_for_tier(2), ClickSound::ClaveAfrican.as_code());
+        params.set_sounds(None, Some("clave-warm"));
+        assert_eq!(params.sound_for_tier(2), ClickSound::ClaveWarm.as_code());
+        params.set_sounds(Some("clave-low"), None);
+        assert_eq!(params.sound_for_tier(2), ClickSound::ClaveLow.as_code());
+    }
+
+    #[test]
     fn recovery_preserves_tempo_and_muted_downbeat_and_honors_a_stop() {
         let params = SharedParams::new();
         let mut pattern = [0; TICKS_PER_BAR as usize];
@@ -2170,6 +2210,7 @@ mod tests {
             bpm: 120,
             threshold: 0.045,
             sound_type: String::from("woodblock"),
+            accent_sound: None,
             fine_trim_ms: 0.0,
             click_subdivision: Some(String::from("1/4")),
             click_pulses: Some(vec![99]),
@@ -2311,6 +2352,7 @@ mod tests {
             bpm: 120,
             threshold: f32::NAN,
             sound_type: "wood".to_string(),
+            accent_sound: None,
             fine_trim_ms: f64::NAN,
             click_subdivision: None,
             click_pulses: None,

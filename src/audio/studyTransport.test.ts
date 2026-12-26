@@ -47,6 +47,62 @@ describe('single study clock', () => {
     vi.useRealTimers();
   });
 
+  it('follows accent edits and relinks future clicks without restarting a ramp', () => {
+    const ramp = { startBpm: 120, targetBpm: 240, stepBpm: 120, every: 1, unit: 'bars' as const };
+    const pattern = { ...makeMetronome('guitar', 'Click', 'clave-low', 'clave-african'), ramp,
+      note: 'eighth' as const, accent: 'bar' as const, overrides: { '4/4': { 12: 'off', 36: 'accent' } } as const };
+    const score = { ...study, metronome: pattern };
+    const transport = playStudy(score, undefined, { ...options, metronomeAccentSound: 'synth' }, vi.fn(), vi.fn());
+    vi.advanceTimersByTime(4000);
+    const bar = ['clave-african', 'clave-low', 'clave-african', ...Array(4).fill('clave-low')];
+    expect(clicks().map(call => call[4])).toEqual([...bar, ...bar, 'clave-african']);
+    transport.setMix({ ...score, metronome: { ...pattern, accentSound: undefined } });
+    vi.advanceTimersByTime(400);
+    expect(audibleFrom(4000)).toEqual([[4080, 'clave-low'], [4330, 'clave-low'], [4455, 'clave-low']]);
+    transport.stop();
+  });
+
+  it('counts in once, steps after played bars and publishes the new BPM on the output clock', () => {
+    output.delay = .15;
+    const ramp = { startBpm: 120, targetBpm: 240, stepBpm: 120, every: 2, unit: 'bars' as const };
+    const frame = vi.fn<(cursor: Cursor) => void>();
+    const transport = playStudy({ ...study, metronome: { ...metronome, ramp } }, undefined, options, frame, vi.fn());
+    vi.advanceTimersByTime(6100);
+    // The first faster bar has been queued but hasn't reached the speakers.
+    expect(times()).toEqual([80,580,1080,1580, 2080,2580,3080,3580, 4080,4580,5080,5580, 6080]);
+    expect(frame.mock.calls.at(-1)![0]).toMatchObject({ pass: 1, beat: 3 });
+    vi.advanceTimersByTime(160);
+    expect(frame.mock.calls.at(-1)![0]).toMatchObject({ pass: 2, beat: 0, timeline: { duration: 1 } });
+    expect(frame.mock.calls.filter(([c]) => c.count)).toHaveLength(4);
+    vi.advanceTimersByTime(1800);
+    expect(times().slice(-9)).toEqual([6080,6330,6580,6830, 7080,7330,7580,7830, 8080]);
+    transport.stop();
+  });
+
+  it('ramps a complete TAB range with inherited tempi, player speed, ties and an in-place resume', () => {
+    const score = { ...study, countIn: 0, meters: Array(3).fill(study.meters[0]) };
+    const tab = blankTab(score, 'Range');
+    tab.bars[0]!.bpm = 60;
+    tab.bars[2]!.bpm = 120;
+    const ramp = { startBpm: 120, targetBpm: 240, stepBpm: 120, every: 1, unit: 'loops' as const };
+    const transport = playStudy({ ...score, bpm: 60, tab, metronome: { ...metronome, ramp } },
+      { from: 1, to: 2 }, options, vi.fn(), vi.fn());
+    // At half speed the inherited 60 and written 120 take eight and four seconds.
+    expect(tabAudio.configure.mock.calls[0]![0].studyBarSeconds).toEqual(new Map([[1, 8], [2, 4]]));
+    vi.advanceTimersByTime(12200);
+    expect(tabAudio.syncStudyPass.mock.calls[0]![1]).toEqual(new Map([[1, 4], [2, 2]]));
+    expect(times()).toEqual([80,2080,4080,6080, 8080,9080,10080,11080, 12080]);
+    transport.pause();
+    vi.advanceTimersByTime(1000);
+    transport.resume();
+    vi.advanceTimersByTime(4500);
+    expect(times().slice(-5)).toEqual([14160,15160,16160,17160,17660]);
+    const firstColumns = tabAudio.playStudyColumn.mock.calls.filter(([, col]) => !col.stepInBar);
+    expect(firstColumns.map(([, , time, seconds]) => [Math.round(1000 * time), seconds]))
+      .toEqual([[80, .5], [8080, .25], [12080, .25], [17160, .125]]);
+    transport.stop();
+  });
+
   it('keeps the selected bar and its tempo when looping, transposing and resuming', () => {
     const score = { ...study, countIn: 0, rotation: 1, meters: Array(3).fill(study.meters[0]) };
     const tab = blankTab(score, 'Loop');

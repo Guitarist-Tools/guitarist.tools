@@ -352,7 +352,8 @@ test('reader remembers the mix and tempo across parts without editing the tab', 
   const click = page.getByRole('switch', { name: 'Click' });
   const backing = page.getByRole('switch', { name: 'Play backing' });
   const panel = button(page, 'Metronome');
-  const sound = page.getByRole('radiogroup', { name: 'Metronome sound' });
+  const sound = page.getByRole('combobox', { name: 'Normal', exact: true });
+  const accent = page.getByRole('combobox', { name: 'Accent', exact: true });
   const tempo = page.getByRole('spinbutton', { name: /Tempo/ });
   await expect(click).toBeChecked();
   await expect(backing).toBeChecked();
@@ -365,7 +366,8 @@ test('reader remembers the mix and tempo across parts without editing the tab', 
   await expect(click).not.toBeChecked();
   await tempo.fill('92');
   await tempo.press('Enter');
-  await sound.getByRole('radio', { name: 'Bell' }).click();
+  await sound.selectOption('cowbell');
+  await accent.selectOption('clave-warm');
   await page.getByLabel('Note value').selectOption('eighth');
   await page.getByLabel('Accent pattern').selectOption('none');
   await page.locator('[data-tick="12"]').click();
@@ -390,7 +392,8 @@ test('reader remembers the mix and tempo across parts without editing the tab', 
   await expect(button(page, '75%')).toHaveAttribute('aria-pressed', 'true');
   await expect(panel).toHaveAttribute('aria-expanded', 'false');
   await panel.click();
-  await expect(sound.getByRole('radio', { name: 'Bell' })).toBeChecked();
+  await expect(sound).toHaveValue('cowbell');
+  await expect(accent).toHaveValue('clave-warm');
   await expect(page.locator('[data-tick="12"]')).toHaveAttribute('data-state', 'accent');
   expect(await score()).toBe(original);
   await gotoAppRoute(page, '#/tabs?tab=second&view=read');
@@ -399,7 +402,8 @@ test('reader remembers the mix and tempo across parts without editing the tab', 
   await gotoAppRoute(page, '#/tabs?tab=reader&view=read');
   await panel.click();
   await button(page, 'Reset practice settings').click();
-  await expect(sound.getByRole('radio', { name: 'Wood' })).toBeChecked();
+  await expect(sound).toHaveValue('woodblock');
+  await expect(accent).toHaveValue('');
   await expect(tempo).toHaveValue('60');
   await expect(backing).toBeChecked();
   await expect(click).toBeChecked();
@@ -497,6 +501,10 @@ test.describe('phone reader', () => {
       await button(page, 'Controls').tap();
       await page.getByText('Click', { exact: true }).tap();
       await button(page, 'Metronome').tap();
+      await page.getByRole('combobox', { name: 'Normal', exact: true }).selectOption('clave-low');
+      const tone = page.getByRole('combobox', { name: 'Accent', exact: true });
+      await tone.selectOption('clave-meinl');
+      await expect(tone).toHaveValue('clave-meinl');
       const field = page.getByRole('textbox', { name: 'Accent groups' });
       const help = button(page, 'Accent groups help');
       const tip = page.getByRole('tooltip');

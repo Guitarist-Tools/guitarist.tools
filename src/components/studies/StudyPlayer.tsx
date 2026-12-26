@@ -10,6 +10,7 @@ import { buildVariationRows, createVariationPlan, withVariations, type Variation
 import { formatChordNote, formatFretTab } from '../../domain/chordCatalog';
 import { makeMetronome, type Fraction, type MetronomeMaterial, type Pulse, type Study } from '../../domain/studies';
 import { isBlankStudy } from '../../domain/studyModules';
+import { rampBpmAt, secondsToRampTarget, studyRampProgress, withRampStart } from '../../domain/studyTempoRamp';
 import { clickBars, resolveStudy, selectedTones, studyMeterAt, ticks, type StudyRange, type StudyTimeline } from '../../domain/studyTimeline';
 import { resolveStudyBarCounter } from '../../domain/tabBars';
 import type { TabBar } from '../../domain/tabModel';
@@ -40,6 +41,7 @@ import { VariationControls } from './VariationControls';
 import { ChordTab } from './ChordTab';
 import styles from './Study.module.css';
 import { StudyMetronome } from './StudyMetronome';
+import { StudyRampControls } from './StudyRampControls';
 import { StudyTabScoreCard } from './StudyTabScoreCard';
 import { StudyTempo } from './StudyTempo';
 import { MobileStudyControlsPanel, StudyToolbar } from './StudyToolbar';
@@ -227,6 +229,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     setPortraitControlsOpen((prev) => !prev);
   }, []);
   const [practiceOverride, setPracticeOverride] = useState<{ revision: string; pattern: MetronomeMaterial }>();
+  const [rampStep, setRampStep] = useState(0);
   const [clickOverride, setClickOverride] = useState<boolean>();
   const [backingOverride, setBackingOverride] = useState<boolean>();
   const [songRunning, setSongRunning] = useState(false);
@@ -286,14 +289,15 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   });
 
   // Opening the pattern does not create a module, change the mix or switch playback engines.
-  const useDirectEngine = canUseDirectTabEngine(source, Boolean(source.metronome && !readerTabId));
+  const practicePattern = practiceOverride?.revision === source.revision ? practiceOverride.pattern : undefined;
+  const useDirectEngine = canUseDirectTabEngine(source, Boolean((source.metronome || practicePattern?.ramp) && !readerTabId));
   const defaultPattern = useMemo<MetronomeMaterial>(() => ({
-    ...makeMetronome(source.instrument, t('tools.metronome'), data.metronomeSound),
+    ...makeMetronome(source.instrument, t('tools.metronome'), data.metronomeSound,
+      readerSettings?.metronome ? undefined : data.metronomeAccentSound),
     accent: useDirectEngine ? 'bar' : 'group',
     ...readerSettings?.metronome,
     groupsByMeter: readerSettings?.groupsByMeter,
-  }), [data.metronomeSound, readerSettings?.groupsByMeter, readerSettings?.metronome, source.instrument, t, useDirectEngine]);
-  const practicePattern = practiceOverride?.revision === source.revision ? practiceOverride.pattern : undefined;
+  }), [data.metronomeSound, data.metronomeAccentSound, readerSettings?.groupsByMeter, readerSettings?.metronome, source.instrument, t, useDirectEngine]);
   const setPracticePattern = useCallback(
     (next?: MetronomeMaterial) =>
       setPracticeOverride(next ? { revision: source.revision, pattern: next } : undefined),
@@ -325,7 +329,21 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const backing = readerSettings?.backing ?? backingOverride ?? source.backing;
   const blank = isBlankStudy(source);
   const empty = blank && clickOverride === undefined;
-  const tempo = readerSettings?.bpm ?? override ?? bpm ?? study.bpm;
+  // A routine's block tempo overrides the saved start, until a local ramp edit.
+  const ramp = useMemo(() => {
+    const saved = metronome.ramp;
+    if (!saved || readerTabId) return;
+    return bpm !== undefined && saved === source.metronome?.ramp && bpm !== saved.startBpm
+      ? withRampStart(saved, bpm) : saved;
+  }, [metronome.ramp, bpm, source.metronome?.ramp, readerTabId]);
+  const playbackPattern = useMemo(() => {
+    if (!ramp || (!rampStep && ramp === metronome.ramp)) return metronome;
+    return { ...metronome, ramp: { ...ramp, startBpm: rampBpmAt(ramp, rampStep) } };
+  }, [metronome, ramp, rampStep]);
+  const launchTempo = playbackPattern.ramp?.startBpm ?? readerSettings?.bpm ?? override ?? bpm ?? study.bpm;
+  const progress = playbackPattern.ramp && cursor && studyRampProgress(playbackPattern.ramp,
+    cursor.pass, cursor.bar - cursor.timeline.bars[0]!.index, cursor.timeline.bars.length);
+  const tempo = progress?.bpm ?? launchTempo;
   const speed = readerSettings?.speed ?? sessionSpeed;
   const clampedTempo = Math.max(20, Math.min(400, tempo));
   const effectiveTempo = clampedTempo * speed / 100;
@@ -333,10 +351,16 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const countInBars = readerSettings?.countIn ??
     (countInOverride?.base === source.countIn ? countInOverride.bars : source.countIn);
 
+  const changeRamp = useCallback((next: MetronomeMaterial['ramp']) => {
+    setRampStep(0);
+    (onMetronomeChange ?? setPracticePattern)({ ...metronome, ramp: next });
+  }, [onMetronomeChange, setPracticePattern, metronome]);
+
   const changeTempo = useCallback((value: number) => {
     if (readerTabId) patchReader({ bpm: value });
+    else if (ramp) changeRamp(withRampStart(ramp, value));
     else setOverride(value);
-  }, [patchReader, readerTabId]);
+  }, [patchReader, readerTabId, ramp, changeRamp]);
 
   const changeSpeed = useCallback((value: number, dragging = false) => {
     if (readerTabId) patchReader({ speed: value }, dragging);
@@ -354,9 +378,10 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     else setCountInOverride({ base: source.countIn, bars });
   }, [countInBars, patchReader, readerTabId, source.countIn]);
 
+  // The exercise clock plays whole bars. Preserve the finer selection for direct TAB playback.
   const effectiveLoopRange = useMemo<TabLoopRange | null>(
-    () => (looping && tab ? clampTabLoopRange(tab.bars, loopRange) : null),
-    [loopRange, looping, tab],
+    () => (looping && tab ? clampTabLoopRange(tab.bars, loopRange, !useDirectEngine) : null),
+    [loopRange, looping, tab, useDirectEngine],
   );
   const bounded = useMemo<StudyRange | undefined>(
     () => (tab ? toStudyBarRange(tab.bars, effectiveLoopRange) : undefined),
@@ -385,6 +410,9 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const timelineRange = useDirectEngine ? undefined : bounded;
   const initial = useMemo(() => withVariations(study, resolveStudy(study, 0, timelineRange), prepared),
     [study, timelineRange, prepared]);
+  const secondsToTarget = useMemo(() => playbackPattern.ramp &&
+    secondsToRampTarget(study, initial.bars, playbackPattern.ramp, speed, looping),
+  [study, initial.bars, playbackPattern.ramp, speed, looping]);
   const readerPractice = useMemo(() => useDirectEngine ? {
     sourceBpm: source.tab?.bpm ?? source.bpm,
     quartersPerBeat: 4 * source.beat[0] / source.beat[1],
@@ -405,6 +433,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     loopRange: effectiveLoopRange,
     pedalboard: readerTabId ? resolveTabPlaybackRig(data, source.instrument, playbackRig) : data.pedalboard,
     metronomeSound: metronome.sound,
+    metronomeAccentSound: metronome.accentSound,
     readerPractice,
     skipCountInOnSeek: Boolean(readerTabId),
     backingEnabled: backing,
@@ -451,8 +480,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   );
 
   useEffect(() => {
-    transport.current?.setMix({ click, backing, metronome, countIn: countInBars });
-  }, [click, backing, metronome, countInBars]);
+    transport.current?.setMix({ click, backing, metronome: playbackPattern, countIn: countInBars });
+  }, [click, backing, playbackPattern, countInBars]);
 
   useLayoutEffect(() => {
     if (!restoreMetronomeFocus.current) return;
@@ -467,6 +496,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     transport.current?.stop();
     transport.current = undefined;
     setPaused(false);
+    setRampStep(0);
     if (capture) stopHarmonic(performance.now());
     setLivePlan(undefined);
     setStudyPlaying(undefined);
@@ -493,6 +523,12 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const from = bounded?.from ?? 0;
   const to = bounded?.to ?? (tab?.bars.length ?? 1) - 1;
 
+  // Stop clears the display cursor before the activity tracker flushes this run.
+  const lastRampTempo = useRef(effectiveTempo);
+  useEffect(() => {
+    if (ramp && cursor && !cursor.count) lastRampTempo.current = effectiveTempo;
+  }, [ramp, cursor, effectiveTempo]);
+
   usePracticeActivityTracker({
     isActive: !isSongOnly && running && (useDirectEngine ? directCursor?.count === undefined && Boolean(directCursor) : cursor?.count === undefined && Boolean(cursor)),
     spec: preview || isSongOnly ? null : activitySource === 'tab' ? {
@@ -506,9 +542,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       category: study.tab || study.melody ? 'lead' : study.harmony ? 'chords' : study.scale ? 'fretboard' : 'rhythm',
       ...workoutContext,
     },
-    sessionKey: [study.id, study.revision, workoutContext?.workoutId, tempo, speed, from, to, looping, capture].join(':'),
+    sessionKey: [study.id, study.revision, workoutContext?.workoutId, launchTempo, speed, from, to, looping, capture,
+      ramp?.targetBpm, ramp?.stepBpm, ramp?.every, ramp?.unit].join(':'),
     getMetrics: () => ({
-      bpm: effectiveTempo, speedPct: speed, usedLoop: looping, completedCycles: cycles.current,
+      bpm: ramp ? lastRampTempo.current : effectiveTempo, speedPct: speed, usedLoop: looping, completedCycles: cycles.current,
+      usedSpeedRamp: !!ramp,
       studyRevision: study.revision, usedGuitarInput: capture, harmonicSummary: capture ? read() : undefined,
     }),
     onSessionReset: () => { cycles.current = 0; reset(Boolean(transport.current) || directTab.isPlaying); },
@@ -533,7 +571,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
         return;
       }
       priorPass.current = 0;
-      transport.current = playStudy({ ...source, bpm: effectiveTempo, countIn: countInBars, loop: looping, click, backing, metronome }, bounded, data, frame => {
+      transport.current = playStudy({ ...source, bpm: effectiveTempo, countIn: countInBars, loop: looping, click, backing, metronome: playbackPattern }, bounded, data, frame => {
         cycles.current += frame.pass - priorPass.current;
         priorPass.current = frame.pass;
         setCursor(prev => (
@@ -561,7 +599,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       finishStudyPlayback();
       setError(true);
     }
-  }, [backing, blank, bounded, capture, chord, click, countInBars, data, directTab, effectiveTempo, finishStudyPlayback, isSongOnly, looping, metronome, onPlayingChange, paused, prepared, source, useDirectEngine]);
+  }, [backing, blank, bounded, capture, chord, click, countInBars, data, directTab, effectiveTempo, finishStudyPlayback, isSongOnly, looping, metronome, onPlayingChange, paused, playbackPattern, prepared, source, useDirectEngine]);
 
   const pausePlayback = useCallback(() => {
     if (isSongOnly) {
@@ -688,8 +726,9 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
 
   const handleResetMetronome = useCallback(() => {
     restoreMetronomeFocus.current = true;
+    if (!studyPlaying) setRampStep(0);
     setPracticePattern(undefined);
-  }, [setPracticePattern]);
+  }, [setPracticePattern, studyPlaying]);
 
   const handleVariationCyclesChange = useCallback(
     (cycles?: number) => setVariationOverride({ revision: study.revision, cycles }),
@@ -701,8 +740,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     [],
   );
 
-  const changeReaderPattern = useCallback(({ sound, note, accent, overrides, groupsByMeter }: MetronomeMaterial) => {
-    patchReader({ groupsByMeter, metronome: { sound, note, accent, overrides } });
+  const changeReaderPattern = useCallback(({ sound, accentSound, note, accent, overrides, groupsByMeter }: MetronomeMaterial) => {
+    patchReader({ groupsByMeter, metronome: { sound, accentSound, note, accent, overrides } });
   }, [patchReader]);
   const handleMetronomePatternChange = readerTabId ? changeReaderPattern : onMetronomeChange ?? setPracticePattern;
 
@@ -800,10 +839,10 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const hasBackingSource = Boolean(tab || study.harmony || study.rhythm || study.melody);
   const tempoDisabled = isPlaying && !useDirectEngine;
   const tempoInput = useMemo(
-    () => <MetronomeTempoControls bpm={tempo} bounds={{ min: 20, max: 400 }}
+    () => <MetronomeTempoControls bpm={tempo} bounds={{ min: 20, max: ramp ? 399 : 400 }}
       disabled={tempoDisabled} onBpmChange={changeTempo}
       readout={<StudyTempo beat={study.beat} value={tempo} disabled={tempoDisabled} onChange={changeTempo} />} />,
-    [changeTempo, study.beat, tempo, tempoDisabled],
+    [changeTempo, study.beat, tempo, tempoDisabled, ramp],
   );
 
   const handleCreateExerciseClick = useCallback(() => {
@@ -1006,10 +1045,14 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           </Button>
         ) : practicePattern && (
           <Button variant="ghost" size="sm" icon="restart_alt"
+            disabled={isPlaying && practicePattern.ramp !== source.metronome?.ramp}
             aria-label={t('common.reset') + ' · ' + t('tools.metronome')}
             onClick={handleResetMetronome}>{t('common.reset')}</Button>
         )}
       </StudyMetronome>
+      {!readerTabId && !onMetronomeChange && <StudyRampControls ramp={ramp} bpm={tempo}
+        playing={isPlaying} completed={progress?.completed} secondsToTarget={secondsToTarget}
+        onSeek={setRampStep} onChange={changeRamp} />}
     </div>
   ) : null;
 

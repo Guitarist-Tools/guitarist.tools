@@ -7,10 +7,10 @@ import { resolveWorkoutStudy, studyWidget } from './studyWorkouts';
 import { getDefaultTuningForStringCount, getTuningConfigByPresetId, setTuningStringMidi } from './tuning';
 import { resolveWorkspaceMode } from './modes/specs';
 import {
-  deleteStudy, duplicateStudy, getStudies, makeRhythm, mergeStudies, newStudy, normalizeStudies,
+  deleteStudy, duplicateStudy, getStudies, makeMetronome, makeRhythm, mergeStudies, newStudy, normalizeStudies,
   reviseStudy, studyCollection, validateMaterial, validateStudy, type Study,
 } from './studies';
-import { resolveStudy, selectedTones } from './studyTimeline';
+import { resolveStudy, selectedTones, studyBarFrames } from './studyTimeline';
 import type { TranslateFn } from '../i18n/useI18n';
 
 const t: TranslateFn = key => en[key];
@@ -130,6 +130,35 @@ describe('composition model', () => {
     const tab = structuredClone(guitar[4]!.tab!);
     tab.bars[0]!.columns[0]!.notes[0]!.stringIndex = 10;
     expect(validateMaterial(tab)).toBe(false);
+  });
+});
+
+describe('exercise tempo ramp', () => {
+  const ramp = { startBpm: 60, targetBpm: 120, stepBpm: 7, every: 4, unit: 'bars' as const };
+  const metronome = { ...makeMetronome('guitar', 'Ramp', 'woodblock'), ramp };
+
+  it('aligns grouped clicks and sustained backing across mixed meters and tempo changes', () => {
+    const pattern = { ...metronome, ramp: { ...ramp, every: 1, stepBpm: 60 } };
+    const rhythm = makeRhythm(draft, 'Hold', 8, [1, 8]);
+    rhythm.steps[7]!.action = 'tie';
+    const pass = resolveStudy({ ...draft, bpm: 60, rhythm, metronome: pattern, meters: [
+      { beats: 7, unit: 8, groups: [3, 2, 2] }, { beats: 5, unit: 8, groups: [3, 2] },
+    ] });
+    const frames = pass.bars.flatMap((_, i) => studyBarFrames(pass, i, pattern));
+    expect(frames.filter(f => f.click === 2).map(f => f.at)).toEqual(
+      [0, 1.5, 2.5, 3.5, 4.25].map(t => expect.closeTo(t, 9)));
+    expect(frames.find(f => f.pulse === 6)?.duration).toBeCloseTo(.75);
+    expect(frames.find(f => f.bar === 1 && f.attack)?.duration).toBeCloseTo(.25);
+    expect(pass.duration).toBeCloseTo(4.75);
+  });
+
+  it('uses the next pass tempo for a tie over the loop boundary', () => {
+    const rhythm = makeRhythm(draft, 'Hold', 4, [1, 4]);
+    rhythm.steps[0]!.action = 'tie';
+    const pattern = { ...metronome, ramp: { ...ramp, every: 1, stepBpm: 60 } };
+    const score = { ...draft, bpm: 60, rhythm, metronome: pattern };
+    expect(resolveStudy(score).frames.at(-1)?.duration).toBeCloseTo(1.5);
+    expect(resolveStudy(score, 1).frames.at(-1)?.duration).toBeCloseTo(1);
   });
 });
 

@@ -1,6 +1,7 @@
 use std::future::{Future, ready};
 use std::sync::{Arc, LazyLock, RwLock};
 
+use rig_core::metronome::ClickSound;
 use rmcp::ServerHandler;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ErrorData, Implementation,
@@ -380,6 +381,37 @@ fn tab_tools() -> [Tool; 4] {
     ]
 }
 
+fn click_sound_schema() -> Value {
+    let sounds: Vec<_> = ClickSound::ALL
+        .iter()
+        .map(|sound| sound.web_key())
+        .collect();
+    json!({"type": "string", "enum": sounds})
+}
+
+fn accent_sound_schema() -> Value {
+    json!({
+        "description": "Use this sound for accented pulses only. Set null to follow the normal sound.",
+        "anyOf": [click_sound_schema(), {"type": "null"}]
+    })
+}
+
+fn study_ramp_schema() -> Value {
+    json!({
+        "type": ["object", "null"],
+        "description": "Increase tempo after complete bars or loops, then hold targetBpm. Target must exceed startBpm. Set null to remove the ramp.",
+        "required": ["startBpm", "targetBpm", "stepBpm", "every", "unit"],
+        "properties": {
+            "startBpm": {"type": "integer", "minimum": 20, "maximum": 399},
+            "targetBpm": {"type": "integer", "minimum": 21, "maximum": 400},
+            "stepBpm": {"type": "integer", "minimum": 1, "maximum": 380},
+            "every": {"type": "integer", "minimum": 1, "maximum": 32},
+            "unit": {"enum": ["bars", "loops"]}
+        },
+        "additionalProperties": false
+    })
+}
+
 fn composition_definition(exercise: bool) -> Value {
     let rhythm = json!({
         "type": "array", "minItems": 1,
@@ -407,7 +439,9 @@ fn composition_definition(exercise: bool) -> Value {
                 "settings": {"type": "object", "description": "Scale Explorer settings from a scale material."},
                 "note": {"type": "string", "description": "Metronome subdivision, e.g. beat, quarter, eighth, eighth-triplet."},
                 "accent": {"description": "Metronome accents: group, bar, none, or an interval from 1 to 6."},
-                "sound": {"enum": ["woodblock", "synth", "cowbell"]},
+                "sound": click_sound_schema(),
+                "accentSound": accent_sound_schema(),
+                "ramp": study_ramp_schema(),
                 "overrides": {"type": "object", "description": "Pulse states by meter and tick (96 ticks per whole note)."},
                 "bars": {"type": "array", "description": "Full tab bars from read_material or read_exercise."},
                 "trackJobId": {"type": "string"},
@@ -437,7 +471,11 @@ fn composition_definition(exercise: bool) -> Value {
             "harmony": {"type": ["object","null"], "description": "Use sequenceId from list_materials and optional durations as whole-note fractions."},
             "melody": {"type": ["object","null"], "description": "Supply mode (notes, degrees, intervals, generate) and integer values."},
             "scale": {"type": ["object","null"], "description": "Provide Scale Explorer settings."},
-            "metronome": {"type": ["object","null"], "description": "Use {} for meter beats and group accents, or set note, accent, sound and overrides."},
+            "metronome": {
+                "type": ["object","null"],
+                "description": "Use {} for meter beats and group accents, or set note, accent, sound, accentSound, ramp and overrides.",
+                "properties": {"sound": click_sound_schema(), "accentSound": accent_sound_schema(), "ramp": study_ramp_schema()}
+            },
             "tab": {"type": ["object","null"], "description": "Use tabSource when importing. To vary a tab provide the full changed bars array."},
             "song": {"type": ["object","null"], "description": "Link a Songs Studio stem-mixer track, section, speed, loop and count-in."},
             "tones": {"type": "array", "description": "Chord degrees, e.g. [3,7]."},
@@ -610,7 +648,8 @@ fn metronome_tools() -> [Tool; 2] {
                 "minProperties": 1,
                 "properties": {
                     "bpm": {"type": "integer", "minimum": 30, "maximum": 300},
-                    "sound": {"type": "string", "enum": ["woodblock", "synth", "cowbell"]},
+                    "sound": click_sound_schema(),
+                    "accentSound": accent_sound_schema(),
                     "meter": {"type": "string", "enum": ["2/4", "3/4", "4/4", "5/4", "6/4", "7/4", "3/8", "6/8", "7/8", "9/8", "12/8"]},
                     "note": {"type": "string", "enum": ["half", "dotted-quarter", "quarter", "dotted-eighth", "eighth", "dotted-sixteenth", "eighth-triplet", "sixteenth", "sixteenth-triplet"]},
                     "accent": {

@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { MetronomeSoundPicker } from '../metronome/MetronomeControls';
 import { PulseControls } from '../metronome/StudioPulseEditor';
 import deck from '../metronome/MetronomeDeck.module.css';
+import { StudyRampControls } from './StudyRampControls';
 
 interface Props {
   value: MetronomeMaterial;
@@ -23,7 +24,6 @@ interface Props {
 }
 
 export const StudyMetronome = memo(function StudyMetronome({ value, meter, study, elapsedTicks, elapsedGroups, activeTick, expanded, onChange, disabled, hideSound, children }: Props) {
-  const { t } = useI18n();
   const tickStride = useMemo(() => studyTickStride(study, meter), [study, meter]);
   const pulses = useMemo(() => studyPulses(value, meter, elapsedTicks, elapsedGroups, tickStride),
     [value, meter, elapsedTicks, elapsedGroups, tickStride]);
@@ -35,8 +35,8 @@ export const StudyMetronome = memo(function StudyMetronome({ value, meter, study
       grouping={{ ...clickMeter(meter, value.groupsByMeter), overrides: value.overrides[meterKey(meter)] ?? {},
         onApply: (entry, target) => onChange(withStudyGroups(value, target, entry, study)) }}
       settings={!hideSound && <div>
-        {t('metronome.sound')}
-        <MetronomeSoundPicker value={value.sound} disabled={disabled} onChange={sound => onChange({ ...value, sound })} />
+        <MetronomeSoundPicker value={value.sound} accentSound={value.accentSound} disabled={disabled}
+          onChange={(sound, accentSound) => onChange({ ...value, sound, accentSound })} />
       </div>} />
   </div>;
 });
@@ -55,5 +55,7 @@ export function StudyMetronomeEditor({ study, value, onChange }: Pick<Props, 'va
       </select>
     </label>}
     <StudyMetronome study={study} value={value} meter={meter} onChange={onChange} expanded />
+    <StudyRampControls bpm={value.ramp?.startBpm ?? study.bpm} ramp={value.ramp}
+      onChange={ramp => onChange({ ...value, ramp })} />
   </>;
 }

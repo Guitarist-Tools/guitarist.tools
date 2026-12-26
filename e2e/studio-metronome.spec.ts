@@ -574,25 +574,29 @@ test('Bar downbeat re-accents touched cross-bar downbeats and cycling a dot back
   await page.keyboard.press('Escape');
 });
 
-test('Studio sound buttons follow keyboard focus and remember the default sound', async ({ page }) => {
+test('Studio keeps both voices on reload and only links them on request', async ({ page }) => {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/tools?tool=metronome');
-  const picker = page.getByRole('radiogroup', { name: 'Metronome sound' });
-  const sounds = picker.getByRole('radio');
-  await expect(sounds).toHaveText(['Wood', 'Click', 'Bell']);
-  const wood = sounds.nth(0);
-  const bell = sounds.nth(2);
-  await expect(wood).toBeChecked();
-  await wood.press('ArrowLeft');
-  await expect(bell).toBeFocused();
-  await expect(bell).toBeChecked();
-  await bell.press('Home');
-  await expect(wood).toBeChecked();
-  await wood.press('ArrowRight');
-  await expect(sounds.nth(1)).toBeFocused();
-  await expect(sounds.nth(1)).toBeChecked();
+  const picker = page.getByRole('group', { name: 'Metronome sound' });
+  const normal = picker.getByRole('combobox', { name: 'Normal', exact: true });
+  const accent = picker.getByRole('combobox', { name: 'Accent', exact: true });
+  const voices = ['Wood', 'Click', 'Bell', 'Clave Warm', 'Clave Low', 'African', 'Meinl'];
+  await expect(normal.locator('option')).toHaveText(voices);
+  await expect(accent.locator('option')).toHaveText(['Same as normal', ...voices]);
+  await expect(normal).toHaveValue('woodblock');
+  await expect(accent).toHaveValue('');
+  await normal.selectOption('clave-low');
+  await normal.press('Tab');
+  await expect(accent).toBeFocused();
+  await accent.selectOption('clave-african');
   await page.reload();
-  await expect(sounds.nth(1)).toBeChecked();
-  await expect(sounds.nth(1)).toHaveAttribute('tabindex', '0');
-  await expect(wood).toHaveAttribute('tabindex', '-1');
+  await expect(normal).toHaveValue('clave-low');
+  await expect(accent).toHaveValue('clave-african');
+  await normal.selectOption('clave-african');
+  await normal.selectOption('synth');
+  await expect(accent).toHaveValue('clave-african');
+  await accent.selectOption('');
+  await page.reload();
+  await expect(normal).toHaveValue('synth');
+  await expect(accent).toHaveValue('');
 });

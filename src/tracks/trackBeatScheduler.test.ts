@@ -19,9 +19,9 @@ function startClock(settings: Partial<SmartMetronomeSettings> = {}, rate = 1) {
     }),
     createWaveShaper: () => limiter,
   };
-  const clicks: { time: number; active: boolean; beat: boolean }[] = [];
-  vi.mocked(triggerMetronomeClick).mockImplementation((_ctx, _dest, time, _gain, _sound, _accent, beat) => {
-    const click = { time, active: true, beat };
+  const clicks: { time: number; active: boolean; beat: boolean; sound: string; accent: boolean }[] = [];
+  vi.mocked(triggerMetronomeClick).mockImplementation((_ctx, _dest, time, _gain, sound, accent, beat) => {
+    const click = { time, active: true, beat, sound, accent };
     clicks.push(click);
     return { disconnect: () => { click.active = false; } } as GainNode;
   });
@@ -50,6 +50,21 @@ afterEach(() => {
 });
 
 describe('TrackBeatScheduler', () => {
+  it('changes queued accents live, keeps the normal tone on subdivisions and can relink both tones', () => {
+    const { scheduler, initial, advance, audible } = startClock({ soundType: 'clave-low', subdivision: 2 });
+    scheduler.updateSettings({ ...initial, accentSound: 'clave-african' });
+    advance(800);
+    expect(audible().slice(0, 3)).toMatchObject([
+      { sound: 'clave-african', accent: true, beat: true },
+      { sound: 'clave-low', accent: false, beat: false },
+      { sound: 'clave-low', accent: false, beat: true },
+    ]);
+    scheduler.updateSettings(initial);
+    advance(100);
+    expect(audible().filter(c => c.accent).map(c => c.sound)).toEqual(['clave-african', 'clave-low']);
+    scheduler.stop();
+  });
+
   it('passes normal clicks through at unity and limits boosted peaks without compressor lookahead', () => {
     const { scheduler, initial, gain, limiter } = startClock();
     const output = (sample: number, level: number) =>

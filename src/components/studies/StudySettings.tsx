@@ -104,7 +104,7 @@ function Arrangement({ study, update }: FieldsProps) {
       } : undefined}
       change={m => update({ meters: meters.map((v, k) => k === i ? m : v) })} />)}
     <div className={styles.fieldGrid}>
-      <NumberField label={t('common.tempo') + ' (BPM)'} min={20} max={400} value={study.bpm} onChange={bpm => update({ bpm })}/>
+      <NumberField label={t('common.tempo') + ' (BPM)'} min={20} max={study.metronome?.ramp ? 399 : 400} value={study.bpm} onChange={bpm => update({ bpm })}/>
       <label className={styles.field}>
         <span>{t('study.beat')}</span>
         <select value={custom ? '' : beat.join('/')} onChange={e => {

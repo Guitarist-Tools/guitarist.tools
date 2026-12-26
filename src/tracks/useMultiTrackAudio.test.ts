@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as clickSynth from '../audio/clickSynth';
 import type { SmartMetronomeSettings, StemMetadata } from './types';
 
 type EffectEntry = {
@@ -255,6 +256,7 @@ function RenderMultiTrack(
   initialMixPreset?: import('../domain/trackStudioPrefs').TrackMixPreset,
   activeLoopRange: import('./trackLoopMath').TrackLoopRange | null = null,
   countInBars = 0,
+  metronome = METRONOME,
 ): MultiTrackAudioController {
   hookState.index = 0;
   hookState.effectIndex = 0;
@@ -263,7 +265,7 @@ function RenderMultiTrack(
     jobId,
     STEMS,
     [],
-    METRONOME,
+    metronome,
     activeLoopRange,
     countInBars,
     120,
@@ -429,6 +431,15 @@ describe('useMultiTrackAudio WebKit AudioWorklet & resume recovery', () => {
       true,
     );
     expect(ctx.starts).toHaveLength(1);
+  });
+
+  it('uses independent accent and normal tones during count-in with the song click off', async () => {
+    const clicks = vi.spyOn(clickSynth, 'triggerMetronomeClick');
+    const settings: SmartMetronomeSettings = { ...METRONOME, soundType: 'clave-low', accentSound: 'clave-african' };
+    RenderMultiTrack('countin-tones', undefined, null, 1, settings);
+    await vi.advanceTimersByTimeAsync(0);
+    RenderMultiTrack('countin-tones', undefined, null, 1, settings).play();
+    expect(clicks.mock.calls.map(call => call[4])).toEqual(['clave-african', 'clave-low', 'clave-low', 'clave-low']);
   });
 
   it('restarts count-in cleanly on pitch shift during count-in and schedules repeated loop Pass 2 with updated latency', async () => {

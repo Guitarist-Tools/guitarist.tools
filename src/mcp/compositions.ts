@@ -23,7 +23,7 @@ const materialFields = {
   melody: ['mode', 'values'],
   harmony: ['sequence', 'sequenceId', 'durations', 'source', 'showChordTab', 'voicingOptions', 'variationCycles'],
   scale: ['settings'],
-  metronome: ['note', 'accent', 'sound', 'overrides', 'groupsByMeter'],
+  metronome: ['note', 'accent', 'sound', 'accentSound', 'overrides', 'groupsByMeter', 'ramp'],
   tab: ['tuning', 'capo', 'bpm', 'bars', 'source'],
   song: ['trackJobId', 'strictTrackJobId', 'songTitle', 'artist', 'sourceBpm', 'playbackRate', 'sectionQuery', 'sectionRange', 'autoLoop', 'autoCountIn'],
 } as const;
@@ -120,7 +120,14 @@ function buildMaterial(context: ToolContext, input: Fields, base?: Material): Ma
     fields.settings = { ...defaults, ...settings };
   }
   let original = base;
-  if (name === 'metronome' && !base) original = makeMetronome(instrument, '', context.data.metronomeSound);
+  if (name === 'metronome') {
+    if (fields.accentSound === null) fields.accentSound = undefined;
+    if (fields.ramp === null) fields.ramp = undefined;
+    if (fields.ramp !== undefined) {
+      assertArgumentKeys(objectField(fields.ramp, 'ramp'), ['startBpm', 'targetBpm', 'stepBpm', 'every', 'unit']);
+    }
+    if (!base) original = makeMetronome(instrument, '', context.data.metronomeSound, context.data.metronomeAccentSound);
+  }
   if (name === 'song' && !base) original = makeSong(instrument, '');
   if (sequenceId !== undefined) {
     if (fields.sequence !== undefined) throw new McpToolError('Supply sequenceId or sequence.');
@@ -218,6 +225,7 @@ async function draft(
     if (fields.tab !== undefined) throw new McpToolError('Supply tabSource or definition.tab.');
     fields.tab = tab;
   }
+  const requestedBpm = fields.bpm;
   if (fields.tab && !base.tab) {
     const imported = fields.tab as TabMaterial;
     fields.tuning ??= imported.tuning;
@@ -232,6 +240,13 @@ async function draft(
     fields.click ??= !!fields.metronome;
   }
   const study = { ...base, ...fields, id, revision: base.revision };
+  if (study.metronome?.ramp) {
+    const { startBpm } = study.metronome.ramp;
+    if (requestedBpm !== undefined && requestedBpm !== startBpm) {
+      throw new McpToolError('Exercise bpm must match metronome.ramp.startBpm. Set the start tempo in the ramp.');
+    }
+    study.bpm = startBpm;
+  }
   if (fields.views === undefined) study.views = updatedViews(base, study);
   if (!validateStudy(study)) throw new McpToolError('Invalid exercise. Check title, tuning, meters, durations, display and playback fields.');
   return study;

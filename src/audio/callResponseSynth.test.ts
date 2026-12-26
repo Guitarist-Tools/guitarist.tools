@@ -43,6 +43,24 @@ it('anchors the response window to the audible click without shifting scheduled 
   round.cancel();
 });
 
+it('uses the split tones throughout the count-in, call and response unless a local pattern links them', () => {
+  const { ctx } = mockTransport();
+  const opts = {
+    ctx, bpm: 120, bars: 1, slots: [], accentSlots: [], includeCountIn: true,
+    clickEnabled: true, clickSound: 'clave-low', accentSound: 'clave-african',
+  } as const;
+  const clicks = vi.mocked(triggerMetronomeClick);
+  scheduleCallResponseCycle(opts).cancel();
+  expect(clicks.mock.calls.map(call => call[4])).toEqual(
+    Array(3).fill(['clave-african', 'clave-low', 'clave-low', 'clave-low']).flat(),
+  );
+  clicks.mockClear();
+  const silent = withStudyGroups(makeMetronome('guitar', 'Muted', 'clave-warm'),
+    { beats: 4, unit: 4, groups: [1, 1, 1, 1] }, '0');
+  scheduleCallResponseCycle({ ...opts, ctx: mockTransport().ctx, clickPattern: silent }).cancel();
+  expect(clicks.mock.calls.map(call => call[4])).toEqual(Array(4).fill('clave-warm'));
+});
+
 it('mutes the queued call and response independently of the count-in and keeps the triplet grid', () => {
   const { ctx, main, clicks } = mockTransport();
   const round = scheduleCallResponseCycle({

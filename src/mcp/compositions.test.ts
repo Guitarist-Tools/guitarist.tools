@@ -31,6 +31,35 @@ function harness(initial: Partial<PracticeData> = {}) {
 }
 
 describe('MCP study composition', () => {
+  it('saves the start tempo, validates the ramp and can remove it without losing the tone', async () => {
+    const { run } = harness();
+    const ramp = { startBpm: 60, targetBpm: 300, stepBpm: 50, every: 1, unit: 'bars' };
+    const definition = { title: 'Accelerate', metronome: { sound: 'clave-low', accentSound: 'clave-african', ramp } };
+    const saved = await run('create_exercise', { requestId: 'increasing', definition });
+    expect(saved).toMatchObject({ ...definition, bpm: 60 });
+    await expect(run('validate_exercise', { definition: { ...definition, bpm: 85 } })).rejects.toThrow(/startBpm/);
+    await expect(run('validate_exercise', {
+      definition: { ...definition, metronome: { ramp: { ...ramp, accuracy: 90 } } },
+    })).rejects.toThrow(/Unsupported arguments/);
+    for (const invalid of [{ startBpm: 19 }, { targetBpm: 60 }, { targetBpm: 401 }, { every: 0 },
+      { every: 33 }, { stepBpm: 0 }, { stepBpm: 1.5 }, { unit: 'seconds' }]) {
+      await expect(run('validate_exercise', {
+        definition: { ...definition, metronome: { ramp: { ...ramp, ...invalid } } },
+      })).rejects.toThrow(/Invalid metronome/);
+    }
+    const cleared = await run('edit_exercise', {
+      id: saved.id, expectedRevision: saved.revision, definition: { metronome: { ramp: null } },
+    });
+    expect(cleared.metronome?.sound).toBe('clave-low');
+    expect(cleared.metronome?.accentSound).toBe('clave-african');
+    expect(cleared.metronome?.ramp).toBeUndefined();
+    const linked = await run('edit_exercise', {
+      id: saved.id, expectedRevision: cleared.revision, definition: { metronome: { accentSound: null } },
+    });
+    expect(linked.metronome?.sound).toBe('clave-low');
+    expect(linked.metronome?.accentSound).toBeUndefined();
+  });
+
   it('excludes Classic presets and hidden studies from Advanced discovery and creation', async () => {
     const hidden = 'study-guitar-comping';
     const { run } = harness({ exerciseVisibility: [{ id: hidden, updatedAtIso: new Date().toISOString(), hidden: true }] });

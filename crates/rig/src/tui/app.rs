@@ -211,6 +211,7 @@ pub struct HitRegions {
     pub btn_metro_tap: Rect,
     pub btn_metro_sig: Rect,
     pub btn_metro_sound: Rect,
+    pub btn_metro_accent: Rect,
     pub btn_metro_vol: Rect,
     pub btn_tuner_strip: Rect,
 }
@@ -1761,6 +1762,16 @@ impl TuiApp {
                         .position(|&s| s == session.metronome.sound)
                         .unwrap_or(0);
                     session.metronome.sound = all[(idx + 1) % all.len()];
+                    session.metronome_dirty = true;
+                    return;
+                }
+                if rect_contains(self.hits.btn_metro_accent, x, y) {
+                    let all = ClickSound::ALL;
+                    let next = all
+                        .iter()
+                        .position(|&s| Some(s) == session.metronome.accent_sound)
+                        .map_or(0, |idx| idx + 1);
+                    session.metronome.accent_sound = all.get(next).copied();
                     session.metronome_dirty = true;
                     return;
                 }

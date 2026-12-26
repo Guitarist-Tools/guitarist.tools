@@ -230,7 +230,11 @@ export const GuideTones = memo(function GuideTones({ settings, bpm = 80, workout
 
   const start = () => {
     const ctx = getSharedAudioContext();
-    const engine = new MetronomeEngine({ tempo, soundType: clickPattern?.sound ?? data.metronomeSound });
+    const engine = new MetronomeEngine({
+      tempo,
+      soundType: clickPattern?.sound ?? data.metronomeSound,
+      accentSound: clickPattern ? clickPattern.accentSound : data.metronomeAccentSound,
+    });
     const bus = ctx.createGain();
     bus.gain.value = backing ? 1 : 0;
     bus.connect(ctx.destination);

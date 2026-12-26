@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { METRONOME_SOUNDS } from '../domain/types';
 import { triggerMetronomeClick } from './clickSynth';
 
 function audio() {
@@ -19,7 +20,7 @@ function audio() {
 }
 
 describe('shared metronome voices', () => {
-  it.each(['woodblock', 'synth', 'cowbell'] as const)('plays the native %s samples at their original rate', sound => {
+  it.each(METRONOME_SOUNDS)('plays the native %s samples at their original rate', sound => {
     const { ctx, createBufferSource, createBuffer } = audio();
     const peaks: number[] = [];
     for (const level of ['accent', 'beat', 'subdivision']) {

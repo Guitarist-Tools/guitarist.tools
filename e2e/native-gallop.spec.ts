@@ -22,14 +22,18 @@ test('native Gallop sends Studio pulses without changing sixteenth-note grading'
   await expect(button('Start')).toBeEnabled();
   await page.getByRole('main').press('Space');
   await expect(notes).toBeDisabled();
-  const sound = page.getByRole('radiogroup', { name: 'Metronome sound' });
+  const sound = page.getByRole('group', { name: 'Metronome sound' });
   await expect(sound).toHaveCount(1);
-  await expect(page.getByRole('combobox', { name: 'Metronome sound' })).toHaveCount(0);
-  await sound.getByRole('radio', { name: 'Bell' }).click();
-  await expect.poll(async () => (await getTauriInvocations(page))
+  await sound.getByRole('combobox', { name: 'Normal' }).selectOption('clave-meinl');
+  const accent = sound.getByRole('combobox', { name: 'Accent' });
+  await accent.selectOption('clave-african');
+  const lastSound = async () => (await getTauriInvocations(page))
     .filter(call => call.cmd === 'update_audio_params')
-    .map(call => (call.args?.patch as { soundType?: string })?.soundType)
-    .findLast(value => value !== undefined)).toBe('cowbell');
+    .map(call => call.args?.patch as { soundType?: string; accentSound?: string })
+    .findLast(patch => patch?.soundType !== undefined);
+  await expect.poll(lastSound).toMatchObject({ soundType: 'clave-meinl', accentSound: 'clave-african' });
+  await accent.selectOption('');
+  await expect.poll(lastSound).toMatchObject({ soundType: 'clave-meinl', accentSound: 'clave-meinl' });
   await expect(notes).toBeDisabled();
   await emitTauriEvent(page, 'rhythm:step', {
     slotInBar: 0, barIndex: 0, audioTime: 1, barStartTime: 1, barDurationSec: 2,

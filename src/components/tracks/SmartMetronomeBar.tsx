@@ -160,12 +160,16 @@ const BeatAudioControls = memo(function BeatAudioControls({
     <div className={styles.rightGroup}>
       <MetronomeVolume volume={settings.volume} onChange={volume => onSettingsChange({ volume })} />
       <div className={styles.controlField}>
-        <MetronomeSoundPicker value={settings.soundType} onChange={soundType => onSettingsChange({ soundType })} />
+        <MetronomeSoundPicker
+          value={settings.soundType}
+          accentSound={settings.accentSound}
+          onChange={(soundType, accentSound) => onSettingsChange({ soundType, accentSound })}
+        />
         <LevelResetButton
-          disabled={settings.soundType === DEFAULT_METRONOME_SOUND}
+          disabled={settings.soundType === DEFAULT_METRONOME_SOUND && !settings.accentSound}
           ariaLabel={t('songs.resetMetronomeSoundAria')}
           title={t('songs.resetMetronomeSoundAria')}
-          onReset={() => onSettingsChange({ soundType: DEFAULT_METRONOME_SOUND })}
+          onReset={() => onSettingsChange({ soundType: DEFAULT_METRONOME_SOUND, accentSound: undefined })}
         />
       </div>
 

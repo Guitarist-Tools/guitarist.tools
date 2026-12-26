@@ -9,6 +9,7 @@ import { MetronomeTempoControls } from '../metronome/MetronomeTempoControls';
 import { TrainerMetronome } from '../metronome/TrainerMetronome';
 import { playTrainerPulses, trainerPulseDisplay, type TrainerPulsePosition } from '../../audio/trainerPulse';
 import type { MetronomeMaterial } from '../../domain/studies';
+import { metronomeTone } from '../../domain/types';
 import { triggerMetronomeClick } from '../../audio/clickSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import {
@@ -176,6 +177,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
   const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
   const clickPatternRef = useRef(clickPattern);
   const soundRef = useRef(data.metronomeSound);
+  const accentSoundRef = useRef(data.metronomeAccentSound);
   const patternRef = useRef(pattern);
   const practiceModeRef = useRef(practiceMode);
   const chordSequenceRef = useRef(chordSequence);
@@ -205,6 +207,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
     bpmRef.current = bpm;
     clickPatternRef.current = clickPattern;
     soundRef.current = data.metronomeSound;
+    accentSoundRef.current = data.metronomeAccentSound;
     patternRef.current = pattern;
     practiceModeRef.current = practiceMode;
     chordSequenceRef.current = chordSequence;
@@ -434,7 +437,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
             clickBus,
             slotTime,
             0.6,
-            soundRef.current,
+            metronomeTone(soundRef.current, accentSoundRef.current, isAccent),
             isAccent,
             true,
           );

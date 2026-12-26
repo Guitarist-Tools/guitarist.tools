@@ -28,6 +28,12 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .rightGroup .controlField {
+    align-items: end;
+    min-inline-size: 0;
   }
 
   .powerBtn {

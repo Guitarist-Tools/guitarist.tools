@@ -42,7 +42,7 @@ export function PracticeMetronome({ initialBpm, onPlayingChange, onRegisterTrans
     Math.min(METRONOME_BPM_RANGE.max, initialBpm ?? tools.metronomeBpm)));
   const [pattern, setPattern] = useState(tools.metronomePattern);
   const [subdivision, setSubdivision] = useState(data.metronomeSubdivision);
-  const [sound, setSound] = useState(data.metronomeSound);
+  const [sound, setSound] = useState(() => ({ soundType: data.metronomeSound, accentSound: data.metronomeAccentSound }));
   const [preview] = useState(createPreviewController);
   useEffect(() => preview.stop, [preview]);
   const beginPreview = useCallback(() => {
@@ -69,7 +69,7 @@ export function PracticeMetronome({ initialBpm, onPlayingChange, onRegisterTrans
           bpm={bpm} onBpmChange={setBpm}
           studioPattern={pattern} onStudioPatternChange={setPattern}
           subdivision={subdivision} onSubdivisionChange={setSubdivision}
-          soundType={sound} onSoundChange={setSound}
+          {...sound} onSoundChange={(soundType, accentSound) => setSound({ soundType, accentSound })}
           onBeforeStart={preview.stop}
           onPlayingChange={onPlayingChange}
           onRegisterTransport={onRegisterTransport}

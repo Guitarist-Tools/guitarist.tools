@@ -2,9 +2,8 @@ import {
   METRONOME_BPM_RANGE, STUDIO_ACCENT_INTERVALS, STUDIO_METERS, STUDIO_NOTES,
   studioMeter, studioPulses, studioTempoNote, subdivisionForStudioNote, withStudioAccent, withStudioPulseState,
 } from '../domain/studioMetronome';
-import type { PracticeData } from '../domain/types';
+import { METRONOME_SOUNDS, type PracticeData } from '../domain/types';
 
-const sounds = ['woodblock', 'synth', 'cowbell'] as const;
 const accents = ['bar', 'none', ...STUDIO_ACCENT_INTERVALS] as const;
 const pulseStates = ['normal', 'accent', 'off'] as const;
 
@@ -13,13 +12,14 @@ export function getMetronome(data: PracticeData) {
   return {
     bpm: metronomeBpm,
     sound: data.metronomeSound,
+    accentSound: data.metronomeAccentSound ?? null,
     meter: pattern.meter,
     groups: studioMeter(pattern).groups,
     tempoNote: studioTempoNote(pattern.meter),
     note: pattern.note,
     accent: pattern.accent,
     pulses: studioPulses(pattern),
-    choices: { bpm: METRONOME_BPM_RANGE, sounds, meters: STUDIO_METERS, notes: STUDIO_NOTES, accents, pulseStates },
+    choices: { bpm: METRONOME_BPM_RANGE, sounds: METRONOME_SOUNDS, meters: STUDIO_METERS, notes: STUDIO_NOTES, accents, pulseStates },
   };
 }
 
@@ -31,7 +31,7 @@ function choice<T extends string | number>(value: unknown, options: readonly T[]
 
 export function setMetronome(data: PracticeData, args: Record<string, unknown>): PracticeData {
   const keys = Object.keys(args);
-  const allowed = ['bpm', 'sound', 'meter', 'note', 'accent', 'pulses', 'resetPulses'];
+  const allowed = ['bpm', 'sound', 'accentSound', 'meter', 'note', 'accent', 'pulses', 'resetPulses'];
   if (!keys.length || keys.some((field) => !allowed.includes(field))) {
     throw new Error(`Supply one or more metronome settings: ${allowed.join(', ')}.`);
   }
@@ -41,7 +41,9 @@ export function setMetronome(data: PracticeData, args: Record<string, unknown>):
   if (typeof bpm !== 'number' || !Number.isInteger(bpm) || bpm < min || bpm > max) {
     throw new Error(`bpm must be an integer from ${min} to ${max}.`);
   }
-  const sound = args.sound === undefined ? data.metronomeSound : choice(args.sound, sounds, 'sound');
+  const sound = args.sound === undefined ? data.metronomeSound : choice(args.sound, METRONOME_SOUNDS, 'sound');
+  const accentSound = args.accentSound === undefined ? data.metronomeAccentSound
+    : args.accentSound === null ? undefined : choice(args.accentSound, METRONOME_SOUNDS, 'accentSound');
   const current = tools.metronomePattern;
   const meter = args.meter === undefined ? current.meter : choice(args.meter, STUDIO_METERS, 'meter');
   const defaultNote = current.note === studioTempoNote(current.meter) ? studioTempoNote(meter) : current.note;
@@ -71,6 +73,7 @@ export function setMetronome(data: PracticeData, args: Record<string, unknown>):
   return {
     ...data,
     metronomeSound: sound,
+    metronomeAccentSound: accentSound,
     ...(shared ? {
       metronomeSubdivision: shared,
       trackStudio: { ...data.trackStudio, smartMetronomeSubdivision: shared },

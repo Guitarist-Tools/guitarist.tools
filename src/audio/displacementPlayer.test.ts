@@ -62,16 +62,20 @@ it('schedules 7/8 calls on the audio clock with silent responses, independent cl
   const { ctx, main, pulse, backing, advance } = mockTransport();
   const player = startDisplacementPlayer(
     { ...SEVEN_EIGHT_RIFF, mode: 'echo' }, 120, 'woodblock', false, new DisplacementScore(), vi.fn(),
+    undefined, true, 'clave-african',
   );
   expect(pulse.gain.value).toBe(0);
-  expect(triggerMetronomeClick).toHaveBeenCalledWith(ctx, main, expect.closeTo(0.08), 0.5, 'woodblock', true, true);
+  expect(triggerMetronomeClick).toHaveBeenCalledWith(ctx, main, expect.closeTo(0.08), 0.5, 'clave-african', true, true);
   player.setClick(true);
   expect(pulse.gain.value).toBe(1);
   advance(5300);
   const clicks = vi.mocked(triggerMetronomeClick).mock.calls;
   const guitar = vi.mocked(triggerCallGuitarChug).mock.calls;
   expect(clicks).toHaveLength(22);
-  clicks.forEach(([, , time], index) => expect(time).toBeCloseTo(0.08 + index * 0.25, 8));
+  clicks.forEach(([, , time, , tone, accent], index) => {
+    expect(time).toBeCloseTo(0.08 + index * 0.25, 8);
+    expect(tone).toBe(accent ? 'clave-african' : 'woodblock');
+  });
   expect(guitar).toHaveLength(9);
   expect(guitar[0]![2]).toBeCloseTo(1.83, 8);
   expect(guitar[8]![2]).toBeCloseTo(5.33, 8);

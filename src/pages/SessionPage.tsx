@@ -308,6 +308,7 @@ function ActiveBlockRunner({
       subdivision={subdivision}
       beatsPerBar={block.beatsPerBar}
       soundType={data.metronomeSound}
+      accentSound={data.metronomeAccentSound}
       enableSpaceShortcut={!playableBlockTrack}
       onBpmChange={handleBpmChange}
       onSubdivisionChange={(nextSub) => {

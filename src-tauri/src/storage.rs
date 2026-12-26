@@ -61,6 +61,7 @@ struct DataDirManifest {
 /// - `tracks-venv/` — local Python virtual environment for Track Extraction
 pub struct DesktopStorage {
     config_dir: PathBuf,
+    sync_config_dir: PathBuf,
     default_data_dir: PathBuf,
     active_data_dir: RwLock<PathBuf>,
     doc_lock: Mutex<()>,
@@ -91,6 +92,7 @@ impl DesktopStorage {
         let _ = read_practice_file(&initial_dir);
 
         Ok(Self {
+            sync_config_dir: config_dir.clone(),
             config_dir,
             default_data_dir,
             active_data_dir: RwLock::new(initial_dir),
@@ -99,8 +101,20 @@ impl DesktopStorage {
         })
     }
 
+    #[cfg(target_os = "windows")]
+    pub fn with_sync_config_dir(mut self, dir: PathBuf) -> Result<Self, String> {
+        fs::create_dir_all(&dir)
+            .map_err(|e| format!("Failed to create sync config directory: {e}"))?;
+        self.sync_config_dir = dir;
+        Ok(self)
+    }
+
     pub fn config_dir(&self) -> &Path {
         &self.config_dir
+    }
+
+    pub fn sync_config_dir(&self) -> &Path {
+        &self.sync_config_dir
     }
 
     pub const fn is_portable(&self) -> bool {
@@ -570,6 +584,10 @@ fn normalize_path_for_comparison(path: &Path) -> PathBuf {
     base
 }
 
+pub fn same_normalized_path(a: &Path, b: &Path) -> bool {
+    normalize_path_for_comparison(a) == normalize_path_for_comparison(b)
+}
+
 fn is_nested_or_parent_path(a: &Path, b: &Path) -> bool {
     a.starts_with(b) || b.starts_with(a)
 }
@@ -593,12 +611,7 @@ fn migrate_portable_data(from_dir: &Path, to_dir: &Path) -> Result<(), String> {
     {
         write_json_file(&destination, &practice)?;
     }
-    for filename in [
-        "studies.json",
-        "tab-library.json",
-        "audio-prefs.json",
-        "sync-config.json",
-    ] {
+    for filename in ["studies.json", "tab-library.json", "audio-prefs.json"] {
         let src = from_dir.join(filename);
         let dst = to_dir.join(filename);
         if src.is_file() && !dst.exists() {
@@ -832,7 +845,7 @@ mod tests {
     }
 
     #[test]
-    fn migrates_recordings_synced_tracks_sync_config_and_rejects_nested_paths() {
+    fn migrates_recordings_synced_tracks_excludes_sync_config_and_rejects_nested_paths() {
         let root = temp_test_dir("migrate-full-and-guard");
         let config_dir = root.join("config");
         let default_dir = root.join("data");
@@ -841,7 +854,7 @@ mod tests {
         let storage =
             DesktopStorage::new(config_dir, default_dir.clone(), false).expect("init storage");
 
-        // Seed recordings/, synced-tracks/, and sync-config.json
+        // Seed recordings/, synced-tracks/, and legacy sync-config.json with bearer tokens
         fs::create_dir_all(default_dir.join("recordings/take-1")).expect("mkdir recordings");
         fs::write(default_dir.join("recordings/recordings.json"), "[]").expect("write rec index");
         fs::write(default_dir.join("recordings/take-1/wet.wav"), b"RIFF").expect("write rec wav");
@@ -855,7 +868,7 @@ mod tests {
         .expect("write synced stem");
         fs::write(
             default_dir.join("sync-config.json"),
-            r#"{"pairedClients":["iPhone"]}"#,
+            r#"{"pairedClients":["iPhone"],"pairedToken":"secret"}"#,
         )
         .expect("write sync-config");
 
@@ -873,7 +886,7 @@ mod tests {
             .expect_err("parent directory migration must be rejected");
         assert!(parent_err.contains("nested or parent"), "err={parent_err}");
 
-        // Sibling destination migrates recordings/, synced-tracks/, and sync-config.json
+        // Sibling destination migrates recordings/ and synced-tracks/, but NEVER sync-config.json
         storage
             .set_custom_data_dir(Some(target_dir.to_string_lossy().to_string()), true)
             .expect("sibling migration succeeds");
@@ -885,7 +898,7 @@ mod tests {
                 .join("synced-tracks/song-1/stems/guitar.wav")
                 .is_file()
         );
-        assert!(target_dir.join("sync-config.json").is_file());
+        assert!(!target_dir.join("sync-config.json").exists());
 
         let _ = fs::remove_dir_all(&root);
     }

@@ -1071,11 +1071,36 @@ pub fn parse_host_and_pin(host_input: &str, pin_input: &str) -> (String, String)
 }
 
 pub fn read_sync_config(storage: &DesktopStorage) -> PersistedSyncConfig {
-    let path = storage.data_dir().join(SYNC_CONFIG_FILE);
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default()
+    let _lock = SYNC_CONFIG_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    read_sync_config_unlocked(storage)
+}
+
+fn read_sync_config_unlocked(storage: &DesktopStorage) -> PersistedSyncConfig {
+    let target = storage.sync_config_dir().join(SYNC_CONFIG_FILE);
+    if target.is_file() {
+        return fs::read_to_string(&target)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+    }
+
+    let legacy = storage.data_dir().join(SYNC_CONFIG_FILE);
+    if legacy.is_file() && !crate::storage::same_normalized_path(&target, &legacy) {
+        let Some(cfg) = fs::read_to_string(&legacy)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<PersistedSyncConfig>(&raw).ok())
+        else {
+            return PersistedSyncConfig::default();
+        };
+        if write_sync_config_unlocked(storage, &cfg).is_ok() {
+            let _ = fs::remove_file(&legacy);
+        }
+        return cfg;
+    }
+
+    PersistedSyncConfig::default()
 }
 
 pub fn update_sync_config<F>(
@@ -1088,7 +1113,7 @@ where
     let _lock = SYNC_CONFIG_LOCK
         .lock()
         .map_err(|_| "Sync config lock poisoned".to_string())?;
-    let mut cfg = read_sync_config(storage);
+    let mut cfg = read_sync_config_unlocked(storage);
     mutate(&mut cfg);
     write_sync_config_unlocked(storage, &cfg)?;
     Ok(cfg)
@@ -1120,8 +1145,8 @@ fn write_sync_config_unlocked(
     storage: &DesktopStorage,
     cfg: &PersistedSyncConfig,
 ) -> Result<(), String> {
-    let dir = storage.data_dir();
-    fs::create_dir_all(&dir).map_err(|e| format!("Failed creating sync dir: {e}"))?;
+    let dir = storage.sync_config_dir();
+    fs::create_dir_all(dir).map_err(|e| format!("Failed creating sync dir: {e}"))?;
     let path = dir.join(SYNC_CONFIG_FILE);
     let seq = SYNC_CONFIG_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = dir.join(format!("sync-config.{}.{seq}.tmp", std::process::id()));
@@ -1135,9 +1160,15 @@ fn write_sync_config_unlocked(
         use std::os::unix::fs::OpenOptionsExt;
         open_opts.mode(0o600);
     }
-    let write_res = open_opts
-        .open(&tmp)
-        .and_then(|mut f| f.write_all(raw.as_bytes()));
+    let write_res = open_opts.open(&tmp).and_then(|mut f| {
+        f.write_all(raw.as_bytes())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
+        }
+        f.sync_all()
+    });
     if let Err(err) = write_res {
         let _ = fs::remove_file(&tmp);
         return Err(format!("Failed writing sync config: {err}"));
@@ -1439,5 +1470,167 @@ mod tests {
         assert_eq!(tok.len(), 64);
         assert!(ct_eq(tok.as_bytes(), tok.as_bytes()));
         assert!(!ct_eq(b"123456", b"123457"));
+    }
+
+    #[test]
+    fn writes_sync_config_to_machine_local_dir_with_owner_only_mode() {
+        let (storage, root) = make_temp_storage("gt_sync_local_dir");
+        persist_lan_server_snapshot(
+            &storage,
+            &["tok-secret".to_string()],
+            &["iPhone".to_string()],
+            Some("2026-12-26T00:00:00Z"),
+            Some(47_832),
+        )
+        .expect("persist snapshot");
+
+        let local_path = storage.sync_config_dir().join(SYNC_CONFIG_FILE);
+        assert!(local_path.is_file());
+        assert!(!storage.data_dir().join(SYNC_CONFIG_FILE).exists());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&local_path)
+                .expect("metadata")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600, "expected 0o600, got {mode:#o}");
+        }
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn migrates_legacy_sync_config_from_data_dir_and_removes_source() {
+        let (storage, root) = make_temp_storage("gt_sync_migrate_legacy");
+        let legacy_path = storage.data_dir().join(SYNC_CONFIG_FILE);
+        let local_path = storage.sync_config_dir().join(SYNC_CONFIG_FILE);
+
+        let legacy_json = json!({
+            "pairedHost": "192.168.1.10:47832",
+            "pairedDeviceName": "Studio Mac",
+            "pairedToken": "bearer-client-tok",
+            "authorizedClientTokens": ["host-tok-1"],
+            "pairedClients": ["iPhone 16"],
+            "preferredServerPort": 47_832,
+            "lastSyncIso": "2026-12-20T12:00:00Z",
+            "autoSyncRecordings": true
+        });
+        fs::write(
+            &legacy_path,
+            serde_json::to_string(&legacy_json).expect("serialize"),
+        )
+        .expect("write legacy");
+
+        let loaded = read_sync_config(&storage);
+        assert_eq!(loaded.paired_host.as_deref(), Some("192.168.1.10:47832"));
+        assert_eq!(loaded.paired_device_name.as_deref(), Some("Studio Mac"));
+        assert_eq!(loaded.paired_token.as_deref(), Some("bearer-client-tok"));
+        assert_eq!(loaded.authorized_client_tokens, vec!["host-tok-1"]);
+        assert_eq!(loaded.paired_clients, vec!["iPhone 16"]);
+        assert_eq!(loaded.preferred_server_port, Some(47_832));
+        assert_eq!(
+            loaded.last_sync_iso.as_deref(),
+            Some("2026-12-20T12:00:00Z")
+        );
+        assert!(loaded.auto_sync_recordings);
+
+        assert!(local_path.is_file());
+        assert!(!legacy_path.exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&local_path)
+                .expect("metadata")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600, "expected 0o600, got {mode:#o}");
+        }
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn preserves_sync_config_when_sync_config_dir_equals_data_dir() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let shared =
+            std::env::temp_dir().join(format!("gt_sync_same_dir_{}_{nanos}", std::process::id()));
+        fs::create_dir_all(&shared).expect("mkdir shared");
+        let storage =
+            Arc::new(DesktopStorage::new(shared.clone(), shared.clone(), true).expect("storage"));
+
+        let path = shared.join(SYNC_CONFIG_FILE);
+        fs::write(
+            &path,
+            r#"{"pairedToken":"keep-me","pairedClients":["iPad"]}"#,
+        )
+        .expect("write shared config");
+
+        let loaded = read_sync_config(&storage);
+        assert_eq!(loaded.paired_token.as_deref(), Some("keep-me"));
+        assert_eq!(loaded.paired_clients, vec!["iPad"]);
+        assert!(path.is_file(), "must not delete file when target == legacy");
+
+        let _ = fs::remove_dir_all(&shared);
+    }
+
+    #[test]
+    fn prefers_machine_local_sync_config_over_stale_legacy_file() {
+        let (storage, root) = make_temp_storage("gt_sync_precedence");
+        let local_path = storage.sync_config_dir().join(SYNC_CONFIG_FILE);
+        let legacy_path = storage.data_dir().join(SYNC_CONFIG_FILE);
+
+        fs::write(&local_path, r#"{"pairedToken":"fresh-local"}"#).expect("write local");
+        fs::write(&legacy_path, r#"{"pairedToken":"stale-legacy"}"#).expect("write legacy");
+
+        let loaded = read_sync_config(&storage);
+        assert_eq!(loaded.paired_token.as_deref(), Some("fresh-local"));
+        assert!(local_path.is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn leaves_corrupt_legacy_sync_config_untouched() {
+        let (storage, root) = make_temp_storage("gt_sync_corrupt_legacy");
+        let legacy_path = storage.data_dir().join(SYNC_CONFIG_FILE);
+        let corrupt = r#"{"pairedToken":"broken"#;
+        fs::write(&legacy_path, corrupt).expect("write corrupt");
+
+        let loaded = read_sync_config(&storage);
+        assert!(loaded.paired_token.is_none());
+        assert_eq!(
+            fs::read_to_string(&legacy_path).expect("read corrupt"),
+            corrupt
+        );
+        assert!(!storage.sync_config_dir().join(SYNC_CONFIG_FILE).exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn excludes_sync_config_from_portable_data_dir_migration() {
+        let (storage, root) = make_temp_storage("gt_sync_portable_exclusion");
+        let new_dir = root.join("portable_copy");
+
+        persist_lan_server_snapshot(
+            &storage,
+            &["tok-keep".to_string()],
+            &["iPhone".to_string()],
+            Some("2026-12-26T01:00:00Z"),
+            Some(47_832),
+        )
+        .expect("persist snapshot");
+
+        storage
+            .set_custom_data_dir(Some(new_dir.to_string_lossy().to_string()), true)
+            .expect("migrate data_dir");
+
+        assert!(!new_dir.join(SYNC_CONFIG_FILE).exists());
+        let loaded = read_sync_config(&storage);
+        assert_eq!(loaded.authorized_client_tokens, vec!["tok-keep"]);
+        assert_eq!(loaded.paired_clients, vec!["iPhone"]);
+        let _ = fs::remove_dir_all(&root);
     }
 }

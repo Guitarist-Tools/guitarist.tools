@@ -224,7 +224,7 @@
     }
 
     .editor[data-follow-meter] .pulseRow { grid-column: 1 / -1; }
-    .editor[data-follow-meter] .settings > div { grid-column: auto; }
+    .editor[data-follow-meter] .settings > div { grid-column: 1 / -1; }
     .editor[data-follow-meter] .settings label { inline-size: auto; }
     .editor[data-follow-meter] .grouping { grid-template-columns: minmax(0, 1fr) auto; }
     .editor[data-follow-meter] .grouping label { display: contents; }

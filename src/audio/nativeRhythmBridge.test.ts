@@ -16,7 +16,7 @@ const config = {
   channelMode: 'auto',
   bpm: 120,
   threshold: 0.014,
-  soundType: 'woodblock',
+  soundType: 'woodblock' as const,
   fineTrimMs: 0,
 };
 

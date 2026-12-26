@@ -466,8 +466,6 @@ export class TabPlaybackEngine {
   private studyGateOpen = false;
   private studyBarSeconds?: ReadonlyMap<number, number>;
   private attackAtStart = false;
-  private studyBaseBpm: number | null = null;
-  private studyTempoScale: number | null = null;
   private startSessionId = 0;
   private stalled?: () => boolean;
   private retried = false;
@@ -562,8 +560,6 @@ export class TabPlaybackEngine {
       );
     }
     this.studyBarSeconds = opts.studyBarSeconds;
-    this.studyBaseBpm = null;
-    this.studyTempoScale = null;
     if (this.readerPractice && this.activeTrackMuted) {
       // A driven amp can produce sound even with no scheduled notes.
       this.chokeAllStrings();
@@ -769,8 +765,6 @@ export class TabPlaybackEngine {
     this.stop();
     this.studyGateOpen = false;
     this.studyBarSeconds = undefined;
-    this.studyBaseBpm = null;
-    this.studyTempoScale = null;
     this.disposeAudioGraph();
   }
 
@@ -1147,17 +1141,11 @@ export class TabPlaybackEngine {
       const source = Number.isFinite(sourceBpm) && sourceBpm > 0 ? sourceBpm : this.baseBpm;
       return writtenBpmAtBar(this.bars, source, barIndex) / source * this.baseBpm * this.speedRatio * quartersPerBeat;
     }
-    if (this.studyBaseBpm !== null) {
-      let rawBpm = this.studyBaseBpm;
-      const scale = this.studyTempoScale ?? 1;
-      for (let i = Math.min(barIndex, this.bars.length - 1); i >= 0; i--) {
-        const barBpm = this.bars[i]?.bpm;
-        if (typeof barBpm === 'number' && Number.isFinite(barBpm) && barBpm > 0) {
-          rawBpm = barBpm * scale;
-          break;
-        }
-      }
-      return Math.max(5, rawBpm);
+    // Tremolo picking follows the same resolved clock as the study's ties.
+    const seconds = this.studyBarSeconds?.get(barIndex);
+    if (seconds) {
+      const bar = this.bars[barIndex]!;
+      return 60 * (bar.beats ?? 4) * 4 / (bar.beatType ?? 4) / seconds;
     }
     let rawBpm = this.baseBpm;
     for (let i = Math.min(barIndex, this.bars.length - 1); i >= 0; i--) {
@@ -1432,18 +1420,16 @@ export class TabPlaybackEngine {
   }
 
   /** Prepares the audio graph and opens the pedalboard output gate for external study playback. */
-  public startStudyPlayback(bars: TabBar[], studyBpm: number, tabSourceBpm: number): void {
-    this.bars = bars;
-    this.studyBaseBpm = Math.max(5, studyBpm);
-    this.studyTempoScale = tabSourceBpm > 0 ? studyBpm / tabSourceBpm : 1;
+  public startStudyPlayback(): void {
     this.prepareAudio();
     this.chain?.setOutputGate(true, 0.008);
     this.studyGateOpen = true;
   }
 
-  /** Updates the bar array for a transposed study pass without rebuilding the audio chain. */
-  public syncStudyPass(bars: TabBar[]): void {
+  /** Update the score and tie durations without rebuilding the audio chain. */
+  public syncStudyPass(bars: TabBar[], barSeconds: ReadonlyMap<number, number>): void {
     this.bars = bars;
+    this.studyBarSeconds = barSeconds;
   }
 
   /** Share the TAB voice and articulation engine with an external musical clock. */

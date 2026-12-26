@@ -497,6 +497,10 @@ test.describe('phone reader', () => {
       await button(page, 'Controls').tap();
       await page.getByText('Click', { exact: true }).tap();
       await button(page, 'Metronome').tap();
+      await page.getByRole('radiogroup', { name: 'Metronome sound' }).getByRole('radio', { name: 'Clave' }).tap();
+      const tone = page.getByRole('radiogroup', { name: 'Clave tone' });
+      await tone.getByRole('radio', { name: 'Meinl' }).tap();
+      await expect(tone.getByRole('radio', { name: 'Meinl' })).toBeChecked();
       const field = page.getByRole('textbox', { name: 'Accent groups' });
       const help = button(page, 'Accent groups help');
       const tip = page.getByRole('tooltip');

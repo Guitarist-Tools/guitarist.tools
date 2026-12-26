@@ -29,6 +29,7 @@ import { StudyIconPicker } from './StudyIconPicker';
 import { StudyMetronomeEditor } from './StudyMetronome';
 import { SequenceVoicings } from '../chords/SequenceVoicings';
 import { StudyPlayer, type StudyPlayerControls } from './StudyPlayer';
+import { withRampStart } from '../../domain/studyTempoRamp';
 import { SongFields } from './SongFields';
 import { TabFields } from './TabFields';
 import styles from './Study.module.css';
@@ -148,6 +149,11 @@ export default function StudyEditor({
   }, []);
   const updateSettings = (patch: Partial<Study>) => {
     if (patch.click !== undefined) choices.current.click = patch.click;
+    if (patch.bpm !== undefined && study.metronome?.ramp) {
+      previewControls.current?.stop();
+      const ramp = withRampStart(study.metronome.ramp, patch.bpm);
+      patch = { ...patch, bpm: ramp.startBpm, metronome: { ...study.metronome, ramp } };
+    }
     update(patch);
   };
   const dismissUndos = useCallback(() => {
@@ -281,7 +287,11 @@ export default function StudyEditor({
     const next: Partial<Study> = { [kind]: material };
     if (isNewAttachment) next.views = attachModuleViews(study, kind, choices.current);
     if (kind === 'metronome' && isNewAttachment) next.click = true;
-    if (kind === 'tab' && (study.tab?.id !== material.id || study.bpm === study.tab?.bpm)) {
+    if (kind === 'metronome' && material.ramp !== study.metronome?.ramp) {
+      previewControls.current?.stop();
+      if (material.ramp) next.bpm = material.ramp.startBpm;
+    }
+    if (kind === 'tab' && !study.metronome?.ramp && (study.tab?.id !== material.id || study.bpm === study.tab?.bpm)) {
       next.bpm = Math.max(20, Math.min(400, material.bpm));
     }
     // Imported TAB keeps its original fingering. Attaching chords must never
@@ -299,6 +309,7 @@ export default function StudyEditor({
   };
   const restore = ({ material, settings, views: savedViews }: DetachedModule) => {
     const { kind } = material;
+    if (kind === 'metronome') previewControls.current?.stop();
     // Undo callbacks may outlive several edits. Use the latest display and click choices.
     const preferences = { ...choices.current };
     setStudy(current => {
@@ -308,6 +319,7 @@ export default function StudyEditor({
         ...settings,
         views: attachModuleViews(current, kind, preferences, true, savedViews),
         ...(kind === 'metronome' ? { click: preferences.click ?? current.click } : {}),
+        ...(kind === 'metronome' && material.ramp ? { bpm: material.ramp.startBpm } : {}),
       };
       let next: Study | undefined = restored;
       if (kind === 'tab' || kind === 'harmony') {
@@ -336,6 +348,7 @@ export default function StudyEditor({
       settings.random = study.random;
       next.random = false;
     } else if (kind === 'metronome') {
+      previewControls.current?.stop();
       choices.current.click = study.click;
       next.click = false;
     } else if (kind === 'tab') {

@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { MetronomeSoundPicker } from '../metronome/MetronomeControls';
 import { PulseControls } from '../metronome/StudioPulseEditor';
 import deck from '../metronome/MetronomeDeck.module.css';
+import { StudyRampControls } from './StudyRampControls';
 
 interface Props {
   value: MetronomeMaterial;
@@ -55,5 +56,7 @@ export function StudyMetronomeEditor({ study, value, onChange }: Pick<Props, 'va
       </select>
     </label>}
     <StudyMetronome study={study} value={value} meter={meter} onChange={onChange} expanded />
+    <StudyRampControls bpm={value.ramp?.startBpm ?? study.bpm} ramp={value.ramp}
+      onChange={ramp => onChange({ ...value, ramp })} />
   </>;
 }

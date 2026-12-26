@@ -1,6 +1,21 @@
 import { expect, it } from 'vitest';
-import { createInitialPracticeData } from '../state/storage';
+import { CLAVE_SOUNDS } from '../domain/types';
+import { createInitialPracticeData, normalizePracticeData } from '../state/storage';
 import { getMetronome, setMetronome } from './metronome';
+
+it.each(CLAVE_SOUNDS)('offers %s and retains it through a settings reload', sound => {
+  const data = createInitialPracticeData();
+  expect(getMetronome(data).choices.sounds).toContain(sound);
+  const updated = setMetronome(data, { sound });
+  expect(getMetronome(normalizePracticeData(JSON.parse(JSON.stringify(updated)))).sound).toBe(sound);
+});
+
+it('rejects unsupported sounds and falls back to wood for corrupt stored settings', () => {
+  const data = createInitialPracticeData();
+  expect(() => setMetronome(data, { sound: 'clave' })).toThrow('Choose sound');
+  const invalid = JSON.parse(JSON.stringify({ ...data, metronomeSound: 'clave' }));
+  expect(normalizePracticeData(invalid).metronomeSound).toBe('woodblock');
+});
 
 it('keeps custom Studio groups through note and pulse changes and clears them on a new meter', () => {
   const data = createInitialPracticeData();

@@ -204,6 +204,29 @@ describe('tiedDurationSec', () => {
   });
 });
 
+it('keeps tremolo picking and cross-bar ties on the new study pass clock', () => {
+  const first = createEmptyBar(0, 4, 4), second = createEmptyBar(1, 4, 4);
+  const held = { stringIndex: 1, fret: 5, midiNote: 64, durationSteps: 4 };
+  first.columns[0]!.notes = [
+    { stringIndex: 0, fret: 5, midiNote: 69, durationSteps: 1, tremoloPick: '1/8' },
+    held,
+  ];
+  second.columns[0]!.notes = [{ ...held, tied: true, durationSteps: 2 }];
+  const engine = new TabPlaybackEngine();
+  const bars = [first, second];
+  engine.configure({
+    bars, studyBarSeconds: new Map([[0, 2], [1, 2]]),
+    baseBpm: 120, speedRatio: 1, pedalboard: createDefaultPedalboard(),
+    volume: .8, loopEnabled: false, loopRange: null,
+  });
+  const pluckMidi = vi.fn();
+  Object.assign(engine, { ctx: { currentTime: 0 }, studyGateOpen: true, pluckMidi });
+  engine.syncStudyPass(bars, new Map([[0, 1], [1, .8]]));
+  engine.playStudyColumn(first, first.columns[0]!, 1, .25);
+  expect(pluckMidi.mock.calls.filter(([midi]) => midi === 69).map(([, time]) => time)).toEqual([1, 1.125]);
+  expect(pluckMidi.mock.calls.find(([midi]) => midi === 64)?.[2]).toBeCloseTo(1.4);
+});
+
 describe('resolvePlaybackOrderIndex', () => {
   it('advances monotonically across multi-bar loops so clearing a loop never jumps playback backward', () => {
     const linearOrder = Array.from({ length: 24 }, (_, i) => i);

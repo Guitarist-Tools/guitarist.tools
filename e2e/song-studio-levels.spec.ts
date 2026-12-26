@@ -150,8 +150,10 @@ test.describe('Song Studio exact numeric level inputs & resets (#131)', () => {
     await metVolInput.press('Enter');
     await expect(metVolInput).toHaveValue('200');
 
-    await expect(metSound.getByRole('radio')).toHaveText(['Wood', 'Click', 'Bell']);
-    await metSound.getByRole('radio', { name: 'Bell' }).click();
+    await expect(metSound.getByRole('radio')).toHaveText(['Wood', 'Click', 'Bell', 'Clave']);
+    await metSound.getByRole('radio', { name: 'Clave' }).click();
+    const tone = page.getByRole('radiogroup', { name: 'Clave tone' });
+    await tone.getByRole('radio', { name: 'Low' }).click();
     await expect(metSoundReset).toBeEnabled();
 
     await metVolReset.click();
@@ -160,6 +162,7 @@ test.describe('Song Studio exact numeric level inputs & resets (#131)', () => {
 
     await metSoundReset.click();
     await expect(metSound.getByRole('radio', { name: 'Wood' })).toBeChecked();
+    await expect(tone).toHaveCount(0);
     await expect(metSoundReset).toBeDisabled();
 
     await assertLayoutAndControlGeometry(page, 'Song Studio exact levels (desktop dark)');
@@ -227,6 +230,10 @@ test.describe('Song Studio exact numeric level inputs & resets (#131)', () => {
       await expect(metVolInput).toHaveValue('130');
       await page.getByRole('button', { name: 'Reset metronome volume to default' }).click();
       await expect(metVolInput).toHaveValue('100');
+      await page.getByRole('radiogroup', { name: 'Metronome sound' }).getByRole('radio', { name: 'Clave' }).tap();
+      const meinl = page.getByRole('radiogroup', { name: 'Clave tone' }).getByRole('radio', { name: 'Meinl' });
+      await meinl.tap();
+      await expect(meinl).toBeChecked();
 
       const clippingSummary = await page.evaluate(() => {
         const docOverflow =

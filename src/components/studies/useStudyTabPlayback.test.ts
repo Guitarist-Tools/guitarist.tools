@@ -248,6 +248,15 @@ describe('useStudyTabPlayback helpers', () => {
     });
   });
 
+  it('shows whole bars on the exercise clock without losing the original TAB selection', () => {
+    const bars = makeTabStudy(3).tab!.bars;
+    const selection = { startBar: 1, startStep: 3, endBar: 2, endStep: 5 };
+    expect(clampTabLoopRange(bars, selection, true)).toEqual({
+      startBar: 1, startStep: 0, endBar: 2, endStep: bars[2]!.columns.at(-1)!.stepInBar,
+    });
+    expect(clampTabLoopRange(bars, selection)).toEqual(selection);
+  });
+
   it('converts step-level loop ranges to StudyRange and formats 1-based bar.step labels', () => {
     const study = makeTabStudy(4);
     const bars = study.tab!.bars.map((b, i) => ({ ...b, barNumber: i + 10 }));

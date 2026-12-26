@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use rig_core::metronome::ClickSound;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -345,7 +346,7 @@ fn reader_pattern(raw: &Value) -> Option<Value> {
     let note = raw.get("note")?.as_str()?;
     let accent = raw.get("accent")?;
     let overrides = raw.get("overrides")?.as_object()?;
-    if !matches!(sound, "woodblock" | "synth" | "cowbell")
+    if ClickSound::from_web_key(sound).is_none()
         || !matches!(
             note,
             "beat"
@@ -1854,6 +1855,18 @@ mod tests {
         for (a, b) in [(&prior, &next), (&next, &prior)] {
             let (merged, _) = merge_practice_documents(a, b);
             assert_eq!(merged["tabPracticeById"], expected);
+        }
+    }
+
+    #[test]
+    fn tab_metronomes_preserve_every_click_voice_and_reject_unknown_keys() {
+        let mut pattern = json!({
+            "sound": "unknown", "note": "beat", "accent": "group", "overrides": {}
+        });
+        assert_eq!(super::reader_pattern(&pattern), None);
+        for &sound in super::ClickSound::ALL {
+            pattern["sound"] = json!(sound.web_key());
+            assert_eq!(super::reader_pattern(&pattern), Some(pattern.clone()));
         }
     }
 

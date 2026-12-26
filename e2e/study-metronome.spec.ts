@@ -58,8 +58,10 @@ test('a standalone saved metronome opens in full and keeps one transport', async
   await field('Exercise title').fill('Offbeat practice');
   await button('Metronome').click();
   const sound = page.getByRole('radiogroup', { name: 'Metronome sound' });
-  await expect(sound.getByRole('radio')).toHaveText(['Wood', 'Click', 'Bell']);
-  await sound.getByRole('radio', { name: 'Bell' }).click();
+  await expect(sound.getByRole('radio')).toHaveText(['Wood', 'Click', 'Bell', 'Clave']);
+  await sound.getByRole('radio', { name: 'Clave' }).click();
+  const tone = page.getByRole('radiogroup', { name: 'Clave tone' });
+  await tone.getByRole('radio', { name: 'African' }).click();
   await combo('Note value').selectOption('eighth');
   await combo('Accent pattern').selectOption('bar');
   await pulses.first().locator('[data-tick="0"]').click();
@@ -78,7 +80,8 @@ test('a standalone saved metronome opens in full and keeps one transport', async
   await expect(sound).toHaveCount(0);
   await expect(button('Increase tempo by 5 BPM')).toBeVisible();
   await button('Metronome').click();
-  await expect(sound.getByRole('radio', { name: 'Bell' })).toBeChecked();
+  await expect(sound.getByRole('radio', { name: 'Clave' })).toBeChecked();
+  await expect(tone.getByRole('radio', { name: 'African' })).toBeChecked();
   await expect(combo('Note value')).toHaveValue('eighth');
   await expect(combo('Accent pattern')).toHaveValue('bar');
   const secondBeat = pulses.locator('[data-tick="24"]');

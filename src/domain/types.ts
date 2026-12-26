@@ -34,7 +34,9 @@ export type ScaleType =
 
 export type Subdivision = 1 | 2 | 3 | 4;
 
-export type MetronomeSound = 'woodblock' | 'synth' | 'cowbell';
+export const CLAVE_SOUNDS = ['clave-warm', 'clave-low', 'clave-african', 'clave-meinl'] as const;
+export const METRONOME_SOUNDS = ['woodblock', 'synth', 'cowbell', ...CLAVE_SOUNDS] as const;
+export type MetronomeSound = (typeof METRONOME_SOUNDS)[number];
 
 export type ExerciseCategory =
   | 'scale-caged'

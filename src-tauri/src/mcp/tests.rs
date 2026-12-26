@@ -263,6 +263,7 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
     let listed: Value = serde_json::from_str(&listed.text().await.unwrap()).unwrap();
     let tools = listed["result"]["tools"].as_array().unwrap();
     assert_tab_tools(tools);
+    assert_metronome_tools(tools);
     let create = tools
         .iter()
         .find(|tool| tool["name"] == "create_exercise")
@@ -313,6 +314,37 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
             "set_metronome",
         ]
     );
+}
+
+fn assert_metronome_tools(tools: &[Value]) {
+    let properties = |name: &str| {
+        let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+        &tool["inputSchema"]["properties"]
+    };
+    let studio = properties("set_metronome");
+    let material = &properties("create_material")["definition"]["properties"];
+    let exercise =
+        &properties("edit_exercise")["definition"]["properties"]["metronome"]["properties"];
+    assert_eq!(
+        studio["sound"]["enum"],
+        json!([
+            "woodblock",
+            "synth",
+            "cowbell",
+            "clave-warm",
+            "clave-low",
+            "clave-african",
+            "clave-meinl"
+        ])
+    );
+    assert_eq!(material["sound"], studio["sound"]);
+    assert_eq!(exercise["sound"], studio["sound"]);
+    assert_eq!(exercise["ramp"], material["ramp"]);
+    assert_eq!(
+        exercise["ramp"]["properties"]["unit"]["enum"],
+        json!(["bars", "loops"])
+    );
+    assert!(studio.get("ramp").is_none());
 }
 
 fn assert_tab_tools(tools: &[Value]) {

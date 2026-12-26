@@ -7,6 +7,7 @@ import { isStudyIcon } from './studyIcons';
 import { STUDIO_ACCENT_INTERVALS, STUDIO_NOTES, STUDIO_TICKS_PER_WHOLE } from './studioMetronome';
 import { MAX_TAB_ANNOTATION_LENGTH, TAB_BEAT_TYPES } from './tabModel';
 import { MAX_SONG_PLAYBACK_RATE, MIN_SONG_PLAYBACK_RATE } from './trackStudioPrefs';
+import { METRONOME_SOUNDS } from './types';
 import { WHOLE, type Fraction, type Material, type Meter, type MetronomeMaterial, type Study, type TabMaterial } from './studyTypes';
 
 function int(value: unknown, low: number, high: number): value is number {
@@ -53,7 +54,7 @@ export function validStudyClickPattern(raw: unknown): raw is StudyClickPattern {
   const v = raw as StudyClickPattern;
   return !!v && (v.note === 'beat' || STUDIO_NOTES.includes(v.note))
     && (v.accent === 'group' || v.accent === 'bar' || v.accent === 'none' || STUDIO_ACCENT_INTERVALS.includes(v.accent))
-    && ['woodblock', 'synth', 'cowbell'].includes(v.sound) && pulseOverrides(v.overrides);
+    && METRONOME_SOUNDS.includes(v.sound) && pulseOverrides(v.overrides);
 }
 
 function tab(v: TabMaterial) {
@@ -87,10 +88,15 @@ export function validateMaterial(raw: unknown): raw is Material {
   if (!header(v) || (v.basedOnRevision !== undefined && typeof v.basedOnRevision !== 'string')) return false;
   switch (v.kind) {
     case 'tab': return tab(v);
-    case 'metronome':
+    case 'metronome': {
+      const ramp = v.ramp;
+      if (ramp !== undefined && (!ramp || !int(ramp.startBpm, 20, 399)
+        || !int(ramp.targetBpm, ramp.startBpm + 1, 400) || !int(ramp.stepBpm, 1, 380)
+        || !int(ramp.every, 1, 32) || (ramp.unit !== 'bars' && ramp.unit !== 'loops'))) return false;
       return validStudyClickPattern(v) && (v.groupsByMeter === undefined ||
         (!!v.groupsByMeter && typeof v.groupsByMeter === 'object' && !Array.isArray(v.groupsByMeter)
           && Object.entries(v.groupsByMeter).every(([key, groups]) => validMeterGroups(key, groups))));
+    }
     case 'scale': {
       if (!v.settings || typeof v.settings !== 'object') return false;
       const normalized = normalizeAdvancedHeatmapSettings(v.settings);

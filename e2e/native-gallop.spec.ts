@@ -25,11 +25,12 @@ test('native Gallop sends Studio pulses without changing sixteenth-note grading'
   const sound = page.getByRole('radiogroup', { name: 'Metronome sound' });
   await expect(sound).toHaveCount(1);
   await expect(page.getByRole('combobox', { name: 'Metronome sound' })).toHaveCount(0);
-  await sound.getByRole('radio', { name: 'Bell' }).click();
+  await sound.getByRole('radio', { name: 'Clave' }).click();
+  await page.getByRole('radiogroup', { name: 'Clave tone' }).getByRole('radio', { name: 'Meinl' }).click();
   await expect.poll(async () => (await getTauriInvocations(page))
     .filter(call => call.cmd === 'update_audio_params')
     .map(call => (call.args?.patch as { soundType?: string })?.soundType)
-    .findLast(value => value !== undefined)).toBe('cowbell');
+    .findLast(value => value !== undefined)).toBe('clave-meinl');
   await expect(notes).toBeDisabled();
   await emitTauriEvent(page, 'rhythm:step', {
     slotInBar: 0, barIndex: 0, audioTime: 1, barStartTime: 1, barDurationSec: 2,

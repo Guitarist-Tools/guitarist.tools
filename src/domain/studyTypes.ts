@@ -64,12 +64,21 @@ export interface ScaleMaterial extends MaterialHeader {
   kind: 'scale';
   settings: AdvancedHeatmapSettings;
 }
+/** A step advances after complete written bars or full passes through the selected range. */
+export interface StudyTempoRamp {
+  startBpm: number;
+  targetBpm: number;
+  stepBpm: number;
+  every: number;
+  unit: 'bars' | 'loops';
+}
 export interface MetronomeMaterial extends MaterialHeader {
   kind: 'metronome';
   /** Follow the written denominator, or keep a fixed note value across barlines. */
   note: StudioNote | 'beat';
   accent: StudioAccent | 'group';
   sound: MetronomeSound;
+  ramp?: StudyTempoRamp;
   /** Optional click grouping for each signature, independent of the written arrangement. */
   groupsByMeter?: Readonly<Record<string, number[]>>;
   /** Local Studio ticks by written meter, so editing 7/8 leaves 4/4 intact. */

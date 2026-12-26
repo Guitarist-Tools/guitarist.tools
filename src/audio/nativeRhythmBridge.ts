@@ -1,3 +1,4 @@
+import type { MetronomeSound } from '../domain/types';
 import { syncStoredLiveRigDevices } from './nativeAudioDeviceSync';
 
 export type NativeAudioDeviceDirection = 'input' | 'output' | 'duplex';
@@ -245,7 +246,7 @@ export interface EngineStartConfig {
   channelMode: string;
   bpm: number;
   threshold: number;
-  soundType: string;
+  soundType: MetronomeSound;
   fineTrimMs: number;
   clickSubdivision?: ClickSubdivision;
   clickPulses?: number[];
@@ -260,7 +261,7 @@ export interface EngineParamPatch {
   bpm?: number;
   threshold?: number;
   channelMode?: string;
-  soundType?: string;
+  soundType?: MetronomeSound;
   fineTrimMs?: number;
   clickSubdivision?: ClickSubdivision;
   clickPulses?: number[];

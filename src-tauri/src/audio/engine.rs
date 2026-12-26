@@ -10,6 +10,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, SampleFormat, Stream, StreamConfig};
 use crossbeam_channel::{Receiver, Sender, bounded};
 use rig_core::devices::is_guitar_interface_or_modeler;
+use rig_core::metronome::ClickSound;
 use rig_core::rig::chain::MAX_BLOCK;
 use rig_core::rig::engine::{
     ExternalHostInfo, ExternalRigCommandTx, ExternalRigProcessor, LiveRigEngine,
@@ -288,7 +289,7 @@ struct SharedParams {
     bpm: AtomicU32,
     threshold_milli: AtomicU32,
     channel_mode_code: AtomicU8, // 0=auto, 1=ch1-2, 2=ch3-4, 3=ch1, 4=ch2, 5=ch3, 6=ch4
-    sound_kind: AtomicU8,        // 0=wood, 1=synth, 2=bell
+    sound_kind: AtomicU8,        // ClickSound::as_code()
     click_cycle: ClickCycle,
     click_subdivision_code: AtomicU8, // 0=1/2, 1=1/4, 2=1/8, 3=1/16
     fine_trim_micros: AtomicI32,
@@ -320,7 +321,7 @@ impl SharedParams {
             bpm: AtomicU32::new(135),
             threshold_milli: AtomicU32::new(45),
             channel_mode_code: AtomicU8::new(0), // Default Auto (works on any 1–8ch interface/modeler)
-            sound_kind: AtomicU8::new(0),
+            sound_kind: AtomicU8::new(ClickSound::Wood.as_code()),
             click_cycle: ClickCycle::new(),
             click_subdivision_code: AtomicU8::new(1), // Default 1/4 quarter notes
             fine_trim_micros: AtomicI32::new(0),
@@ -465,12 +466,8 @@ impl SharedParams {
     }
 
     fn set_sound_str(&self, sound: &str) {
-        let code = match sound {
-            "synth" => 1,
-            "cowbell" => 2,
-            _ => 0,
-        };
-        self.sound_kind.store(code, Ordering::Relaxed);
+        let sound = ClickSound::from_web_key(sound).unwrap_or_default();
+        self.sound_kind.store(sound.as_code(), Ordering::Relaxed);
     }
 
     fn set_click_subdivision_str(&self, sub: &str) {
@@ -2077,6 +2074,20 @@ fn classify_stream_error(kind: cpal::ErrorKind, detail: &str, is_ios: bool) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_sound_keys_select_the_matching_native_voice_and_fall_back_to_wood() {
+        let params = SharedParams::new();
+        for &sound in ClickSound::ALL {
+            params.set_sound_str(sound.web_key());
+            assert_eq!(params.sound_kind.load(Ordering::Relaxed), sound.as_code());
+        }
+        params.set_sound_str("unknown");
+        assert_eq!(
+            params.sound_kind.load(Ordering::Relaxed),
+            ClickSound::Wood.as_code()
+        );
+    }
 
     #[test]
     fn recovery_preserves_tempo_and_muted_downbeat_and_honors_a_stop() {

@@ -213,6 +213,19 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .soundPicker {
+    display: inline-grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .soundPicker [role='radio'] {
+    flex: 1 1 auto;
   }
 
   .chipGroup {

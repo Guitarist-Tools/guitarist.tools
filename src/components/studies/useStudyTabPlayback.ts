@@ -29,6 +29,7 @@ export interface DirectTabPlaybackCursor {
 export function clampTabLoopRange(
   bars: readonly TabBar[],
   range: TabLoopRange | null,
+  wholeBars = false,
 ): TabLoopRange | null {
   if (!range || bars.length === 0) return null;
   const minBarIdx = bars[0]!.index;
@@ -47,6 +48,7 @@ export function clampTabLoopRange(
     endBarObj.columns.length > 0
       ? endBarObj.columns[endBarObj.columns.length - 1]!.stepInBar
       : Math.max(0, endBarObj.stepsPerBar - 1);
+  if (wholeBars) return { startBar, startStep: startMinStep, endBar, endStep: endMaxStep };
   const startStep = Math.max(startMinStep, Math.min(startMaxStep, range.startStep));
   const endStep =
     startBar === endBar

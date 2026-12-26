@@ -1153,7 +1153,7 @@ impl GuiFrame<'_> {
 
                     // Click timbre
                     egui::ComboBox::from_id_salt("met_sound")
-                        .width(64.0)
+                        .width(94.0)
                         .selected_text(
                             RichText::new(self.metronome.sound.label())
                                 .monospace()

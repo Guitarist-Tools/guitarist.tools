@@ -4,6 +4,7 @@ import { DEFAULT_ADVANCED_HEATMAP, resolveAdvancedHeatmap } from './advancedHeat
 import { fallbackChordPitches, formatChordSymbol, getChordIntervalLabel, voicedIntervals, type ChordSpec } from './chordCatalog';
 import { shapeOffsets, transposeChordSpec } from './chordTranspose';
 import { build3NpsPositionCells, isCellInPositionMask } from './fretboardModel';
+import { studyRampProgress } from './studyTempoRamp';
 import { WHOLE, type Fraction, type Meter, type MetronomeMaterial, type Pulse, type Study } from './studyTypes';
 import { meterTickStride, pulsesForMeter, STUDIO_TICKS_PER_WHOLE } from './studioMetronome';
 
@@ -165,6 +166,7 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
   const chords = studyChords(s, offset);
   const scale = studyScale(s, offset, position);
   const secondsPerTick = 60 / (s.bpm * ticks(s.beat));
+  const ramp = s.metronome?.ramp;
   const harmony = s.harmony?.durations.map(ticks) ?? [];
   const steps = s.rhythm?.steps ?? [];
   const rhythm = steps.map(step => ticks(step.duration));
@@ -172,11 +174,10 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
   const bars: StudyBar[] = [];
   let length = 0, duration = 0, elapsedGroups = 0;
   function addBar(meter: Meter, index: number, rate = secondsPerTick) {
-    bars.push({ meter, index, start: length, at: duration, rate, firstFrame: 0,
+    bars.push({ meter, index, start: length, at: 0, rate, firstFrame: 0,
       elapsedTicks: length / studyTicksPerPulseTick, elapsedGroups });
     elapsedGroups += meter.groups.length;
     length += meterLength(meter);
-    duration += meterLength(meter) * rate;
   }
   if (s.tab) {
     let sourceTempo = s.tab.bpm;
@@ -197,7 +198,12 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
     events.set(t, frame);
     return frame;
   }
-  for (const bar of bars) {
+  // The passage length is now known. Scale the written bar clock, including
+  // any TAB tempo changes and the player's speed, before placing any events.
+  for (const [i, bar] of bars.entries()) {
+    if (ramp) bar.rate *= ramp.startBpm / studyRampProgress(ramp, pass, i, bars.length).bpm;
+    bar.at = duration;
+    duration += meterLength(bar.meter) * bar.rate;
     bar.elapsedTicks += pass * length / studyTicksPerPulseTick;
     bar.elapsedGroups += pass * elapsedGroups;
     const { meter, start, index } = bar;
@@ -214,6 +220,31 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
       frame.column = i;
       frame.stepSeconds = meterLength(meter) * bar.rate / tab.stepsPerBar;
     });
+  }
+  // Split a held note at tempo changes, including ties across a loop boundary.
+  function sustainSeconds(frame: StudyFrame, span: number, fallback = secondsPerTick) {
+    if (!ramp) return span * fallback;
+    let i = frame.bar - firstBar;
+    const first = bars[i]!;
+    let offset = Math.round((frame.at - first.at) / first.rate);
+    let seconds = 0, turn = pass;
+    while (span > 0) {
+      const bar = bars[i]!;
+      const portion = Math.min(span, meterLength(bar.meter) - offset);
+      let rate = bar.rate;
+      if (turn !== pass) {
+        rate *= studyRampProgress(ramp, pass, i, bars.length).bpm / studyRampProgress(ramp, turn, i, bars.length).bpm;
+      }
+      seconds += portion * rate;
+      span -= portion;
+      offset = 0;
+      if (++i === bars.length) {
+        if (s.echo || (!s.loop && turn + 1 >= s.repeats)) break;
+        turn++;
+        i = 0;
+      }
+    }
+    return seconds;
   }
   function cycle(durations: number[], phase: number, emit: (frame: StudyFrame, i: number, iteration: number) => void) {
     if (!durations.length) return;
@@ -252,13 +283,13 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
       let sustain = rhythm[i]!;
       for (let j = 1; j < steps.length && steps[(i+j) % steps.length]?.action === 'tie'; j++)
         sustain += rhythm[(i+j) % steps.length]!;
-      frame.duration = sustain * bars[frame.bar - firstBar]!.rate;
+      frame.duration = sustainSeconds(frame, sustain, bars[frame.bar - firstBar]!.rate);
     });
   } else if (s.melody) {
     const eighth = ticks([1,8]);
     cycle([eighth], round * length, (frame, _, i) => {
       frame.attack = { action: 'play', duration: [1,8] };
-      frame.duration = eighth * secondsPerTick;
+      frame.duration = sustainSeconds(frame, eighth);
       sequence.set(frame, i);
     });
   }
@@ -270,7 +301,7 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
       current = chords[frame.change];
       if (!steps.length || s.melody) {
         frame.pitches = current!.pitches;
-        frame.duration ??= harmony[frame.change]! * secondsPerTick;
+        frame.duration ??= sustainSeconds(frame, harmony[frame.change]!);
       }
     }
     if (!frame.attack) continue;

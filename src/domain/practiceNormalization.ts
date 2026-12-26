@@ -17,7 +17,7 @@ import { normalizeFretCountOverride, normalizeInstrumentFamily, normalizeWorkspa
 import { normalizeParkedWorkspaces, normalizePedalboardConfig } from './modes/workspace';
 import type { SavedRigPreset } from './pedalboard';
 import type { InstrumentFamily } from './modes/types';
-import type { BpmLogEntry, PracticeData, SessionRecord, Workout, WorkoutBlock } from './types';
+import { METRONOME_SOUNDS, type BpmLogEntry, type PracticeData, type SessionRecord, type Workout, type WorkoutBlock } from './types';
 
 export const MAX_LOG_HISTORY = 5000;
 
@@ -412,10 +412,7 @@ export function normalizePracticeDataWithDefaults(
     experimentalAiJamModel: isJamModelId(parsed.experimentalAiJamModel)
       ? parsed.experimentalAiJamModel
       : defaults.experimentalAiJamModel,
-    metronomeSound:
-      parsed.metronomeSound === 'synth' || parsed.metronomeSound === 'cowbell'
-        ? parsed.metronomeSound
-        : 'woodblock',
+    metronomeSound: METRONOME_SOUNDS.find(sound => sound === parsed.metronomeSound) ?? 'woodblock',
     metronomeSubdivision,
     lastSubdivisionByExercise: normalizeLastSubdivisions(parsed.lastSubdivisionByExercise),
     guitarTuning: normalizeGuitarTuning(tuningInput, workspaceMode.instrument),

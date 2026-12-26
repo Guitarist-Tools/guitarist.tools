@@ -19,6 +19,7 @@ import { useExerciseFilter, type ExerciseFilter } from '../components/exercises/
 import { ExerciseActions } from '../components/exercises/ExerciseActions';
 import { ExerciseNotes } from '../components/exercises/ExerciseNotes';
 import { AddToWorkoutDialog } from '../components/builder/AddToWorkoutDialog';
+import { FolderDragPreview } from '../components/ui/FolderDragPreview';
 import { MobileDisclosure } from '../components/ui/MobileDisclosure';
 import { indexOrganization, tagChanges } from '../domain/exerciseOrganization';
 import { filterWorkoutsByInstrument } from '../domain/todayWorkout';
@@ -500,7 +501,7 @@ export default function ExercisesPage() {
     },
     [orgIndex.locations, organize],
   );
-  const { activeDrag, startPointerDrag } = useExerciseFolderDrag({
+  const { activeDrag, startPointerDrag, previewRef } = useExerciseFolderDrag({
     onDropOnFolder: handleDropExerciseOnFolder,
   });
   const sidebarItems = useMemo(
@@ -1029,28 +1030,15 @@ export default function ExercisesPage() {
             <TagPicker selected={batchTagIds} change={setBatchTagIds} />
           </ModalDialog>
         )}
-        {activeDrag && (() => {
-          const targetLabel = activeDrag.hoveredTarget === 'unfiled'
-            ? t('organize.unfiled')
-            : activeDrag.hoveredTarget
-              ? orgIndex.canonical.get(activeDrag.hoveredTarget)?.name
-              : undefined;
-          return (
-            <div
-              className={styles.dragGhost}
-              style={{
-                transform: `translate3d(${activeDrag.clientX + 14}px, ${activeDrag.clientY + 14}px, 0)`,
-              }}
-              aria-hidden="true"
-            >
-              <span className="material-symbols-outlined">
-                {targetLabel ? 'drive_file_move' : 'drag_indicator'}
-              </span>
-              <span>{activeDrag.payload.title}</span>
-              {targetLabel && <span className={styles.dragGhostTarget}>→ {targetLabel}</span>}
-            </div>
-          );
-        })()}
+        {activeDrag && (
+          <FolderDragPreview
+            ref={previewRef}
+            title={activeDrag.payload.title}
+            targetLabel={activeDrag.hoveredTarget?.folderId === null
+              ? t('organize.unfiled')
+              : orgIndex.canonical.get(activeDrag.hoveredTarget?.folderId ?? '')?.name}
+          />
+        )}
       </>
     );
   }

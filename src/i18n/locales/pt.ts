@@ -3934,7 +3934,6 @@ export const pt: TranslationDictionary = {
   'exercises.library.batchAddToRoutine': 'Adicionar à rotina',
   'exercises.library.batchMove': 'Mover para pasta',
   'exercises.library.batchTag': 'Adicionar tags',
-  'exercises.library.dropToMove': 'Arraste um exercício para uma pasta para movê-lo',
   'builder.quickAddPlaceholder': 'Adicionar exercício, tablatura ou música rápido…',
   'builder.tabNotFound': 'Tablatura não encontrada na sua biblioteca.',
   'builder.noTabs': 'Nenhuma tablatura na sua biblioteca ainda.',

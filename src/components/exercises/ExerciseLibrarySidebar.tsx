@@ -137,7 +137,7 @@ export function ExerciseLibrarySidebar({
             styles.navBtn,
             isUnfiledActive ? styles.active : '',
             isDragging ? styles.dropReady : '',
-            activeDrag?.hoveredTarget === 'unfiled' ? styles.dropActive : '',
+            activeDrag?.hoveredTarget?.folderId === null ? styles.dropActive : '',
           ].filter(Boolean).join(' ')}
           aria-pressed={isUnfiledActive}
           onClick={() => {
@@ -168,51 +168,48 @@ export function ExerciseLibrarySidebar({
         </div>
 
         {index.folders.length > 0 && (
-          <>
-            <ul className={styles.navList}>
-              {index.folders.map((entry) => {
-                const isActive = folder === entry.id;
-                return (
-                  <li
-                    key={entry.id}
-                    data-exercise-drop-target={entry.id}
-                    className={[
-                      styles.navRow,
-                      isActive ? styles.active : '',
-                      isDragging ? styles.dropReady : '',
-                      activeDrag?.hoveredTarget === entry.id ? styles.dropActive : '',
-                    ].filter(Boolean).join(' ')}
+          <ul className={styles.navList}>
+            {index.folders.map((entry) => {
+              const isActive = folder === entry.id;
+              return (
+                <li
+                  key={entry.id}
+                  data-exercise-drop-target={entry.id}
+                  className={[
+                    styles.navRow,
+                    isActive ? styles.active : '',
+                    isDragging ? styles.dropReady : '',
+                    activeDrag?.hoveredTarget?.folderId === entry.id ? styles.dropActive : '',
+                  ].filter(Boolean).join(' ')}
+                >
+                  <button
+                    type="button"
+                    className={styles.navBtn}
+                    aria-pressed={isActive}
+                    onClick={() => {
+                      setScope('all');
+                      setFolder(isActive ? '' : entry.id);
+                    }}
                   >
-                    <button
-                      type="button"
-                      className={styles.navBtn}
-                      aria-pressed={isActive}
-                      onClick={() => {
-                        setScope('all');
-                        setFolder(isActive ? '' : entry.id);
-                      }}
-                    >
-                      <span className="material-symbols-outlined" aria-hidden="true">
-                        {isActive ? 'folder_open' : 'folder'}
-                      </span>
-                      <span className={styles.label}>{entry.name}</span>
-                      <span className={styles.count}>{folderCounts.get(entry.id) ?? 0}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.iconBtn}
-                      aria-label={t('markers.edit', { name: entry.name })}
-                      title={t('ui.renameFolder')}
-                      onClick={() => setEdit({ kind: 'folder', item: entry })}
-                    >
-                      <span className="material-symbols-outlined" aria-hidden="true">edit</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-            <p className={`${styles.hint} ${styles.dragHint}`}>{t('exercises.library.dropToMove')}</p>
-          </>
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      {isActive ? 'folder_open' : 'folder'}
+                    </span>
+                    <span className={styles.label}>{entry.name}</span>
+                    <span className={styles.count}>{folderCounts.get(entry.id) ?? 0}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.iconBtn}
+                    aria-label={t('markers.edit', { name: entry.name })}
+                    title={t('ui.renameFolder')}
+                    onClick={() => setEdit({ kind: 'folder', item: entry })}
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">edit</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
 

@@ -235,10 +235,4 @@
     color: var(--text-muted);
     margin: 0;
   }
-
-  @media (pointer: coarse), (max-width: 820px) {
-    .dragHint {
-      display: none;
-    }
-  }
 }

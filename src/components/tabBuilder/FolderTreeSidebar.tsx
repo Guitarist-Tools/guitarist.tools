@@ -1,7 +1,8 @@
-import { useState, type DragEvent } from 'react';
+import type { PointerEvent } from 'react';
 import { SONGS_FOLDER_ID, type CustomTabDocument, type TabFolder } from '../../domain/tabBuilder';
 import { useI18n } from '../../i18n/useI18n';
-import { canAcceptDrop, type DriveDragPayload } from './driveDrag';
+import type { FolderDropTarget } from '../../hooks/useFolderDrag';
+import type { DriveDragPayload } from './driveDrag';
 import { handleTabContextMenu } from './tabContextMenu';
 import styles from '../../pages/TabBuilderPage.module.css';
 
@@ -14,31 +15,18 @@ interface FolderTreeSidebarProps {
   tabs: readonly CustomTabDocument[];
   activeView: DriveViewTarget;
   draggingItem: DriveDragPayload | null;
+  dropTarget: FolderDropTarget | null;
+  collapsedIds: ReadonlySet<string>;
+  onToggleExpand: (id: string) => void;
   onSelectView: (view: DriveViewTarget) => void;
   onCreateFolder: (parentId: string | null) => void;
-  onDragStartItem: (item: DriveDragPayload, e: DragEvent) => void;
-  onDragEndItem: () => void;
-  onDropOnFolder: (targetFolderId: string | null, e: DragEvent) => void;
+  onDragStartItem: (item: DriveDragPayload, e: PointerEvent<HTMLElement>) => void;
   onOpenContextMenuFolder: (folder: TabFolder, x: number, y: number) => void;
 }
 
-interface FolderBranchProps {
+interface FolderBranchProps extends Omit<FolderTreeSidebarProps, 'onCreateFolder'> {
   parentId: string | null;
   depth: number;
-  folders: readonly TabFolder[];
-  tabs: readonly CustomTabDocument[];
-  activeView: DriveViewTarget;
-  draggingItem: DriveDragPayload | null;
-  dropTargetId: string | null;
-  expandedIds: ReadonlySet<string>;
-  onToggleExpand: (id: string) => void;
-  onSelectView: (view: DriveViewTarget) => void;
-  onDragStartItem: (item: DriveDragPayload, e: DragEvent) => void;
-  onDragEndItem: () => void;
-  onDragOverTarget: (folderId: string | null, e: DragEvent) => void;
-  onDragLeaveTarget: (folderId: string | null) => void;
-  onDropTarget: (folderId: string | null, e: DragEvent) => void;
-  onOpenContextMenuFolder: (folder: TabFolder, x: number, y: number) => void;
 }
 
 function FolderBranch({
@@ -48,15 +36,11 @@ function FolderBranch({
   tabs,
   activeView,
   draggingItem,
-  dropTargetId,
-  expandedIds,
+  dropTarget,
+  collapsedIds,
   onToggleExpand,
   onSelectView,
   onDragStartItem,
-  onDragEndItem,
-  onDragOverTarget,
-  onDragLeaveTarget,
-  onDropTarget,
   onOpenContextMenuFolder,
 }: FolderBranchProps) {
   const children = folders
@@ -78,16 +62,17 @@ function FolderBranch({
       {children.map((folder) => {
         const subFolders = folders.filter((f) => f.parentId === folder.id);
         const hasChildren = subFolders.length > 0;
-        const isExpanded = expandedIds.has(folder.id);
+        const isExpanded = !collapsedIds.has(folder.id);
         const isActive = activeView.kind === 'folder' && activeView.folderId === folder.id;
         const isDraggingSelf = draggingItem?.kind === 'folder' && draggingItem.id === folder.id;
-        const isDropOver = dropTargetId === folder.id;
+        const isDropOver = dropTarget?.zone === 'tree' && dropTarget.folderId === folder.id;
         const directTabCount = tabs.filter((t) => t.folderId === folder.id).length;
 
         return (
           <li key={folder.id}>
             <div
-              draggable
+              data-drive-drop-target="tree"
+              data-folder-id={folder.id}
               className={[
                 styles.treeRow,
                 isActive ? styles.treeRowActive : '',
@@ -97,11 +82,7 @@ function FolderBranch({
                 .filter(Boolean)
                 .join(' ')}
               style={{ paddingInlineStart: `${0.5 + depth * 0.9}rem` }}
-              onDragStart={(e) => onDragStartItem({ kind: 'folder', id: folder.id }, e)}
-              onDragEnd={onDragEndItem}
-              onDragOver={(e) => onDragOverTarget(folder.id, e)}
-              onDragLeave={() => onDragLeaveTarget(folder.id)}
-              onDrop={(e) => onDropTarget(folder.id, e)}
+              onPointerDown={(e) => onDragStartItem({ kind: 'folder', id: folder.id, title: folder.name }, e)}
               onContextMenu={(e) =>
                 handleTabContextMenu(e, (x, y) => onOpenContextMenuFolder(folder, x, y))
               }
@@ -112,6 +93,7 @@ function FolderBranch({
               {hasChildren ? (
                 <button
                   type="button"
+                  data-no-row-drag
                   className={styles.treeChevronBtn}
                   aria-expanded={isExpanded}
                   aria-label={isExpanded ? `Collapse ${folder.name}` : `Expand ${folder.name}`}
@@ -153,15 +135,11 @@ function FolderBranch({
                 tabs={tabs}
                 activeView={activeView}
                 draggingItem={draggingItem}
-                dropTargetId={dropTargetId}
-                expandedIds={expandedIds}
+                dropTarget={dropTarget}
+                collapsedIds={collapsedIds}
                 onToggleExpand={onToggleExpand}
                 onSelectView={onSelectView}
                 onDragStartItem={onDragStartItem}
-                onDragEndItem={onDragEndItem}
-                onDragOverTarget={onDragOverTarget}
-                onDragLeaveTarget={onDragLeaveTarget}
-                onDropTarget={onDropTarget}
                 onOpenContextMenuFolder={onOpenContextMenuFolder}
               />
             )}
@@ -181,52 +159,12 @@ export function FolderTreeSidebar({
   onSelectView,
   onCreateFolder,
   onDragStartItem,
-  onDragEndItem,
-  onDropOnFolder,
+  dropTarget,
+  collapsedIds,
+  onToggleExpand,
   onOpenContextMenuFolder,
 }: FolderTreeSidebarProps) {
   const { t } = useI18n();
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(
-    () => new Set(folders.map((f) => f.id)),
-  );
-  // Sentinel '__root__' distinguishes dragging over My Tabs (null) from no active drop target
-  const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
-
-  const toggleExpand = (id: string) => {
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const handleDragOverTarget = (folderId: string | null, e: DragEvent) => {
-    if (draggingItem && !canAcceptDrop(draggingItem, folderId, folders, tabs)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    setDropTargetKey(folderId ?? '__root__');
-  };
-
-  const handleDragLeaveTarget = (folderId: string | null) => {
-    const key = folderId ?? '__root__';
-    setDropTargetKey((prev) => (prev === key ? null : prev));
-  };
-
-  const handleDropTarget = (folderId: string | null, e: DragEvent) => {
-    e.preventDefault();
-    setDropTargetKey(null);
-    if (folderId) {
-      setExpandedIds((prev) => {
-        if (prev.has(folderId)) return prev;
-        const next = new Set(prev);
-        next.add(folderId);
-        return next;
-      });
-    }
-    onDropOnFolder(folderId, e);
-  };
-
   const isRootActive = activeView.kind === 'folder' && activeView.folderId === null;
   const isStarredActive = activeView.kind === 'starred';
   const starredCount = tabs.filter((t) => t.starred).length;
@@ -256,14 +194,12 @@ export function FolderTreeSidebar({
           className={[
             styles.driveSpecialBtn,
             isRootActive ? styles.treeRowActive : '',
-            dropTargetKey === '__root__' ? styles.dropTargetActive : '',
+            dropTarget?.zone === 'tree' && dropTarget.folderId === null ? styles.dropTargetActive : '',
           ]
             .filter(Boolean)
             .join(' ')}
           onClick={() => onSelectView({ kind: 'folder', folderId: null })}
-          onDragOver={(e) => handleDragOverTarget(null, e)}
-          onDragLeave={() => handleDragLeaveTarget(null)}
-          onDrop={(e) => handleDropTarget(null, e)}
+          data-drive-drop-target="tree"
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             queue_music
@@ -297,15 +233,11 @@ export function FolderTreeSidebar({
         tabs={tabs}
         activeView={activeView}
         draggingItem={draggingItem}
-        dropTargetId={dropTargetKey && dropTargetKey !== '__root__' ? dropTargetKey : null}
-        expandedIds={expandedIds}
-        onToggleExpand={toggleExpand}
+        dropTarget={dropTarget}
+        collapsedIds={collapsedIds}
+        onToggleExpand={onToggleExpand}
         onSelectView={onSelectView}
         onDragStartItem={onDragStartItem}
-        onDragEndItem={onDragEndItem}
-        onDragOverTarget={handleDragOverTarget}
-        onDragLeaveTarget={handleDragLeaveTarget}
-        onDropTarget={handleDropTarget}
         onOpenContextMenuFolder={onOpenContextMenuFolder}
       />
 

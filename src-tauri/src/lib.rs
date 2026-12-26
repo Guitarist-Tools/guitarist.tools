@@ -1165,11 +1165,15 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .map_err(|e| format!("Unable to resolve OS data directory: {e}"))?;
-            let storage = Arc::new(DesktopStorage::new(
-                config_dir,
-                default_data_dir,
-                is_portable,
-            )?);
+            #[cfg(target_os = "windows")]
+            let local_sync_dir = app
+                .path()
+                .app_local_data_dir()
+                .unwrap_or_else(|_| config_dir.clone());
+            let desktop_storage = DesktopStorage::new(config_dir, default_data_dir, is_portable)?;
+            #[cfg(target_os = "windows")]
+            let desktop_storage = desktop_storage.with_sync_config_dir(local_sync_dir)?;
+            let storage = Arc::new(desktop_storage);
             app.manage(Arc::clone(&storage));
 
             #[cfg(not(any(target_os = "ios", target_os = "android")))]

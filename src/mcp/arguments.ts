@@ -43,7 +43,7 @@ export function objectField(value: unknown, field: string): Record<string, unkno
 }
 
 // A retry produces the same legal ID without storing a second request log.
-export async function creationId(requestId: unknown, prefix: 'custom' | 'material' | 'tabdoc') {
+export async function creationId(requestId: unknown, prefix: 'custom' | 'material' | 'tabdoc' | 'folder' | 'seq') {
   if (typeof requestId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(requestId)) {
     throw new McpToolError('Use a unique requestId of 1–128 letters, digits, dots, colons, underscores or hyphens.');
   }

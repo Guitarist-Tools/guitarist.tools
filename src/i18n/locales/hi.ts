@@ -3934,7 +3934,6 @@ export const hi: TranslationDictionary = {
   'exercises.library.batchAddToRoutine': 'रूटीन में जोड़ें',
   'exercises.library.batchMove': 'फ़ोल्डर में ले जाएँ',
   'exercises.library.batchTag': 'टैग जोड़ें',
-  'exercises.library.dropToMove': 'स्थानांतरित करने के लिए अभ्यास को फ़ोल्डर पर खींचें',
   'builder.quickAddPlaceholder': 'अभ्यास, टैब या गाना जल्दी जोड़ें…',
   'builder.tabNotFound': 'आपकी लाइब्रेरी में टैब नहीं मिला।',
   'builder.noTabs': 'आपकी लाइब्रेरी में अभी कोई टैब नहीं है।',

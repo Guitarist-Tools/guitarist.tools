@@ -325,13 +325,8 @@ test('pointer drag moves an exercise into a folder, supports Escape cancel, unfi
   const errors = attachErrorWatchers(page);
   await gotoAppRoute(page, '#/exercises');
 
-  // Hint is hidden when there are no folders yet
-  const hint = page.getByText('Drag an exercise onto a folder to move it', { exact: true });
-  await expect(hint).toHaveCount(0);
-
-  // Create a folder — hint now appears
   await create(page, 'folder', 'Warmups');
-  await expect(hint).toBeVisible();
+  await expect(page.getByText('Drag an exercise onto a folder to move it', { exact: true })).toHaveCount(0);
 
   const sidebar = page.getByRole('complementary', { name: 'Filters' });
   const folderRow = sidebar.locator('[data-exercise-drop-target]').filter({ hasText: 'Warmups' });

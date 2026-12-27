@@ -104,6 +104,7 @@ export interface UseStudyTabPlaybackOptions {
   readonly speedRatio: number;
   readonly clickEnabled: boolean;
   readonly countInBars: number;
+  readonly countInOnLoop: boolean;
   readonly loopEnabled: boolean;
   readonly loopRange: TabLoopRange | null;
   readonly pedalboard: PedalboardConfig;
@@ -129,6 +130,7 @@ export function useStudyTabPlayback({
   speedRatio,
   clickEnabled,
   countInBars,
+  countInOnLoop,
   loopEnabled,
   loopRange,
   pedalboard,
@@ -212,8 +214,7 @@ export function useStudyTabPlayback({
     }
     const engine = new TabPlaybackEngine();
     engine.onPracticeTick = tick => callbacksRef.current.onPracticeTick?.(tick);
-    // Count the completed pass at the audible loop boundary, even if playback
-    // stops in the next count-in. Its first note carries the same iteration.
+    // The tab reader can count in before the next note. Both carry the same iteration.
     const recordIteration = (iteration: number) => {
       if (iteration <= lastIterationRef.current) return;
       callbacksRef.current.onPracticeTick?.(undefined);
@@ -278,9 +279,9 @@ export function useStudyTabPlayback({
       beatsPerBar: firstBeats,
       countInBeats: countInBars > 0 ? countInBars * firstBeats : 0,
       countInWithoutClick: true,
-      countInOnLoop: true,
+      countInOnLoop,
     }),
-    [clickEnabled, countInBars, firstBeats],
+    [clickEnabled, countInBars, countInOnLoop, firstBeats],
   );
 
   useEffect(() => {

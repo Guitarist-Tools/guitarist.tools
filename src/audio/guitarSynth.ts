@@ -1267,7 +1267,7 @@ export class TabPlaybackEngine {
   private beginLoopPass(): void {
     this.loopIteration++;
     this.attackAtStart = true;
-    if (this.readerPractice || this.metronome.countInOnLoop) {
+    if (this.metronome.countInOnLoop) {
       this.nextStepTime = this.scheduleCountInAt(this.nextStepTime, this.curBar);
     }
   }

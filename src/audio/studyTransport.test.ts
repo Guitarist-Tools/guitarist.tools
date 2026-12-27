@@ -134,7 +134,7 @@ describe('single study clock', () => {
     expect(tabAudio.dispose).toHaveBeenCalledTimes(1);
   });
 
-  it('counts in a selected 7/8 passage with the same 3+2+2 clicks and accents as playback on each loop', () => {
+  it('counts in a selected 7/8 passage once and keeps the 3+2+2 accents across loops', () => {
     const meter = { beats: 7, unit: 8, groups: [2, 2, 3] };
     const score = { ...study, meters: [...study.meters, meter], countIn: 2 };
     const pattern = withStudyGroups({ ...metronome, accent: 'bar' }, meter, [3, 2, 2], score);
@@ -142,12 +142,13 @@ describe('single study clock', () => {
     const transport = playStudy({ ...score, metronome: pattern, tab: blankTab(score, 'Loop') },
       { from: 1, to: 1 }, options, frame, vi.fn());
     vi.advanceTimersByTime(6700);
-    // Two lead-in bars, one played bar, then the first lead-in bar of the next pass.
+    // Two lead-in bars followed by two played bars.
     expect(times()).toEqual([80, 830, 1330, 1830, 2580, 3080, 3580, 4330, 4830, 5330, 6080, 6580]);
     expect(clicks().map(call => call[5])).toEqual(Array(4).fill([true, false, false]).flat());
     expect(frame.mock.calls.slice(0, 14).map(([c]) => c.count)).toEqual(Array.from({ length: 14 }, (_, i) => 14 - i));
     expect(frame.mock.calls[14]![0]).toMatchObject({ pass: 0, bar: 1, step: 0 });
-    expect(tabAudio.playStudyColumn.mock.calls[0]![2]).toBeCloseTo(3.58);
+    const downbeats = tabAudio.playStudyColumn.mock.calls.filter(([, col]) => col.stepInBar === 0);
+    expect(downbeats.map(([, , time]) => Math.round(time * 1000))).toEqual([3580, 5330]);
     transport.stop();
   });
 
@@ -280,51 +281,25 @@ describe('single study clock', () => {
     transport.resume();
     vi.advanceTimersByTime(1900);
     expect(times()).toEqual([80, 580, 1080, 1580, 2080, 3460, 3960, 4460, 4960]);
-    // Pass 0 finishes at 4460ms; pass 1 enters its loop count-in at 4960ms without restarting pass 0.
-    expect(frame).toHaveBeenLastCalledWith(expect.objectContaining({ pass: 1, count: 4 }));
+    expect(frame.mock.calls.at(-1)![0]).toMatchObject({ pass: 1, beat: 0 });
+    expect(frame.mock.calls.at(-1)![0].count).toBeUndefined();
     transport.stop();
     vi.advanceTimersByTime(1000);
     expect(frame).toHaveBeenCalledTimes(9);
   });
 
-  it('replays count-in before each loop pass, honors live setMix countIn updates, and skips count-in before echo response', () => {
+  it.each([false, true])('counts in once and changes keys on consecutive downbeats (echo %s)', echo => {
     const frame = vi.fn<(cursor: Cursor) => void>();
-    const transport = playStudy(study, undefined, options, frame, vi.fn());
-    // Pass 0 count-in (4 beats = 2000ms) + pass 0 bar (4 beats = 2000ms) + pass 1 count-in (2000ms) + pass 1 beat 0
+    const score = { ...study, countIn: 1, repeats: 1, loop: true, rotation: 5, echo };
+    const transport = playStudy(score, undefined, options, frame, vi.fn());
     vi.advanceTimersByTime(6150);
-    expect(frame.mock.calls.map(([c]) => [c.pass, c.count, c.beat])).toEqual([
-      [0, 4, 0],
-      [0, 3, 0],
-      [0, 2, 0],
-      [0, 1, 0],
-      [0, undefined, 0],
-      [0, undefined, 1],
-      [0, undefined, 2],
-      [0, undefined, 3],
-      [1, 4, 0],
-      [1, 3, 0],
-      [1, 2, 0],
-      [1, 1, 0],
-      [1, undefined, 0],
-    ]);
-
-    // Turning countIn off live via setMix skips count-in on the next loop wrap (pass 2).
-    transport.setMix({ click: true, backing: true, metronome, countIn: 0 });
-    vi.advanceTimersByTime(2050);
-    const pass2Cursor = frame.mock.calls.at(-1)![0];
-    expect(pass2Cursor).toMatchObject({ pass: 2, beat: 0 });
-    expect(pass2Cursor.count).toBeUndefined();
+    const cursors = frame.mock.calls.map(([cursor]) => cursor);
+    expect(cursors.filter(c => c.count).map(c => c.count)).toEqual([4, 3, 2, 1]);
+    const downbeats = cursors.filter(c => !c.count && c.beat === 0);
+    expect(downbeats.map(c => [c.pass, c.timeline.offset, c.timeline.response])).toEqual(
+      echo ? [[0, 0, false], [1, 0, true], [2, 5, false]] : [[0, 0, false], [1, 5, false], [2, 10, false]],
+    );
     transport.stop();
-
-    // Echo studies keep call -> response continuous, then count in again before the next loop cycle.
-    const echoFrame = vi.fn<(cursor: Cursor) => void>();
-    const echoTransport = playStudy({ ...study, echo: true, countIn: 1 }, undefined, options, echoFrame, vi.fn());
-    vi.advanceTimersByTime(6200);
-    const echoSummary = echoFrame.mock.calls.map(([c]) => [c.pass, c.timeline.response, c.count]);
-    // Pass 0 (call) has initial count-in; pass 1 (response) has NO count-in; pass 2 (next cycle call) counts in again.
-    expect(echoSummary.some(([p, resp, cnt]) => p === 1 && resp === true && cnt !== undefined)).toBe(false);
-    expect(echoSummary.some(([p, resp, cnt]) => p === 2 && resp === false && cnt === 4)).toBe(true);
-    echoTransport.stop();
   });
 
   it('reconnects only future sounds queued before the pause, even during the count-in', () => {

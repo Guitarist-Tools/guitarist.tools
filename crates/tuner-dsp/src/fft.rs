@@ -100,6 +100,10 @@ impl SpectralBand {
         self.has_prev = false;
     }
 
+    pub(crate) const fn invalidate_phase(&mut self) {
+        self.has_prev = false;
+    }
+
     #[inline]
     pub(crate) fn push_sample(&mut self, sample: f32) {
         if let Some(slot) = self.ring.get_mut(self.ring_pos) {

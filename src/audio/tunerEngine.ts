@@ -15,11 +15,7 @@ import {
   writeStoredString,
 } from './webAudioInputHelpers';
 import type { PolyTunerEngineConfig, PolyTunerSnapshot } from './polyTunerTypes';
-import {
-  createPolyTunerWorkletNode,
-  ensurePolyTunerWorkletLoaded,
-  type PolyTunerWorkletHandle,
-} from './polyTunerWorklet';
+import type { PolyTunerWorkletHandle } from './polyTunerWorklet';
 
 export interface TunerPitch {
   midiNote: number;
@@ -146,7 +142,12 @@ export class TunerEngine {
     if (this.activeCtx && this.splitter && !this.polyWorklet) {
       void this.attachPolyWorklet(this.activeCtx);
     }
-    return () => this.polyListeners.delete(listener);
+    return () => {
+      this.polyListeners.delete(listener);
+      if (this.polyListeners.size === 0) {
+        this.disposePolyWorklet();
+      }
+    };
   };
 
   public configurePolyTuner(cfg: PolyTunerEngineConfig): void {
@@ -154,8 +155,23 @@ export class TunerEngine {
     this.polyWorklet?.configure(cfg);
   }
 
+  private disposePolyWorklet(): void {
+    if (this.polyWorklet) {
+      this.polyWorklet.dispose();
+      this.polyWorklet = null;
+    }
+    if (this.polySinkGain) {
+      disconnectAudioNode(this.polySinkGain);
+      this.polySinkGain = null;
+    }
+    this.snapshot = { ...this.snapshot, polySnapshot: null };
+  }
+
   private async attachPolyWorklet(ctx: AudioContext): Promise<void> {
     if (!this.splitter || this.polyWorklet || this.polyListeners.size === 0) return;
+    const { ensurePolyTunerWorkletLoaded, createPolyTunerWorkletNode } = await import(
+      './polyTunerWorklet'
+    );
     const loaded = await ensurePolyTunerWorkletLoaded(ctx);
     if (!loaded || !this.splitter || this.activeCtx !== ctx || this.polyWorklet) return;
     if (this.polyListeners.size === 0) return;
@@ -453,16 +469,8 @@ export class TunerEngine {
     this.fluxDetector = null;
     disconnectAudioNode(this.source);
     this.source = null;
-    if (this.polyWorklet) {
-      this.polyWorklet.dispose();
-      this.polyWorklet = null;
-    }
-    if (this.polySinkGain) {
-      disconnectAudioNode(this.polySinkGain);
-      this.polySinkGain = null;
-    }
+    this.disposePolyWorklet();
     this.polyChannelIdx = 0;
-    this.snapshot = { ...this.snapshot, polySnapshot: null };
     this.polyListeners.forEach((fn) => fn(null));
   }
 

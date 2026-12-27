@@ -370,7 +370,7 @@ export function mountTunerMock(
       })
       .join('');
 
-    return `<div class="gmpt-poly-grid" style="grid-template-columns:repeat(${preset.strings.length},minmax(0,1fr))">${cols}</div>`;
+    return `<div class="gmpt-poly-grid" style="--cols:${preset.strings.length};grid-template-columns:repeat(${preset.strings.length},minmax(0,1fr))">${cols}</div>`;
   };
 
   const renderStrobeHtml = (preset: TunerPresetDef): string => {
@@ -518,12 +518,26 @@ export function mountTunerMock(
       btn.setAttribute('aria-pressed', String(active));
     });
 
+    const activeEl = document.activeElement as HTMLElement | null;
+    const focusAttr =
+      activeEl && bodyEl.contains(activeEl)
+        ? activeEl.dataset.ptString !== undefined
+          ? ['data-pt-string', activeEl.dataset.ptString]
+          : activeEl.dataset.ptFocus !== undefined
+            ? ['data-pt-focus', activeEl.dataset.ptFocus]
+            : null
+        : null;
+
     if (viewMode === 'poly') {
       bodyEl.innerHTML = renderPolyHtml(preset);
     } else if (viewMode === 'strobe') {
       bodyEl.innerHTML = renderStrobeHtml(preset);
     } else {
       bodyEl.innerHTML = renderIntonationHtml(preset);
+    }
+
+    if (focusAttr) {
+      bodyEl.querySelector<HTMLButtonElement>(`button[${focusAttr[0]}="${focusAttr[1]}"]`)?.focus();
     }
   };
 

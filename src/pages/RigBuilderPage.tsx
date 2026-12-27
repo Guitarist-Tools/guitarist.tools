@@ -402,8 +402,9 @@ export default function RigBuilderPage() {
   );
 
   const discardUnsavedRig = useCallback(() => {
+    setIsBlankDraft(false);
     setRigNameDraft(activeSavedRig?.name ?? defaultCustomRigName);
-    if (isBoardDirty && activeSavedRig) {
+    if ((isBoardDirty || isBlankDraft) && activeSavedRig) {
       selectRigPreset(activeSavedRig.id);
       setBaselineBoard(clonePedalboardConfig(activeSavedRig.board));
     }
@@ -421,10 +422,12 @@ export default function RigBuilderPage() {
     defaultCustomRigName,
     desktopRecorderState,
     discardMobileJamRecording,
+    isBlankDraft,
     isBoardDirty,
     isDesktopRecorderBusy,
     isMobileRecorderActive,
     selectRigPreset,
+    setIsBlankDraft,
   ]);
 
   useEffect(() => {
@@ -868,19 +871,6 @@ export default function RigBuilderPage() {
                   )}
                 </select>
               </label>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="add_circle"
-                title={t('rig.blankRigHint')}
-                onClick={() => {
-                  if (!isRigDirty) applyNewBlankRig();
-                  else guardAction(applyNewBlankRig);
-                }}
-              >
-                {t('rig.blankRig')}
-              </Button>
-
               <Button
                 variant="secondary"
                 size="sm"

@@ -10,6 +10,10 @@ import {
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
+vi.mock('./namLibraryDb', () => ({
+  loadNamModelJson: vi.fn(async (id: string) => ({ id, json: '{"mock":true}' })),
+  loadCabinetIrBytes: vi.fn(async () => null),
+}));
 
 import {
   buildPedalSpecs,
@@ -577,5 +581,46 @@ describe('NativeLiveRig hidden-tab polling pause & meter/snapshot decoupling (AU
     ]);
     // Enabled pedals receive sequential meterSlot IDs starting at 2
     expect(specs.map((s) => s.params.meterSlot)).toEqual([2, 3]);
+  });
+
+  it('unloads stale NAM pedal slots from Rust after stop/start restart', async () => {
+    invokeMock.mockReset();
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'live_rig_start') return makeMockRigStatus({ inputPeak: 0.05 });
+      if (cmd === 'live_rig_status') return makeMockRigStatus({ inputPeak: 0.05 });
+      return undefined;
+    });
+
+    const rig = new NativeLiveRig();
+    let boardWithNam = createDefaultPedalboard();
+    boardWithNam.nam = { ...boardWithNam.nam, enabled: false, cabEnabled: false };
+    boardWithNam = addPedalToBoard(boardWithNam, 'nam', 'pre');
+    const namPedalId = boardWithNam.pedals.at(-1)!.id;
+    boardWithNam = updateNamPedalProfile(boardWithNam, namPedalId, {
+      profileId: 'bundled-5150',
+      profileName: '5150',
+    });
+
+    await rig.start(boardWithNam);
+    await rig.syncBoard(boardWithNam);
+    const loadCalls = invokeMock.mock.calls.filter(
+      ([c, args]) => c === 'live_rig_load_nam_slot' && (args as { modelJson: string | null }).modelJson !== null,
+    );
+    expect(loadCalls.length).toBe(1);
+    const loadedSlotId = (loadCalls[0]![1] as { slotId: number }).slotId;
+
+    await rig.stop();
+    const cleanBoard = createDefaultPedalboard();
+    cleanBoard.nam = { ...cleanBoard.nam, enabled: false, cabEnabled: false };
+    await rig.start(cleanBoard);
+    await rig.syncBoard(cleanBoard);
+
+    const unloadCalls = invokeMock.mock.calls.filter(
+      ([c, args]) =>
+        c === 'live_rig_load_nam_slot' &&
+        (args as { slotId: number; modelJson: string | null }).slotId === loadedSlotId &&
+        (args as { modelJson: string | null }).modelJson === null,
+    );
+    expect(unloadCalls.length).toBe(1);
   });
 });

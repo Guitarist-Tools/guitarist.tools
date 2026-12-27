@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import {
   DEFAULT_OUTPUT_VOLUME_PCT,
   OUTPUT_VOLUME_MAX_PCT,
@@ -12,6 +12,7 @@ import {
 } from '../../audio/liveSongRigController';
 import type { PedalboardConfig, SavedRigPreset } from '../../domain/pedalboard';
 import { useI18n } from '../../i18n/useI18n';
+import { useNavigationGuard } from '../../state/navigationGuard';
 import { SYNC_RIG_ASSETS_UPDATED_EVENT } from '../../sync/rigAssetSync';
 import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
 import { ChromaticTuner } from '../tuner/ChromaticTuner';
@@ -19,9 +20,20 @@ import styles from './AppShell.module.css';
 
 function GlobalRigTunerPopover() {
   const { t } = useI18n();
+  const navigate = useNavigate();
+  const { guardAction } = useNavigationGuard();
   const [open, setOpen] = useState(false);
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const wasOpenRef = useRef(false);
+
+  const closePopover = (restoreFocus: boolean) => {
+    setOpen(false);
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => triggerRef.current?.focus());
+    }
+  };
 
   useLayoutEffect(() => {
     if (!open || !hostRef.current || !panelRef.current) return;
@@ -30,7 +42,7 @@ function GlobalRigTunerPopover() {
       const panel = panelRef.current;
       if (!host || !panel) return;
       const rect = host.getBoundingClientRect();
-      panel.style.top = `${Math.max(8, Math.round(rect.bottom + 6))}px`;
+      panel.style.top = `max(calc(var(--safe-top) + 0.5rem), ${Math.max(8, Math.round(rect.bottom + 6))}px)`;
     };
     syncTop();
     window.addEventListener('resize', syncTop, { passive: true });
@@ -39,6 +51,13 @@ function GlobalRigTunerPopover() {
       window.removeEventListener('resize', syncTop);
       window.removeEventListener('scroll', syncTop);
     };
+  }, [open]);
+
+  useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      panelRef.current?.focus();
+    }
+    wasOpenRef.current = open;
   }, [open]);
 
   useViewportClearanceMaxHeight({
@@ -50,7 +69,8 @@ function GlobalRigTunerPopover() {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setOpen(false);
+        event.preventDefault();
+        closePopover(true);
       }
     };
     const onPointerDown = (event: PointerEvent) => {
@@ -70,6 +90,7 @@ function GlobalRigTunerPopover() {
   return (
     <div ref={hostRef} className={styles.globalRigTunerHost}>
       <button
+        ref={triggerRef}
         type="button"
         className={`${styles.globalRigTunerBtn} ${open ? styles.globalRigTunerBtnActive : ''}`}
         aria-expanded={open}
@@ -81,6 +102,7 @@ function GlobalRigTunerPopover() {
       {open && (
         <div
           ref={panelRef}
+          tabIndex={-1}
           className={styles.globalRigTunerPopover}
           role="dialog"
           aria-label={t('tuner.title')}
@@ -88,7 +110,13 @@ function GlobalRigTunerPopover() {
           <ChromaticTuner
             variant="popover"
             autoStart
-            onClose={() => setOpen(false)}
+            onClose={() => closePopover(true)}
+            onOpenFullTuner={() => {
+              guardAction(() => {
+                setOpen(false);
+                navigate('/tools?tool=tuner');
+              });
+            }}
           />
         </div>
       )}

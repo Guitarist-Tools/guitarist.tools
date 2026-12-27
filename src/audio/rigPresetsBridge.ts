@@ -46,6 +46,7 @@ export interface RigPresetFileJson {
   model_path: string | null;
   model_id?: string | null;
   model_tone3000?: Tone3000AssetRef | null;
+  model_quality_tier?: 'full' | 'balanced' | 'lite' | null;
   ir_path: string | null;
   ir_id?: string | null;
   ir_tone3000?: Tone3000AssetRef | null;
@@ -197,6 +198,7 @@ export function pedalboardToRigPresetFile(name: string, board: PedalboardConfig)
     model_path: bundledNam?.assetPath ? `public/${bundledNam.assetPath}` : null,
     model_id: nam.activeProfileId,
     ...(nam.modelTone3000 ? { model_tone3000: { ...nam.modelTone3000 } } : {}),
+    ...(nam.qualityTier && nam.qualityTier !== 'full' ? { model_quality_tier: nam.qualityTier } : {}),
     ir_path: bundledIr?.assetPath ? `public/${bundledIr.assetPath}` : null,
     ir_id: nam.activeIrId,
     ...(nam.irTone3000 ? { ir_tone3000: { ...nam.irTone3000 } } : {}),
@@ -270,6 +272,15 @@ export function rigPresetFileToSavedRig(
         mergedParams[k.key] = k.defaultValue;
       }
       for (const [k, v] of Object.entries(slot.params ?? {})) {
+        if (
+          k === '__proto__' ||
+          k === 'constructor' ||
+          k === 'prototype' ||
+          k === 'toString' ||
+          k === 'valueOf'
+        ) {
+          continue;
+        }
         if (typeof v === 'number' && Number.isFinite(v)) {
           mergedParams[k] = v;
         }
@@ -338,6 +349,11 @@ export function rigPresetFileToSavedRig(
         ? { doubleTrack: Boolean(file.double_track) }
         : {}),
       ...(modelT3k ? { modelTone3000: { ...modelT3k } } : {}),
+      ...(file.model_quality_tier === 'full' ||
+      file.model_quality_tier === 'balanced' ||
+      file.model_quality_tier === 'lite'
+        ? { qualityTier: file.model_quality_tier }
+        : {}),
       ...(irT3k ? { irTone3000: { ...irT3k } } : {}),
     },
     pedals,
@@ -393,6 +409,12 @@ export function parseRigPresetJson(raw: string): RigPresetFileJson {
     model_path: typeof obj.model_path === 'string' ? obj.model_path : null,
     model_id: typeof obj.model_id === 'string' ? obj.model_id : null,
     model_tone3000: normalizeTone3000AssetRef(obj.model_tone3000),
+    model_quality_tier:
+      obj.model_quality_tier === 'full' ||
+      obj.model_quality_tier === 'balanced' ||
+      obj.model_quality_tier === 'lite'
+        ? obj.model_quality_tier
+        : null,
     ir_path: typeof obj.ir_path === 'string' ? obj.ir_path : null,
     ir_id: typeof obj.ir_id === 'string' ? obj.ir_id : null,
     ir_tone3000: normalizeTone3000AssetRef(obj.ir_tone3000),

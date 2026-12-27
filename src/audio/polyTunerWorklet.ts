@@ -24,6 +24,10 @@ class PolyTunerProcessor extends AudioWorkletProcessor {
     this.inputPtr = 0;
     this.targetsPtr = 0;
     this.outputPtr = 0;
+    this.cachedMemoryBuffer = null;
+    this.cachedInView = null;
+    this.cachedOutView = null;
+    this.lastWasSilent = false;
     this.stringCount = 6;
     this.pendingConfig = options?.processorOptions?.initialConfig ?? null;
     this.maxStrings = ${POLY_TUNER_MAX_STRINGS};
@@ -83,6 +87,16 @@ class PolyTunerProcessor extends AudioWorkletProcessor {
       view[i * 3 + 2] = t.captureCents;
     }
     this.exports.tuner_configure(this.ptr, count, cfg.a4Hz || 440, cfg.modeCode || 0);
+    this.lastWasSilent = false;
+  }
+
+  ensureViews() {
+    const buffer = this.exports.memory.buffer;
+    if (this.cachedMemoryBuffer !== buffer || !this.cachedInView || !this.cachedOutView) {
+      this.cachedMemoryBuffer = buffer;
+      this.cachedInView = new Float32Array(buffer, this.inputPtr, 2048);
+      this.cachedOutView = new Float64Array(buffer, this.outputPtr, this.outputLen);
+    }
   }
 
   process(inputs) {
@@ -92,14 +106,29 @@ class PolyTunerProcessor extends AudioWorkletProcessor {
     if (!ch || ch.length === 0) return true;
 
     const len = Math.min(ch.length, 2048);
-    const inView = new Float32Array(this.exports.memory.buffer, this.inputPtr, len);
+    this.ensureViews();
+    const inView = this.cachedInView;
     inView.set(len === ch.length ? ch : ch.subarray(0, len));
     const updated = this.exports.tuner_process(this.ptr, len);
     if (updated === 1) {
-      const outView = new Float64Array(this.exports.memory.buffer, this.outputPtr, this.outputLen);
+      this.ensureViews();
+      const outView = this.cachedOutView;
       const count = this.stringCount;
+      const hasMono = outView[3] === 1;
+      let anyStringActive = false;
+      for (let i = 0; i < count; i += 1) {
+        if (outView[10 + i * 6] === 1) {
+          anyStringActive = true;
+          break;
+        }
+      }
+      const isSilent = !hasMono && !anyStringActive;
+      if (isSilent && this.lastWasSilent) {
+        return true;
+      }
+      this.lastWasSilent = isSilent;
       const activeView = outView[0] === 1 ? 'chromatic' : 'poly';
-      const mono = outView[3] === 1
+      const mono = hasMono
         ? {
             midiNote: Math.round(outView[4]),
             frequency: outView[5],

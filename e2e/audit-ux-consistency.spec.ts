@@ -468,7 +468,8 @@ test.describe('Batch 3 UX & State Consistency Audits', () => {
 
     const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
     const palette = page.getByRole('dialog', { name: 'Quick Command Palette' });
-    const rigNameInput = page.locator('main input[type="text"]').first();
+    const rigNameInput = page.getByRole('textbox', { name: 'Rig Name' });
+    await expect(rigNameInput).toBeVisible();
     await rigNameInput.fill('Dirty Same Route Rig');
     await page.keyboard.press(`${modifier}+KeyK`);
     await expect(palette).toBeVisible();

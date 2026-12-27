@@ -350,6 +350,7 @@ jobs:
         run: |
           cargo audit --file src-tauri/Cargo.lock
           cargo audit --file crates/rig/Cargo.lock
+          cargo audit --file crates/tuner-dsp/Cargo.lock
 
   rust:
     name: Rust Checks (${{ matrix.label }})

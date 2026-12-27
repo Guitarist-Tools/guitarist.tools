@@ -1674,19 +1674,27 @@ where
     thread::spawn(move || {
         let mut poly_tuner = PolyTuner::new(sr);
         let mut applied_rev = 0u64;
+        let mut was_active = false;
+        let mut sent_silent = false;
         let mut drain = Vec::<f32>::with_capacity(4096);
         while !poly_stop_worker.load(Ordering::Relaxed) {
             if !poly_params_worker.poly_tuner_active.load(Ordering::Acquire) {
                 poly_ring_worker.skip(poly_ring_worker.len());
-                poly_tuner.reset();
+                if was_active {
+                    poly_tuner.reset();
+                    was_active = false;
+                    sent_silent = false;
+                }
                 thread::sleep(Duration::from_millis(25));
                 continue;
             }
+            was_active = true;
             if let Ok(cfg) = poly_params_worker.poly_tuner_cfg.lock()
                 && cfg.revision != applied_rev
             {
                 poly_tuner.configure(&cfg.targets, cfg.a4_hz, cfg.mode);
                 applied_rev = cfg.revision;
+                sent_silent = false;
             }
             drain.clear();
             while drain.len() < 4096 {
@@ -1698,7 +1706,11 @@ where
             if !drain.is_empty()
                 && let Some(snap) = poly_tuner.push_samples(&drain)
             {
-                let _ = poly_event_tx.try_send(AudioEvent::PolyTuner(Box::new(snap.clone())));
+                let is_silent = snap.mono.is_none() && snap.strings.iter().all(|s| !s.active);
+                if !(is_silent && sent_silent) {
+                    sent_silent = is_silent;
+                    let _ = poly_event_tx.try_send(AudioEvent::PolyTuner(Box::new(snap.clone())));
+                }
             } else {
                 thread::sleep(Duration::from_millis(12));
             }

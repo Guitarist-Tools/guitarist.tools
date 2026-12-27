@@ -162,7 +162,7 @@ export function NamPedalInspector({
       )}
 
       {uploadError && (
-        <p className={styles.namHint} role="alert" style={{ color: 'var(--danger-fg, #dc2626)' }}>
+        <p className={styles.namHint} role="alert" style={{ color: 'var(--status-danger)' }}>
           {uploadError}
         </p>
       )}

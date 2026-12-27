@@ -1,4 +1,4 @@
-import { Fragment, useId, useRef, useState, type DragEvent } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import {
   addPedalToBoard,
   formatChainSummary,
@@ -71,8 +71,28 @@ export function RigBoardView({
   const [draggingPedalId, setDraggingPedalId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTargetState | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const helpWrapRef = useRef<HTMLDivElement | null>(null);
   const helpTooltipId = useId();
   const menuSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!helpOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHelpOpen(false);
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && helpWrapRef.current && !helpWrapRef.current.contains(target)) {
+        setHelpOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [helpOpen]);
 
   const prePedals = board.pedals.filter((p) => p.position === 'pre');
   const postPedals = board.pedals.filter((p) => p.position === 'post');
@@ -245,11 +265,11 @@ export function RigBoardView({
         <span className="mono-tabular">
           <strong>{t('rig.signalChain')}</strong> {formatChainSummary(board)}
         </span>
-        <div className={styles.chainHelpWrap} data-open={helpOpen || undefined}>
+        <div ref={helpWrapRef} className={styles.chainHelpWrap} data-open={helpOpen || undefined}>
           <button
             type="button"
             className={styles.chainHelpBtn}
-            aria-label={t('rig.boardHint')}
+            aria-label={t('rig.signalChain')}
             aria-describedby={helpTooltipId}
             aria-expanded={helpOpen}
             onClick={() => setHelpOpen((prev) => !prev)}

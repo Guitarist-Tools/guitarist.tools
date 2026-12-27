@@ -373,8 +373,8 @@ impl PolyTuner {
         let win_rms = (win_sum_sq / mono_len as f64).sqrt() as f32;
 
         if win_rms < MIN_SIGNAL_RMS {
-            self.full_band.compute();
-            self.low_band.compute();
+            self.full_band.invalidate_phase();
+            self.low_band.invalidate_phase();
             self.prev_win_rms = 0.0;
             self.active_signal_samples = 0;
             self.poly_confirm_hops = 0;

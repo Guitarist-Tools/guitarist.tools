@@ -1016,7 +1016,7 @@
     pointer-events: none;
     padding: 0.08rem 0.34rem;
     border-radius: 999px;
-    background: rgb(9 9 11 / 0.78);
+    background: rgb(9 9 11 / 0.92);
     backdrop-filter: blur(4px);
     font-family: var(--font-mono);
     font-size: 0.62rem;
@@ -1036,7 +1036,7 @@
   }
 
   .dspLoadHigh {
-    color: #f87171;
+    color: #fca5a5;
   }
 
   .rigContextSep {

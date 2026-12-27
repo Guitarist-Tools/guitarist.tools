@@ -1,6 +1,6 @@
 import { getActiveOutputFromCatalog, subscribeAudioRouteChanges } from './audioRouteSync';
 import { isTauriRuntime, listNativeAudioDevices } from './nativeRhythmBridge';
-import { retireStalledAudioContext } from './playbackClock';
+import { isAudioContextRetired, retireStalledAudioContext } from './playbackClock';
 
 let sharedContext: AudioContext | null = null;
 let sharedRouteUnsubscribe: (() => void) | null = null;
@@ -38,7 +38,7 @@ function ensureSharedRouteObserver(created: AudioContext): void {
 
 /** Returns the lazily created shared Web Audio context across metronome, chimes, and tuner. */
 export function getSharedAudioContext(): AudioContext {
-  if (!sharedContext || sharedContext.state === 'closed') {
+  if (!sharedContext || sharedContext.state === 'closed' || isAudioContextRetired(sharedContext)) {
     sharedContext = createAudioContext();
     ensureSharedRouteObserver(sharedContext);
   }

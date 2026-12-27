@@ -265,4 +265,33 @@ describe('rigPresetsBridge', () => {
     expect(restored?.params.outputDb).toBe(-2);
     expect(restored?.namTone3000?.gear).toBe('pedal');
   });
+
+  it('round-trips main amp model_quality_tier and ignores prototype-shadowing slot param keys', () => {
+    const board = createDefaultPedalboard();
+    board.nam.qualityTier = 'lite';
+    const file = pedalboardToRigPresetFile('Lite Amp', board);
+    expect(file.model_quality_tier).toBe('lite');
+    file.pedals = [
+      {
+        id: 10,
+        kind: 'ts808',
+        enabled: true,
+        position: 'pre',
+        params: {
+          drive: 42,
+          ['constructor']: 999,
+          ['toString']: 123,
+          ['prototype']: 456,
+        } as Record<string, number>,
+      },
+    ];
+    const parsed = parseRigPresetJson(JSON.stringify(file));
+    const roundTripped = rigPresetFileToSavedRig(parsed);
+    expect(roundTripped.board.nam.qualityTier).toBe('lite');
+    const pedalParams = roundTripped.board.pedals[0]!.params;
+    expect(pedalParams.drive).toBe(42);
+    expect(Object.hasOwn(pedalParams, 'constructor')).toBe(false);
+    expect(Object.hasOwn(pedalParams, 'toString')).toBe(false);
+    expect(Object.hasOwn(pedalParams, 'prototype')).toBe(false);
+  });
 });

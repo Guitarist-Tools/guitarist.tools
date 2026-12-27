@@ -28,8 +28,22 @@ export function computeCrc32(bytes: Uint8Array): number {
 
 const UTF8_ENCODER = new TextEncoder();
 
+const MAX_ZIP32_ENTRIES = 0xffff;
+const MAX_ZIP32_NAME_BYTES = 0xffff;
+const MAX_ZIP32_SIZE = 0xffffffff;
+
 function sanitizeZipPath(name: string): string {
-  return name.replace(/\\/g, '/').replace(/^\/+/, '');
+  const cleaned = name
+    .replace(/\0/g, '')
+    .replace(/\\/g, '/')
+    .replace(/^[A-Za-z]:\/?/, '')
+    .split('/')
+    .filter((segment) => segment.length > 0 && segment !== '.' && segment !== '..')
+    .join('/');
+  if (!cleaned) {
+    throw new Error(`Invalid ZIP entry path: "${name}"`);
+  }
+  return cleaned;
 }
 
 /**
@@ -37,8 +51,17 @@ function sanitizeZipPath(name: string): string {
  * Zero dependencies; runs identically across desktop, mobile, and browser runtimes.
  */
 export function createStoreZip(entries: readonly ZipStoreEntry[]): Uint8Array {
+  if (entries.length > MAX_ZIP32_ENTRIES) {
+    throw new Error(`ZIP32 archive supports at most ${MAX_ZIP32_ENTRIES} entries.`);
+  }
   const prepared = entries.map((entry) => {
     const nameBytes = UTF8_ENCODER.encode(sanitizeZipPath(entry.name));
+    if (nameBytes.length > MAX_ZIP32_NAME_BYTES) {
+      throw new Error(`ZIP entry name exceeds ${MAX_ZIP32_NAME_BYTES} UTF-8 bytes.`);
+    }
+    if (entry.data.length > MAX_ZIP32_SIZE) {
+      throw new Error(`ZIP entry payload exceeds 4 GiB ZIP32 limit.`);
+    }
     const crc = computeCrc32(entry.data);
     return { nameBytes, data: entry.data, crc };
   });
@@ -50,6 +73,9 @@ export function createStoreZip(entries: readonly ZipStoreEntry[]): Uint8Array {
     centralSize += 46 + item.nameBytes.length;
   }
   const totalSize = localSize + centralSize + 22;
+  if (totalSize > MAX_ZIP32_SIZE) {
+    throw new Error('ZIP32 archive exceeds 4 GiB size limit.');
+  }
   const out = new Uint8Array(totalSize);
   const view = new DataView(out.buffer);
 

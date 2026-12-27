@@ -10,6 +10,7 @@ interface StampTracker {
 
 const trackers = new WeakMap<AudioContext, StampTracker>();
 const inputLeaseCounts = new WeakMap<AudioContext, number>();
+const retiredContexts = new WeakSet<AudioContext>();
 const STALL_MS = 750;
 const MIN_INTERPOLATION_SEC = 0.02;
 const MAX_INTERPOLATION_SEC = 0.12;
@@ -32,12 +33,17 @@ export function hasAudioInputLease(ctx: AudioContext | null | undefined): boolea
   return Boolean(ctx && (inputLeaseCounts.get(ctx) ?? 0) > 0);
 }
 
+export function isAudioContextRetired(ctx: AudioContext | null | undefined): boolean {
+  return Boolean(ctx && retiredContexts.has(ctx));
+}
+
 /**
  * Closes a stalled or route-invalidated `AudioContext` when no active `MediaStream` capture graph
  * holds a lease on it, allowing `getSharedAudioContext()` to mint a fresh replacement on next read.
  */
 export function retireStalledAudioContext(ctx: AudioContext | null | undefined): boolean {
   if (!ctx || hasAudioInputLease(ctx)) return false;
+  retiredContexts.add(ctx);
   if (ctx.state !== 'closed' && typeof ctx.close === 'function') {
     void Promise.resolve(ctx.close()).catch(() => {});
   }

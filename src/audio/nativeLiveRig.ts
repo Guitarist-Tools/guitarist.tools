@@ -479,6 +479,7 @@ export class NativeLiveRig {
   private readonly namSlotIds = new Map<string, number>();
   private nextNamSlotId = 1;
   private readonly loadedNamSlots = new Map<number, string>();
+  private readonly rustNamSlotIds = new Set<number>();
   private pollId: number | null = null;
   private pollVisibilityUnsub: (() => void) | null = null;
   private persistPrefsTimerId: number | null = null;
@@ -1130,13 +1131,15 @@ export class NativeLiveRig {
           await invoke('live_rig_load_nam_slot', { slotId, modelJson: loaded.json, quality });
           if (session !== this.session) return;
           this.loadedNamSlots.set(slotId, slotKey);
+          this.rustNamSlotIds.add(slotId);
         }
       }
-      for (const loadedSlotId of Array.from(this.loadedNamSlots.keys())) {
+      for (const loadedSlotId of Array.from(this.rustNamSlotIds)) {
         if (!activeSlotIds.has(loadedSlotId)) {
           await invoke('live_rig_load_nam_slot', { slotId: loadedSlotId, modelJson: null });
           if (session !== this.session) return;
           this.loadedNamSlots.delete(loadedSlotId);
+          this.rustNamSlotIds.delete(loadedSlotId);
         }
       }
 

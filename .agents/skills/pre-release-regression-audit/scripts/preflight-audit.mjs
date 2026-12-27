@@ -256,6 +256,7 @@ function checkCrossPlatformBuildGuards() {
     resolve(ROOT_DIR, 'crates/rig-core/src'),
     resolve(ROOT_DIR, 'crates/rig-session/src'),
     resolve(ROOT_DIR, 'crates/rig/src'),
+    resolve(ROOT_DIR, 'crates/tuner-dsp/src'),
   ];
   for (const root of rustRoots) {
     if (!existsSync(root)) continue;

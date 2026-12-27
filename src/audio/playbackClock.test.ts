@@ -3,6 +3,7 @@ import {
   acquireAudioInputLease,
   audioOutputTime,
   hasAudioInputLease,
+  isAudioContextRetired,
   OutputCues,
   retireStalledAudioContext,
   watchAudioClock,
@@ -179,6 +180,29 @@ describe('visual cues on the output clock', () => {
     release();
     expect(hasAudioInputLease(ctx)).toBe(false);
     expect(retireStalledAudioContext(ctx)).toBe(true);
+    expect(isAudioContextRetired(ctx)).toBe(true);
     expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('getSharedAudioContext replaces a retired context even before async close() flips state', async () => {
+    const created: Array<{ state: string; close: ReturnType<typeof vi.fn> }> = [];
+    class FakeAudioContext {
+      state = 'running';
+      close = vi.fn(() => new Promise<void>(() => {})); // never settles synchronously
+      constructor() {
+        created.push(this);
+      }
+    }
+    vi.stubGlobal('window', { setTimeout, clearTimeout, AudioContext: FakeAudioContext });
+    vi.resetModules();
+    const { getSharedAudioContext } = await import('./audioContext');
+    const { retireStalledAudioContext: retire } = await import('./playbackClock');
+
+    const first = getSharedAudioContext();
+    expect(retire(first)).toBe(true);
+    expect(first.state).toBe('running');
+    const second = getSharedAudioContext();
+    expect(second).not.toBe(first);
+    expect(created).toHaveLength(2);
   });
 });

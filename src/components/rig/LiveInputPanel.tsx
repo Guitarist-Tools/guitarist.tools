@@ -516,160 +516,219 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
         ? styles.drawerLinuxEndpoints
         : styles.drawerFive;
 
+  const dspToneClass = !snap.dspMetersEnabled
+    ? styles.dspToggleOff
+    : dspCpuPct === null
+      ? styles.dspTogglePlayable
+      : dspCpuPct < 55
+        ? styles.dspToggleTight
+        : dspCpuPct < 80
+          ? styles.dspTogglePlayable
+          : styles.dspToggleNoticeable;
+
   return (
     <Card>
       <div className={styles.panel}>
-        {/* Main 1-row Play Live bar */}
-        <div className={styles.row}>
-          <Button
-            variant={isOn ? 'primary' : 'secondary'}
-            size="sm"
-            icon={isOn ? 'graphic_eq' : 'cable'}
-            role="switch"
-            aria-checked={isOn}
-            onClick={toggle}
-          >
-            {t('rig.live.toggle')}
-          </Button>
-          <span
-            className={`${styles.latencyBadge} ${
-              latencyTier === 'tight'
-                ? styles.latencyTight
-                : latencyTier === 'playable'
-                  ? styles.latencyPlayable
-                  : latencyTier === 'noticeable'
-                    ? styles.latencyNoticeable
-                    : styles.latencyIdle
-            }`}
-            title={latencyTooltip}
-            aria-live="polite"
-          >
-            <span className={styles.latencyDot} aria-hidden="true" />
-            <span className="sr-only">{t('rig.live.monitorLatencySr')}</span>
-            {snap.status === 'live' && snap.rig ? `${snap.rig.latencyMs.toFixed(1)} ms` : '— ms'}
-          </span>
-          <button
-            type="button"
-            aria-pressed={snap.dspMetersEnabled}
-            className={`${styles.latencyBadge} ${
-              !snap.dspMetersEnabled
-                ? styles.latencyIdle
-                : dspCpuPct === null
-                  ? styles.latencyPlayable
-                  : dspCpuPct < 55
+        {/* Tier 1: Transport power, live telemetry, and drawer utility actions */}
+        <div className={styles.headerBar}>
+          <div className={styles.transportGroup}>
+            <Button
+              variant={isOn ? 'primary' : 'secondary'}
+              size="sm"
+              icon={isOn ? 'graphic_eq' : 'cable'}
+              className={styles.playLiveBtn}
+              role="switch"
+              aria-checked={isOn}
+              onClick={toggle}
+            >
+              {t('rig.live.toggle')}
+            </Button>
+            <span className={styles.headerDivider} aria-hidden="true" />
+            <div className={styles.telemetryGroup}>
+              <span
+                className={`${styles.latencyBadge} ${
+                  latencyTier === 'tight'
                     ? styles.latencyTight
-                    : dspCpuPct < 80
+                    : latencyTier === 'playable'
                       ? styles.latencyPlayable
-                      : styles.latencyNoticeable
-            }`}
-            style={{ cursor: 'pointer', fontFamily: 'inherit' }}
-            title={
-              snap.dspMetersEnabled
-                ? dspCpuPct !== null
-                  ? `${t('rig.live.dspCpuTooltip', { avg: dspCpuPct, peak: dspCpuPeakPct ?? dspCpuPct })} — ${t('rig.live.dspToggleTooltipOn')}`
-                  : t('rig.live.dspToggleTooltipOn')
-                : t('rig.live.dspToggleTooltipOff')
-            }
-            onClick={() => rig.setDspMetersEnabled(!snap.dspMetersEnabled)}
-          >
-            {!snap.dspMetersEnabled
-              ? t('rig.live.dspToggleOff')
-              : dspCpuPct !== null
-                ? t('rig.live.dspCpuLabel', { pct: dspCpuPct })
-                : t('rig.live.dspToggleOnIdle')}
-          </button>
-          <div className={styles.meter} aria-hidden="true">
-            <div
-              ref={meterFillRef}
-              className={`${styles.meterFill} ${clipping ? styles.meterClip : ''}`}
-              style={{ transform: `scaleX(${meter})` }}
-            />
-            {gateMeterPos !== null && (
-              <div className={styles.meterGate} style={{ insetInlineStart: `${gateMeterPos * 100}%` }} />
-            )}
-            <div className={styles.meterTarget} style={{ insetInlineStart: `${EXPECTED_INPUT_METER_POS * 100}%` }} />
+                      : latencyTier === 'noticeable'
+                        ? styles.latencyNoticeable
+                        : styles.latencyIdle
+                }`}
+                title={latencyTooltip}
+                aria-live="polite"
+              >
+                <span className={styles.latencyDot} aria-hidden="true" />
+                <span className="sr-only">{t('rig.live.monitorLatencySr')}</span>
+                {snap.status === 'live' && snap.rig ? `${snap.rig.latencyMs.toFixed(1)} ms` : '— ms'}
+              </span>
+              <button
+                type="button"
+                aria-pressed={snap.dspMetersEnabled}
+                className={`${styles.dspToggle} ${dspToneClass}`}
+                title={
+                  snap.dspMetersEnabled
+                    ? dspCpuPct !== null
+                      ? `${t('rig.live.dspCpuTooltip', { avg: dspCpuPct, peak: dspCpuPeakPct ?? dspCpuPct })} — ${t('rig.live.dspToggleTooltipOn')}`
+                      : t('rig.live.dspToggleTooltipOn')
+                    : t('rig.live.dspToggleTooltipOff')
+                }
+                onClick={() => rig.setDspMetersEnabled(!snap.dspMetersEnabled)}
+              >
+                <span className={styles.dspDot} aria-hidden="true" />
+                <span>
+                  {!snap.dspMetersEnabled
+                    ? t('rig.live.dspToggleOff')
+                    : dspCpuPct !== null
+                      ? t('rig.live.dspCpuLabel', { pct: dspCpuPct })
+                      : t('rig.live.dspToggleOnIdle')}
+                </span>
+              </button>
+            </div>
           </div>
-          <div className={styles.trim}>
-            <label htmlFor={trimId}>{t('rig.live.trim')}</label>
+
+          <div className={styles.utilityGroup}>
+            <Button
+              variant={tunerOpen ? 'primary' : 'secondary'}
+              size="sm"
+              icon="music_note"
+              className={styles.tunerBtn}
+              aria-expanded={tunerOpen}
+              onClick={() => setTunerOpen((v) => !v)}
+            >
+              {t('tuner.navButton')}
+            </Button>
+            <Button
+              variant={audioOpen ? 'primary' : 'secondary'}
+              size="sm"
+              icon="tune"
+              className={styles.audioBtn}
+              aria-expanded={audioOpen}
+              onClick={() => setAudioOpen((v) => !v)}
+            >
+              {t('rig.live.audio')}
+            </Button>
+          </div>
+        </div>
+
+        {/* Tier 2: Left-to-right audio signal-flow staging grid (Input → Trim → Gate → Volume) */}
+        <div className={styles.stagingGrid}>
+          <div className={`${styles.controlCell} ${styles.meterCell}`}>
+            <div className={styles.cellHeader}>
+              <span className={styles.cellLabel}>{t('rig.live.input')}</span>
+              <span className={styles.meterTargetNote} aria-hidden="true">
+                −12 dBFS
+              </span>
+            </div>
+            <div className={styles.meterTrackWrap}>
+              <div className={styles.meter} aria-hidden="true">
+                <div
+                  ref={meterFillRef}
+                  className={`${styles.meterFill} ${clipping ? styles.meterClip : ''}`}
+                  style={{ transform: `scaleX(${meter})` }}
+                />
+                {gateMeterPos !== null && (
+                  <div className={styles.meterGate} style={{ insetInlineStart: `${gateMeterPos * 100}%` }} />
+                )}
+                <div
+                  className={styles.meterTarget}
+                  style={{ insetInlineStart: `${EXPECTED_INPUT_METER_POS * 100}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className={`${styles.controlCell} ${styles.trim}`}>
+            <div className={styles.cellHeader}>
+              <label htmlFor={trimId} className={styles.cellLabel}>
+                {t('rig.live.trim')}
+              </label>
+              <span className={styles.trimValue} aria-hidden="true">
+                {trimReadout}
+              </span>
+            </div>
             <input
               id={trimId}
               type="range"
+              className={styles.stageSlider}
               min={MONITOR_TRIM_MIN_DB}
               max={MONITOR_TRIM_MAX_DB}
               step={0.5}
               value={snap.trimDb}
+              style={{
+                ['--attr-min' as string]: MONITOR_TRIM_MIN_DB,
+                ['--attr-max' as string]: MONITOR_TRIM_MAX_DB,
+                ['--control-value' as string]: snap.trimDb,
+              }}
               aria-valuetext={trimReadout}
               onChange={(e) => rig.setTrimDb(Number(e.target.value))}
             />
-            <span className={styles.trimValue} aria-hidden="true">
-              {trimReadout}
-            </span>
           </div>
-          <div className={styles.gate} title={t('rig.live.gateHint')}>
-            <label htmlFor={gateId} className={styles.gateLabel}>
-              <span
-                className={`${styles.gateLed} ${
-                  !gateEnabled
-                    ? styles.gateLedOff
-                    : gateClamping
-                      ? styles.gateLedClamping
-                      : styles.gateLedOpen
-                }`}
-                aria-hidden="true"
-              />
-              <span>{t('rig.live.gate')}</span>
-            </label>
+
+          <div className={`${styles.controlCell} ${styles.gate}`} title={t('rig.live.gateHint')}>
+            <div className={styles.cellHeader}>
+              <label htmlFor={gateId} className={`${styles.cellLabel} ${styles.gateLabel}`}>
+                <span
+                  className={`${styles.gateLed} ${
+                    !gateEnabled
+                      ? styles.gateLedOff
+                      : gateClamping
+                        ? styles.gateLedClamping
+                        : styles.gateLedOpen
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{t('rig.live.gate')}</span>
+              </label>
+              <span className={styles.gateValue} aria-hidden="true">
+                {gateReadout}
+              </span>
+            </div>
             <input
               id={gateId}
               type="range"
+              className={styles.stageSlider}
               min={INPUT_GATE_MIN_DB}
               max={INPUT_GATE_MAX_DB}
               step={1}
               value={snap.inputGateDb}
+              style={{
+                ['--attr-min' as string]: INPUT_GATE_MIN_DB,
+                ['--attr-max' as string]: INPUT_GATE_MAX_DB,
+                ['--control-value' as string]: snap.inputGateDb,
+              }}
               aria-valuetext={gateReadout}
               onChange={(e) => rig.setInputGateDb(Number(e.target.value))}
             />
-            <span className={styles.gateValue} aria-hidden="true">
-              {gateReadout}
-            </span>
           </div>
-          <div className={styles.volume} title={t('rig.live.volumeHint')}>
-            <label htmlFor={volumeId}>{t('rig.live.volume')}</label>
+
+          <div className={`${styles.controlCell} ${styles.volume}`} title={t('rig.live.volumeHint')}>
+            <div className={styles.cellHeader}>
+              <label htmlFor={volumeId} className={styles.cellLabel}>
+                {t('rig.live.volume')}
+              </label>
+              <span className={styles.volumeValue} aria-hidden="true">
+                {snap.outputVolumePct}%
+              </span>
+            </div>
             <input
               id={volumeId}
               type="range"
+              className={styles.stageSlider}
               min={OUTPUT_VOLUME_MIN_PCT}
               max={OUTPUT_VOLUME_MAX_PCT}
               step={1}
               value={snap.outputVolumePct}
+              style={{
+                ['--attr-min' as string]: OUTPUT_VOLUME_MIN_PCT,
+                ['--attr-max' as string]: OUTPUT_VOLUME_MAX_PCT,
+                ['--control-value' as string]: snap.outputVolumePct,
+              }}
               aria-label={t('rig.live.volumeAria')}
               aria-valuetext={`${snap.outputVolumePct}%`}
               onChange={(e) => rig.setOutputVolumePct(Number(e.target.value))}
             />
-            <span className={styles.volumeValue} aria-hidden="true">
-              {snap.outputVolumePct}%
-            </span>
           </div>
-          <Button
-            variant={tunerOpen ? 'primary' : 'secondary'}
-            size="sm"
-            icon="music_note"
-            className={styles.tunerBtn}
-            aria-expanded={tunerOpen}
-            onClick={() => setTunerOpen((v) => !v)}
-          >
-            {t('tuner.navButton')}
-          </Button>
-          <Button
-            variant={audioOpen ? 'primary' : 'secondary'}
-            size="sm"
-            icon="tune"
-            className={styles.audioBtn}
-            aria-expanded={audioOpen}
-            onClick={() => setAudioOpen((v) => !v)}
-          >
-            {t('rig.live.audio')}
-          </Button>
         </div>
 
         {/* Collapsible Audio Drawer — single-row CSS Grid on desktop, 2-column grid on mobile */}

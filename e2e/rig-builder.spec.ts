@@ -1,4 +1,6 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { installDesktopHarness } from './desktop-harness';
 import {
   assertLayoutAndControlGeometry,
   attachErrorWatchers,
@@ -188,6 +190,116 @@ test.describe('P0: Rig Builder — Functional & Visual Regression Suite', () => 
 
       await assertLayoutAndControlGeometry(page, `Rig Builder Visual (${theme})`);
       await expect(page.locator('#main-content')).toHaveScreenshot(`rig-builder-board-${theme}.png`);
+
+      errors.assertClean();
+    });
+  }
+
+  for (const theme of THEMES) {
+    test(`Desktop LiveInputPanel uses structured 2-tier signal-flow grid and passes WCAG 2.1 AA in ${theme} mode`, async ({
+      page,
+    }) => {
+      await stubExternalNetwork(page);
+      await installDesktopHarness(page);
+      await initTheme(page, theme);
+      const errors = attachErrorWatchers(page);
+
+      await gotoAppRoute(page, '#/rig-builder');
+      await assertLayoutAndControlGeometry(page, `Rig Builder Desktop Live (${theme})`);
+
+      const playLive = page.getByRole('switch', { name: /Play Live/i });
+      const dspBtn = page.getByRole('button', { name: /^DSP/i });
+      const tunerBtn = page.getByRole('button', { name: /^Tuner$/i });
+      const audioBtn = page.getByRole('button', { name: /^Audio$/i });
+      const trimSlider = page.getByRole('slider', { name: /^Trim$/i });
+      const gateSlider = page.getByRole('slider', { name: /^Gate$/i });
+      const volumeSlider = page.getByRole('slider', { name: /Live guitar output volume/i });
+
+      await expect(playLive).toBeVisible();
+      await expect(dspBtn).toBeVisible();
+      await expect(tunerBtn).toBeVisible();
+      await expect(audioBtn).toBeVisible();
+      await expect(trimSlider).toBeVisible();
+      await expect(gateSlider).toBeVisible();
+      await expect(volumeSlider).toBeVisible();
+
+      // Tier 1 header: Play Live, DSP, Tuner, Audio align on one horizontal row (center-y <= 2px)
+      const [playBox, dspBox, tunerBox, audioBox] = await Promise.all([
+        playLive.boundingBox(),
+        dspBtn.boundingBox(),
+        tunerBtn.boundingBox(),
+        audioBtn.boundingBox(),
+      ]);
+      expect(playBox && dspBox && tunerBox && audioBox).toBeTruthy();
+      const centerY = (b: { y: number; height: number }) => b.y + b.height / 2;
+      expect(Math.abs(centerY(playBox!) - centerY(dspBox!))).toBeLessThanOrEqual(2);
+      expect(Math.abs(centerY(playBox!) - centerY(tunerBox!))).toBeLessThanOrEqual(2);
+      expect(Math.abs(centerY(playBox!) - centerY(audioBox!))).toBeLessThanOrEqual(2);
+      expect(playBox!.x).toBeLessThan(dspBox!.x);
+      expect(dspBox!.x).toBeLessThan(tunerBox!.x);
+      expect(tunerBox!.x).toBeLessThan(audioBox!.x);
+
+      // Tier 2 signal-flow staging grid: Input -> Trim -> Gate -> Volume on one aligned 4-column row
+      const [trimBox, gateBox, volumeBox] = await Promise.all([
+        trimSlider.boundingBox(),
+        gateSlider.boundingBox(),
+        volumeSlider.boundingBox(),
+      ]);
+      expect(trimBox && gateBox && volumeBox).toBeTruthy();
+      expect(Math.abs(centerY(trimBox!) - centerY(gateBox!))).toBeLessThanOrEqual(2);
+      expect(Math.abs(centerY(gateBox!) - centerY(volumeBox!))).toBeLessThanOrEqual(2);
+      expect(trimBox!.x).toBeLessThan(gateBox!.x);
+      expect(gateBox!.x).toBeLessThan(volumeBox!.x);
+      // Equal-width tracks for Trim, Gate, Volume
+      expect(Math.abs(trimBox!.width - gateBox!.width)).toBeLessThanOrEqual(2);
+      expect(Math.abs(gateBox!.width - volumeBox!.width)).toBeLessThanOrEqual(2);
+
+      // Tier 2 sits cleanly below Tier 1 header
+      expect(trimBox!.y).toBeGreaterThan(playBox!.y + playBox!.height);
+
+      // WCAG 2.1 AA audit on the LiveInputPanel card
+      const axeResults = await new AxeBuilder({ page })
+        .include('#main-content')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze();
+      const seriousOrCritical = axeResults.violations.filter(
+        (v) => v.impact === 'critical' || v.impact === 'serious',
+      );
+      expect(seriousOrCritical, JSON.stringify(seriousOrCritical, null, 2)).toEqual([]);
+
+      // Narrow desktop / tablet reflow: 2x2 staging grid (Trim on top-right, Gate bottom-left, Volume bottom-right)
+      await page.setViewportSize({ width: 820, height: 900 });
+      await assertLayoutAndControlGeometry(page, `Rig Builder Desktop Live Tablet (${theme})`);
+      const [tabTrim, tabGate, tabVol] = await Promise.all([
+        trimSlider.boundingBox(),
+        gateSlider.boundingBox(),
+        volumeSlider.boundingBox(),
+      ]);
+      expect(tabTrim && tabGate && tabVol).toBeTruthy();
+      expect(tabGate!.y).toBeGreaterThan(tabTrim!.y + tabTrim!.height / 2);
+      expect(Math.abs(centerY(tabGate!) - centerY(tabVol!))).toBeLessThanOrEqual(2);
+      expect(tabGate!.x).toBeLessThan(tabVol!.x);
+
+      // Narrow phone container reflow (<= 34rem & <= 28rem): equal 2-col Tuner/Audio + 1-col signal stack
+      await page.setViewportSize({ width: 393, height: 852 });
+      await assertLayoutAndControlGeometry(page, `Rig Builder Desktop Live Mobile (${theme})`, {
+        maxSelectHeightPx: 46,
+      });
+      const [mobTuner, mobAudio, mobTrim, mobGate, mobVol] = await Promise.all([
+        tunerBtn.boundingBox(),
+        audioBtn.boundingBox(),
+        trimSlider.boundingBox(),
+        gateSlider.boundingBox(),
+        volumeSlider.boundingBox(),
+      ]);
+      expect(mobTuner && mobAudio && mobTrim && mobGate && mobVol).toBeTruthy();
+      expect(Math.abs(centerY(mobTuner!) - centerY(mobAudio!))).toBeLessThanOrEqual(2);
+      expect(Math.abs(mobTuner!.width - mobAudio!.width)).toBeLessThanOrEqual(2);
+      expect(mobGate!.y).toBeGreaterThan(mobTrim!.y + mobTrim!.height / 2);
+      expect(mobVol!.y).toBeGreaterThan(mobGate!.y + mobGate!.height / 2);
+      expect(Math.abs(mobTrim!.x - mobGate!.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(mobGate!.x - mobVol!.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(mobTrim!.width - mobVol!.width)).toBeLessThanOrEqual(2);
 
       errors.assertClean();
     });

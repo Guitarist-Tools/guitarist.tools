@@ -1,12 +1,33 @@
 //! Optional OS credential-store persistence for desktop AI tab import keys.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use serde::Serialize;
 
 use super::session::{Provider, ZeroizingString, zeroize_bytes};
 
 const KEYRING_SERVICE: &str = "tools.guitarist.studio.tab-ai";
+
+static DEFAULT_STORE_INIT: LazyLock<keyring_core::Result<()>> = LazyLock::new(init_default_store);
+
+fn init_default_store() -> keyring_core::Result<()> {
+    #[cfg(target_os = "macos")]
+    let store = apple_native_keyring_store::keychain::Store::new()?;
+    #[cfg(target_os = "windows")]
+    let store = windows_native_keyring_store::Store::new()?;
+    #[cfg(all(
+        unix,
+        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+    ))]
+    let store = zbus_secret_service_keyring_store::Store::new()?;
+    #[cfg(all(any(unix, windows), not(any(target_os = "ios", target_os = "android"))))]
+    {
+        keyring_core::set_default_store(store);
+        Ok(())
+    }
+    #[cfg(not(all(any(unix, windows), not(any(target_os = "ios", target_os = "android")))))]
+    Err(keyring_core::Error::NoDefaultStore)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum KeyStoreError {
@@ -28,17 +49,22 @@ pub(super) trait KeyStore: Send + Sync {
 struct OsKeyStore;
 
 impl OsKeyStore {
-    fn entry(provider: Provider) -> Result<keyring::Entry, KeyStoreError> {
-        keyring::Entry::new(KEYRING_SERVICE, provider.account_name()).map_err(map_keyring_error)
+    fn entry(provider: Provider) -> Result<keyring_core::Entry, KeyStoreError> {
+        if DEFAULT_STORE_INIT.is_err() {
+            return Err(KeyStoreError::Unavailable);
+        }
+        keyring_core::Entry::new(KEYRING_SERVICE, provider.account_name())
+            .map_err(map_keyring_error)
     }
 }
 
-pub(super) fn map_keyring_error(error: keyring::Error) -> KeyStoreError {
+pub(super) fn map_keyring_error(error: keyring_core::Error) -> KeyStoreError {
     match error {
-        keyring::Error::NoDefaultStore | keyring::Error::NotSupportedByStore(_) => {
+        keyring_core::Error::NoDefaultStore | keyring_core::Error::NotSupportedByStore(_) => {
             KeyStoreError::Unavailable
         }
-        keyring::Error::BadEncoding(mut bytes) | keyring::Error::BadDataFormat(mut bytes, _) => {
+        keyring_core::Error::BadEncoding(mut bytes)
+        | keyring_core::Error::BadDataFormat(mut bytes, _) => {
             zeroize_bytes(&mut bytes);
             KeyStoreError::Failed
         }
@@ -48,12 +74,12 @@ pub(super) fn map_keyring_error(error: keyring::Error) -> KeyStoreError {
 
 impl KeyStore for OsKeyStore {
     fn is_available(&self) -> bool {
-        keyring::Entry::store_status().is_ok()
+        DEFAULT_STORE_INIT.is_ok()
     }
 
     #[cfg(target_os = "macos")]
     fn contains(&self, provider: Provider) -> Result<bool, KeyStoreError> {
-        // Initialize keyring's default store. Its macOS search returns attributes only.
+        // Initialize the default store. Its macOS search returns attributes only.
         // Even get_credential() would request the password and can trigger a prompt.
         if !self.is_available() {
             return Err(KeyStoreError::Unavailable);
@@ -71,7 +97,7 @@ impl KeyStore for OsKeyStore {
         let entry = Self::entry(provider)?;
         match entry.get_password() {
             Ok(secret) => Ok(Some(ZeroizingString::new(secret))),
-            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
             Err(error) => Err(map_keyring_error(error)),
         }
     }
@@ -84,7 +110,7 @@ impl KeyStore for OsKeyStore {
     fn delete(&self, provider: Provider) -> Result<(), KeyStoreError> {
         let entry = Self::entry(provider)?;
         match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(error) => Err(map_keyring_error(error)),
         }
     }

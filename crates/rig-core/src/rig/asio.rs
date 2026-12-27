@@ -573,7 +573,7 @@ fn process_asio_dsp_block(state: &mut AsioCallbackState, n: usize) {
     state
         .chain
         .process_stereo(&mut state.left[..n], &mut state.right[..n]);
-    super::engine::Meters::apply_tuner_mute_output(
+    Meters::apply_tuner_mute_output(
         mute_start,
         mute_end,
         &mut state.left[..n],

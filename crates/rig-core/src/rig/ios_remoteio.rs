@@ -329,7 +329,7 @@ unsafe extern "C-unwind" fn remote_io_render_callback(
     state
         .chain
         .process_stereo(&mut state.left[..frames], &mut state.right[..frames]);
-    super::engine::Meters::apply_tuner_mute_output(
+    Meters::apply_tuner_mute_output(
         mute_start,
         mute_end,
         &mut state.left[..frames],

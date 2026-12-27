@@ -164,14 +164,16 @@ test('Mobile portrait GlobalRigBar popover and Tools setup drawer clear bottom n
   // 2. Tools page Setup drawer scrolled into view and to bottom clears nav[data-mobile-nav="true"]
   const tunerCard = page.locator('#studio-tuner');
   await tunerCard.getByRole('button', { name: 'Setup', exact: true }).click();
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     const card = document.querySelector<HTMLElement>('#studio-tuner');
     const drawer = Array.from(card?.querySelectorAll<HTMLElement>('div') ?? []).find(
       (el) => getComputedStyle(el).overflowY === 'auto',
     );
-    drawer?.scrollIntoView({ block: 'start' });
+    drawer?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
   });
-  await page.waitForTimeout(100);
   const setupCheck = await page.evaluate(() => {
     const nav = document.querySelector<HTMLElement>('nav[data-mobile-nav="true"]');
     const card = document.querySelector<HTMLElement>('#studio-tuner');

@@ -11,7 +11,7 @@ import { STUDIO_TICKS_PER_QUARTER } from '../domain/studioMetronome';
 import { getSharedAudioContext, unlockAudioContextSynchronously } from './audioContext';
 import { triggerCallGuitarChug } from './callResponseSynth';
 import { triggerMetronomeClick } from './clickSynth';
-import { audioOutputTime } from './playbackClock';
+import { audioOutputTime, retireStalledAudioContext, watchAudioClock } from './playbackClock';
 import { playTrainerPulses, trainerCountInPattern, trainerPulses } from './trainerPulse';
 
 const ticksPerStep = STUDIO_TICKS_PER_QUARTER / 4;
@@ -34,14 +34,18 @@ export function startDisplacementPlayer(
   playBacking = true,
   accentSound?: MetronomeSound,
 ) {
-  const ctx = getSharedAudioContext();
+  let ctx = getSharedAudioContext();
   unlockAudioContextSynchronously(ctx);
-  const bus = ctx.createGain();
-  const pulse = ctx.createGain();
-  pulse.gain.value = click ? 1 : 0;
+  let stalled = watchAudioClock(ctx);
+  let retried = false;
+  let clickEnabled = click;
+  let backingEnabled = playBacking;
+  let bus = ctx.createGain();
+  let pulse = ctx.createGain();
+  pulse.gain.value = clickEnabled ? 1 : 0;
   pulse.connect(bus);
-  const backing = ctx.createGain();
-  backing.gain.value = playBacking ? 1 : 0;
+  let backing = ctx.createGain();
+  backing.gain.value = backingEnabled ? 1 : 0;
   backing.connect(bus);
   bus.connect(ctx.destination);
 
@@ -49,17 +53,58 @@ export function startDisplacementPlayer(
   const meter = displacementMeter(phrase);
   const countPattern = trainerCountInPattern(meter, pattern);
   const grader = new PhraseGrader(phrase, clock, score);
-  const origin = ctx.currentTime + 0.08 + clock.barMs / 1000;
+  let origin = ctx.currentTime + 0.08 + clock.barMs / 1000;
+  let healthyAfter = ctx.currentTime + 0.33;
   const elapsed = () => (audioOutputTime(ctx) - origin) * 1000;
+  let lastElapsedMs = elapsed();
   let scheduleIndex = -clock.bar;
   let visibleIndex: number | undefined;
   let visibleBar = -1, visibleTick: number | undefined;
   let pulses: ReturnType<typeof trainerPulses> = [];
+  let timer: number | undefined;
+
+  function disconnectBuses() {
+    try {
+      pulse.disconnect();
+      backing.disconnect();
+      bus.disconnect();
+    } catch {
+      // Ignore already-closed context
+    }
+  }
+
+  function recoverStalledContext(): boolean {
+    disconnectBuses();
+    if (retried) {
+      if (timer !== undefined) window.clearInterval(timer);
+      timer = undefined;
+      return false;
+    }
+    retried = true;
+    retireStalledAudioContext(ctx);
+    ctx = getSharedAudioContext();
+    unlockAudioContextSynchronously(ctx);
+    stalled = watchAudioClock(ctx);
+    bus = ctx.createGain();
+    pulse = ctx.createGain();
+    pulse.gain.value = clickEnabled ? 1 : 0;
+    pulse.connect(bus);
+    backing = ctx.createGain();
+    backing.gain.value = backingEnabled ? 1 : 0;
+    backing.connect(bus);
+    bus.connect(ctx.destination);
+    origin = ctx.currentTime + 0.06 - lastElapsedMs / 1000;
+    healthyAfter = ctx.currentTime + 0.31;
+    scheduleIndex = Math.max(-clock.bar, Math.ceil(lastElapsedMs / clock.stepMs));
+    return true;
+  }
 
   // The timer only fills the lookahead. Compute every onset from an absolute Web Audio
   // timestamp so phrase boundaries never drift or wait for React to repaint.
   function tick() {
+    if (stalled() && !recoverStalledContext()) return;
     const now = ctx.currentTime;
+    if (retried && now >= healthyAfter) retried = false;
     const position = (now - origin) * 1000;
     scheduleIndex = Math.max(scheduleIndex, Math.ceil(position / clock.stepMs));
     while (scheduleIndex * clock.stepMs < position + 180) {
@@ -81,6 +126,7 @@ export function startDisplacementPlayer(
     }
 
     const ms = elapsed();
+    lastElapsedMs = ms;
     const current = Math.max(-clock.bar, Math.floor(ms / clock.stepMs));
     // The score still advances by sixteenths. The Studio grid can contain
     // dotted notes and triplets between those slots.
@@ -106,22 +152,23 @@ export function startDisplacementPlayer(
   }
 
   tick();
-  const timer = window.setInterval(tick, 20);
+  timer = window.setInterval(tick, 20);
   return {
     setClick(enabled: boolean) {
+      clickEnabled = enabled;
       pulse.gain.value = enabled ? 1 : 0;
     },
     setBacking(enabled: boolean) {
+      backingEnabled = enabled;
       backing.gain.value = enabled ? 1 : 0;
     },
     onset(atPerfMs: number, guitar: boolean) {
       grader.onset(elapsed() + atPerfMs - performance.now(), guitar);
     },
     stop() {
-      window.clearInterval(timer);
-      pulse.disconnect();
-      backing.disconnect();
-      bus.disconnect();
+      if (timer !== undefined) window.clearInterval(timer);
+      timer = undefined;
+      disconnectBuses();
       grader.advance(elapsed(), true);
     },
   };

@@ -133,6 +133,12 @@ export const DEFAULT_TAB_METRONOME: TabMetronomeConfig = {
   countInBeats: 0,
 };
 
+const TAB_LOOKAHEAD_SEC = 0.15;
+const TAB_SCHEDULER_INTERVAL_MS = 20;
+const LATE_STEP_REANCHOR_TOLERANCE_SEC = 0.006;
+const LATE_STEP_LEAD_SEC = 0.012;
+const WAKE_GAP_LEAD_SEC = 0.06;
+
 export interface ScheduledClickOffset {
   fracInStep: number;
   isAccent: boolean;
@@ -470,6 +476,7 @@ export class TabPlaybackEngine {
   private startSessionId = 0;
   private stalled?: () => boolean;
   private retried = false;
+  private healthyClockAfter = Infinity;
   private restartAt?: { position: TabPos; iteration: number; countIn: boolean; order: number };
   private endAt?: number;
   private loopIteration = 0;
@@ -664,6 +671,7 @@ export class TabPlaybackEngine {
         clickBus.connect(ctx.destination);
         this.clickBus = clickBus;
         const t0 = Math.max(readyAt + 0.06, ctx.currentTime + 0.04);
+        this.healthyClockAfter = t0 + 0.25;
         this.nextStepTime = skipCountIn ? t0 : this.scheduleCountInAt(t0, clampedBar);
         if (this.nextStepTime === t0) this.onCountInBeat?.(null, 0);
         this.scheduleLoop();
@@ -701,6 +709,7 @@ export class TabPlaybackEngine {
   private clearPlayback(stalled: boolean): void {
     this.startSessionId++;
     this.stalled = undefined;
+    this.healthyClockAfter = Infinity;
     this.restartAt = undefined;
     this.endAt = undefined;
     this.isPlaying = false;
@@ -916,15 +925,15 @@ export class TabPlaybackEngine {
   }
 
   /**
-   * Synchronously initializes and unlocks the shared AudioContext inside a user gesture
-   * so an audition triggered after an async model download is never blocked by autoplay policies.
+   * Synchronously initializes and unlocks the target (or shared) AudioContext inside a user gesture
+   * so an audition or external study transport is never blocked by autoplay policies.
    */
-  public prepareAudio(): void {
-    this.ensureAudioGraph();
+  public prepareAudio(targetCtx?: AudioContext): void {
+    this.ensureAudioGraph(targetCtx);
     if (!this.ctx) return;
     unlockAudioContextSynchronously(this.ctx);
     if (this.ctx.state !== 'running') {
-      void this.ctx.resume().catch(() => {});
+      void this.ctx.resume?.().catch?.(() => {});
     }
   }
 
@@ -1067,15 +1076,24 @@ export class TabPlaybackEngine {
 
   // Check progress even for a warm WebView. resume() can hang or report
   // "running" while currentTime remains frozen at the last rendered sample.
+  // Replacement contexts get a wider budget and periodic resume() nudges so
+  // macOS sleep-wake or USB audio clock negotiation (>750 ms) can finish.
   private async waitForRunningAudioClock(session: number): Promise<boolean> {
     const ctx = this.ctx;
     if (session !== this.startSessionId || !ctx) return false;
     const initial = ctx.currentTime;
-    const deadline = performance.now() + 750;
+    const budgetMs = this.retried ? 1800 : 750;
+    const startPerf = performance.now();
+    const deadline = startPerf + budgetMs;
+    let nextResumeNudge = startPerf + 220;
     while (performance.now() < deadline && ctx.state !== 'closed') {
       await new Promise<void>(resolve => window.setTimeout(resolve, 16));
       if (session !== this.startSessionId || this.ctx !== ctx) return false;
       if (ctx.state === 'running' && ctx.currentTime > initial) return true;
+      if (this.retried && ctx.state !== 'running' && performance.now() >= nextResumeNudge) {
+        nextResumeNudge = performance.now() + 240;
+        void ctx.resume?.().catch?.(() => {});
+      }
     }
     return false;
   }
@@ -1287,6 +1305,9 @@ export class TabPlaybackEngine {
       this.recoverClock();
       return;
     }
+    if (this.retried && this.ctx.currentTime >= this.healthyClockAfter) {
+      this.retried = false;
+    }
     if (this.endAt !== undefined) {
       if (audioOutputTime(this.ctx) >= this.endAt) {
         this.stop();
@@ -1296,14 +1317,20 @@ export class TabPlaybackEngine {
       }
       return;
     }
+    const now = this.ctx.currentTime;
     if (this.practiceSteps.length || this.practiceAttacks.length) {
-      const now = this.ctx.currentTime;
       this.practiceSteps = this.practiceSteps.filter(step => step.start + step.duration > now);
       this.practiceAttacks = this.practiceAttacks.filter(([, time]) => time > now);
     }
-    // Do not fire a backlog of simultaneous attacks when a hidden WebView wakes up.
-    if (this.nextStepTime < this.ctx.currentTime - 0.12) this.nextStepTime = this.ctx.currentTime + 0.06;
-    while (this.nextStepTime < this.ctx.currentTime + 0.12) {
+    // Re-anchor the shared step clock whenever UI-thread jitter or a hidden WebView wake-up
+    // leaves `nextStepTime` behind `now`, so guitar notes, metronome pulses, and visual TAB cues
+    // shift together in exact phase lock instead of clamping notes while dropping overdue clicks.
+    if (this.nextStepTime < now - TAB_LOOKAHEAD_SEC) {
+      this.nextStepTime = now + WAKE_GAP_LEAD_SEC;
+    } else if (this.nextStepTime < now - LATE_STEP_REANCHOR_TOLERANCE_SEC) {
+      this.nextStepTime = now + LATE_STEP_LEAD_SEC;
+    }
+    while (this.nextStepTime < this.ctx.currentTime + TAB_LOOKAHEAD_SEC) {
       const bar = this.bars[this.curBar];
       if (!bar) {
         this.stop();
@@ -1403,7 +1430,7 @@ export class TabPlaybackEngine {
       }
     }
 
-    this.timerId = window.setTimeout(() => this.scheduleLoop(), 25);
+    this.timerId = window.setTimeout(() => this.scheduleLoop(), TAB_SCHEDULER_INTERVAL_MS);
   }
 
   private computeNoteSustainSec(
@@ -1434,8 +1461,8 @@ export class TabPlaybackEngine {
   }
 
   /** Prepares the audio graph and opens the pedalboard output gate for external study playback. */
-  public startStudyPlayback(): void {
-    this.prepareAudio();
+  public startStudyPlayback(targetCtx?: AudioContext): void {
+    this.prepareAudio(targetCtx);
     this.chain?.setOutputGate(true, 0.008);
     this.studyGateOpen = true;
   }

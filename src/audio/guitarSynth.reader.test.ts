@@ -369,4 +369,51 @@ describe('Reading view playback', () => {
       engine.stop();
     },
   );
+
+  it('keeps backing guitar chugs, metronome clicks, and tab cursor phase-locked across a 90 ms UI stall', async () => {
+    // Model the 88 BPM 17-step djent displacement bar (16 sixteenth steps, ~170.45 ms/step) with
+    // downbeat chug + click on step 0 and displaced chugs + beat-2 click on step 4.
+    const bar = createEmptyBar(0, 4, 4);
+    bar.stepsPerBar = 16;
+    bar.columns = Array.from({ length: 16 }, (_, stepInBar) => ({
+      id: `0-${stepInBar}`,
+      barIndex: 0,
+      stepInBar,
+      isPalmMuted: true,
+      notes: [0, 1, 3, 4].includes(stepInBar)
+        ? [{ midiNote: 39, stringIndex: 5, fret: 0, durationSteps: 1 }]
+        : [],
+    }));
+    const engine = new TabPlaybackEngine();
+    const pluck = vi.fn(), cursor = vi.fn();
+    Object.assign(engine, { pluckMidi: pluck });
+    engine.onCursor = cursor;
+    engine.configure({
+      ...options,
+      baseBpm: 88,
+      bars: [bar],
+      readerPractice: {
+        sourceBpm: 88,
+        countInBars: 0,
+        pulsesForBar: () => [0, 1, 2, 3].map(b => ({ fraction: b / 4, tick: b * 24, state: b === 0 ? 'accent' : 'normal' })),
+      },
+    });
+    engine.start();
+    // Advance normally through steps 0..3 (`t0 = 1.06`, `step 4` / beat 2 due at `≈ 1.7418 s`).
+    await vi.advanceTimersByTimeAsync(560);
+    // Simulate a ~90 ms UI-thread stall across beat 2 (`now = 1.832 s` vs `nextStepTime ≈ 1.7418 s`).
+    vi.setSystemTime(1832);
+    await vi.advanceTimersByTimeAsync(25);
+
+    // Beat 2 (step 4) has BOTH a guitar chug AND a quarter-note metronome click: they must be
+    // scheduled at the exact same AudioContext timestamp (zero click-to-note skew, click not dropped).
+    const beat2Click = vi.mocked(triggerMetronomeClick).mock.calls[1];
+    expect(beat2Click).toBeDefined();
+    const beat2ClickTime = beat2Click![2];
+    const pluckTimes = pluck.mock.calls.map(([, t]) => t as number);
+    expect(pluckTimes.some(t => Math.abs(t - beat2ClickTime) < 1e-6)).toBe(true);
+    const afterStall = pluckTimes.filter(t => t >= 1.832);
+    expect(afterStall[0]).toBeCloseTo(beat2ClickTime, 6);
+    engine.stop();
+  });
 });

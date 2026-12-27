@@ -333,3 +333,47 @@ it.each(['studio', 'reader'] as const)('returns %s to stopped if creating the ou
   expect(vi.getTimerCount()).toBe(0);
   engine.stop();
 });
+
+it('recovers across multiple independent clock stalls in a long session', async () => {
+  const { engine, failure, pluckMidi } = player('editor');
+  engine.start();
+  await vi.advanceTimersByTimeAsync(1200);
+  expect(contexts).toHaveLength(1);
+
+  // First stall mid-session -> recovers onto contexts[1] and resets retry budget once healthy.
+  contexts[0]!.freeze();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(contexts).toHaveLength(2);
+  expect(failure).not.toHaveBeenCalled();
+
+  // Second stall later in the same session -> recovers onto contexts[2] instead of giving up.
+  pluckMidi.mockClear();
+  contexts[1]!.freeze();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(contexts).toHaveLength(3);
+  expect(pluckMidi).toHaveBeenCalled();
+  expect(failure).not.toHaveBeenCalled();
+  engine.stop();
+});
+
+it('gives a slow-waking replacement device (>750 ms) enough time and resume nudges to start', async () => {
+  freezeReplacement = true;
+  const { engine, failure } = player('reader');
+  contexts[0]!.freeze('interrupted');
+  engine.start();
+  // Replacement contexts[1] is created around ~768 ms and starts frozen/suspended (`freezeReplacement`).
+  await vi.advanceTimersByTimeAsync(820);
+  expect(contexts).toHaveLength(2);
+  const replacement = contexts[1]!;
+  replacement.state = 'suspended';
+  // Hold replacement suspended for another 900 ms (>750 ms old cap, <1800 ms new replacement budget).
+  await vi.advanceTimersByTimeAsync(900);
+  expect(replacement.resume).toHaveBeenCalled();
+  // Device finishes clock negotiation at ~950 ms into replacement startup and begins advancing.
+  Object.assign(replacement, { state: 'running', frozenAt: undefined });
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(contexts).toHaveLength(2);
+  expect(replacement.clicks.length).toBeGreaterThanOrEqual(2);
+  expect(failure).not.toHaveBeenCalled();
+  engine.stop();
+});

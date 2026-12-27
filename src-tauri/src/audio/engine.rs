@@ -509,6 +509,12 @@ struct RunningStreams {
     _input: Stream,
     _output: Stream,
     stop_dispatcher: Arc<AtomicBool>,
+    // Field drop order matters on macOS: `_input` and `_output` drop first (disposing `cpal`'s
+    // AUHAL AudioUnits), then `_buffer_guard` restores both physical CoreAudio devices' original
+    // `kAudioDevicePropertyBufferFrameSize` so `WKWebView` / `WebKit.GPU` never stays pinned to
+    // 32–64 frame callbacks after leaving an exercise or tuner screen.
+    #[cfg(target_os = "macos")]
+    _buffer_guard: rig_core::rig::macos_coreaudio_hal::BufferFrameSizeGuard,
 }
 
 struct ActiveMeta {
@@ -1141,6 +1147,26 @@ fn open_streams(
     let in_name = resolve_device_label(raw_in, mobile_session.active_input_name);
     let out_name = resolve_device_label(raw_out, mobile_session.active_output_name);
 
+    // Snapshot pre-engine hardware buffer sizes on macOS before `cpal` mutates
+    // `kAudioDevicePropertyBufferFrameSize` (including on any early open error).
+    #[cfg(target_os = "macos")]
+    let buffer_guard =
+        rig_core::rig::macos_coreaudio_hal::capture_device_pair_buffer_guard(&in_name, &out_name);
+    #[cfg(target_os = "macos")]
+    let split_physical_devices =
+        rig_core::rig::macos_coreaudio_hal::are_distinct_physical_devices(&in_name, &out_name);
+    #[cfg(not(target_os = "macos"))]
+    let split_physical_devices = false;
+
+    let native_output_idle = cfg.click_subdivision.is_none()
+        && cfg.click_pulses.is_none()
+        && !cfg.monitor_enabled.unwrap_or(false)
+        && !live_rig.is_monitoring_active();
+    let enforce_output_webkit_floor =
+        cfg!(target_os = "macos") && (split_physical_devices || native_output_idle);
+    let enforce_input_webkit_floor =
+        cfg!(target_os = "macos") && !split_physical_devices && native_output_idle;
+
     let mut in_spec = resolve_stream_spec(&input_device, true, cfg.buffer_frames)?;
     let mut out_spec = resolve_stream_spec(&output_device, false, cfg.buffer_frames)?;
     // Open at the interface's current clock; another rate makes CoreAudio re-clock it system-wide.
@@ -1198,6 +1224,8 @@ fn open_streams(
         out_spec.sample_format,
         initial_buf_size,
         initial_frames,
+        enforce_input_webkit_floor,
+        enforce_output_webkit_floor,
         params,
         live_rig,
     )?;
@@ -1278,6 +1306,8 @@ fn open_streams(
             _input: input_stream,
             _output: output_stream,
             stop_dispatcher,
+            #[cfg(target_os = "macos")]
+            _buffer_guard: buffer_guard,
         },
         ActiveMeta {
             hal,
@@ -1285,6 +1315,50 @@ fn open_streams(
         },
         snapshot,
     ))
+}
+
+/// Web Audio's fixed render quantum (128 frames, ~2.67 ms at 48 kHz). Keeping shared macOS
+/// output devices at or above 128 frames prevents `WKWebView` / `WebKit.GPU` `AudioWorklet`
+/// starvation while native pitch/onset tracking runs alongside Web Audio playback.
+const WEBKIT_RENDER_QUANTUM_FRAMES: u32 = 128;
+
+const fn clamp_buffer_size_floor(buf_size: BufferSize, min_frames: u32) -> BufferSize {
+    match buf_size {
+        BufferSize::Fixed(frames) if frames < min_frames => BufferSize::Fixed(min_frames),
+        other => other,
+    }
+}
+
+const fn resolve_stream_pair_buffers(
+    buf_size: BufferSize,
+    effective_frames: u32,
+    enforce_input_webkit_floor: bool,
+    enforce_output_webkit_floor: bool,
+) -> (BufferSize, BufferSize, u32, usize) {
+    let in_buf = if enforce_input_webkit_floor {
+        clamp_buffer_size_floor(buf_size, WEBKIT_RENDER_QUANTUM_FRAMES)
+    } else {
+        buf_size
+    };
+    let out_buf = if enforce_output_webkit_floor {
+        clamp_buffer_size_floor(buf_size, WEBKIT_RENDER_QUANTUM_FRAMES)
+    } else {
+        buf_size
+    };
+    let reported_in_frames =
+        if enforce_input_webkit_floor && effective_frames < WEBKIT_RENDER_QUANTUM_FRAMES {
+            WEBKIT_RENDER_QUANTUM_FRAMES
+        } else {
+            effective_frames
+        };
+    let drain_frames = if (enforce_input_webkit_floor || enforce_output_webkit_floor)
+        && effective_frames < WEBKIT_RENDER_QUANTUM_FRAMES
+    {
+        WEBKIT_RENDER_QUANTUM_FRAMES as usize
+    } else {
+        effective_frames as usize
+    };
+    (in_buf, out_buf, reported_in_frames, drain_frames)
 }
 
 #[expect(
@@ -1300,6 +1374,8 @@ fn open_synchronized_stream_pair(
     out_format: SampleFormat,
     initial_buf_size: BufferSize,
     initial_frames: u32,
+    enforce_input_webkit_floor: bool,
+    enforce_output_webkit_floor: bool,
     params: &Arc<SharedParams>,
     live_rig: &Arc<LiveRigEngine>,
 ) -> Result<SynchronizedStreams, String> {
@@ -1307,16 +1383,23 @@ fn open_synchronized_stream_pair(
     let mut last_err = String::from("Failed to open audio streams.");
 
     for (buf_size, effective_frames) in candidates {
+        let (in_buf_size, out_buf_size, reported_frames, drain_frames) =
+            resolve_stream_pair_buffers(
+                buf_size,
+                effective_frames,
+                enforce_input_webkit_floor,
+                enforce_output_webkit_floor,
+            );
         let in_cfg = StreamConfig {
-            buffer_size: buf_size,
+            buffer_size: in_buf_size,
             ..*in_config
         };
         let out_cfg = StreamConfig {
-            buffer_size: buf_size,
+            buffer_size: out_buf_size,
             ..*out_config
         };
         let (tx, rx): (Sender<AudioEvent>, Receiver<AudioEvent>) = bounded(2048);
-        let monitor_ring = SampleRing::new((effective_frames as usize).max(128) * 16);
+        let monitor_ring = SampleRing::new(drain_frames.max(128) * 16);
         let (external_rig, rig_tx) = live_rig.create_external_processor(out_cfg.sample_rate);
         let diag_pool = DiagBufferPool::new();
         let diag_recycle_tx = diag_pool.tx.clone();
@@ -1335,7 +1418,7 @@ fn open_synchronized_stream_pair(
         ) {
             Ok(s) => s,
             Err(err) => {
-                eprintln!("Native audio input failed at {buf_size:?}: {err}");
+                eprintln!("Native audio input failed at {in_buf_size:?}: {err}");
                 last_err = err;
                 continue;
             }
@@ -1347,32 +1430,32 @@ fn open_synchronized_stream_pair(
             Arc::clone(params),
             tx,
             monitor_ring,
-            effective_frames as usize,
+            drain_frames,
             external_rig,
         ) {
             Ok(s) => s,
             Err(err) => {
-                eprintln!("Native audio output failed at {buf_size:?}: {err}");
+                eprintln!("Native audio output failed at {out_buf_size:?}: {err}");
                 last_err = err;
                 continue;
             }
         };
         if let Err(e) = input_stream.play() {
             let msg = format!("Failed to start input stream: {e}");
-            eprintln!("Native audio input start failed at {buf_size:?}: {msg}");
+            eprintln!("Native audio input start failed at {in_buf_size:?}: {msg}");
             last_err = msg;
             continue;
         }
         if let Err(e) = output_stream.play() {
             let msg = format!("Failed to start output stream: {e}");
-            eprintln!("Native audio output start failed at {buf_size:?}: {msg}");
+            eprintln!("Native audio output start failed at {out_buf_size:?}: {msg}");
             last_err = msg;
             continue;
         }
         return Ok(SynchronizedStreams {
             input: input_stream,
             output: output_stream,
-            effective_frames,
+            effective_frames: reported_frames,
             rx,
             rig_tx,
             diag_recycle_tx,
@@ -2404,5 +2487,38 @@ mod tests {
         assert!(err.contains("Studio Monitors"));
         assert!(err.contains("48.0 kHz"));
         assert!(err.contains("Set both to the same rate"));
+    }
+
+    #[test]
+    fn resolve_stream_pair_buffers_protects_webkit_quantum_on_shared_outputs() {
+        // Native rhythm/monitoring on a dedicated duplex device keeps explicit 32/64-frame requests.
+        assert_eq!(
+            resolve_stream_pair_buffers(BufferSize::Fixed(32), 32, false, false),
+            (BufferSize::Fixed(32), BufferSize::Fixed(32), 32, 32)
+        );
+
+        // Split-device macOS sessions keep low-latency input (32f) while clamping the separate
+        // physical output device to >= 128 frames so WKWebView AudioWorklets never starve.
+        assert_eq!(
+            resolve_stream_pair_buffers(BufferSize::Fixed(32), 32, false, true),
+            (BufferSize::Fixed(32), BufferSize::Fixed(128), 32, 128)
+        );
+
+        // Input-only pitch/onset tracking on a same-device duplex interface clamps both scopes
+        // to >= 128 frames while WKWebView plays simultaneous exercise audio on that device.
+        assert_eq!(
+            resolve_stream_pair_buffers(BufferSize::Fixed(64), 64, true, true),
+            (BufferSize::Fixed(128), BufferSize::Fixed(128), 128, 128)
+        );
+
+        // Larger fixed sizes and driver defaults pass through unchanged.
+        assert_eq!(
+            resolve_stream_pair_buffers(BufferSize::Fixed(256), 256, true, true),
+            (BufferSize::Fixed(256), BufferSize::Fixed(256), 256, 256)
+        );
+        assert_eq!(
+            resolve_stream_pair_buffers(BufferSize::Default, 512, true, true),
+            (BufferSize::Default, BufferSize::Default, 512, 512)
+        );
     }
 }

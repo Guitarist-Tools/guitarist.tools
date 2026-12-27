@@ -1,9 +1,46 @@
+import { getActiveOutputFromCatalog, subscribeAudioRouteChanges } from './audioRouteSync';
+import { isTauriRuntime, listNativeAudioDevices } from './nativeRhythmBridge';
+import { retireStalledAudioContext } from './playbackClock';
+
 let sharedContext: AudioContext | null = null;
+let sharedRouteUnsubscribe: (() => void) | null = null;
+let knownSharedOutput: string | null | undefined;
+
+function ensureSharedRouteObserver(created: AudioContext): void {
+  if (sharedRouteUnsubscribe || !isTauriRuntime()) return;
+  knownSharedOutput = undefined;
+  void listNativeAudioDevices()
+    .then((catalog) => {
+      if (sharedContext === created && knownSharedOutput === undefined) {
+        knownSharedOutput = getActiveOutputFromCatalog(catalog);
+      }
+    })
+    .catch(() => {});
+
+  sharedRouteUnsubscribe = subscribeAudioRouteChanges({
+    onRouteEvent: (event) => {
+      knownSharedOutput = event.activeOutput?.trim() || getActiveOutputFromCatalog(event.catalog);
+      if (retireStalledAudioContext(sharedContext)) {
+        sharedContext = null;
+      }
+    },
+    onDevicesChanged: (catalog) => {
+      const nextOut = getActiveOutputFromCatalog(catalog);
+      const prevOut = knownSharedOutput;
+      knownSharedOutput = nextOut;
+      if (prevOut !== undefined && prevOut !== nextOut && retireStalledAudioContext(sharedContext)) {
+        sharedContext = null;
+      }
+    },
+    onDevicesMayHaveChanged: () => {},
+  });
+}
 
 /** Returns the lazily created shared Web Audio context across metronome, chimes, and tuner. */
 export function getSharedAudioContext(): AudioContext {
   if (!sharedContext || sharedContext.state === 'closed') {
     sharedContext = createAudioContext();
+    ensureSharedRouteObserver(sharedContext);
   }
   return sharedContext;
 }

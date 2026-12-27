@@ -1,5 +1,5 @@
 import { getSharedAudioContext, unlockAudioContextSynchronously } from './audioContext';
-import { audioOutputTime } from './playbackClock';
+import { audioOutputTime, retireStalledAudioContext, watchAudioClock } from './playbackClock';
 import { TabPlaybackEngine } from './guitarSynth';
 import { triggerMetronomeClick } from './clickSynth';
 import { resolveStudy, studyBarFrames, ticks, type StudyFrame, type StudyRange, type StudyTimeline } from '../domain/studyTimeline';
@@ -126,8 +126,11 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   onChord?: (index: number, symbol: string, atMs: number, root: number) => void,
   initialPlan: VariationPlan | null = prepareVariations(study.harmony) ?? null,
 ) {
-  const ctx = getSharedAudioContext();
+  let ctx = getSharedAudioContext();
   unlockAudioContextSynchronously(ctx);
+  let stalled = watchAudioClock(ctx);
+  let retried = false;
+  let healthyAfter = Infinity;
   let bus = ctx.createGain(), backingBus = ctx.createGain();
   let tab: TabPlaybackEngine | undefined;
   let syncedTimeline: StudyTimeline | undefined;
@@ -159,10 +162,11 @@ export function playStudy(study: Study, range: StudyRange | undefined,
     tab.configure({ bars, activeTrackInstrument: study.instrument, capo: study.tab.capo,
       studyBarSeconds: studyBarSeconds(timeline),
       baseBpm: study.bpm, speedRatio: 1, volume: .8, pedalboard, loopEnabled: false, loopRange: null, clickEnabled: false });
-    tab.startStudyPlayback();
+    tab.startStudyPlayback(ctx);
   }
   let countBars = study.countIn;
   let start = ctx.currentTime + .08;
+  healthyAfter = start + .25;
   const initial: Cursor = { timeline, pass, bar: range?.from ?? 0, beat: 0, pulse: -1, chord: 0, step: -1, notes: [] };
   let cursor = initial;
   const pending: QueuedFrame[] = [];
@@ -265,9 +269,70 @@ export function playStudy(study: Study, range: StudyRange | undefined,
     }
   }
 
+  function recoverStalledContext(): boolean {
+    const resumeFrom = Math.min(ctx.currentTime, Math.max(audioOutputTime(ctx), start - .08));
+    try {
+      bus.disconnect();
+      backingBus.disconnect();
+    } catch {
+      // Ignore already-closed context
+    }
+    tab?.stop();
+    if (retried) {
+      stopped = true;
+      ended = true;
+      if (timer !== undefined) {
+        window.clearInterval(timer);
+        timer = undefined;
+      }
+      tab?.dispose();
+      tab = undefined;
+      onEnd();
+      return false;
+    }
+    retried = true;
+    retireStalledAudioContext(ctx);
+    ctx = getSharedAudioContext();
+    unlockAudioContextSynchronously(ctx);
+    stalled = watchAudioClock(ctx);
+    bus = ctx.createGain();
+    backingBus = ctx.createGain();
+    connectBuses();
+    if (tab) {
+      tab.startStudyPlayback(ctx);
+      if (syncedTimeline?.tab) {
+        tab.syncStudyPass(studyAudioBars(syncedTimeline.tab.bars, range), studyBarSeconds(syncedTimeline));
+      }
+    }
+    publish(resumeFrom);
+    const restartedAt = ctx.currentTime + .08;
+    const delta = restartedAt - resumeAnchorForPending(resumeFrom);
+    resumedAt = restartedAt;
+    healthyAfter = restartedAt + .25;
+    start += delta;
+    horizon = Math.max(horizon + delta, ctx.currentTime + .15);
+    for (const bar of scheduledBars) bar.start += delta;
+    if (end < Infinity && end > resumeFrom) end += delta;
+    const active = visible?.timeline.occurrences[visible.occurrence ?? 0]?.chord;
+    if (visible && !visible.count && active && restartedAt < end) {
+      onChord?.(visible.chord, active.symbol, outputTimeMs(restartedAt), active.chord.rootPc);
+    }
+    for (const item of pending) {
+      item.when += delta;
+      schedule(item);
+    }
+    return true;
+  }
+
+  function resumeAnchorForPending(fallbackTime: number): number {
+    return pending.length ? Math.min(fallbackTime, pending[0]!.when) : fallbackTime;
+  }
+
   // Schedule sound and chord attribution ahead, publish visuals on the output clock.
   function pump() {
+    if (stalled() && !recoverStalledContext()) return;
     const now = ctx.currentTime;
+    if (retried && now >= healthyAfter) retried = false;
     // Resume shifts existing notes beyond the usual horizon by the restart delay.
     horizon = Math.max(horizon, now + .15);
     while (end === Infinity) {
@@ -398,6 +463,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
     resume() {
       if (stopped || pausedAt === undefined) return;
       unlockAudioContextSynchronously(ctx);
+      stalled = watchAudioClock(ctx);
       bus = ctx.createGain();
       backingBus = ctx.createGain();
       connectBuses();

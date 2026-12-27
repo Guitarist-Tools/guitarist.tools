@@ -18,6 +18,8 @@ Open a section to change its defaults. Close it to make room for modules.
 
 **Instrument and fretboard** starts with the tuning from Settings, including custom pitches. Selecting a template keeps the current tuning when the TAB fits. Change string count, preset or individual pitches locally, or choose **Use Settings tuning**. Imported TAB keeps its original fingering and tuning.
 
+**Count-In** plays once when you start an exercise. Loops continue without a pause, even when the key changes.
+
 **Playback and sequence** sets the starting transposition and the key change between sets of repeats. For example, set **Key change** to 5 semitones up, **Repetitions** to 2 and **Loop** on to play twice in C, twice in F, twice in B♭ and so on. With **Listen and echo**, a call and response count as one repetition.
 
 ## Description and notes

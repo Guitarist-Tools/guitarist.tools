@@ -1,6 +1,7 @@
 import { createElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TabPlaybackEngine } from '../../audio/guitarSynth';
 import { fromSequence, makeMetronome, newStudy, type Study } from '../../domain/studies';
 import { startSequence } from '../../domain/chordSequenceDraft';
 import { prepareVariations } from '../../domain/studyVariations';
@@ -486,6 +487,24 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
     expect(addBtn).not.toBeNull();
     (addBtn!.props.onClick as () => void)();
     expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['TAB exercise', {}, false],
+    ['My Tabs', { readerTabId: 'tab-1' }, true],
+    ['workout Tab block', { activitySource: 'tab' }, true],
+  ] as const)('sets the loop count-in for %s', (_, props, countInOnLoop) => {
+    const configure = vi.spyOn(TabPlaybackEngine.prototype, 'configure');
+    try {
+      renderTree(makeTabbedStudy(1), props);
+      flushEffects();
+      expect(configure.mock.lastCall?.[0]).toMatchObject({
+        readerPractice: { countInBars: 1 },
+        metronome: { countInOnLoop },
+      });
+    } finally {
+      configure.mockRestore();
+    }
   });
 
   it('toggles session count-in bars in StudyToolbar, preserves multi-bar saved count-in, and syncs editor changes', () => {

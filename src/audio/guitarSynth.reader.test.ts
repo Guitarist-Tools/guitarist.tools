@@ -7,7 +7,7 @@ import { blankTab } from '../domain/studyTab';
 import { resolveStudy } from '../domain/studyTimeline';
 import { createEmptyBar } from '../domain/tabBars';
 import { triggerMetronomeClick } from './clickSynth';
-import { TabPlaybackEngine } from './guitarSynth';
+import { DEFAULT_TAB_METRONOME, TabPlaybackEngine } from './guitarSynth';
 
 vi.mock('./playbackOutput', async () => ({
   acquirePlaybackOutput: (await import('./audioContext')).getSharedAudioContext,
@@ -95,6 +95,26 @@ describe('Reading view playback', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each([null, { startBar: 0, startStep: 1, endBar: 0, endStep: 2 }])(
+    'counts in a TAB exercise once with loop range %j', async loopRange => {
+      const engine = new TabPlaybackEngine();
+      const cursor = vi.fn();
+      engine.onCursor = cursor;
+      engine.configure({
+        ...options, bars: [createEmptyBar(0, 4, 4)], loopEnabled: true, loopRange,
+        metronome: { ...DEFAULT_TAB_METRONOME, countInOnLoop: false },
+        readerPractice: { sourceBpm: 120, countInBars: 1, pulsesForBar: () => [] },
+      });
+      engine.start();
+      await vi.advanceTimersByTimeAsync(4100);
+      expect(clickTimes()).toEqual([0, 500, 1000, 1500]);
+      expect(cursor.mock.calls.map(([, step, , pass]) => [step, pass])).toEqual(loopRange
+        ? [[1, 0], [2, 0], [1, 1], [2, 1], [1, 2]]
+        : [[0, 0], [1, 0], [2, 0], [3, 0], [0, 1]]);
+      engine.stop();
+    },
+  );
+
   it.each([true, false])('counts in 3+2+2 at the selected 7/8 bar and each loop entrance (Click %s)', async clickEnabled => {
     const study = newStudy('guitar');
     const seven = { beats: 7, unit: 8, groups: [2, 2, 3] };
@@ -109,7 +129,8 @@ describe('Reading view playback', () => {
     engine.onCountInBeat = count;
     engine.onCursor = cursor;
     engine.configure({
-      ...options, bars: study.tab.bars, clickEnabled, loopEnabled: true,
+      ...options, bars: study.tab.bars, loopEnabled: true,
+      metronome: { ...DEFAULT_TAB_METRONOME, enabled: clickEnabled, countInOnLoop: true },
       loopRange: { startBar: 1, startStep: 0, endBar: 1, endStep: 13 },
       readerPractice: {
         sourceBpm: study.bpm, countInBars: 1, pulsesForBar: tabReaderPulses(resolveStudy(study), pattern),
@@ -141,7 +162,8 @@ describe('Reading view playback', () => {
     engine.onPracticeTick = tick;
     engine.onCountInBeat = count;
     engine.configure({
-      ...options, bars, baseBpm: 160, speedRatio: 0.5, activeTrackMuted: true, clickEnabled: false,
+      ...options, bars, baseBpm: 160, speedRatio: 0.5, activeTrackMuted: true,
+      metronome: { ...DEFAULT_TAB_METRONOME, countInOnLoop: true },
       loopEnabled: true, loopRange: { startBar: 0, startStep: 3, endBar: 1, endStep: 1 },
       readerPractice: {
         sourceBpm: 120, countInBars: 1,

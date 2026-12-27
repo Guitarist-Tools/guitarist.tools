@@ -112,7 +112,7 @@ function sound(ctx: AudioContext, bus: GainNode, frame: StudyFrame, time: number
   });
 }
 
-type StudyMix = Pick<Study, 'click' | 'metronome' | 'backing'> & { readonly countIn?: number };
+type StudyMix = Pick<Study, 'click' | 'metronome' | 'backing'>;
 interface QueuedFrame { when: number; cursor: Cursor; frame: StudyFrame }
 interface ScheduledBar { timeline: StudyTimeline; pass: number; barIndex: number; start: number; countBars: number }
 
@@ -290,8 +290,6 @@ export function playStudy(study: Study, range: StudyRange | undefined,
           pass++;
           timeline = compile();
           barIndex = 0;
-          // A ramp runs continuously after the initial count-in.
-          countBars = study.loop && !ramp && !timeline.response ? mix.countIn ?? study.countIn : 0;
         }
         index = 0;
         scheduledBars.push({ timeline, pass, barIndex, start, countBars });
@@ -364,7 +362,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       // A live edit in the restart delay must not rebuild already rendered beats.
       const now = Math.max(pausedAt ?? ctx.currentTime, resumedAt);
       const previous = mix;
-      mix = { ...next, countIn: next.countIn ?? previous.countIn };
+      mix = next;
       const changedPattern = previous.metronome !== next.metronome;
       const changedClick = changedPattern || previous.click !== next.click;
       if (pausedAt === undefined && changedClick && pending.some(item =>

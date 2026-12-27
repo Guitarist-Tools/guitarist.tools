@@ -301,6 +301,7 @@ describe('useStudyTabPlayback hook lifecycle', () => {
       speedRatio: 1,
       clickEnabled: false,
       countInBars: 0,
+      countInOnLoop: false,
       loopEnabled: true,
       loopRange: { startBar: 0, startStep: 0, endBar: 1, endStep: 15 },
       pedalboard: createInitialPracticeData().pedalboard,
@@ -375,9 +376,9 @@ describe('useStudyTabPlayback hook lifecycle', () => {
     expect(onPassIncrement).toHaveBeenCalledTimes(4);
   });
 
-  it('counts a completed exercise once at the loop count-in, before the next note', () => {
+  it('counts a completed reader pass once at the loop count-in, before the next note', () => {
     const onPassIncrement = vi.fn();
-    const api = RunStudyTabPlayback(makeOptions({ onPassIncrement, countInBars: 1 }));
+    const api = RunStudyTabPlayback(makeOptions({ onPassIncrement, countInBars: 1, countInOnLoop: true }));
     const engine = mockEngines[0]!;
     api.startOrResume();
     engine.onCountInBeat?.(1, 4, 0, 0, 0);
@@ -452,7 +453,7 @@ describe('useStudyTabPlayback hook lifecycle', () => {
     const onCursorUpdate = vi.fn();
     const opts = makeOptions({
       readerPractice: { sourceBpm: 120, countInBars: 1, pulsesForBar: () => [] },
-      countInBars: 1, onCursorUpdate,
+      countInBars: 1, countInOnLoop: true, onCursorUpdate,
       loopRange: { startBar: 1, startStep: 3, endBar: 2, endStep: 6 },
     });
     const api = RunStudyTabPlayback(opts);
@@ -489,7 +490,7 @@ describe('useStudyTabPlayback hook lifecycle', () => {
           beatsPerBar: 4,
           countInBeats: 4,
           countInWithoutClick: true,
-          countInOnLoop: true,
+          countInOnLoop: false,
         },
       }),
     );
@@ -510,6 +511,7 @@ describe('useStudyTabPlayback hook lifecycle', () => {
     const onCursorUpdate = vi.fn();
     const opts = makeOptions({
       countInBars: 1,
+      countInOnLoop: true,
       loopEnabled: false,
       loopRange: null,
       onCursorUpdate,

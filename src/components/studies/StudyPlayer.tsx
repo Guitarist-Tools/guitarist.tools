@@ -83,7 +83,7 @@ interface Props {
   readerTabId?: string;
   /** Optional key used solely to persist score view (`TAB | Staff | Both`) in `tabPracticeById`. */
   scoreViewTabId?: string;
-  /** Telemetry source override when `StudyPlayer` hosts a direct Tab block. */
+  /** Direct Tab blocks use tab playback and practice tracking. */
   activitySource?: 'exercise' | 'tab';
   controlsRef?: React.Ref<StudyPlayerControls>;
   study: Study;
@@ -429,6 +429,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     speedRatio: speed / 100,
     clickEnabled: click,
     countInBars,
+    countInOnLoop: Boolean(readerTabId) || activitySource === 'tab',
     loopEnabled: looping,
     loopRange: effectiveLoopRange,
     pedalboard: readerTabId ? resolveTabPlaybackRig(data, source.instrument, playbackRig) : data.pedalboard,
@@ -480,8 +481,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   );
 
   useEffect(() => {
-    transport.current?.setMix({ click, backing, metronome: playbackPattern, countIn: countInBars });
-  }, [click, backing, playbackPattern, countInBars]);
+    transport.current?.setMix({ click, backing, metronome: playbackPattern });
+  }, [click, backing, playbackPattern]);
 
   useLayoutEffect(() => {
     if (!restoreMetronomeFocus.current) return;

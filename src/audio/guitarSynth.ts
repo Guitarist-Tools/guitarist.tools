@@ -936,6 +936,9 @@ export class TabPlaybackEngine {
   public auditionSample(kind: RigAuditionSample, boardOverride?: PedalboardConfig): void {
     if (boardOverride) {
       this.pedalboard = boardOverride;
+      if (this.chain) {
+        this.syncPedalboardAudio();
+      }
     }
     if (kind === 'bass') {
       this.auditionBassGroove();
@@ -959,9 +962,11 @@ export class TabPlaybackEngine {
         this.awaitWithCap(this.chain?.waitUntilReady(), 4000),
         this.awaitWithCap(this.sampleBank?.preload(), 900),
       ]);
+      await new Promise((resolve) => window.setTimeout(resolve, 45));
+      if (session !== this.startSessionId) return;
       if (!(await this.waitForRunningAudioClock(session)) || !this.ctx || !this.chain) return;
       this.chain.setOutputGate(true, 0.008);
-      const t0 = this.ctx.currentTime + 0.06;
+      const t0 = this.ctx.currentTime + 0.09;
       const emStrings = [40, 47, 52, 55, 59, 64]; // E2, B2, E3, G3, B3, E4
       emStrings.forEach((midi, idx) => {
         this.pluckMidi(midi, t0 + idx * 0.028, 1.65);
@@ -982,9 +987,11 @@ export class TabPlaybackEngine {
         this.awaitWithCap(this.chain?.waitUntilReady(), 4000),
         this.awaitWithCap(this.sampleBank?.preload(), 900),
       ]);
+      await new Promise((resolve) => window.setTimeout(resolve, 45));
+      if (session !== this.startSessionId) return;
       if (!(await this.waitForRunningAudioClock(session)) || !this.ctx || !this.chain) return;
       this.chain.setOutputGate(true, 0.008);
-      const t0 = this.ctx.currentTime + 0.06;
+      const t0 = this.ctx.currentTime + 0.09;
       const step = 0.125;
       const events: Array<{ at: number; notes: Array<{ midi: number; str: number }>; dur: number; pm?: boolean }> = [
         { at: 0, notes: [{ midi: 40, str: 5 }, { midi: 47, str: 4 }], dur: 0.22 },
@@ -1012,9 +1019,11 @@ export class TabPlaybackEngine {
     void (async () => {
       if (this.ctx && this.ctx.state !== 'running') await this.ctx.resume().catch(() => {});
       await this.awaitWithCap(this.chain?.waitUntilReady(), 4000);
+      await new Promise((resolve) => window.setTimeout(resolve, 45));
+      if (session !== this.startSessionId) return;
       if (!(await this.waitForRunningAudioClock(session)) || !this.ctx || !this.chain) return;
       this.chain.setOutputGate(true, 0.008);
-      const t0 = this.ctx.currentTime + 0.06;
+      const t0 = this.ctx.currentTime + 0.09;
       const step = 0.16;
       const groove: Array<{ at: number; midi: number; str: number; dur: number; pm?: boolean }> = [
         { at: 0, midi: 28, str: 3, dur: 0.30 }, // E1

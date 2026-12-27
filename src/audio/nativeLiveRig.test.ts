@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createDefaultPedalboard, createPedalInstance } from '../domain/pedalboard';
+import {
+  addPedalToBoard,
+  createDefaultPedalboard,
+  createPedalInstance,
+  togglePedalBypass,
+  updateNamPedalProfile,
+  updatePedalParam,
+} from '../domain/pedalboard';
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
@@ -531,5 +538,44 @@ describe('NativeLiveRig hidden-tab polling pause & meter/snapshot decoupling (AU
     await flushAsyncPolls();
     const statusCallsAfter = invokeMock.mock.calls.filter(([c]) => c === 'live_rig_status').length;
     expect(statusCallsAfter).toBe(statusCallsBefore);
+  });
+
+  it('buildPedalSpecs emits slotId, gains, and normalize for enabled assigned NAM pedals only', () => {
+    let board = createDefaultPedalboard();
+    board = addPedalToBoard(board, 'nam', 'pre');
+    const activeId = board.pedals.at(-1)!.id;
+    board = updateNamPedalProfile(board, activeId, {
+      profileId: 'nam-ac10',
+      profileName: 'AC10',
+      normalize: false,
+    });
+    board = updatePedalParam(board, activeId, 'inputDb', 4);
+    board = updatePedalParam(board, activeId, 'outputDb', -1.5);
+
+    board = addPedalToBoard(board, 'nam', 'post');
+    const unassignedId = board.pedals.at(-1)!.id;
+    expect(unassignedId).toBeTruthy();
+
+    board = addPedalToBoard(board, 'nam', 'pre');
+    const bypassedId = board.pedals.at(-1)!.id;
+    board = updateNamPedalProfile(board, bypassedId, { profileId: 'nam-dumble', profileName: 'Dumble' });
+    board = togglePedalBypass(board, bypassedId);
+
+    const slotMap = new Map<string, number>([
+      [activeId, 7],
+      [bypassedId, 8],
+    ]);
+    const specs = buildPedalSpecs(board, (id) => slotMap.get(id) ?? 0);
+    const namSpecs = specs.filter((s) => s.type === 'nam');
+    expect(namSpecs).toEqual([
+      {
+        type: 'nam',
+        position: 'pre',
+        params: { slotId: 7, inputDb: 4, outputDb: -1.5, normalize: 0, meterSlot: 3 },
+        voicing: 'guitar',
+      },
+    ]);
+    // Enabled pedals receive sequential meterSlot IDs starting at 2
+    expect(specs.map((s) => s.params.meterSlot)).toEqual([2, 3]);
   });
 });

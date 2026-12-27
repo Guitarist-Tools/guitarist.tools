@@ -243,27 +243,36 @@ pub fn strip_external_preset_path(rig: &Value) -> Value {
     Value::Object(clean)
 }
 
-/// Extracts `(kind, asset_id)` references (`"nam"` / `"ir"`) from a `SavedRigPreset` JSON value.
+/// Extracts `(kind, asset_id)` references (`"nam"` / `"ir"`) from a `SavedRigPreset` JSON value,
+/// including both the main amp/cab slot and any `type: "nam"` pedal blocks on either rail.
 pub fn extract_rig_asset_ids(rig: &Value) -> Vec<(String, String)> {
     let mut refs = Vec::new();
-    let Some(nam) = rig.get("board").and_then(|b| b.get("nam")) else {
+    let mut seen = HashSet::new();
+    let mut push_unique = |kind: &str, id: &str| {
+        let trimmed = id.trim();
+        if !trimmed.is_empty() && seen.insert((kind.to_string(), trimmed.to_string())) {
+            refs.push((kind.to_string(), trimmed.to_string()));
+        }
+    };
+    let Some(board) = rig.get("board") else {
         return refs;
     };
-    if let Some(nam_id) = nam
-        .get("activeProfileId")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        refs.push(("nam".to_string(), nam_id.to_string()));
+    if let Some(nam) = board.get("nam") {
+        if let Some(nam_id) = nam.get("activeProfileId").and_then(Value::as_str) {
+            push_unique("nam", nam_id);
+        }
+        if let Some(ir_id) = nam.get("activeIrId").and_then(Value::as_str) {
+            push_unique("ir", ir_id);
+        }
     }
-    if let Some(ir_id) = nam
-        .get("activeIrId")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        refs.push(("ir".to_string(), ir_id.to_string()));
+    if let Some(pedals) = board.get("pedals").and_then(Value::as_array) {
+        for pedal in pedals {
+            if pedal.get("type").and_then(Value::as_str) == Some("nam")
+                && let Some(nam_id) = pedal.get("namProfileId").and_then(Value::as_str)
+            {
+                push_unique("nam", nam_id);
+            }
+        }
     }
     refs
 }
@@ -986,5 +995,35 @@ mod tests {
         assert_eq!(catalog.rigs[0]["id"], "my-custom-5150");
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn extract_rig_asset_ids_includes_nam_pedal_blocks_and_deduplicates() {
+        let rig = json!({
+            "board": {
+                "nam": {
+                    "activeProfileId": "t3k-nam-amp-1",
+                    "activeIrId": "t3k-ir-cab-1"
+                },
+                "pedals": [
+                    { "id": "p1", "type": "ts808" },
+                    { "id": "p2", "type": "nam", "namProfileId": "t3k-nam-odr1" },
+                    { "id": "p3", "type": "nam", "namProfileId": "t3k-nam-amp-1" },
+                    { "id": "p4", "type": "nam", "namProfileId": "t3k-nam-odr1" },
+                    { "id": "p5", "type": "nam", "namProfileId": "   " },
+                    { "id": "p6", "type": "nam", "namProfileId": "t3k-nam-post-eq" }
+                ]
+            }
+        });
+        let refs = extract_rig_asset_ids(&rig);
+        assert_eq!(
+            refs,
+            vec![
+                ("nam".to_string(), "t3k-nam-amp-1".to_string()),
+                ("ir".to_string(), "t3k-ir-cab-1".to_string()),
+                ("nam".to_string(), "t3k-nam-odr1".to_string()),
+                ("nam".to_string(), "t3k-nam-post-eq".to_string()),
+            ]
+        );
     }
 }

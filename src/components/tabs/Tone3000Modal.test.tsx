@@ -442,4 +442,73 @@ describe('AUD-019: Tone3000CompactAccountMenu keyboard navigation & Tone3000Moda
     const bannerButtons = findElements(auditionBanner!, isButtonNode);
     expect(bannerButtons).toHaveLength(4);
   });
+
+  it('auditions and reverts a TONE3000 pedal capture on the pre-amp rail without replacing the amp slot', async () => {
+    let latestBoard = createDefaultPedalboard();
+    const origAmpId = latestBoard.nam.activeProfileId;
+    const pedalTone = { ...MOCK_TONE, id: 88, title: 'Nobels ODR-1', gear: 'pedal', format: 'nam' };
+    const onChangeBoard = vi.fn((next: typeof latestBoard) => {
+      latestBoard = next;
+    });
+
+    const renderModal = () => {
+      hookRuntime.index = 0;
+      hookRuntime.effectIndex = 0;
+      const outer = Tone3000Modal({
+        open: true,
+        board: latestBoard,
+        auditionControls: { prepare: vi.fn(), play: vi.fn(), stop: vi.fn() },
+        onChangeBoard,
+        onClose: vi.fn(),
+      }) as TreeElement;
+      const NativeModal = outer.type as (p: Record<string, unknown>) => ReactNode;
+      const inner = NativeModal(outer.props);
+      flushEffects();
+      return inner;
+    };
+
+    renderModal();
+    await flushMicrotasks();
+    const initialTree = renderModal();
+    const detailEl = findElements(
+      initialTree,
+      (el) => typeof el.type === 'function' && typeof el.props.onAuditionModel === 'function',
+    )[0];
+    expect(detailEl).toBeDefined();
+
+    // Switch placement to pre-pedal and audition
+    (detailEl!.props.onChangePlacementTarget as (t: 'amp' | 'pre-pedal' | 'post-pedal') => void)('pre-pedal');
+    const afterTargetTree = renderModal();
+    const detailAfter = findElements(
+      afterTargetTree,
+      (el) => typeof el.type === 'function' && typeof el.props.onAuditionModel === 'function',
+    )[0];
+    (detailAfter!.props.onAuditionModel as (tone: typeof MOCK_TONE, model: typeof MOCK_MODEL) => void)(
+      pedalTone,
+      MOCK_MODEL,
+    );
+    await flushMicrotasks();
+
+    // Amp slot untouched, pre-amp NAM pedal temporarily added
+    expect(latestBoard.nam.activeProfileId).toBe(origAmpId);
+    expect(latestBoard.pedals.some((p) => p.id === 't3k-audition-pedal' && p.position === 'pre')).toBe(true);
+
+    // Reverting removes the temporary audition pedal and leaves amp slot intact
+    const origSetTimeout = globalThis.window?.setTimeout;
+    if (globalThis.window && typeof globalThis.window.setTimeout !== 'function') {
+      (globalThis.window as unknown as { setTimeout: typeof setTimeout }).setTimeout =
+        globalThis.setTimeout.bind(globalThis);
+    }
+    const auditionTree = renderModal();
+    const detailAud = findElements(
+      auditionTree,
+      (el) => typeof el.type === 'function' && typeof el.props.onRevertAudition === 'function',
+    )[0];
+    (detailAud!.props.onRevertAudition as () => void)();
+    if (globalThis.window && origSetTimeout === undefined) {
+      delete (globalThis.window as unknown as { setTimeout?: typeof setTimeout }).setTimeout;
+    }
+    expect(latestBoard.nam.activeProfileId).toBe(origAmpId);
+    expect(latestBoard.pedals.some((p) => p.id === 't3k-audition-pedal')).toBe(false);
+  });
 });

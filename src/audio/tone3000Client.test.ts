@@ -14,6 +14,7 @@ import {
   formatCompactCount,
   formatGearBadge,
   getT3kStatus,
+  getTone3000DefaultPlacement,
   isToneFullRig,
   isToneIr,
   normalizeModel,
@@ -247,5 +248,14 @@ describe('tone3000Client', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('maps TONE3000 format and gear metadata to smart default rig slots', () => {
+    expect(getTone3000DefaultPlacement({ format: 'nam', gear: 'pedal' })).toBe('pre-pedal');
+    expect(getTone3000DefaultPlacement({ format: 'nam', gear: 'outboard' })).toBe('post-pedal');
+    expect(getTone3000DefaultPlacement({ format: 'nam', gear: 'amp' })).toBe('amp');
+    expect(getTone3000DefaultPlacement({ format: 'nam', gear: 'amp-cab' })).toBe('amp');
+    expect(getTone3000DefaultPlacement({ format: 'ir', gear: 'cab' })).toBe('ir');
+    expect(getTone3000DefaultPlacement({ format: 'wav', gear: 'cab' })).toBe('ir');
   });
 });

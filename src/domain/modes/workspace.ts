@@ -59,10 +59,22 @@ export function normalizePedalboardConfig(
       (p): p is PedalboardConfig['pedals'][number] =>
         isPlainObject(p) && typeof p.id === 'string' && typeof p.type === 'string',
     )
-    .map((p) => ({
-      ...p,
-      params: isPlainObject(p.params) ? { ...(p.params as Record<string, number>) } : {},
-    }));
+    .map((p) => {
+      const normalized: PedalboardConfig['pedals'][number] = {
+        ...p,
+        params: isPlainObject(p.params) ? { ...(p.params as Record<string, number>) } : {},
+      };
+      if (p.type === 'nam') {
+        normalized.namProfileId = typeof p.namProfileId === 'string' ? p.namProfileId : null;
+        normalized.namProfileName = typeof p.namProfileName === 'string' ? p.namProfileName : null;
+        normalized.namNormalize = typeof p.namNormalize === 'boolean' ? p.namNormalize : true;
+        if (p.namQualityTier === 'full' || p.namQualityTier === 'balanced' || p.namQualityTier === 'lite') {
+          normalized.namQualityTier = p.namQualityTier;
+        }
+        normalized.namTone3000 = isPlainObject(p.namTone3000) ? { ...p.namTone3000 } : null;
+      }
+      return normalized;
+    });
 
   return {
     pickup,
@@ -83,6 +95,9 @@ export function normalizePedalboardConfig(
       activeIrName: rawNam.activeIrName ?? fallback.nam.activeIrName,
       cabEnabled: typeof rawNam.cabEnabled === 'boolean' ? rawNam.cabEnabled : true,
       enabled: typeof rawNam.enabled === 'boolean' ? rawNam.enabled : true,
+      ...(rawNam.qualityTier === 'full' || rawNam.qualityTier === 'balanced' || rawNam.qualityTier === 'lite'
+        ? { qualityTier: rawNam.qualityTier }
+        : {}),
     },
   };
 }

@@ -29,6 +29,12 @@ export interface RigPresetPedalSlot {
   enabled: boolean;
   position: 'pre' | 'post';
   params: Record<string, number>;
+  model_id?: string | null;
+  model_name?: string | null;
+  model_path?: string | null;
+  model_tone3000?: Tone3000AssetRef | null;
+  normalize?: boolean | null;
+  quality_tier?: 'full' | 'balanced' | 'lite' | null;
 }
 
 /** Mirrors `RigPresetFile` in `crates/rig-session/src/catalog.rs`. */
@@ -128,6 +134,7 @@ export function normalizeTone3000AssetRef(raw: unknown): Tone3000AssetRef | null
   const rawToneTitle = obj.tone_title ?? obj.toneTitle;
   const rawModelName = obj.model_name ?? obj.modelName;
   const rawDownloadUrl = obj.download_url ?? obj.downloadUrl;
+  const rawGear = obj.gear;
   return {
     tone_id: toneId,
     model_id: modelId,
@@ -135,6 +142,7 @@ export function normalizeTone3000AssetRef(raw: unknown): Tone3000AssetRef | null
     model_name: typeof rawModelName === 'string' ? rawModelName : '',
     creator: typeof obj.creator === 'string' ? obj.creator : '',
     format: typeof obj.format === 'string' ? obj.format : '',
+    ...(typeof rawGear === 'string' && rawGear.trim() !== '' ? { gear: rawGear } : {}),
     download_url: typeof rawDownloadUrl === 'string' ? rawDownloadUrl : null,
   };
 }
@@ -164,13 +172,27 @@ export function pedalboardToRigPresetFile(name: string, board: PedalboardConfig)
       volume: 0.8,
       voicing,
     },
-    pedals: board.pedals.map((p, idx) => ({
-      id: 10 + idx,
-      kind: p.type,
-      enabled: p.enabled,
-      position: p.position,
-      params: { ...p.params },
-    })),
+    pedals: board.pedals.map((p, idx) => {
+      const slot: RigPresetPedalSlot = {
+        id: 10 + idx,
+        kind: p.type,
+        enabled: p.enabled,
+        position: p.position,
+        params: { ...p.params },
+      };
+      if (p.type === 'nam') {
+        const bundledPedalNam = p.namProfileId ? findBundledNamProfile(p.namProfileId) : undefined;
+        if (p.namProfileId) slot.model_id = p.namProfileId;
+        if (p.namProfileName) slot.model_name = p.namProfileName;
+        if (bundledPedalNam?.assetPath) slot.model_path = `public/${bundledPedalNam.assetPath}`;
+        if (p.namTone3000) slot.model_tone3000 = { ...p.namTone3000 };
+        slot.normalize = p.namNormalize !== false;
+        if (p.namQualityTier && p.namQualityTier !== 'full') {
+          slot.quality_tier = p.namQualityTier;
+        }
+      }
+      return slot;
+    }),
     plugins: [],
     model_path: bundledNam?.assetPath ? `public/${bundledNam.assetPath}` : null,
     model_id: nam.activeProfileId,
@@ -252,13 +274,39 @@ export function rigPresetFileToSavedRig(
           mergedParams[k] = v;
         }
       }
-      return {
+      const pedal: PedalInstance = {
         id: `pedal-${kind}-${slot.id ?? idx}`,
         type: kind,
         enabled: slot.enabled !== false,
         position: slot.position === 'post' ? 'post' : 'pre',
         params: mergedParams,
       };
+      if (kind === 'nam') {
+        const slotBundled = slot.model_id ? findBundledNamProfile(slot.model_id) : undefined;
+        const slotByPath = resolveBundledNamByPath(slot.model_path);
+        const slotT3k = normalizeTone3000AssetRef(slot.model_tone3000);
+        if (slotBundled) {
+          pedal.namProfileId = slotBundled.id;
+          pedal.namProfileName = slotBundled.name;
+        } else if (slotT3k) {
+          pedal.namProfileId = slot.model_id ?? tone3000SavedNamId(slotT3k.model_id);
+          pedal.namProfileName =
+            slot.model_name?.trim() || `${slotT3k.tone_title} — ${slotT3k.model_name}`;
+          pedal.namTone3000 = { ...slotT3k };
+        } else if (slotByPath) {
+          pedal.namProfileId = slotByPath.id;
+          pedal.namProfileName = slotByPath.name;
+        } else {
+          pedal.namProfileId = slot.model_id ?? null;
+          pedal.namProfileName =
+            slot.model_name?.trim() || (slot.model_path ? fileStem(slot.model_path) : null) || null;
+        }
+        pedal.namNormalize = slot.normalize !== false;
+        if (slot.quality_tier === 'full' || slot.quality_tier === 'balanced' || slot.quality_tier === 'lite') {
+          pedal.namQualityTier = slot.quality_tier;
+        }
+      }
+      return pedal;
     });
 
   const pickup: GuitarPickupId =

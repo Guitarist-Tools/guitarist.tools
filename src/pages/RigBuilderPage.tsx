@@ -3,12 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import {
   arePedalboardsEqual,
   clonePedalboardConfig,
+  createBlankPedalboard,
   formatChainSummary,
   getRigVoicing,
   type PedalboardConfig,
   type SavedRigPreset,
 } from '../domain/pedalboard';
 import { TabPlaybackEngine, type RigAuditionControls } from '../audio/guitarSynth';
+import { computeDspMeterSlots, getSharedNativeLiveRig } from '../audio/nativeLiveRig';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import {
   deleteDesktopUserPreset,
@@ -18,11 +20,12 @@ import {
   rigPresetFileToSavedRig,
   saveNewDesktopUserPreset,
 } from '../audio/rigPresetsBridge';
+import { buildRigAssetBundleZip } from '../audio/rigBundleExport';
 import { useI18n } from '../i18n/useI18n';
 import { useNavigationGuard } from '../state/navigationGuard';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
-import { RigBoardView } from '../components/rig/RigBoardView';
+import { RigBoardView, type RigDspBlockLoads } from '../components/rig/RigBoardView';
 import type { DesktopRecorderHeaderState } from '../components/rig/RigDesktopRecorderHost';
 import { RigPresetCatalogModal } from '../components/rig/RigPresetCatalogModal';
 import { LiveInputPanel } from '../components/rig/LiveInputPanel';
@@ -102,8 +105,9 @@ export default function RigBuilderPage() {
   const activeSavedRigId = activeSavedRig?.id ?? null;
   const activeRigVoicing = activeSavedRig ? getRigVoicing(activeSavedRig) : activeInstrument;
   const isFactoryActive = Boolean(activeSavedRig?.isFactory);
-  const canOverwriteActiveRig = Boolean(activeSavedRig && !isFactoryActive);
-  const canDeleteActiveRig = Boolean(activeSavedRig && !isFactoryActive);
+  const [isBlankDraft, setIsBlankDraft] = useState(false);
+  const canOverwriteActiveRig = Boolean(activeSavedRig && !isFactoryActive && !isBlankDraft);
+  const canDeleteActiveRig = Boolean(activeSavedRig && !isFactoryActive && !isBlankDraft);
   const visibleUserRigs = useMemo(() => visibleRigs.filter((r) => !r.isFactory), [visibleRigs]);
   const visibleFactoryRigs = useMemo(() => visibleRigs.filter((r) => r.isFactory), [visibleRigs]);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -132,6 +136,43 @@ export default function RigBuilderPage() {
     useState<DesktopRecorderHeaderState | null>(null);
   const [isDesktopRecorderActive, setIsDesktopRecorderActive] = useState(false);
   const [isPresetBusy, setIsPresetBusy] = useState(false);
+  const [dspSnapshot, setDspSnapshot] = useState<{
+    enabled: boolean;
+    live: boolean;
+    blocks: readonly number[];
+  }>({ enabled: false, live: false, blocks: [] });
+
+  useEffect(() => {
+    if (!runtimeCaps.isDesktopApp) return;
+    const rig = getSharedNativeLiveRig();
+    const sync = () => {
+      const snap = rig.getSnapshot();
+      setDspSnapshot({
+        enabled: snap.dspMetersEnabled,
+        live: snap.status === 'live',
+        blocks: snap.rig?.dspBlockCpuPercent ?? [],
+      });
+    };
+    sync();
+    return rig.subscribe(sync);
+  }, [runtimeCaps.isDesktopApp]);
+
+  const dspBlockLoads = useMemo<RigDspBlockLoads | null>(() => {
+    if (!dspSnapshot.enabled || !dspSnapshot.live || dspSnapshot.blocks.length < 2) return null;
+    const slotMap = computeDspMeterSlots(data.pedalboard);
+    const byPedalId = new Map<string, number>();
+    for (const [pedalId, slotIdx] of slotMap.entries()) {
+      const val = dspSnapshot.blocks[slotIdx];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        byPedalId.set(pedalId, val);
+      }
+    }
+    return {
+      amp: dspSnapshot.blocks[0] ?? null,
+      cab: dspSnapshot.blocks[1] ?? null,
+      byPedalId,
+    };
+  }, [data.pedalboard, dspSnapshot]);
   const presetBusyRef = useRef(false);
 
   const activeRigDisplayName = activeSavedRig?.name ?? rigNameDraft;
@@ -216,6 +257,7 @@ export default function RigBuilderPage() {
 
   const applySelectRig = useCallback(
     (rigId: string) => {
+      setIsBlankDraft(false);
       selectRigPreset(rigId);
       const chosen = data.savedRigs.find((r) => r.id === rigId);
       if (chosen) {
@@ -223,8 +265,17 @@ export default function RigBuilderPage() {
         setBaselineBoard(clonePedalboardConfig(chosen.board));
       }
     },
-    [data.savedRigs, selectRigPreset],
+    [data.savedRigs, selectRigPreset, setIsBlankDraft],
   );
+
+  const applyNewBlankRig = useCallback(() => {
+    const blank = createBlankPedalboard(activeInstrument);
+    setIsBlankDraft(true);
+    setPedalboard(blank);
+    setBaselineBoard(clonePedalboardConfig(blank));
+    setRigNameDraft(t('rig.blankRigDefault'));
+    showAppToast({ tone: 'info', message: t('rig.blankRigToast') });
+  }, [activeInstrument, setIsBlankDraft, setPedalboard, t]);
 
   const handleSaveCurrent = useCallback(async (): Promise<boolean> => {
     if (presetBusyRef.current) return false;
@@ -324,6 +375,7 @@ export default function RigBuilderPage() {
         ...(externalPresetPath ? { externalPresetPath } : {}),
       };
       saveRigPreset(next);
+      setIsBlankDraft(false);
       setRigNameDraft(uniqueName);
       setBaselineBoard(boardClone);
       showAppToast({ tone: 'success', message: t('ui.savedRig', { name: uniqueName }) });
@@ -436,6 +488,41 @@ export default function RigBuilderPage() {
     });
   };
 
+  const handleExportBundle = async () => {
+    if (presetBusyRef.current) return;
+    presetBusyRef.current = true;
+    setIsPresetBusy(true);
+    try {
+      const exportName = rigNameDraft.trim() || activeSavedRig?.name || t('rig.customRigSuffix');
+      const result = await buildRigAssetBundleZip(exportName, data.pedalboard);
+      downloadBlobFile(result.blob, result.filename);
+      showAppToast({
+        tone: result.missingAssets.length > 0 ? 'info' : 'success',
+        message:
+          result.missingAssets.length > 0
+            ? t('rig.bundleExportedMissing', {
+                file: result.filename,
+                models: result.includedModels,
+                irs: result.includedIrs,
+                missing: result.missingAssets.length,
+              })
+            : t('rig.bundleExported', {
+                file: result.filename,
+                models: result.includedModels,
+                irs: result.includedIrs,
+              }),
+      });
+    } catch (err) {
+      showAppToast({
+        tone: 'danger',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      presetBusyRef.current = false;
+      setIsPresetBusy(false);
+    }
+  };
+
   const runImportJson = async (file: File) => {
     if (presetBusyRef.current) return;
     presetBusyRef.current = true;
@@ -449,6 +536,7 @@ export default function RigBuilderPage() {
         ? { ...imported, externalPresetPath: diskEntry.path }
         : imported;
       saveRigPreset(finalPreset);
+      setIsBlankDraft(false);
       setRigNameDraft(finalPreset.name);
       setBaselineBoard(clonePedalboardConfig(finalPreset.board));
       showAppToast({ tone: 'success', message: t('rig.imported', { name: finalPreset.name }) });
@@ -563,6 +651,15 @@ export default function RigBuilderPage() {
       onSelect: () => setPhoneRenameOpen((prev) => !prev),
     },
     {
+      id: 'blank-rig',
+      label: t('rig.blankRig'),
+      icon: 'add_circle',
+      onSelect: () => {
+        if (!isRigDirty) applyNewBlankRig();
+        else guardAction(applyNewBlankRig);
+      },
+    },
+    {
       id: 'import',
       label: t('rig.importJson'),
       icon: 'upload_file',
@@ -573,6 +670,12 @@ export default function RigBuilderPage() {
       label: t('rig.exportJson'),
       icon: 'download',
       onSelect: handleExportJson,
+    },
+    {
+      id: 'export-bundle',
+      label: t('rig.exportBundle'),
+      icon: 'inventory_2',
+      onSelect: () => void handleExportBundle(),
     },
     ...(canDeleteActiveRig
       ? [
@@ -768,6 +871,19 @@ export default function RigBuilderPage() {
               <Button
                 variant="secondary"
                 size="sm"
+                icon="add_circle"
+                title={t('rig.blankRigHint')}
+                onClick={() => {
+                  if (!isRigDirty) applyNewBlankRig();
+                  else guardAction(applyNewBlankRig);
+                }}
+              >
+                {t('rig.blankRig')}
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="sm"
                 icon="cloud_download"
                 className={styles.phoneT3kBtn}
                 aria-label={`T3K — ${t('rig.browseTone')}`}
@@ -903,6 +1019,19 @@ export default function RigBuilderPage() {
               <Button
                 variant="secondary"
                 size="sm"
+                icon="add_circle"
+                title={t('rig.blankRigHint')}
+                onClick={() => {
+                  if (!isRigDirty) applyNewBlankRig();
+                  else guardAction(applyNewBlankRig);
+                }}
+              >
+                {t('rig.blankRig')}
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="sm"
                 icon="cloud_download"
                 title={t('rig.browseTone')}
                 onClick={() => setT3kModalOpen(true)}
@@ -996,6 +1125,16 @@ export default function RigBuilderPage() {
                 {t('common.export')}
               </Button>
               <Button
+                variant="secondary"
+                size="sm"
+                icon="inventory_2"
+                disabled={isPresetBusy}
+                title={t('rig.exportBundleHint')}
+                onClick={() => void handleExportBundle()}
+              >
+                {t('rig.exportBundle')}
+              </Button>
+              <Button
                 variant="danger"
                 size="sm"
                 icon="delete"
@@ -1066,6 +1205,7 @@ export default function RigBuilderPage() {
       <RigBoardView
         board={data.pedalboard}
         namStatus={namStatus}
+        dspBlockLoads={dspBlockLoads}
         onChangeBoard={setPedalboard}
       />
 

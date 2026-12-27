@@ -79,6 +79,32 @@ impl Default for RigParams {
     }
 }
 
+/// Quality tier for NAM Architecture 2 (A2) slimmable captures.
+/// Standard non-slimmable captures ignore this setting and always run at full quality.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NamQualityTier {
+    #[default]
+    Full,
+    Balanced,
+    Lite,
+}
+
+fn select_slimmable_tier(model: &mut nam_rs::Model, tier: NamQualityTier) {
+    if let Some(slim) = model.as_slimmable_mut() {
+        let len = slim.len();
+        if len == 0 {
+            return;
+        }
+        let idx = match tier {
+            NamQualityTier::Full => len.saturating_sub(1),
+            NamQualityTier::Balanced => len / 2,
+            NamQualityTier::Lite => 0,
+        };
+        slim.select_and_reset(idx);
+    }
+}
+
 /// A NAM model ready for the audio thread.
 pub struct LoadedModel {
     pub model: nam_rs::Model,
@@ -89,18 +115,23 @@ pub struct LoadedModel {
 }
 
 impl LoadedModel {
-    /// Parses and builds a model for a stream at `device_rate`. Allocates and can take a while:
-    /// call off the audio thread.
+    /// Parses and builds a model at full quality for a stream at `device_rate`. Allocates and can
+    /// take a while: call off the audio thread.
     pub fn from_json(json: &str, device_rate: f64) -> Result<Self, String> {
+        Self::from_json_with_quality(json, device_rate, NamQualityTier::Full)
+    }
+
+    /// Parses and builds a model selecting the requested A2 slimmable quality tier when supported.
+    pub fn from_json_with_quality(
+        json: &str,
+        device_rate: f64,
+        quality: NamQualityTier,
+    ) -> Result<Self, String> {
         let file = nam_rs::NamModel::from_json_str(json)
             .map_err(|e| format!("Not a valid .nam file: {e}"))?;
         let mut model =
             nam_rs::Model::from_nam(&file).map_err(|e| format!("Unsupported .nam model: {e}"))?;
-        // A2 slimmable captures hold several sizes; run the full-quality one.
-        if let Some(slim) = model.as_slimmable_mut() {
-            let last = slim.len().saturating_sub(1);
-            slim.select_and_reset(last);
-        }
+        select_slimmable_tier(&mut model, quality);
         let model_rate = model.expected_sample_rate();
         let bridge = ((model_rate - device_rate).abs() > 1.0)
             .then(|| RateBridge::new(device_rate, model_rate, MAX_BLOCK));
@@ -120,6 +151,93 @@ impl LoadedModel {
     }
 }
 
+/// A mono NAM capture pedal/preamp slot owned by `RigChain` (side-table pattern so pedal knob
+/// edits never re-parse `.nam` JSON or allocate on the audio thread).
+pub struct LoadedNamSlot {
+    slot_id: u64,
+    model: LoadedModel,
+    dc: DcBlocker,
+    fade_len: usize,
+    fade_pos: usize,
+    scratch: Vec<f32>,
+}
+
+impl LoadedNamSlot {
+    /// Parses and builds a NAM slot capture at full quality off the audio thread for `device_rate`.
+    pub fn from_json(slot_id: u64, json: &str, device_rate: f64) -> Result<Self, String> {
+        Self::from_json_with_quality(slot_id, json, device_rate, NamQualityTier::Full)
+    }
+
+    /// Parses and builds a NAM slot capture off the audio thread with the selected A2 quality tier.
+    pub fn from_json_with_quality(
+        slot_id: u64,
+        json: &str,
+        device_rate: f64,
+        quality: NamQualityTier,
+    ) -> Result<Self, String> {
+        let model = LoadedModel::from_json_with_quality(json, device_rate, quality)?;
+        Ok(Self {
+            slot_id,
+            model,
+            dc: DcBlocker::default(),
+            fade_len: ((device_rate as f32 * FADE_IN_SEC).round() as usize).max(64),
+            fade_pos: 0,
+            scratch: vec![0.0; MAX_BLOCK],
+        })
+    }
+
+    #[must_use]
+    pub const fn slot_id(&self) -> u64 {
+        self.slot_id
+    }
+
+    /// Processes mono samples in place with zero heap allocations.
+    pub fn process_mono(
+        &mut self,
+        io: &mut [f32],
+        input_gain: f32,
+        output_gain: f32,
+        normalize: bool,
+    ) {
+        let loudness = if normalize {
+            self.model.loudness_gain
+        } else {
+            1.0
+        };
+        let total = output_gain * loudness;
+        for chunk in io.chunks_mut(MAX_BLOCK) {
+            let n = chunk.len();
+            let scratch = &mut self.scratch[..n];
+            for (dst, &x) in scratch.iter_mut().zip(chunk.iter()) {
+                *dst = x * input_gain;
+            }
+            let LoadedModel { model, bridge, .. } = &mut self.model;
+            match bridge {
+                Some(bridge) => bridge.process(scratch, |inner| model.process_buffer(inner)),
+                None => model.process_buffer(scratch),
+            }
+            for (out, &y) in chunk.iter_mut().zip(scratch.iter()) {
+                let raw = y * total;
+                let clamped = if raw.is_finite() {
+                    raw.clamp(-2.5, 2.5)
+                } else {
+                    0.0
+                };
+                let blocked = self.dc.process(clamped);
+                let fade = if self.fade_pos < self.fade_len {
+                    self.fade_pos as f32 / self.fade_len as f32
+                } else {
+                    1.0
+                };
+                if self.fade_pos < self.fade_len {
+                    self.fade_pos += 1;
+                }
+                *out = blocked * fade;
+            }
+        }
+    }
+}
+
 /// Same rule as the worklet: -18 dB reference, clamped to 0.12–8×; 1× without loudness data.
 pub fn loudness_gain(loudness_db: Option<f32>) -> f32 {
     match loudness_db {
@@ -135,6 +253,8 @@ pub fn db_to_gain(db: f32) -> f32 {
 
 /// Largest block processed in one pass; longer callbacks are split.
 pub const MAX_BLOCK: usize = 4096;
+/// Fixed inline per-block DSP meter slots: `0` = main NAM amp + EQ, `1` = cab IR, `2..32` = pedals.
+pub const MAX_DSP_BLOCK_METERS: usize = 32;
 /// Clean post-cab output makeup gain (dB) applied before the -3 dBFS safety limiter.
 ///
 /// Raises -18 dBFS NAM captures up to match commercial mastered backing tracks (~-12 dBFS RMS)
@@ -196,11 +316,19 @@ pub struct RigChain {
         reason = "HostedPlugin is transferred as Box<HostedPlugin> across RT command/garbage channels without copying large scratch buffers or allocating during retirement"
     )]
     plugins: Vec<Box<HostedPlugin>>,
+    /// Live mono NAM pedal/preamp slots, pre-reserved so inserts never allocate on RT thread.
+    #[expect(
+        clippy::vec_box,
+        reason = "LoadedNamSlot is transferred as Box<LoadedNamSlot> across RT command/garbage channels without copying scratch buffers or allocating during retirement"
+    )]
+    nam_slots: Vec<Box<LoadedNamSlot>>,
     swap_gain: f32,
     swap_down: f32,
     swap_up: f32,
     metronome: MetronomeEngine,
     project_time_samples: i64,
+    block_meters_enabled: bool,
+    block_secs: [f32; MAX_DSP_BLOCK_METERS],
     #[cfg(test)]
     test_right: Vec<f32>,
 }
@@ -246,11 +374,14 @@ impl RigChain {
             pending_pedals: None,
             retired_pedals: None,
             plugins: Vec::with_capacity(16),
+            nam_slots: Vec::with_capacity(16),
             swap_gain: 1.0,
             swap_down: 1.0 / (SWAP_DOWN_SEC * sample_rate.max(8000.0)),
             swap_up: 1.0 / (SWAP_UP_SEC * sample_rate.max(8000.0)),
             metronome: MetronomeEngine::new(sr),
             project_time_samples: 0,
+            block_meters_enabled: false,
+            block_secs: [0.0; MAX_DSP_BLOCK_METERS],
             #[cfg(test)]
             test_right: vec![0.0; MAX_BLOCK],
         };
@@ -363,6 +494,30 @@ impl RigChain {
             .map(|idx| self.plugins.swap_remove(idx))
     }
 
+    /// Installs or replaces a NAM pedal slot by `slot_id`, returning any displaced instance to
+    /// drop off the audio thread.
+    pub fn install_nam_slot(&mut self, slot: Box<LoadedNamSlot>) -> Option<Box<LoadedNamSlot>> {
+        let id = slot.slot_id();
+        if let Some(existing) = self.nam_slots.iter_mut().find(|s| s.slot_id() == id) {
+            return Some(std::mem::replace(existing, slot));
+        }
+        if self.nam_slots.len() < self.nam_slots.capacity() {
+            self.nam_slots.push(slot);
+            None
+        } else {
+            // Avoid reallocating on the audio thread if >16 simultaneous NAM slots are added.
+            Some(slot)
+        }
+    }
+
+    /// Removes a NAM pedal slot by `slot_id`, returning it to drop off the audio thread.
+    pub fn remove_nam_slot(&mut self, slot_id: u64) -> Option<Box<LoadedNamSlot>> {
+        self.nam_slots
+            .iter()
+            .position(|s| s.slot_id() == slot_id)
+            .map(|idx| self.nam_slots.swap_remove(idx))
+    }
+
     /// Updates one normalized parameter on an installed plugin instance (real-time safe).
     pub fn set_plugin_param(&mut self, slot_id: u64, param_index: usize, value: f32) {
         if let Some(plugin) = self.plugins.iter_mut().find(|p| p.slot_id() == slot_id) {
@@ -379,6 +534,24 @@ impl RigChain {
 
     pub const fn set_output_open(&mut self, open: bool) {
         self.gate_target = if open { 1.0 } else { 0.0 };
+    }
+
+    /// Enables or disables zero-allocation per-block DSP profiling inside `process_stereo`.
+    pub const fn set_block_meters_enabled(&mut self, enabled: bool) {
+        self.block_meters_enabled = enabled;
+        if !enabled {
+            self.block_secs = [0.0; MAX_DSP_BLOCK_METERS];
+        }
+    }
+
+    /// Returns accumulated per-block processing seconds from the last `process_stereo` call when enabled.
+    #[must_use]
+    pub const fn block_secs(&self) -> Option<&[f32; MAX_DSP_BLOCK_METERS]> {
+        if self.block_meters_enabled {
+            Some(&self.block_secs)
+        } else {
+            None
+        }
     }
 
     pub fn set_metronome(&mut self, config: MetronomeConfig) {
@@ -407,6 +580,9 @@ impl RigChain {
         let n = left.len().min(right.len()).min(MAX_BLOCK);
         if n == 0 {
             return;
+        }
+        if self.block_meters_enabled {
+            self.block_secs = [0.0; MAX_DSP_BLOCK_METERS];
         }
         let met_cfg = self.metronome.config();
         let start_q = self.metronome.quarter_pos();
@@ -481,8 +657,17 @@ impl RigChain {
             return;
         }
         self.process_mono_section(left, start_q, q_step);
-        self.pedals
-            .process_post_block(left, right, start_q, q_step, met_cfg, &mut self.plugins);
+        let post_meters = self.block_meters_enabled.then_some(&mut self.block_secs);
+        self.pedals.process_post_block(
+            left,
+            right,
+            start_q,
+            q_step,
+            met_cfg,
+            &mut self.plugins,
+            &mut self.nam_slots,
+            post_meters,
+        );
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             self.advance_swap();
             let (ll, lr) = self
@@ -556,10 +741,19 @@ impl RigChain {
             let conditioned = self.input_cleanup.process(*s * self.trim);
             *s = self.input_gate.process(conditioned);
         }
-        self.pedals
-            .process_pre_block(io, start_q, q_step, met_cfg, &mut self.plugins);
+        let pre_meters = self.block_meters_enabled.then_some(&mut self.block_secs);
+        self.pedals.process_pre_block(
+            io,
+            start_q,
+            q_step,
+            met_cfg,
+            &mut self.plugins,
+            &mut self.nam_slots,
+            pre_meters,
+        );
 
         if p.nam_enabled {
+            let t_amp = self.block_meters_enabled.then(std::time::Instant::now);
             self.run_nam(io);
             if p.eq_enabled {
                 let [bass, mid, treble] = &mut self.eq;
@@ -567,8 +761,15 @@ impl RigChain {
                     *s = treble.process(mid.process(bass.process(*s)));
                 }
             }
+            if let Some(t) = t_amp {
+                self.block_secs[0] += t.elapsed().as_secs_f32();
+            }
             if p.cab_enabled {
+                let t_cab = self.block_meters_enabled.then(std::time::Instant::now);
                 self.run_cab(io);
+                if let Some(t) = t_cab {
+                    self.block_secs[1] += t.elapsed().as_secs_f32();
+                }
             }
         } else {
             for s in io.iter_mut() {
@@ -1242,5 +1443,159 @@ mod tests {
             muted_tail < 1e-5,
             "expected silence at volume=0.0, got tail peak {muted_tail:.6}"
         );
+    }
+
+    #[test]
+    fn stacks_multiple_pre_and_post_nam_pedal_slots_with_main_amp() {
+        let mut chain = open_chain(RigParams {
+            nam_enabled: true,
+            cab_enabled: false,
+            input_gate_db: INPUT_GATE_MIN_DB,
+            volume: 1.0,
+            ..RigParams::default()
+        });
+        let amp_json = bundled_model_json("deluxe-a2");
+        let pedal_json = bundled_model_json("ac10");
+
+        let amp = LoadedModel::from_json(&amp_json, f64::from(SR)).expect("load amp");
+        chain.set_model(Some(Box::new(amp)));
+
+        let slot_pre = LoadedNamSlot::from_json(1, &pedal_json, f64::from(SR)).expect("pre slot");
+        let slot_post = LoadedNamSlot::from_json(2, &pedal_json, f64::from(SR)).expect("post slot");
+        assert!(chain.install_nam_slot(Box::new(slot_pre)).is_none());
+        assert!(chain.install_nam_slot(Box::new(slot_post)).is_none());
+
+        let mk_nam_spec = |slot_id: u64, pos: &str, input_db: f64, output_db: f64| {
+            let mut params = std::collections::HashMap::new();
+            params.insert("slotId".to_string(), slot_id as f64);
+            params.insert("inputDb".to_string(), input_db);
+            params.insert("outputDb".to_string(), output_db);
+            params.insert("normalize".to_string(), 1.0);
+            crate::rig::pedals::PedalSpec {
+                kind: "nam".to_string(),
+                position: pos.to_string(),
+                params,
+                voicing: RigVoicing::Guitar,
+            }
+        };
+
+        let specs = vec![
+            mk_nam_spec(1, "pre", 0.0, 0.0),
+            crate::rig::pedals::PedalSpec {
+                kind: "reverb".to_string(),
+                position: "post".to_string(),
+                params: std::collections::HashMap::new(),
+                voicing: RigVoicing::Guitar,
+            },
+            mk_nam_spec(2, "post", 0.0, -3.0),
+        ];
+        chain.set_pedals(Box::new(PedalChain::build(&specs, f64::from(SR))));
+
+        let mut left = sine(220.0, 0.12, 4800);
+        let mut right = vec![0.0_f32; 4800];
+        chain.process_stereo(&mut left, &mut right);
+
+        let all_finite = left.iter().chain(right.iter()).all(|s| s.is_finite());
+        assert!(all_finite, "stacked NAM output must stay finite");
+        let peak_l = left[1200..].iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+        let peak_r = right[1200..].iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+        assert!(
+            peak_l > 0.01 && peak_r > 0.01,
+            "expected audible stacked output"
+        );
+        assert!(
+            (peak_l - peak_r).abs() < 1e-5,
+            "post-reverb mono NAM slot should collapse stereo cleanly"
+        );
+
+        // Removing a slot returns it for off-thread drop and leaves the chain running safely.
+        assert!(chain.remove_nam_slot(2).is_some());
+        assert!(chain.remove_nam_slot(99).is_none());
+        let mut after_remove = sine(220.0, 0.12, 1024);
+        let mut after_remove_r = vec![0.0_f32; 1024];
+        chain.process_stereo(&mut after_remove, &mut after_remove_r);
+        assert!(after_remove.iter().all(|s| s.is_finite()));
+    }
+
+    #[test]
+    fn loads_a2_slimmable_captures_across_all_quality_tiers() {
+        let json = bundled_model_json("deluxe-a2");
+        for tier in [
+            NamQualityTier::Full,
+            NamQualityTier::Balanced,
+            NamQualityTier::Lite,
+        ] {
+            let mut chain = open_chain(RigParams {
+                nam_enabled: true,
+                cab_enabled: false,
+                input_gate_db: INPUT_GATE_MIN_DB,
+                volume: 1.0,
+                ..RigParams::default()
+            });
+            let model = LoadedModel::from_json_with_quality(&json, f64::from(SR), tier)
+                .expect("load amp with quality tier");
+            chain.set_model(Some(Box::new(model)));
+
+            let mut slot = LoadedNamSlot::from_json_with_quality(1, &json, f64::from(SR), tier)
+                .expect("load slot with quality tier");
+            let mut buf = sine(220.0, 0.12, 2048);
+            slot.process_mono(&mut buf, 1.0, 1.0, true);
+            assert!(buf.iter().all(|s| s.is_finite()));
+            let slot_peak = buf[512..].iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+            assert!(
+                slot_peak > 0.005,
+                "expected audible output for tier {tier:?}"
+            );
+
+            let mut main_buf = sine(220.0, 0.12, 2048);
+            chain.process_block(&mut main_buf);
+            assert!(main_buf.iter().all(|s| s.is_finite()));
+        }
+    }
+
+    #[test]
+    fn records_per_block_dsp_times_only_when_enabled() {
+        let mut chain = open_chain(RigParams {
+            nam_enabled: true,
+            cab_enabled: false,
+            input_gate_db: INPUT_GATE_MIN_DB,
+            volume: 1.0,
+            ..RigParams::default()
+        });
+        let json = bundled_model_json("deluxe-a2");
+        let model = LoadedModel::from_json(&json, f64::from(SR)).expect("load amp");
+        chain.set_model(Some(Box::new(model)));
+        let slot = LoadedNamSlot::from_json(1, &json, f64::from(SR)).expect("load slot");
+        assert!(chain.install_nam_slot(Box::new(slot)).is_none());
+
+        let mut params = std::collections::HashMap::new();
+        params.insert("slotId".to_string(), 1.0);
+        params.insert("meterSlot".to_string(), 2.0);
+        let specs = vec![crate::rig::pedals::PedalSpec {
+            kind: "nam".to_string(),
+            position: "pre".to_string(),
+            params,
+            voicing: RigVoicing::Guitar,
+        }];
+        chain.set_pedals(Box::new(PedalChain::build(&specs, f64::from(SR))));
+
+        assert!(chain.block_secs().is_none());
+        chain.set_block_meters_enabled(true);
+        let mut left = sine(220.0, 0.1, 1024);
+        let mut right = vec![0.0_f32; 1024];
+        chain.process_stereo(&mut left, &mut right);
+
+        let timings = chain.block_secs().expect("meters enabled");
+        assert!(
+            timings[0] > 0.0 && timings[0].is_finite(),
+            "amp block time recorded"
+        );
+        assert!(
+            timings[2] > 0.0 && timings[2].is_finite(),
+            "pedal block time recorded"
+        );
+
+        chain.set_block_meters_enabled(false);
+        assert!(chain.block_secs().is_none());
     }
 }

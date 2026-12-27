@@ -319,6 +319,10 @@ fn write_stereo_to_buffers(
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "CoreAudio HAL IOProc keeps callback handling linear without extra indirection on the audio thread"
+)]
 unsafe extern "C" fn hal_io_proc(
     _in_device: AudioObjectID,
     _in_now: *const AudioTimeStamp,
@@ -434,6 +438,9 @@ unsafe extern "C" fn hal_io_proc(
             state
                 .meters
                 .record_dsp_load(t0.elapsed(), n, state.chain.sample_rate());
+            state
+                .meters
+                .record_block_loads(state.chain.block_secs(), n, state.chain.sample_rate());
             state
                 .meters
                 .input_gate_clamping

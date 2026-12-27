@@ -612,6 +612,18 @@ pub struct PedalSlot {
     pub enabled: bool,
     pub position: PedalPosition,
     pub params: HashMap<String, f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_tone3000: Option<Tone3000AssetRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normalize: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality_tier: Option<String>,
 }
 
 impl PedalSlot {
@@ -627,6 +639,12 @@ impl PedalSlot {
             enabled: true,
             position: position.unwrap_or(def.default_position),
             params,
+            model_id: None,
+            model_name: None,
+            model_path: None,
+            model_tone3000: None,
+            normalize: None,
+            quality_tier: None,
         }
     }
 
@@ -752,6 +770,8 @@ pub struct Tone3000AssetRef {
     pub creator: String,
     /// `"nam"` or `"ir"`.
     pub format: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gear: Option<String>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

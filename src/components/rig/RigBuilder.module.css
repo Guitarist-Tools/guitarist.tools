@@ -245,6 +245,7 @@
   }
 
   .chainStrip {
+    position: relative;
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
@@ -256,7 +257,7 @@
     background: var(--surface-panel);
     font-size: var(--text-xs);
     color: var(--text-secondary);
-    overflow: hidden;
+    overflow: visible;
   }
 
   .chainStrip > span:first-child {
@@ -272,6 +273,69 @@
     max-inline-size: 60%;
     text-align: end;
     overflow-wrap: anywhere;
+  }
+
+  .chainHelpWrap {
+    position: relative;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .chainHelpBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.15rem;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    line-height: 1;
+  }
+
+  .chainHelpBtn:hover,
+  .chainHelpBtn:focus-visible {
+    color: var(--text-primary);
+  }
+
+  .chainHelpBtn:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .chainHelpBtn :global(.material-symbols-outlined) {
+    font-size: 1rem;
+  }
+
+  .chainHelpTooltip {
+    position: absolute;
+    inset-block-start: calc(100% + 0.4rem);
+    inset-inline-end: 0;
+    z-index: 40;
+    inline-size: max-content;
+    max-inline-size: 18rem;
+    padding: 0.45rem 0.65rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-elevated, var(--surface-panel));
+    color: var(--text-primary);
+    font-size: var(--text-xs);
+    line-height: 1.35;
+    text-align: start;
+    box-shadow: var(--shadow-md, 0 8px 20px rgb(0 0 0 / 0.35));
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 120ms ease;
+  }
+
+  .chainHelpWrap:hover .chainHelpTooltip,
+  .chainHelpWrap:focus-within .chainHelpTooltip,
+  .chainHelpWrap[data-open='true'] .chainHelpTooltip {
+    opacity: 1;
+    visibility: visible;
   }
 
   /* Dark Anodized Dual-Rail Studio Rack */

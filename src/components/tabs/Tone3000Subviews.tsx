@@ -11,7 +11,7 @@ import {
   type T3kTone,
 } from '../../audio/tone3000Client';
 import { useI18n } from '../../i18n/useI18n';
-import { Badge, Button } from '../ui/Primitives';
+import { Badge, Button, SegmentedControl } from '../ui/Primitives';
 import styles from './Tone3000Modal.module.css';
 
 const RELEASES_URL = 'https://github.com/Guitarist-Tools/guitarist.tools/releases/latest';
@@ -555,7 +555,10 @@ interface ToneDetailProps {
   readonly namEnabled: boolean;
   readonly cabEnabled: boolean;
   readonly activeNamProfileId: string | null;
+  readonly activeNamPedalProfileIds?: ReadonlySet<string>;
   readonly activeIrId: string | null;
+  readonly placementTarget?: 'amp' | 'pre-pedal' | 'post-pedal';
+  readonly onChangePlacementTarget?: (target: 'amp' | 'pre-pedal' | 'post-pedal') => void;
   readonly savedNamIds: ReadonlySet<string>;
   readonly savedIrIds: ReadonlySet<string>;
   readonly showMobileBackBar?: boolean;
@@ -580,7 +583,10 @@ export function Tone3000ToneDetail({
   namEnabled,
   cabEnabled,
   activeNamProfileId,
+  activeNamPedalProfileIds,
   activeIrId,
+  placementTarget = 'amp',
+  onChangePlacementTarget,
   savedNamIds,
   savedIrIds,
   showMobileBackBar = false,
@@ -759,6 +765,21 @@ export function Tone3000ToneDetail({
         )}
       </div>
 
+      {!isIr && onChangePlacementTarget && (
+        <div style={{ padding: '0 0.75rem 0.5rem' }}>
+          <SegmentedControl<'pre-pedal' | 'amp' | 'post-pedal'>
+            ariaLabel={t('tone3k.placementAria')}
+            value={placementTarget}
+            onChange={onChangePlacementTarget}
+            options={[
+              { value: 'pre-pedal', label: t('tone3k.placePre') },
+              { value: 'amp', label: t('tone3k.placeAmp') },
+              { value: 'post-pedal', label: t('tone3k.placePost') },
+            ]}
+          />
+        </div>
+      )}
+
       {modelsError && (
         <div className={styles.errorBar} role="alert">
           <span className={styles.errorText}>
@@ -794,7 +815,8 @@ export function Tone3000ToneDetail({
             const isSaved = isIr ? savedIrIds.has(savedId) : savedNamIds.has(savedId);
             const isActiveOnRig = isIr
               ? cabEnabled && activeIrId === savedId
-              : namEnabled && activeNamProfileId === savedId;
+              : (namEnabled && activeNamProfileId === savedId) ||
+                Boolean(activeNamPedalProfileIds?.has(savedId));
 
             return (
               <li

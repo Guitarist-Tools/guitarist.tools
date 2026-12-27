@@ -1,6 +1,7 @@
 import type { InstrumentFamily } from '../../domain/modes/types';
 import {
   getPedalCatalogItem,
+  getPedalDisplayLabel,
   movePedalInSlot,
   removePedalFromBoard,
   togglePedalBypass,
@@ -14,6 +15,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Button, Card, SegmentedControl } from '../ui/Primitives';
 import { NamAmpPanel } from '../tabs/NamAmpPanel';
+import { NamPedalInspector } from './NamPedalInspector';
 import {
   getAmpHeadHardwareSpec,
   PEDAL_HARDWARE,
@@ -142,6 +144,10 @@ export function RigBlockInspector({
   const spec = PEDAL_HARDWARE[pedal.type];
   const sameSlot = board.pedals.filter((p) => p.position === pedal.position);
   const slotIdx = sameSlot.findIndex((p) => p.id === pedal.id);
+  const headerTitle =
+    pedal.type === 'nam' && pedal.namProfileId
+      ? `${spec.brand}: ${getPedalDisplayLabel(pedal)}`
+      : `${spec.brand} ${spec.title} (${spec.modelCode})`;
 
   return (
     <Card className={styles.inspectorCard}>
@@ -153,9 +159,7 @@ export function RigBlockInspector({
             aria-hidden="true"
           />
           <div>
-            <h2 className={styles.inspectorTitle}>
-              {spec.brand} {spec.title} ({spec.modelCode})
-            </h2>
+            <h2 className={styles.inspectorTitle}>{headerTitle}</h2>
             <p className={styles.inspectorDesc}>{catalog.description}</p>
           </div>
         </div>
@@ -227,6 +231,11 @@ export function RigBlockInspector({
               step={knob.step}
               defaultValue={knob.defaultValue}
               unit={knob.unit}
+              displayValue={
+                pedal.type === 'nam' && knob.unit === 'dB'
+                  ? `${val > 0 ? `+${val}` : val} dB`
+                  : undefined
+              }
               accentColor={{ light: spec.knobAccentLight, dark: spec.knobAccentDark }}
               bipolar={knob.min < 0 && knob.max > 0}
               size={catalog.knobs.length > 5 ? 'sm' : 'md'}
@@ -237,6 +246,10 @@ export function RigBlockInspector({
           );
         })}
       </div>
+
+      {pedal.type === 'nam' && (
+        <NamPedalInspector board={board} pedal={pedal} onChangeBoard={onChangeBoard} />
+      )}
     </Card>
   );
 }

@@ -1037,6 +1037,7 @@ fn worker_loop(
                         model_name: model.name.clone(),
                         creator: creator.to_string(),
                         format,
+                        gear: None,
                         download_url: (!model.model_url.trim().is_empty())
                             .then(|| model.model_url.clone()),
                     };

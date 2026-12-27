@@ -286,6 +286,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    min-inline-size: var(--target-size);
+    min-block-size: var(--target-size);
     padding: 0.15rem;
     border: 0;
     border-radius: 999px;
@@ -839,7 +841,6 @@
       grid-column: 1 / -1;
     }
 
-    .chainStrip > span:last-child,
     .railFlowHint {
       display: none;
     }

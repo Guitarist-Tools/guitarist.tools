@@ -1676,13 +1676,36 @@ impl LiveRigEngine {
 
     /// Builds the pedal chain on the calling (command) thread, then hands it to audio.
     pub fn set_pedals(&self, specs: Vec<PedalSpec>) -> Result<(), String> {
-        self.inner
-            .state
-            .lock()
-            .map_err(|_| "lock poisoned")?
-            .pedals
-            .clone_from(&specs);
+        let active_nam_slots: std::collections::HashSet<u64> = specs
+            .iter()
+            .filter_map(|s| {
+                if s.kind == "nam" {
+                    let raw = s.params.get("slotId").copied().unwrap_or(0.0);
+                    let id = raw.round().max(0.0) as u64;
+                    (id > 0).then_some(id)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let stale_nam_slots: Vec<u64> = {
+            let mut st = self.inner.state.lock().map_err(|_| "lock poisoned")?;
+            st.pedals.clone_from(&specs);
+            let stale: Vec<u64> = st
+                .nam_slots
+                .keys()
+                .copied()
+                .filter(|id| !active_nam_slots.contains(id))
+                .collect();
+            for id in &stale {
+                st.nam_slots.remove(id);
+            }
+            stale
+        };
         self.inner.install_pedals(&specs);
+        for id in stale_nam_slots {
+            self.inner.send(RigCommand::RemoveNamSlot(id));
+        }
         Ok(())
     }
 
@@ -3294,5 +3317,41 @@ mod tests {
 
         engine.stop();
         assert!(!engine.inner.mic_output_authorized.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn set_pedals_prunes_stale_nam_slots_from_replay_state() {
+        let engine = LiveRigEngine::new();
+        engine
+            .load_nam_slot(1, Some("{\"fake\":1}".to_string()))
+            .expect("load slot 1");
+        engine
+            .load_nam_slot(2, Some("{\"fake\":2}".to_string()))
+            .expect("load slot 2");
+        {
+            let st = engine.inner.state.lock().expect("state lock");
+            assert!(st.nam_slots.contains_key(&1));
+            assert!(st.nam_slots.contains_key(&2));
+        }
+
+        let mut params = HashMap::new();
+        params.insert("slotId".to_string(), 2.0);
+        engine
+            .set_pedals(vec![PedalSpec {
+                kind: "nam".to_string(),
+                position: "pre".to_string(),
+                params,
+                voicing: crate::rig::pedals::RigVoicing::Guitar,
+            }])
+            .expect("set pedals with slot 2 only");
+        {
+            let st = engine.inner.state.lock().expect("state lock");
+            assert!(!st.nam_slots.contains_key(&1));
+            assert!(st.nam_slots.contains_key(&2));
+        }
+
+        engine.set_pedals(Vec::new()).expect("clear pedals");
+        let st = engine.inner.state.lock().expect("state lock");
+        assert!(st.nam_slots.is_empty());
     }
 }

@@ -6,6 +6,7 @@
 
 mod fft;
 mod poly;
+#[cfg(target_arch = "wasm32")]
 mod wasm_ffi;
 mod yin;
 

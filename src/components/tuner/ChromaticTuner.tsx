@@ -65,6 +65,7 @@ export interface ChromaticTunerProps {
   readonly variant?: 'full' | 'inline' | 'popover';
   readonly autoStart?: boolean;
   readonly onClose?: () => void;
+  readonly onOpenFullTuner?: () => void;
 }
 
 interface LivePitchSample {
@@ -109,6 +110,7 @@ export function ChromaticTuner({
   variant = 'full',
   autoStart = false,
   onClose,
+  onOpenFullTuner,
 }: ChromaticTunerProps) {
   const { t } = useI18n();
   const { data } = usePractice();
@@ -203,7 +205,7 @@ export function ChromaticTuner({
   }, [configurePolyTunerFn, effectiveDspTargets, prefs.a4Hz, prefs.mode]);
 
   useViewportClearanceMaxHeight({
-    active: setupOpen,
+    active: setupOpen && variant !== 'popover',
     scrollContainerRef: setupRef,
     surfaceRef,
     dependencyKey: `${prefs.targetSource}-${prefs.extendedPresetId}-${prefs.temperament}-${prefs.customStringCount}`,
@@ -746,7 +748,11 @@ export function ChromaticTuner({
             ))}
           </div>
 
-          <div className={styles.segmentGroup} role="group" aria-label={t('tuner.display.strobe')}>
+          <div
+            className={styles.segmentGroup}
+            role="group"
+            aria-label={`${t('tuner.display.needle')} / ${t('tuner.display.strobe')}`}
+          >
             {(['needle', 'strobe'] as const).map((d) => (
               <button
                 key={d}
@@ -956,7 +962,10 @@ export function ChromaticTuner({
         </div>
 
         {setupOpen && (
-          <div ref={setupRef} className={styles.setupDrawer}>
+          <div
+            ref={setupRef}
+            className={`${styles.setupDrawer} ${variant === 'popover' ? styles.setupDrawerPopover : ''}`}
+          >
             <div className={styles.setupGrid}>
               <label className={styles.field}>
                 <span>{t('tuner.targetSource')}</span>
@@ -1101,16 +1110,20 @@ export function ChromaticTuner({
                 </button>
               </div>
               <div className={styles.presetChips}>
-                {A4_QUICK_PRESETS.map((hz) => (
-                  <button
-                    key={hz}
-                    type="button"
-                    className={`${styles.toolChip} ${Math.abs(prefs.a4Hz - hz) < 0.05 ? styles.toolChipActive : ''}`}
-                    onClick={() => updatePrefs({ a4Hz: hz })}
-                  >
-                    {hz}
-                  </button>
-                ))}
+                {A4_QUICK_PRESETS.map((hz) => {
+                  const active = Math.abs(prefs.a4Hz - hz) < 0.05;
+                  return (
+                    <button
+                      key={hz}
+                      type="button"
+                      aria-pressed={active}
+                      className={`${styles.toolChip} ${active ? styles.toolChipActive : ''}`}
+                      onClick={() => updatePrefs({ a4Hz: hz })}
+                    >
+                      {hz}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1124,6 +1137,7 @@ export function ChromaticTuner({
                     <button
                       type="button"
                       className={styles.stepBtn}
+                      aria-label={`${t('tuner.customStrings')} -`}
                       disabled={prefs.customStringCount <= TUNER_MIN_STRINGS}
                       onClick={() => updateCustomCount(-1)}
                     >
@@ -1133,6 +1147,7 @@ export function ChromaticTuner({
                     <button
                       type="button"
                       className={styles.stepBtn}
+                      aria-label={`${t('tuner.customStrings')} +`}
                       disabled={prefs.customStringCount >= TUNER_MAX_STRINGS}
                       onClick={() => updateCustomCount(1)}
                     >
@@ -1143,6 +1158,7 @@ export function ChromaticTuner({
                 <div className={styles.trimGrid}>
                   {Array.from({ length: prefs.customStringCount }, (_, highIdx) => {
                     const midi = prefs.customMidiNotes[highIdx] ?? 40;
+                    const noteName = formatMidiNoteName(midi);
                     return (
                       <div key={`custom-${highIdx}`} className={styles.trimCell}>
                         <span className={styles.trimName}>{highIdx + 1}</span>
@@ -1150,14 +1166,16 @@ export function ChromaticTuner({
                           <button
                             type="button"
                             className={styles.stepBtn}
+                            aria-label={`${t('tuner.customStrings')} ${highIdx + 1} (${noteName}) -`}
                             onClick={() => updateCustomMidi(highIdx, -1)}
                           >
                             −
                           </button>
-                          <span className="mono-tabular">{formatMidiNoteName(midi)}</span>
+                          <span className="mono-tabular">{noteName}</span>
                           <button
                             type="button"
                             className={styles.stepBtn}
+                            aria-label={`${t('tuner.customStrings')} ${highIdx + 1} (${noteName}) +`}
                             onClick={() => updateCustomMidi(highIdx, 1)}
                           >
                             +
@@ -1189,6 +1207,7 @@ export function ChromaticTuner({
                       <button
                         type="button"
                         className={styles.stepBtn}
+                        aria-label={`${t('tuner.stringTrim')} ${str.label} -`}
                         onClick={() => updateStringTrim(str.lowIndex, -1)}
                       >
                         −
@@ -1197,6 +1216,7 @@ export function ChromaticTuner({
                       <button
                         type="button"
                         className={styles.stepBtn}
+                        aria-label={`${t('tuner.stringTrim')} ${str.label} +`}
                         onClick={() => updateStringTrim(str.lowIndex, 1)}
                       >
                         +
@@ -1313,7 +1333,14 @@ export function ChromaticTuner({
             <a
               href="#/tools?tool=tuner"
               className={styles.fullLink}
-              onClick={() => onClose?.()}
+              onClick={(e) => {
+                if (onOpenFullTuner) {
+                  e.preventDefault();
+                  onOpenFullTuner();
+                } else {
+                  onClose?.();
+                }
+              }}
             >
               {t('tuner.openFullTuner')}
             </a>

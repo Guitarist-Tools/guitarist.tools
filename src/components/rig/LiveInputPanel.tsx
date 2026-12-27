@@ -562,7 +562,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
                       ? styles.latencyPlayable
                       : styles.latencyNoticeable
             }`}
-            style={{ cursor: 'pointer', font: 'inherit' }}
+            style={{ cursor: 'pointer', fontFamily: 'inherit' }}
             title={
               snap.dspMetersEnabled
                 ? dspCpuPct !== null

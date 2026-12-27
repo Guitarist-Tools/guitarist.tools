@@ -33,4 +33,16 @@ describe('zipStore', () => {
     const cdOffset = view.getUint32(eocd + 16, true);
     expect(view.getUint32(cdOffset, true)).toBe(0x02014b50);
   });
+
+  it('sanitizes traversal segments, drive letters, backslashes, and NUL bytes in entry names', () => {
+    const decoder = new TextDecoder();
+    const data = new Uint8Array([1, 2, 3]);
+    const zip = createStoreZip([
+      { name: 'C:\\..\\secret\\./rig\\tone.json\0', data },
+    ]);
+    const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+    const nameLen = view.getUint16(26, true);
+    expect(decoder.decode(zip.slice(30, 30 + nameLen))).toBe('secret/rig/tone.json');
+    expect(() => createStoreZip([{ name: '../../..', data }])).toThrow(/Invalid ZIP entry path/);
+  });
 });

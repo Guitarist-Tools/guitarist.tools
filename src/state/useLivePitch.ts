@@ -288,6 +288,24 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
   const cbRef = useRef<LivePitchCallbacks | undefined>(callbacks);
   const subscribeOnlyRef = useRef(Boolean(callbacks?.subscribeOnly));
   const enabledRef = useRef(enabled);
+  const lastPolyWasSilentRef = useRef(false);
+  const lastPolyViewRef = useRef<PolyTunerSnapshot['activeView'] | null>(null);
+  const commitPolySnapshot = useCallback((snap: PolyTunerSnapshot | null) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (!snap) {
+      lastPolyWasSilentRef.current = false;
+      lastPolyViewRef.current = null;
+      setPolySnapshot(null);
+      return;
+    }
+    const isSilent = snap.mono === null && snap.strings.every((s) => !s.active);
+    if (isSilent && lastPolyWasSilentRef.current && lastPolyViewRef.current === snap.activeView) {
+      return;
+    }
+    lastPolyWasSilentRef.current = isSilent;
+    lastPolyViewRef.current = snap.activeView;
+    setPolySnapshot(snap);
+  }, []);
   const readoutRef = useRef<LivePitchReadout>(IDLE_READOUT);
   const readoutListenersRef = useRef<Set<(readout: LivePitchReadout) => void>>(new Set());
   const usingWebFallbackRef = useRef(!isTauriRuntime());
@@ -448,12 +466,14 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
         void configureLiveRigTuner(polyConfigRef.current).catch(() => {});
       }
 
+      let pollInFlight = false;
       const pollTimer = window.setInterval(() => {
-        if (cancelled) return;
+        if (cancelled || pollInFlight || (typeof document !== 'undefined' && document.hidden)) return;
+        pollInFlight = true;
         void getLiveRigTunerSnapshot()
           .then((snap) => {
             if (cancelled || !snap) return;
-            setPolySnapshot(snap);
+            commitPolySnapshot(snap);
             const mono = snap.mono;
             const level = Math.min(1, Math.round((snap.peak / 0.15) * 100) / 100);
             if (mono) {
@@ -487,7 +507,10 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
               );
             }
           })
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => {
+            pollInFlight = false;
+          });
       }, 33);
 
       return () => {
@@ -660,7 +683,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
       const unsubPitch = tunerEngine.subscribe(syncFromTuner);
       const unsubPoly = polyEnabled
         ? tunerEngine.subscribePoly((snap) => {
-            if (!cancelled) setPolySnapshot(snap);
+            if (!cancelled) commitPolySnapshot(snap);
           })
         : null;
       const unsubOnset = tunerEngine.subscribeOnset((atMs, strength) => {
@@ -853,7 +876,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
             },
             onPolyTuner: polyEnabled
               ? (snap) => {
-                  if (!cancelled) setPolySnapshot(snap);
+                  if (!cancelled) commitPolySnapshot(snap);
                 }
               : undefined,
             onRecovered: (recovered) => {
@@ -982,7 +1005,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
       cancelled = true;
       releaseWebFallback?.();
     };
-  }, [enabled, useLiveRigTap, polyEnabled, publishReadout, reconnectSeq]);
+  }, [enabled, useLiveRigTap, polyEnabled, publishReadout, commitPolySnapshot, reconnectSeq]);
 
   const liveRigSnap = useLiveRigTap ? getSharedNativeLiveRig().getSnapshot() : null;
   const active: LivePitchDataState = !enabled

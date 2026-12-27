@@ -446,7 +446,7 @@
   .globalRigTunerBtn:hover,
   .globalRigTunerBtnActive {
     border-color: var(--accent-primary);
-    background: var(--accent-soft);
+    background: color-mix(in oklab, var(--accent-primary) 10%, var(--surface-panel));
     color: var(--accent-primary);
   }
 

@@ -398,6 +398,14 @@
     transform: translateX(-50%);
   }
 
+  .stageBox[data-tone='good'] .vernierNeedle {
+    background: var(--status-success);
+  }
+
+  .stageBox[data-tone='off'] .vernierNeedle {
+    background: var(--status-danger);
+  }
+
   /* Polyphonic zoomed 15-segment LED ladder */
   .polyGrid {
     inline-size: 100%;
@@ -413,11 +421,11 @@
     align-items: center;
     gap: 0.25rem;
     min-inline-size: 0;
-    transition: opacity 220ms linear;
   }
 
-  .polyFaded {
+  .polyFaded .polyTrack {
     opacity: 0.55;
+    transition: opacity 220ms linear;
   }
 
   .polyTrack {
@@ -593,6 +601,12 @@
     );
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  .setupDrawerPopover {
+    max-block-size: none;
+    overflow-y: visible;
+    overscroll-behavior: auto;
   }
 
   .setupGrid {

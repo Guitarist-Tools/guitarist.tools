@@ -431,6 +431,7 @@ pub fn verify_f32_virtual_format(device_id: AudioDeviceID, is_input: bool) -> bo
 }
 
 /// Minimum buffer size requested on a separate physical output device in split-device mode.
+///
 /// Matches Web Audio's 128-frame render quantum (~2.67 ms at 48 kHz) so macOS `WKWebView` /
 /// `WebKit.GPU` song playback sharing that output device does not starve or go silent.
 pub const SPLIT_OUTPUT_MIN_BUFFER_FRAMES: u32 = 128;

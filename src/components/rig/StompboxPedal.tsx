@@ -1,5 +1,5 @@
 import type { CSSProperties, DragEvent } from 'react';
-import { getPedalCatalogItem, type PedalInstance } from '../../domain/pedalboard';
+import { getPedalCatalogItem, getPedalDisplayLabel, type PedalInstance } from '../../domain/pedalboard';
 import { useI18n } from '../../i18n/useI18n';
 import { PEDAL_HARDWARE, valueToKnobDegrees, type PedalHardwareSpec } from './pedalVisuals';
 import { useBlockContextTrigger } from './useBlockContextTrigger';
@@ -11,6 +11,7 @@ interface StompboxPedalProps {
   preview?: boolean;
   isDragging?: boolean;
   dropEdge?: 'before' | 'after' | null;
+  dspLoadPct?: number | null;
   onSelect?: () => void;
   onToggleBypass?: () => void;
   onContextMenuOpen?: (x: number, y: number) => void;
@@ -163,6 +164,7 @@ export function StompboxPedal({
   preview = false,
   isDragging = false,
   dropEdge = null,
+  dspLoadPct = null,
   onSelect,
   onToggleBypass,
   onContextMenuOpen,
@@ -172,7 +174,14 @@ export function StompboxPedal({
   onDrop,
 }: StompboxPedalProps) {
   const { t } = useI18n();
-  const spec = PEDAL_HARDWARE[pedal.type];
+  const baseSpec = PEDAL_HARDWARE[pedal.type];
+  const spec: PedalHardwareSpec =
+    pedal.type === 'nam' && !preview
+      ? {
+          ...baseSpec,
+          title: pedal.namProfileId ? getPedalDisplayLabel(pedal) : t('rig.namPedalUnassigned'),
+        }
+      : baseSpec;
   const vars = {
     '--p-bg': spec.bodyBg,
     '--p-hi': spec.bodyHi,
@@ -212,6 +221,16 @@ export function StompboxPedal({
       onPointerCancel={preview ? undefined : ctx.onPointerCancel}
       onKeyDown={preview ? undefined : ctx.onKeyDown}
     >
+      {!preview && dspLoadPct !== null && (
+        <span
+          className={`${hw.dspLoadBadge} ${
+            dspLoadPct < 15 ? hw.dspLoadLow : dspLoadPct < 35 ? hw.dspLoadMid : hw.dspLoadHigh
+          }`}
+          aria-hidden="true"
+        >
+          {dspLoadPct < 0.1 ? '<0.1%' : `${dspLoadPct.toFixed(1)}%`}
+        </span>
+      )}
       {!preview && (
         <button
           type="button"

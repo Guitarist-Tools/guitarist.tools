@@ -267,6 +267,13 @@ export function buildPedalNodes(
   };
 
   switch (pedal.type) {
+    case 'nam': {
+      // Handled directly via persistent mono `NamNodeController` instances inside `PedalboardAudioChain`.
+      const pass = ctx.createGain();
+      cleanups.push(() => pass.disconnect());
+      return { input: pass, output: pass, dispose };
+    }
+
     case 'comp': {
       const comp = ctx.createDynamicsCompressor();
       const sustain = (p.sustain ?? 55) / 100;
@@ -947,6 +954,26 @@ function rampGainSmoothly(param: AudioParam, now: number, targetValue: number, r
   param.linearRampToValueAtTime(targetValue, now + Math.max(0.002, rampSec));
 }
 
+function buildNamPedalConfig(pedal: PedalInstance): NamConfig {
+  return {
+    enabled: pedal.enabled && Boolean(pedal.namProfileId),
+    activeProfileId: pedal.namProfileId ?? null,
+    activeProfileName: pedal.namProfileName ?? null,
+    inputDb: pedal.params.inputDb ?? 0,
+    outputDb: pedal.params.outputDb ?? 0,
+    normalize: pedal.namNormalize !== false,
+    gateThresholdDb: -80,
+    eqEnabled: false,
+    bass: 50,
+    mid: 50,
+    treble: 50,
+    cabEnabled: false,
+    activeIrId: null,
+    activeIrName: null,
+    doubleTrack: false,
+  };
+}
+
 /**
  * Manages the live Web Audio DSP signal chain for a configured guitar Pedalboard + NAM WASM + Cab IR.
  */
@@ -958,6 +985,7 @@ export class PedalboardAudioChain {
   private readonly outputGate: GainNode;
   private readonly limiter: DynamicsCompressorNode;
   private readonly namController: NamNodeController;
+  private readonly namPedalControllers = new Map<string, NamNodeController>();
   private activeDisposables: Array<() => void> = [];
   private isDisposed = false;
   private isGateOpen = false;
@@ -1042,6 +1070,49 @@ export class PedalboardAudioChain {
 
     const voicing: InstrumentFamily = board.voicing ?? 'guitar';
     const stages: NodeChainPair[] = [];
+    const pendingTasks: Array<Promise<void>> = [];
+
+    // Dispose controllers only for NAM pedals deleted from the board (bypassed pedals stay warm).
+    const presentNamPedalIds = new Set(
+      board.pedals.filter((p) => p.type === 'nam').map((p) => p.id),
+    );
+    for (const [id, ctrl] of this.namPedalControllers.entries()) {
+      if (!presentNamPedalIds.has(id)) {
+        ctrl.dispose();
+        this.namPedalControllers.delete(id);
+      }
+    }
+
+    const createNamPedalStage = (pedal: PedalInstance): NodeChainPair => {
+      let ctrl = this.namPedalControllers.get(pedal.id);
+      if (!ctrl) {
+        ctrl = new NamNodeController(this.ctx, { monoOnly: true });
+        this.namPedalControllers.set(pedal.id, ctrl);
+      }
+      const cfg = buildNamPedalConfig(pedal);
+      pendingTasks.push(ctrl.syncConfig(cfg, cfg.enabled));
+      return {
+        input: ctrl.input,
+        output: ctrl.output,
+        dispose: () => {
+          try {
+            ctrl.output.disconnect();
+          } catch {
+            // Ignore
+          }
+        },
+      };
+    };
+
+    // Keep bypassed NAM pedal worklets warm and synced to bypassed state.
+    for (const pedal of board.pedals) {
+      if (pedal.type === 'nam' && !pedal.enabled) {
+        const existing = this.namPedalControllers.get(pedal.id);
+        if (existing) {
+          pendingTasks.push(existing.syncConfig(buildNamPedalConfig(pedal), false));
+        }
+      }
+    }
 
     // 0. Passive Magnetic Pickup RLC Voicing & DI Calibration
     stages.push(buildPickupVoicingNodes(this.ctx, board.pickup));
@@ -1049,13 +1120,17 @@ export class PedalboardAudioChain {
     // 1. Pre-Amp Pedals (in exact signal-chain order)
     for (const pedal of board.pedals) {
       if (pedal.enabled && pedal.position === 'pre') {
-        stages.push(buildPedalNodes(this.ctx, pedal, voicing));
+        stages.push(
+          pedal.type === 'nam'
+            ? createNamPedalStage(pedal)
+            : buildPedalNodes(this.ctx, pedal, voicing),
+        );
       }
     }
 
     // 2. Neural Amp Modeler (NAM WASM) + Post-NAM EQ + Real Convolver .wav Speaker Cabinet IR
     const useNam = board.nam.enabled;
-    const pendingTasks: Array<Promise<void>> = [this.namController.syncConfig(board.nam, useNam)];
+    pendingTasks.push(this.namController.syncConfig(board.nam, useNam));
 
     if (!useNam) {
       const gentle = this.ctx.createBiquadFilter();
@@ -1085,14 +1160,18 @@ export class PedalboardAudioChain {
       }
     }
 
-    this.readyPromise = Promise.all(pendingTasks).then(() => undefined);
-
     // 3. FX Loop / Post-Amp Pedals (in exact signal-chain order)
     for (const pedal of board.pedals) {
       if (pedal.enabled && pedal.position === 'post') {
-        stages.push(buildPedalNodes(this.ctx, pedal, voicing));
+        stages.push(
+          pedal.type === 'nam'
+            ? createNamPedalStage(pedal)
+            : buildPedalNodes(this.ctx, pedal, voicing),
+        );
       }
     }
+
+    this.readyPromise = Promise.all(pendingTasks).then(() => undefined);
 
     // Wire everything sequentially: input -> stage[0] -> ... -> limiter -> masterGain -> destination
     let cursor: AudioNode = this.input;
@@ -1174,6 +1253,10 @@ export class PedalboardAudioChain {
     const finalize = () => {
       this.teardownChain();
       this.namController.dispose();
+      for (const ctrl of this.namPedalControllers.values()) {
+        ctrl.dispose();
+      }
+      this.namPedalControllers.clear();
       try {
         this.preLimiterGain.disconnect();
         this.limiter.disconnect();

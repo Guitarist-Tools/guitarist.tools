@@ -337,6 +337,9 @@ unsafe extern "C-unwind" fn remote_io_render_callback(
         .record_dsp_load(t0.elapsed(), frames, state.chain.sample_rate());
     state
         .meters
+        .record_block_loads(state.chain.block_secs(), frames, state.chain.sample_rate());
+    state
+        .meters
         .input_gate_clamping
         .store(state.chain.is_input_gate_clamping(), Ordering::Relaxed);
     state

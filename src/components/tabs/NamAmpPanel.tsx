@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { selectNamProfile, type PedalboardConfig } from '../../domain/pedalboard';
+import { selectNamProfile, type NamQualityTier, type PedalboardConfig } from '../../domain/pedalboard';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import type { NamProfileMetadata } from '../../domain/namBuiltins';
 import {
@@ -14,7 +14,7 @@ import {
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import { SYNC_RIG_ASSETS_UPDATED_EVENT } from '../../sync/rigAssetSync';
-import { Badge, Button, ModalDialog } from '../ui/Primitives';
+import { Badge, Button, ModalDialog, SegmentedControl } from '../ui/Primitives';
 import { RotaryKnob } from '../rig/RotaryKnob';
 import styles from './PedalboardModal.module.css';
 
@@ -38,7 +38,7 @@ export function NamAmpPanel({
 }: NamAmpPanelProps) {
   const { t } = useI18n();
   const radioNav = useRadioGroupKeyboard();
-  const { isTone3000Available } = getRuntimeCapabilities();
+  const { isTone3000Available, isDesktopApp } = getRuntimeCapabilities();
   const { nam } = board;
   const [profiles, setProfiles] = useState<NamProfileMetadata[]>([]);
   const [irs, setIrs] = useState<StoredIrMeta[]>([]);
@@ -227,33 +227,21 @@ export function NamAmpPanel({
             </div>
 
             <div className={styles.toolbarGroup}>
-              <Button variant="primary" size="sm" icon="upload_file" onClick={() => namInputRef.current?.click()}>
+              <Button
+                variant="primary"
+                size="sm"
+                icon="upload_file"
+                title={
+                  isTone3000Available
+                    ? `${t('nam.hintEngine')} ${t('nam.hintDesktopPrefix')}TONE3000…${t('nam.hintDesktopMid')}TONE3000 / ToneHunt.`
+                    : `${t('nam.hintEngine')} ${t('ui.syncRigs')}`
+                }
+                onClick={() => namInputRef.current?.click()}
+              >
                 {t('nam.loadCustomBtn')}
               </Button>
             </div>
           </div>
-
-          <p className={styles.namHint}>
-            {t('nam.hintEngine')}
-            {isTone3000Available ? (
-              <>
-                {' '}
-                {t('nam.hintDesktopPrefix')}
-                <strong>TONE3000…</strong>
-                {t('nam.hintDesktopMid')}
-                <a href="https://www.tone3000.com/" target="_blank" rel="noopener noreferrer" className={styles.namLink}>
-                  TONE3000
-                </a>{' '}
-                /{' '}
-                <a href="https://tonehunt.org/" target="_blank" rel="noopener noreferrer" className={styles.namLink}>
-                  ToneHunt
-                </a>
-                .
-              </>
-            ) : (
-              ` ${t('ui.syncRigs')}`
-            )}
-          </p>
 
           <div className={styles.namControlsWell}>
             <div className={styles.namKnobBank}>
@@ -336,6 +324,19 @@ export function NamAmpPanel({
                 </span>
                 <span>{t('nam.postNamEq')}</span>
               </button>
+
+              {isDesktopApp && (
+                <SegmentedControl<NamQualityTier>
+                  ariaLabel={t('nam.qualityTierAria')}
+                  value={nam.qualityTier ?? 'full'}
+                  onChange={(qualityTier) => updateNam({ qualityTier })}
+                  options={[
+                    { value: 'full', label: t('nam.qualityFull') },
+                    { value: 'balanced', label: t('nam.qualityBalanced') },
+                    { value: 'lite', label: t('nam.qualityLite') },
+                  ]}
+                />
+              )}
             </div>
           </div>
 

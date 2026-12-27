@@ -303,11 +303,15 @@ test.describe('Audit Batch 7: 11-Locale i18n Parity & Localization Flows', () =>
       await expect(t3kDialog).toContainText(de['tone3k.webGateDownloadBtn']);
       await mobilePage.keyboard.press('Escape');
       await expect(t3kDialog).toBeHidden();
-      // Click Amp block to open NamAmpPanel inspector (mobile web shows local/sync hint)
+      // Click Amp block to open NamAmpPanel inspector (mobile web exposes local/sync hint via tooltip)
       const ampBtn = mobilePage.locator('button[aria-label*="NAM"]').first();
       await ampBtn.click();
-      await expect(mobilePage.getByText(de['nam.hintEngine'])).toBeVisible();
-      await expect(mobilePage.getByText(de['ui.syncRigs'])).toBeVisible();
+      const loadCustomBtn = mobilePage.getByRole('button', { name: de['nam.loadCustomBtn'] });
+      await expect(loadCustomBtn).toBeVisible();
+      await expect(loadCustomBtn).toHaveAttribute(
+        'title',
+        `${de['nam.hintEngine']} ${de['ui.syncRigs']}`,
+      );
       await assertNoHorizontalOverflow(mobilePage, 'Mobile Rig Builder de');
       mobileErrors.assertClean();
     } finally {

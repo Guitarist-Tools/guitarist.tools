@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createDefaultPedalboard } from '../domain/pedalboard';
+import {
+  addPedalToBoard,
+  createDefaultPedalboard,
+  updateNamPedalProfile,
+  updatePedalParam,
+} from '../domain/pedalboard';
 import {
   deleteDesktopUserPreset,
   listDesktopUserPresets,
@@ -223,5 +228,41 @@ describe('rigPresetsBridge', () => {
       });
       expect(await listDesktopUserPresets()).toEqual([]);
     });
+  });
+
+  it('round-trips NAM pedal block capture metadata, gains, and normalize flag through RigPresetFile', () => {
+    let board = createDefaultPedalboard();
+    board = addPedalToBoard(board, 'nam', 'pre');
+    const namPedalId = board.pedals.at(-1)!.id;
+    board = updatePedalParam(board, namPedalId, 'inputDb', 3.5);
+    board = updatePedalParam(board, namPedalId, 'outputDb', -2);
+    board = updateNamPedalProfile(board, namPedalId, {
+      profileId: 't3k-nam-555',
+      profileName: 'ODR-1 Drive',
+      normalize: false,
+      tone3000: {
+        tone_id: 101,
+        model_id: 555,
+        tone_title: 'Nobels ODR-1',
+        model_name: 'Medium Gain',
+        creator: 'builder',
+        format: 'nam',
+        gear: 'pedal',
+        download_url: 'https://www.tone3000.com/dl/555.nam',
+      },
+    });
+
+    const exported = pedalboardToRigPresetFile('Multi NAM Rig', board);
+    const parsed = parseRigPresetJson(JSON.stringify(exported));
+    const reimported = rigPresetFileToSavedRig(parsed);
+    const restored = reimported.board.pedals.find((p) => p.type === 'nam');
+
+    expect(restored).toBeDefined();
+    expect(restored?.namProfileId).toBe('t3k-nam-555');
+    expect(restored?.namProfileName).toBe('ODR-1 Drive');
+    expect(restored?.namNormalize).toBe(false);
+    expect(restored?.params.inputDb).toBe(3.5);
+    expect(restored?.params.outputDb).toBe(-2);
+    expect(restored?.namTone3000?.gear).toBe('pedal');
   });
 });

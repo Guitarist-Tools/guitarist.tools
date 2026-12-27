@@ -15,7 +15,7 @@ use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::storage::DesktopStorage;
 
-use super::chain::RigParams;
+use super::chain::{NamQualityTier, RigParams};
 use super::engine::{
     LiveRigDriverOption, LiveRigEngine, LiveRigStartConfig, LiveRigStatus, list_live_rig_drivers,
 };
@@ -59,8 +59,28 @@ pub fn live_rig_set_params(
 pub async fn live_rig_load_model(
     engine: State<'_, Arc<LiveRigEngine>>,
     model_json: Option<String>,
+    quality: Option<NamQualityTier>,
 ) -> Result<(), String> {
-    blocking(&engine, "model load", move |e| e.load_model(model_json)).await?
+    let tier = quality.unwrap_or_default();
+    blocking(&engine, "model load", move |e| {
+        e.load_model_with_quality(model_json, tier)
+    })
+    .await?
+}
+
+/// Loads or unloads a mono NAM pedal/preamp capture in `slot_id` (off the UI thread).
+#[tauri::command]
+pub async fn live_rig_load_nam_slot(
+    engine: State<'_, Arc<LiveRigEngine>>,
+    slot_id: u64,
+    model_json: Option<String>,
+    quality: Option<NamQualityTier>,
+) -> Result<(), String> {
+    let tier = quality.unwrap_or_default();
+    blocking(&engine, "NAM slot load", move |e| {
+        e.load_nam_slot_with_quality(slot_id, model_json, tier)
+    })
+    .await?
 }
 
 /// IR samples must already be at the running sample rate (the UI decodes them that way).
@@ -95,6 +115,14 @@ pub fn live_rig_set_output_pair(engine: State<'_, Arc<LiveRigEngine>>, pair: u32
 #[tauri::command]
 pub fn live_rig_set_output_open(engine: State<'_, Arc<LiveRigEngine>>, open: bool) {
     engine.set_output_open(open);
+}
+
+#[tauri::command]
+pub fn live_rig_set_dsp_block_meters(
+    engine: State<'_, Arc<LiveRigEngine>>,
+    enabled: bool,
+) -> Result<(), String> {
+    engine.set_dsp_block_meters_enabled(enabled)
 }
 
 #[tauri::command]
@@ -381,6 +409,7 @@ mod tests {
             model_name: "Red".to_string(),
             creator: "toneguy".to_string(),
             format: format.to_string(),
+            gear: None,
             download_url: Some("https://www.tone3000.com/dl/model".to_string()),
         }
     }

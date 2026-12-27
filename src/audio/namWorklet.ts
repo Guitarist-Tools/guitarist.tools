@@ -40,6 +40,7 @@ function dbToLinear(db: number): number {
  */
 export class NamAudioWorkletProcessor extends AudioWorkletProcessor {
   private nam: NamWasmModule | null = null;
+  private readonly monoOnly: boolean;
   private instanceL = -1;
   private instanceR = -1;
   private disposed = false;
@@ -67,6 +68,7 @@ export class NamAudioWorkletProcessor extends AudioWorkletProcessor {
   constructor(options?: { processorOptions?: Record<string, unknown> }) {
     super(options);
     const wasmBinary = options?.processorOptions?.wasmBinary as ArrayBuffer | undefined;
+    this.monoOnly = Boolean(options?.processorOptions?.monoOnly);
     this.port.onmessage = (event: MessageEvent<WorkletInMsg>) => this.onMessage(event.data);
     void this.initWasm(wasmBinary);
   }
@@ -88,7 +90,7 @@ export class NamAudioWorkletProcessor extends AudioWorkletProcessor {
       nam.setMaxBufferSize(128);
       this.nam = nam;
       this.instanceL = nam.createInstance();
-      this.instanceR = nam.createInstance();
+      this.instanceR = this.monoOnly ? -1 : nam.createInstance();
       this.port.postMessage({ type: 'ready', sampleRate });
 
       if (this.pendingModel) {

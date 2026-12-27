@@ -39,6 +39,7 @@ function fetchNamWasmBinary(): Promise<ArrayBuffer> {
  */
 export class NamNodeController {
   private readonly ctx: AudioContext;
+  private readonly monoOnly: boolean;
   public readonly input: GainNode;
   public readonly output: GainNode;
 
@@ -54,8 +55,9 @@ export class NamNodeController {
 
   public onStatusChange: ((status: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string }) => void) | null = null;
 
-  constructor(ctx: AudioContext) {
+  constructor(ctx: AudioContext, opts?: { monoOnly?: boolean }) {
     this.ctx = ctx;
+    this.monoOnly = Boolean(opts?.monoOnly);
     this.input = ctx.createGain();
     this.output = ctx.createGain();
     // Pass-through until WASM AudioWorklet initializes
@@ -173,7 +175,7 @@ export class NamNodeController {
           channelCountMode: 'explicit',
           channelInterpretation: 'speakers',
           outputChannelCount: [2],
-          processorOptions: { wasmBinary: wasmBytes.slice(0) },
+          processorOptions: { wasmBinary: wasmBytes.slice(0), monoOnly: this.monoOnly },
         });
 
         node.port.onmessage = (

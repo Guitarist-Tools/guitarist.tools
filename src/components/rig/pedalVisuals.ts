@@ -31,6 +31,20 @@ export interface PedalHardwareSpec {
 }
 
 export const PEDAL_HARDWARE: Readonly<Record<PedalTypeId, PedalHardwareSpec>> = {
+  nam: {
+    chassis: 'boss',
+    knobLayout: 'pair',
+    knobCap: 'silver-cap',
+    bodyBg: '#1e293b',
+    bodyHi: '#334155',
+    inkColor: '#f8fafc',
+    accentInk: '#7dd3fc',
+    knobAccentLight: '#0c4a6e',
+    knobAccentDark: '#38bdf8',
+    brand: 'NAM',
+    title: 'Capture',
+    modelCode: 'NEURAL',
+  },
   comp: {
     chassis: 'mxr',
     knobLayout: 'pair',

@@ -1008,6 +1008,37 @@
     background: var(--status-danger-soft);
   }
 
+  .dspLoadBadge {
+    position: absolute;
+    inset-block-start: 0.3rem;
+    inset-inline-end: 0.3rem;
+    z-index: 4;
+    pointer-events: none;
+    padding: 0.08rem 0.34rem;
+    border-radius: 999px;
+    background: rgb(9 9 11 / 0.78);
+    backdrop-filter: blur(4px);
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    font-weight: 700;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+    border: 1px solid rgb(255 255 255 / 0.14);
+  }
+
+  .dspLoadLow {
+    color: #4ade80;
+  }
+
+  .dspLoadMid {
+    color: #fbbf24;
+  }
+
+  .dspLoadHigh {
+    color: #f87171;
+  }
+
   .rigContextSep {
     border: 0;
     border-block-start: 1px solid var(--border-subtle);

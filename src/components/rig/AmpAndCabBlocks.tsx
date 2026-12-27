@@ -9,10 +9,21 @@ import {
 import { useBlockContextTrigger } from './useBlockContextTrigger';
 import hw from './PedalHardware.module.css';
 
+function formatDspLoadBadge(pct: number): string {
+  return pct < 0.1 ? '<0.1%' : `${pct.toFixed(1)}%`;
+}
+
+function dspLoadTierClass(pct: number): string {
+  if (pct < 15) return hw.dspLoadLow ?? '';
+  if (pct < 35) return hw.dspLoadMid ?? '';
+  return hw.dspLoadHigh ?? '';
+}
+
 interface AmpHeadBlockProps {
   nam: NamConfig;
   profileLabel: string;
   selected: boolean;
+  dspLoadPct?: number | null;
   onSelect: () => void;
   onToggleBypass: () => void;
   onContextMenuOpen: (x: number, y: number) => void;
@@ -26,6 +37,7 @@ export function AmpHeadBlock({
   nam,
   profileLabel,
   selected,
+  dspLoadPct = null,
   onSelect,
   onToggleBypass,
   onContextMenuOpen,
@@ -83,6 +95,14 @@ export function AmpHeadBlock({
         }}
       />
       <span className={hw.ampHandle} aria-hidden="true" />
+      {dspLoadPct !== null && (
+        <span
+          className={`${hw.dspLoadBadge} ${dspLoadTierClass(dspLoadPct)}`}
+          aria-hidden="true"
+        >
+          {formatDspLoadBadge(dspLoadPct)}
+        </span>
+      )}
 
       <div
         className={`${hw.ampGrilleWindow} ${grilleClass}`}
@@ -139,6 +159,7 @@ export function AmpHeadBlock({
 interface SpeakerCabBlockProps {
   nam: NamConfig;
   selected: boolean;
+  dspLoadPct?: number | null;
   onSelect: () => void;
   onToggleBypass: () => void;
   onContextMenuOpen: (x: number, y: number) => void;
@@ -151,6 +172,7 @@ interface SpeakerCabBlockProps {
 export function SpeakerCabBlock({
   nam,
   selected,
+  dspLoadPct = null,
   onSelect,
   onToggleBypass,
   onContextMenuOpen,
@@ -195,6 +217,14 @@ export function SpeakerCabBlock({
         className={`${hw.cabClothFrame} ${clothClass}`}
         style={{ '--cab-piping': spec.pipingColor } as CSSProperties}
       >
+        {dspLoadPct !== null && (
+          <span
+            className={`${hw.dspLoadBadge} ${dspLoadTierClass(dspLoadPct)}`}
+            aria-hidden="true"
+          >
+            {formatDspLoadBadge(dspLoadPct)}
+          </span>
+        )}
         <div
           className={spec.speakerCount === 4 ? hw.speakerGrid4 : hw.speakerGrid2}
           aria-hidden="true"

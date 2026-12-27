@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getRigVoicing, type PedalboardConfig } from '../../domain/pedalboard';
+import {
+  createPedalInstance,
+  getRigVoicing,
+  type PedalboardConfig,
+} from '../../domain/pedalboard';
 import type { RigAuditionControls } from '../../audio/guitarSynth';
 import {
   clearAuditionCaches,
@@ -20,6 +24,7 @@ import {
   formatCompactCount,
   formatGearBadge,
   getT3kStatus,
+  getTone3000DefaultPlacement,
   isToneFullRig,
   isToneIr,
   pickTone3000AuditionSample,
@@ -99,6 +104,8 @@ interface AuditionNamSlot {
   model: T3kModel;
   modelId: number;
   label: string;
+  target: 'amp' | 'pre-pedal' | 'post-pedal';
+  addedPedalId?: string;
   prevEnabled: boolean;
   prevProfileId: string | null;
   prevProfileName: string | null;
@@ -124,14 +131,19 @@ interface AuditionState {
 
 function applyAuditionRevert(board: PedalboardConfig, audition: AuditionState): PedalboardConfig {
   let nextNam = { ...board.nam };
+  let nextPedals = board.pedals;
   if (audition.nam) {
-    nextNam = {
-      ...nextNam,
-      enabled: audition.nam.prevEnabled,
-      activeProfileId: audition.nam.prevProfileId,
-      activeProfileName: audition.nam.prevProfileName,
-      modelTone3000: audition.nam.prevModelTone3000,
-    };
+    if (audition.nam.addedPedalId) {
+      nextPedals = board.pedals.filter((p) => p.id !== audition.nam!.addedPedalId);
+    } else {
+      nextNam = {
+        ...nextNam,
+        enabled: audition.nam.prevEnabled,
+        activeProfileId: audition.nam.prevProfileId,
+        activeProfileName: audition.nam.prevProfileName,
+        modelTone3000: audition.nam.prevModelTone3000,
+      };
+    }
   }
   if (audition.ir) {
     nextNam = {
@@ -144,7 +156,7 @@ function applyAuditionRevert(board: PedalboardConfig, audition: AuditionState): 
   if (audition.prevCabEnabled !== undefined) {
     nextNam = { ...nextNam, cabEnabled: audition.prevCabEnabled };
   }
-  return { ...board, nam: nextNam };
+  return { ...board, nam: nextNam, pedals: nextPedals };
 }
 
 const MOBILE_LANDSCAPE_MQ =
@@ -271,6 +283,7 @@ function Tone3000NativeModal({
 
   const [busyModelId, setBusyModelId] = useState<number | null>(null);
   const [auditioning, setAuditioning] = useState<AuditionState>({});
+  const [placementTarget, setPlacementTarget] = useState<'amp' | 'pre-pedal' | 'post-pedal'>('amp');
 
   const boardRef = useRef(board);
   const onChangeBoardRef = useRef(onChangeBoard);
@@ -323,6 +336,10 @@ function Tone3000NativeModal({
       const reqId = ++modelsSeqRef.current;
       const epoch = authEpochRef.current;
       setSelectedToneId(tone.id);
+      const defaultPlacement = getTone3000DefaultPlacement(tone);
+      if (defaultPlacement !== 'ir') {
+        setPlacementTarget(defaultPlacement);
+      }
       setModelsError(null);
       if (!forceRefresh && modelsByTone[tone.id]) {
         setLoadingModelsId(null);
@@ -573,6 +590,7 @@ function Tone3000NativeModal({
     tone: T3kTone,
     model: T3kModel,
     savePermanently: boolean,
+    targetOverride?: 'amp' | 'pre-pedal' | 'post-pedal',
   ): Promise<boolean> => {
     if (busyModelRef.current) return false;
     if (!savePermanently) {
@@ -595,6 +613,7 @@ function Tone3000NativeModal({
         model_name: model.name,
         creator: tone.user?.username ?? '',
         format: tone.format || (isIr ? 'ir' : 'nam'),
+        gear: tone.gear || null,
         download_url: model.model_url || null,
       };
       const latestBoard = boardRef.current;
@@ -670,6 +689,135 @@ function Tone3000NativeModal({
         }
       } else {
         const json = new TextDecoder().decode(bytes);
+        const defaultTarget = getTone3000DefaultPlacement(tone);
+        const resolvedTarget: 'amp' | 'pre-pedal' | 'post-pedal' =
+          targetOverride ?? (defaultTarget === 'ir' ? placementTarget : placementTarget);
+
+        if (resolvedTarget === 'pre-pedal' || resolvedTarget === 'post-pedal') {
+          const position: 'pre' | 'post' = resolvedTarget === 'pre-pedal' ? 'pre' : 'post';
+          if (savePermanently) {
+            const meta = await saveNamJson(
+              json,
+              `${displayName}.nam`,
+              tone3000SavedNamId(model.id),
+              assetRef,
+            );
+            await refreshSavedLibrary();
+            if (!openRef.current || epoch !== authEpochRef.current) return false;
+            const currentBoard = boardRef.current;
+            const prevAudition = auditionRef.current;
+            const baseBoard =
+              prevAudition.nam && !prevAudition.nam.addedPedalId
+                ? applyAuditionRevert(currentBoard, {
+                    nam: prevAudition.nam,
+                    ...(prevAudition.prevCabEnabled !== undefined
+                      ? { prevCabEnabled: prevAudition.prevCabEnabled }
+                      : {}),
+                  })
+                : currentBoard;
+            const auditionPedalId = prevAudition.nam?.addedPedalId;
+            const hasTempPedal =
+              Boolean(auditionPedalId) && baseBoard.pedals.some((p) => p.id === auditionPedalId);
+            const nextPedals = hasTempPedal
+              ? baseBoard.pedals.map((p) =>
+                  p.id === auditionPedalId
+                    ? {
+                        ...p,
+                        position,
+                        enabled: true,
+                        namProfileId: meta.id,
+                        namProfileName: meta.name,
+                        namTone3000: assetRef,
+                      }
+                    : p,
+                )
+              : [
+                  ...baseBoard.pedals,
+                  createPedalInstance('nam', {
+                    position,
+                    enabled: true,
+                    namProfileId: meta.id,
+                    namProfileName: meta.name,
+                    namTone3000: assetRef,
+                  }),
+                ];
+            commitBoardChange({ ...baseBoard, pedals: nextPedals });
+            setAuditioning((prev) => {
+              const next: AuditionState = prev.ir ? { ir: prev.ir } : {};
+              auditionRef.current = next;
+              return next;
+            });
+            clearAuditionCaches('nam');
+            showAppToast({ tone: 'success', message: t('ui.toneLoaded', { name: model.name }) });
+          } else {
+            const auditionId = `t3k-audition-nam-${model.id}`;
+            const meta = registerAuditionNamJson(auditionId, json, `${displayName}.nam`, assetRef);
+            const prevAudition = auditionRef.current;
+            const baseBoard =
+              prevAudition.nam && !prevAudition.nam.addedPedalId
+                ? applyAuditionRevert(latestBoard, {
+                    nam: prevAudition.nam,
+                    ...(prevAudition.prevCabEnabled !== undefined
+                      ? { prevCabEnabled: prevAudition.prevCabEnabled }
+                      : {}),
+                  })
+                : latestBoard;
+            const tempPedalId = prevAudition.nam?.addedPedalId ?? 't3k-audition-pedal';
+            const exists = baseBoard.pedals.some((p) => p.id === tempPedalId);
+            const nextPedals = exists
+              ? baseBoard.pedals.map((p) =>
+                  p.id === tempPedalId
+                    ? {
+                        ...p,
+                        position,
+                        enabled: true,
+                        namProfileId: meta.id,
+                        namProfileName: displayName,
+                        namTone3000: assetRef,
+                      }
+                    : p,
+                )
+              : [
+                  ...baseBoard.pedals,
+                  createPedalInstance('nam', {
+                    id: tempPedalId,
+                    position,
+                    enabled: true,
+                    namProfileId: meta.id,
+                    namProfileName: displayName,
+                    namTone3000: assetRef,
+                  }),
+                ];
+            setAuditioning((prev) => {
+              const next: AuditionState = {
+                ...(prev.ir ? { ir: prev.ir } : {}),
+                nam: {
+                  tone,
+                  model,
+                  modelId: model.id,
+                  label: displayName,
+                  target: resolvedTarget,
+                  addedPedalId: tempPedalId,
+                  prevEnabled: baseBoard.nam.enabled,
+                  prevProfileId: baseBoard.nam.activeProfileId,
+                  prevProfileName: baseBoard.nam.activeProfileName,
+                  prevModelTone3000: baseBoard.nam.modelTone3000,
+                },
+              };
+              auditionRef.current = next;
+              return next;
+            });
+            const nextBoard: PedalboardConfig = { ...baseBoard, pedals: nextPedals };
+            commitBoardChange(nextBoard);
+            auditionControls?.play(
+              pickTone3000AuditionSample(getRigVoicing(nextBoard), tone),
+              nextBoard,
+            );
+            setStatusMessage(t('ui.tonePlaying', { name: model.name }));
+          }
+          return true;
+        }
+
         const fullRig = isToneFullRig(tone);
         if (savePermanently) {
           const meta = await saveNamJson(
@@ -680,7 +828,10 @@ function Tone3000NativeModal({
           );
           await refreshSavedLibrary();
           if (!openRef.current || epoch !== authEpochRef.current) return false;
-          const currentBoard = boardRef.current;
+          const prevAudition = auditionRef.current;
+          const currentBoard = prevAudition.nam?.addedPedalId
+            ? applyAuditionRevert(boardRef.current, { nam: prevAudition.nam })
+            : boardRef.current;
           commitBoardChange({
             ...currentBoard,
             nam: {
@@ -707,36 +858,42 @@ function Tone3000NativeModal({
         } else {
           const auditionId = `t3k-audition-nam-${model.id}`;
           const meta = registerAuditionNamJson(auditionId, json, `${displayName}.nam`, assetRef);
-          const mutatesCab = fullRig && latestBoard.nam.cabEnabled;
+          const prevAudition = auditionRef.current;
+          const baseBoard = prevAudition.nam?.addedPedalId
+            ? applyAuditionRevert(latestBoard, { nam: prevAudition.nam })
+            : latestBoard;
+          const mutatesCab = fullRig && baseBoard.nam.cabEnabled;
           setAuditioning((prev) => {
+            const prevAmpNam = prev.nam && !prev.nam.addedPedalId ? prev.nam : undefined;
             const next: AuditionState = {
               ...prev,
               ...(mutatesCab && prev.prevCabEnabled === undefined
-                ? { prevCabEnabled: latestBoard.nam.cabEnabled }
+                ? { prevCabEnabled: baseBoard.nam.cabEnabled }
                 : {}),
               nam: {
                 tone,
                 model,
                 modelId: model.id,
                 label: displayName,
-                prevEnabled: prev.nam?.prevEnabled ?? latestBoard.nam.enabled,
-                prevProfileId: prev.nam?.prevProfileId ?? latestBoard.nam.activeProfileId,
-                prevProfileName: prev.nam?.prevProfileName ?? latestBoard.nam.activeProfileName,
-                prevModelTone3000: prev.nam ? prev.nam.prevModelTone3000 : latestBoard.nam.modelTone3000,
+                target: 'amp',
+                prevEnabled: prevAmpNam?.prevEnabled ?? baseBoard.nam.enabled,
+                prevProfileId: prevAmpNam?.prevProfileId ?? baseBoard.nam.activeProfileId,
+                prevProfileName: prevAmpNam?.prevProfileName ?? baseBoard.nam.activeProfileName,
+                prevModelTone3000: prevAmpNam ? prevAmpNam.prevModelTone3000 : baseBoard.nam.modelTone3000,
               },
             };
             auditionRef.current = next;
             return next;
           });
           const nextBoard: PedalboardConfig = {
-            ...latestBoard,
+            ...baseBoard,
             nam: {
-              ...latestBoard.nam,
+              ...baseBoard.nam,
               enabled: true,
               activeProfileId: meta.id,
               activeProfileName: displayName,
               modelTone3000: assetRef,
-              cabEnabled: fullRig ? false : latestBoard.nam.cabEnabled,
+              cabEnabled: fullRig ? false : baseBoard.nam.cabEnabled,
             },
           };
           commitBoardChange(nextBoard);
@@ -763,7 +920,7 @@ function Tone3000NativeModal({
     const namSlot = auditionRef.current.nam;
     const irSlot = auditionRef.current.ir;
     if (namSlot) {
-      const ok = await handleAuditionOrSave(namSlot.tone, namSlot.model, true);
+      const ok = await handleAuditionOrSave(namSlot.tone, namSlot.model, true, namSlot.target);
       if (!ok) return;
     }
     if (irSlot && openRef.current) {
@@ -1472,7 +1629,16 @@ function Tone3000NativeModal({
                     namEnabled={board.nam.enabled}
                     cabEnabled={board.nam.cabEnabled}
                     activeNamProfileId={board.nam.activeProfileId}
+                    activeNamPedalProfileIds={
+                      new Set(
+                        board.pedals
+                          .filter((p) => p.type === 'nam' && p.enabled && p.namProfileId)
+                          .map((p) => p.namProfileId!),
+                      )
+                    }
                     activeIrId={board.nam.activeIrId}
+                    placementTarget={placementTarget}
+                    onChangePlacementTarget={setPlacementTarget}
                     savedNamIds={savedNamIds}
                     savedIrIds={savedIrIds}
                     showMobileBackBar={showMobileDetail}

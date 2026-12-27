@@ -21,9 +21,17 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
+      web: ${{ steps.detect.outputs.web }}
+      security: ${{ steps.detect.outputs.security }}
       rust: ${{ steps.detect.outputs.rust }}
+      rust_matrix: ${{ steps.detect.outputs.rust_matrix }}
       python: ${{ steps.detect.outputs.python }}
+      desktop_e2e: ${{ steps.detect.outputs.desktop_e2e }}
+      desktop_matrix: ${{ steps.detect.outputs.desktop_matrix }}
+      e2e: ${{ steps.detect.outputs.e2e }}
+      e2e_matrix: ${{ steps.detect.outputs.e2e_matrix }}
       reason: ${{ steps.detect.outputs.reason }}
     steps:
       - uses: actions/checkout@v4
@@ -40,9 +48,9 @@ jobs:
             const { pathToFileURL } = require('node:url');
             const path = require('node:path');
             const modUrl = pathToFileURL(path.resolve('scripts/ci-detect-changes.mjs')).href;
-            const { classifyCiChanges, MAX_SAFE_PR_FILES } = await import(modUrl);
+            const { planCiJobs, MAX_SAFE_PR_FILES } = await import(modUrl);
 
-            let result;
+            let plan;
             if (context.eventName === 'push') {
               const before = context.payload.before;
               if (before && !/^0+$/.test(before) && context.sha) {
@@ -58,24 +66,25 @@ jobs:
                     if (item.previous_filename) files.push(item.previous_filename);
                   }
                   const truncated = (data.files?.length ?? 0) >= MAX_SAFE_PR_FILES;
-                  result = classifyCiChanges({ eventName: 'push', files, truncated });
+                  plan = planCiJobs({ eventName: 'push', prFiles: files, prTruncated: truncated });
                 } catch (err) {
                   core.warning(`Failed to compare push commits (${err.message}); falling back to full suite.`);
-                  result = { rust: true, python: true, reason: 'full-suite (push-api-error)' };
+                  plan = planCiJobs({ eventName: 'push' });
                 }
               } else {
-                result = classifyCiChanges({ eventName: 'push' });
+                plan = planCiJobs({ eventName: 'push' });
               }
             } else if (context.eventName !== 'pull_request') {
-              result = classifyCiChanges({ eventName: context.eventName });
+              plan = planCiJobs({ eventName: context.eventName });
             } else {
               try {
-                const prNumber = context.payload.pull_request?.number;
+                const pr = context.payload.pull_request;
+                const prNumber = pr?.number;
                 if (!prNumber) {
-                  result = classifyCiChanges({ eventName: 'pull_request', files: null });
+                  plan = planCiJobs({ eventName: 'pull_request', prFiles: null });
                 } else {
-                  const files = [];
-                  let truncated = false;
+                  const prFiles = [];
+                  let prTruncated = false;
                   const maxPages = Math.ceil(MAX_SAFE_PR_FILES / 100);
                   for (let page = 1; page <= maxPages; page += 1) {
                     const { data } = await github.rest.pulls.listFiles({
@@ -86,27 +95,155 @@ jobs:
                       page,
                     });
                     for (const item of data) {
-                      files.push(item.filename);
-                      if (item.previous_filename) files.push(item.previous_filename);
+                      prFiles.push(item.filename);
+                      if (item.previous_filename) prFiles.push(item.previous_filename);
                     }
                     if (data.length < 100) break;
-                    if (page === maxPages) truncated = true;
+                    if (page === maxPages) prTruncated = true;
                   }
-                  result = classifyCiChanges({ eventName: 'pull_request', files, truncated });
+
+                  const priorCandidates = [];
+                  const baseSha = pr.base?.sha;
+                  const headSha = pr.head?.sha;
+                  const headRef = pr.head?.ref;
+                  const isSameRepo =
+                    pr.head?.repo?.full_name &&
+                    pr.base?.repo?.full_name &&
+                    pr.head.repo.full_name === pr.base.repo.full_name;
+
+                  if (!prTruncated && baseSha && headSha && headRef && isSameRepo) {
+                    try {
+                      const { data: runsData } = await github.rest.actions.listWorkflowRuns({
+                        owner: context.repo.owner,
+                        repo: context.repo.repo,
+                        workflow_id: 'ci.yml',
+                        branch: headRef,
+                        event: 'pull_request',
+                        per_page: 15,
+                      });
+
+                      /** @type {Map<string, number[]>} */
+                      const runsBySha = new Map();
+                      for (const run of runsData.workflow_runs ?? []) {
+                        if (run.status !== 'completed' || !run.head_sha || run.head_sha === headSha) {
+                          continue;
+                        }
+                        if (!runsBySha.has(run.head_sha)) {
+                          if (runsBySha.size >= 6) continue;
+                          runsBySha.set(run.head_sha, []);
+                        }
+                        runsBySha.get(run.head_sha).push(run.id);
+                      }
+
+                      for (const [priorSha, runIds] of runsBySha.entries()) {
+                        try {
+                          const { data: baseCmp } = await github.rest.repos.compareCommitsWithBasehead({
+                            owner: context.repo.owner,
+                            repo: context.repo.repo,
+                            basehead: `${baseSha}...${priorSha}`,
+                          });
+                          if ((baseCmp.behind_by ?? 1) !== 0) {
+                            core.info(`Skipping prior SHA ${priorSha.slice(0, 7)}: not descended from base ${baseSha.slice(0, 7)}.`);
+                            continue;
+                          }
+
+                          const { data: headCmp } = await github.rest.repos.compareCommitsWithBasehead({
+                            owner: context.repo.owner,
+                            repo: context.repo.repo,
+                            basehead: `${priorSha}...${headSha}`,
+                          });
+                          if ((headCmp.behind_by ?? 1) !== 0) {
+                            core.info(`Skipping prior SHA ${priorSha.slice(0, 7)}: not an ancestor of head ${headSha.slice(0, 7)}.`);
+                            continue;
+                          }
+
+                          const greenJobs = new Set();
+                          for (const runId of runIds) {
+                            const { data: jobsData } = await github.rest.actions.listJobsForWorkflowRun({
+                              owner: context.repo.owner,
+                              repo: context.repo.repo,
+                              run_id: runId,
+                              per_page: 100,
+                            });
+                            for (const job of jobsData.jobs ?? []) {
+                              if (job.conclusion === 'success' && job.name) {
+                                greenJobs.add(job.name);
+                              }
+                            }
+                          }
+                          if (greenJobs.size === 0) continue;
+
+                          const diffFiles = [];
+                          for (const item of headCmp.files ?? []) {
+                            diffFiles.push(item.filename);
+                            if (item.previous_filename) diffFiles.push(item.previous_filename);
+                          }
+                          const diffTruncated = (headCmp.files?.length ?? 0) >= MAX_SAFE_PR_FILES;
+                          priorCandidates.push({
+                            sha: priorSha,
+                            greenJobs: [...greenJobs],
+                            diffFiles,
+                            diffTruncated,
+                          });
+                        } catch (err) {
+                          core.info(`Ignoring prior SHA ${priorSha.slice(0, 7)} (${err.message}).`);
+                        }
+                      }
+                    } catch (err) {
+                      core.warning(`Failed to inspect prior CI runs (${err.message}); planning without reuse.`);
+                    }
+                  }
+
+                  plan = planCiJobs({
+                    eventName: 'pull_request',
+                    prFiles,
+                    prTruncated,
+                    priorCandidates,
+                  });
                 }
               } catch (err) {
                 core.warning(`Failed to list PR files (${err.message}); falling back to full suite.`);
-                result = { rust: true, python: true, reason: 'full-suite (api-error)' };
+                plan = planCiJobs({ eventName: 'pull_request', prFiles: null });
               }
             }
 
-            core.info(`Change detection: rust=${result.rust} python=${result.python} (${result.reason})`);
-            core.setOutput('rust', String(result.rust));
-            core.setOutput('python', String(result.python));
-            core.setOutput('reason', result.reason);
+            core.info(
+              `CI plan (${plan.reason}): web=${plan.web} security=${plan.security} rust=${plan.rust}(${plan.rustLegs.length}) python=${plan.python} desktop=${plan.desktopE2e}(${plan.desktopLegs.length}) e2e=${plan.e2e}(${plan.e2eLegs.length})`
+            );
+            core.setOutput('web', String(plan.web));
+            core.setOutput('security', String(plan.security));
+            core.setOutput('rust', String(plan.rust));
+            core.setOutput('rust_matrix', plan.rustMatrixJson);
+            core.setOutput('python', String(plan.python));
+            core.setOutput('desktop_e2e', String(plan.desktopE2e));
+            core.setOutput('desktop_matrix', plan.desktopMatrixJson);
+            core.setOutput('e2e', String(plan.e2e));
+            core.setOutput('e2e_matrix', plan.e2eMatrixJson);
+            core.setOutput('reason', plan.reason);
+
+            const summaryLines = [
+              '### CI Change Detection Plan',
+              '',
+              `Scope: \`${plan.reason}\``,
+              '',
+              '| Subsystem | Action | Legs |',
+              '| --- | --- | --- |',
+              `| Web Checks | ${plan.web ? 'run' : 'skip/reuse'} | — |`,
+              `| Security Audit | ${plan.security ? 'run' : 'skip/reuse'} | — |`,
+              `| Rust Checks | ${plan.rust ? 'run' : 'skip/reuse'} | ${plan.rust ? plan.rustLegs.map((l) => l.label).join(', ') : '—'} |`,
+              `| Python Tracks & Jam | ${plan.python ? 'run' : 'skip/reuse'} | — |`,
+              `| Desktop Binary E2E | ${plan.desktopE2e ? 'run' : 'skip/reuse'} | ${plan.desktopE2e ? plan.desktopLegs.map((l) => l.label).join(', ') : '—'} |`,
+              `| Playwright E2E | ${plan.e2e ? 'run' : 'skip/reuse'} | ${plan.e2e ? plan.e2eLegs.map((l) => l.label).join(', ') : '—'} |`,
+            ];
+            if (plan.reused.length > 0) {
+              summaryLines.push('', '**Reused / skipped:**', ...plan.reused.map((line) => `- \`${line}\``));
+            }
+            await core.summary.addRaw(summaryLines.join('\n')).write();
 
   web:
     name: Web Checks
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -121,11 +258,13 @@ jobs:
       - run: node .agents/skills/pre-release-regression-audit/scripts/preflight-audit.mjs --skip-build --skip-rust
 
   e2e:
-    name: E2E, A11y & Design Consistency (${{ matrix.shard }}/3)
+    name: E2E, A11y & Design Consistency (${{ matrix.label }})
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        include: ${{ fromJson(needs.changes.outputs.e2e_matrix) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -136,6 +275,9 @@ jobs:
           cache: 'npm'
 
       - run: npm ci
+
+      - name: Lint E2E specs and Playwright config
+        run: npx eslint e2e playwright.config.ts
 
       - name: Resolve Playwright version
         id: pw-version
@@ -163,7 +305,18 @@ jobs:
         run: npx playwright install-deps chromium
 
       - name: Build production bundle and run Playwright regression suite
-        run: npm run build:vite && npm run test:e2e -- --shard=${{ matrix.shard }}/3
+        env:
+          E2E_SHARD: "${{ matrix.shard }}/3"
+          E2E_TARGET_SPECS: ${{ matrix.specs }}
+        run: |
+          mapfile -t SPECS < <(node scripts/ci-detect-changes.mjs --resolve-e2e-specs "$E2E_SHARD")
+          if [ "${#SPECS[@]}" -eq 0 ]; then
+            echo "No remaining E2E specs for shard ${E2E_SHARD}; skipping Playwright run."
+            exit 0
+          fi
+          echo "Running ${#SPECS[@]} spec(s) for shard ${E2E_SHARD}"
+          npm run build:vite
+          npx playwright test "${SPECS[@]}"
 
       - name: Upload Playwright report on failure
         if: failure()
@@ -177,6 +330,8 @@ jobs:
 
   security:
     name: Security & Supply-Chain Audit
+    needs: changes
+    if: needs.changes.outputs.security == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -200,19 +355,11 @@ jobs:
     name: Rust Checks (${{ matrix.label }})
     needs: changes
     if: needs.changes.outputs.rust == 'true'
+    # Cross-platform Rust matrix: ubuntu-22.04, macos-15, windows-latest (defined in scripts/ci-detect-changes.mjs)
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - label: Linux (x64)
-            platform: ubuntu-22.04
-            os: linux
-          - label: macOS (ARM64)
-            platform: macos-15
-            os: macos
-          - label: Windows (x64)
-            platform: windows-latest
-            os: windows
+        include: ${{ fromJson(needs.changes.outputs.rust_matrix) }}
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -291,18 +438,12 @@ jobs:
 
   desktop-e2e:
     name: Desktop Binary E2E (${{ matrix.label }})
+    needs: changes
+    if: needs.changes.outputs.desktop_e2e == 'true'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - label: Linux (x64 WebKitGTK)
-            platform: ubuntu-22.04
-            os: linux
-            binary: src-tauri/target/debug/guitarist-tools-desktop
-          - label: Windows (x64 WebView2)
-            platform: windows-latest
-            os: windows
-            binary: src-tauri/target/debug/guitarist-tools-desktop.exe
+        include: ${{ fromJson(needs.changes.outputs.desktop_matrix) }}
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -531,7 +672,11 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           CHANGE_REASON: ${{ needs.changes.outputs.reason }}
+          WEB_REQUIRED: ${{ needs.changes.outputs.web }}
+          E2E_REQUIRED: ${{ needs.changes.outputs.e2e }}
+          SECURITY_REQUIRED: ${{ needs.changes.outputs.security }}
           RUST_REQUIRED: ${{ needs.changes.outputs.rust }}
+          DESKTOP_E2E_REQUIRED: ${{ needs.changes.outputs.desktop_e2e }}
           PYTHON_REQUIRED: ${{ needs.changes.outputs.python }}
           WEB_RESULT: ${{ needs.web.result }}
           E2E_RESULT: ${{ needs.e2e.result }}
@@ -543,46 +688,39 @@ jobs:
           {
             echo "### CI Gate Summary"
             echo ""
-            echo "Scope: \`${CHANGE_REASON:-unknown}\` (rust=${RUST_REQUIRED:-unknown}, python=${PYTHON_REQUIRED:-unknown})"
+            echo "Scope: \`${CHANGE_REASON:-unknown}\` (web=${WEB_REQUIRED:-unknown}, e2e=${E2E_REQUIRED:-unknown}, security=${SECURITY_REQUIRED:-unknown}, rust=${RUST_REQUIRED:-unknown}, desktop=${DESKTOP_E2E_REQUIRED:-unknown}, python=${PYTHON_REQUIRED:-unknown})"
             echo ""
-            echo "| Check | Result |"
-            echo "| --- | --- |"
-            echo "| Detect Changed Subsystems | \`${CHANGES_RESULT}\` |"
-            echo "| Web Checks | \`${WEB_RESULT}\` |"
-            echo "| E2E, A11y & Design Consistency (3 shards) | \`${E2E_RESULT}\` |"
-            echo "| Security & Supply-Chain Audit | \`${SECURITY_RESULT}\` |"
-            echo "| Rust Checks | \`${RUST_RESULT}\` |"
-            echo "| Desktop Binary E2E | \`${DESKTOP_E2E_RESULT}\` |"
-            echo "| Python Tracks & Jam Engine Tests | \`${PYTHON_RESULT}\` |"
+            echo "| Check | Required | Result |"
+            echo "| --- | --- | --- |"
+            echo "| Detect Changed Subsystems | \`true\` | \`${CHANGES_RESULT}\` |"
+            echo "| Web Checks | \`${WEB_REQUIRED}\` | \`${WEB_RESULT}\` |"
+            echo "| E2E, A11y & Design Consistency | \`${E2E_REQUIRED}\` | \`${E2E_RESULT}\` |"
+            echo "| Security & Supply-Chain Audit | \`${SECURITY_REQUIRED}\` | \`${SECURITY_RESULT}\` |"
+            echo "| Rust Checks | \`${RUST_REQUIRED}\` | \`${RUST_RESULT}\` |"
+            echo "| Desktop Binary E2E | \`${DESKTOP_E2E_REQUIRED}\` | \`${DESKTOP_E2E_RESULT}\` |"
+            echo "| Python Tracks & Jam Engine Tests | \`${PYTHON_REQUIRED}\` | \`${PYTHON_RESULT}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
           failed=0
-          for pair in \
-            "changes:${CHANGES_RESULT}" \
-            "web:${WEB_RESULT}" \
-            "e2e:${E2E_RESULT}" \
-            "security:${SECURITY_RESULT}" \
-            "desktop-e2e:${DESKTOP_E2E_RESULT}"; do
-            job="${pair%%:*}"
-            res="${pair#*:}"
-            if [ "$res" != "success" ]; then
-              echo "::error::Required CI job '${job}' finished with status '${res}'."
+          if [ "${CHANGES_RESULT}" != "success" ]; then
+            echo "::error::Required CI job 'changes' finished with status '${CHANGES_RESULT}'."
+            failed=1
+          fi
+
+          for entry in \
+            "web:${WEB_REQUIRED}:${WEB_RESULT}" \
+            "e2e:${E2E_REQUIRED}:${E2E_RESULT}" \
+            "security:${SECURITY_REQUIRED}:${SECURITY_RESULT}" \
+            "rust:${RUST_REQUIRED}:${RUST_RESULT}" \
+            "desktop-e2e:${DESKTOP_E2E_REQUIRED}:${DESKTOP_E2E_RESULT}" \
+            "tracks-engine:${PYTHON_REQUIRED}:${PYTHON_RESULT}"; do
+            IFS=':' read -r job req res <<< "$entry"
+            if [ "${req}" = "false" ] && [ "${res}" = "skipped" ]; then
+              echo "CI job '${job}' safely skipped (${CHANGE_REASON})."
+            elif [ "${res}" != "success" ]; then
+              echo "::error::Required CI job '${job}' finished with status '${res}' (required=${req})."
               failed=1
             fi
           done
-
-          if [ "${RUST_REQUIRED}" = "false" ] && [ "${RUST_RESULT}" = "skipped" ]; then
-            echo "Rust Checks safely skipped (${CHANGE_REASON})."
-          elif [ "${RUST_RESULT}" != "success" ]; then
-            echo "::error::Required CI job 'rust' finished with status '${RUST_RESULT}' (rust_required=${RUST_REQUIRED})."
-            failed=1
-          fi
-
-          if [ "${PYTHON_REQUIRED}" = "false" ] && [ "${PYTHON_RESULT}" = "skipped" ]; then
-            echo "Python Tracks & Jam Engine Tests safely skipped (${CHANGE_REASON})."
-          elif [ "${PYTHON_RESULT}" != "success" ]; then
-            echo "::error::Required CI job 'tracks-engine' finished with status '${PYTHON_RESULT}' (python_required=${PYTHON_REQUIRED})."
-            failed=1
-          fi
 
           exit "$failed"

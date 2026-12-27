@@ -31,6 +31,20 @@ npm run tauri:ios:dev -- --open
 npm run tauri:ios:build
 ```
 
+**Option C — Archive & Upload to TestFlight (Paid Apple Developer Program):**
+Once your Apple Developer Team is active and the app record (`tools.guitarist.studio`) exists in App Store Connect:
+```bash
+# Archive and upload directly to TestFlight (uses your Xcode signed-in Apple Account):
+npm run tauri:ios:testflight -- --team-id <YOUR_TEAM_ID>
+
+# Or build the signed .xcarchive and open it in Xcode Organizer to distribute manually:
+npm run tauri:ios:testflight -- --team-id <YOUR_TEAM_ID> --archive-only --open
+
+# Verify the Release archive locally without Apple signing:
+npm run tauri:ios:testflight -- --unsigned
+```
+The script validates that the 1024×1024 App Store icon is opaque, checks `ITSAppUsesNonExemptEncryption` and `PrivacyInfo.xcprivacy`, syncs the version from `package.json`, and assigns a strictly increasing UTC build number (`--build-number` overrides). For CI/headless uploads, set `APPLE_API_KEY`, `APPLE_API_ISSUER`, and `APPLE_API_KEY_PATH`.
+
 ## Pair & Sync with a computer
 1. Connect the computer and phone or iPad to the same Wi-Fi network.
 2. On the computer, open **Settings → Sync** and select **Start pairing**.

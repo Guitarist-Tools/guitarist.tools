@@ -74,7 +74,7 @@ jobs:
   upload-testflight:
     name: Upload iOS Release to TestFlight
     if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.upload_testflight) }}
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - name: Check App Store Connect credentials
         id: creds

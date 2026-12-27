@@ -45,6 +45,14 @@ npm run tauri:ios:testflight -- --unsigned
 ```
 The script validates that the 1024×1024 App Store icon is opaque, checks `ITSAppUsesNonExemptEncryption` and `PrivacyInfo.xcprivacy`, syncs the version from `package.json`, and assigns a strictly increasing UTC build number (`--build-number` overrides). For CI/headless uploads, set `APPLE_API_KEY`, `APPLE_API_ISSUER`, and `APPLE_API_KEY_PATH`.
 
+**Automated GitHub Actions TestFlight Upload (`.github/workflows/mobile-release.yml`):**
+Release tags (`v*.*.*`) and manual workflow dispatches with `upload_testflight=true` automatically build and upload to TestFlight once these repository secrets are configured under **Settings → Secrets and variables → Actions**:
+- `APPLE_TEAM_ID`: Your 10-character Apple Developer Team ID.
+- `APPLE_API_KEY`: App Store Connect API Key ID (create an **Admin** or **App Manager** key with Cloud Managed Distribution access under **App Store Connect → Users and Access → Integrations → App Store Connect API**).
+- `APPLE_API_ISSUER`: App Store Connect API Issuer ID (UUID).
+- `APPLE_API_KEY_P8`: Raw PEM contents (or base64) of the downloaded `AuthKey_<ID>.p8` file.
+- *(Optional)* `APPLE_IOS_SIGNING_CERTIFICATE_P12` and `APPLE_IOS_SIGNING_CERTIFICATE_PASSWORD`: Base64-encoded `.p12` distribution/development certificate and password if you prefer keychain-imported signing instead of cloud-managed signing.
+
 ## Pair & Sync with a computer
 1. Connect the computer and phone or iPad to the same Wi-Fi network.
 2. On the computer, open **Settings → Sync** and select **Start pairing**.

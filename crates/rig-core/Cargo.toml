@@ -14,6 +14,7 @@ plugins = ["dep:rack"]
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
+tuner-dsp = { path = "../tuner-dsp" }
 cpal = { version = "0.18", features = ["realtime"] }
 crossbeam-channel = "0.5.17"
 nam-rs = "0.5"

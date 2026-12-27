@@ -20,6 +20,7 @@
     "rust:clippy": "node scripts/run-cargo.mjs clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
     "rust:test": "node scripts/run-cargo.mjs test --manifest-path src-tauri/Cargo.toml",
     "rust:check": "npm run rust:fmt:check && npm run rust:clippy && npm run rust:test",
+    "wasm:tuner": "node scripts/build-tuner-wasm.mjs",
     "rig": "node scripts/run-cargo.mjs run --release --manifest-path crates/rig/Cargo.toml",
     "rig:gui": "node scripts/run-cargo.mjs run --release --manifest-path crates/rig/Cargo.toml -- --gui",
     "rig:tui": "node scripts/run-cargo.mjs run --release --manifest-path crates/rig/Cargo.toml -- --tui",

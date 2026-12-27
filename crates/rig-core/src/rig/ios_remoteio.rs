@@ -321,10 +321,20 @@ unsafe extern "C-unwind" fn remote_io_render_callback(
     if recording {
         state.dry_scratch[..frames].copy_from_slice(&state.left[..frames]);
     }
+    let sr = state.chain.sample_rate();
+    let (mute_start, mute_end) = state
+        .meters
+        .apply_tuner_mute_input(&mut state.left[..frames], sr);
     let t0 = Instant::now();
     state
         .chain
         .process_stereo(&mut state.left[..frames], &mut state.right[..frames]);
+    super::engine::Meters::apply_tuner_mute_output(
+        mute_start,
+        mute_end,
+        &mut state.left[..frames],
+        &mut state.right[..frames],
+    );
     if recording {
         state.meters.recorder.push_block(
             &state.dry_scratch[..frames],
@@ -332,12 +342,10 @@ unsafe extern "C-unwind" fn remote_io_render_callback(
             &state.right[..frames],
         );
     }
+    state.meters.record_dsp_load(t0.elapsed(), frames, sr);
     state
         .meters
-        .record_dsp_load(t0.elapsed(), frames, state.chain.sample_rate());
-    state
-        .meters
-        .record_block_loads(state.chain.block_secs(), frames, state.chain.sample_rate());
+        .record_block_loads(state.chain.block_secs(), frames, sr);
     state
         .meters
         .input_gate_clamping

@@ -43,7 +43,8 @@ use crate::devices::{is_guitar_interface_or_modeler, next_safer_buffer_frames};
 #[cfg(not(target_os = "windows"))]
 use crate::hal::{device_nominal_sample_rate, native_driver_name, query_hal_latency};
 use crate::metronome::{MetronomeConfig, MetronomeStatus};
-use crate::pitch::{NativePitchEvent, YinScratch, detect_guitar_pitch_with_scratch};
+use crate::pitch::NativePitchEvent;
+use tuner_dsp::{PolyTuner, PolyTunerSnapshot, StringTarget, TunerMode};
 
 /// Number of `cpal` stream errors (e.g. ALSA XRUNs) on a single running stream before
 /// triggering automatic recovery at the next safer buffer size.
@@ -166,6 +167,9 @@ pub struct LiveRigStatus {
     pub metronome: MetronomeStatus,
     /// Latest detected raw-DI guitar pitch when tuner tracking is active.
     pub pitch: Option<NativePitchEvent>,
+    /// True while Silent Tune mute is silencing wet rig output with the tuner tap active.
+    #[serde(default)]
+    pub tuner_muted: bool,
     /// OS-level hardware/driver input gain telemetry for the active input device, when available.
     pub os_input_gain: Option<OsInputGainInfo>,
 }
@@ -237,13 +241,21 @@ impl ExternalRigProcessor {
     pub fn process_mono_block(&mut self, dry: &[f32]) -> (&[f32], &[f32]) {
         let n = dry.len().min(MAX_BLOCK);
         self.left[..n].copy_from_slice(&dry[..n]);
+        self.meters.push_pitch_samples(&self.left[..n]);
+        let sr = self.chain.sample_rate();
+        let (mute_start, mute_end) = self.meters.apply_tuner_mute_input(&mut self.left[..n], sr);
         let t0 = Instant::now();
         self.chain
             .process_stereo(&mut self.left[..n], &mut self.right[..n]);
+        Meters::apply_tuner_mute_output(
+            mute_start,
+            mute_end,
+            &mut self.left[..n],
+            &mut self.right[..n],
+        );
+        self.meters.record_dsp_load(t0.elapsed(), n, sr);
         self.meters
-            .record_dsp_load(t0.elapsed(), n, self.chain.sample_rate());
-        self.meters
-            .record_block_loads(self.chain.block_secs(), n, self.chain.sample_rate());
+            .record_block_loads(self.chain.block_secs(), n, sr);
         self.meters
             .input_gate_clamping
             .store(self.chain.is_input_gate_clamping(), Ordering::Relaxed);
@@ -333,7 +345,11 @@ pub(super) struct Meters {
     pub(super) metronome_beat_phase_bits: AtomicU32,
     pub(super) metronome_bpm_bits: AtomicU64,
     pub(super) tuner_active: AtomicBool,
+    pub(super) tuner_muted: AtomicBool,
+    pub(super) tuner_mute_gain_bits: AtomicU32,
     pub(super) tuner_sample_rate: AtomicU32,
+    pub(super) tuner_cfg: Mutex<RigTunerConfig>,
+    pub(super) poly_tuner_snapshot: Mutex<Option<PolyTunerSnapshot>>,
     pub(super) pitch_wake: (Mutex<bool>, Condvar),
     pub(super) pitch_worker_exited: AtomicBool,
     pub(super) pitch_ring: Arc<SampleRing>,
@@ -343,6 +359,25 @@ pub(super) struct Meters {
     pub(super) pitch_cents_bits: AtomicU64,
     pub(super) pitch_clarity_bits: AtomicU64,
     pub(super) recorder: Arc<RigRecorder>,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct RigTunerConfig {
+    pub(super) targets: Vec<StringTarget>,
+    pub(super) a4_hz: f64,
+    pub(super) mode: TunerMode,
+    pub(super) revision: u64,
+}
+
+impl Default for RigTunerConfig {
+    fn default() -> Self {
+        Self {
+            targets: tuner_dsp::default_guitar_targets(),
+            a4_hz: 440.0,
+            mode: TunerMode::Auto,
+            revision: 0,
+        }
+    }
 }
 
 impl Default for Meters {
@@ -374,7 +409,11 @@ impl Default for Meters {
             metronome_beat_phase_bits: AtomicU32::new(0),
             metronome_bpm_bits: AtomicU64::new(0),
             tuner_active: AtomicBool::new(false),
+            tuner_muted: AtomicBool::new(false),
+            tuner_mute_gain_bits: AtomicU32::new(1.0_f32.to_bits()),
             tuner_sample_rate: AtomicU32::new(0),
+            tuner_cfg: Mutex::new(RigTunerConfig::default()),
+            poly_tuner_snapshot: Mutex::new(None),
             pitch_wake: (Mutex::new(false), Condvar::new()),
             pitch_worker_exited: AtomicBool::new(false),
             pitch_ring: SampleRing::new(16_384),
@@ -394,6 +433,63 @@ impl Meters {
             for &s in samples {
                 let _ = self.pitch_ring.push(s);
             }
+        }
+    }
+
+    /// Clickless ~8 ms linear ramp applied pre-chain so tuning strums never enter delay/reverb.
+    /// Returns `(start_gain, end_gain)` to apply the matching post-chain mute ramp.
+    pub(super) fn apply_tuner_mute_input(&self, dry: &mut [f32], sample_rate: f32) -> (f32, f32) {
+        let muted = self.tuner_muted.load(Ordering::Relaxed);
+        let target = if muted { 0.0_f32 } else { 1.0_f32 };
+        let start = f32::from_bits(self.tuner_mute_gain_bits.load(Ordering::Relaxed));
+        if (start - target).abs() < 1e-5 {
+            if muted {
+                dry.fill(0.0);
+            }
+            return (target, target);
+        }
+        let step = 1.0_f32 / (0.008_f32 * sample_rate.max(8_000.0)).max(32.0);
+        let mut g = start;
+        for s in dry.iter_mut() {
+            if g < target {
+                g = (g + step).min(target);
+            } else {
+                g = (g - step).max(target);
+            }
+            *s *= g;
+        }
+        self.tuner_mute_gain_bits
+            .store(g.to_bits(), Ordering::Relaxed);
+        (start, g)
+    }
+
+    /// Applies the matching post-chain mute ramp so high-gain amp hiss silences cleanly too.
+    pub(super) fn apply_tuner_mute_output(
+        start: f32,
+        end: f32,
+        left: &mut [f32],
+        right: &mut [f32],
+    ) {
+        if (start - 1.0).abs() < 1e-5 && (end - 1.0).abs() < 1e-5 {
+            return;
+        }
+        if start == 0.0 && end == 0.0 {
+            left.fill(0.0);
+            right.fill(0.0);
+            return;
+        }
+        let n = left.len().min(right.len());
+        let denom = n.max(1) as f32;
+        for i in 0..n {
+            let g = start + (end - start) * ((i + 1) as f32 / denom);
+            left[i] *= g;
+            right[i] *= g;
+        }
+    }
+
+    pub(super) fn publish_poly_snapshot(&self, snap: Option<PolyTunerSnapshot>) {
+        if let Ok(mut guard) = self.poly_tuner_snapshot.lock() {
+            *guard = snap;
         }
     }
 
@@ -709,6 +805,8 @@ impl EngineInner {
         self.mic_output_authorized.store(false, Ordering::Release);
         self.meters.output_open.store(false, Ordering::Relaxed);
         self.meters.meter_only.store(false, Ordering::Relaxed);
+        self.meters.tuner_muted.store(false, Ordering::Relaxed);
+        self.meters.publish_poly_snapshot(None);
 
         if self.external_host_active.load(Ordering::Acquire) {
             // Keep the external host's `rig_tx` intact so Global Rig can be re-enabled mid-exercise
@@ -844,6 +942,7 @@ impl EngineInner {
             s.model_loaded = self.meters.model_loaded.load(Ordering::Relaxed);
             s.metronome = self.meters.read_metronome();
             s.pitch = self.meters.read_pitch();
+            s.tuner_muted = self.meters.tuner_muted.load(Ordering::Relaxed);
             #[cfg(target_os = "ios")]
             if let Some(tel) = crate::mobile_audio::query_ios_session_telemetry() {
                 if !tel.active_input_name.is_empty() {
@@ -1322,9 +1421,51 @@ impl LiveRigEngine {
             .tuner_active
             .store(active, Ordering::Release);
         if !active {
+            self.inner
+                .meters
+                .tuner_muted
+                .store(false, Ordering::Relaxed);
             self.inner.meters.publish_pitch(None);
+            self.inner.meters.publish_poly_snapshot(None);
         }
         cv.notify_all();
+    }
+
+    /// Updates polyphonic tuner target frequencies, concert `A4` reference, and mode.
+    pub fn configure_tuner(&self, targets: Vec<StringTarget>, a4_hz: f64, mode: TunerMode) {
+        if let Ok(mut cfg) = self.inner.meters.tuner_cfg.lock() {
+            cfg.targets = targets;
+            cfg.a4_hz = a4_hz;
+            cfg.mode = mode;
+            cfg.revision = cfg.revision.wrapping_add(1);
+        }
+        let (_, cv) = &self.inner.meters.pitch_wake;
+        cv.notify_all();
+    }
+
+    /// Mutes or unmutes the wet rig output clicklessly while keeping the pre-gate tuner tap live.
+    pub fn set_tuner_mute(&self, muted: bool) {
+        self.inner
+            .meters
+            .tuner_muted
+            .store(muted, Ordering::Relaxed);
+    }
+
+    /// Returns whether Silent Tune mute is currently active on the live rig.
+    #[must_use]
+    pub fn is_tuner_muted(&self) -> bool {
+        self.inner.meters.tuner_muted.load(Ordering::Relaxed)
+    }
+
+    /// Returns the latest polyphonic + chromatic snapshot captured from the live rig's DI tap.
+    #[must_use]
+    pub fn poly_tuner_snapshot(&self) -> Option<PolyTunerSnapshot> {
+        self.inner
+            .meters
+            .poly_tuner_snapshot
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
     }
 
     pub fn start(&self, cfg: LiveRigStartConfig) -> Result<LiveRigStatus, String> {
@@ -1932,10 +2073,9 @@ impl Drop for LiveRigEngine {
 }
 
 fn pitch_worker_loop(weak_meters: &Weak<Meters>) {
-    let mut ring_buf: Vec<f32> = Vec::new();
-    let mut ordered: Vec<f32> = Vec::new();
-    let mut write_pos = 0usize;
-    let mut yin_scratch = YinScratch::for_window(8192, 96_000.0, 30.0);
+    let mut drain_buf: Vec<f32> = Vec::with_capacity(4096);
+    let mut tuner = PolyTuner::new(48_000.0);
+    let mut applied_rev: u64 = 0;
 
     while let Some(meters) = weak_meters.upgrade() {
         let (lock, cv) = &meters.pitch_wake;
@@ -1946,6 +2086,8 @@ fn pitch_worker_loop(weak_meters: &Weak<Meters>) {
             while !*shutdown && !meters.tuner_active.load(Ordering::Acquire) {
                 meters.pitch_ring.skip(meters.pitch_ring.len());
                 meters.publish_pitch(None);
+                meters.publish_poly_snapshot(None);
+                tuner.reset();
                 shutdown = cv
                     .wait(shutdown)
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1960,6 +2102,7 @@ fn pitch_worker_loop(weak_meters: &Weak<Meters>) {
         if sr < 8_000 {
             meters.pitch_ring.skip(meters.pitch_ring.len());
             meters.publish_pitch(None);
+            meters.publish_poly_snapshot(None);
             let shutdown = lock
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1973,29 +2116,33 @@ fn pitch_worker_loop(weak_meters: &Weak<Meters>) {
             continue;
         }
 
-        let target_win = ((f64::from(sr) * 0.080).round() as usize).clamp(3072, 8192);
-        if ring_buf.len() != target_win {
-            ring_buf.clear();
-            ring_buf.resize(target_win, 0.0);
-            ordered.clear();
-            ordered.resize(target_win, 0.0);
-            write_pos = 0;
+        tuner.set_sample_rate(f64::from(sr));
+        if let Ok(cfg) = meters.tuner_cfg.lock()
+            && cfg.revision != applied_rev
+        {
+            tuner.configure(&cfg.targets, cfg.a4_hz, cfg.mode);
+            applied_rev = cfg.revision;
         }
 
-        let mut drained = 0usize;
-        while let Some(s) = meters.pitch_ring.pop() {
-            ring_buf[write_pos] = s;
-            write_pos = (write_pos + 1) % target_win;
-            drained += 1;
+        drain_buf.clear();
+        while drain_buf.len() < 4096 {
+            let Some(s) = meters.pitch_ring.pop() else {
+                break;
+            };
+            drain_buf.push(s);
         }
 
-        if drained > 0 {
-            let tail = target_win - write_pos;
-            ordered[..tail].copy_from_slice(&ring_buf[write_pos..]);
-            ordered[tail..].copy_from_slice(&ring_buf[..write_pos]);
-            let detected =
-                detect_guitar_pitch_with_scratch(&ordered, f64::from(sr), 0.0025, &mut yin_scratch);
-            meters.publish_pitch(detected);
+        if !drain_buf.is_empty()
+            && let Some(snap) = tuner.push_samples(&drain_buf)
+        {
+            let mono_ev = snap.mono.map(|m| NativePitchEvent {
+                midi_note: m.midi_note,
+                frequency: m.frequency,
+                cents: m.cents,
+                clarity: m.clarity,
+            });
+            meters.publish_pitch(mono_ev);
+            meters.publish_poly_snapshot(Some(snap.clone()));
         }
 
         let shutdown = lock
@@ -2539,9 +2686,17 @@ impl OutputState {
         if recording {
             self.dry_scratch[..n].copy_from_slice(&self.left[..n]);
         }
+        let sr = self.chain.sample_rate();
+        let (mute_start, mute_end) = self.meters.apply_tuner_mute_input(&mut self.left[..n], sr);
         let t0 = Instant::now();
         self.chain
             .process_stereo(&mut self.left[..n], &mut self.right[..n]);
+        Meters::apply_tuner_mute_output(
+            mute_start,
+            mute_end,
+            &mut self.left[..n],
+            &mut self.right[..n],
+        );
         if recording {
             self.meters.recorder.push_block(
                 &self.dry_scratch[..n],
@@ -2549,10 +2704,9 @@ impl OutputState {
                 &self.right[..n],
             );
         }
+        self.meters.record_dsp_load(t0.elapsed(), n, sr);
         self.meters
-            .record_dsp_load(t0.elapsed(), n, self.chain.sample_rate());
-        self.meters
-            .record_block_loads(self.chain.block_secs(), n, self.chain.sample_rate());
+            .record_block_loads(self.chain.block_secs(), n, sr);
         self.meters
             .input_gate_clamping
             .store(self.chain.is_input_gate_clamping(), Ordering::Relaxed);

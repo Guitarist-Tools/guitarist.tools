@@ -1,5 +1,6 @@
 import type { MetronomeSound } from '../domain/types';
 import { syncStoredLiveRigDevices } from './nativeAudioDeviceSync';
+import type { PolyTunerEngineConfig, PolyTunerSnapshot } from './polyTunerTypes';
 
 export type NativeAudioDeviceDirection = 'input' | 'output' | 'duplex';
 
@@ -326,6 +327,43 @@ export async function updateNativeAudioParams(patch: EngineParamPatch): Promise<
   await invoke('update_audio_params', { patch });
 }
 
+export async function configureNativeAudioTuner(
+  active: boolean,
+  cfg: PolyTunerEngineConfig,
+): Promise<void> {
+  const invoke = await getInvoke();
+  await invoke('configure_audio_tuner', {
+    active,
+    targets: cfg.targets,
+    a4Hz: cfg.a4Hz,
+    mode: cfg.mode,
+  });
+}
+
+export async function setLiveRigTunerActive(active: boolean): Promise<void> {
+  const invoke = await getInvoke();
+  await invoke('live_rig_set_tuner_active', { active });
+}
+
+export async function configureLiveRigTuner(cfg: PolyTunerEngineConfig): Promise<void> {
+  const invoke = await getInvoke();
+  await invoke('live_rig_configure_tuner', {
+    targets: cfg.targets,
+    a4Hz: cfg.a4Hz,
+    mode: cfg.mode,
+  });
+}
+
+export async function setLiveRigTunerMute(muted: boolean): Promise<void> {
+  const invoke = await getInvoke();
+  await invoke('live_rig_set_tuner_mute', { muted });
+}
+
+export async function getLiveRigTunerSnapshot(): Promise<PolyTunerSnapshot | null> {
+  const invoke = await getInvoke();
+  return invoke<PolyTunerSnapshot | null>('live_rig_tuner_snapshot');
+}
+
 export async function runNativeLoopbackTest(): Promise<LoopbackTestResult> {
   const invoke = await getInvoke();
   return invoke<LoopbackTestResult>('run_loopback_test');
@@ -349,6 +387,7 @@ export async function subscribeNativeAudioEvents(handlers: {
   onAttack?: (e: NativeAttackEvent) => void;
   onStep?: (e: NativeStepEvent) => void;
   onPitch?: (e: NativePitchEvent | null) => void;
+  onPolyTuner?: (e: PolyTunerSnapshot) => void;
   onRecovered?: (status: NativeEngineStatus) => void;
   onError?: (message: string) => void;
 }): Promise<() => void> {
@@ -365,6 +404,11 @@ export async function subscribeNativeAudioEvents(handlers: {
   }
   if (handlers.onPitch) {
     promises.push(listen<NativePitchEvent | null>('rhythm:pitch', (ev) => handlers.onPitch?.(ev.payload)));
+  }
+  if (handlers.onPolyTuner) {
+    promises.push(
+      listen<PolyTunerSnapshot>('rhythm:poly-tuner', (ev) => handlers.onPolyTuner?.(ev.payload)),
+    );
   }
   if (handlers.onRecovered) {
     promises.push(

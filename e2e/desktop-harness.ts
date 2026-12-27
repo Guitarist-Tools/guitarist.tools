@@ -600,6 +600,7 @@ export async function installDesktopHarness(
       saveAllDocs(all);
     };
     let rigRunning = false;
+    let rigTunerMuted = false;
     let rigOutputOpen = true;
     let rigInputChannel = 0;
     let rigOutputPair = 0;
@@ -677,6 +678,7 @@ export async function installDesktopHarness(
       cushionMs: 1.3,
       resampleMs: 0.0,
       inputPeak: rigRunning ? 0.42 : 0.0,
+      tunerMuted: rigTunerMuted,
       inputChannel: rigInputChannel,
       inputChannels: 4,
       inputChannelNames: ['In 1 (Dry DI)', 'In 2 (Wet L)', 'In 3 (Wet R)', 'In 4 (Aux)'],
@@ -1001,6 +1003,7 @@ export async function installDesktopHarness(
           return buildRigStatus();
         case 'live_rig_stop':
           rigRunning = false;
+          rigTunerMuted = false;
           return null;
         case 'live_rig_status':
           return buildRigStatus();
@@ -1017,6 +1020,14 @@ export async function installDesktopHarness(
         case 'live_rig_set_pedals':
         case 'live_rig_load_model':
         case 'live_rig_set_ir':
+        case 'live_rig_set_tuner_active':
+        case 'live_rig_configure_tuner':
+        case 'configure_audio_tuner':
+          return null;
+        case 'live_rig_set_tuner_mute':
+          rigTunerMuted = Boolean(args?.muted);
+          return null;
+        case 'live_rig_tuner_snapshot':
           return null;
 
         case 'list_local_models':

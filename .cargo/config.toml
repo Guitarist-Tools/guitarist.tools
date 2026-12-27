@@ -26,3 +26,6 @@ rustflags = ["-C", "target-feature=+neon"]
 
 [target.aarch64-unknown-linux-gnu]
 rustflags = ["-C", "target-feature=+neon"]
+
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

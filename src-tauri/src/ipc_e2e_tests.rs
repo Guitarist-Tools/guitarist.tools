@@ -23,10 +23,10 @@ use crate::ui_scale;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 use crate::updater::{self, DesktopUpdaterState};
 use crate::{
-    get_audio_status, get_desktop_storage_info, get_jam_engine_status, list_audio_devices,
-    open_release_url, read_desktop_document, read_dropped_file, reveal_desktop_data_dir,
-    set_desktop_data_dir, set_metronome_running, stop_audio_engine, stop_jam_session,
-    stop_tracks_engine, update_audio_params, write_desktop_document,
+    configure_audio_tuner, get_audio_status, get_desktop_storage_info, get_jam_engine_status,
+    list_audio_devices, open_release_url, read_desktop_document, read_dropped_file,
+    reveal_desktop_data_dir, set_desktop_data_dir, set_metronome_running, stop_audio_engine,
+    stop_jam_session, stop_tracks_engine, update_audio_params, write_desktop_document,
 };
 
 struct TempTestDir {
@@ -76,6 +76,7 @@ fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRu
             stop_audio_engine,
             set_metronome_running,
             update_audio_params,
+            configure_audio_tuner,
             get_audio_status,
             live_rig::live_rig_start,
             live_rig::live_rig_stop,
@@ -87,6 +88,10 @@ fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRu
             live_rig::live_rig_set_output_pair,
             live_rig::live_rig_set_output_open,
             live_rig::live_rig_status,
+            live_rig::live_rig_set_tuner_active,
+            live_rig::live_rig_configure_tuner,
+            live_rig::live_rig_set_tuner_mute,
+            live_rig::live_rig_tuner_snapshot,
             live_rig::live_rig_list_drivers,
             live_rig::live_rig_get_os_input_gain,
             live_rig::live_rig_set_os_input_gain,
@@ -700,4 +705,65 @@ fn tauri_config_enforces_explicit_webview_csp() {
             "app.security.csp missing required directive `{required}`: {csp}"
         );
     }
+}
+
+#[test]
+fn live_rig_poly_tuner_ipc_roundtrip_and_mute_cleanup() {
+    let temp = TempTestDir::new("poly-tuner-ipc");
+    let (_app, webview) = build_test_app(&temp);
+
+    invoke_ipc(
+        &webview,
+        "live_rig_configure_tuner",
+        json!({
+            "targets": [
+                { "targetHz": 82.41, "inharmonicityB": 0.00007, "captureCents": 75.0 },
+                { "targetHz": 110.0, "inharmonicityB": 0.00005, "captureCents": 75.0 }
+            ],
+            "a4Hz": 432.0,
+            "mode": "poly"
+        }),
+    )
+    .expect("live_rig_configure_tuner should succeed");
+
+    invoke_ipc(
+        &webview,
+        "live_rig_set_tuner_active",
+        json!({ "active": true }),
+    )
+    .expect("live_rig_set_tuner_active(true) should succeed");
+
+    invoke_ipc(
+        &webview,
+        "live_rig_set_tuner_mute",
+        json!({ "muted": true }),
+    )
+    .expect("live_rig_set_tuner_mute(true) should succeed");
+
+    let snap = invoke_ipc(&webview, "live_rig_tuner_snapshot", json!({}))
+        .expect("live_rig_tuner_snapshot should succeed");
+    assert!(snap.is_null(), "snapshot stays null with no active stream");
+
+    invoke_ipc(
+        &webview,
+        "live_rig_set_tuner_active",
+        json!({ "active": false }),
+    )
+    .expect("live_rig_set_tuner_active(false) should succeed");
+
+    let status =
+        invoke_ipc(&webview, "live_rig_status", json!({})).expect("live_rig_status should succeed");
+    assert_eq!(status["tunerMuted"], json!(false));
+
+    invoke_ipc(
+        &webview,
+        "configure_audio_tuner",
+        json!({
+            "active": false,
+            "targets": [],
+            "a4Hz": 440.0,
+            "mode": "auto"
+        }),
+    )
+    .expect("configure_audio_tuner should succeed");
 }

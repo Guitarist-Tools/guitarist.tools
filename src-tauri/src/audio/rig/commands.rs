@@ -12,6 +12,7 @@ use rig_session::{
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime, State};
+use tuner_dsp::{PolyTunerSnapshot, StringTarget, TunerMode};
 
 use crate::storage::DesktopStorage;
 
@@ -128,6 +129,31 @@ pub fn live_rig_set_dsp_block_meters(
 #[tauri::command]
 pub fn live_rig_status(engine: State<'_, Arc<LiveRigEngine>>) -> LiveRigStatus {
     engine.status()
+}
+
+#[tauri::command]
+pub fn live_rig_set_tuner_active(engine: State<'_, Arc<LiveRigEngine>>, active: bool) {
+    engine.set_tuner_active(active);
+}
+
+#[tauri::command]
+pub fn live_rig_configure_tuner(
+    engine: State<'_, Arc<LiveRigEngine>>,
+    targets: Vec<StringTarget>,
+    a4_hz: f64,
+    mode: TunerMode,
+) {
+    engine.configure_tuner(targets, a4_hz, mode);
+}
+
+#[tauri::command]
+pub fn live_rig_set_tuner_mute(engine: State<'_, Arc<LiveRigEngine>>, muted: bool) {
+    engine.set_tuner_mute(muted);
+}
+
+#[tauri::command]
+pub fn live_rig_tuner_snapshot(engine: State<'_, Arc<LiveRigEngine>>) -> Option<PolyTunerSnapshot> {
+    engine.poly_tuner_snapshot()
 }
 
 #[tauri::command]

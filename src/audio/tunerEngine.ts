@@ -14,6 +14,12 @@ import {
   stopMediaStream,
   writeStoredString,
 } from './webAudioInputHelpers';
+import type { PolyTunerEngineConfig, PolyTunerSnapshot } from './polyTunerTypes';
+import {
+  createPolyTunerWorkletNode,
+  ensurePolyTunerWorkletLoaded,
+  type PolyTunerWorkletHandle,
+} from './polyTunerWorklet';
 
 export interface TunerPitch {
   midiNote: number;
@@ -31,9 +37,11 @@ export interface TunerSnapshot {
   channelMode: WebInputChannelMode;
   inputLevel: number;
   pitch: TunerPitch | null;
+  polySnapshot?: PolyTunerSnapshot | null;
 }
 
 export type TunerOnsetListener = (atMs: number, strength: number) => void;
+export type TunerPolyListener = (snapshot: PolyTunerSnapshot | null) => void;
 export type TunerAudioFrameListener = (
   samples: Float32Array,
   sampleRate: number,
@@ -70,10 +78,16 @@ export class TunerEngine {
     channelMode: readStoredChannelMode(STORAGE_CHANNEL_MODE),
     inputLevel: 0,
     pitch: null,
+    polySnapshot: null,
   };
   private listeners = new Set<() => void>();
   private onsetListeners = new Set<TunerOnsetListener>();
   private frameListeners = new Set<TunerAudioFrameListener>();
+  private polyListeners = new Set<TunerPolyListener>();
+  private polyConfig: PolyTunerEngineConfig | null = null;
+  private polyWorklet: PolyTunerWorkletHandle | null = null;
+  private polySinkGain: GainNode | null = null;
+  private polyChannelIdx = 0;
   private stream: MediaStream | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private splitter: ChannelSplitterNode | null = null;
@@ -126,6 +140,53 @@ export class TunerEngine {
     this.frameListeners.add(listener);
     return () => this.frameListeners.delete(listener);
   };
+
+  public subscribePoly = (listener: TunerPolyListener): (() => void) => {
+    this.polyListeners.add(listener);
+    if (this.activeCtx && this.splitter && !this.polyWorklet) {
+      void this.attachPolyWorklet(this.activeCtx);
+    }
+    return () => this.polyListeners.delete(listener);
+  };
+
+  public configurePolyTuner(cfg: PolyTunerEngineConfig): void {
+    this.polyConfig = cfg;
+    this.polyWorklet?.configure(cfg);
+  }
+
+  private async attachPolyWorklet(ctx: AudioContext): Promise<void> {
+    if (!this.splitter || this.polyWorklet || this.polyListeners.size === 0) return;
+    const loaded = await ensurePolyTunerWorkletLoaded(ctx);
+    if (!loaded || !this.splitter || this.activeCtx !== ctx || this.polyWorklet) return;
+    if (this.polyListeners.size === 0) return;
+
+    const initialCfg: PolyTunerEngineConfig = this.polyConfig ?? {
+      targets: [40, 45, 50, 55, 59, 64].map((m) => ({
+        targetHz: 440 * 2 ** ((m - 69) / 12),
+        inharmonicityB: 0.00004,
+        captureCents: 75,
+      })),
+      a4Hz: 440,
+      mode: 'auto',
+    };
+    try {
+      const handle = createPolyTunerWorkletNode(ctx, initialCfg, (snap) => {
+        if (this.polyWorklet !== handle) return;
+        this.snapshot = { ...this.snapshot, polySnapshot: snap };
+        this.polyListeners.forEach((fn) => fn(snap));
+      });
+      const sink = ctx.createGain();
+      sink.gain.value = 0;
+      const ch = Math.max(0, Math.min(this.analysers.length - 1, this.polyChannelIdx));
+      this.splitter.connect(handle.node, ch);
+      handle.node.connect(sink);
+      sink.connect(ctx.destination);
+      this.polyWorklet = handle;
+      this.polySinkGain = sink;
+    } catch {
+      // Gracefully keep monophonic AnalyserNode fallback if AudioWorkletNode fails.
+    }
+  }
 
   /** Reference-counted lease so web-mode drills cleanly release `getUserMedia` when stopped. */
   public acquire(): () => void {
@@ -195,6 +256,9 @@ export class TunerEngine {
         detectedChannelCount,
         inputLevel: 0,
       });
+      if (this.polyListeners.size > 0) {
+        void this.attachPolyWorklet(ctx);
+      }
       this.startLoop(ctx);
     } catch (err) {
       disconnectAudioNode(localSource);
@@ -317,6 +381,19 @@ export class TunerEngine {
     }
     const buffer = selectChannelBuffer(channelBuffers, this.snapshot.channelMode);
     const activeIdx = Math.max(0, channelBuffers.findIndex((b) => b === buffer));
+    if (this.polyWorklet && this.splitter && activeIdx !== this.polyChannelIdx) {
+      try {
+        this.splitter.disconnect(this.polyWorklet.node, this.polyChannelIdx);
+      } catch {
+        // Ignore if not connected on old index.
+      }
+      try {
+        this.splitter.connect(this.polyWorklet.node, activeIdx);
+        this.polyChannelIdx = activeIdx;
+      } catch {
+        // Ignore invalid channel index.
+      }
+    }
     const activeAnalyser = this.analysers[activeIdx] ?? this.analysers[0]!;
 
     let sumSq = 0;
@@ -376,6 +453,17 @@ export class TunerEngine {
     this.fluxDetector = null;
     disconnectAudioNode(this.source);
     this.source = null;
+    if (this.polyWorklet) {
+      this.polyWorklet.dispose();
+      this.polyWorklet = null;
+    }
+    if (this.polySinkGain) {
+      disconnectAudioNode(this.polySinkGain);
+      this.polySinkGain = null;
+    }
+    this.polyChannelIdx = 0;
+    this.snapshot = { ...this.snapshot, polySnapshot: null };
+    this.polyListeners.forEach((fn) => fn(null));
   }
 
   private update(patch: Partial<TunerSnapshot>): void {

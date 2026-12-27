@@ -111,27 +111,39 @@ test('a Studio deep link opens its panel alongside the saved layout and can be t
   await expect(page.getByText('Select a tool to open it.')).toBeVisible();
 });
 
-test('Metronome and Tuner cards match heights side by side and stacked', async ({ page }) => {
+test('Metronome and Tuner cards span full width with Metronome stacked above Tuner', async ({ page }) => {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/tools?tool=metronome');
   await page.getByRole('button', { name: 'Tuner', exact: true }).click();
-  const cards = page.locator('#studio-metronome > :first-child, #studio-tuner > :first-child');
-  await expect(cards).toHaveCount(2);
+  const fretboardCard = page.locator('#studio-fretboard > :first-child');
+  const metroCard = page.locator('#studio-metronome > :first-child');
+  const tunerCard = page.locator('#studio-tuner > :first-child');
+  await expect(fretboardCard).toBeVisible();
+  await expect(metroCard).toBeVisible();
+  await expect(tunerCard).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 
   for (const width of [1440, 650]) {
     await page.setViewportSize({ width, height: 900 });
-    const [metronome, tuner] = await cards.evaluateAll((elements) =>
-      elements.map((card) => {
-        const { top, bottom, height } = card.getBoundingClientRect();
-        return { top, bottom, height };
-      }),
+    const [fretboard, metronome, tuner] = await Promise.all(
+      [fretboardCard, metroCard, tunerCard].map((loc) =>
+        loc.evaluate((card) => {
+          const { top, bottom, width: w, height } = card.getBoundingClientRect();
+          return { top, bottom, width: w, height };
+        }),
+      ),
     );
-    expect(metronome!.height).toBeGreaterThan(0);
-    expect(tuner!.height).toBeCloseTo(metronome!.height, 1);
-    if (width === 1440) expect(tuner!.top).toBeCloseTo(metronome!.top, 1);
-    else expect(tuner!.top).toBeGreaterThan(metronome!.bottom);
+    expect(metronome.height).toBeGreaterThan(0);
+    expect(metronome.width).toBeCloseTo(fretboard.width, 1);
+    expect(tuner.width).toBeCloseTo(fretboard.width, 1);
+    expect(tuner.top).toBeGreaterThan(metronome.bottom);
   }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: 'Metronome', exact: true }).click();
+  await page.getByRole('button', { name: 'CAGED Fretboard', exact: true }).click();
+  const soloTuner = await tunerCard.evaluate((card) => card.getBoundingClientRect().width);
+  expect(soloTuner).toBeGreaterThan(900);
 });
 
 test('native mobile and desktop tuner keep Monitor + Stop Tuner intact without a volume slider or jump on start', async ({ page }) => {

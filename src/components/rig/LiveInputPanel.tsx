@@ -50,6 +50,7 @@ import { useI18n, type TranslateFn } from '../../i18n/useI18n';
 import { AudioDeviceSelectOptions } from '../audio/AudioDeviceSelectOptions';
 import { Button, Card, ModalDialog } from '../ui/Primitives';
 import { showAppToast } from '../ui/AppToast';
+import { ChromaticTuner } from '../tuner/ChromaticTuner';
 import { LiveInputCleanupRow } from './LiveInputCleanupRow';
 import styles from './LiveInputPanel.module.css';
 
@@ -304,6 +305,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const [rig] = useState(() => getSharedNativeLiveRig());
   const meterFillRef = useRef<HTMLDivElement | null>(null);
   const [audioOpen, setAudioOpen] = useState(false);
+  const [tunerOpen, setTunerOpen] = useState(false);
   const [showAdvancedEndpoints, setShowAdvancedEndpoints] = useState(false);
   const [isLearningGate, setIsLearningGate] = useState(false);
   const learnTimerRef = useRef<number | null>(null);
@@ -649,6 +651,16 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
             </span>
           </div>
           <Button
+            variant={tunerOpen ? 'primary' : 'secondary'}
+            size="sm"
+            icon="music_note"
+            className={styles.tunerBtn}
+            aria-expanded={tunerOpen}
+            onClick={() => setTunerOpen((v) => !v)}
+          >
+            {t('tuner.navButton')}
+          </Button>
+          <Button
             variant={audioOpen ? 'primary' : 'secondary'}
             size="sm"
             icon="tune"
@@ -799,6 +811,12 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
               onHumFilterChange={(mode) => rig.setInputHumFilter(mode)}
               onLearnGate={handleLearnGate}
             />
+          </div>
+        )}
+
+        {tunerOpen && (
+          <div className={styles.tunerDrawer}>
+            <ChromaticTuner variant="inline" autoStart />
           </div>
         )}
 

@@ -389,6 +389,14 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const alert = describeAlert(snap, t, lowerLatencyInterfaceOut);
   const latencyTier = snap.status === 'live' && snap.rig ? classifyMonitorLatency(snap.rig.latencyMs) : null;
   const latencyTooltip = describeLatencyTooltip(snap);
+  const dspCpuPct =
+    snap.status === 'live' && snap.rig && typeof snap.rig.dspCpuPercent === 'number'
+      ? Math.max(0, Math.min(999, Math.round(snap.rig.dspCpuPercent)))
+      : null;
+  const dspCpuPeakPct =
+    snap.status === 'live' && snap.rig && typeof snap.rig.dspCpuPeakPercent === 'number'
+      ? Math.max(0, Math.min(999, Math.round(snap.rig.dspCpuPeakPercent)))
+      : dspCpuPct;
   const sampleRate = snap.rig?.sampleRate ?? 48_000;
 
   // Driver type on Windows: ASIO vs WASAPI.
@@ -538,6 +546,36 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
             <span className="sr-only">{t('rig.live.monitorLatencySr')}</span>
             {snap.status === 'live' && snap.rig ? `${snap.rig.latencyMs.toFixed(1)} ms` : '— ms'}
           </span>
+          <button
+            type="button"
+            aria-pressed={snap.dspMetersEnabled}
+            className={`${styles.latencyBadge} ${
+              !snap.dspMetersEnabled
+                ? styles.latencyIdle
+                : dspCpuPct === null
+                  ? styles.latencyPlayable
+                  : dspCpuPct < 55
+                    ? styles.latencyTight
+                    : dspCpuPct < 80
+                      ? styles.latencyPlayable
+                      : styles.latencyNoticeable
+            }`}
+            style={{ cursor: 'pointer', font: 'inherit' }}
+            title={
+              snap.dspMetersEnabled
+                ? dspCpuPct !== null
+                  ? `${t('rig.live.dspCpuTooltip', { avg: dspCpuPct, peak: dspCpuPeakPct ?? dspCpuPct })} — ${t('rig.live.dspToggleTooltipOn')}`
+                  : t('rig.live.dspToggleTooltipOn')
+                : t('rig.live.dspToggleTooltipOff')
+            }
+            onClick={() => rig.setDspMetersEnabled(!snap.dspMetersEnabled)}
+          >
+            {!snap.dspMetersEnabled
+              ? t('rig.live.dspToggleOff')
+              : dspCpuPct !== null
+                ? t('rig.live.dspCpuLabel', { pct: dspCpuPct })
+                : t('rig.live.dspToggleOnIdle')}
+          </button>
           <div className={styles.meter} aria-hidden="true">
             <div
               ref={meterFillRef}

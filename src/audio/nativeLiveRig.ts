@@ -70,6 +70,9 @@ export interface NativeRigStatus {
   modelLoaded: boolean;
   modelSampleRate: number | null;
   underruns: number;
+  dspCpuPercent?: number;
+  dspCpuPeakPercent?: number;
+  dspBlockCpuPercent?: number[];
   unsupportedPedals: string[];
   streamError?: string | null;
   osInputGain?: OsInputGainInfo | null;
@@ -132,6 +135,8 @@ export interface NativeLiveRigSnapshot {
   heldPeak: number;
   /** Live but waiting for the user to confirm headphones on a non-interface input. */
   awaitingHeadphones: boolean;
+  /** Toggles total and per-block real-time DSP load meters (Darkglass Anagram style). */
+  dspMetersEnabled: boolean;
 }
 
 const LIVE_VOLUME = 0.85;
@@ -153,6 +158,8 @@ const STORAGE_IOS_BUFFER_MIGRATED_V2 = 'gt_live_rig_ios_low_lat_v2';
 const STORAGE_DRIVER = 'gt_live_rig_driver';
 const STORAGE_INPUT_DEVICE = LIVE_RIG_INPUT_DEVICE_KEY;
 const STORAGE_OUTPUT_DEVICE = LIVE_RIG_OUTPUT_DEVICE_KEY;
+const STORAGE_DSP_METERS = 'gt_live_rig_dsp_meters';
+const MAX_DSP_BLOCK_METERS = 32;
 /** Polls the level hint looks back over (~4 s at POLL_MS). */
 const PEAK_HOLD_POLLS = 32;
 
@@ -212,12 +219,57 @@ export function buildRigParams(
   };
 }
 
+/** Maps each enabled pedal ID to its fixed Rust DSP meter slot (`2..32`, matching `buildPedalSpecs`). */
+export function computeDspMeterSlots(board: PedalboardConfig): ReadonlyMap<string, number> {
+  const map = new Map<string, number>();
+  let slot = 2;
+  for (const p of board.pedals) {
+    if (!p.enabled) continue;
+    if (slot < MAX_DSP_BLOCK_METERS) {
+      map.set(p.id, slot);
+      slot += 1;
+    }
+  }
+  return map;
+}
+
 /** Enabled pedals in signal-chain order, as the native rig takes them. */
-export function buildPedalSpecs(board: PedalboardConfig): NativePedalSpec[] {
+export function buildPedalSpecs(
+  board: PedalboardConfig,
+  resolveNamSlotId?: (pedalId: string) => number,
+): NativePedalSpec[] {
   const voicing: InstrumentFamily = board.voicing ?? 'guitar';
-  return board.pedals
-    .filter((p) => p.enabled)
-    .map((p) => ({ type: p.type, position: p.position, params: { ...p.params }, voicing }));
+  const meterSlots = computeDspMeterSlots(board);
+  const specs: NativePedalSpec[] = [];
+  for (const p of board.pedals) {
+    if (!p.enabled) continue;
+    const meterSlot = meterSlots.get(p.id) ?? 0;
+    if (p.type === 'nam') {
+      if (!p.namProfileId) continue;
+      const slotId = resolveNamSlotId?.(p.id) ?? 0;
+      if (slotId <= 0) continue;
+      specs.push({
+        type: 'nam',
+        position: p.position,
+        params: {
+          slotId,
+          inputDb: p.params.inputDb ?? 0,
+          outputDb: p.params.outputDb ?? 0,
+          normalize: p.namNormalize !== false ? 1 : 0,
+          ...(meterSlot >= 2 ? { meterSlot } : {}),
+        },
+        voicing,
+      });
+      continue;
+    }
+    specs.push({
+      type: p.type,
+      position: p.position,
+      params: { ...p.params, ...(meterSlot >= 2 ? { meterSlot } : {}) },
+      voicing,
+    });
+  }
+  return specs;
 }
 
 /** Maps a linear peak to a 0–1 meter over -60…0 dBFS. */
@@ -318,6 +370,16 @@ function osInputGainEqual(
   );
 }
 
+function dspBlockArraysEqual(a?: readonly number[], b?: readonly number[]): boolean {
+  const lenA = a?.length ?? 0;
+  const lenB = b?.length ?? 0;
+  if (lenA !== lenB) return false;
+  for (let i = 0; i < lenA; i += 1) {
+    if (Math.round((a![i] ?? 0) * 10) !== Math.round((b![i] ?? 0) * 10)) return false;
+  }
+  return true;
+}
+
 function haveNonPeakRigFieldsChanged(
   prev: NativeRigStatus | null,
   next: NativeRigStatus,
@@ -347,6 +409,8 @@ function haveNonPeakRigFieldsChanged(
     prev.modelLoaded !== next.modelLoaded ||
     prev.modelSampleRate !== next.modelSampleRate ||
     prev.underruns !== next.underruns ||
+    Math.round(prev.dspCpuPercent ?? 0) !== Math.round(next.dspCpuPercent ?? 0) ||
+    !dspBlockArraysEqual(prev.dspBlockCpuPercent, next.dspBlockCpuPercent) ||
     prev.streamError !== next.streamError ||
     !stringArraysEqual(prev.inputChannelNames, next.inputChannelNames) ||
     !stringArraysEqual(prev.outputChannelNames, next.outputChannelNames) ||
@@ -400,6 +464,7 @@ export class NativeLiveRig {
     bufferFrames: readInitialBufferFrames(),
     heldPeak: 0,
     awaitingHeadphones: false,
+    dspMetersEnabled: readOptionalString(STORAGE_DSP_METERS) === '1',
   };
   private listeners = new Set<() => void>();
   private meterListeners = new Set<(peak: number) => void>();
@@ -407,6 +472,9 @@ export class NativeLiveRig {
   private loadedModelId: string | null | undefined = undefined;
   private loadedIrKey: string | null | undefined = undefined;
   private sentPedalsSig: string | undefined = undefined;
+  private readonly namSlotIds = new Map<string, number>();
+  private nextNamSlotId = 1;
+  private readonly loadedNamSlots = new Map<number, string>();
   private pollId: number | null = null;
   private pollVisibilityUnsub: (() => void) | null = null;
   private persistPrefsTimerId: number | null = null;
@@ -577,6 +645,7 @@ export class NativeLiveRig {
       this.loadedModelId = undefined;
       this.loadedIrKey = undefined;
       this.sentPedalsSig = undefined;
+      this.loadedNamSlots.clear();
       this.recentPeaks = [];
       const activeBoard = this.board ?? board;
       this.update({
@@ -614,6 +683,9 @@ export class NativeLiveRig {
         }
         const safe = rig.inputIsInterface || this.micOutputAllowed;
         if (safe) await invoke('live_rig_set_output_open', { open: true });
+        if (this.snapshot.dspMetersEnabled) {
+          await invoke('live_rig_set_dsp_block_meters', { enabled: true }).catch(() => {});
+        }
         const activeDriver = rig.driverId || this.snapshot.driver;
         const iosSyncedOutput = this.syncIosActiveOutput(rig);
         this.liveInputPeak = rig.inputPeak;
@@ -981,6 +1053,19 @@ export class NativeLiveRig {
     if (this.snapshot.status === 'live') void invoke('live_rig_set_output_pair', { pair: outputPair });
   }
 
+  public setDspMetersEnabled(enabled: boolean): void {
+    const next = Boolean(enabled);
+    try {
+      window.localStorage.setItem(STORAGE_DSP_METERS, next ? '1' : '0');
+    } catch {
+      // Non-critical.
+    }
+    this.update({ dspMetersEnabled: next });
+    if (this.snapshot.status === 'live') {
+      void invoke('live_rig_set_dsp_block_meters', { enabled: next }).catch(() => {});
+    }
+  }
+
   /** Sends what changed: amp parameters always; pedals, model and IR only when they change (latest-wins coalesced). */
   public async syncBoard(board: PedalboardConfig): Promise<void> {
     this.board = board;
@@ -1002,6 +1087,14 @@ export class NativeLiveRig {
     }
   }
 
+  private getOrAssignNamSlotId(pedalId: string): number {
+    const existing = this.namSlotIds.get(pedalId);
+    if (existing !== undefined) return existing;
+    const id = this.nextNamSlotId++;
+    this.namSlotIds.set(pedalId, id);
+    return id;
+  }
+
   private async flushBoardToNative(board: PedalboardConfig): Promise<void> {
     if (this.snapshot.status !== 'live' || !this.snapshot.rig) return;
     const session = this.session;
@@ -1010,7 +1103,40 @@ export class NativeLiveRig {
       await invoke('live_rig_set_params', {
         params: this.buildSnapshotParams(board),
       });
-      const pedals = buildPedalSpecs(board);
+
+      // Sync mono NAM pedal slots before sending the pedal chain so newly added blocks have weights ready.
+      const activeNamPedals = board.pedals.filter(
+        (p) => p.type === 'nam' && p.enabled && Boolean(p.namProfileId),
+      );
+      const activeSlotIds = new Set<number>();
+      for (const pedal of activeNamPedals) {
+        const slotId = this.getOrAssignNamSlotId(pedal.id);
+        activeSlotIds.add(slotId);
+        const profileId = pedal.namProfileId!;
+        const quality = pedal.namQualityTier ?? 'full';
+        const slotKey = `${profileId}@${quality}`;
+        if (this.loadedNamSlots.get(slotId) !== slotKey) {
+          const loaded = await loadNamModelJson(profileId);
+          if (!loaded) {
+            throw new Error(
+              `The selected NAM capture (${pedal.namProfileName ?? profileId}) could not be found.`,
+            );
+          }
+          if (session !== this.session) return;
+          await invoke('live_rig_load_nam_slot', { slotId, modelJson: loaded.json, quality });
+          if (session !== this.session) return;
+          this.loadedNamSlots.set(slotId, slotKey);
+        }
+      }
+      for (const loadedSlotId of Array.from(this.loadedNamSlots.keys())) {
+        if (!activeSlotIds.has(loadedSlotId)) {
+          await invoke('live_rig_load_nam_slot', { slotId: loadedSlotId, modelJson: null });
+          if (session !== this.session) return;
+          this.loadedNamSlots.delete(loadedSlotId);
+        }
+      }
+
+      const pedals = buildPedalSpecs(board, (id) => this.getOrAssignNamSlotId(id));
       const pedalsSig = JSON.stringify(pedals);
       if (pedalsSig !== this.sentPedalsSig) {
         await invoke('live_rig_set_pedals', { pedals });
@@ -1018,13 +1144,15 @@ export class NativeLiveRig {
         this.sentPedalsSig = pedalsSig;
       }
       const modelId = board.nam.enabled ? board.nam.activeProfileId : null;
-      if (modelId !== this.loadedModelId) {
+      const modelQuality = board.nam.qualityTier ?? 'full';
+      const modelKey = modelId ? `${modelId}@${modelQuality}` : null;
+      if (modelKey !== this.loadedModelId) {
         const loaded = modelId ? await loadNamModelJson(modelId) : null;
         if (modelId && !loaded) throw new Error('The selected amp capture could not be found.');
         if (session !== this.session) return;
-        await invoke('live_rig_load_model', { modelJson: loaded?.json ?? null });
+        await invoke('live_rig_load_model', { modelJson: loaded?.json ?? null, quality: modelQuality });
         if (session !== this.session) return;
-        this.loadedModelId = modelId;
+        this.loadedModelId = modelKey;
       }
       const irId = board.nam.cabEnabled ? board.nam.activeIrId : null;
       const irKey = irId && sampleRate > 0 ? `${irId}@${sampleRate}` : null;

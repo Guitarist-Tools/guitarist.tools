@@ -581,6 +581,9 @@ fn process_asio_dsp_block(state: &mut AsioCallbackState, n: usize) {
         .record_dsp_load(t0.elapsed(), n, state.chain.sample_rate());
     state
         .meters
+        .record_block_loads(state.chain.block_secs(), n, state.chain.sample_rate());
+    state
+        .meters
         .input_gate_clamping
         .store(state.chain.is_input_gate_clamping(), Ordering::Relaxed);
     state

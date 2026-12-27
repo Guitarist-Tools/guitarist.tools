@@ -118,6 +118,19 @@ export function isToneFullRig(tone: Pick<T3kTone, 'gear'>): boolean {
   return tone.gear === 'amp-cab' || tone.gear === 'full-rig';
 }
 
+export type Tone3000PlacementTarget = 'amp' | 'pre-pedal' | 'post-pedal' | 'ir';
+
+/** Resolves the smart default rig slot for a TONE3000 tone based on its format and equipment metadata. */
+export function getTone3000DefaultPlacement(
+  tone: Pick<T3kTone, 'format' | 'gear'>,
+): Tone3000PlacementTarget {
+  if (isToneIr(tone)) return 'ir';
+  const gear = tone.gear.toLowerCase();
+  if (gear === 'pedal') return 'pre-pedal';
+  if (gear === 'outboard') return 'post-pedal';
+  return 'amp';
+}
+
 export function formatGearBadge(gear: string): string {
   switch (gear) {
     case 'amp':

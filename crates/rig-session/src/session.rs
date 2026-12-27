@@ -1234,6 +1234,7 @@ mod tests {
                 model_name: "Red Channel".to_string(),
                 creator: "toneguy".to_string(),
                 format: "nam".to_string(),
+                gear: None,
                 download_url: Some("https://tone3000.example/9912.nam".to_string()),
             },
         );
@@ -1246,6 +1247,7 @@ mod tests {
                 model_name: "SM57 Cap Edge".to_string(),
                 creator: "cabguy".to_string(),
                 format: "ir".to_string(),
+                gear: None,
                 download_url: None,
             },
         );

@@ -330,6 +330,7 @@ mod tests {
                 model_name: "Lead Channel".into(),
                 creator: "toneguy".into(),
                 format: "nam".into(),
+                gear: None,
                 download_url: Some("https://tone3000.com/dl/5678.nam".into()),
             },
         );
@@ -385,6 +386,7 @@ mod tests {
                 model_name: "Lead".into(),
                 creator: "zach".into(),
                 format: "nam".into(),
+                gear: None,
                 download_url: None,
             }),
             ir_path: None,

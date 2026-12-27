@@ -11,6 +11,9 @@ export type GuitarPickupId =
   | 'j-bass'
   | 'bass-active-hb';
 
+/** Quality tier for NAM Architecture 2 (A2) slimmable captures on the native engine. */
+export type NamQualityTier = 'full' | 'balanced' | 'lite';
+
 export interface NamConfig {
   enabled: boolean;
   activeProfileId: string | null;
@@ -28,6 +31,8 @@ export interface NamConfig {
   activeIrName: string | null;
   /** Runs two independent L/R round-robin takes through dual-mono NAM instances for wide studio guitars. */
   doubleTrack?: boolean;
+  /** Optional A2 slimmable quality tier (`'full'` default). Ignored by non-slimmable captures. */
+  qualityTier?: NamQualityTier;
   /** TONE3000 provenance metadata for the active `.nam` capture (encoded into saved preset JSON). */
   modelTone3000?: Tone3000AssetRef | null;
   /** TONE3000 provenance metadata for the active cabinet `.wav` IR (encoded into saved preset JSON). */
@@ -35,6 +40,7 @@ export interface NamConfig {
 }
 
 export type PedalTypeId =
+  | 'nam'
   | 'comp'
   | 'ts808'
   | 'klon'
@@ -80,6 +86,16 @@ export interface PedalInstance {
   enabled: boolean;
   position: PedalSlotPosition;
   params: Record<string, number>;
+  /** For `type: 'nam'` pedal blocks: active `.nam` capture ID from `namLibraryDb` or bundled library. */
+  namProfileId?: string | null;
+  /** For `type: 'nam'` pedal blocks: human-readable capture name shown on the chassis and chain strip. */
+  namProfileName?: string | null;
+  /** For `type: 'nam'` pedal blocks: normalize capture loudness to -18 dBFS reference (default true). */
+  namNormalize?: boolean;
+  /** For `type: 'nam'` pedal blocks: optional A2 slimmable quality tier (`'full'` default). */
+  namQualityTier?: NamQualityTier;
+  /** For `type: 'nam'` pedal blocks: optional TONE3000 provenance metadata for preset portability. */
+  namTone3000?: Tone3000AssetRef | null;
 }
 
 /** Complete instrument rig signal chain powered by Neural Amp Modeler (NAM) + Cabinet IR + Stompbox Pedals. */
@@ -113,6 +129,19 @@ export interface SavedRigPreset {
 }
 
 export const PEDAL_CATALOG: readonly PedalCatalogItem[] = [
+  {
+    type: 'nam',
+    name: 'NAM Capture',
+    shortName: 'NAM',
+    category: 'drive',
+    defaultPosition: 'pre',
+    accentHue: '#0284c7',
+    description: 'Load any Neural Amp Modeler (.nam) pedal, preamp, or amp capture in this slot',
+    knobs: [
+      { key: 'inputDb', label: 'Input', min: -24, max: 24, step: 0.5, defaultValue: 0, unit: 'dB' },
+      { key: 'outputDb', label: 'Output', min: -24, max: 24, step: 0.5, defaultValue: 0, unit: 'dB' },
+    ],
+  },
   {
     type: 'comp',
     name: 'Dyna Comp',
@@ -337,20 +366,45 @@ export function createDefaultNamConfig(overrides?: Partial<NamConfig>): NamConfi
 
 export function createPedalInstance(
   type: PedalTypeId,
-  overrides?: Partial<Pick<PedalInstance, 'id' | 'enabled' | 'position' | 'params'>>,
+  overrides?: Partial<
+    Pick<
+      PedalInstance,
+      | 'id'
+      | 'enabled'
+      | 'position'
+      | 'params'
+      | 'namProfileId'
+      | 'namProfileName'
+      | 'namNormalize'
+      | 'namQualityTier'
+      | 'namTone3000'
+    >
+  >,
 ): PedalInstance {
   const spec = getPedalCatalogItem(type);
   const params: Record<string, number> = {};
   for (const knob of spec.knobs) {
     params[knob.key] = knob.defaultValue;
   }
-  return {
+  const base: PedalInstance = {
     id: overrides?.id ?? `ped-${type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     type,
     enabled: overrides?.enabled ?? true,
     position: overrides?.position ?? spec.defaultPosition,
     params: { ...params, ...(overrides?.params ?? {}) },
   };
+  if (type === 'nam') {
+    base.namProfileId = overrides?.namProfileId ?? null;
+    base.namProfileName = overrides?.namProfileName ?? null;
+    base.namNormalize = overrides?.namNormalize ?? true;
+    if (overrides?.namQualityTier !== undefined) {
+      base.namQualityTier = overrides.namQualityTier;
+    }
+    if (overrides?.namTone3000 !== undefined) {
+      base.namTone3000 = overrides.namTone3000 ? { ...overrides.namTone3000 } : null;
+    }
+  }
+  return base;
 }
 
 function makeNamConfigForBundled(
@@ -626,6 +680,32 @@ export function createDefaultPedalboardForInstrument(instrument: InstrumentFamil
   return createDefaultPedalboard();
 }
 
+/** Creates a completely empty rig (no pedals, amp disabled, cab disabled) for building from scratch. */
+export function createBlankPedalboard(instrument: InstrumentFamily = 'guitar'): PedalboardConfig {
+  return {
+    pickup: instrument === 'bass' ? 'p-bass' : 'humbucker-bridge',
+    voicing: instrument,
+    nam: {
+      enabled: false,
+      activeProfileId: null,
+      activeProfileName: null,
+      inputDb: 0,
+      outputDb: 0,
+      normalize: true,
+      gateThresholdDb: -80,
+      eqEnabled: false,
+      bass: 50,
+      mid: 50,
+      treble: 50,
+      cabEnabled: false,
+      activeIrId: null,
+      activeIrName: null,
+      doubleTrack: false,
+    },
+    pedals: [],
+  };
+}
+
 /** Deep-clones a PedalboardConfig so editing an active rig never mutates saved snapshots. */
 export function clonePedalboardConfig(board: PedalboardConfig): PedalboardConfig {
   return {
@@ -647,6 +727,9 @@ export function clonePedalboardConfig(board: PedalboardConfig): PedalboardConfig
     pedals: board.pedals.map((p) => ({
       ...p,
       params: { ...p.params },
+      ...(p.namTone3000 !== undefined
+        ? { namTone3000: p.namTone3000 ? { ...p.namTone3000 } : null }
+        : {}),
     })),
   };
 }
@@ -657,6 +740,7 @@ function normalizeTone3000Ref(ref: Tone3000AssetRef | null | undefined): Tone300
     creator: ref.creator,
     download_url: ref.download_url ?? null,
     format: ref.format,
+    ...(ref.gear !== undefined ? { gear: ref.gear ?? null } : {}),
     model_id: ref.model_id,
     model_name: ref.model_name,
     tone_id: ref.tone_id,
@@ -685,6 +769,7 @@ function normalizeBoardSnapshot(board: PedalboardConfig) {
       modelTone3000: normalizeTone3000Ref(board.nam.modelTone3000),
       normalize: board.nam.normalize,
       outputDb: board.nam.outputDb,
+      qualityTier: board.nam.qualityTier ?? 'full',
       treble: board.nam.treble,
     },
     pedals: board.pedals.map((pedal) => ({
@@ -695,6 +780,15 @@ function normalizeBoardSnapshot(board: PedalboardConfig) {
       params: Object.keys(pedal.params)
         .sort()
         .map((key) => [key, pedal.params[key]]),
+      ...(pedal.type === 'nam'
+        ? {
+            namNormalize: pedal.namNormalize !== false,
+            namProfileId: pedal.namProfileId ?? null,
+            namProfileName: pedal.namProfileName ?? null,
+            namQualityTier: pedal.namQualityTier ?? 'full',
+            namTone3000: normalizeTone3000Ref(pedal.namTone3000),
+          }
+        : {}),
     })),
   };
 }
@@ -861,14 +955,56 @@ export function selectNamProfile(
   };
 }
 
+/** Updates the loaded NAM capture or normalize toggle on a `type: 'nam'` pedal block. */
+export function updateNamPedalProfile(
+  board: PedalboardConfig,
+  pedalId: string,
+  patch: {
+    profileId?: string | null;
+    profileName?: string | null;
+    tone3000?: Tone3000AssetRef | null;
+    normalize?: boolean;
+    qualityTier?: NamQualityTier;
+  },
+): PedalboardConfig {
+  return {
+    ...board,
+    pedals: board.pedals.map((p) => {
+      if (p.id !== pedalId || p.type !== 'nam') return p;
+      return {
+        ...p,
+        ...(patch.profileId !== undefined ? { namProfileId: patch.profileId } : {}),
+        ...(patch.profileName !== undefined ? { namProfileName: patch.profileName } : {}),
+        ...(patch.tone3000 !== undefined
+          ? { namTone3000: patch.tone3000 ? { ...patch.tone3000 } : null }
+          : {}),
+        ...(patch.normalize !== undefined ? { namNormalize: patch.normalize } : {}),
+        ...(patch.qualityTier !== undefined ? { namQualityTier: patch.qualityTier } : {}),
+      };
+    }),
+  };
+}
+
+/** Returns a concise human-readable label for a pedal block (showing the loaded capture for NAM blocks). */
+export function getPedalDisplayLabel(pedal: PedalInstance): string {
+  if (pedal.type === 'nam') {
+    const bundled = pedal.namProfileId ? findBundledNamProfile(pedal.namProfileId) : undefined;
+    if (bundled) return bundled.shortName;
+    const rawName = pedal.namProfileName?.trim();
+    if (rawName) return rawName;
+    return 'NAM Capture';
+  }
+  return getPedalCatalogItem(pedal.type).shortName;
+}
+
 /** Formats a compact readable signal-chain summary like "TS808 → 5150 III NAM + Mesa 4×12 → Reverb". */
 export function formatChainSummary(board: PedalboardConfig): string {
   const pre = board.pedals
     .filter((p) => p.enabled && p.position === 'pre')
-    .map((p) => getPedalCatalogItem(p.type).shortName);
+    .map((p) => getPedalDisplayLabel(p));
   const post = board.pedals
     .filter((p) => p.enabled && p.position === 'post')
-    .map((p) => getPedalCatalogItem(p.type).shortName);
+    .map((p) => getPedalDisplayLabel(p));
 
   let ampLabel: string;
   if (!board.nam.enabled) {

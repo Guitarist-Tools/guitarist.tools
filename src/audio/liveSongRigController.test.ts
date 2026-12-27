@@ -33,6 +33,7 @@ function createMockEngine() {
     bufferFrames: 128,
     heldPeak: 0,
     awaitingHeadphones: false,
+    dspMetersEnabled: false,
   };
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((fn) => fn());

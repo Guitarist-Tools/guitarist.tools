@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use super::chain::{LoadedNamSlot, MAX_DSP_BLOCK_METERS, db_to_gain};
 use super::compressor::{Compressor, CompressorSettings};
 use super::convolver::{Convolver, IrPartitions, web_audio_normalization_scale};
 use super::filters::{Biquad, BiquadKind};
@@ -148,6 +149,13 @@ pub enum Pedal {
     Reverb(ReverbChannel),
     /// Reference to a hosted external VST3/AU plugin owned by `RigChain` (processed block-wise).
     ExternalPlugin(u64),
+    /// Reference to a mono NAM pedal/preamp capture owned by `RigChain` (processed block-wise).
+    Nam {
+        slot_id: u64,
+        input_gain: f32,
+        output_gain: f32,
+        normalize: bool,
+    },
 }
 
 impl Pedal {
@@ -168,7 +176,7 @@ impl Pedal {
             Self::Phaser(p) => p.process(x, tempo),
             Self::Tremolo(t) => t.process(x, tempo),
             Self::Reverb(r) => r.process(x),
-            Self::ExternalPlugin(_) => x,
+            Self::ExternalPlugin(_) | Self::Nam { .. } => x,
         }
     }
 }
@@ -225,6 +233,12 @@ enum Stage {
     Mono(Box<dyn Fn() -> Pedal + Send>),
     Reverb(ReverbIr),
     ExternalPlugin(u64),
+    Nam {
+        slot_id: u64,
+        input_gain: f32,
+        output_gain: f32,
+        normalize: bool,
+    },
 }
 
 fn drive_shaper(drive: f64, asym: f64, hard: bool, oversample: u8) -> WaveShaper {
@@ -455,6 +469,21 @@ fn prepare(spec: &PedalSpec, sr: f64) -> Option<Stage> {
             let slot_id = spec.raw("slotId", 0.0).round().max(0.0) as u64;
             (slot_id > 0).then_some(Stage::ExternalPlugin(slot_id))
         }
+        "nam" => {
+            let slot_id = spec.raw("slotId", 0.0).round().max(0.0) as u64;
+            if slot_id == 0 {
+                return None;
+            }
+            let input_db = spec.raw("inputDb", 0.0).clamp(-24.0, 24.0) as f32;
+            let output_db = spec.raw("outputDb", 0.0).clamp(-24.0, 24.0) as f32;
+            let normalize = spec.raw("normalize", 1.0) >= 0.5;
+            Some(Stage::Nam {
+                slot_id,
+                input_gain: db_to_gain(input_db),
+                output_gain: db_to_gain(output_db),
+                normalize,
+            })
+        }
         _ => None,
     }
 }
@@ -464,12 +493,28 @@ enum PostNode {
     Stereo(Box<Pedal>, Box<Pedal>),
     Reverb(Box<ReverbChannel>, Box<ReverbChannel>),
     ExternalPlugin(u64),
+    Nam {
+        slot_id: u64,
+        input_gain: f32,
+        output_gain: f32,
+        normalize: bool,
+    },
+}
+
+struct PreEntry {
+    pedal: Pedal,
+    meter_slot: u8,
+}
+
+struct PostEntry {
+    node: PostNode,
+    meter_slot: u8,
 }
 
 /// The pedals around the amp, built off the audio thread and swapped in whole.
 pub struct PedalChain {
-    pre: Vec<Pedal>,
-    post: Vec<PostNode>,
+    pre: Vec<PreEntry>,
+    post: Vec<PostEntry>,
     /// Types the native rig doesn't know (from a newer UI); they're skipped.
     pub unknown: Vec<String>,
 }
@@ -492,29 +537,90 @@ impl PedalChain {
                 chain.unknown.push(spec.kind.clone());
                 continue;
             };
+            let raw_slot = spec.raw("meterSlot", 0.0).round().max(0.0) as usize;
+            let meter_slot = if (2..MAX_DSP_BLOCK_METERS).contains(&raw_slot) {
+                raw_slot as u8
+            } else {
+                0
+            };
             match (spec.is_pre(), stage) {
-                (true, Stage::Mono(make)) => chain.pre.push(make()),
-                (true, Stage::Reverb(ir)) => chain.pre.push(Pedal::Reverb(ir.channel(false))),
-                (true, Stage::ExternalPlugin(id)) => chain.pre.push(Pedal::ExternalPlugin(id)),
+                (true, Stage::Mono(make)) => chain.pre.push(PreEntry {
+                    pedal: make(),
+                    meter_slot,
+                }),
+                (true, Stage::Reverb(ir)) => chain.pre.push(PreEntry {
+                    pedal: Pedal::Reverb(ir.channel(false)),
+                    meter_slot,
+                }),
+                (true, Stage::ExternalPlugin(id)) => chain.pre.push(PreEntry {
+                    pedal: Pedal::ExternalPlugin(id),
+                    meter_slot,
+                }),
+                (
+                    true,
+                    Stage::Nam {
+                        slot_id,
+                        input_gain,
+                        output_gain,
+                        normalize,
+                    },
+                ) => chain.pre.push(PreEntry {
+                    pedal: Pedal::Nam {
+                        slot_id,
+                        input_gain,
+                        output_gain,
+                        normalize,
+                    },
+                    meter_slot,
+                }),
                 (false, Stage::Mono(make)) => {
                     if post_is_stereo {
-                        chain
-                            .post
-                            .push(PostNode::Stereo(Box::new(make()), Box::new(make())));
+                        chain.post.push(PostEntry {
+                            node: PostNode::Stereo(Box::new(make()), Box::new(make())),
+                            meter_slot,
+                        });
                     } else {
-                        chain.post.push(PostNode::Mono(Box::new(make())));
+                        chain.post.push(PostEntry {
+                            node: PostNode::Mono(Box::new(make())),
+                            meter_slot,
+                        });
                     }
                 }
                 (false, Stage::Reverb(ir)) => {
                     post_is_stereo = true;
-                    chain.post.push(PostNode::Reverb(
-                        Box::new(ir.channel(false)),
-                        Box::new(ir.channel(true)),
-                    ));
+                    chain.post.push(PostEntry {
+                        node: PostNode::Reverb(
+                            Box::new(ir.channel(false)),
+                            Box::new(ir.channel(true)),
+                        ),
+                        meter_slot,
+                    });
                 }
                 (false, Stage::ExternalPlugin(id)) => {
                     post_is_stereo = true;
-                    chain.post.push(PostNode::ExternalPlugin(id));
+                    chain.post.push(PostEntry {
+                        node: PostNode::ExternalPlugin(id),
+                        meter_slot,
+                    });
+                }
+                (
+                    false,
+                    Stage::Nam {
+                        slot_id,
+                        input_gain,
+                        output_gain,
+                        normalize,
+                    },
+                ) => {
+                    chain.post.push(PostEntry {
+                        node: PostNode::Nam {
+                            slot_id,
+                            input_gain,
+                            output_gain,
+                            normalize,
+                        },
+                        meter_slot,
+                    });
                 }
             }
         }
@@ -523,10 +629,16 @@ impl PedalChain {
 
     #[inline]
     pub fn process_pre(&mut self, x: f32, tempo: TempoContext) -> f32 {
-        self.pre.iter_mut().fold(x, |y, p| p.process(y, tempo))
+        self.pre
+            .iter_mut()
+            .fold(x, |y, entry| entry.pedal.process(y, tempo))
     }
 
-    /// Block-wise pre-amp processing supporting both built-in pedals and hosted VST3/AU plugins.
+    /// Block-wise pre-amp processing supporting built-in pedals, hosted VST3/AU plugins, and NAM slots.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Pre-amp block processing passes buffer, tempo grid, side-table slices, and optional meter array without allocation"
+    )]
     pub fn process_pre_block(
         &mut self,
         io: &mut [f32],
@@ -534,21 +646,46 @@ impl PedalChain {
         q_step: f64,
         met_cfg: MetronomeConfig,
         plugins: &mut [Box<HostedPlugin>],
+        nam_slots: &mut [Box<LoadedNamSlot>],
+        mut block_secs: Option<&mut [f32; MAX_DSP_BLOCK_METERS]>,
     ) {
-        for pedal in &mut self.pre {
-            if let Pedal::ExternalPlugin(slot_id) = pedal {
-                if let Some(host) = plugins.iter_mut().find(|p| p.slot_id() == *slot_id) {
-                    host.process_mono(io);
-                }
+        for entry in &mut self.pre {
+            let slot = usize::from(entry.meter_slot);
+            let t0 = if block_secs.is_some() && (2..MAX_DSP_BLOCK_METERS).contains(&slot) {
+                Some(std::time::Instant::now())
             } else {
-                for (i, s) in io.iter_mut().enumerate() {
-                    let tempo = TempoContext {
-                        bpm: met_cfg.bpm,
-                        time_sig: met_cfg.time_sig,
-                        quarter_pos: start_q + (i as f64) * q_step,
-                    };
-                    *s = pedal.process(*s, tempo);
+                None
+            };
+            match &mut entry.pedal {
+                Pedal::ExternalPlugin(slot_id) => {
+                    if let Some(host) = plugins.iter_mut().find(|p| p.slot_id() == *slot_id) {
+                        host.process_mono(io);
+                    }
                 }
+                Pedal::Nam {
+                    slot_id,
+                    input_gain,
+                    output_gain,
+                    normalize,
+                } => {
+                    if let Some(slot_model) = nam_slots.iter_mut().find(|s| s.slot_id() == *slot_id)
+                    {
+                        slot_model.process_mono(io, *input_gain, *output_gain, *normalize);
+                    }
+                }
+                pedal => {
+                    for (i, s) in io.iter_mut().enumerate() {
+                        let tempo = TempoContext {
+                            bpm: met_cfg.bpm,
+                            time_sig: met_cfg.time_sig,
+                            quarter_pos: start_q + (i as f64) * q_step,
+                        };
+                        *s = pedal.process(*s, tempo);
+                    }
+                }
+            }
+            if let (Some(t), Some(secs)) = (t0, block_secs.as_deref_mut()) {
+                secs[slot] += t.elapsed().as_secs_f32();
             }
         }
     }
@@ -559,8 +696,8 @@ impl PedalChain {
         let mut l = x;
         let mut r = x;
         let mut split = false;
-        for node in &mut self.post {
-            match node {
+        for entry in &mut self.post {
+            match &mut entry.node {
                 PostNode::Mono(p) => {
                     l = p.process(l, tempo);
                     r = l;
@@ -580,12 +717,22 @@ impl PedalChain {
                 PostNode::ExternalPlugin(_) => {
                     split = true;
                 }
+                PostNode::Nam { .. } => {
+                    if split {
+                        l = f32::midpoint(l, r);
+                        r = l;
+                    }
+                }
             }
         }
         (l, r)
     }
 
     /// Block-wise post-amp processing: reads mono input from `left`, writes stereo to `(left, right)`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Post-amp block processing passes stereo buffers, tempo grid, side-table slices, and optional meter array directly without allocation"
+    )]
     pub fn process_post_block(
         &mut self,
         left: &mut [f32],
@@ -594,13 +741,21 @@ impl PedalChain {
         q_step: f64,
         met_cfg: MetronomeConfig,
         plugins: &mut [Box<HostedPlugin>],
+        nam_slots: &mut [Box<LoadedNamSlot>],
+        mut block_secs: Option<&mut [f32; MAX_DSP_BLOCK_METERS]>,
     ) {
         let n = left.len().min(right.len());
         let left = &mut left[..n];
         let right = &mut right[..n];
         let mut split = false;
-        for node in &mut self.post {
-            match node {
+        for entry in &mut self.post {
+            let slot = usize::from(entry.meter_slot);
+            let t0 = if block_secs.is_some() && (2..MAX_DSP_BLOCK_METERS).contains(&slot) {
+                Some(std::time::Instant::now())
+            } else {
+                None
+            };
+            match &mut entry.node {
                 PostNode::Mono(p) => {
                     for (i, s) in left.iter_mut().enumerate() {
                         let tempo = TempoContext {
@@ -645,6 +800,28 @@ impl PedalChain {
                         host.process_stereo(left, right);
                     }
                 }
+                PostNode::Nam {
+                    slot_id,
+                    input_gain,
+                    output_gain,
+                    normalize,
+                } => {
+                    if split {
+                        for (l, &r) in left.iter_mut().zip(right.iter()) {
+                            *l = f32::midpoint(*l, r);
+                        }
+                    }
+                    if let Some(slot_model) = nam_slots.iter_mut().find(|s| s.slot_id() == *slot_id)
+                    {
+                        slot_model.process_mono(left, *input_gain, *output_gain, *normalize);
+                    }
+                    if split {
+                        right.copy_from_slice(left);
+                    }
+                }
+            }
+            if let (Some(t), Some(secs)) = (t0, block_secs.as_deref_mut()) {
+                secs[slot] += t.elapsed().as_secs_f32();
             }
         }
         if !split {

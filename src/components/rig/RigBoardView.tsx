@@ -1,7 +1,8 @@
-import { Fragment, useRef, useState, type DragEvent } from 'react';
+import { Fragment, useId, useRef, useState, type DragEvent } from 'react';
 import {
   addPedalToBoard,
   formatChainSummary,
+  getPedalDisplayLabel,
   movePedalInSlot,
   movePedalToSlotIndex,
   removePedalFromBoard,
@@ -37,9 +38,16 @@ interface DropTargetState {
   edge?: 'before' | 'after';
 }
 
+export interface RigDspBlockLoads {
+  readonly amp: number | null;
+  readonly cab: number | null;
+  readonly byPedalId: ReadonlyMap<string, number>;
+}
+
 interface RigBoardViewProps {
   board: PedalboardConfig;
   namStatus: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string };
+  dspBlockLoads?: RigDspBlockLoads | null;
   onChangeBoard: (next: PedalboardConfig) => void;
 }
 
@@ -47,7 +55,12 @@ interface RigBoardViewProps {
  * Tactile dual-rail studio rig rack featuring realistic HTML/CSS Amplifier Head, 4×12 / 2×12 Speaker
  * Cabinet, and 14 iconic guitar pedals. Right-clicking any block opens the contextual menu (including Delete).
  */
-export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewProps) {
+export function RigBoardView({
+  board,
+  namStatus,
+  dspBlockLoads = null,
+  onChangeBoard,
+}: RigBoardViewProps) {
   const { t } = useI18n();
   const mode = useWorkspaceMode();
   const isBassRig = board.voicing ? board.voicing === 'bass' : mode.state.instrument === 'bass';
@@ -57,6 +70,8 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
   const [pendingDelete, setPendingDelete] = useState<{ pedalId: string; label: string } | null>(null);
   const [draggingPedalId, setDraggingPedalId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTargetState | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpTooltipId = useId();
   const menuSeqRef = useRef(0);
 
   const prePedals = board.pedals.filter((p) => p.position === 'pre');
@@ -159,7 +174,10 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
   const bundledProfile = board.nam.activeProfileId
     ? findBundledNamProfile(board.nam.activeProfileId)
     : undefined;
-  const ampLabel = bundledProfile?.shortName ?? board.nam.activeProfileName ?? t('rig.namAmpFallback');
+  const ampLabel =
+    !board.nam.enabled && !board.nam.activeProfileId
+      ? t('rig.blankAmpLabel')
+      : (bundledProfile?.shortName ?? board.nam.activeProfileName ?? t('rig.namAmpFallback'));
 
   const openContextMenu = (target: RigContextTarget, x: number, y: number) => {
     menuSeqRef.current += 1;
@@ -174,11 +192,15 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
     y: number,
   ) => {
     const spec = PEDAL_HARDWARE[pedal.type];
+    const label =
+      pedal.type === 'nam' && pedal.namProfileId
+        ? `${spec.brand}: ${getPedalDisplayLabel(pedal)}`
+        : `${spec.brand} ${spec.title}`;
     openContextMenu(
       {
         kind: 'pedal',
         pedalId: pedal.id,
-        label: `${spec.brand} ${spec.title}`,
+        label,
         enabled: pedal.enabled,
         position: pedal.position,
         canMoveLeft: slotIndex > 0,
@@ -223,9 +245,24 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
         <span className="mono-tabular">
           <strong>{t('rig.signalChain')}</strong> {formatChainSummary(board)}
         </span>
-        <span className="mono-tabular" style={{ color: 'var(--text-muted)' }}>
-          {t('rig.boardHint')}
-        </span>
+        <div className={styles.chainHelpWrap} data-open={helpOpen || undefined}>
+          <button
+            type="button"
+            className={styles.chainHelpBtn}
+            aria-label={t('rig.boardHint')}
+            aria-describedby={helpTooltipId}
+            aria-expanded={helpOpen}
+            onClick={() => setHelpOpen((prev) => !prev)}
+            onBlur={() => setHelpOpen(false)}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              info
+            </span>
+          </button>
+          <span id={helpTooltipId} role="tooltip" className={styles.chainHelpTooltip}>
+            {t('rig.boardHint')}
+          </span>
+        </div>
       </div>
 
       <section className={styles.boardCase} aria-label={t('rig.title')}>
@@ -249,6 +286,7 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
               nam={board.nam}
               profileLabel={ampLabel}
               selected={resolvedSelection.kind === 'nam-amp'}
+              dspLoadPct={board.nam.enabled ? (dspBlockLoads?.amp ?? null) : null}
               onSelect={() => setSelectedBlock({ kind: 'nam-amp' })}
               onToggleBypass={() =>
                 onChangeBoard({ ...board, nam: { ...board.nam, enabled: !board.nam.enabled } })
@@ -269,6 +307,9 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
             <SpeakerCabBlock
               nam={board.nam}
               selected={resolvedSelection.kind === 'cab-ir'}
+              dspLoadPct={
+                board.nam.enabled && board.nam.cabEnabled ? (dspBlockLoads?.cab ?? null) : null
+              }
               onSelect={() => setSelectedBlock({ kind: 'cab-ir' })}
               onToggleBypass={() =>
                 onChangeBoard({
@@ -299,6 +340,9 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
                   selected={resolvedSelection.kind === 'pedal' && resolvedSelection.id === pedal.id}
                   isDragging={draggingPedalId === pedal.id}
                   dropEdge={dropTarget?.pedalId === pedal.id ? (dropTarget.edge ?? null) : null}
+                  dspLoadPct={
+                    pedal.enabled ? (dspBlockLoads?.byPedalId.get(pedal.id) ?? null) : null
+                  }
                   onSelect={() => setSelectedBlock({ kind: 'pedal', id: pedal.id })}
                   onToggleBypass={() => onChangeBoard(togglePedalBypass(board, pedal.id))}
                   onContextMenuOpen={(x, y) =>
@@ -355,6 +399,9 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
                   selected={resolvedSelection.kind === 'pedal' && resolvedSelection.id === pedal.id}
                   isDragging={draggingPedalId === pedal.id}
                   dropEdge={dropTarget?.pedalId === pedal.id ? (dropTarget.edge ?? null) : null}
+                  dspLoadPct={
+                    pedal.enabled ? (dspBlockLoads?.byPedalId.get(pedal.id) ?? null) : null
+                  }
                   onSelect={() => setSelectedBlock({ kind: 'pedal', id: pedal.id })}
                   onToggleBypass={() => onChangeBoard(togglePedalBypass(board, pedal.id))}
                   onContextMenuOpen={(x, y) =>

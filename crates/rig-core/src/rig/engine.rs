@@ -18,7 +18,10 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(target_os = "windows")]
 use super::asio::{AsioStream, try_open_asio_rig_stream};
-use super::chain::{LoadedModel, MAX_BLOCK, RigChain, RigParams};
+use super::chain::{
+    LoadedModel, LoadedNamSlot, MAX_BLOCK, MAX_DSP_BLOCK_METERS, NamQualityTier, RigChain,
+    RigParams,
+};
 use super::convolver::Convolver;
 use super::input_gain::{OsInputGainInfo, query_os_input_gain, set_os_input_gain};
 #[cfg(target_os = "ios")]
@@ -152,6 +155,9 @@ pub struct LiveRigStatus {
     pub dsp_cpu_percent: f32,
     /// Peak real-time DSP callback load (%) since the last status read.
     pub dsp_cpu_peak_percent: f32,
+    /// Per-block smoothed DSP loads (%) when block meters are enabled (`0`=amp, `1`=cab, `2..`=pedals).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dsp_block_cpu_percent: Vec<f32>,
     /// Pedal types the native rig doesn't implement; they're skipped.
     pub unsupported_pedals: Vec<String>,
     /// Populated when a fatal audio stream error stops the live rig unexpectedly.
@@ -237,6 +243,8 @@ impl ExternalRigProcessor {
         self.meters
             .record_dsp_load(t0.elapsed(), n, self.chain.sample_rate());
         self.meters
+            .record_block_loads(self.chain.block_secs(), n, self.chain.sample_rate());
+        self.meters
             .input_gate_clamping
             .store(self.chain.is_input_gate_clamping(), Ordering::Relaxed);
         if let Some(old) = self.chain.take_retired_pedals() {
@@ -251,6 +259,8 @@ pub(super) enum RigCommand {
     Model(Option<Box<LoadedModel>>),
     Ir(Option<Box<Convolver>>),
     Pedals(Box<PedalChain>),
+    InstallNamSlot(Box<LoadedNamSlot>),
+    RemoveNamSlot(u64),
     InstallPlugin(Box<HostedPlugin>),
     RemovePlugin(u64),
     PluginParam {
@@ -263,6 +273,7 @@ pub(super) enum RigCommand {
         preset_number: i32,
     },
     OutputOpen(bool),
+    DspBlockMeters(bool),
     Metronome(MetronomeConfig),
 }
 
@@ -274,6 +285,8 @@ pub(super) enum Garbage {
     Ir(Box<Convolver>),
     #[allow(dead_code)]
     Pedals(Box<PedalChain>),
+    #[allow(dead_code)]
+    NamSlot(Box<LoadedNamSlot>),
     #[allow(dead_code)]
     Plugin(Box<HostedPlugin>),
 }
@@ -307,6 +320,8 @@ pub(super) struct Meters {
     pub(super) last_stream_error: Mutex<Option<String>>,
     pub(super) dsp_cpu_bits: AtomicU32,
     pub(super) dsp_cpu_peak_bits: AtomicU32,
+    pub(super) dsp_block_meters_enabled: AtomicBool,
+    pub(super) dsp_block_bits: [AtomicU32; MAX_DSP_BLOCK_METERS],
     pub(super) model_loaded: AtomicBool,
     pub(super) output_open: AtomicBool,
     pub(super) meter_only: AtomicBool,
@@ -346,6 +361,8 @@ impl Default for Meters {
             last_stream_error: Mutex::new(None),
             dsp_cpu_bits: AtomicU32::new(0),
             dsp_cpu_peak_bits: AtomicU32::new(0),
+            dsp_block_meters_enabled: AtomicBool::new(false),
+            dsp_block_bits: std::array::from_fn(|_| AtomicU32::new(0)),
             model_loaded: AtomicBool::new(false),
             output_open: AtomicBool::new(false),
             meter_only: AtomicBool::new(false),
@@ -484,6 +501,32 @@ impl Meters {
                 .store(pct.to_bits(), Ordering::Relaxed);
         }
     }
+
+    /// Updates smoothed per-block DSP load percentages from `RigChain::block_secs()`.
+    pub(super) fn record_block_loads(
+        &self,
+        block_secs: Option<&[f32; MAX_DSP_BLOCK_METERS]>,
+        frames: usize,
+        sample_rate: f32,
+    ) {
+        let Some(secs) = block_secs else {
+            return;
+        };
+        if frames == 0 {
+            return;
+        }
+        let budget_sec = frames as f32 / sample_rate.max(8_000.0);
+        for (i, &sec) in secs.iter().enumerate() {
+            let pct = (sec / budget_sec * 100.0).clamp(0.0, 999.0);
+            let prev = f32::from_bits(self.dsp_block_bits[i].load(Ordering::Relaxed));
+            let smoothed = if prev <= 0.0 || !prev.is_finite() {
+                pct
+            } else {
+                prev * 0.85 + pct * 0.15
+            };
+            self.dsp_block_bits[i].store(smoothed.to_bits(), Ordering::Relaxed);
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -517,12 +560,14 @@ struct Running {
 #[derive(Default)]
 struct RigState {
     params: Option<RigParams>,
-    model_json: Option<Arc<String>>,
+    model_json: Option<(Arc<String>, NamQualityTier)>,
     ir: Option<(Arc<Vec<f32>>, f64)>,
     pedals: Vec<PedalSpec>,
+    nam_slots: HashMap<u64, (Arc<String>, NamQualityTier)>,
     plugins: Vec<ExternalPluginSpec>,
     /// Loaded plugin instances kept alive while the audio stream is stopped so Open UI works in standby.
     standby_plugins: HashMap<u64, Box<HostedPlugin>>,
+    dsp_block_meters_enabled: bool,
     metronome: MetronomeConfig,
 }
 
@@ -784,6 +829,16 @@ impl EngineInner {
             s.dsp_cpu_percent = f32::from_bits(self.meters.dsp_cpu_bits.load(Ordering::Relaxed));
             s.dsp_cpu_peak_percent =
                 f32::from_bits(self.meters.dsp_cpu_peak_bits.swap(0, Ordering::Relaxed));
+            if self.meters.dsp_block_meters_enabled.load(Ordering::Relaxed) {
+                s.dsp_block_cpu_percent = self
+                    .meters
+                    .dsp_block_bits
+                    .iter()
+                    .map(|b| f32::from_bits(b.load(Ordering::Relaxed)))
+                    .collect();
+            } else {
+                s.dsp_block_cpu_percent.clear();
+            }
             s.output_open = self.meters.output_open.load(Ordering::Relaxed);
             s.input_gate_clamping = self.meters.input_gate_clamping.load(Ordering::Relaxed);
             s.model_loaded = self.meters.model_loaded.load(Ordering::Relaxed);
@@ -822,7 +877,7 @@ impl EngineInner {
             }
         }
 
-        let (params, model, ir, pedals, plugins, metronome) = {
+        let (params, model, ir, pedals, nam_slots, plugins, dsp_block_meters, metronome) = {
             let mut st = self.state.lock().map_err(|_| "lock poisoned")?;
             for spec in &mut st.plugins {
                 if let Some(bytes) = live_states.remove(&spec.slot_id) {
@@ -836,16 +891,27 @@ impl EngineInner {
                 st.model_json.clone(),
                 st.ir.clone(),
                 st.pedals.clone(),
+                st.nam_slots.clone(),
                 st.plugins.clone(),
+                st.dsp_block_meters_enabled,
                 st.metronome,
             )
         };
         if let Some(p) = params {
             self.send(RigCommand::Params(p));
         }
+        self.send(RigCommand::DspBlockMeters(dsp_block_meters));
         self.send(RigCommand::Metronome(metronome));
         let sr = self.snapshot_status().sample_rate;
         let plugin_sr = if sr > 0 { f64::from(sr) } else { 48_000.0 };
+        for (&slot_id, (json, quality)) in &nam_slots {
+            if sr > 0
+                && let Ok(loaded) =
+                    LoadedNamSlot::from_json_with_quality(slot_id, json, plugin_sr, *quality)
+            {
+                self.send(RigCommand::InstallNamSlot(Box::new(loaded)));
+            }
+        }
         for spec in &plugins {
             match HostedPlugin::load(spec, plugin_sr) {
                 Ok((hosted, _meta)) => {
@@ -864,18 +930,31 @@ impl EngineInner {
             }
         }
         self.install_pedals(&pedals);
-        let model_res = self.install_model(model.as_deref().map(String::as_str), sr);
+        let model_res = self.install_model(
+            model.as_ref().map(|(j, _)| j.as_str()),
+            model.as_ref().map_or(NamQualityTier::Full, |(_, q)| *q),
+            sr,
+        );
         let ir_res = self.install_ir(ir.as_ref().map(|(s, sr)| (s.as_slice(), *sr)));
         model_res.and(ir_res)
     }
 
-    fn install_model(&self, json: Option<&str>, device_sr: u32) -> Result<(), String> {
+    fn install_model(
+        &self,
+        json: Option<&str>,
+        quality: NamQualityTier,
+        device_sr: u32,
+    ) -> Result<(), String> {
         if device_sr == 0 {
             // Not running: the saved JSON is built when streams start and the rate is known.
             return Ok(());
         }
         let loaded = match json {
-            Some(j) => Some(Box::new(LoadedModel::from_json(j, f64::from(device_sr))?)),
+            Some(j) => Some(Box::new(LoadedModel::from_json_with_quality(
+                j,
+                f64::from(device_sr),
+                quality,
+            )?)),
             None => None,
         };
         if let Ok(mut st) = self.status.lock() {
@@ -1294,18 +1373,90 @@ impl LiveRigEngine {
         Ok(())
     }
 
-    /// Parses and builds the model on the calling (command) thread, then hands it to audio.
+    /// Enables or disables per-block DSP load profiling on the audio thread.
+    pub fn set_dsp_block_meters_enabled(&self, enabled: bool) -> Result<(), String> {
+        self.inner
+            .state
+            .lock()
+            .map_err(|_| "lock poisoned")?
+            .dsp_block_meters_enabled = enabled;
+        self.inner
+            .meters
+            .dsp_block_meters_enabled
+            .store(enabled, Ordering::Relaxed);
+        if !enabled {
+            for slot in &self.inner.meters.dsp_block_bits {
+                slot.store(0, Ordering::Relaxed);
+            }
+        }
+        self.inner.send(RigCommand::DspBlockMeters(enabled));
+        Ok(())
+    }
+
+    /// Parses and builds a mono NAM pedal/preamp slot at full quality off the audio thread.
+    pub fn load_nam_slot(&self, slot_id: u64, json: Option<String>) -> Result<(), String> {
+        self.load_nam_slot_with_quality(slot_id, json, NamQualityTier::Full)
+    }
+
+    /// Parses and builds a mono NAM pedal/preamp slot off the audio thread with an A2 quality tier.
+    pub fn load_nam_slot_with_quality(
+        &self,
+        slot_id: u64,
+        json: Option<String>,
+        quality: NamQualityTier,
+    ) -> Result<(), String> {
+        let json = json.map(Arc::new);
+        {
+            let mut st = self.inner.state.lock().map_err(|_| "lock poisoned")?;
+            if let Some(ref model_json) = json {
+                st.nam_slots
+                    .insert(slot_id, (Arc::clone(model_json), quality));
+            } else {
+                st.nam_slots.remove(&slot_id);
+            }
+        }
+        let sr = self.inner.snapshot_status().sample_rate;
+        if sr == 0 {
+            return Ok(());
+        }
+        match json {
+            Some(model_json) => {
+                let loaded = LoadedNamSlot::from_json_with_quality(
+                    slot_id,
+                    &model_json,
+                    f64::from(sr),
+                    quality,
+                )?;
+                self.inner
+                    .send(RigCommand::InstallNamSlot(Box::new(loaded)));
+            }
+            None => {
+                self.inner.send(RigCommand::RemoveNamSlot(slot_id));
+            }
+        }
+        Ok(())
+    }
+
+    /// Parses and builds the model on the calling (command) thread at full quality.
     pub fn load_model(&self, json: Option<String>) -> Result<(), String> {
+        self.load_model_with_quality(json, NamQualityTier::Full)
+    }
+
+    /// Parses and builds the model on the calling (command) thread with an A2 quality tier.
+    pub fn load_model_with_quality(
+        &self,
+        json: Option<String>,
+        quality: NamQualityTier,
+    ) -> Result<(), String> {
         let json = json.map(Arc::new);
         self.inner
             .state
             .lock()
             .map_err(|_| "lock poisoned")?
-            .model_json
-            .clone_from(&json);
+            .model_json = json.as_ref().map(|j| (Arc::clone(j), quality));
         let sr = self.inner.snapshot_status().sample_rate;
         self.inner
-            .install_model(json.as_deref().map(String::as_str), sr)
+            .install_model(json.as_deref().map(String::as_str), quality, sr)
     }
 
     pub fn set_ir(&self, samples: Option<Vec<f32>>, sample_rate: f64) -> Result<(), String> {
@@ -2275,6 +2426,12 @@ pub(super) fn apply_rig_command(
     match cmd {
         RigCommand::Params(p) => chain.set_params(p),
         RigCommand::OutputOpen(open) => chain.set_output_open(open),
+        RigCommand::DspBlockMeters(enabled) => {
+            meters
+                .dsp_block_meters_enabled
+                .store(enabled, Ordering::Relaxed);
+            chain.set_block_meters_enabled(enabled);
+        }
         RigCommand::Metronome(m) => chain.set_metronome(m),
         RigCommand::Model(m) => {
             meters.model_loaded.store(m.is_some(), Ordering::Relaxed);
@@ -2290,6 +2447,16 @@ pub(super) fn apply_rig_command(
         RigCommand::Pedals(p) => {
             if let Some(displaced) = chain.set_pedals(p) {
                 retire(garbage_tx, Garbage::Pedals(displaced));
+            }
+        }
+        RigCommand::InstallNamSlot(slot) => {
+            if let Some(old) = chain.install_nam_slot(slot) {
+                retire(garbage_tx, Garbage::NamSlot(old));
+            }
+        }
+        RigCommand::RemoveNamSlot(slot_id) => {
+            if let Some(old) = chain.remove_nam_slot(slot_id) {
+                retire(garbage_tx, Garbage::NamSlot(old));
             }
         }
         RigCommand::InstallPlugin(plugin) => {
@@ -2384,6 +2551,8 @@ impl OutputState {
         }
         self.meters
             .record_dsp_load(t0.elapsed(), n, self.chain.sample_rate());
+        self.meters
+            .record_block_loads(self.chain.block_secs(), n, self.chain.sample_rate());
         self.meters
             .input_gate_clamping
             .store(self.chain.is_input_gate_clamping(), Ordering::Relaxed);

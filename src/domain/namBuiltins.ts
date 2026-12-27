@@ -9,6 +9,7 @@ export interface Tone3000AssetRef {
   model_name: string;
   creator: string;
   format: string;
+  gear?: string | null;
   download_url?: string | null;
 }
 

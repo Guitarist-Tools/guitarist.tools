@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   addPedalToBoard,
+  arePedalboardsEqual,
   clonePedalboardConfig,
+  createBlankPedalboard,
   createDefaultPedalboard,
   createDefaultPedalboardForInstrument,
   createDefaultSavedRigs,
@@ -15,6 +17,7 @@ import {
   selectNamProfile,
   togglePedalBypass,
   togglePedalPosition,
+  updateNamPedalProfile,
   updatePedalParam,
 } from './pedalboard';
 import { BUNDLED_CABINET_IRS, BUNDLED_NAM_PROFILES } from './namBuiltins';
@@ -69,7 +72,8 @@ describe('NAM-powered pedalboard domain model', () => {
     expect(types.has('fuzz')).toBe(true);
     expect(types.has('phaser')).toBe(true);
     expect(types.has('tremolo')).toBe(true);
-    expect(PEDAL_CATALOG.length).toBe(14);
+    expect(types.has('nam')).toBe(true);
+    expect(PEDAL_CATALOG.length).toBe(15);
 
     const saved = createDefaultSavedRigs();
     expect(saved.length).toBe(RIG_PRESETS.length);
@@ -120,5 +124,54 @@ describe('NAM-powered pedalboard domain model', () => {
     const defaultBass = createDefaultPedalboardForInstrument('bass');
     expect(defaultBass.voicing).toBe('bass');
     expect(clonePedalboardConfig(defaultBass).voicing).toBe('bass');
+  });
+
+  it('supports multiple NAM capture pedal blocks with deep cloning, equality checks, and chain labels', () => {
+    let board = createDefaultPedalboard();
+    board = addPedalToBoard(board, 'nam', 'pre');
+    const preNamId = board.pedals.at(-1)!.id;
+    board = updateNamPedalProfile(board, preNamId, {
+      profileId: 't3k-nam-odr1',
+      profileName: 'Nobels ODR-1',
+      tone3000: {
+        tone_id: 1,
+        model_id: 2,
+        tone_title: 'ODR-1',
+        model_name: 'Drive',
+        creator: 'tester',
+        format: 'nam',
+        gear: 'pedal',
+        download_url: null,
+      },
+    });
+    expect(formatChainSummary(board)).toContain('Nobels ODR-1');
+
+    const cloned = clonePedalboardConfig(board);
+    expect(arePedalboardsEqual(board, cloned)).toBe(true);
+
+    const modified = updateNamPedalProfile(cloned, preNamId, {
+      profileId: 't3k-nam-klon',
+      profileName: 'Klon Capture',
+      normalize: false,
+    });
+    expect(arePedalboardsEqual(board, modified)).toBe(false);
+    expect(board.pedals.find((p) => p.id === preNamId)?.namProfileName).toBe('Nobels ODR-1');
+    expect(board.pedals.find((p) => p.id === preNamId)?.namNormalize).toBe(true);
+    expect(modified.pedals.find((p) => p.id === preNamId)?.namNormalize).toBe(false);
+  });
+
+  it('creates completely blank guitar and bass rigs from scratch', () => {
+    const blankGuitar = createBlankPedalboard('guitar');
+    expect(blankGuitar.pedals).toEqual([]);
+    expect(blankGuitar.nam.enabled).toBe(false);
+    expect(blankGuitar.nam.activeProfileId).toBeNull();
+    expect(blankGuitar.nam.cabEnabled).toBe(false);
+    expect(blankGuitar.nam.activeIrId).toBeNull();
+    expect(blankGuitar.voicing).toBe('guitar');
+
+    const blankBass = createBlankPedalboard('bass');
+    expect(blankBass.voicing).toBe('bass');
+    expect(blankBass.pickup).toBe('p-bass');
+    expect(blankBass.pedals).toEqual([]);
   });
 });

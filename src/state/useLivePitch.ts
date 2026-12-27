@@ -15,17 +15,24 @@ import { PracticeContext } from './practiceContext';
 const LIVE_PITCH_UI_THROTTLE_MS = 50;
 import {
   clampMonitorGain,
+  configureLiveRigTuner,
+  configureNativeAudioTuner,
+  getLiveRigTunerSnapshot,
   hydrateNativeAudioPrefsFromDesktop,
   isTauriRuntime,
   listNativeAudioDevices,
   loadNativeAudioPrefs,
   saveNativeAudioPrefs,
+  setLiveRigTunerActive,
+  setLiveRigTunerMute,
   startNativeAudioEngine,
   stopNativeAudioEngine,
   subscribeNativeAudioEvents,
   subscribeNativeAudioPrefs,
   updateNativeAudioParams,
 } from '../audio/nativeRhythmBridge';
+import type { PolyTunerEngineConfig, PolyTunerSnapshot } from '../audio/polyTunerTypes';
+import { getSharedNativeLiveRig } from '../audio/nativeLiveRig';
 import { tunerEngine } from '../audio/tunerEngine';
 
 export interface LivePitchDeviceOption {
@@ -71,10 +78,17 @@ export interface LivePitchState {
   retry: () => void;
   getReadout: () => LivePitchReadout;
   subscribeReadout: (listener: (readout: LivePitchReadout) => void) => () => void;
+  polySnapshot?: PolyTunerSnapshot | null;
+  usingLiveRigTap?: boolean;
+  silentTuneMuted?: boolean;
+  setSilentTuneMuted?: (muted: boolean) => void;
+  configurePolyTuner?: (cfg: PolyTunerEngineConfig) => void;
 }
 
 export interface LivePitchCallbacks {
   subscribeOnly?: boolean;
+  /** Enables polyphonic Rust/WASM DSP + zero-drop LiveRigEngine pre-gate tap when available. */
+  polyTuner?: boolean;
   onPitchSample?: (midiNote: number, compensatedAtMs: number, frequencyHz: number) => void;
   onPickOnset?: (compensatedAtMs: number, peak: number) => void;
   onAudioFrame?: (samples: Float32Array, sampleRate: number, compensatedAtMs: number) => void;
@@ -256,13 +270,28 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
   );
   const dspConfigRef = useRef(dspConfig);
   const [state, setState] = useState<LivePitchDataState>(IDLE_DATA);
+  const [polySnapshot, setPolySnapshot] = useState<PolyTunerSnapshot | null>(null);
+  const [silentTuneMuted, setSilentTuneMutedState] = useState(false);
   const [reconnectSeq, setReconnectSeq] = useState(0);
+  const [liveRigLiveFlag, setLiveRigLiveFlag] = useState<boolean>(() =>
+    isTauriRuntime() ? getSharedNativeLiveRig().getSnapshot().status === 'live' : false,
+  );
+  const polyConfigRef = useRef<PolyTunerEngineConfig | null>(null);
+  const polyEnabled = Boolean(callbacks?.polyTuner);
+  const useLiveRigTap =
+    enabled &&
+    polyEnabled &&
+    isTauriRuntime() &&
+    liveRigLiveFlag &&
+    !callbacks?.onPickOnset &&
+    !callbacks?.onAudioFrame;
   const cbRef = useRef<LivePitchCallbacks | undefined>(callbacks);
   const subscribeOnlyRef = useRef(Boolean(callbacks?.subscribeOnly));
   const enabledRef = useRef(enabled);
   const readoutRef = useRef<LivePitchReadout>(IDLE_READOUT);
   const readoutListenersRef = useRef<Set<(readout: LivePitchReadout) => void>>(new Set());
   const usingWebFallbackRef = useRef(!isTauriRuntime());
+  const usingLiveRigTapRef = useRef(false);
   const devicesCacheRef = useRef<{ sig: string; list: readonly LivePitchDeviceOption[] }>({
     sig: '',
     list: IDLE_DATA.devices,
@@ -297,9 +326,39 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
   }, []);
 
   useEffect(() => {
+    if (!polyEnabled || !isTauriRuntime()) return;
+    const rig = getSharedNativeLiveRig();
+    const sync = () => {
+      const nextLive = rig.getSnapshot().status === 'live';
+      setLiveRigLiveFlag((prev) => (prev === nextLive ? prev : nextLive));
+    };
+    sync();
+    return rig.subscribe(sync);
+  }, [polyEnabled]);
+
+  const setSilentTuneMuted = useCallback((muted: boolean) => {
+    setSilentTuneMutedState(muted);
+    if (isTauriRuntime() && usingLiveRigTapRef.current) {
+      void setLiveRigTunerMute(muted).catch(() => {});
+    }
+  }, []);
+
+  const configurePolyTuner = useCallback((cfg: PolyTunerEngineConfig) => {
+    polyConfigRef.current = cfg;
+    tunerEngine.configurePolyTuner(cfg);
+    if (enabledRef.current && isTauriRuntime()) {
+      if (usingLiveRigTapRef.current) {
+        void configureLiveRigTuner(cfg).catch(() => {});
+      } else if (!usingWebFallbackRef.current) {
+        void configureNativeAudioTuner(true, cfg).catch(() => {});
+      }
+    }
+  }, []);
+
+  useEffect(() => {
     dspConfigRef.current = dspConfig;
     tunerEngine.setDspConfig(dspConfig);
-    if (enabled && isTauriRuntime() && !usingWebFallbackRef.current) {
+    if (enabled && isTauriRuntime() && !usingWebFallbackRef.current && !usingLiveRigTapRef.current) {
       void updateNativeAudioParams({
         pitchWindowMs: dspConfig.pitchWindowMs,
         minPitchHz: dspConfig.minPitchHz,
@@ -372,12 +431,77 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
 
   useEffect(() => {
     if (!enabled) {
+      usingLiveRigTapRef.current = false;
       publishReadout(IDLE_READOUT);
       return;
     }
 
     let cancelled = false;
     let releaseWebFallback: (() => void) | null = null;
+
+    if (useLiveRigTap) {
+      usingWebFallbackRef.current = false;
+      usingLiveRigTapRef.current = true;
+
+      void setLiveRigTunerActive(true).catch(() => {});
+      if (polyConfigRef.current) {
+        void configureLiveRigTuner(polyConfigRef.current).catch(() => {});
+      }
+
+      const pollTimer = window.setInterval(() => {
+        if (cancelled) return;
+        void getLiveRigTunerSnapshot()
+          .then((snap) => {
+            if (cancelled || !snap) return;
+            setPolySnapshot(snap);
+            const mono = snap.mono;
+            const level = Math.min(1, Math.round((snap.peak / 0.15) * 100) / 100);
+            if (mono) {
+              const name = `${NOTES[((mono.midiNote % 12) + 12) % 12] ?? ''}${Math.floor(mono.midiNote / 12) - 1}`;
+              const roundedCents = Math.round(mono.cents * 10) / 10;
+              const roundedFreq = Math.round(mono.frequency * 10) / 10;
+              publishReadout({
+                midiNote: mono.midiNote,
+                noteName: name,
+                frequency: roundedFreq,
+                cents: roundedCents,
+                inputLevel: level,
+              });
+              setState((prev) => ({
+                ...prev,
+                isConnecting: false,
+                isListening: true,
+                midiNote: mono.midiNote,
+                noteName: name,
+                frequency: roundedFreq,
+                cents: roundedCents,
+                inputLevel: level,
+                error: null,
+              }));
+            } else {
+              publishReadout({ ...IDLE_READOUT, inputLevel: level });
+              setState((prev) =>
+                prev.midiNote === null && Math.abs(prev.inputLevel - level) < 0.03
+                  ? prev
+                  : { ...prev, midiNote: null, noteName: null, frequency: 0, cents: 0, inputLevel: level },
+              );
+            }
+          })
+          .catch(() => {});
+      }, 33);
+
+      return () => {
+        cancelled = true;
+        window.clearInterval(pollTimer);
+        usingLiveRigTapRef.current = false;
+        setSilentTuneMutedState(false);
+        setPolySnapshot(null);
+        void setLiveRigTunerMute(false).catch(() => {});
+        void setLiveRigTunerActive(false).catch(() => {});
+      };
+    }
+
+    usingLiveRigTapRef.current = false;
 
     const startWebAudioFallback = () => {
       if (cancelled || releaseWebFallback) return;
@@ -534,6 +658,11 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
       };
 
       const unsubPitch = tunerEngine.subscribe(syncFromTuner);
+      const unsubPoly = polyEnabled
+        ? tunerEngine.subscribePoly((snap) => {
+            if (!cancelled) setPolySnapshot(snap);
+          })
+        : null;
       const unsubOnset = tunerEngine.subscribeOnset((atMs, strength) => {
         if (!cancelled) cbRef.current?.onPickOnset?.(atMs, strength);
       });
@@ -546,6 +675,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
       releaseWebFallback = () => {
         clearThrottleTimer();
         unsubPitch();
+        unsubPoly?.();
         unsubOnset();
         unsubFrame();
         releaseLease();
@@ -721,6 +851,11 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
                 }, delayMs);
               }
             },
+            onPolyTuner: polyEnabled
+              ? (snap) => {
+                  if (!cancelled) setPolySnapshot(snap);
+                }
+              : undefined,
             onRecovered: (recovered) => {
               if (cancelled) return;
               liveInputLatencyMs = recovered.hal?.inputTotalMs ?? liveInputLatencyMs;
@@ -773,6 +908,9 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
             monitorGain: prefs.monitorGain,
           });
           if (cancelled) return;
+          if (polyEnabled && polyConfigRef.current) {
+            void configureNativeAudioTuner(true, polyConfigRef.current).catch(() => {});
+          }
 
           liveInputLatencyMs = status.hal?.inputTotalMs ?? 4.0;
           livePitchCompMs = liveInputLatencyMs + 16;
@@ -825,6 +963,13 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
         clearNativePitchTimer?.();
         unsubEvents?.();
         if (nativeStartRequested) {
+          if (polyEnabled) {
+            void configureNativeAudioTuner(false, {
+              targets: [],
+              a4Hz: 440,
+              mode: 'auto',
+            }).catch(() => {});
+          }
           void stopNativeAudioEngine().catch(() => {});
         }
         releaseWebFallback?.();
@@ -837,9 +982,26 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
       cancelled = true;
       releaseWebFallback?.();
     };
-  }, [enabled, publishReadout, reconnectSeq]);
+  }, [enabled, useLiveRigTap, polyEnabled, publishReadout, reconnectSeq]);
 
-  const active = enabled ? state : IDLE_DATA;
+  const liveRigSnap = useLiveRigTap ? getSharedNativeLiveRig().getSnapshot() : null;
+  const active: LivePitchDataState = !enabled
+    ? IDLE_DATA
+    : useLiveRigTap
+      ? {
+          ...state,
+          isConnecting: false,
+          isListening: true,
+          driverLabel: liveRigSnap?.rig?.inputDevice
+            ? `Live Rig · ${liveRigSnap.rig.inputDevice}`
+            : 'Live Rig DI Tap',
+          inputLatencyMs: liveRigSnap?.rig?.latencyMs ?? 4.0,
+          error: null,
+          canMonitor: false,
+          channelOptions: [],
+          devices: [],
+        }
+      : state;
   return {
     ...active,
     selectDevice,
@@ -849,5 +1011,10 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
     retry,
     getReadout,
     subscribeReadout,
+    polySnapshot: enabled ? polySnapshot : null,
+    usingLiveRigTap: useLiveRigTap,
+    silentTuneMuted: useLiveRigTap ? silentTuneMuted : false,
+    setSilentTuneMuted,
+    configurePolyTuner,
   };
 }

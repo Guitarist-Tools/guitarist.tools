@@ -33,6 +33,7 @@ const RUST_EXACT_FILES = new Set([
   'src-tauri/tracks-engine/requirements.txt',
   'scripts/run-cargo.mjs',
   'scripts/cargo-env.mjs',
+  'scripts/build-tuner-wasm.mjs',
   'scripts/prepare-linux-bundle.mjs',
   'scripts/fetch-sidecars.mjs',
   'scripts/package-windows-portable.mjs',

@@ -14,6 +14,7 @@ import {
   mountScaleExplorerMock,
   type ScaleExplorerMockController,
 } from './landingScaleExplorerMock';
+import { mountTunerMock, type TunerMockController } from './landingTunerMock';
 import { DEMO_SONG_META, type DemoStemId } from './landingSongData';
 import {
   mountSongsStudioMock,
@@ -331,6 +332,13 @@ export function initAppMocks(options: AppMocksOptions = {}): void {
     } else if (kind === 'tools') {
       const ctrl: ScaleExplorerMockController = mountScaleExplorerMock(host, {
         compact: false,
+        initialInstrument: heroInstrument,
+      });
+      if (isHero) {
+        heroInstrumentListeners.push((inst) => ctrl.setInstrument(inst));
+      }
+    } else if (kind === 'tuner') {
+      const ctrl: TunerMockController = mountTunerMock(host, {
         initialInstrument: heroInstrument,
       });
       if (isHero) {

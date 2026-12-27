@@ -230,7 +230,7 @@ jobs:
         with:
           workspaces: './src-tauri -> target'
           shared-key: "rust-checks-${{ matrix.os }}"
-          key: ${{ hashFiles('crates/rig/Cargo.toml', 'crates/rig/Cargo.lock', 'crates/rig-core/Cargo.toml', 'crates/rig-session/Cargo.toml') }}
+          key: ${{ hashFiles('crates/rig/Cargo.toml', 'crates/rig/Cargo.lock', 'crates/rig-core/Cargo.toml', 'crates/rig-session/Cargo.toml', 'crates/tuner-dsp/Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install Linux Tauri & ALSA dependencies
@@ -251,6 +251,7 @@ jobs:
           cargo fmt --manifest-path src-tauri/Cargo.toml --check
           cargo fmt --manifest-path crates/rig-core/Cargo.toml --check
           cargo fmt --manifest-path crates/rig-session/Cargo.toml --check
+          cargo fmt --manifest-path crates/tuner-dsp/Cargo.toml --check
           cargo fmt --manifest-path crates/rig/Cargo.toml --check
 
       - name: Run Rust Clippy lints
@@ -259,6 +260,15 @@ jobs:
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
           cargo clippy --manifest-path crates/rig-core/Cargo.toml --all-targets -- -D warnings
           cargo clippy --manifest-path crates/rig-session/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --manifest-path crates/tuner-dsp/Cargo.toml --all-targets -- -D warnings
+
+      - name: Verify tuner-dsp wasm32-unknown-unknown build
+        if: matrix.os == 'linux'
+        shell: bash
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo clippy --manifest-path crates/tuner-dsp/Cargo.toml --target wasm32-unknown-unknown --no-default-features -- -D warnings
+          cargo build --manifest-path crates/tuner-dsp/Cargo.toml --target wasm32-unknown-unknown --release --no-default-features
 
       - name: Run rig Clippy & tests (macOS & Windows)
         if: matrix.os != 'linux'
@@ -273,6 +283,7 @@ jobs:
           cargo test --manifest-path src-tauri/Cargo.toml
           cargo test --manifest-path crates/rig-core/Cargo.toml
           cargo test --manifest-path crates/rig-session/Cargo.toml
+          cargo test --manifest-path crates/tuner-dsp/Cargo.toml
 
       - name: Verify release-profile Rust compilation
         shell: bash

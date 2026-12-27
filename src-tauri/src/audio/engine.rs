@@ -76,6 +76,7 @@ use crate::audio::hal::{
 };
 use crate::audio::loopback::LoopbackTestResult;
 use crate::audio::pitch::{NativePitchEvent, YinScratch, detect_pitch_with_min_freq_scratch};
+use tuner_dsp::{PolyTuner, PolyTunerSnapshot, StringTarget, TunerMode};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -177,6 +178,7 @@ enum AudioEvent {
     Attack(NativeAttackEvent),
     Step(NativeStepEvent),
     Pitch(Option<NativePitchEvent>),
+    PolyTuner(Box<PolyTunerSnapshot>),
     LoopbackEmit(f64),
     LoopbackArrive(f64),
     DiagAudio(Vec<[f32; 4]>),
@@ -314,10 +316,32 @@ struct SharedParams {
     monitor_enabled: AtomicBool,
     /// Dry guitar headphone monitoring gain in thousandths (`0..=2000`, i.e. `0.0..=2.0`).
     monitor_gain_milli: AtomicU32,
+    /// Polyphonic tuner tracking active flag and latest configuration.
+    poly_tuner_active: AtomicBool,
+    poly_tuner_cfg: Mutex<AudioPolyTunerConfig>,
+}
+
+#[derive(Debug, Clone)]
+struct AudioPolyTunerConfig {
+    targets: Vec<StringTarget>,
+    a4_hz: f64,
+    mode: TunerMode,
+    revision: u64,
+}
+
+impl Default for AudioPolyTunerConfig {
+    fn default() -> Self {
+        Self {
+            targets: tuner_dsp::default_guitar_targets(),
+            a4_hz: 440.0,
+            mode: TunerMode::Auto,
+            revision: 0,
+        }
+    }
 }
 
 impl SharedParams {
-    const fn new() -> Self {
+    fn new() -> Self {
         Self {
             metronome_playing: AtomicBool::new(false),
             reopening: AtomicBool::new(false),
@@ -340,6 +364,8 @@ impl SharedParams {
             onset_profile_code: AtomicU8::new(0),
             monitor_enabled: AtomicBool::new(false),
             monitor_gain_milli: AtomicU32::new(1000),
+            poly_tuner_active: AtomicBool::new(false),
+            poly_tuner_cfg: Mutex::new(AudioPolyTunerConfig::default()),
         }
     }
 
@@ -678,6 +704,24 @@ impl CoreAudioEngine {
         self.params
             .metronome_playing
             .store(playing, Ordering::Relaxed);
+    }
+
+    pub fn configure_poly_tuner(
+        &self,
+        active: bool,
+        targets: Vec<StringTarget>,
+        a4_hz: f64,
+        mode: TunerMode,
+    ) {
+        if let Ok(mut cfg) = self.params.poly_tuner_cfg.lock() {
+            cfg.targets = targets;
+            cfg.a4_hz = a4_hz;
+            cfg.mode = mode;
+            cfg.revision = cfg.revision.wrapping_add(1);
+        }
+        self.params
+            .poly_tuner_active
+            .store(active, Ordering::Release);
     }
 
     pub fn update_params(&self, patch: EngineParamPatch) {
@@ -1568,6 +1612,14 @@ fn push_diag_audio_frame(
     }
 }
 
+struct PolyWorkerStopGuard(Arc<AtomicBool>);
+
+impl Drop for PolyWorkerStopGuard {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "Real-time audio input callback keeps onset, pitch, rig feed, and diagnostics state together to avoid extra indirection"
@@ -1613,6 +1665,45 @@ where
     for _ in 0..4 {
         let _ = pitch_recycle_tx.try_send(Vec::with_capacity(max_pitch_win));
     }
+    let poly_ring = SampleRing::new(16_384);
+    let poly_ring_worker = Arc::clone(&poly_ring);
+    let poly_params_worker = Arc::clone(&params);
+    let poly_event_tx = tx.clone();
+    let poly_stop_worker = Arc::new(AtomicBool::new(false));
+    let poly_stop_guard = PolyWorkerStopGuard(Arc::clone(&poly_stop_worker));
+    thread::spawn(move || {
+        let mut poly_tuner = PolyTuner::new(sr);
+        let mut applied_rev = 0u64;
+        let mut drain = Vec::<f32>::with_capacity(4096);
+        while !poly_stop_worker.load(Ordering::Relaxed) {
+            if !poly_params_worker.poly_tuner_active.load(Ordering::Acquire) {
+                poly_ring_worker.skip(poly_ring_worker.len());
+                poly_tuner.reset();
+                thread::sleep(Duration::from_millis(25));
+                continue;
+            }
+            if let Ok(cfg) = poly_params_worker.poly_tuner_cfg.lock()
+                && cfg.revision != applied_rev
+            {
+                poly_tuner.configure(&cfg.targets, cfg.a4_hz, cfg.mode);
+                applied_rev = cfg.revision;
+            }
+            drain.clear();
+            while drain.len() < 4096 {
+                let Some(s) = poly_ring_worker.pop() else {
+                    break;
+                };
+                drain.push(s);
+            }
+            if !drain.is_empty()
+                && let Some(snap) = poly_tuner.push_samples(&drain)
+            {
+                let _ = poly_event_tx.try_send(AudioEvent::PolyTuner(Box::new(snap.clone())));
+            } else {
+                thread::sleep(Duration::from_millis(12));
+            }
+        }
+    });
     let pitch_event_tx = tx.clone();
     let worker_params = Arc::clone(&params);
     thread::spawn(move || {
@@ -1753,6 +1844,9 @@ where
                         ChannelSelect::Single(idx) if idx < channels => frame_f32[idx],
                         _ => frame_f32.get(sticky_pitch_ch).copied().unwrap_or(s),
                     };
+                    if params.poly_tuner_active.load(Ordering::Relaxed) {
+                        let _ = poly_ring.push(pitch_sample);
+                    }
                     pitch_ring[pitch_pos] = pitch_sample;
                     pitch_pos = (pitch_pos + 1) % max_pitch_win;
                     pitch_hop += 1;
@@ -1867,6 +1961,7 @@ where
                 if rig_monitoring {
                     live_rig.record_external_input_peak(cb_peak);
                 }
+                let _ = &poly_stop_guard;
             },
             move |err| {
                 eprintln!("Native audio input stream error: {err}");
@@ -2101,6 +2196,9 @@ fn spawn_event_dispatcher(
                 }
                 Ok(AudioEvent::Pitch(payload)) => {
                     let _ = app.emit("rhythm:pitch", payload);
+                }
+                Ok(AudioEvent::PolyTuner(payload)) => {
+                    let _ = app.emit("rhythm:poly-tuner", *payload);
                 }
                 Ok(AudioEvent::LoopbackEmit(t)) => {
                     if let Ok(mut lb) = loopback.lock() {

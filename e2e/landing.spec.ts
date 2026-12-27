@@ -60,6 +60,24 @@ test.describe('Landing Page (Proposal B — Interactive Studio Showcase)', () =>
     await heroScales.locator('[data-sc-lefty]').click();
     await expect(heroScales.locator('.gmsc-meta')).toContainText('Left-Handed');
 
+    // 4b. Polyphonic Tuner: 7-string Bb Standard, temperament switch, Lock In Tune, Strobe & Intonation
+    await page.click('[data-showcase-tab="tuner"]');
+    const heroTuner = page.locator('[data-hero-mock="tuner"]');
+    await expect(heroTuner).toBeVisible();
+    await expect(heroTuner.locator('.gmpt-col')).toHaveCount(7);
+    await heroTuner.locator('[data-pt-temp="sweet"]').click();
+    await expect(heroTuner.locator('[data-pt-subtitle]')).toContainText('Sweetened Electric');
+    await heroTuner.locator('[data-pt-lock-all]').click();
+    await expect(heroTuner.locator('[data-pt-status]')).toContainText('All strings in tune');
+    await heroTuner.locator('[data-pt-view="intonation"]').click();
+    await expect(heroTuner.locator('.gmpt-table')).toBeVisible();
+    await heroTuner.locator('[data-pt-view="strobe"]').click();
+    await expect(heroTuner.locator('.gmpt-strobe-panel')).toBeVisible();
+    await page.click('[data-hero-instrument="bass"]');
+    await expect(heroTuner.locator('[data-pt-subtitle]')).toContainText('5-String Bass Low B');
+    await page.click('[data-hero-instrument="guitar"]');
+    await expect(heroTuner.locator('[data-pt-subtitle]')).toContainText('7-String Bb Standard');
+
     // 5. Spotlight Cards: Scroll into view to lazy-hydrate, then test Frontier telemetry & compact Scale Explorer
     const analytics = page.locator('[data-app-mock="analytics"]');
     await analytics.scrollIntoViewIfNeeded();
@@ -87,10 +105,25 @@ test.describe('Landing Page (Proposal B — Interactive Studio Showcase)', () =>
     await page.selectOption('#lang-select', 'de');
     await expect(page.locator('[data-showcase-tab="scales"]')).toHaveText('Skalen-Explorer');
 
-    // Keyboard arrow navigation on Hero tablist -> Tabs -> Rigs -> Scale Explorer
+    // Keyboard arrow navigation on Hero tablist -> End focuses Polyphonic Tuner -> ArrowLeft focuses Scale Explorer
     const songsTab = page.locator('[data-showcase-tab="songs"]');
     await songsTab.focus();
     await page.keyboard.press('End');
+    await expect(page.locator('[data-showcase-tab="tuner"]')).toBeFocused();
+    await expect(page.locator('[data-showcase-tab="tuner"]')).toHaveText('Polyphoner Tuner');
+    await expect(page.locator('[data-hero-mock="tuner"]')).toBeVisible();
+
+    const tunerLockBtn = page.locator('[data-hero-mock="tuner"] [data-pt-lock-all]');
+    await tunerLockBtn.focus();
+    await page.keyboard.press('Enter');
+    await expect(tunerLockBtn).toBeFocused();
+    await expect(tunerLockBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-hero-mock="tuner"] [data-pt-status]')).toContainText(
+      'Alle Saiten gestimmt',
+    );
+
+    await page.locator('[data-showcase-tab="tuner"]').focus();
+    await page.keyboard.press('ArrowLeft');
     await expect(page.locator('[data-showcase-tab="scales"]')).toBeFocused();
     await expect(page.locator('[data-hero-mock="scales"]')).toBeVisible();
 
@@ -208,7 +241,7 @@ test.describe('Landing Page (Proposal B — Interactive Studio Showcase)', () =>
       .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
     expect(new Set(tabTopPositions).size, 'showcase tabs stay on one row').toBe(1);
 
-    for (const tab of ['songs', 'tabs', 'rigs', 'scales'] as const) {
+    for (const tab of ['songs', 'tabs', 'rigs', 'scales', 'tuner'] as const) {
       await page.click(`[data-showcase-tab="${tab}"]`);
       const mobileOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -368,6 +401,17 @@ test.describe('Coarse-pointer landing touch targets & font CLS hygiene (AUD-016)
       .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
     expect(targetHeights.length).toBeGreaterThan(0);
     for (const h of targetHeights) {
+      expect(h).toBeGreaterThanOrEqual(44);
+    }
+
+    await page.click('[data-showcase-tab="tuner"]');
+    const heroTuner = page.locator('[data-hero-mock="tuner"]');
+    await expect(heroTuner).toBeVisible();
+    const tunerTargetHeights = await heroTuner
+      .locator('.gmpt-card button:visible')
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+    expect(tunerTargetHeights.length).toBeGreaterThan(0);
+    for (const h of tunerTargetHeights) {
       expect(h).toBeGreaterThanOrEqual(44);
     }
 

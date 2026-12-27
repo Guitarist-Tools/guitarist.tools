@@ -7,7 +7,14 @@ export const metronomeIconHtml = `<svg width="14" height="14" viewBox="0 0 24 24
   <path d="${metronomeFrame}" /><path d="${metronomeWeight}" stroke-width="3" />
 </svg>`;
 
-export type MockKind = 'songs' | 'tabs' | 'rigs' | 'tools' | 'analytics' | 'scales-compact';
+export type MockKind =
+  | 'songs'
+  | 'tabs'
+  | 'rigs'
+  | 'tools'
+  | 'tuner'
+  | 'analytics'
+  | 'scales-compact';
 export type LandingInstrument = 'guitar' | 'bass';
 export type TextResolver = (key: LandingTranslationKey, fallback: string) => string;
 
@@ -76,6 +83,7 @@ function renderNavGroup(items: readonly SidebarNavItem[], activeId: MockKind): s
 
 /** Renders the exact AppShell sidebar (brand, Quick jump... ⌘K, Practice & Studio groups) stretching 100% height. */
 export function renderAppSidebarHtml(activeId: MockKind): string {
+  const navActiveId: MockKind = activeId === 'tuner' ? 'tools' : activeId;
   return `
     <aside class="gm-sidebar" aria-hidden="true">
       <div class="gm-side-brand">
@@ -91,12 +99,12 @@ export function renderAppSidebarHtml(activeId: MockKind): string {
 
       <div class="gm-nav-group">
         <div class="gm-nav-group-label" data-i18n="mock.nav.groupPractice">Practice</div>
-        <ul class="gm-nav-list">${renderNavGroup(PRACTICE_NAV, activeId)}</ul>
+        <ul class="gm-nav-list">${renderNavGroup(PRACTICE_NAV, navActiveId)}</ul>
       </div>
 
       <div class="gm-nav-group">
         <div class="gm-nav-group-label" data-i18n="mock.nav.groupStudio">Studio</div>
-        <ul class="gm-nav-list">${renderNavGroup(STUDIO_NAV, activeId)}</ul>
+        <ul class="gm-nav-list">${renderNavGroup(STUDIO_NAV, navActiveId)}</ul>
       </div>
     </aside>
   `;

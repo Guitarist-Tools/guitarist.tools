@@ -62,6 +62,12 @@ const SHOWCASE_SCREENS: Record<string, ShowcaseMeta> = {
     defaultTitle: 'guitarist.tools — Scale Explorer',
     defaultBadge: 'Web & Desktop',
   },
+  tuner: {
+    titleKey: 'showcase.titleTuner',
+    badgeKey: 'showcase.badgeWebDesktop',
+    defaultTitle: 'guitarist.tools — Polyphonic Tuner',
+    defaultBadge: 'Web & Desktop',
+  },
 };
 
 let activeShowcaseId = 'songs';

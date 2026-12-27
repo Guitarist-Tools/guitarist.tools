@@ -172,7 +172,7 @@ describe('ChromaticTuner cooldown dwell live-region scheduling', () => {
   it('schedules remaining cooldown dwell when a note locks in tune right after connection transition', () => {
     // Frame 1: smoothed starts null while connection toggles on; lastSpokenAt = Date.now() (0ms elapsed).
     mockPitch = { ...mockPitch, midiNote: 40, cents: 0, frequency: 82.4, isListening: true };
-    const startBtnTree = renderAndFlush(() => ChromaticTuner());
+    const startBtnTree = renderAndFlush(() => ChromaticTuner({}));
     const findStart = (node: ReactNode): ((() => void) | null) => {
       if (!node || typeof node !== 'object') return null;
       if (Array.isArray(node)) {
@@ -193,7 +193,7 @@ describe('ChromaticTuner cooldown dwell live-region scheduling', () => {
     clickStart!();
 
     // First connected render schedules RAF loop and records connection speech time.
-    renderAndFlush(() => ChromaticTuner());
+    renderAndFlush(() => ChromaticTuner({}));
     const rafMock = (globalRecord.window as { requestAnimationFrame: ReturnType<typeof vi.fn> })
       .requestAnimationFrame;
     const rafCb = rafMock.mock.calls[0]?.[0] as (() => void) | undefined;
@@ -202,16 +202,16 @@ describe('ChromaticTuner cooldown dwell live-region scheduling', () => {
     // Advance 300ms (< 900ms cooldown) and tick RAF -> E2 @ 0 cents settles in tune.
     vi.advanceTimersByTime(300);
     rafCb!();
-    renderAndFlush(() => ChromaticTuner());
+    renderAndFlush(() => ChromaticTuner({}));
 
     // After 250ms more (550ms elapsed < 900ms), remaining cooldown dwell has NOT fired yet.
     vi.advanceTimersByTime(250);
-    let tree = renderAndFlush(() => ChromaticTuner());
+    let tree = renderAndFlush(() => ChromaticTuner({}));
     expect(JSON.stringify(tree)).not.toContain('E2 — In Tune');
 
     // After another 450ms (1000ms total >= 900ms), cooldown-adjusted timer fires cleanly!
     vi.advanceTimersByTime(450);
-    tree = renderAndFlush(() => ChromaticTuner());
+    tree = renderAndFlush(() => ChromaticTuner({}));
     expect(JSON.stringify(tree)).toContain('E2 — In Tune');
   });
 });

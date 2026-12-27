@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   DEFAULT_OUTPUT_VOLUME_PCT,
@@ -13,7 +13,88 @@ import {
 import type { PedalboardConfig, SavedRigPreset } from '../../domain/pedalboard';
 import { useI18n } from '../../i18n/useI18n';
 import { SYNC_RIG_ASSETS_UPDATED_EVENT } from '../../sync/rigAssetSync';
+import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
+import { ChromaticTuner } from '../tuner/ChromaticTuner';
 import styles from './AppShell.module.css';
+
+function GlobalRigTunerPopover() {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open || !hostRef.current || !panelRef.current) return;
+    const syncTop = () => {
+      const host = hostRef.current;
+      const panel = panelRef.current;
+      if (!host || !panel) return;
+      const rect = host.getBoundingClientRect();
+      panel.style.top = `${Math.max(8, Math.round(rect.bottom + 6))}px`;
+    };
+    syncTop();
+    window.addEventListener('resize', syncTop, { passive: true });
+    window.addEventListener('scroll', syncTop, { passive: true });
+    return () => {
+      window.removeEventListener('resize', syncTop);
+      window.removeEventListener('scroll', syncTop);
+    };
+  }, [open]);
+
+  useViewportClearanceMaxHeight({
+    active: open,
+    scrollContainerRef: panelRef,
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && hostRef.current && !hostRef.current.contains(target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={hostRef} className={styles.globalRigTunerHost}>
+      <button
+        type="button"
+        className={`${styles.globalRigTunerBtn} ${open ? styles.globalRigTunerBtnActive : ''}`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen((v) => !v)}
+      >
+        {t('tuner.navButton')}
+      </button>
+      {open && (
+        <div
+          ref={panelRef}
+          className={styles.globalRigTunerPopover}
+          role="dialog"
+          aria-label={t('tuner.title')}
+        >
+          <ChromaticTuner
+            variant="popover"
+            autoStart
+            onClose={() => setOpen(false)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface GlobalRigBridgeProps {
   readonly activeRigId: string | null;
@@ -182,6 +263,7 @@ export default function GlobalRigBridge({
             {t('common.retry')}
           </button>
         )}
+        <GlobalRigTunerPopover />
         <button
           type="button"
           className={styles.globalRigBypassBtn}

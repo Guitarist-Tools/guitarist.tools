@@ -122,6 +122,17 @@ fn update_audio_params(engine: State<'_, Arc<CoreAudioEngine>>, patch: EnginePar
 }
 
 #[tauri::command]
+fn configure_audio_tuner(
+    engine: State<'_, Arc<CoreAudioEngine>>,
+    active: bool,
+    targets: Vec<tuner_dsp::StringTarget>,
+    a4_hz: f64,
+    mode: tuner_dsp::TunerMode,
+) {
+    engine.configure_poly_tuner(active, targets, a4_hz, mode);
+}
+
+#[tauri::command]
 fn get_audio_status(engine: State<'_, Arc<CoreAudioEngine>>) -> EngineStatusSnapshot {
     engine.status()
 }
@@ -1245,6 +1256,7 @@ pub fn run() {
             stop_audio_engine,
             set_metronome_running,
             update_audio_params,
+            configure_audio_tuner,
             get_audio_status,
             live_rig::live_rig_start,
             live_rig::live_rig_stop,
@@ -1258,6 +1270,10 @@ pub fn run() {
             live_rig::live_rig_set_output_open,
             live_rig::live_rig_set_dsp_block_meters,
             live_rig::live_rig_status,
+            live_rig::live_rig_set_tuner_active,
+            live_rig::live_rig_configure_tuner,
+            live_rig::live_rig_set_tuner_mute,
+            live_rig::live_rig_tuner_snapshot,
             live_rig::live_rig_list_drivers,
             live_rig::live_rig_get_os_input_gain,
             live_rig::live_rig_set_os_input_gain,

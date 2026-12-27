@@ -470,7 +470,7 @@ test.describe('Batch 2 Accessibility & Offline Icon Font Regression Gate', () =>
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await assertLocalMaterialSymbolsLoaded(page);
 
-    for (const tab of ['songs', 'tabs', 'rigs', 'scales'] as const) {
+    for (const tab of ['songs', 'tabs', 'rigs', 'scales', 'tuner'] as const) {
       await page.click(`[data-showcase-tab="${tab}"]`);
       await expect(page.locator(`[data-hero-mock="${tab}"]`)).toBeVisible();
       await assertAxeClean(page, `Landing showcase (${tab})`, {

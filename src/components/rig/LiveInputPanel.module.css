@@ -399,9 +399,13 @@
       gap: var(--space-2);
     }
 
-    .audioBtn {
+    .tunerBtn {
       order: 2;
       margin-inline-start: auto;
+    }
+
+    .audioBtn {
+      order: 2;
     }
 
     .meter {
@@ -467,6 +471,11 @@
       block-size: auto;
       min-block-size: max(2rem, var(--target-size));
     }
+  }
+
+  .tunerDrawer {
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border-subtle);
   }
 
   @media (prefers-reduced-motion: reduce) {

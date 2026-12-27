@@ -75,6 +75,10 @@ export interface NativeRigStatus {
   dspBlockCpuPercent?: number[];
   unsupportedPedals: string[];
   streamError?: string | null;
+  /** Latest detected raw-DI pitch when tuner tracking is active. */
+  pitch?: { midiNote: number; frequency: number; cents: number; clarity: number } | null;
+  /** True while Silent Tune mute is silencing wet rig output with the tuner tap active. */
+  tunerMuted?: boolean;
   osInputGain?: OsInputGainInfo | null;
 }
 

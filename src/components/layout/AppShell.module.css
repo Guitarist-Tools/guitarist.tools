@@ -411,6 +411,7 @@
   }
 
   .globalRigConfirmBtn,
+  .globalRigTunerBtn,
   .globalRigBypassBtn {
     display: inline-flex;
     align-items: center;
@@ -434,6 +435,42 @@
 
   .globalRigConfirmBtn:hover {
     background: var(--btn-primary-hover);
+  }
+
+  .globalRigTunerBtn {
+    border: 1px solid color-mix(in oklab, var(--text-muted) 75%, var(--surface-panel));
+    background: var(--surface-panel);
+    color: var(--text-primary);
+  }
+
+  .globalRigTunerBtn:hover,
+  .globalRigTunerBtnActive {
+    border-color: var(--accent-primary);
+    background: var(--accent-soft);
+    color: var(--accent-primary);
+  }
+
+  .globalRigTunerHost {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .globalRigTunerPopover {
+    position: fixed;
+    inset-block-start: calc(var(--safe-top) + 3.25rem);
+    inset-inline-end: max(var(--space-3), var(--safe-right));
+    inline-size: min(26rem, calc(100vw - var(--space-6)));
+    max-block-size: var(
+      --mobile-drawer-max-block-size,
+      calc(100dvh - var(--nav-mobile-height) - var(--safe-bottom) - 5rem)
+    );
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: calc(var(--z-nav) - 1);
+    border-radius: var(--radius-md);
+    background: var(--surface-panel);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-lg);
   }
 
   .globalRigBypassBtn {
@@ -464,6 +501,7 @@
     .globalRigInfo,
     .globalRigVolumeSlider,
     .globalRigConfirmBtn,
+    .globalRigTunerBtn,
     .globalRigBypassBtn {
       min-block-size: max(2.75rem, var(--target-size));
     }
@@ -501,6 +539,7 @@
     .globalRigInfo,
     .globalRigVolumeSlider,
     .globalRigConfirmBtn,
+    .globalRigTunerBtn,
     .globalRigBypassBtn {
       min-block-size: max(2rem, var(--target-size));
     }

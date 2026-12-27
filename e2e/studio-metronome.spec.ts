@@ -447,8 +447,11 @@ test('Studio keeps each tempo pair together on a monitor and in a narrow card', 
     if (width > 640) {
       const tunerBox = await tuner.boundingBox();
       if (!tunerBox) throw new Error('Missing tuner card');
-      if (width === 1440) expect(tunerBox.y).toBeCloseTo(bounds.y, 1);
-      if (width === 650) expect(tunerBox.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+      if (width === 1440 || width === 650) {
+        expect(tunerBox.x).toBeCloseTo(bounds.x, 1);
+        expect(tunerBox.width).toBeCloseTo(bounds.width, 1);
+        expect(tunerBox.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+      }
     }
     for (const button of [slower, faster, half, double]) {
       const textFits = await button.evaluate(element => {

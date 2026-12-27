@@ -109,23 +109,23 @@ impl KeyStore for FakeKeyStore {
 fn map_keyring_error_separates_permanent_unavailability_from_transient_failures() {
     let io_err = |msg| Box::new(std::io::Error::other(msg));
     assert_eq!(
-        map_keyring_error(keyring::Error::NoDefaultStore),
+        map_keyring_error(keyring_core::Error::NoDefaultStore),
         KeyStoreError::Unavailable
     );
     assert_eq!(
-        map_keyring_error(keyring::Error::NotSupportedByStore("none".to_owned())),
+        map_keyring_error(keyring_core::Error::NotSupportedByStore("none".to_owned())),
         KeyStoreError::Unavailable
     );
     assert_eq!(
-        map_keyring_error(keyring::Error::NoStorageAccess(io_err("locked"))),
+        map_keyring_error(keyring_core::Error::NoStorageAccess(io_err("locked"))),
         KeyStoreError::Failed
     );
     assert_eq!(
-        map_keyring_error(keyring::Error::PlatformFailure(io_err("cancelled"))),
+        map_keyring_error(keyring_core::Error::PlatformFailure(io_err("cancelled"))),
         KeyStoreError::Failed
     );
     assert_eq!(
-        map_keyring_error(keyring::Error::BadEncoding(b"secret\xff".to_vec())),
+        map_keyring_error(keyring_core::Error::BadEncoding(b"secret\xff".to_vec())),
         KeyStoreError::Failed
     );
 }

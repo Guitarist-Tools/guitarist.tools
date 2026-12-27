@@ -12,6 +12,10 @@ on:
         description: Build only an unsigned iPhone/iPad IPA for local signing
         type: boolean
         default: false
+      upload_testflight:
+        description: Build, sign, and upload iOS release archive to TestFlight
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -67,8 +71,118 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  upload-testflight:
+    name: Upload iOS Release to TestFlight
+    if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.upload_testflight) }}
+    runs-on: macos-latest
+    steps:
+      - name: Check App Store Connect credentials
+        id: creds
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          missing=()
+          [ -z "$APPLE_TEAM_ID" ] && missing+=(APPLE_TEAM_ID)
+          [ -z "$APPLE_API_KEY" ] && missing+=(APPLE_API_KEY)
+          [ -z "$APPLE_API_ISSUER" ] && missing+=(APPLE_API_ISSUER)
+          [ -z "$APPLE_API_KEY_P8" ] && missing+=(APPLE_API_KEY_P8)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::error::Missing required GitHub Actions secrets for TestFlight upload: ${missing[*]}"
+              exit 1
+            fi
+            echo "::notice::Skipping TestFlight upload — missing secrets: ${missing[*]}"
+            exit 0
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.creds.outputs.configured == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        if: steps.creds.outputs.configured == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Prepare Rust iOS target & Xcode project
+        if: steps.creds.outputs.configured == 'true'
+        run: |
+          rustup show active-toolchain
+          rustup target add aarch64-apple-ios
+          npm ci
+          brew install xcodegen
+          mkdir -p src-tauri/gen/apple/Externals src-tauri/gen/apple/assets
+          (cd src-tauri/gen/apple && xcodegen generate)
+
+      - name: Stage App Store Connect API key & optional signing certificate
+        if: steps.creds.outputs.configured == 'true'
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          CERT_P12_B64: ${{ secrets.APPLE_IOS_SIGNING_CERTIFICATE_P12 }}
+          CERT_P12_PASS: ${{ secrets.APPLE_IOS_SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          api_key="$(printf '%s' "$APPLE_API_KEY" | tr -d '[:space:]')"
+          if [[ ! "$api_key" =~ ^[A-Za-z0-9]+$ ]]; then
+            echo "::error::APPLE_API_KEY must be alphanumeric."
+            exit 1
+          fi
+          key_path="$RUNNER_TEMP/AuthKey_${api_key}.p8"
+          if [[ "$APPLE_API_KEY_P8" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$APPLE_API_KEY_P8" | tr -d '\r' > "$key_path"
+          else
+            printf '%s' "$APPLE_API_KEY_P8" | tr -d '[:space:]' | base64 --decode > "$key_path"
+          fi
+          grep -q "BEGIN PRIVATE KEY" "$key_path"
+          echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+
+          if [ -n "$CERT_P12_B64" ] && [ -n "$CERT_P12_PASS" ]; then
+            keychain_path="$RUNNER_TEMP/ios-signing.keychain-db"
+            keychain_pass="$(openssl rand -base64 24)"
+            echo "::add-mask::$keychain_pass"
+            p12_path="$RUNNER_TEMP/ios-signing.p12"
+            echo "IOS_SIGNING_KEYCHAIN=$keychain_path" >> "$GITHUB_ENV"
+            printf '%s' "$CERT_P12_B64" | tr -d '[:space:]' | base64 --decode > "$p12_path"
+            security create-keychain -p "$keychain_pass" "$keychain_path"
+            security set-keychain-settings -lut 21600 "$keychain_path"
+            security unlock-keychain -p "$keychain_pass" "$keychain_path"
+            security import "$p12_path" -P "$CERT_P12_PASS" -A -t cert -f pkcs12 -k "$keychain_path"
+            rm -f "$p12_path"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_pass" "$keychain_path"
+            security list-keychain -d user -s "$keychain_path" login.keychain-db
+            security find-identity -v -p codesigning "$keychain_path"
+          elif [ -n "$CERT_P12_B64" ] || [ -n "$CERT_P12_PASS" ]; then
+            echo "::error::Both APPLE_IOS_SIGNING_CERTIFICATE_P12 and APPLE_IOS_SIGNING_CERTIFICATE_PASSWORD must be set together."
+            exit 1
+          fi
+
+      - name: Archive & upload iOS release to TestFlight
+        if: steps.creds.outputs.configured == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: npm run tauri:ios:testflight
+
+      - name: Clean up temporary signing credentials
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/ios-signing.p12"
+          if [ -n "${IOS_SIGNING_KEYCHAIN:-}" ]; then
+            security delete-keychain "$IOS_SIGNING_KEYCHAIN" || true
+          fi
+
   build-ios:
-    if: ${{ !inputs.ios_ipa_only }}
+    if: ${{ !inputs.ios_ipa_only && !inputs.upload_testflight }}
     name: Build iOS App (CoreAudio Low-Latency)
     runs-on: macos-15
     steps:
@@ -108,7 +222,7 @@ jobs:
           if-no-files-found: error
 
   build-android:
-    if: ${{ !inputs.ios_ipa_only }}
+    if: ${{ !inputs.ios_ipa_only && !inputs.upload_testflight }}
     name: Build Android APK & AAB (AAudio Low-Latency)
     runs-on: ubuntu-latest
     steps:

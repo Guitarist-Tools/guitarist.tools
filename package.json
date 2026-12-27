@@ -32,6 +32,7 @@
     "tauri:ios:init": "node scripts/run-tauri.mjs ios init",
     "tauri:ios:dev": "node scripts/run-tauri.mjs ios dev",
     "tauri:ios:build": "node scripts/run-tauri.mjs ios build",
+    "tauri:ios:testflight": "node scripts/ios-testflight.mjs",
     "tauri:android:init": "node scripts/run-tauri.mjs android init",
     "tauri:android:dev": "node scripts/run-tauri.mjs android dev",
     "tauri:android:build": "node scripts/run-tauri.mjs android build",

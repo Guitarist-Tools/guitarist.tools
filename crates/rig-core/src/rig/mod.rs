@@ -16,7 +16,7 @@ pub mod ios_remoteio;
 #[cfg(target_os = "macos")]
 pub mod macos_coreaudio;
 #[cfg(target_os = "macos")]
-mod macos_coreaudio_hal;
+pub mod macos_coreaudio_hal;
 pub mod modulation;
 pub mod pedals;
 pub mod plugin_host;

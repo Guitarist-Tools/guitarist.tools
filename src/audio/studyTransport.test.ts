@@ -9,10 +9,13 @@ import { prepareVariations } from '../domain/studyVariations';
 import { blankTab } from '../domain/studyTab';
 import { withStudyGroups } from '../domain/studyMetronome';
 
-const output = vi.hoisted(() => ({ delay: 0 }));
+const output = vi.hoisted(() => ({
+  delay: 0,
+  customCtx: undefined as (() => unknown) | undefined,
+}));
 vi.mock('./audioContext', () => ({
   unlockAudioContextSynchronously: vi.fn(),
-  getSharedAudioContext: () => ({
+  getSharedAudioContext: () => output.customCtx ? output.customCtx() : ({
     get currentTime() { return Date.now() / 1000; },
     getOutputTimestamp: () => ({ contextTime: Date.now() / 1000 - output.delay, performanceTime: performance.now() }),
     createGain: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
@@ -38,6 +41,7 @@ const audibleFrom = (ms: number) => clicks().filter(([, bus, when]) =>
 describe('single study clock', () => {
   beforeEach(() => {
     output.delay = 0;
+    output.customCtx = undefined;
     vi.useFakeTimers({ now: 0 });
     vi.stubGlobal('window', { setInterval, clearInterval });
   });
@@ -460,5 +464,41 @@ describe('single study clock', () => {
     transport.setMix({ click: true, backing: true, metronome: { ...metronome, note: 'eighth' } });
     vi.advanceTimersByTime(1000);
     expect(clicks().length).toBe(callsAfterStop);
+  });
+
+  it('recovers in place onto a fresh shared AudioContext when the study clock stalls mid-playback', () => {
+    const clockState = { frozenAt: undefined as number | undefined, firstClosed: false };
+    const firstCtx = {
+      state: 'running',
+      destination: {},
+      get currentTime() { return clockState.frozenAt ?? Date.now() / 1000; },
+      close: vi.fn(async () => { clockState.firstClosed = true; firstCtx.state = 'closed'; }),
+      createGain: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+    };
+    const replacementCtx = {
+      state: 'running',
+      destination: {},
+      get currentTime() { return Date.now() / 1000; },
+      close: vi.fn(async () => {}),
+      createGain: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+    };
+    output.customCtx = () => (clockState.firstClosed ? replacementCtx : firstCtx);
+
+    const score = { ...study, countIn: 0, tab: blankTab(study, 'Meshuggah') };
+    const done = vi.fn();
+    const transport = playStudy(score, undefined, options, vi.fn(), done);
+    vi.advanceTimersByTime(600);
+    const clicksBeforeStall = clicks().length;
+    expect(clicksBeforeStall).toBeGreaterThanOrEqual(2);
+
+    // Freeze the first shared context: watchAudioClock trips after 750 ms, retires firstCtx,
+    // rebinds TabPlaybackEngine onto replacementCtx, and continues scheduling clicks & TAB columns.
+    clockState.frozenAt = firstCtx.currentTime;
+    vi.advanceTimersByTime(1800);
+    expect(firstCtx.close).toHaveBeenCalledOnce();
+    expect(tabAudio.startStudyPlayback).toHaveBeenLastCalledWith(replacementCtx);
+    expect(clicks().length).toBeGreaterThan(clicksBeforeStall + 1);
+    expect(done).not.toHaveBeenCalled();
+    transport.stop();
   });
 });

@@ -259,6 +259,48 @@ pub fn find_duplex_device_id_by_name(target_name: &str) -> Option<AudioDeviceID>
     })
 }
 
+/// Resolves the physical input and output CoreAudio `AudioDeviceID`s for `(in_name, out_name)`,
+/// preferring a single duplex `AudioDeviceID` when both names match and expose duplex channels.
+#[must_use]
+pub fn resolve_device_pair_ids(
+    in_name: &str,
+    out_name: &str,
+) -> (Option<AudioDeviceID>, Option<AudioDeviceID>) {
+    if in_name == out_name
+        && let Some(duplex_id) = find_duplex_device_id_by_name(in_name)
+    {
+        return (Some(duplex_id), Some(duplex_id));
+    }
+    (
+        find_device_id_for_direction(in_name, true),
+        find_device_id_for_direction(out_name, false),
+    )
+}
+
+/// Returns `true` when `in_name` and `out_name` resolve to distinct physical CoreAudio devices.
+#[must_use]
+pub fn are_distinct_physical_devices(in_name: &str, out_name: &str) -> bool {
+    match resolve_device_pair_ids(in_name, out_name) {
+        (Some(in_id), Some(out_id)) => in_id != out_id,
+        _ => in_name != out_name,
+    }
+}
+
+/// Snapshots the pre-stream `kAudioDevicePropertyBufferFrameSize` of the resolved input and output
+/// CoreAudio devices so `cpal` or HAL fixed-buffer mutations restore automatically on drop.
+#[must_use]
+pub fn capture_device_pair_buffer_guard(in_name: &str, out_name: &str) -> BufferFrameSizeGuard {
+    let mut guard = BufferFrameSizeGuard::new();
+    let (in_id, out_id) = resolve_device_pair_ids(in_name, out_name);
+    if let Some(id) = in_id {
+        guard.capture(id);
+    }
+    if let Some(id) = out_id {
+        guard.capture(id);
+    }
+    guard
+}
+
 pub fn get_device_streams(device_id: AudioDeviceID, is_input: bool) -> Vec<AudioObjectID> {
     let scope = if is_input {
         kAudioObjectPropertyScopeInput
@@ -389,6 +431,7 @@ pub fn verify_f32_virtual_format(device_id: AudioDeviceID, is_input: bool) -> bo
 }
 
 /// Minimum buffer size requested on a separate physical output device in split-device mode.
+///
 /// Matches Web Audio's 128-frame render quantum (~2.67 ms at 48 kHz) so macOS `WKWebView` /
 /// `WebKit.GPU` song playback sharing that output device does not starve or go silent.
 pub const SPLIT_OUTPUT_MIN_BUFFER_FRAMES: u32 = 128;

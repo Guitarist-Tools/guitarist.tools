@@ -1,5 +1,6 @@
 import { deriveAudioInputConfig, type AudioInputDspConfig } from '../domain/dspConfig';
 import { getSharedAudioContext } from './audioContext';
+import { acquireAudioInputLease } from './playbackClock';
 import { selectChannelBuffer, type WebInputChannelMode } from './channelSelection';
 import { detectDecimatedGuitarPitch, SpectralFluxOnsetDetector } from './harmonicComb';
 import {
@@ -82,6 +83,7 @@ export class TunerEngine {
   private dspConfig: AudioInputDspConfig = deriveAudioInputConfig('guitar');
   private fluxDetector: SpectralFluxOnsetDetector | null = null;
   private cleanupLoop: (() => void) | null = null;
+  private releaseInputLease: (() => void) | null = null;
   private activeLeases = 0;
   private connectEpoch = 0;
 
@@ -177,6 +179,7 @@ export class TunerEngine {
         acquired.trackChannelCount ?? localSource.channelCount ?? 1,
       );
       this.attachChannelAnalysers(ctx, localSource, detectedChannelCount);
+      this.releaseInputLease = acquireAudioInputLease(ctx);
       this.stream = activeStream;
       this.source = localSource;
 
@@ -361,6 +364,8 @@ export class TunerEngine {
   private teardown(): void {
     this.cleanupLoop?.();
     this.cleanupLoop = null;
+    this.releaseInputLease?.();
+    this.releaseInputLease = null;
     stopMediaStream(this.stream);
     this.stream = null;
     disconnectAudioNode(this.splitter);

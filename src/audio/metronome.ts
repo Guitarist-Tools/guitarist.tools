@@ -4,7 +4,7 @@ import {
   type StudioMetronomePattern, type StudioPulse,
 } from '../domain/studioMetronome';
 import { getSharedAudioContext, unlockAudioContextSynchronously } from './audioContext';
-import { audioOutputTime, OutputCues, watchAudioClock } from './playbackClock';
+import { audioOutputTime, OutputCues, retireStalledAudioContext, watchAudioClock } from './playbackClock';
 import { acquirePlaybackOutput, releasePlaybackOutput } from './playbackOutput';
 import { triggerMetronomeClick } from './clickSynth';
 
@@ -68,6 +68,7 @@ export class MetronomeEngine {
   private outputBus: GainNode | null = null;
   private stalled?: () => boolean;
   private retried = false;
+  private healthyAfter = Infinity;
   private currentTick = 0;
   private barIndex = 0;
   private barStartAudioTime = 0;
@@ -142,6 +143,7 @@ export class MetronomeEngine {
     this.refreshStudioBar();
     this.nextNoteTime = this.audioContext.currentTime + 0.06;
     this.barStartAudioTime = this.nextNoteTime;
+    this.healthyAfter = this.nextNoteTime + 0.25;
     this.scheduleLoop();
     return this.barStartAudioTime;
   }
@@ -172,6 +174,7 @@ export class MetronomeEngine {
       this.outputBus = null;
     }
     this.stalled = undefined;
+    this.healthyAfter = Infinity;
     releasePlaybackOutput(this, stalled);
   }
 
@@ -235,8 +238,10 @@ export class MetronomeEngine {
   private scheduleLoop(): void {
     if (!this.isPlaying || !this.audioContext) return;
     if (this.stalled?.()) {
+      const stalledCtx = this.audioContext;
       this.clearOutput(true);
-      if (!this.onStep && !this.retried) {
+      const canRecoverShared = !this.onStep || retireStalledAudioContext(stalledCtx);
+      if (canRecoverShared && !this.retried) {
         this.retried = true;
         try {
           this.startClock();
@@ -247,6 +252,9 @@ export class MetronomeEngine {
       }
       this.stop();
       return;
+    }
+    if (this.retried && this.audioContext.currentTime >= this.healthyAfter) {
+      this.retried = false;
     }
     // A backgrounded timer can miss an entire passage. Never play queued beats in a burst.
     if (this.nextNoteTime < this.audioContext.currentTime - SCHEDULE_AHEAD_SEC) {

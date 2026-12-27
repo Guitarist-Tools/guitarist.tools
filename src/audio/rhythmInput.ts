@@ -1,6 +1,7 @@
 import { getSharedAudioContext } from './audioContext';
 import { selectChannelBuffer, type WebInputChannelMode } from './channelSelection';
 import { ONSET_WORKLET_SOURCE } from './onsetWorkletSource';
+import { acquireAudioInputLease } from './playbackClock';
 import {
   acquirePreferredAudioStream,
   disconnectAudioNode,
@@ -107,6 +108,7 @@ export class RhythmInputEngine {
   private fallbackSplitter: ChannelSplitterNode | null = null;
   private fallbackAnalysers: AnalyserNode[] = [];
   private cleanupLoop: (() => void) | null = null;
+  private releaseInputLease: (() => void) | null = null;
   private workletLoadedCtx: WeakSet<AudioContext> = new WeakSet();
   private minDebounceSec = 0.045;
   private onsetProfile: 'guitar' | 'bass' = 'guitar';
@@ -194,6 +196,7 @@ export class RhythmInputEngine {
         return;
       }
 
+      this.releaseInputLease = acquireAudioInputLease(ctx);
       this.stream = activeStream;
       this.source = localSource;
       if (!usedWorklet) {
@@ -356,6 +359,8 @@ export class RhythmInputEngine {
   private teardown(): void {
     this.cleanupLoop?.();
     this.cleanupLoop = null;
+    this.releaseInputLease?.();
+    this.releaseInputLease = null;
     disposeWorkletNode(this.workletNode, this.silentGain);
     this.workletNode = null;
     this.silentGain = null;

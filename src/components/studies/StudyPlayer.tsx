@@ -1469,7 +1469,6 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           loopEnabled={looping}
           loopRange={effectiveLoopRange}
           isPlaying={isPlaying}
-          contained={Boolean(preview)}
           readerScrollRef={readerTabId ? readerScrollRef : undefined}
           headerTools={notes}
           onLoopRangeChange={handleLoopRangeChange}

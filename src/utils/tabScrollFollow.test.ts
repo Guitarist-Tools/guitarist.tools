@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { computeLookaheadScrollTop } from './tabScrollFollow';
+import {
+  computeLookaheadScrollTop,
+  findEffectiveVerticalScroller,
+  measureWindowTabReadingBand,
+} from './tabScrollFollow';
 
 describe('computeLookaheadScrollTop', () => {
   it('scrolls active system to top of reading band when the next system is cut off at the bottom', () => {
@@ -107,5 +111,161 @@ describe('computeLookaheadScrollTop', () => {
     });
 
     expect(target).toBeNull();
+  });
+});
+
+describe('measureWindowTabReadingBand', () => {
+  it('clears a visible sticky study toolbar and skips hidden keep-alive toolbars', () => {
+    const hiddenHost = {
+      getBoundingClientRect: () => ({ top: 0, bottom: 0, height: 0 }),
+    } as unknown as HTMLElement;
+    const visibleHost = {
+      getBoundingClientRect: () => ({ top: 59, bottom: 148, height: 89 }),
+    } as unknown as HTMLElement;
+    const studyWrapper = {
+      parentElement: null,
+      querySelectorAll: (selector: string) =>
+        selector === '[data-study-sticky-host="true"]' ? [hiddenHost, visibleHost] : [],
+    } as unknown as HTMLElement;
+    const scoreCard = {
+      parentElement: studyWrapper,
+      querySelectorAll: () => [],
+    } as unknown as HTMLElement;
+    const viewport = {
+      parentElement: scoreCard,
+      querySelectorAll: () => [],
+    } as unknown as HTMLElement;
+    const surface = {
+      parentElement: viewport,
+    } as unknown as HTMLElement;
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { innerHeight: 852 },
+    });
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        querySelector: (selector: string) =>
+          selector === 'nav[data-mobile-nav="true"]'
+            ? { getBoundingClientRect: () => ({ top: 778, bottom: 852, height: 74 }) }
+            : null,
+        querySelectorAll: () => [],
+      },
+    });
+    try {
+      const band = measureWindowTabReadingBand(surface);
+      expect(band.topClearance).toBe(160);
+      expect(band.bottomEdge).toBe(762);
+    } finally {
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: prevWindow });
+      Object.defineProperty(globalThis, 'document', { configurable: true, value: prevDocument });
+    }
+  });
+});
+
+describe('findEffectiveVerticalScroller', () => {
+  function runWithComputedStyle(
+    stylesByEl: Map<HTMLElement, Partial<CSSStyleDeclaration>>,
+    fn: () => void,
+  ) {
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        getComputedStyle: (el: HTMLElement) => ({
+          overflowY: 'visible',
+          maxHeight: 'none',
+          ...stylesByEl.get(el),
+        }),
+      },
+    });
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: { body: {}, documentElement: {} },
+    });
+    try {
+      fn();
+    } finally {
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: prevWindow });
+      Object.defineProperty(globalThis, 'document', { configurable: true, value: prevDocument });
+    }
+  }
+
+  it('skips data-scroll-flow="page" viewports and returns null for full-page exercise tabs', () => {
+    const scoreCard = { parentElement: null, dataset: {}, scrollHeight: 1200, clientHeight: 1200 } as unknown as HTMLElement;
+    const viewport = {
+      parentElement: scoreCard,
+      dataset: { tabScrollViewport: 'true', scrollFlow: 'page' },
+      scrollHeight: 1200,
+      clientHeight: 1200,
+    } as unknown as HTMLElement;
+    const root = { parentElement: viewport, dataset: {} } as unknown as HTMLElement;
+
+    const styles = new Map<HTMLElement, Partial<CSSStyleDeclaration>>([
+      [viewport, { overflowY: 'auto', maxHeight: 'none' }],
+      [scoreCard, { overflowY: 'hidden', maxHeight: 'none' }],
+    ]);
+    runWithComputedStyle(styles, () => {
+      expect(findEffectiveVerticalScroller(root)).toBeNull();
+    });
+  });
+
+  it('detects a closed ModalDialog data-contained="true" viewport even with 0x0 pre-showModal geometry', () => {
+    const modalViewport = {
+      parentElement: null,
+      dataset: { tabScrollViewport: 'true', contained: 'true' },
+      scrollHeight: 0,
+      clientHeight: 0,
+    } as unknown as HTMLElement;
+    const root = { parentElement: modalViewport, dataset: {} } as unknown as HTMLElement;
+
+    const styles = new Map<HTMLElement, Partial<CSSStyleDeclaration>>([
+      [modalViewport, { overflowY: 'auto', maxHeight: 'none' }],
+    ]);
+    runWithComputedStyle(styles, () => {
+      expect(findEffectiveVerticalScroller(root)).toBe(modalViewport);
+    });
+  });
+
+  it('returns desktop StudyEditor .preview when maxHeight is constrained and null on mobile when unconstrained', () => {
+    const previewAside = {
+      parentElement: null,
+      dataset: {},
+      scrollHeight: 600,
+      clientHeight: 600,
+    } as unknown as HTMLElement;
+    const viewport = {
+      parentElement: previewAside,
+      dataset: { tabScrollViewport: 'true', scrollFlow: 'page' },
+      scrollHeight: 600,
+      clientHeight: 600,
+    } as unknown as HTMLElement;
+    const root = { parentElement: viewport, dataset: {} } as unknown as HTMLElement;
+
+    // Desktop: .preview has finite max-height and overflow: auto
+    runWithComputedStyle(
+      new Map([
+        [viewport, { overflowY: 'auto', maxHeight: 'none' }],
+        [previewAside, { overflowY: 'auto', maxHeight: '760px' }],
+      ]),
+      () => {
+        expect(findEffectiveVerticalScroller(root)).toBe(previewAside);
+      },
+    );
+
+    // Mobile: .preview has max-block-size: none and no vertical overflow
+    runWithComputedStyle(
+      new Map([
+        [viewport, { overflowY: 'auto', maxHeight: 'none' }],
+        [previewAside, { overflowY: 'auto', maxHeight: 'none' }],
+      ]),
+      () => {
+        expect(findEffectiveVerticalScroller(root)).toBeNull();
+      },
+    );
   });
 });

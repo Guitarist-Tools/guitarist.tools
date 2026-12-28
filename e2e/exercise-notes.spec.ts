@@ -46,10 +46,10 @@ test('notes follow a linked exercise across playback, reload and a routine witho
   const errors = attachErrorWatchers(page);
   const { notes, button, workout, row } = await openScore(page);
   const sheet = page.locator('[data-tab-scroll-viewport="true"]').first();
-  const height = () => sheet.evaluate(el => el.clientHeight);
-  const originalHeight = await height();
+  const top = () => sheet.evaluate(el => Math.round(el.getBoundingClientRect().top));
+  const originalTop = await top();
   await button('Description').click();
-  await expect.poll(height).toBeGreaterThan(originalHeight);
+  await expect.poll(top).toBeLessThan(originalTop);
   await button('Notes').click();
   await button('Play').click();
   await notes.pressSequentially('Start at 80');
@@ -78,21 +78,26 @@ test('notes follow a linked exercise across playback, reload and a routine witho
   errors.assertClean();
 });
 
-test('opening a panel adjusts score viewport height without resetting manual scroll', async ({ page }) => {
+test('opening a panel shifts full-page score cleanly without creating a nested box or resetting manual scroll', async ({ page }) => {
   const { button } = await openScore(page);
   const sheet = page.locator('[data-tab-scroll-viewport="true"]').first();
-  const height = await sheet.evaluate(node => node.clientHeight);
+  await expect(sheet).toHaveAttribute('data-scroll-flow', 'page');
+  const docTop = () => sheet.evaluate(node => Math.round(node.getBoundingClientRect().top + window.scrollY));
+  const closedDocTop = await docTop();
   await button('Notes').click();
-  await expect.poll(() => sheet.evaluate(node => node.clientHeight)).toBeLessThan(height);
-  const manual = await sheet.evaluate(node => {
-    node.scrollTop = 96;
-    return node.scrollTop;
+  await expect.poll(docTop).toBeGreaterThan(closedDocTop);
+  const openDocTop = await docTop();
+  const manual = await page.evaluate(() => {
+    window.scrollTo({ top: 24, behavior: 'instant' });
+    return Math.round(window.scrollY);
   });
+  expect(manual).toBe(24);
   await button('Notes').click();
-  await expect.poll(() => sheet.evaluate(node => node.clientHeight)).toBe(height);
+  await expect.poll(docTop).toBe(closedDocTop);
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(manual);
   await button('Notes').click();
-  await expect.poll(() => sheet.evaluate(node => node.clientHeight)).toBeLessThan(height);
-  expect(await sheet.evaluate(node => node.scrollTop)).toBe(manual);
+  await expect.poll(docTop).toBe(openDocTop);
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(manual);
 });
 
 test.describe('touch', () => {

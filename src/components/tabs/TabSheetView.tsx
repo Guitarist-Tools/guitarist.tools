@@ -34,7 +34,12 @@ import {
 } from '../../audio/guitarSynth';
 import { formatNoteFretGlyph } from '../../domain/tabArticulationGeometry';
 import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
-import { computeLookaheadScrollTop, scrollTabSystemWithLookahead } from '../../utils/tabScrollFollow';
+import {
+  computeLookaheadScrollTop,
+  findEffectiveVerticalScroller,
+  measureWindowTabReadingBand,
+  scrollTabSystemWithLookahead,
+} from '../../utils/tabScrollFollow';
 import { adjustTabLoopRangeByKey, getLoopSliderMetrics } from './tabLoopKeyboard';
 import { TabArticulationOverlay } from './TabArticulationOverlay';
 import { TabRhythmSvg } from './TabRhythmSvg';
@@ -43,6 +48,26 @@ import styles from './TabPlayer.module.css';
 const LOOP_DRAG_THRESHOLD_PX = 6;
 const SHEET_BASE_ROW_HEIGHT_PX = 15.2; // matches --staff-row: 0.95rem
 const SHEET_STAFF_PADDING_X_PX = 2; // matches padding-inline: 0.12rem
+
+function getSheetTopInScroller(root: HTMLElement, scroller: HTMLElement): number {
+  return Math.max(0, scroller.scrollTop + root.getBoundingClientRect().top - scroller.getBoundingClientRect().top);
+}
+
+function getSheetViewportMetrics(root: HTMLElement | null, scroller: HTMLElement | null) {
+  if (scroller && root) {
+    const rRect = root.getBoundingClientRect();
+    const sRect = scroller.getBoundingClientRect();
+    return {
+      scrollTop: Math.max(0, sRect.top - rRect.top),
+      viewportHeight: scroller.clientHeight || window.innerHeight || 472,
+    };
+  }
+  const rRect = root?.getBoundingClientRect();
+  return {
+    scrollTop: rRect ? Math.max(0, -rRect.top) : 0,
+    viewportHeight: (typeof window !== 'undefined' ? window.innerHeight : 0) || 472,
+  };
+}
 
 interface TabSheetViewProps {
   scoreView?: TabScoreView;
@@ -1245,31 +1270,73 @@ export const TabSheetView = memo(function TabSheetView({
   // A stopped cursor normally allows free scrolling. An explicit transport command
   // should reveal its destination even when that system is no longer mounted.
   useImperativeHandle(revealBarRef, () => (barIndex) => {
-    const scroller = sheetRef.current?.closest<HTMLElement>('[data-tab-scroll-viewport]');
+    const root = sheetRef.current;
     const system = barToSystemIdx.get(barIndex);
-    if (!scroller || system === undefined) return;
-    const row = sheetRef.current?.querySelector<HTMLElement>(`[data-system-idx="${system}"]`);
-    const top = row
-      ? scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
-      : virtualLayout?.offsets[system] ?? 0;
-    scroller.scrollTop = system === 0 ? 0 : Math.max(0, top - 8);
+    if (!root || system === undefined) return;
+    const scroller = findEffectiveVerticalScroller(root);
+    const row = root.querySelector<HTMLElement>(`[data-system-idx="${system}"]`);
+    if (scroller) {
+      const top = row
+        ? scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+        : getSheetTopInScroller(root, scroller) + (virtualLayout?.offsets[system] ?? 0);
+      scroller.scrollTop = system === 0 ? 0 : Math.max(0, top - 8);
+      return;
+    }
+    const { topClearance } = measureWindowTabReadingBand(root);
+    const currentScrollY = window.scrollY ?? 0;
+    const targetY =
+      system === 0
+        ? 0
+        : row
+          ? Math.max(0, currentScrollY + row.getBoundingClientRect().top - topClearance)
+          : Math.max(
+              0,
+              currentScrollY +
+                root.getBoundingClientRect().top +
+                (virtualLayout?.offsets[system] ?? 0) -
+                topClearance,
+            );
+    window.scrollTo({ top: targetY, behavior: 'instant' });
   }, [barToSystemIdx, virtualLayout]);
 
   useEffect(() => {
     virtualRangeRef.current = { startIdx: renderStart, endIdx: renderEnd };
   }, [renderStart, renderEnd]);
 
-  // Keep only visible + overscan system rows mounted inside scroll viewports so 200+ bar
-  // Synced Tabs stay ~3k DOM nodes instead of 30k+ and resize/re-pack in <15ms.
+  // Keep only visible + overscan system rows mounted across both nested scroll viewports and
+  // full-page scroll so 200+ bar scores stay ~3k DOM nodes instead of 30k+ and resize in <15ms.
   useEffect(() => {
     if (!shouldVirtualize || !virtualLayout) return;
     const root = sheetRef.current;
-    const scroller = (root?.closest('[data-tab-scroll-viewport]') as HTMLElement | null) ?? null;
-    if (!scroller) return;
+    if (!root) return;
+
+    let scrollTarget: HTMLElement | Window = findEffectiveVerticalScroller(root) ?? window;
+    let scrollRaf: number | null = null;
+    let pendingForce = false;
+
+    const scheduleCommit = (force: boolean) => {
+      pendingForce = pendingForce || force;
+      if (scrollRaf !== null) return;
+      scrollRaf = window.requestAnimationFrame(() => {
+        scrollRaf = null;
+        const shouldForce = pendingForce;
+        pendingForce = false;
+        commitWindow(shouldForce);
+      });
+    };
+
+    const onScroll = () => scheduleCommit(false);
+    const onResize = () => scheduleCommit(true);
 
     const commitWindow = (force: boolean) => {
-      const scrollTop = scroller.scrollTop;
-      const viewportHeight = scroller.clientHeight || 472;
+      const currentScroller = findEffectiveVerticalScroller(root);
+      const nextTarget: HTMLElement | Window = currentScroller ?? window;
+      if (nextTarget !== scrollTarget) {
+        scrollTarget.removeEventListener('scroll', onScroll);
+        scrollTarget = nextTarget;
+        scrollTarget.addEventListener('scroll', onScroll, { passive: true });
+      }
+      const { scrollTop, viewportHeight } = getSheetViewportMetrics(root, currentScroller);
       const cur = virtualRangeRef.current;
       if (
         !force &&
@@ -1308,18 +1375,11 @@ export const TabSheetView = memo(function TabSheetView({
 
     commitWindow(true);
 
-    let scrollRaf: number | null = null;
-    const onScroll = () => {
-      if (scrollRaf !== null) return;
-      scrollRaf = window.requestAnimationFrame(() => {
-        scrollRaf = null;
-        commitWindow(false);
-      });
-    };
-
-    scroller.addEventListener('scroll', onScroll, { passive: true });
+    scrollTarget.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
     return () => {
-      scroller.removeEventListener('scroll', onScroll);
+      scrollTarget.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onResize);
       if (scrollRaf !== null) window.cancelAnimationFrame(scrollRaf);
     };
   }, [shouldVirtualize, virtualLayout, resolveSystemIdxForPos]);
@@ -1347,7 +1407,7 @@ export const TabSheetView = memo(function TabSheetView({
       systemElByIdx.set(Number(node.dataset.systemIdx), node);
     }
 
-    const scroller = root.closest('[data-tab-scroll-viewport]') as HTMLElement | null;
+    const scroller = findEffectiveVerticalScroller(root);
     let activeLanes: HTMLElement[] = [];
     let activeFrets: HTMLElement[] = [];
     let activeStaffs: HTMLElement[] = [];
@@ -1506,15 +1566,33 @@ export const TabSheetView = memo(function TabSheetView({
       ) {
         clearHighlight();
         const targetTop = Math.max(0, (virtualLayout.offsets[nextSysIdx] ?? 0) - 8);
-        if (autoScrollMode === 'container-top' && scroller && activePlaying) {
-          if (Math.abs(scroller.scrollTop - targetTop) >= 4) {
-            scroller.scrollTop = targetTop;
+        if (autoScrollMode === 'container-top' && activePlaying) {
+          if (scroller) {
+            const scrollerTargetTop = Math.max(
+              0,
+              getSheetTopInScroller(root, scroller) + (virtualLayout.offsets[nextSysIdx] ?? 0) - 8,
+            );
+            if (Math.abs(scroller.scrollTop - scrollerTargetTop) >= 4) {
+              scroller.scrollTop = scrollerTargetTop;
+            }
+          } else {
+            const { topClearance } = measureWindowTabReadingBand(root);
+            const currentScrollY = window.scrollY ?? 0;
+            const sheetDocTop = currentScrollY + root.getBoundingClientRect().top;
+            const targetScrollY = Math.max(
+              0,
+              sheetDocTop + (virtualLayout.offsets[nextSysIdx] ?? 0) - topClearance,
+            );
+            if (Math.abs(currentScrollY - targetScrollY) >= 4) {
+              window.scrollTo({ top: targetScrollY, behavior: 'instant' });
+            }
           }
         }
+        const metrics = getSheetViewportMetrics(root, scroller);
         const nextWin = computeVirtualSystemWindow({
           layout: virtualLayout,
-          scrollTop: scroller && !activePlaying ? scroller.scrollTop : targetTop,
-          viewportHeight: scroller?.clientHeight || 472,
+          scrollTop: !activePlaying ? metrics.scrollTop : targetTop,
+          viewportHeight: metrics.viewportHeight,
           overscanAbove: 3,
           overscanBelow: 5,
           pinnedSystemIdx: nextSysIdx,
@@ -1614,7 +1692,7 @@ export const TabSheetView = memo(function TabSheetView({
     const hasNextSystem = activeSystemIdx < systems.length - 1;
     const scroller =
       autoScrollMode === 'container-top'
-        ? (el.closest('[data-tab-scroll-viewport]') as HTMLElement | null)
+        ? findEffectiveVerticalScroller(sheetRef.current)
         : null;
     scrollTabSystemWithLookahead(el, sheetRef.current, {
       scroller,
@@ -1633,7 +1711,8 @@ export const TabSheetView = memo(function TabSheetView({
       const isTouch = Boolean(options?.isTouch);
 
       const root = sheetRef.current;
-      const scrollerEl = (root?.closest('[data-tab-scroll-viewport]') as HTMLElement | null) ?? null;
+      const scrollerEl = findEffectiveVerticalScroller(root);
+      const scrollEventTarget: HTMLElement | Window = scrollerEl ?? window;
       dragScrollerRef.current = scrollerEl;
 
       const AUTO_SCROLL_EDGE_PX = 36;
@@ -1662,17 +1741,29 @@ export const TabSheetView = memo(function TabSheetView({
 
         const scroller = dragScrollerRef.current;
         let shouldContinueScroll = false;
-        if (scroller && hasDraggedRef.current) {
-          const sRect = scroller.getBoundingClientRect();
-          if (
-            pt.y > sRect.bottom - AUTO_SCROLL_EDGE_PX &&
-            scroller.scrollTop < scroller.scrollHeight - scroller.clientHeight
-          ) {
-            scroller.scrollTop += AUTO_SCROLL_STEP_PX;
-            shouldContinueScroll = true;
-          } else if (pt.y < sRect.top + AUTO_SCROLL_EDGE_PX && scroller.scrollTop > 0) {
-            scroller.scrollTop = Math.max(0, scroller.scrollTop - AUTO_SCROLL_STEP_PX);
-            shouldContinueScroll = true;
+        if (hasDraggedRef.current) {
+          if (scroller) {
+            const sRect = scroller.getBoundingClientRect();
+            if (
+              pt.y > sRect.bottom - AUTO_SCROLL_EDGE_PX &&
+              scroller.scrollTop < scroller.scrollHeight - scroller.clientHeight
+            ) {
+              scroller.scrollTop += AUTO_SCROLL_STEP_PX;
+              shouldContinueScroll = true;
+            } else if (pt.y < sRect.top + AUTO_SCROLL_EDGE_PX && scroller.scrollTop > 0) {
+              scroller.scrollTop = Math.max(0, scroller.scrollTop - AUTO_SCROLL_STEP_PX);
+              shouldContinueScroll = true;
+            }
+          } else {
+            const { topClearance, bottomEdge } = measureWindowTabReadingBand(activeRoot);
+            const maxScrollY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+            if (pt.y > bottomEdge - AUTO_SCROLL_EDGE_PX && window.scrollY < maxScrollY) {
+              window.scrollBy(0, AUTO_SCROLL_STEP_PX);
+              shouldContinueScroll = true;
+            } else if (pt.y < topClearance + AUTO_SCROLL_EDGE_PX && window.scrollY > 0) {
+              window.scrollBy(0, -AUTO_SCROLL_STEP_PX);
+              shouldContinueScroll = true;
+            }
           }
         }
 
@@ -1757,7 +1848,7 @@ export const TabSheetView = memo(function TabSheetView({
         handleEl?.removeEventListener('touchmove', onTouchMove);
         handleEl?.removeEventListener('touchend', onHandleTouchEnd);
         handleEl?.removeEventListener('touchcancel', onHandleTouchCancel);
-        scrollerEl?.removeEventListener('scroll', onScrollerScroll);
+        scrollEventTarget.removeEventListener('scroll', onScrollerScroll);
         dragCleanupRef.current = null;
       };
 
@@ -1814,7 +1905,7 @@ export const TabSheetView = memo(function TabSheetView({
       handleEl?.addEventListener('touchmove', onTouchMove, { passive: false });
       handleEl?.addEventListener('touchend', onHandleTouchEnd);
       handleEl?.addEventListener('touchcancel', onHandleTouchCancel);
-      scrollerEl?.addEventListener('scroll', onScrollerScroll, { passive: true });
+      scrollEventTarget.addEventListener('scroll', onScrollerScroll, { passive: true });
     },
     [],
   );
@@ -1898,16 +1989,26 @@ export const TabSheetView = memo(function TabSheetView({
       if (shouldVirtualize && virtualLayout && targetSysIdx >= 0) {
         const cur = virtualRangeRef.current;
         if (targetSysIdx < cur.startIdx || targetSysIdx > cur.endIdx) {
-          const scroller =
-            (sheetRef.current?.closest('[data-tab-scroll-viewport]') as HTMLElement | null) ?? null;
+          const root = sheetRef.current;
+          const scroller = findEffectiveVerticalScroller(root);
           const targetTop = Math.max(0, (virtualLayout.offsets[targetSysIdx] ?? 0) - 8);
-          if (scroller) {
-            scroller.scrollTop = targetTop;
+          if (scroller && root) {
+            scroller.scrollTop = Math.max(
+              0,
+              getSheetTopInScroller(root, scroller) + (virtualLayout.offsets[targetSysIdx] ?? 0) - 8,
+            );
+          } else if (root) {
+            const { topClearance } = measureWindowTabReadingBand(root);
+            const sheetDocTop = (window.scrollY ?? 0) + root.getBoundingClientRect().top;
+            window.scrollTo({
+              top: Math.max(0, sheetDocTop + (virtualLayout.offsets[targetSysIdx] ?? 0) - topClearance),
+              behavior: 'instant',
+            });
           }
           const nextWin = computeVirtualSystemWindow({
             layout: virtualLayout,
             scrollTop: targetTop,
-            viewportHeight: scroller?.clientHeight || 472,
+            viewportHeight: scroller?.clientHeight || window.innerHeight || 472,
             overscanAbove: 3,
             overscanBelow: 5,
             pinnedSystemIdx: targetSysIdx,

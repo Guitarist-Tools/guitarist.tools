@@ -11,10 +11,11 @@ test('exercise tempo, multipliers and nudges stay separate on narrow touch scree
       version: 2, workspaceMode: { instrument: 'guitar', profile: 'advanced' },
     }));
   });
-  await gotoAppRoute(page, '#/exercises?tab=study-guitar-articulation');
+  await gotoAppRoute(page, '#/exercises?tab=study-guitar-displacement');
   await page.getByRole('button', { name: 'Controls', exact: true }).tap();
   const tempo = page.getByRole('spinbutton', { name: 'Tempo (BPM) · 1/4' });
   await expect(tempo).toBeVisible();
+  await expect(page.locator('[data-study-controls-drawer] input[type="range"]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Metronome', exact: true }).tap();
   for (const width of [450, 393, 320]) {
     await page.setViewportSize({ width, height: 852 });
@@ -39,7 +40,7 @@ test('exercise tempo, multipliers and nudges stay separate on narrow touch scree
     await tempo.press('Enter');
     await page.getByRole('button', { name: 'Increase tempo by 5 BPM', exact: true }).tap();
     await expect(tempo).toHaveValue('140');
-    await expect(page.locator('[data-study-controls-drawer] input[type="range"]')).toHaveAttribute('aria-valuetext', /140 BPM$/);
+    await expect(page.getByRole('button', { name: 'Log 140', exact: true })).toBeVisible();
   }
   errors.assertClean();
 });

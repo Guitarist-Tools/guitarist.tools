@@ -105,9 +105,15 @@ test('Tabs Exercise uses engraved TabSheetView sizing, Tabs-UI looping handles, 
   await stopBtn.click();
   await expect(page.locator('[data-playhead="true"]')).toHaveCount(0);
 
-  // Tempo input exposes BPM in accessible name and renders inline SVG (no SMP tofu characters).
-  const tempoInput = page.getByRole('spinbutton', { name: /Tempo \(BPM\)/ });
-  await expect(tempoInput).toBeVisible();
+  // Tab exercises use the unified Speed slider with live SVG beat-note BPM readout (no duplicate BPM spinbutton).
+  const speedSlider = page.getByRole('slider', { name: 'Speed' });
+  await expect(speedSlider).toBeVisible();
+  await expect(speedSlider).toHaveAttribute('aria-valuetext', /100 percent.*BPM/);
+  await expect(page.getByRole('spinbutton', { name: /Tempo \(BPM\)/ })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Metronome tempo' })).toHaveCount(0);
+  await page.getByRole('button', { name: '75%', exact: true }).click();
+  await expect(speedSlider).toHaveAttribute('aria-valuetext', /75 percent.*BPM/);
+  await page.getByRole('button', { name: '100%', exact: true }).click();
 
   // Toggling Loop off then on activates draggable start & end loop handles on TabSheetView.
   await loopBtn.click();

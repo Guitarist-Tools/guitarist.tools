@@ -76,6 +76,31 @@ export function BeatNoteIcon({ base, dotted }: BeatNoteSpec) {
   );
 }
 
+interface ReadoutProps {
+  readonly beat: Fraction;
+  readonly bpm: number;
+  readonly className?: string;
+}
+
+/**
+ * Passive live tempo readout displaying the score's beat unit as a crisp SVG
+ * note icon alongside the effective rounded BPM (e.g. `♩ = 88 BPM`).
+ */
+export const StudyTempoReadout = memo(function StudyTempoReadout({ beat, bpm, className }: ReadoutProps) {
+  const [n, d] = beat;
+  const noteSpec = BEAT_NOTE_MAP.get(n / d);
+  return (
+    <span className={className} aria-hidden="true">
+      <span className={styles.tempoMark}>
+        {noteSpec ? <BeatNoteIcon base={noteSpec.base} dotted={noteSpec.dotted} /> : `${n}/${d}`}
+        <span>=</span>
+      </span>
+      <span className="mono-tabular">{Math.round(bpm)}</span>
+      <span>BPM</span>
+    </span>
+  );
+});
+
 interface Props {
   beat: Fraction;
   value: number;

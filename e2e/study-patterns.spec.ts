@@ -27,10 +27,12 @@ test('the 17-step accent moves through eight bars of 4/4 and returns to one', as
   await expect(grid(page).locator('[data-slot][data-accent=true]')).toHaveCount(1);
   await assertLayoutAndControlGeometry(page, djentCycle);
 
-  await page.getByLabel('Tempo (BPM) · 1/4').fill('240');
+  const speedSlider = page.getByRole('slider', { name: 'Speed' });
+  await speedSlider.fill('150');
+  await expect(speedSlider).toHaveAttribute('aria-valuetext', /150 percent.*132 BPM/);
   await button(page, 'Play').click();
   for (const bar of [0, 1, 7, 0]) {
-    await expect(score.nth(bar)).toHaveAttribute('aria-current', 'true', { timeout: 12000 });
+    await expect(score.nth(bar)).toHaveAttribute('aria-current', 'true', { timeout: 16000 });
     await expect(slots.nth(bar)).toHaveAttribute('data-accent', 'true');
   }
   await button(page, 'Stop').click();
@@ -45,7 +47,7 @@ test('the 17-step accent moves through eight bars of 4/4 and returns to one', as
   await gotoAppRoute(page, '#/statistics');
   await page.getByRole('combobox', { name: 'Source' }).selectOption('exercise');
   const entry = page.getByRole('listitem').filter({ hasText: djentCycle });
-  await expect(entry).toContainText('240 BPM');
+  await expect(entry).toContainText('132 BPM');
   await expect(entry).toContainText('Repetitions 1');
   await expect(entry).not.toContainText(/accuracy|misses|score/i);
   errors.assertClean();

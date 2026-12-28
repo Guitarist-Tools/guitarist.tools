@@ -543,9 +543,9 @@ function resolveFittedSingleBarSystem(
   if (neededWidth > baseAvailable) {
     const fitScale = Math.max(minScale, Math.min(1, baseAvailable / neededWidth));
     const effectiveZoom = Number((safeZoom * fitScale).toFixed(3));
-    const scaledClef = Math.round(clefBaseRatio * effectiveZoom);
-    rowWidth = Math.max(120, Math.floor(safeContainer - scaledClef));
     if (effectiveZoom < safeZoom - 0.002) {
+      const scaledClef = Math.round(clefBaseRatio * effectiveZoom);
+      rowWidth = Math.max(120, Math.floor(safeContainer - scaledClef));
       systemZoom = effectiveZoom;
     }
   }

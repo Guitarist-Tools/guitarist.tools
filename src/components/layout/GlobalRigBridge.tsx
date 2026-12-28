@@ -188,8 +188,15 @@ export default function GlobalRigBridge({
     return subscribeExternalGlobalRigStop(onExternalStop);
   }, [onExternalStop]);
 
+  const canControlVolume =
+    showStatusBar &&
+    globalRig.isLive &&
+    !globalRig.awaitingHeadphones &&
+    typeof globalRig.setOutputVolumePct === 'function';
+  const isVolumeOpen = volumeOpen && canControlVolume;
+
   useLayoutEffect(() => {
-    if (!volumeOpen || !volumeHostRef.current || !volumePanelRef.current) return;
+    if (!isVolumeOpen || !volumeHostRef.current || !volumePanelRef.current) return;
     const syncTop = () => {
       const host = volumeHostRef.current;
       const panel = volumePanelRef.current;
@@ -204,10 +211,10 @@ export default function GlobalRigBridge({
       window.removeEventListener('resize', syncTop);
       window.removeEventListener('scroll', syncTop);
     };
-  }, [volumeOpen]);
+  }, [isVolumeOpen]);
 
   useEffect(() => {
-    if (!volumeOpen) return;
+    if (!isVolumeOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -227,7 +234,7 @@ export default function GlobalRigBridge({
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [volumeOpen]);
+  }, [isVolumeOpen]);
 
   if (!showStatusBar) return null;
 
@@ -303,8 +310,8 @@ export default function GlobalRigBridge({
               <button
                 ref={volumeTriggerRef}
                 type="button"
-                className={`${styles.globalRigVolumeToggle} ${volumeOpen ? styles.globalRigTunerBtnActive : ''}`}
-                aria-expanded={volumeOpen}
+                className={`${styles.globalRigVolumeToggle} ${isVolumeOpen ? styles.globalRigTunerBtnActive : ''}`}
+                aria-expanded={isVolumeOpen}
                 aria-label={`${t('rig.live.volumeAria')}: ${volumePct}%`}
                 title={t('rig.live.volumeHint')}
                 onClick={() => setVolumeOpen((open) => !open)}
@@ -315,7 +322,7 @@ export default function GlobalRigBridge({
               </button>
               <label
                 ref={volumePanelRef}
-                className={`${styles.globalRigVolume} ${volumeOpen ? styles.globalRigVolumeOpen : ''}`}
+                className={`${styles.globalRigVolume} ${isVolumeOpen ? styles.globalRigVolumeOpen : ''}`}
                 title={t('rig.live.volumeHint')}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">

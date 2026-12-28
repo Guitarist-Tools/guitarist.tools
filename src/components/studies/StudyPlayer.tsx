@@ -1085,7 +1085,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   ) : null;
 
   const metronomePanelNode = (metronomeExpanded || (onMetronomeChange && source.metronome)) ? (
-    <div id={metronomePanelId} className={!isPortraitPhone && metronomeExpanded ? styles.patternPanel : undefined}>
+    <div
+      id={metronomePanelId}
+      data-metronome-panel={metronomeExpanded ? 'true' : undefined}
+      className={!isPortraitPhone && metronomeExpanded ? styles.patternPanel : undefined}
+    >
       <StudyMetronome study={study} value={metronome} meter={meter}
         activeTick={useDirectEngine ? (running && !countIn ? readerTick : undefined) : cursor?.metronomeTick}
         elapsedTicks={currentBar?.elapsedTicks} elapsedGroups={currentBar?.elapsedGroups}
@@ -1247,11 +1251,6 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
               </div>
             )}
 
-            {!isPortraitPhone && metronomePanelNode}
-
-            {error && <p role="alert">{t('displacement.audioError')}</p>}
-            {capture && <p className={styles.note}>{inputError || (isListening ? t('rhythm.live') + ' · ' : '') + t('harmonic.estimate')}</p>}
-
             <div
               className={`${toolbarStyles.statusStrip} ${
                 isPhoneLandscape || desktopSecondaryElement ? toolbarStyles.statusStripMerged : ''
@@ -1283,6 +1282,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
               {!isPortraitPhone && chartViewControl}
             </div>
           </div>
+
+          {!isPortraitPhone && metronomePanelNode}
+
+          {error && <p role="alert">{t('displacement.audioError')}</p>}
+          {capture && <p className={styles.note}>{inputError || (isListening ? t('rhythm.live') + ' · ' : '') + t('harmonic.estimate')}</p>}
 
           {longChart || staff ? (
             <ProgressionChart staff={staff}

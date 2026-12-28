@@ -947,29 +947,14 @@ const TabSystemRow = memo(function TabSystemRow({
           const resolvedNextFirstCol = sliceMeta?.continuesAfter
             ? nextSys?.bars[0]?.columns[0]
             : allBars[globalPos + 1]?.columns[0];
-          const baseTieNeighbors = tabTieNeighbors(sys, bPos);
-          const tieNeighbors: TabTieNeighbors = {
-            tieSourceBar:
-              baseTieNeighbors.tieSourceBar ??
-              (sliceMeta?.continuesBefore && bar.columns[0]?.notes.some((n) => n.tied)
-                ? prevSys?.bars[prevSys.bars.length - 1]
-                : undefined),
-            tieSourceWidthPx:
-              baseTieNeighbors.tieSourceWidthPx ??
-              (sliceMeta?.continuesBefore && bar.columns[0]?.notes.some((n) => n.tied)
-                ? prevSys?.barWidths[prevSys.barWidths.length - 1]
-                : undefined),
-            tieTargetBar:
-              baseTieNeighbors.tieTargetBar ??
-              (sliceMeta?.continuesAfter && nextSys?.bars[0]?.columns[0]?.notes.some((n) => n.tied)
-                ? nextSys.bars[0]
-                : undefined),
-            tieTargetWidthPx:
-              baseTieNeighbors.tieTargetWidthPx ??
-              (sliceMeta?.continuesAfter && nextSys?.bars[0]?.columns[0]?.notes.some((n) => n.tied)
-                ? nextSys.barWidths[0]
-                : undefined),
-          };
+          const tieNeighbors = tabTieNeighbors(sys, bPos);
+          const sliceContainsActive =
+            activeBarIdx === bar.index &&
+            activeStep >= 0 &&
+            (!sliceMeta ||
+              (activeStep >= sliceMinStep && activeStep <= sliceMaxStep) ||
+              (!sliceMeta.continuesBefore && activeStep < sliceMinStep) ||
+              (!sliceMeta.continuesAfter && activeStep > sliceMaxStep));
           return (
             <TabMeasureView
               key={`${bar.index}-${sliceMeta?.sliceIndex ?? 0}`}
@@ -990,7 +975,7 @@ const TabSystemRow = memo(function TabSystemRow({
               isLastBarOfSong={globalPos === allBars.length - 1 && !sliceMeta?.continuesAfter}
               systemHasArticulations={sys.hasArticulations}
               systemHasTabArticulations={Boolean(sys.hasTabArticulations)}
-              activeStep={activeBarIdx === bar.index ? activeStep : -1}
+              activeStep={sliceContainsActive ? activeStep : -1}
               loopEnabled={loopEnabled}
               loopStartStep={loopStartStep}
               loopEndStep={loopEndStep}
@@ -1303,9 +1288,9 @@ export const TabSheetView = memo(function TabSheetView({
       ) {
         return;
       }
-      const pinnedBar = lastCursorPosRef.current?.bar;
+      const pinnedPos = lastCursorPosRef.current;
       const pinnedSystemIdx =
-        pinnedBar !== undefined ? (barToSystemIdx.get(pinnedBar) ?? -1) : -1;
+        pinnedPos !== null ? resolveSystemIdxForPos(pinnedPos.bar, pinnedPos.step) : -1;
       const next = computeVirtualSystemWindow({
         layout: virtualLayout,
         scrollTop,
@@ -1337,7 +1322,7 @@ export const TabSheetView = memo(function TabSheetView({
       scroller.removeEventListener('scroll', onScroll);
       if (scrollRaf !== null) window.cancelAnimationFrame(scrollRaf);
     };
-  }, [shouldVirtualize, virtualLayout, barToSystemIdx]);
+  }, [shouldVirtualize, virtualLayout, resolveSystemIdxForPos]);
 
   // Imperative zero-React-render cursor highlighting when `subscribeCursor` is provided
   useEffect(() => {

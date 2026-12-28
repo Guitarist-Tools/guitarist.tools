@@ -43,6 +43,7 @@ import { RigPresetPicker } from '../rig/RigPresetPicker';
 import { BpmInput } from './BpmInput';
 import { MetronomePopoverControl } from './MetronomePopoverControl';
 import { MobileTabPlayerBar } from './MobileTabPlayerBar';
+import { createTabLoopMetronomeConfig, preserveTabLoopMetronomeFlags } from './tabMetronomeConfig';
 import { PedalboardModal } from './PedalboardModal';
 import { createDefaultTabLoopRange } from './tabLoopKeyboard';
 import { TabSheetView } from './TabSheetView';
@@ -137,14 +138,17 @@ export function TabPlayer({
         : Math.max(endMinStep, Math.min(endMaxStep, loopRange.endStep));
     return { startBar, startStep, endBar, endStep };
   }, [loopEnabled, loopRange, track.bars]);
-  const [metronome, setMetronome] = useState<TabMetronomeConfig>(() => ({
-    enabled: tabPrefs.metronomeEnabled,
-    beatsPerBar: tabPrefs.metronomeBeatsPerBar,
-    countInBeats: data.trackStudio.countInEnabled ? Math.max(1, tabPrefs.metronomeCountInBeats || 4) : 0,
-  }));
+  const [metronome, setMetronome] = useState<TabMetronomeConfig>(() =>
+    createTabLoopMetronomeConfig({
+      enabled: tabPrefs.metronomeEnabled,
+      beatsPerBar: tabPrefs.metronomeBeatsPerBar,
+      countInEnabled: data.trackStudio.countInEnabled,
+      savedCountInBeats: tabPrefs.metronomeCountInBeats,
+    }),
+  );
   const handleMetronomeChange = useCallback(
     (next: TabMetronomeConfig) => {
-      setMetronome(next);
+      setMetronome(preserveTabLoopMetronomeFlags(next));
       updateExercisePrefs('tabPlayer', {
         metronomeEnabled: next.enabled,
         metronomeBeatsPerBar: next.beatsPerBar,
@@ -234,7 +238,10 @@ export function TabPlayer({
         }
       }
     };
-    engine.onCountInBeat = (beat, total) => {
+    engine.onCountInBeat = (beat, total, targetBar, targetStep) => {
+      if (beat === 1 && targetBar !== undefined) {
+        publishCursor({ bar: targetBar, step: targetStep ?? 0 });
+      }
       setCountInStatus(beat !== null ? { beat, total } : null);
     };
     engine.onEnded = () => {
@@ -487,7 +494,7 @@ export function TabPlayer({
 
       <MetronomePopoverControl
         value={metronome}
-        countInStatus={countInStatus}
+        countInStatus={isPhone ? null : countInStatus}
         onChange={handleMetronomeChange}
       />
 
@@ -668,8 +675,13 @@ export function TabPlayer({
               speedRatio={speedRatio}
               effectiveBpm={effectiveBpm}
               matchStatusSlot={
-                matchStatusBadges ? (
+                matchStatusBadges || countInStatus ? (
                   <div className={styles.mobileMatchRow} role="status" aria-live="polite">
+                    {countInStatus && (
+                      <Badge tone="accent" className="mono-tabular">
+                        {t('tabMet.liveCountIn', { beat: countInStatus.beat, total: countInStatus.total })}
+                      </Badge>
+                    )}
                     {matchStatusBadges}
                   </div>
                 ) : undefined

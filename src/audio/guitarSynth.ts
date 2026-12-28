@@ -1220,7 +1220,7 @@ export class TabPlaybackEngine {
 
   private scheduleCountInAt(startTime: number, targetBarIndex: number): number {
     const targetBar = this.bars[targetBarIndex];
-    const targetStep = this.readerPractice ? this.curStep : undefined;
+    const targetStep = this.curStep;
     const barBeats = targetBar?.beats ?? 4;
     const countInBars = this.readerPractice ? Math.max(0, Math.min(8, Math.round(this.readerPractice.countInBars))) : 0;
     const countInTotal = this.readerPractice

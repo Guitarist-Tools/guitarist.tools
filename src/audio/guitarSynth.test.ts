@@ -366,9 +366,9 @@ describe('TabPlaybackEngine count-in on loop wrap', () => {
       });
 
       const clicks: Array<{ time: number; accent: boolean }> = [];
-      const countInTargets: Array<{ beat: number | null; total: number; targetBar?: number }> = [];
-      engine.onCountInBeat = (beat, total, targetBar) => {
-        countInTargets.push({ beat, total, targetBar });
+      const countInTargets: Array<{ beat: number | null; total: number; targetBar?: number; targetStep?: number }> = [];
+      engine.onCountInBeat = (beat, total, targetBar, targetStep) => {
+        countInTargets.push({ beat, total, targetBar, targetStep });
       };
       const internal = engine as unknown as {
         ctx: { currentTime: number };
@@ -445,22 +445,22 @@ describe('TabPlaybackEngine count-in on loop wrap', () => {
     expect(res.nextStepTime).toBeCloseTo(4.0, 6);
   });
 
-  it('passes loopRange.startBar as targetBar to onCountInBeat when wrapping across bars', () => {
+  it('passes loopRange.startBar and loopRange.startStep to onCountInBeat when wrapping across bars', () => {
     vi.useFakeTimers();
     try {
       const res = runLoopSchedule({
         countInOnLoop: true,
-        loopRange: { startBar: 1, startStep: 0, endBar: 1, endStep: 3 },
+        loopRange: { startBar: 1, startStep: 2, endBar: 1, endStep: 3 },
         onBeforeStop: () => {
           vi.advanceTimersByTime(4500);
         },
       });
       expect(res.countInTargets).toEqual([
-        { beat: 1, total: 4, targetBar: 1 },
-        { beat: 2, total: 4, targetBar: 1 },
-        { beat: 3, total: 4, targetBar: 1 },
-        { beat: 4, total: 4, targetBar: 1 },
-        { beat: null, total: 0, targetBar: undefined },
+        { beat: 1, total: 4, targetBar: 1, targetStep: 2 },
+        { beat: 2, total: 4, targetBar: 1, targetStep: 2 },
+        { beat: 3, total: 4, targetBar: 1, targetStep: 2 },
+        { beat: 4, total: 4, targetBar: 1, targetStep: 2 },
+        { beat: null, total: 0, targetBar: undefined, targetStep: undefined },
       ]);
     } finally {
       vi.useRealTimers();

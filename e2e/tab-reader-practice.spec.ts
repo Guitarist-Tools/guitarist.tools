@@ -550,9 +550,12 @@ test.describe('phone reader', () => {
     await panel.tap();
     await button(page, 'Hide').tap();
     const viewport = page.locator('[data-tab-scroll-viewport]');
-    // WebKit can resize the virtualized viewport after the disclosure closes.
+    await expect(viewport).toHaveAttribute('data-scroll-flow', 'page');
+    // Scroll the page to the bottom of the virtualized 300-bar score (unified full-page scroll).
     await expect(async () => {
-      await viewport.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await page.evaluate(() => {
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
+      });
       await expect(lane(page, 299, 2)).toBeInViewport({ timeout: 500 });
     }).toPass({ timeout: 4000 });
     await lane(page, 299, 2).tap();

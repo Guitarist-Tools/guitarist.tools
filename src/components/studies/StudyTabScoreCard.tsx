@@ -65,13 +65,20 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
     const viewport = viewportRef.current;
     if (!viewport) return;
 
+    const inDialog = Boolean(viewport.closest('dialog'));
+    const shouldContain = contained || inDialog;
+    if (!shouldContain) {
+      delete viewport.dataset.contained;
+      viewport.dataset.scrollFlow = 'page';
+      viewport.style.removeProperty('--score-space');
+      lastSpaceRef.current = undefined;
+      return;
+    }
+
+    delete viewport.dataset.scrollFlow;
     const measure = () => {
-      const { spacePx, contained: isContained } = computeAvailableScoreSpace(viewport);
-      if (isContained || contained) {
-        viewport.dataset.contained = 'true';
-      } else {
-        delete viewport.dataset.contained;
-      }
+      const { spacePx } = computeAvailableScoreSpace(viewport);
+      viewport.dataset.contained = 'true';
       if (
         lastSpaceRef.current === undefined ||
         Math.abs(spacePx - lastSpaceRef.current) >= SCORE_SPACE_EPSILON_PX
@@ -143,6 +150,7 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
         className={`${styles.scoreViewport} ${contained ? styles.scoreViewportContained : ''}`}
         data-tab-scroll-viewport="true"
         data-contained={contained ? 'true' : undefined}
+        data-scroll-flow={contained ? undefined : 'page'}
         role="region"
         aria-label={t('study.bars')}
         tabIndex={readerScrollRef ? -1 : undefined}

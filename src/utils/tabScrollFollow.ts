@@ -75,6 +75,40 @@ export interface WindowClearance {
 }
 
 /**
+ * Resolves the nearest ancestor vertical scroll container for a tab sheet, or `null` when the
+ * sheet flows naturally in full-page `window` scroll (e.g. `data-scroll-flow="page"` on
+ * Exercise Tabs / Tab Reader / mobile StudyEditor preview).
+ *
+ * Also recognizes declared/height-bounded containers (`data-contained="true"`,
+ * `data-tab-scroll-viewport="true"`, or a finite `max-block-size`/`max-height`) before layout or
+ * `dialog.showModal()` completes so virtualization always binds to the right scroll target.
+ */
+export function findEffectiveVerticalScroller(root: HTMLElement | null): HTMLElement | null {
+  if (!root || typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
+    return null;
+  }
+  const body = typeof document !== 'undefined' ? document.body : null;
+  const docEl = typeof document !== 'undefined' ? document.documentElement : null;
+  let curr = root.parentElement;
+  while (curr && curr !== body && curr !== docEl) {
+    if (curr.dataset?.scrollFlow !== 'page') {
+      const cs = window.getComputedStyle(curr);
+      if (cs.overflowY === 'auto' || cs.overflowY === 'scroll') {
+        const isExplicitScroller =
+          curr.dataset?.contained === 'true' ||
+          curr.dataset?.tabScrollViewport === 'true' ||
+          (Boolean(cs.maxHeight) && cs.maxHeight !== 'none');
+        if (curr.scrollHeight > curr.clientHeight + 1 || isExplicitScroller) {
+          return curr;
+        }
+      }
+    }
+    curr = curr.parentElement;
+  }
+  return null;
+}
+
+/**
  * Measures the unobstructed vertical reading band on `window` below any sticky tab toolbar
  * and above any fixed mobile bottom navigation bar.
  */
@@ -86,18 +120,36 @@ export function measureWindowTabReadingBand(surface: HTMLElement | null): Window
   const searchRoots: (ParentNode | null | undefined)[] = [
     surface?.parentElement,
     surface?.parentElement?.parentElement,
+    surface?.parentElement?.parentElement?.parentElement,
     doc,
   ];
   let mobileHost: HTMLElement | null = null;
   let stickyToolbar: HTMLElement | null = null;
+  const pickVisible = (root: ParentNode, selector: string): HTMLElement | null => {
+    if (typeof root.querySelectorAll === 'function') {
+      const nodes = root.querySelectorAll<HTMLElement>(selector);
+      for (let i = 0; i < nodes.length; i += 1) {
+        const node = nodes[i]!;
+        if (node.getBoundingClientRect().height > 0) return node;
+      }
+      return null;
+    }
+    if (typeof root.querySelector === 'function') {
+      const node = root.querySelector<HTMLElement>(selector);
+      return node && node.getBoundingClientRect().height > 0 ? node : null;
+    }
+    return null;
+  };
   for (const root of searchRoots) {
-    if (!root || typeof root.querySelector !== 'function') continue;
-    mobileHost = root.querySelector<HTMLElement>('[data-mobile-tab-toolbar="true"]');
+    if (!root) continue;
+    mobileHost = pickVisible(root, '[data-mobile-tab-toolbar="true"]');
+    const studyHost = pickVisible(root, '[data-study-sticky-host="true"]');
     stickyToolbar =
       mobileHost?.querySelector<HTMLElement>('[data-mobile-tab-toolbar-header="true"]') ??
       mobileHost?.querySelector<HTMLElement>('[role="toolbar"]') ??
-      root.querySelector<HTMLElement>('[data-tab-player-controls="true"]') ??
-      (root !== doc ? root.querySelector<HTMLElement>('[role="toolbar"]') : null);
+      studyHost ??
+      pickVisible(root, '[data-tab-player-controls="true"]') ??
+      (root !== doc ? pickVisible(root, '[role="toolbar"]') : null);
     if (stickyToolbar) break;
   }
 

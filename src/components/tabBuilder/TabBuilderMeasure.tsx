@@ -343,6 +343,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
       style={leadPadPx > 0 ? ({ '--staff-lead': `${leadPadPx}px` } as CSSProperties) : undefined}
       className={[
         styles.measure,
+        hasLoopStartHandle || hasLoopEndHandle ? styles.measureHasLoopHandle : '',
         isLastBar ? styles.measureFinal : '',
         bar.doubleBarline ? styles.measureDoubleBarline : '',
         isSelectedBar ? styles.measureSelected : '',

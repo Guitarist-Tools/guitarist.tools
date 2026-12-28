@@ -872,6 +872,11 @@
     flex-direction: column;
     min-inline-size: 0;
     position: relative;
+    z-index: 1;
+  }
+
+  .measureHasLoopHandle {
+    z-index: 6;
   }
 
   .measureSelected .measureNum {

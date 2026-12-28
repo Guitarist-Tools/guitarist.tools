@@ -317,7 +317,7 @@ interface TabBuilderCanvasProps {
   barValidations: readonly BarValidationResult[];
   editingLabelBarIndex: number | null;
   editingTempoBarIndex: number | null;
-  onSelectCell: (next: TabCursor, extendSelection: boolean) => void;
+  onSelectCell: (next: TabCursor, extendSelection: boolean, preserveLoop?: boolean) => void;
   onSelectionChange: (range: TabSelectionRange | null) => void;
   onSeekPlayCursor: (pos: { bar: number; step: number }) => void;
   onEditBarLabel: (barIndex: number) => void;
@@ -565,7 +565,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
         if (!d.didDrag) {
           d.didDrag = true;
           setIsDragging(true);
-          callbacksRef.current.onSelectCell(d.anchor, false);
+          callbacksRef.current.onSelectCell(d.anchor, false, true);
         }
         d.pendingX = ev.clientX;
         d.pendingY = ev.clientY;
@@ -639,7 +639,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
 
   const handleCellClick = useCallback((e: ReactMouseEvent<HTMLButtonElement>, cell: TabCursor) => {
     surfaceRef.current?.focus({ preventScroll: true });
-    if (performance.now() - lastPointerUpAtRef.current < 80) return;
+    if (performance.now() - lastPointerUpAtRef.current < 200) return;
     callbacksRef.current.onSelectCell(cell, e.shiftKey);
   }, []);
 

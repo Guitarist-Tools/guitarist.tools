@@ -140,7 +140,12 @@ function PlaybackMix({ click, backing, onClickChange, onBackingChange, metronome
   );
 }
 
-function ReaderRig({ playbackRig, savedRigs, onPlaybackRigChange, stacked = false }: ReaderControls & { stacked?: boolean }) {
+function ReaderRig({
+  playbackRig,
+  savedRigs,
+  onPlaybackRigChange,
+  stacked = false,
+}: Pick<ReaderControls, 'playbackRig' | 'savedRigs' | 'onPlaybackRigChange'> & { stacked?: boolean }) {
   const { t } = useI18n();
   const presets = savedRigs.filter(isPlayableTabPreset);
   const missing = playbackRig.startsWith('preset:') && !presets.some(rig => playbackRig === `preset:${rig.id}`);
@@ -418,6 +423,54 @@ export const StudyTempoTray = memo(function StudyTempoTray({
   );
 });
 
+export interface StudyReaderActionsProps {
+  readonly playbackRig: TabPlaybackRig;
+  readonly savedRigs: readonly SavedRigPreset[];
+  readonly onPlaybackRigChange: (choice: TabPlaybackRig) => void;
+  readonly showCreateExercise?: boolean;
+  readonly onCreateExerciseClick?: (target: HTMLButtonElement) => void;
+}
+
+/**
+ * Desktop tab reader secondary actions (Playback rig + Create exercise) placed on
+ * Row 2 alongside StudyTempoTray so Row 1 stays a single compact transport + status line.
+ */
+export const StudyReaderActions = memo(function StudyReaderActions({
+  playbackRig,
+  savedRigs,
+  onPlaybackRigChange,
+  showCreateExercise = false,
+  onCreateExerciseClick,
+}: StudyReaderActionsProps) {
+  const { t } = useI18n();
+  return (
+    <div className={styles.readerSecondary}>
+      <ReaderRig
+        playbackRig={playbackRig}
+        savedRigs={savedRigs}
+        onPlaybackRigChange={onPlaybackRigChange}
+      />
+      {showCreateExercise && onCreateExerciseClick && (
+        <button
+          type="button"
+          className={styles.tbBtn}
+          aria-haspopup="dialog"
+          onClick={(event) => {
+            // WebKit does not focus a button on a pointer click. Restore focus here on close.
+            event.currentTarget.focus({ preventScroll: true });
+            onCreateExerciseClick(event.currentTarget);
+          }}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            add
+          </span>
+          <span>{t('tabs.createExercise')}</span>
+        </button>
+      )}
+    </div>
+  );
+});
+
 export interface StudyContextActionsProps {
   readonly isPlaying: boolean;
   readonly showCreateExercise?: boolean;
@@ -576,7 +629,6 @@ function DesktopStudyToolbar({
 
       {tempoControl}
       {mix && <PlaybackMix {...mix} metronomeButton={metronomeButton} />}
-      {readerControls && <ReaderRig {...readerControls} />}
     </div>
   );
 }

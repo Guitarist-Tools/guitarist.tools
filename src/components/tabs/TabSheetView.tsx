@@ -1438,7 +1438,7 @@ export const TabSheetView = memo(function TabSheetView({
           lane = found;
           break;
         }
-        const sliceIdx = candidate.dataset.measureSlice;
+        const sliceIdx = candidate.dataset.barSlice;
         if (sliceIdx !== undefined && boundedMatch === null) {
           const sliceBar = sliceBarByKeyRef.current.get(`${pos.bar}:${sliceIdx}`);
           if (sliceBar && sliceBar.columns.length > 0) {

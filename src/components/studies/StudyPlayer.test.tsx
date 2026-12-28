@@ -117,8 +117,16 @@ vi.mock('../../i18n/useI18n', () => ({
 }));
 
 const saveChordSequence = vi.hoisted(() => vi.fn());
+const setTabPractice = vi.hoisted(() => vi.fn());
+const storeState = vi.hoisted(() => ({
+  data: null as ReturnType<typeof createInitialPracticeData> | null,
+}));
 vi.mock('../../state/store', () => ({
-  usePractice: () => ({ data: createInitialPracticeData(), saveChordSequence }),
+  usePractice: () => ({
+    data: storeState.data ?? createInitialPracticeData(),
+    saveChordSequence,
+    setTabPractice,
+  }),
 }));
 
 vi.mock('../../hooks/usePracticeActivityTracker', () => ({
@@ -233,6 +241,8 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
 
   beforeEach(() => {
     resetRuntime();
+    storeState.data = createInitialPracticeData();
+    setTabPractice.mockClear();
     (globalThis as unknown as { HTMLElement: unknown }).HTMLElement = FakeHTMLElement;
     (globalThis as unknown as { Element: unknown }).Element = FakeHTMLElement;
   });
@@ -650,6 +660,111 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
     expect(toolbar.props.tempoPresets).toBeUndefined();
     expect(toolbar.props.tempoInput).toBeDefined();
     expect((toolbar.props.bpmLog as { bpm: number }).bpm).toBe(96);
+  });
+
+  it('migrates legacy persisted reader { bpm, speed } pairs without discarding speed, and normalizes speed to 100 on edit', () => {
+    const readerStudy = { ...makeTabbedStudy(4), bpm: 120 };
+
+    // 1. Legacy { bpm: 92, speed: 75 } resolves to 69 BPM (Math.round(92 * 0.75))
+    storeState.data = {
+      ...createInitialPracticeData(),
+      tabPracticeById: {
+        reader: {
+          updatedAtIso: '2026-01-01T00:00:00.000Z',
+          settings: { bpm: 92, speed: 75 },
+        },
+      },
+    };
+    let tree = renderTree(readerStudy, { readerTabId: 'reader' });
+    let toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    let presets = toolbar.props.tempoPresets as { targetBpm: number; onSelectBpm: (bpm: number) => void };
+    expect(presets.targetBpm).toBe(69);
+
+    // Editing tempo writes canonical { bpm, speed: 100 } so legacy speed does not re-apply
+    presets.onSelectBpm(100);
+    expect(setTabPractice).toHaveBeenCalledWith('reader', expect.objectContaining({ bpm: 100, speed: 100 }), false);
+
+    // 2. Legacy { speed: 75 } without explicit bpm multiplies the reference BPM (120 * 0.75 = 90)
+    resetRuntime();
+    storeState.data = {
+      ...createInitialPracticeData(),
+      tabPracticeById: {
+        reader: {
+          updatedAtIso: '2026-01-01T00:00:00.000Z',
+          settings: { speed: 75 },
+        },
+      },
+    };
+    tree = renderTree(readerStudy, { readerTabId: 'reader' });
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    presets = toolbar.props.tempoPresets as { targetBpm: number; onSelectBpm: (bpm: number) => void };
+    expect(presets.targetBpm).toBe(90);
+
+    // 3. Migrated { bpm: 92, speed: 100 } preserves exact 92 BPM
+    resetRuntime();
+    storeState.data = {
+      ...createInitialPracticeData(),
+      tabPracticeById: {
+        reader: {
+          updatedAtIso: '2026-01-01T00:00:00.000Z',
+          settings: { bpm: 92, speed: 100 },
+        },
+      },
+    };
+    tree = renderTree(readerStudy, { readerTabId: 'reader' });
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    presets = toolbar.props.tempoPresets as { targetBpm: number; onSelectBpm: (bpm: number) => void };
+    expect(presets.targetBpm).toBe(92);
+  });
+
+  it('defaults desktop Tempo tray to expanded and closes it on Escape from the Tempo button without clearing a loop', () => {
+    const study = makeTabbedStudy(4);
+    let tree = renderTree(study);
+
+    // Desktop defaults tempoExpanded to true so StudyTempoTray is mounted immediately
+    const toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    const tempoControl = toolbar.props.tempoControl as ReactElement<Record<string, unknown>>;
+    const toggleBtn = findElement(tempoControl, el => el.type === 'button')!;
+    expect(toggleBtn.props['aria-expanded']).toBe(true);
+    const trayId = toggleBtn.props['aria-controls'] as string;
+    expect(trayId).toBeTruthy();
+    expect(findElement(tree, el => el.props.id === trayId)).not.toBeNull();
+
+    // Activate a loop range
+    const scoreCard = findElement(tree, el => typeof el.props.onLoopRangeChange === 'function')!;
+    (scoreCard.props.onLoopRangeChange as (r: { startBar: number; startStep: number; endBar: number; endStep: number }) => void)({
+      startBar: 0,
+      startStep: 0,
+      endBar: 2,
+      endStep: 3,
+    });
+    tree = renderTree(study);
+    expect(findElement(tree, el => el.props['aria-label'] === 'study.clearRange')).not.toBeNull();
+
+    // Wire a FakeHTMLElement to tempoToggleBtnRef and press Escape from it
+    const fakeToggleEl = new FakeHTMLElement('BUTTON');
+    const focusSpy = vi.fn();
+    (fakeToggleEl as unknown as { focus: typeof focusSpy }).focus = focusSpy;
+    (toggleBtn.props.ref as { current: unknown }).current = fakeToggleEl;
+
+    const escPrevent = vi.fn();
+    const escStop = vi.fn();
+    (tree.props.onKeyDown as (e: unknown) => void)({
+      key: 'Escape',
+      defaultPrevented: false,
+      target: fakeToggleEl,
+      currentTarget: new FakeHTMLElement('DIV'),
+      preventDefault: escPrevent,
+      stopPropagation: escStop,
+    });
+    expect(escPrevent).toHaveBeenCalledTimes(1);
+    expect(escStop).toHaveBeenCalledTimes(1);
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+
+    // Tray collapsed, while active loop range remained intact
+    tree = renderTree(study);
+    expect(findElement(tree, el => el.props.id === trayId)).toBeNull();
+    expect(findElement(tree, el => el.props['aria-label'] === 'study.clearRange')).not.toBeNull();
   });
 
   it('renders StudyTempoReadout with inline SVG beat note and rounded effective BPM', () => {

@@ -330,7 +330,7 @@ test('wide TAB reader keeps percentage nudges together and updates the single ca
   await page.setViewportSize({ width: 2048, height: 1000 });
   await openReader(page, { nudgePercent: 7 });
   await button(page, 'Metronome').click();
-  await button(page, 'Tempo').click();
+  await expect(button(page, 'Tempo')).toHaveAttribute('aria-expanded', 'true');
   const tempo = page.getByRole('spinbutton', { name: /Tempo/ });
   const strip = page.getByRole('group', { name: 'Metronome tempo' });
   const buttons = strip.getByRole('button');
@@ -364,7 +364,7 @@ test('reader remembers the mix and tempo across parts without editing the tab', 
   await backing.press('Space');
   await button(page, 'Count-In').click();
   await button(page, 'Loop On').click();
-  await button(page, 'Tempo').click();
+  await expect(button(page, 'Tempo')).toHaveAttribute('aria-expanded', 'true');
   await button(page, '75%').click();
   await expect(tempo).toHaveValue('45');
   await panel.click();

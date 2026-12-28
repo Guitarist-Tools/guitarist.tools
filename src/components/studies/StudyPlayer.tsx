@@ -45,7 +45,7 @@ import { StudyRampControls } from './StudyRampControls';
 import { StudyTabScoreCard } from './StudyTabScoreCard';
 import { StudyTempo, StudyTempoReadout } from './StudyTempo';
 import type { StudyTempoPresetConfig } from './StudySpeedControl';
-import { MobileStudyControlsPanel, StudyContextActions, StudyTempoTray, StudyToolbar } from './StudyToolbar';
+import { MobileStudyControlsPanel, StudyContextActions, StudyReaderActions, StudyTempoTray, StudyToolbar } from './StudyToolbar';
 import toolbarStyles from './StudyToolbar.module.css';
 import mobilePrimitives from '../tabs/MobilePlaybackPrimitives.module.css';
 import { tabReaderPulses } from './tabReaderPulses';
@@ -219,12 +219,14 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const [selection, setSelection] = useState(0);
   const [paused, setPaused] = useState(false);
   const [metronomeExpanded, setMetronomeExpanded] = useState(Boolean(source.metronome && !onMetronomeChange));
-  const [tempoExpanded, setTempoExpanded] = useState(
-    Boolean(source.metronome && !source.tab && !source.harmony && !source.rhythm && !source.melody && !onMetronomeChange),
-  );
   const isPhone = useIsPhone();
   const isPhoneLandscape = useIsPhoneLandscape();
   const isPortraitPhone = isPhone && !isPhoneLandscape;
+  const isMetronomeOnly = Boolean(
+    source.metronome && !source.tab && !source.harmony && !source.rhythm && !source.melody && !onMetronomeChange,
+  );
+  const [tempoExpandedOverride, setTempoExpandedOverride] = useState<boolean>();
+  const tempoExpanded = tempoExpandedOverride ?? (!isPhone || isMetronomeOnly);
   const [portraitControlsOpen, setPortraitControlsOpen] = useState(false);
   const portraitDrawerId = useId();
   const portraitSurfaceRef = useRef<HTMLDivElement | null>(null);
@@ -347,14 +349,14 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   }, [metronome, ramp, rampStep]);
   const referenceBpm = Math.max(20, Math.min(400, Math.round(bpm ?? study.bpm)));
   const legacyReaderBpm =
-    readerSettings?.bpm === undefined && readerSettings?.speed && readerSettings.speed !== 100
-      ? Math.max(20, Math.min(400, Math.round((referenceBpm * readerSettings.speed) / 100)))
+    readerSettings?.speed && readerSettings.speed !== 100
+      ? Math.max(20, Math.min(400, Math.round(((readerSettings.bpm ?? referenceBpm) * readerSettings.speed) / 100)))
       : undefined;
   const launchTempo =
     playbackPattern.ramp?.startBpm ??
+    legacyReaderBpm ??
     readerSettings?.bpm ??
     override ??
-    legacyReaderBpm ??
     referenceBpm;
   const progress = playbackPattern.ramp && cursor && studyRampProgress(playbackPattern.ramp,
     cursor.pass, cursor.bar - cursor.timeline.bars[0]!.index, cursor.timeline.bars.length);
@@ -684,11 +686,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
 
   const toggleTempo = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     releasePointerFocus(event);
-    setTempoExpanded(prev => !prev);
-  }, []);
+    setTempoExpandedOverride(prev => !(prev ?? (!isPhone || isMetronomeOnly)));
+  }, [isMetronomeOnly, isPhone]);
 
   const closeTempoTray = useCallback(() => {
-    setTempoExpanded(false);
+    setTempoExpandedOverride(false);
     tempoToggleBtnRef.current?.focus({ preventScroll: true });
   }, []);
 
@@ -907,17 +909,22 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     void flushPracticeToDisk();
   }, []);
 
+  const handlePlaybackRigChange = useCallback(
+    (choice: typeof playbackRig) => patchReader({ playbackRig: choice }),
+    [patchReader],
+  );
+
   const readerControlsValue = useMemo(
     () => readerTabId ? {
       playbackRig, savedRigs: data.savedRigs,
-      onPlaybackRigChange: (choice: typeof playbackRig) => patchReader({ playbackRig: choice }),
+      onPlaybackRigChange: handlePlaybackRigChange,
       onSpeedCommit: commitReaderSpeed,
       onGoToStart: () => {
         readerScrollRef.current?.(0);
         handleJumpToPos({ bar: 0, step: 0 });
       },
     } : undefined,
-    [commitReaderSpeed, data.savedRigs, handleJumpToPos, patchReader, playbackRig, readerTabId],
+    [commitReaderSpeed, data.savedRigs, handleJumpToPos, handlePlaybackRigChange, playbackRig, readerTabId],
   );
 
   const tempoPresets = useMemo<StudyTempoPresetConfig | undefined>(
@@ -951,7 +958,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           aria-controls={tempoExpanded ? tempoTrayId : undefined}
           onClick={toggleTempo}
         >
-          {isSpeedModified && tempoPresets && (
+          {isSpeedModified && !tempoExpanded && tempoPresets && (
             <span className={`${toolbarStyles.tempoPctHint} mono-tabular`}>{tempoPresets.speedPct}%</span>
           )}
           <span className="material-symbols-outlined" aria-hidden="true">
@@ -1018,6 +1025,20 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
         />
       ) : null,
     [bpmLogControl, closeTempoTray, isPortraitPhone, tempoActions, tempoExpanded, tempoPresets, tempoTrayId],
+  );
+
+  const desktopReaderSecondary = useMemo(
+    () =>
+      !isPhone && readerTabId ? (
+        <StudyReaderActions
+          playbackRig={playbackRig}
+          savedRigs={data.savedRigs}
+          onPlaybackRigChange={handlePlaybackRigChange}
+          showCreateExercise={Boolean(onCreateExercise)}
+          onCreateExerciseClick={onCreateExercise ? handleCreateExerciseClick : undefined}
+        />
+      ) : null,
+    [data.savedRigs, handleCreateExerciseClick, handlePlaybackRigChange, isPhone, onCreateExercise, playbackRig, readerTabId],
   );
 
   const showTab = study.views.includes('tab') && Boolean(displayedTab);
@@ -1232,6 +1253,16 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           portraitControlsBtnRef.current?.focus({ preventScroll: true });
           return;
         }
+        if (
+          !isPortraitPhone &&
+          tempoExpanded &&
+          tempoToggleBtnRef.current?.contains(event.target as Node)
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeTempoTray();
+          return;
+        }
         if (effectiveLoopRange && !isInteractiveFieldTarget(event.target)) {
           event.preventDefault();
           event.stopPropagation();
@@ -1317,15 +1348,20 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
                   {toolbarElement}
                   <div className={toolbarStyles.inlineStatus}>{statusStripContent}</div>
                 </div>
-                {tempoTrayElement}
+                {(tempoTrayElement || desktopReaderSecondary) && (
+                  <div className={toolbarStyles.secondaryRow}>
+                    {tempoTrayElement}
+                    {desktopReaderSecondary}
+                  </div>
+                )}
                 {(Boolean(study.harmony && !editing) ||
                   (Boolean(study.harmony) && !preview) ||
-                  (!isPhoneLandscape && Boolean(onCreateExercise)) ||
+                  (!isPhoneLandscape && !desktopReaderSecondary && Boolean(onCreateExercise)) ||
                   Boolean(variationControlsNode) ||
                   Boolean(chartViewControl)) && (
                   <StudyContextActions
                     isPlaying={isPlaying}
-                    showCreateExercise={!isPhoneLandscape && Boolean(onCreateExercise)}
+                    showCreateExercise={!isPhoneLandscape && !desktopReaderSecondary && Boolean(onCreateExercise)}
                     onCreateExerciseClick={onCreateExercise ? handleCreateExerciseClick : undefined}
                     showChordTab={Boolean(study.harmony && !editing)}
                     chordTabEnabled={showChordTab}

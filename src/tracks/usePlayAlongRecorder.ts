@@ -3,6 +3,10 @@ import { triggerMetronomeClick } from '../audio/clickSynth';
 import { getSharedNativeLiveRig } from '../audio/nativeLiveRig';
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import {
+  acquireWebAudioRecordSessionLease,
+  ensureWebAudioPlaybackSession,
+} from '../audio/webAudioSession';
+import {
   formatRecordingError,
   getDesktopMoviesDir,
   getDesktopMusicDir,
@@ -361,6 +365,7 @@ export function usePlayAlongRecorder(
   const passiveObserverRef = useRef(new RecordingLoudnessObserver(80, 14));
   const videoStreamRef = useRef<MediaStream | null>(null);
   const audioStreamRef = useRef<MediaStream | null>(null);
+  const audioRecordSessionLeaseRef = useRef<(() => void) | null>(null);
   const graphRef = useRef<PlayAlongAudioGraph | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const sinkRef = useRef<RecordingSink | null>(null);
@@ -400,6 +405,7 @@ export function usePlayAlongRecorder(
     if (ownedBusRef.current && ownedBusRef.current.ctx.state !== 'closed') {
       return ownedBusRef.current;
     }
+    ensureWebAudioPlaybackSession();
     const ctx = new AudioContext({ latencyHint: 'playback' });
     const mixOutputBus = ctx.createGain();
     mixOutputBus.gain.value = 0;
@@ -876,6 +882,10 @@ export function usePlayAlongRecorder(
                 return false;
               }
 
+              stopStreamTracks(audioStreamRef.current);
+              audioStreamRef.current = null;
+              audioRecordSessionLeaseRef.current?.();
+              audioRecordSessionLeaseRef.current = null;
               nativeAudioActiveRef.current = true;
               openedAudioIdRef.current = info.deviceName;
               openedAudioLabelRef.current = info.deviceName;
@@ -987,7 +997,9 @@ export function usePlayAlongRecorder(
         requestedAudioIdRef.current = targetAudioId || '__default__';
         setIsArmingAudio(true);
 
+        let nextRecordSessionLease: (() => void) | null = null;
         try {
+          nextRecordSessionLease = acquireWebAudioRecordSessionLease();
           const nextAudio = await navigator.mediaDevices.getUserMedia({
             video: false,
             audio: buildAudioConstraints(targetAudioId),
@@ -999,7 +1011,10 @@ export function usePlayAlongRecorder(
           }
 
           stopStreamTracks(audioStreamRef.current);
+          audioRecordSessionLeaseRef.current?.();
           audioStreamRef.current = nextAudio;
+          audioRecordSessionLeaseRef.current = nextRecordSessionLease;
+          nextRecordSessionLease = null;
 
           const { ctx } = ensureAudioOutputBus();
           if (isAudioContextInterrupted(ctx.state)) {
@@ -1047,6 +1062,7 @@ export function usePlayAlongRecorder(
           }
           return false;
         } finally {
+          nextRecordSessionLease?.();
           if (gen === audioArmGenRef.current) {
             setIsArmingAudio(false);
           }
@@ -1153,6 +1169,8 @@ export function usePlayAlongRecorder(
       stopStreamTracks(audioStreamRef.current);
       videoStreamRef.current = null;
       audioStreamRef.current = null;
+      audioRecordSessionLeaseRef.current?.();
+      audioRecordSessionLeaseRef.current = null;
       openedCameraIdRef.current = null;
       openedAudioIdRef.current = null;
       openedCameraLabelRef.current = '';
@@ -1481,6 +1499,8 @@ export function usePlayAlongRecorder(
       stopStreamTracks(audioStreamRef.current);
       videoStreamRef.current = null;
       audioStreamRef.current = null;
+      audioRecordSessionLeaseRef.current?.();
+      audioRecordSessionLeaseRef.current = null;
     };
   }, [disposeOwnedBus]);
 

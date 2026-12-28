@@ -2,6 +2,7 @@ import { getSharedAudioContext } from './audioContext';
 import { selectChannelBuffer, type WebInputChannelMode } from './channelSelection';
 import { ONSET_WORKLET_SOURCE } from './onsetWorkletSource';
 import { acquireAudioInputLease } from './playbackClock';
+import { acquireWebAudioRecordSessionLease } from './webAudioSession';
 import {
   acquirePreferredAudioStream,
   disconnectAudioNode,
@@ -109,6 +110,7 @@ export class RhythmInputEngine {
   private fallbackAnalysers: AnalyserNode[] = [];
   private cleanupLoop: (() => void) | null = null;
   private releaseInputLease: (() => void) | null = null;
+  private releaseRecordSessionLease: (() => void) | null = null;
   private workletLoadedCtx: WeakSet<AudioContext> = new WeakSet();
   private minDebounceSec = 0.045;
   private onsetProfile: 'guitar' | 'bass' = 'guitar';
@@ -170,8 +172,10 @@ export class RhythmInputEngine {
 
     let activeStream: MediaStream | null = null;
     let localSource: MediaStreamAudioSourceNode | null = null;
+    let localRecordSessionLease: (() => void) | null = null;
 
     try {
+      localRecordSessionLease = acquireWebAudioRecordSessionLease();
       const acquired = await acquirePreferredAudioStream({
         requestedDeviceId: deviceId,
         idealChannelCount: IDEAL_CHANNELS,
@@ -197,6 +201,8 @@ export class RhythmInputEngine {
       }
 
       this.releaseInputLease = acquireAudioInputLease(ctx);
+      this.releaseRecordSessionLease = localRecordSessionLease;
+      localRecordSessionLease = null;
       this.stream = activeStream;
       this.source = localSource;
       if (!usedWorklet) {
@@ -222,6 +228,8 @@ export class RhythmInputEngine {
         error: mapMediaInputError(err, 'No microphone or audio interface detected.'),
         engineMode: 'idle',
       });
+    } finally {
+      localRecordSessionLease?.();
     }
   }
 
@@ -372,6 +380,8 @@ export class RhythmInputEngine {
     this.source = null;
     stopMediaStream(this.stream);
     this.stream = null;
+    this.releaseRecordSessionLease?.();
+    this.releaseRecordSessionLease = null;
   }
 
   private update(patch: Partial<RhythmInputSnapshot>): void {

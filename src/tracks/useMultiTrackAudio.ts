@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { unlockAudioContextSynchronously } from '../audio/audioContext';
+import { ensureWebAudioPlaybackSession } from '../audio/webAudioSession';
 import {
   AUDIO_DEVICES_CHANGED_EVENT,
   AUDIO_ROUTE_CHANGED_EVENT,
@@ -768,6 +769,7 @@ export function useMultiTrackAudio(
     if (!ctx) {
       // Use playback-sized hardware render buffers so macOS WKWebView stem playback stays
       // glitch-free alongside live video preview and AudioWorklet pitch restoration.
+      ensureWebAudioPlaybackSession();
       ctx = new AudioContext({ latencyHint: 'playback' });
       audioContextRef.current = ctx;
 

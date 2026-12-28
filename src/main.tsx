@@ -2,8 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import { isTauriRuntime } from './audio/nativeRhythmBridge';
+import { ensureWebAudioPlaybackSession } from './audio/webAudioSession';
 import './styles/index.css';
 import App from './App';
+
+ensureWebAudioPlaybackSession();
 
 const LEGACY_WEB_T3K_KEYS = [
   'gt_t3k_web_tokens',

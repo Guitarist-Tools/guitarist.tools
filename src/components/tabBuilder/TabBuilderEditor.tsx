@@ -1357,7 +1357,7 @@ function TrackEditor({
   }, [bars, commitBars, safeCursor, safeSelection, t]);
 
   const handleSelectCell = useCallback(
-    (next: TabCursor, extendSelection: boolean) => {
+    (next: TabCursor, extendSelection: boolean, preserveLoop = false) => {
       digitBufRef.current = null;
       if (extendSelection) {
         const anchor = shiftAnchorRef.current ?? {
@@ -1369,10 +1369,37 @@ function TrackEditor({
         setCursor(next);
         return;
       }
+      if (preserveLoop) {
+        shiftAnchorRef.current = null;
+        setCursor(next);
+        return;
+      }
       clearSelection();
       setCursor(next);
     },
     [clearSelection, safeCursor.barIndex, safeCursor.stepInBar],
+  );
+
+  const handleSelectionChange = useCallback(
+    (nextRange: TabSelectionRange | null) => {
+      setSelection(nextRange);
+      if (loopEnabledRef.current && nextRange) {
+        engineRef.current?.setLoop(true, nextRange);
+        if (!isPlayingRef.current) {
+          const cur = playCursorRef.current;
+          const beforeStart =
+            cur.bar < nextRange.startBar ||
+            (cur.bar === nextRange.startBar && cur.step < nextRange.startStep);
+          const afterEnd =
+            cur.bar > nextRange.endBar ||
+            (cur.bar === nextRange.endBar && cur.step > nextRange.endStep);
+          if (beforeStart || afterEnd) {
+            publishPlayCursor({ bar: nextRange.startBar, step: nextRange.startStep });
+          }
+        }
+      }
+    },
+    [publishPlayCursor],
   );
 
   const handleEditBarLabel = useCallback((barIndex: number) => {
@@ -2738,7 +2765,7 @@ function TrackEditor({
           editingLabelBarIndex={editingLabelBarIndex}
           editingTempoBarIndex={editingTempoBarIndex}
           onSelectCell={handleSelectCell}
-          onSelectionChange={setSelection}
+          onSelectionChange={handleSelectionChange}
           onSeekPlayCursor={handleSeekPlayCursor}
           onEditBarLabel={handleEditBarLabel}
           onCommitBarLabel={handleCommitBarLabel}

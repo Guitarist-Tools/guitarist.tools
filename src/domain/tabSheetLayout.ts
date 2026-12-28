@@ -20,13 +20,22 @@ export const UNIFORM_MEASURE_MIN_WIDTH_PX = 165;
 
 const COMPACT_BAR_PADDING_PX = 8;
 const BASE_COLUMN_UNIT_PX = 13.5;
+const LEGIBLE_COLUMN_UNIT_PX = 14.5;
+const ADAPTIVE_MIN_BAR_WIDTH_PX = 122;
+const ADAPTIVE_EQUAL_WIDTH_RATIO = 1.25;
+const LAST_ROW_JUSTIFY_THRESHOLD = 0.65;
 const EMPTY_COLUMN_WEIGHT = 0.48;
 const TRAILING_EMPTY_COLUMN_WEIGHT = 0.24;
 const TRAILING_EMPTY_FULL_BAR_WEIGHT = 0.14;
 const SINGLE_DIGIT_COLUMN_WEIGHT = 1.0;
-const DOUBLE_DIGIT_COLUMN_WEIGHT = 1.18;
-const WIDE_GLYPH_COLUMN_WEIGHT = 1.48;
-const ADJACENT_BEND_EXTRA_WEIGHT = 0.22;
+const DOUBLE_DIGIT_COLUMN_WEIGHT = 1.28;
+const WIDE_GLYPH_COLUMN_WEIGHT = 1.58;
+const ADJACENT_BEND_EXTRA_WEIGHT = 0.68;
+const OPEN_BEND_EXTRA_WEIGHT = 0.34;
+const ADJACENT_BEND_RELEASE_EXTRA_WEIGHT = 1.2;
+const OPEN_BEND_RELEASE_EXTRA_WEIGHT = 0.82;
+const PRE_BEND_EXTRA_WEIGHT = 0.34;
+const ADJACENT_LEGATO_EXTRA_WEIGHT = 0.24;
 const MIN_BAR_WIDTH_4_4_PX = 96;
 const MIN_BAR_WIDTH_PX = 76;
 
@@ -77,10 +86,26 @@ function getColumnWeight(col: TabColumn, nextCol?: TabColumn): number {
 
   let weight = SINGLE_DIGIT_COLUMN_WEIGHT;
   let hasBend = false;
+  let hasBendRelease = false;
+  let hasPreBend = false;
+  let hasAdjacentConnector = false;
+  const nextHasNotes = Boolean(nextCol && nextCol.notes.length > 0);
 
   for (let i = 0; i < col.notes.length; i += 1) {
     const note = col.notes[i]!;
-    if (note.technique === 'b') hasBend = true;
+    if (note.technique === 'b') {
+      hasBend = true;
+      const style = note.bendStyle ?? 'bend';
+      if (style === 'bend-release' || style === 'pre-bend-release') hasBendRelease = true;
+      if (style === 'pre-bend' || style === 'pre-bend-release') hasPreBend = true;
+    } else if (
+      nextHasNotes &&
+      (note.technique === 'h' || note.technique === 'p' || note.technique === 's') &&
+      nextCol!.notes.some((n) => n.stringIndex === note.stringIndex)
+    ) {
+      hasAdjacentConnector = true;
+    }
+
     const isWide =
       (note.tied && note.fret >= 10) || (note.harmonic === 'natural' && note.fret >= 10);
     if (isWide) {
@@ -90,8 +115,16 @@ function getColumnWeight(col: TabColumn, nextCol?: TabColumn): number {
     }
   }
 
-  if (hasBend && nextCol && nextCol.notes.length > 0) {
-    weight += ADJACENT_BEND_EXTRA_WEIGHT;
+  if (hasBendRelease) {
+    weight += nextHasNotes ? ADJACENT_BEND_RELEASE_EXTRA_WEIGHT : OPEN_BEND_RELEASE_EXTRA_WEIGHT;
+  } else if (hasBend) {
+    weight += nextHasNotes ? ADJACENT_BEND_EXTRA_WEIGHT : OPEN_BEND_EXTRA_WEIGHT;
+  }
+  if (hasPreBend) {
+    weight += PRE_BEND_EXTRA_WEIGHT;
+  }
+  if (hasAdjacentConnector) {
+    weight += ADJACENT_LEGATO_EXTRA_WEIGHT;
   }
 
   return weight;
@@ -248,12 +281,94 @@ export function computeUniformSystemMeasureWidth(
   return { barsPerSystem, measureWidthPx };
 }
 
+/**
+ * Computes the minimum pixel width needed to engrave every fret digit, bend curve,
+ * release arrow, and legato slur in a TAB measure without horizontal overlap.
+ */
+export function computeMinLegibleBarWidthPx(bar: TabBar, zoom = 1): number {
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const totalWeight = computeBarColumnWeights(bar.columns).reduce((acc, w) => acc + w, 0);
+  return Math.ceil((totalWeight * LEGIBLE_COLUMN_UNIT_PX + COMPACT_BAR_PADDING_PX) * safeZoom);
+}
+
+function distributeAdaptiveRowWidths(
+  reqWidths: readonly number[],
+  availableWidth: number,
+  standardWidth: number,
+  isLastRow: boolean,
+): number[] {
+  const count = reqWidths.length;
+  if (count === 0) return [];
+  const sumReq = reqWidths.reduce((acc, w) => acc + w, 0);
+  if (sumReq >= availableWidth) {
+    return [...reqWidths];
+  }
+  if (isLastRow && sumReq < availableWidth * LAST_ROW_JUSTIFY_THRESHOLD) {
+    const relaxed = reqWidths.map((w) => Math.max(standardWidth, w));
+    const relaxedSum = relaxed.reduce((acc, w) => acc + w, 0);
+    return relaxedSum <= availableWidth ? relaxed : [...reqWidths];
+  }
+
+  const maxReq = Math.max(...reqWidths);
+  const minReq = Math.min(...reqWidths);
+  if (maxReq <= minReq * ADAPTIVE_EQUAL_WIDTH_RATIO && maxReq * count <= availableWidth) {
+    const equalW = Math.floor(availableWidth / count);
+    return reqWidths.map(() => equalW);
+  }
+
+  const extra = availableWidth - sumReq;
+  const scaled = reqWidths.map((w) => w + Math.floor((extra * w) / sumReq));
+  let remainder = availableWidth - scaled.reduce((acc, w) => acc + w, 0);
+  const order = reqWidths.map((w, idx) => ({ w, idx })).sort((a, b) => b.w - a.w);
+  for (let i = 0; i < order.length && remainder > 0; i += 1) {
+    scaled[order[i]!.idx] = scaled[order[i]!.idx]! + 1;
+    remainder -= 1;
+  }
+  return scaled;
+}
+
+function packAdaptiveTabRow(
+  bars: readonly TabBar[],
+  legibleWidths: readonly number[],
+  startOffset: number,
+  maxBarsPerRow: number,
+  standardWidth: number,
+  availableWidth: number,
+  zoom: number,
+): { end: number; barWidths: number[] } {
+  const compactFloor = Math.min(standardWidth, Math.round(ADAPTIVE_MIN_BAR_WIDTH_PX * zoom));
+  const reqWidths: number[] = [];
+  let sumReq = 0;
+  let end = startOffset;
+
+  while (end < bars.length && reqWidths.length < maxBarsPerRow) {
+    const req = Math.max(compactFloor, legibleWidths[end]!);
+    if (reqWidths.length > 0 && sumReq + req > availableWidth) break;
+    reqWidths.push(req);
+    sumReq += req;
+    end += 1;
+  }
+
+  const barWidths = distributeAdaptiveRowWidths(
+    reqWidths,
+    availableWidth,
+    standardWidth,
+    end >= bars.length,
+  );
+  return { end, barWidths };
+}
+
 function notationWidth(bar: TabBar, zoom: number, leadPadPx = 0) {
   const weight = computeBarColumnWeights(bar.columns).reduce((sum, w) => sum + w, 0);
   return Math.ceil(Math.max(bar.anacrusis ? 62 : UNIFORM_MEASURE_MIN_WIDTH_PX, weight * 20 + 8) * zoom) + leadPadPx;
 }
 
-/** Uniform barlines across TAB rows. Notation also allows short pickups and meter changes. */
+/**
+ * Packs measures into system rows fitting `containerWidthPx`.
+ * Normal passages keep uniform aligned bar widths across rows, while dense measures
+ * (fast 16th/32nd runs, bends, legato flurries) automatically expand and reduce row
+ * bar count so fret numerals and articulations never crowd or overlap.
+ */
 export function packBarsIntoFixedSystems(
   bars: readonly TabBar[],
   containerWidthPx: number,
@@ -273,6 +388,9 @@ export function packBarsIntoFixedSystems(
   const availableMeasuresWidth = Math.max(120, safeContainer - clefWidth);
   const standard = computeUniformSystemMeasureWidth(availableMeasuresWidth, safeZoom);
   const minimum = staff ? 0 : minimumChordMeasureWidth(bars);
+  const tabLegibleWidths = staff
+    ? undefined
+    : bars.map((bar) => computeMinLegibleBarWidthPx(bar, safeZoom));
   const systems: PackedTabSystem[] = [];
   let key = staffKey(bars[0]!);
   let previousMeter: TabBar | undefined;
@@ -280,9 +398,10 @@ export function packBarsIntoFixedSystems(
     const initial = bars[startOffset]!;
     const following = bars[startOffset + 1];
     const meter = initial.anacrusis ? following ?? initial : initial;
-    let end = Math.min(bars.length, startOffset + standard.barsPerSystem);
+    let end: number;
     let measureWidth = standard.measureWidthPx;
     let pickupWidth = 0;
+    let customBarWidths: number[] | undefined;
     if (staff) {
       key = staffKey(initial, key);
       const staffConfig = { key, capo: staff.capo, instrument: staff.instrument, zoom: safeZoom };
@@ -312,13 +431,40 @@ export function packBarsIntoFixedSystems(
         ? Math.max(1, end - startOffset - (pickupWidth ? 1 : 0))
         : Math.max(1, Math.floor(available / Math.max(minWidth, 1)));
       measureWidth = Math.max(minWidth, Math.floor(available / capacity));
-    } else if (minimum > measureWidth) {
-      const capacity = Math.max(1, Math.floor(availableMeasuresWidth / minimum));
-      end = Math.min(bars.length, startOffset + capacity);
-      measureWidth = Math.max(minimum, Math.floor(availableMeasuresWidth / capacity));
+    } else {
+      const baseMeasureWidth = minimum > measureWidth ? minimum : measureWidth;
+      const maxRowBars =
+        minimum > measureWidth
+          ? Math.max(1, Math.floor(availableMeasuresWidth / minimum))
+          : standard.barsPerSystem;
+      const uniformWidth =
+        minimum > measureWidth
+          ? Math.max(minimum, Math.floor(availableMeasuresWidth / maxRowBars))
+          : measureWidth;
+      const candidateEnd = Math.min(bars.length, startOffset + maxRowBars);
+      const hasDenseBar = tabLegibleWidths!
+        .slice(startOffset, candidateEnd)
+        .some((w) => w > uniformWidth);
+      if (hasDenseBar) {
+        const packed = packAdaptiveTabRow(
+          bars,
+          tabLegibleWidths!,
+          startOffset,
+          maxRowBars,
+          Math.max(baseMeasureWidth, uniformWidth),
+          availableMeasuresWidth,
+          safeZoom,
+        );
+        end = packed.end;
+        customBarWidths = packed.barWidths;
+      } else {
+        end = candidateEnd;
+        measureWidth = uniformWidth;
+      }
     }
     const rowBars = bars.slice(startOffset, end);
-    const barWidths = rowBars.map((_, i) => !i && pickupWidth ? pickupWidth : measureWidth);
+    const barWidths =
+      customBarWidths ?? rowBars.map((_, i) => (!i && pickupWidth ? pickupWidth : measureWidth));
     const rowStaff = staff
       ? layoutStaff(rowBars, key, staff, clefWidth, safeZoom, meter, previousMeter)
       : undefined;

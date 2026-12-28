@@ -432,7 +432,9 @@ test.describe('Tab Editor smooth virtualized scrolling & loop stability', () => 
     // TabPlayer spans full desktop content width (not squeezed into a 50% right column)
     expect(layout.vpWidth).toBeGreaterThan(layout.mainWidth * 0.75);
     expect(layout.firstRowBars.length).toBeGreaterThanOrEqual(4);
-    expect(Math.max(...layout.firstRowBars) - Math.min(...layout.firstRowBars)).toBeLessThanOrEqual(1);
+    // Dense trill bars (1 & 3) expand beyond sparser bars (2 & 4) while matching bars stay equal
+    expect(layout.firstRowBars[0]!).toBeGreaterThan(layout.firstRowBars[1]!);
+    expect(Math.abs(layout.firstRowBars[0]! - layout.firstRowBars[2]!)).toBeLessThanOrEqual(2);
     expect(errors.consoleErrors).toEqual([]);
     expect(errors.pageErrors).toEqual([]);
   });

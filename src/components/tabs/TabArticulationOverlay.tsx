@@ -81,10 +81,11 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
     return null;
   }
 
-  const strokeW = 1.5 * safeZoom;
-  const tieStrokeW = 1.35 * safeZoom;
-  const vibStrokeW = 1.85 * safeZoom;
-  const labelFontSize = 10.5 * safeZoom;
+  const strokeW = 1.3 * safeZoom;
+  const tieStrokeW = 1.2 * safeZoom;
+  const vibStrokeW = 1.55 * safeZoom;
+  const labelFontSize = 9.5 * safeZoom;
+  const haloWidth = 3.2 * safeZoom;
 
   return (
     <svg
@@ -117,6 +118,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
               stroke="currentColor"
               strokeWidth={strokeW}
               strokeLinecap="round"
+              opacity={0.92}
             />
           ))}
           <path d={bend.arrowPath} fill="currentColor" />
@@ -127,6 +129,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
               stroke="currentColor"
               strokeWidth={strokeW}
               strokeLinecap="round"
+              opacity={0.92}
             />
           )}
           {bend.releaseArrowPath && <path d={bend.releaseArrowPath} fill="currentColor" />}
@@ -137,6 +140,10 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
             fontSize={labelFontSize}
             fontWeight={700}
             fill="currentColor"
+            stroke="var(--tab-paper)"
+            strokeWidth={haloWidth}
+            strokeLinejoin="round"
+            paintOrder="stroke fill"
           >
             {bend.label}
           </text>
@@ -150,9 +157,13 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
           x={h.x}
           y={h.y}
           textAnchor="middle"
-          fontSize={labelFontSize * 0.86}
+          fontSize={labelFontSize * 0.88}
           fontWeight={700}
           fill="currentColor"
+          stroke="var(--tab-paper)"
+          strokeWidth={haloWidth}
+          strokeLinejoin="round"
+          paintOrder="stroke fill"
         >
           {h.label}
         </text>
@@ -168,6 +179,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
           strokeWidth={vibStrokeW}
           strokeLinecap="round"
           strokeLinejoin="round"
+          opacity={0.86}
         />
       ))}
 
@@ -180,6 +192,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
             stroke="currentColor"
             strokeWidth={strokeW}
             strokeLinecap="round"
+            opacity={0.88}
           />
           <text
             x={leg.labelX}
@@ -188,6 +201,10 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
             fontSize={labelFontSize}
             fontWeight={700}
             fill="currentColor"
+            stroke="var(--tab-paper)"
+            strokeWidth={haloWidth}
+            strokeLinejoin="round"
+            paintOrder="stroke fill"
           >
             {leg.label}
           </text>
@@ -232,6 +249,10 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
             fontStyle={b.kind === 'dynamic' || b.kind === 'trill' || b.kind === 'annotation' ? 'italic' : 'normal'}
             fontWeight={b.kind === 'chord' || b.kind === 'dynamic' || b.kind === 'tap' ? 800 : 700}
             fill="currentColor"
+            stroke="var(--tab-paper)"
+            strokeWidth={haloWidth}
+            strokeLinejoin="round"
+            paintOrder="stroke fill"
             opacity={b.kind === 'annotation' ? 0.78 : 0.95}
           >
             {b.label}

@@ -393,6 +393,90 @@ test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
     errors.assertClean();
   });
 
+  test('dragging a new range while Loop is enabled keeps Loop active and both handles draggable', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+    await createAndOpenNewTab(page, 'Loop Drag Regression');
+
+    const loopBtn = page.getByRole('button', { name: /^Loop/i }).first();
+    await expect(loopBtn).toBeVisible();
+    await expect(loopBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // 1. Click Loop -> Loop toggles ON with default range & handles
+    await loopBtn.click();
+    await expect(loopBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // 2. Drag across cells spanning Bar 1 step 5 -> Bar 2 step 4 to define a custom loop
+    const dragStart = page.getByRole('button', { name: /^Bar 1, step 5, string G,/ });
+    const dragEnd = page.getByRole('button', { name: /^Bar 2, step 4, string G,/ });
+    const startBox = (await dragStart.boundingBox())!;
+    const endBox = (await dragEnd.boundingBox())!;
+    await page.mouse.move(startBox.x + startBox.width / 2, startBox.y + startBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(endBox.x + endBox.width / 2, endBox.y + endBox.height / 2, { steps: 10 });
+    await page.mouse.up();
+
+    // Loop must remain toggled ON and expose both Start & End drag handles
+    await expect(loopBtn).toHaveAttribute('aria-pressed', 'true');
+    const startHandle = page.locator('[data-loop-handle="start"]');
+    const endHandle = page.locator('[data-loop-handle="end"]');
+    await expect(startHandle).toBeVisible();
+    await expect(endHandle).toBeVisible();
+    await expect(startHandle).toHaveAttribute('aria-valuetext', 'Bar 1, step 5');
+    await expect(endHandle).toHaveAttribute('aria-valuetext', 'Bar 2, step 4');
+
+    // Verify End handle is hit-testable (not covered by adjacent measure)
+    const endHit = await endHandle.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return top === el || el.contains(top);
+    });
+    expect(endHit).toBe(true);
+
+    // 3. Drag the End handle right to Bar 2 step 8 and confirm the loop expands while staying ON
+    const targetEndCell = page.getByRole('button', { name: /^Bar 2, step 8, string G,/ });
+    const endHandleBox = (await endHandle.boundingBox())!;
+    const targetEndBox = (await targetEndCell.boundingBox())!;
+    await page.mouse.move(
+      endHandleBox.x + endHandleBox.width / 2,
+      endHandleBox.y + endHandleBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      targetEndBox.x + targetEndBox.width / 2,
+      targetEndBox.y + targetEndBox.height / 2,
+      { steps: 8 },
+    );
+    await page.mouse.up();
+
+    await expect(loopBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(endHandle).toHaveAttribute('aria-valuetext', 'Bar 2, step 8');
+
+    // 4. Drag the Start handle right to Bar 1 step 7 and confirm the loop updates while staying ON
+    const targetStartCell = page.getByRole('button', { name: /^Bar 1, step 7, string G,/ });
+    const startHandleBox = (await startHandle.boundingBox())!;
+    const targetStartBox = (await targetStartCell.boundingBox())!;
+    await page.mouse.move(
+      startHandleBox.x + startHandleBox.width / 2,
+      startHandleBox.y + startHandleBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      targetStartBox.x + targetStartBox.width / 2,
+      targetStartBox.y + targetStartBox.height / 2,
+      { steps: 8 },
+    );
+    await page.mouse.up();
+
+    await expect(loopBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(startHandle).toHaveAttribute('aria-valuetext', 'Bar 1, step 7');
+    await expect(endHandle).toHaveAttribute('aria-valuetext', 'Bar 2, step 8');
+    errors.assertClean();
+  });
+
   for (const theme of THEMES) {
     test(`Visual & SVG geometry regression baseline in ${theme} mode (Canvas + Effects + Tools popovers)`, async ({
       page,

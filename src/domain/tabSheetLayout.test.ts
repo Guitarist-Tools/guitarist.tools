@@ -4,6 +4,7 @@ import {
   COMPACT_CLEF_WIDTH_PX,
   computeBarColumnGeometry,
   computeCompactMeasureWidthPx,
+  computeMinLegibleBarWidthPx,
   packBarsIntoFixedSystems,
   resolveColumnIndexFromRatio,
   tabTieNeighbors,
@@ -77,24 +78,49 @@ describe('tabSheetLayout', () => {
     expect(resolveColumnIndexFromRatio(geom.normalizedEdges, 0.999)).toBe(15);
   });
 
-  it('gives every measure the exact same width regardless of note count or density', () => {
-    const mixedBars = [
-      makeBar(0, 16, Array.from({ length: 16 }, (_, i) => i), 12), // dense 16th-note bar
-      makeBar(1, 8, [0, 4], 7), // sparse 8th-note bar
-      makeBar(2, 16, [], 0), // completely empty bar
-      makeBar(3, 8, [0, 2, 4, 6], 9), // medium bar
-      makeBar(4, 16, [0, 4, 5, 6, 7, 12, 13, 14, 15], 8), // Trooper-style trill bar
-      makeBar(5, 8, [0], 5), // single-note bar
-      makeBar(6, 8, [0, 2, 4, 6], 7), // partial final row bar
+  it('keeps uniform aligned widths across normal passages while expanding dense bars for legibility', () => {
+    const normalBars = [
+      makeBar(0, 8, [0, 4], 7),
+      makeBar(1, 16, [], 0),
+      makeBar(2, 8, [0, 2, 4, 6], 9),
+      makeBar(3, 8, [0], 5),
+      makeBar(4, 8, [0, 2, 4, 6], 7),
     ];
 
     for (const containerWidth of [360, 700, 1040, 1400]) {
-      const systems = packBarsIntoFixedSystems(mixedBars, containerWidth);
+      const systems = packBarsIntoFixedSystems(normalBars, containerWidth);
       const allWidths = systems.flatMap((s) => s.barWidths);
-      expect(allWidths).toHaveLength(mixedBars.length);
-      const uniqueWidths = new Set(allWidths);
-      expect(uniqueWidths.size).toBe(1);
+      expect(allWidths).toHaveLength(normalBars.length);
+      expect(new Set(allWidths).size).toBe(1);
     }
+
+    const denseSolo = [
+      makeBar(0, 8, [0], 5), // sparse
+      makeBar(1, 24, Array.from({ length: 24 }, (_, i) => i), 9, { technique: 'h' }), // dense 32nd legato
+      makeBar(2, 24, Array.from({ length: 24 }, (_, i) => i), 9, { technique: 'b', bendSemitones: 2 }), // dense bends
+      makeBar(3, 8, [0, 4], 7), // sparse
+    ];
+    const systems = packBarsIntoFixedSystems(denseSolo, 1040);
+    const barByIdx = new Map<number, number>();
+    for (const sys of systems) {
+      sys.bars.forEach((b, idx) => barByIdx.set(b.index, sys.barWidths[idx]!));
+    }
+    expect(barByIdx.get(1)!).toBeGreaterThanOrEqual(computeMinLegibleBarWidthPx(denseSolo[1]!));
+    expect(barByIdx.get(2)!).toBeGreaterThanOrEqual(computeMinLegibleBarWidthPx(denseSolo[2]!));
+    expect(barByIdx.get(2)!).toBeGreaterThan(barByIdx.get(0)! * 1.5);
+  });
+
+  it('allocates extra horizontal space to bends, bend-releases, and adjacent legato pairs', () => {
+    const bar = makeBar(0, 8, [0, 1, 2, 3, 4, 5], 9);
+    bar.columns[0]!.notes[0]!.technique = 'b';
+    bar.columns[2]!.notes[0]!.technique = 'b';
+    bar.columns[2]!.notes[0]!.bendStyle = 'bend-release';
+    bar.columns[4]!.notes[0]!.technique = 'h';
+
+    const geom = computeBarColumnGeometry(bar.columns, 320);
+    expect(geom.widths[0]!).toBeGreaterThan(geom.widths[1]! * 1.4);
+    expect(geom.widths[2]!).toBeGreaterThan(geom.widths[0]!);
+    expect(geom.widths[4]!).toBeGreaterThan(geom.widths[5]!);
   });
 
   it('packs more equal-width measures per line as the container widens without overflowing', () => {

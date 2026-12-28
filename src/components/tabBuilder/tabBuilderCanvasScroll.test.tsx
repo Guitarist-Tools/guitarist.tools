@@ -76,8 +76,8 @@ describe('TabBuilderCanvas scroll & pointer guards', () => {
     );
 
     const zoomedDesktop = getEditorVirtualRowMetrics(false, false, 1.5);
-    expect(zoomedDesktop.staffRowPx).toBeCloseTo(13.44 * 1.5, 4);
-    expect(zoomedDesktop.artBandPx).toBeCloseTo(29.6 * 1.5, 4);
+    expect(zoomedDesktop.staffRowPx).toBeCloseTo(15.2 * 1.5, 4);
+    expect(zoomedDesktop.artBandPx).toBeCloseTo(37.6 * 1.5, 4);
   });
 
   it('computes 0px scroll compensation on in-place edits and downward scrolls, and exact delta on upward mounts', () => {

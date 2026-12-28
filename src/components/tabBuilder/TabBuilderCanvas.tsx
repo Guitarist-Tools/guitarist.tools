@@ -1492,6 +1492,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
         '--string-count': tuning.stringCount,
         '--tab-zoom': safeZoom,
         ...(studyLayout && {
+          '--ed-row-base': `${STUDY_ROW_PX}px`,
           '--ed-row': `${STUDY_ROW_PX * safeZoom}px`,
           '--ed-clef': `${Math.round(COMPACT_CLEF_WIDTH_PX * safeZoom)}px`,
         }),

@@ -600,32 +600,34 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
     expect(collectText(stdTree).join(' ')).toContain('Bar 16 / 16');
   });
 
-  it('uses speed-only controls for tab studies/reader, BPM-only controls for non-tab studies, and switches to BPM when tempo ramp is enabled', () => {
-    // 1. Tab exercise exposes speedControl (no tempoInput) and scales effectiveTempo cleanly
+  it('uses a single scalar targetBpm with MetronomeTempoControls across all studies and percentage presets on tabs without silent multiplication', () => {
+    // 1. Tab exercise exposes MetronomeTempoControls AND percentage presets writing directly to targetBpm
     const tabStudy = { ...makeTabbedStudy(2), bpm: 88 };
     let tree = renderTree(tabStudy);
     let toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
-    expect(toolbar.props.tempoInput).toBeUndefined();
-    const speedCtrl = toolbar.props.speedControl as {
-      speed: number;
-      effectiveTempo: number;
-      onChange: (pct: number) => void;
+    expect(toolbar.props.tempoInput).toBeDefined();
+    const presets = toolbar.props.tempoPresets as {
+      targetBpm: number;
+      referenceBpm: number;
+      speedPct: number;
+      onSelectBpm: (bpm: number) => void;
     };
-    expect(speedCtrl).toBeDefined();
-    expect(speedCtrl.speed).toBe(100);
-    expect(speedCtrl.effectiveTempo).toBe(88);
+    expect(presets).toBeDefined();
+    expect(presets.targetBpm).toBe(88);
+    expect(presets.referenceBpm).toBe(88);
+    expect(presets.speedPct).toBe(100);
 
-    // Changing speed to 75% updates effectiveTempo and loggable BPM without separate base BPM state
-    speedCtrl.onChange(75);
+    // Selecting 75% (66 BPM) updates canonical targetBpm, derived speedPct, and loggable BPM directly
+    presets.onSelectBpm(66);
     tree = renderTree(tabStudy);
     toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
-    expect((toolbar.props.speedControl as { speed: number; effectiveTempo: number })).toMatchObject({
-      speed: 75,
-      effectiveTempo: 66,
+    expect((toolbar.props.tempoPresets as { targetBpm: number; speedPct: number })).toMatchObject({
+      targetBpm: 66,
+      speedPct: 75,
     });
     expect((toolbar.props.bpmLog as { bpm: number }).bpm).toBe(66);
 
-    // 2. Enabling a tempo ramp on a tab study switches to BPM mode and resets effective speed to 100%
+    // 2. Enabling a tempo ramp on a tab study hides percentage presets and keeps canonical BPM (no ramp x speed multiplication)
     const rampedTabStudy: Study = {
       ...tabStudy,
       metronome: {
@@ -636,16 +638,16 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
     resetRuntime();
     tree = renderTree(rampedTabStudy);
     toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
-    expect(toolbar.props.speedControl).toBeUndefined();
+    expect(toolbar.props.tempoPresets).toBeUndefined();
     expect(toolbar.props.tempoInput).toBeDefined();
     expect((toolbar.props.bpmLog as { bpm: number }).bpm).toBe(80);
 
-    // 3. Non-tab study exposes BPM controls only (no speedControl)
+    // 3. Non-tab study exposes MetronomeTempoControls only (no tab percentage presets)
     resetRuntime();
     const nonTabStudy = { ...newStudy('guitar', 'study-non-tab'), bpm: 96 };
     tree = renderTree(nonTabStudy);
     toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
-    expect(toolbar.props.speedControl).toBeUndefined();
+    expect(toolbar.props.tempoPresets).toBeUndefined();
     expect(toolbar.props.tempoInput).toBeDefined();
     expect((toolbar.props.bpmLog as { bpm: number }).bpm).toBe(96);
   });

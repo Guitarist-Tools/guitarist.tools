@@ -239,7 +239,7 @@ test.describe('Batch 5 Regression Audit (AUD-021..AUD-024)', () => {
     // 1. Desktop speed-reset WCAG 2.5.3 Label in Name & StudyPlayer disclosure without aria-pressed
     await page.setViewportSize({ width: 1280, height: 820 });
     await gotoAppRoute(page, '#/exercises?tab=study-guitar-meshuggah');
-    const studyToolbar = page.getByRole('toolbar', { name: 'Tab player controls' });
+    const studyToolbar = page.getByRole('toolbar', { name: 'Tempo, meter, and sections' });
     const studySpeedReset = studyToolbar.getByRole('button', { name: /100%/i }).first();
     const studySpeedAria = await studySpeedReset.getAttribute('aria-label');
     expect(studySpeedAria).toContain('100%');

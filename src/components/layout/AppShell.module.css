@@ -380,12 +380,6 @@
     flex-shrink: 0;
   }
 
-  .globalRigVolumeHost {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-  }
-
   .globalRigVolumeToggle {
     display: none;
   }
@@ -426,6 +420,7 @@
 
   .globalRigConfirmBtn,
   .globalRigTunerBtn,
+  .globalRigVolumeToggle,
   .globalRigBypassBtn {
     display: inline-flex;
     align-items: center;
@@ -451,7 +446,9 @@
     background: var(--btn-primary-hover);
   }
 
-  .globalRigTunerBtn {
+  .globalRigTunerBtn,
+  .globalRigVolumeToggle,
+  .globalRigBypassBtn {
     border: 1px solid color-mix(in oklab, var(--text-muted) 75%, var(--surface-panel));
     background: var(--surface-panel);
     color: var(--text-primary);
@@ -464,13 +461,23 @@
     color: var(--accent-primary);
   }
 
-  .globalRigTunerHost {
+  .globalRigTunerHost,
+  .globalRigVolumeHost {
     position: relative;
     display: inline-flex;
+    align-items: center;
+  }
+
+  .globalRigTunerPopover,
+  .globalRigVolumeOpen {
+    position: fixed;
+    z-index: calc(var(--z-nav) - 1);
+    border-radius: var(--radius-md);
+    background: var(--surface-panel);
+    border: 1px solid var(--border-strong);
   }
 
   .globalRigTunerPopover {
-    position: fixed;
     inset-block-start: calc(var(--safe-top) + 3.25rem);
     inset-inline-end: max(var(--space-3), var(--safe-right));
     inline-size: min(26rem, calc(100vi - var(--space-6)));
@@ -480,17 +487,7 @@
     );
     overflow-y: auto;
     overscroll-behavior: contain;
-    z-index: calc(var(--z-nav) - 1);
-    border-radius: var(--radius-md);
-    background: var(--surface-panel);
-    border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-lg);
-  }
-
-  .globalRigBypassBtn {
-    border: 1px solid color-mix(in oklab, var(--text-muted) 75%, var(--surface-panel));
-    background: var(--surface-panel);
-    color: var(--text-primary);
   }
 
   .globalRigBypassBtn:hover {
@@ -509,8 +506,7 @@
       flex-wrap: wrap;
       gap: var(--space-1) var(--space-2);
       min-block-size: calc(max(2.75rem, var(--target-size)) + 0.4rem);
-      padding-block: 0.2rem;
-      padding-inline: var(--space-2);
+      padding: 0.2rem var(--space-2);
     }
 
     .globalRigInfo {
@@ -522,10 +518,8 @@
     .globalRigInfoText {
       display: flex;
       flex-direction: column;
-      justify-content: center;
       gap: 0.08rem;
       min-inline-size: 0;
-      max-inline-size: 100%;
       line-height: 1.15;
     }
 
@@ -537,7 +531,7 @@
     }
 
     .globalRigActions {
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
       gap: var(--space-1);
       max-inline-size: 100%;
     }
@@ -549,30 +543,9 @@
 
     .globalRigVolumeToggle {
       display: inline-flex;
-      align-items: center;
-      justify-content: center;
       inline-size: max(2.75rem, var(--target-size));
-      min-inline-size: max(2.75rem, var(--target-size));
-      min-block-size: max(2.75rem, var(--target-size));
       padding: 0;
-      border-radius: var(--control-radius);
-      border: 1px solid color-mix(in oklab, var(--text-muted) 75%, var(--surface-panel));
-      background: var(--surface-panel);
-      color: var(--text-primary);
-      cursor: pointer;
       flex-shrink: 0;
-      transition: background-color var(--duration-fast) ease,
-        border-color var(--duration-fast) ease;
-    }
-
-    .globalRigVolumeToggle :global(.material-symbols-outlined) {
-      --icon-size: 1.15rem;
-    }
-
-    .globalRigVolumeToggle.globalRigTunerBtnActive {
-      border-color: var(--accent-primary);
-      background: color-mix(in oklab, var(--accent-primary) 10%, var(--surface-panel));
-      color: var(--accent-primary);
     }
 
     .globalRigVolume {
@@ -581,14 +554,9 @@
 
     .globalRigVolumeOpen {
       display: flex;
-      position: fixed;
       inset-inline: var(--space-3);
-      z-index: calc(var(--z-nav) - 1);
       padding: var(--space-1) var(--space-3);
       gap: var(--space-2);
-      border-radius: var(--radius-md);
-      background: var(--surface-panel);
-      border: 1px solid var(--border-strong);
       box-shadow: var(--shadow-md);
     }
 
@@ -603,6 +571,7 @@
     .globalRigVolumeSlider,
     .globalRigConfirmBtn,
     .globalRigTunerBtn,
+    .globalRigVolumeToggle,
     .globalRigBypassBtn {
       min-block-size: max(2.75rem, var(--target-size));
     }
@@ -777,16 +746,9 @@
 
     .main,
     .mainFluid {
-      padding-block: var(--space-3)
+      padding-block: var(--space-2)
         calc(var(--nav-mobile-height) + var(--safe-bottom) + var(--space-5));
       padding-inline: max(var(--space-3), var(--safe-left)) max(var(--space-3), var(--safe-right));
-    }
-
-    @media (max-width: 640px) {
-      .main,
-      .mainFluid {
-        padding-block-start: var(--space-2);
-      }
     }
 
     .container {

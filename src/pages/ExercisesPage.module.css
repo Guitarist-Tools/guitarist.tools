@@ -424,11 +424,20 @@
       flex: 1 1 0%;
       min-inline-size: 0;
       justify-content: flex-start;
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
+      row-gap: 0.12rem;
     }
-    .activeTitle > [role='group'] { display: none; }
+    .activeTitle > [role='group'] {
+      gap: 0.25rem;
+    }
+    .activeTitle > [role='group'] span {
+      padding-block: 0;
+      padding-inline: 0.35rem;
+      font-size: 0.65rem;
+      line-height: 1.25;
+    }
     .practiceHeader h1 {
-      flex: 1 1 auto;
+      flex: 1 0 100%;
       text-align: start;
       font-size: var(--text-base);
       line-height: 1.2;

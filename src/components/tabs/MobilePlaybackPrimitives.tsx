@@ -132,7 +132,6 @@ export interface MobileSpeedCardProps {
   readonly sliderId?: string;
   readonly sliderAriaLabel?: string;
   readonly sliderAriaValueText?: string;
-  readonly secondaryReadout?: ReactNode;
   readonly onChangeSpeedPct: (pct: number, dragging?: boolean) => void;
   readonly onCommitSpeed?: () => void;
   readonly onResetSpeed?: () => void;
@@ -152,7 +151,6 @@ export const MobileSpeedCard = memo(function MobileSpeedCard({
   sliderId: providedSliderId,
   sliderAriaLabel,
   sliderAriaValueText,
-  secondaryReadout,
   onChangeSpeedPct,
   onCommitSpeed,
   onResetSpeed,
@@ -185,7 +183,6 @@ export const MobileSpeedCard = memo(function MobileSpeedCard({
           ) : (
             <span className={`${styles.valueChip} mono-tabular`}>{speedPct}%</span>
           )}
-          {secondaryReadout}
         </div>
 
         <div className={styles.speedPresetGrid} role="group" aria-label={t('transcription.speedPresets')}>

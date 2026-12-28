@@ -326,23 +326,27 @@ test('starts click-only and loads the selected rig only when backing comes in', 
   errors.assertClean();
 });
 
-test('wide TAB reader shows unified speed controls with live BPM readout and no duplicate BPM nudge strip', async ({ page }) => {
+test('wide TAB reader keeps percentage nudges together and updates the single canonical BPM field', async ({ page }) => {
   await page.setViewportSize({ width: 2048, height: 1000 });
   await openReader(page, { nudgePercent: 7 });
   await button(page, 'Metronome').click();
-  await expect(page.getByRole('group', { name: 'Metronome tempo' })).toHaveCount(0);
-  await expect(page.getByRole('spinbutton', { name: /Tempo/ })).toHaveCount(0);
-  const toolbar = page.getByRole('toolbar', { name: 'Tab player controls' });
-  const slider = page.getByRole('slider', { name: 'Speed' });
-  await expect(slider).toHaveAttribute('aria-valuetext', /100 percent.*60 BPM/);
-  await expect(toolbar).toContainText('60BPM');
+  const strip = page.getByRole('group', { name: 'Metronome tempo' });
+  const tempo = strip.getByRole('spinbutton');
+  const buttons = strip.getByRole('button');
+  await expect(buttons).toHaveText(['−7%', '+7%', '÷2', '×2']);
+  const boxes = await buttons.evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect()));
+  expect(boxes.at(-1)!.right - boxes[0]!.left).toBeLessThan(200);
+  expect(boxes.at(-1)!.top).toBe(boxes[0]!.top);
+  await expect(page.getByRole('slider', { name: 'Speed' })).toHaveCount(0);
   await button(page, '75%').click();
+  await expect(tempo).toHaveValue('45');
   await expect(button(page, '75%')).toHaveAttribute('aria-pressed', 'true');
-  await expect(slider).toHaveAttribute('aria-valuetext', /75 percent.*45 BPM/);
-  await expect(toolbar).toContainText('45BPM');
+  await buttons.nth(1).click();
+  await expect(tempo).toHaveValue('48');
+  await expect(page.locator('[data-study-sticky-host]')).not.toContainText(/\d+ BPM/);
 });
 
-test('reader remembers the mix and speed across parts without editing the tab', async ({ page }) => {
+test('reader remembers the mix and tempo across parts without editing the tab', async ({ page }) => {
   const errors = attachErrorWatchers(page);
   await openReader(page);
   const score = () => page.evaluate(() => localStorage.getItem('guitarist_tools_tab_library_fallback_v1'));
@@ -352,7 +356,7 @@ test('reader remembers the mix and speed across parts without editing the tab', 
   const panel = button(page, 'Metronome');
   const sound = page.getByRole('combobox', { name: 'Normal', exact: true });
   const accent = page.getByRole('combobox', { name: 'Accent', exact: true });
-  const speedSlider = page.getByRole('slider', { name: 'Speed' });
+  const tempo = page.getByRole('spinbutton', { name: /Tempo/ });
   await expect(click).toBeChecked();
   await expect(backing).toBeChecked();
   await click.press('Space');
@@ -360,9 +364,11 @@ test('reader remembers the mix and speed across parts without editing the tab', 
   await button(page, 'Count-In').click();
   await button(page, 'Loop On').click();
   await button(page, '75%').click();
-  await expect(speedSlider).toHaveAttribute('aria-valuetext', /75 percent.*45 BPM/);
+  await expect(tempo).toHaveValue('45');
   await panel.click();
   await expect(click).not.toBeChecked();
+  await tempo.fill('92');
+  await tempo.press('Enter');
   await sound.selectOption('cowbell');
   await accent.selectOption('clave-warm');
   await page.getByLabel('Note value').selectOption('eighth');
@@ -373,21 +379,19 @@ test('reader remembers the mix and speed across parts without editing the tab', 
   await expect(page.locator('[data-tick]')).toHaveCount(0);
   await expect(backing).not.toBeChecked();
   await page.getByLabel('Part', { exact: true }).selectOption('rhythm');
-  await expect(button(page, '75%')).toHaveAttribute('aria-pressed', 'true');
-  await expect(speedSlider).toHaveAttribute('aria-valuetext', /75 percent.*45 BPM/);
+  await expect(tempo).toHaveValue('92');
   await expect(click).not.toBeChecked();
   await lane(page, 2, 3).click();
   await expect.poll(() => page.evaluate(() =>
     JSON.parse(localStorage.getItem('guitarist_tools_v2_data')!).tabPracticeById?.reader?.settings?.metronome?.overrides,
   )).toEqual({ '4/4': { 12: 'accent' } });
   await page.reload();
+  await expect(tempo).toHaveValue('92');
   await expect(page.getByText('Bar 1 / 6')).toBeVisible();
   await expect(click).not.toBeChecked();
   await expect(backing).not.toBeChecked();
   await expect(button(page, 'Count-In')).toHaveAttribute('aria-pressed', 'false');
   await expect(button(page, 'Loop')).toHaveAttribute('aria-pressed', 'false');
-  await expect(button(page, '75%')).toHaveAttribute('aria-pressed', 'true');
-  await expect(speedSlider).toHaveAttribute('aria-valuetext', /75 percent.*45 BPM/);
   await expect(panel).toHaveAttribute('aria-expanded', 'false');
   await panel.click();
   await expect(sound).toHaveValue('cowbell');
@@ -396,15 +400,13 @@ test('reader remembers the mix and speed across parts without editing the tab', 
   expect(await score()).toBe(original);
   await gotoAppRoute(page, '#/tabs?tab=second&view=read');
   await expect(click).toBeChecked();
-  await expect(button(page, '100%')).toHaveAttribute('aria-pressed', 'true');
-  await expect(speedSlider).toHaveAttribute('aria-valuetext', /100 percent.*60 BPM/);
+  await expect(tempo).toHaveValue('60');
   await gotoAppRoute(page, '#/tabs?tab=reader&view=read');
   await panel.click();
   await button(page, 'Reset practice settings').click();
   await expect(sound).toHaveValue('woodblock');
   await expect(accent).toHaveValue('');
-  await expect(button(page, '100%')).toHaveAttribute('aria-pressed', 'true');
-  await expect(speedSlider).toHaveAttribute('aria-valuetext', /100 percent.*60 BPM/);
+  await expect(tempo).toHaveValue('60');
   await expect(backing).toBeChecked();
   await expect(click).toBeChecked();
   await expect(button(page, 'Loop On')).toBeVisible();

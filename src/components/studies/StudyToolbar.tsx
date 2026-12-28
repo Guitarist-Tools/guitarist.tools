@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import type { SavedRigPreset } from '../../domain/pedalboard';
 import { isPlayableTabPreset } from '../../domain/tabPlaybackRig';
 import type { TabPlaybackRig } from '../../domain/tabPractice';
@@ -10,13 +10,45 @@ import { MobileTransportBar } from '../tabs/MobilePlaybackPrimitives';
 import mobilePrimitives from '../tabs/MobilePlaybackPrimitives.module.css';
 import { Switch } from '../ui/Primitives';
 import {
-  DesktopStudySpeedControl,
-  MobileDrawerSpeedControl,
-  MobileStudySpeedControl,
-  type StudySpeedConfig,
+  MobileStudyTempoPresets,
+  StudyTempoPresetGroup,
+  type StudyTempoPresetConfig,
 } from './StudySpeedControl';
-import { StudyTempoReadout } from './StudyTempo';
 import styles from './StudyToolbar.module.css';
+
+function useToolbarRovingTabindex(toolbarRef: RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const bar = toolbarRef.current;
+    if (!bar || 'focusGroup' in HTMLElement.prototype) return;
+
+    const getItems = () =>
+      Array.from(bar.querySelectorAll<HTMLElement>('button, input, select')).filter(
+        (el) => !el.closest('[popover]') && !el.hasAttribute('disabled'),
+      );
+
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target || target.tagName === 'INPUT' || target.tagName === 'SELECT') return;
+      const list = getItems();
+      const idx = list.indexOf(target);
+      if (idx < 0) return;
+
+      const rtl = getComputedStyle(bar).direction === 'rtl';
+      let nextIdx: number;
+      if (e.key === 'ArrowRight') nextIdx = (idx + (rtl ? -1 : 1) + list.length) % list.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx + (rtl ? 1 : -1) + list.length) % list.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = list.length - 1;
+      else return;
+
+      e.preventDefault();
+      list[nextIdx]?.focus();
+    };
+
+    bar.addEventListener('keydown', onKeyDown);
+    return () => bar.removeEventListener('keydown', onKeyDown);
+  }, [toolbarRef]);
+}
 
 interface MixControls {
   readonly click: boolean;
@@ -56,7 +88,7 @@ export interface StudyToolbarProps {
   readonly controlsBtnRef?: React.RefObject<HTMLButtonElement | null>;
   readonly onToggleControls?: () => void;
   readonly tempoInput?: ReactNode;
-  readonly speedControl?: StudySpeedConfig;
+  readonly tempoPresets?: StudyTempoPresetConfig;
   readonly metronomeButton: ReactNode;
   readonly bpmLog?: BpmLogControl;
   readonly mix?: MixControls;
@@ -184,7 +216,7 @@ export interface MobileStudyControlsPanelProps {
   readonly isPlaying: boolean;
   readonly countInBars: number;
   readonly tempoInput?: ReactNode;
-  readonly speedControl?: StudySpeedConfig;
+  readonly tempoPresets?: StudyTempoPresetConfig;
   readonly metronomeButton: ReactNode;
   readonly metronomePanel?: ReactNode;
   readonly bpmLog?: BpmLogControl;
@@ -211,7 +243,7 @@ export const MobileStudyControlsPanel = memo(function MobileStudyControlsPanel({
   isPlaying,
   countInBars,
   tempoInput,
-  speedControl,
+  tempoPresets,
   metronomeButton,
   metronomePanel,
   bpmLog,
@@ -257,9 +289,8 @@ export const MobileStudyControlsPanel = memo(function MobileStudyControlsPanel({
 
   return (
     <div className={mobilePrimitives.panelStack}>
-      {speedControl && <MobileStudySpeedControl {...speedControl} />}
-
       {tempoInput}
+      {tempoPresets && <MobileStudyTempoPresets {...tempoPresets} />}
       {bpmLog && (
         <button
           type="button"
@@ -337,7 +368,7 @@ export const StudyToolbar = memo(function StudyToolbar(props: StudyToolbarProps)
 export interface DesktopStudySecondaryBarProps {
   readonly isPlaying: boolean;
   readonly tempoInput?: ReactNode;
-  readonly speedControl?: StudySpeedConfig;
+  readonly tempoPresets?: StudyTempoPresetConfig;
   readonly bpmLog?: BpmLogControl;
   readonly showCreateExercise: boolean;
   readonly onCreateExerciseClick?: (target: HTMLButtonElement) => void;
@@ -350,13 +381,13 @@ export interface DesktopStudySecondaryBarProps {
 }
 
 /**
- * Secondary row controls (unified speed or BPM control, BPM log, and contextual toggles)
- * placed inline with live status telemetry on desktop so the entire top bar stays <= 2 lines.
+ * Secondary row toolbar (unified MetronomeTempoControls, optional percentage tempo presets,
+ * BPM log, and contextual toggles) placed alongside live status telemetry on desktop.
  */
 export const DesktopStudySecondaryBar = memo(function DesktopStudySecondaryBar({
   isPlaying,
   tempoInput,
-  speedControl,
+  tempoPresets,
   bpmLog,
   showCreateExercise,
   onCreateExerciseClick,
@@ -368,13 +399,21 @@ export const DesktopStudySecondaryBar = memo(function DesktopStudySecondaryBar({
   onHeatmapChange,
 }: DesktopStudySecondaryBarProps) {
   const { t } = useI18n();
+  const secondaryRef = useRef<HTMLDivElement | null>(null);
+  useToolbarRovingTabindex(secondaryRef);
 
   return (
-    <div className={styles.secondaryControls}>
-      {(tempoInput || speedControl || bpmLog) && (
+    <div
+      ref={secondaryRef}
+      role="toolbar"
+      aria-label={t('tabStrip.tempoClusterAria')}
+      className={styles.secondaryControls}
+      {...({ focusgroup: 'toolbar wrap' } as Record<string, string>)}
+    >
+      {(tempoInput || tempoPresets || bpmLog) && (
         <div role="group" aria-label={t('tabStrip.tempoClusterAria')} className={styles.cluster}>
           {tempoInput}
-          {speedControl && <DesktopStudySpeedControl {...speedControl} />}
+          {tempoPresets && <StudyTempoPresetGroup {...tempoPresets} />}
           {bpmLog && (
             <button
               type="button"
@@ -446,7 +485,7 @@ function DesktopStudyToolbar({
   isPlaying,
   splitSecondaryRow = false,
   tempoInput,
-  speedControl,
+  tempoPresets,
   metronomeButton,
   bpmLog,
   mix,
@@ -469,44 +508,13 @@ function DesktopStudyToolbar({
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const loopDisabled = isPlaying && !canToggleLoopLive;
 
-  // Roving tabindex fallback only when browser lacks native `focusgroup` support.
-  useEffect(() => {
-    const bar = toolbarRef.current;
-    if (!bar || 'focusGroup' in HTMLElement.prototype) return;
-
-    const getItems = () =>
-      Array.from(bar.querySelectorAll<HTMLElement>('button, input, select')).filter(
-        (el) => !el.closest('[popover]') && !el.hasAttribute('disabled'),
-      );
-
-    const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target || target.tagName === 'INPUT' || target.tagName === 'SELECT') return;
-      const list = getItems();
-      const idx = list.indexOf(target);
-      if (idx < 0) return;
-
-      const rtl = getComputedStyle(bar).direction === 'rtl';
-      let nextIdx: number;
-      if (e.key === 'ArrowRight') nextIdx = (idx + (rtl ? -1 : 1) + list.length) % list.length;
-      else if (e.key === 'ArrowLeft') nextIdx = (idx + (rtl ? 1 : -1) + list.length) % list.length;
-      else if (e.key === 'Home') nextIdx = 0;
-      else if (e.key === 'End') nextIdx = list.length - 1;
-      else return;
-
-      e.preventDefault();
-      list[nextIdx]?.focus();
-    };
-
-    bar.addEventListener('keydown', onKeyDown);
-    return () => bar.removeEventListener('keydown', onKeyDown);
-  }, []);
+  useToolbarRovingTabindex(toolbarRef);
 
   const inlineActions = !splitSecondaryRow && (
     <DesktopStudySecondaryBar
       isPlaying={isPlaying}
       tempoInput={tempoInput}
-      speedControl={speedControl}
+      tempoPresets={tempoPresets}
       bpmLog={bpmLog}
       showCreateExercise={showCreateExercise}
       onCreateExerciseClick={onCreateExerciseClick}
@@ -522,8 +530,8 @@ function DesktopStudyToolbar({
   return (
     <div
       ref={toolbarRef}
-      role={splitSecondaryRow ? undefined : 'toolbar'}
-      aria-label={splitSecondaryRow ? undefined : t('tabStrip.playerControlsAria')}
+      role="toolbar"
+      aria-label={t('tabStrip.playerControlsAria')}
       className={styles.desktopToolbar}
       {...({ focusgroup: 'toolbar wrap' } as Record<string, string>)}
     >
@@ -598,7 +606,7 @@ function MobileStudyToolbar({
   controlsBtnRef: externalControlsBtnRef,
   onToggleControls,
   tempoInput,
-  speedControl,
+  tempoPresets,
   metronomeButton,
   mix,
   readerControls,
@@ -621,7 +629,7 @@ function MobileStudyToolbar({
   const hasExtraDrawerContent = Boolean(
     (isPhoneLandscape && readerControls) || (showCreateExercise && onCreateExerciseClick),
   );
-  const hasLandscapeDrawer = Boolean(speedControl || hasExtraDrawerContent);
+  const hasLandscapeDrawer = Boolean(tempoPresets || hasExtraDrawerContent);
   const controlsOpen = isPortraitPhone && onToggleControls
     ? Boolean(controlledOpen)
     : hasLandscapeDrawer && uncontrolledOpen;
@@ -643,7 +651,7 @@ function MobileStudyToolbar({
   });
 
   const loopDisabled = isPlaying && !canToggleLoopLive;
-  const isSpeedModified = Boolean(speedControl && speedControl.speed !== 100);
+  const isSpeedModified = Boolean(tempoPresets && tempoPresets.targetBpm !== tempoPresets.referenceBpm);
 
   if (isPortraitPhone && onToggleControls) {
     return (
@@ -659,16 +667,16 @@ function MobileStudyToolbar({
         loopButtonRef={loopButtonRef}
         leadingExtra={readerControls ? <GoToStartButton onClick={readerControls.onGoToStart} compact /> : undefined}
         trailingExtra={
-          !readerControls && speedControl && isSpeedModified ? (
+          !readerControls && tempoPresets && isSpeedModified ? (
             <button
               type="button"
               className={`${mobilePrimitives.tbBtn} ${mobilePrimitives.tbBtnActive} ${mobilePrimitives.mobileSpeedBadge} mono-tabular`}
               aria-expanded={controlsOpen}
               aria-controls={controlsOpen ? drawerId : undefined}
-              aria-label={`${t('common.speed')} ${speedControl.speed}% · ${Math.round(speedControl.effectiveTempo)} BPM`}
+              aria-label={`${t('common.speed')} ${tempoPresets.speedPct}% · ${tempoPresets.targetBpm} BPM`}
               onClick={onToggleControls}
             >
-              <span>{speedControl.speed}%</span>
+              <span>{tempoPresets.speedPct}%</span>
             </button>
           ) : undefined
         }
@@ -688,17 +696,17 @@ function MobileStudyToolbar({
     controlsBtnRef.current?.focus({ preventScroll: true });
   };
 
-  const speedPill = speedControl && (
+  const speedPill = tempoPresets && (
     <button
       ref={hasExtraDrawerContent ? undefined : controlsBtnRef}
       type="button"
       className={`${styles.tbBtn} ${styles.mobileSpeedPill} ${controlsOpen || isSpeedModified ? styles.tbBtnActive : ''}`}
       aria-expanded={controlsOpen}
       aria-controls={controlsOpen ? drawerId : undefined}
-      aria-label={`${t('common.speed')} ${speedControl.speed}% · ${Math.round(speedControl.effectiveTempo)} BPM`}
+      aria-label={`${t('common.speed')} ${tempoPresets.speedPct}% · ${tempoPresets.targetBpm} BPM`}
       onClick={() => setUncontrolledOpen((prev) => !prev)}
     >
-      <span>{speedControl.speed}%</span>
+      <span>{tempoPresets.speedPct}%</span>
     </button>
   );
 
@@ -802,13 +810,6 @@ function MobileStudyToolbar({
         <div className={styles.mobileSubRow}>
           {mix && <PlaybackMix {...mix} metronomeButton={metronomeButton} />}
           {tempoInput}
-          {!isPhoneLandscape && speedControl && (
-            <StudyTempoReadout
-              beat={speedControl.beat}
-              bpm={speedControl.effectiveTempo}
-              className={styles.speedBpmReadout}
-            />
-          )}
           {!isPhoneLandscape && readerControls && <ReaderRig {...readerControls} />}
           {!isPhoneLandscape && readerControls && speedPill}
           {showChordTab && onChordTabChange && (
@@ -838,15 +839,10 @@ function MobileStudyToolbar({
       {controlsOpen && (
         <div ref={drawerRef} id={drawerId} className={styles.mobileDrawer}>
           {isPhoneLandscape && readerControls && <ReaderRig {...readerControls} />}
-          {speedControl ? (
-            <MobileDrawerSpeedControl
-              {...speedControl}
-              trailingAction={createExerciseAction}
-              showBpmReadout={!isPhoneLandscape}
-            />
-          ) : (
-            createExerciseAction && <div className={styles.mobileDrawerRow}>{createExerciseAction}</div>
-          )}
+          <div className={styles.mobileDrawerRow}>
+            {tempoPresets && <StudyTempoPresetGroup {...tempoPresets} />}
+            {createExerciseAction}
+          </div>
         </div>
       )}
     </div>

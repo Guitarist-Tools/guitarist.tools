@@ -11,7 +11,7 @@ test('exercise tempo, multipliers and nudges stay separate on narrow touch scree
       version: 2, workspaceMode: { instrument: 'guitar', profile: 'advanced' },
     }));
   });
-  await gotoAppRoute(page, '#/exercises?tab=study-guitar-displacement');
+  await gotoAppRoute(page, '#/exercises?tab=study-guitar-articulation');
   await page.getByRole('button', { name: 'Controls', exact: true }).tap();
   const tempo = page.getByRole('spinbutton', { name: 'Tempo (BPM) · 1/4' });
   await expect(tempo).toBeVisible();

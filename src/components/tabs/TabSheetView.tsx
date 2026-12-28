@@ -1429,6 +1429,7 @@ export const TabSheetView = memo(function TabSheetView({
       if (!candidates || candidates.length === 0) return;
       let measureEl = candidates[0]!;
       let lane: HTMLElement | null = null;
+      let boundedMatch: HTMLElement | null = null;
       for (let i = 0; i < candidates.length; i += 1) {
         const candidate = candidates[i]!;
         const found = candidate.querySelector<HTMLElement>(`[data-col-step="${pos.step}"]`);
@@ -1437,6 +1438,20 @@ export const TabSheetView = memo(function TabSheetView({
           lane = found;
           break;
         }
+        const sliceIdx = candidate.dataset.measureSlice;
+        if (sliceIdx !== undefined && boundedMatch === null) {
+          const sliceBar = sliceBarByKeyRef.current.get(`${pos.bar}:${sliceIdx}`);
+          if (sliceBar && sliceBar.columns.length > 0) {
+            const minStep = sliceBar.columns[0]!.stepInBar;
+            const maxStep = sliceBar.columns[sliceBar.columns.length - 1]!.stepInBar;
+            if (pos.step >= minStep && pos.step <= maxStep) {
+              boundedMatch = candidate;
+            }
+          }
+        }
+      }
+      if (!lane && boundedMatch) {
+        measureEl = boundedMatch;
       }
       const jumpBtn = measureEl
         .closest('[data-bar-index]')
@@ -1878,7 +1893,8 @@ export const TabSheetView = memo(function TabSheetView({
       if (!next) return;
       pendingHandleFocusRef.current = edge;
       const targetBar = edge === 'start' ? next.startBar : next.endBar;
-      const targetSysIdx = barToSystemIdx.get(targetBar) ?? -1;
+      const targetStep = edge === 'start' ? next.startStep : next.endStep;
+      const targetSysIdx = resolveSystemIdxForPos(targetBar, targetStep);
       if (shouldVirtualize && virtualLayout && targetSysIdx >= 0) {
         const cur = virtualRangeRef.current;
         if (targetSysIdx < cur.startIdx || targetSysIdx > cur.endIdx) {
@@ -1905,7 +1921,7 @@ export const TabSheetView = memo(function TabSheetView({
       }
       onLoopRangeChangeRef.current(next);
     },
-    [barToSystemIdx, loopEnabled, shouldVirtualize, virtualLayout],
+    [loopEnabled, resolveSystemIdxForPos, shouldVirtualize, virtualLayout],
   );
 
   const loopMetrics = useMemo(

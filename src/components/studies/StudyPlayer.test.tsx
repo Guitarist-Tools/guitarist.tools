@@ -143,7 +143,7 @@ vi.mock('../../audio/studyPlayer', () => ({
 
 import { BarNumber } from './BarNumber';
 import { StudyPlayer } from './StudyPlayer';
-import { StudyTempo } from './StudyTempo';
+import { StudyTempo, StudyTempoReadout } from './StudyTempo';
 
 function renderTree(study: Study, extraProps?: Record<string, unknown>): ReactElement<Record<string, unknown>> {
   runtime.index = 0;
@@ -598,6 +598,65 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
     stdTree = renderTree(standard);
     flushEffects();
     expect(collectText(stdTree).join(' ')).toContain('Bar 16 / 16');
+  });
+  it('uses speed-only controls for tab studies/reader, BPM-only controls for non-tab studies, and switches to BPM when tempo ramp is enabled', () => {
+    // 1. Tab exercise exposes speedControl (no tempoInput) and scales effectiveTempo cleanly
+    const tabStudy = { ...makeTabbedStudy(2), bpm: 88 };
+    let tree = renderTree(tabStudy);
+    let toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.tempoInput).toBeUndefined();
+    const speedCtrl = toolbar.props.speedControl as {
+      speed: number;
+      effectiveTempo: number;
+      onChange: (pct: number) => void;
+    };
+    expect(speedCtrl).toBeDefined();
+    expect(speedCtrl.speed).toBe(100);
+    expect(speedCtrl.effectiveTempo).toBe(88);
+
+    // Changing speed to 75% updates effectiveTempo and loggable BPM without separate base BPM state
+    speedCtrl.onChange(75);
+    tree = renderTree(tabStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect((toolbar.props.speedControl as { speed: number; effectiveTempo: number })).toMatchObject({
+      speed: 75,
+      effectiveTempo: 66,
+    });
+    expect((toolbar.props.bpmLog as { bpm: number }).bpm).toBe(66);
+
+    // 2. Enabling a tempo ramp on a tab study switches to BPM mode and resets effective speed to 100%
+    const rampedTabStudy: Study = {
+      ...tabStudy,
+      metronome: {
+        ...makeMetronome('guitar', 'Ramp', 'woodblock'),
+        ramp: { startBpm: 80, targetBpm: 120, stepBpm: 10, every: 2, unit: 'loops' },
+      },
+    };
+    resetRuntime();
+    tree = renderTree(rampedTabStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.speedControl).toBeUndefined();
+    expect(toolbar.props.tempoInput).toBeDefined();
+    expect((toolbar.props.bpmLog as { bpm: number }).bpm).toBe(80);
+
+    // 3. Non-tab study exposes BPM controls only (no speedControl)
+    resetRuntime();
+    const nonTabStudy = { ...newStudy('guitar', 'study-non-tab'), bpm: 96 };
+    tree = renderTree(nonTabStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.speedControl).toBeUndefined();
+    expect(toolbar.props.tempoInput).toBeDefined();
+    expect((toolbar.props.bpmLog as { bpm: number }).bpm).toBe(96);
+  });
+
+  it('renders StudyTempoReadout with inline SVG beat note and rounded effective BPM', () => {
+    const html = renderToStaticMarkup(
+      createElement(StudyTempoReadout, { beat: [1, 4], bpm: 65.6, className: 'readout' }),
+    );
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain('<svg');
+    expect(html).toContain('66');
+    expect(html).toContain('BPM');
   });
 });
 

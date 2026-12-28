@@ -119,8 +119,6 @@ import {
 import type { InstrumentFamily } from '../../domain/modes/types';
 import type { TabScoreView } from '../../domain/tabScoreView';
 import {
-  DEFAULT_TAB_METRONOME,
-  isPosInLoopRange,
   resolvePlayStartPos,
   resolveSeekWithLoop,
   TabPlaybackEngine,
@@ -145,6 +143,11 @@ import { PedalboardModal } from '../tabs/PedalboardModal';
 import { BarContextMenu, type BarContextMenuState } from './BarContextMenu';
 import { applyBarEdit, type BarAnchors, type BarEdit } from './barHistory';
 import { TabBuilderToolbar, type TabSectionAnchor } from './TabBuilderToolbar';
+import {
+  createTabLoopMetronomeConfig,
+  preserveTabLoopMetronomeFlags,
+  syncLiveLoopRangeChange,
+} from '../tabs/tabMetronomeConfig';
 import { createDefaultTabLoopRange } from '../tabs/tabLoopKeyboard';
 import { TabBuilderCanvas } from './TabBuilderCanvas';
 import { useOpenShortcutHelp, useScreenShortcuts } from '../layout/shortcutHelpContext';
@@ -449,15 +452,17 @@ function TrackEditor({
   const [copiedBar, setCopiedBar] = useState<TabBar | null>(null);
   const [barMenuState, setBarMenuState] = useState<BarContextMenuState | null>(null);
   const barMenuSeqRef = useRef(0);
-  const [metronome, setMetronome] = useState<TabMetronomeConfig>(() => ({
-    ...DEFAULT_TAB_METRONOME,
-    enabled: tabPrefs.metronomeEnabled,
-    beatsPerBar: tabPrefs.metronomeBeatsPerBar,
-    countInBeats: data.trackStudio.countInEnabled ? Math.max(1, tabPrefs.metronomeCountInBeats || 4) : 0,
-  }));
+  const [metronome, setMetronome] = useState<TabMetronomeConfig>(() =>
+    createTabLoopMetronomeConfig({
+      enabled: tabPrefs.metronomeEnabled,
+      beatsPerBar: tabPrefs.metronomeBeatsPerBar,
+      countInEnabled: data.trackStudio.countInEnabled,
+      savedCountInBeats: tabPrefs.metronomeCountInBeats,
+    }),
+  );
   const handleMetronomeChange = useCallback(
     (next: TabMetronomeConfig) => {
-      setMetronome(next);
+      setMetronome(preserveTabLoopMetronomeFlags(next));
       updateExercisePrefs('tabPlayer', {
         metronomeEnabled: next.enabled,
         metronomeBeatsPerBar: next.beatsPerBar,
@@ -691,7 +696,10 @@ function TrackEditor({
         lastRampIterationRef.current = iteration;
       }
     };
-    engine.onCountInBeat = (beat, total) => {
+    engine.onCountInBeat = (beat, total, targetBar, targetStep) => {
+      if (beat === 1 && targetBar !== undefined) {
+        publishPlayCursor({ bar: targetBar, step: targetStep ?? 0 });
+      }
       setCountInStatus(beat !== null ? { beat, total } : null);
     };
     engine.onEnded = () => {
@@ -751,18 +759,20 @@ function TrackEditor({
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine || !isPlaying || !loopEnabled || !activeLoopRange) return;
-    engine.setLoop(true, activeLoopRange);
-    const cur = playCursorRef.current;
-    if (cur && !isPosInLoopRange(cur, activeLoopRange)) {
-      matchSessionRef.current.reset();
-      window.queueMicrotask(() => {
-        setMatchMap({});
-        setLoopPass(1);
-      });
-      const loopStart = { bar: activeLoopRange.startBar, step: activeLoopRange.startStep };
-      engine.start(loopStart, { skipCountIn: true });
-    }
-  }, [activeLoopRange, isPlaying, loopEnabled]);
+    syncLiveLoopRangeChange({
+      engine,
+      currentCursor: playCursorRef.current,
+      nextRange: activeLoopRange,
+      onResetMatch: () => {
+        matchSessionRef.current.reset();
+        window.queueMicrotask(() => {
+          setMatchMap({});
+          setLoopPass(1);
+        });
+      },
+      onPublishCursor: publishPlayCursor,
+    });
+  }, [activeLoopRange, isPlaying, loopEnabled, publishPlayCursor]);
 
   const snapshot = useCallback(
     (edit?: BarEdit): ScoreSnapshot => ({

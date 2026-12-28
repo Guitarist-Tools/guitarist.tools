@@ -64,7 +64,7 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
     scrollContainerRef: drawerBodyRef,
     surfaceRef,
     stickyHostRef,
-    dependencyKey: `${openTab ?? ''}:${props.matchEnabled ? '1' : '0'}:${props.sections.length > 0 ? '1' : '0'}`,
+    dependencyKey: `${openTab ?? ''}:${props.matchEnabled ? '1' : '0'}:${props.countInStatus ? '1' : '0'}:${props.sections.length > 0 ? '1' : '0'}`,
   });
 
   // When the sticky toolbar is pinned above the tab canvas, expanding/collapsing or switching
@@ -205,21 +205,33 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
           </div>
         )}
 
-        {props.matchEnabled && (
+        {(props.matchEnabled || props.countInStatus !== null) && (
           <div className={styles.toolbarStatusRow} data-mobile-tab-toolbar-status="true">
             <div className={styles.matchStatusGroup} role="status" aria-live="polite">
-              <span
-                className={`${styles.matchPill} ${props.matchNoteLabel ? styles.matchPillNote : ''} mono-tabular`}
-              >
-                {props.matchNoteLabel
-                  ? t('tabStrip.noteLabel', { note: props.matchNoteLabel })
-                  : t('common.listening')}
-              </span>
-              <span
-                className={`${styles.matchPill} ${props.matchTotalCount > 0 && props.matchAccuracyPct >= 80 ? styles.matchPillSuccess : styles.matchPillAccent} mono-tabular`}
-              >
-                {props.matchAccuracyPct}% ({props.matchHitCount}/{props.matchTotalCount})
-              </span>
+              {props.countInStatus && (
+                <span className={`${styles.matchPill} ${styles.matchPillAccent} mono-tabular`}>
+                  {t('tabMet.liveCountIn', {
+                    beat: props.countInStatus.beat,
+                    total: props.countInStatus.total,
+                  })}
+                </span>
+              )}
+              {props.matchEnabled && (
+                <>
+                  <span
+                    className={`${styles.matchPill} ${props.matchNoteLabel ? styles.matchPillNote : ''} mono-tabular`}
+                  >
+                    {props.matchNoteLabel
+                      ? t('tabStrip.noteLabel', { note: props.matchNoteLabel })
+                      : t('common.listening')}
+                  </span>
+                  <span
+                    className={`${styles.matchPill} ${props.matchTotalCount > 0 && props.matchAccuracyPct >= 80 ? styles.matchPillSuccess : styles.matchPillAccent} mono-tabular`}
+                  >
+                    {props.matchAccuracyPct}% ({props.matchHitCount}/{props.matchTotalCount})
+                  </span>
+                </>
+              )}
             </div>
           </div>
         )}

@@ -4,6 +4,7 @@ import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import { useI18n } from '../../i18n/useI18n';
 import { positionFloatingPopoverFallback } from '../tabBuilder/positionPopoverFallback';
 import { MetronomeIcon } from '../metronome/MetronomeControls';
+import { applyCountInBeatsSelection } from './tabMetronomeConfig';
 import styles from './MetronomePopoverControl.module.css';
 
 const BEAT_PRESETS = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
@@ -51,8 +52,7 @@ export function MetronomePopoverControl({
   };
 
   const setCountInBeats = (countInBeats: number) => {
-    const clamped = Math.max(0, Math.min(16, Math.round(countInBeats)));
-    onChange({ ...value, enabled: clamped > 0 ? true : value.enabled, countInBeats: clamped });
+    onChange(applyCountInBeatsSelection(value, countInBeats));
   };
 
   const beatBadgeText =

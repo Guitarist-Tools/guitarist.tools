@@ -348,6 +348,10 @@
     background: var(--status-danger);
   }
 
+  .globalRigInfoText {
+    display: contents;
+  }
+
   .globalRigName {
     font-weight: var(--weight-semibold);
     overflow: hidden;
@@ -374,6 +378,16 @@
     align-items: center;
     gap: var(--space-2);
     flex-shrink: 0;
+  }
+
+  .globalRigVolumeHost {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .globalRigVolumeToggle {
+    display: none;
   }
 
   .globalRigVolume {
@@ -459,7 +473,7 @@
     position: fixed;
     inset-block-start: calc(var(--safe-top) + 3.25rem);
     inset-inline-end: max(var(--space-3), var(--safe-right));
-    inline-size: min(26rem, calc(100vw - var(--space-6)));
+    inline-size: min(26rem, calc(100vi - var(--space-6)));
     max-block-size: var(
       --mobile-drawer-max-block-size,
       calc(100dvh - var(--nav-mobile-height) - var(--safe-bottom) - 5rem)
@@ -491,9 +505,96 @@
   }
 
   @media (max-width: 640px) {
-    .globalRigActions {
+    .globalRigBar {
       flex-wrap: wrap;
+      gap: var(--space-1) var(--space-2);
+      min-block-size: calc(max(2.75rem, var(--target-size)) + 0.4rem);
+      padding-block: 0.2rem;
+      padding-inline: var(--space-2);
+    }
+
+    .globalRigInfo {
+      flex: 1 1 0%;
+      gap: 0.35rem;
+      padding-block: 0;
+    }
+
+    .globalRigInfoText {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 0.08rem;
+      min-inline-size: 0;
       max-inline-size: 100%;
+      line-height: 1.15;
+    }
+
+    .globalRigMeta {
+      min-inline-size: 0;
+      font-size: 0.65rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .globalRigActions {
+      flex-wrap: nowrap;
+      gap: var(--space-1);
+      max-inline-size: 100%;
+    }
+
+    .globalRigTunerBtn,
+    .globalRigBypassBtn {
+      padding: 0 0.5rem;
+    }
+
+    .globalRigVolumeToggle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      inline-size: max(2.75rem, var(--target-size));
+      min-inline-size: max(2.75rem, var(--target-size));
+      min-block-size: max(2.75rem, var(--target-size));
+      padding: 0;
+      border-radius: var(--control-radius);
+      border: 1px solid color-mix(in oklab, var(--text-muted) 75%, var(--surface-panel));
+      background: var(--surface-panel);
+      color: var(--text-primary);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color var(--duration-fast) ease,
+        border-color var(--duration-fast) ease;
+    }
+
+    .globalRigVolumeToggle :global(.material-symbols-outlined) {
+      --icon-size: 1.15rem;
+    }
+
+    .globalRigVolumeToggle.globalRigTunerBtnActive {
+      border-color: var(--accent-primary);
+      background: color-mix(in oklab, var(--accent-primary) 10%, var(--surface-panel));
+      color: var(--accent-primary);
+    }
+
+    .globalRigVolume {
+      display: none;
+    }
+
+    .globalRigVolumeOpen {
+      display: flex;
+      position: fixed;
+      inset-inline: var(--space-3);
+      z-index: calc(var(--z-nav) - 1);
+      padding: var(--space-1) var(--space-3);
+      gap: var(--space-2);
+      border-radius: var(--radius-md);
+      background: var(--surface-panel);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-md);
+    }
+
+    .globalRigVolumeOpen .globalRigVolumeSlider {
+      flex: 1 1 auto;
+      inline-size: auto;
     }
   }
 
@@ -679,6 +780,13 @@
       padding-block: var(--space-3)
         calc(var(--nav-mobile-height) + var(--safe-bottom) + var(--space-5));
       padding-inline: max(var(--space-3), var(--safe-left)) max(var(--space-3), var(--safe-right));
+    }
+
+    @media (max-width: 640px) {
+      .main,
+      .mainFluid {
+        padding-block-start: var(--space-2);
+      }
     }
 
     .container {

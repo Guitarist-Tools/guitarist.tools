@@ -1,5 +1,12 @@
 import type { TabBar, TabColumn, TabNote } from './tabModel';
 import { computeBarColumnGeometry, type TabTieNeighbors } from './tabSheetLayout';
+import {
+  HEADROOM_LANES,
+  resolveBadgeCollisions,
+  resolveLegatoLabelCollisions,
+  resolveVibratoCollisions,
+  type RawVibratoSpan,
+} from './tabArticulationCollision';
 
 export interface BendGraphic {
   readonly key: string;
@@ -180,27 +187,19 @@ function hasInterveningOtherStringNote(
   return false;
 }
 
-function buildZigzagWavePath(
-  xStart: number,
-  xEnd: number,
-  centerY: number,
-  zoom: number,
-  wide = false,
-): string {
-  const toothW = (wide ? 5.2 : 4.6) * zoom;
-  const amp = (wide ? 3.8 : 2.4) * zoom;
-  const span = Math.max(toothW * 3, xEnd - xStart);
-  const teeth = Math.max(4, Math.round(span / toothW));
-  const dx = span / teeth;
-
-  let path = `M ${xStart.toFixed(1)} ${centerY.toFixed(1)}`;
-  for (let i = 0; i < teeth; i += 1) {
-    const xPeak = xStart + (i + 0.5) * dx;
-    const xNext = xStart + (i + 1) * dx;
-    const yPeak = i % 2 === 0 ? centerY - amp : centerY + amp;
-    path += ` L ${xPeak.toFixed(1)} ${yPeak.toFixed(1)} L ${xNext.toFixed(1)} ${centerY.toFixed(1)}`;
+function findNextPopulatedStep(columns: readonly TabColumn[], fromStep: number): number | null {
+  for (let s = fromStep + 1; s < columns.length; s += 1) {
+    if (columns[s]!.notes.length > 0) return s;
   }
-  return path;
+  return null;
+}
+
+function estimateColumnWidestHalf(notes: readonly TabNote[], zoom: number): number {
+  let widest = 4.5 * zoom;
+  for (let i = 0; i < notes.length; i += 1) {
+    widest = Math.max(widest, estimateFretHalfWidth(notes[i]!, zoom));
+  }
+  return widest;
 }
 
 function buildTieArcPath(
@@ -297,7 +296,7 @@ export function computeBarArticulationGeometry(
 
   const bends: BendGraphic[] = [];
   const legatos: LegatoGraphic[] = [];
-  const vibratos: VibratoGraphic[] = [];
+  const rawVibratos: RawVibratoSpan[] = [];
   const slides: SlideGraphic[] = [];
   const ties: TieArcGraphic[] = [];
   const harmonics: HarmonicTagGraphic[] = [];
@@ -367,7 +366,7 @@ export function computeBarArticulationGeometry(
         key: `chord-${col.id}`,
         label: col.chordName,
         x: cx,
-        y: -17 * safeZoom,
+        y: HEADROOM_LANES.chordBadgeY * safeZoom,
         kind: 'chord',
       });
     }
@@ -376,7 +375,7 @@ export function computeBarArticulationGeometry(
         key: `ann-${col.id}`,
         label: col.annotation.slice(0, 18),
         x: cx,
-        y: (col.chordName ? -26 : -17) * safeZoom,
+        y: (col.chordName ? -30 : HEADROOM_LANES.chordBadgeY) * safeZoom,
         kind: 'annotation',
       });
     }
@@ -385,7 +384,7 @@ export function computeBarArticulationGeometry(
         key: `dyn-${col.id}`,
         label: col.dynamic,
         x: cx,
-        y: -7.5 * safeZoom,
+        y: HEADROOM_LANES.lowerBadgeY * safeZoom,
         kind: 'dynamic',
       });
     }
@@ -410,27 +409,44 @@ export function computeBarArticulationGeometry(
     // 1. Bends (group simultaneous double-stop bends in the same column onto one arrowhead)
     const bendNotes = col.notes.filter((n) => n.technique === 'b');
     if (bendNotes.length > 0) {
-      const widestHalf = Math.max(...bendNotes.map((n) => estimateFretHalfWidth(n, safeZoom)));
+      const widestHalf = estimateColumnWidestHalf(col.notes, safeZoom);
+      const nextNoteStep = findNextPopulatedStep(bar.columns, step);
       const nextColHasNotes = step + 1 < bar.columns.length && bar.columns[step + 1]!.notes.length > 0;
       const nextColHasTied =
         nextColHasNotes &&
         bendNotes.some((bn) =>
           bar.columns[step + 1]!.notes.some((nn) => nn.stringIndex === bn.stringIndex && nn.tied),
         );
-      const stepW = colWidthAt(step);
-      const startX = colCenterX(step) + widestHalf + 1.2 * safeZoom;
-      const sweepX = nextColHasTied
-        ? Math.max(colCenterX(step + 1) - startX + 3 * safeZoom, 18 * safeZoom)
-        : nextColHasNotes
-          ? Math.max(5.5 * safeZoom, Math.min(stepW * 0.45, 9 * safeZoom))
-          : Math.max(10 * safeZoom, Math.min(stepW * 0.82, 16 * safeZoom));
-      const tipX = Math.min(staffInnerWidthPx - 5 * safeZoom, startX + sweepX);
-      const tipY = -15.5 * safeZoom;
-      const arrowBaseY = tipY + 6.5 * safeZoom;
-      const arrowHalfW = 3.5 * safeZoom;
-
+      const nextNoteLeftEdge =
+        nextNoteStep !== null
+          ? colCenterX(nextNoteStep) -
+            estimateColumnWidestHalf(bar.columns[nextNoteStep]!.notes, safeZoom) -
+            2.2 * safeZoom
+          : staffInnerWidthPx - 4 * safeZoom;
       const style = bendNotes[0]!.bendStyle ?? 'bend';
       const isPreBend = style === 'pre-bend' || style === 'pre-bend-release';
+      const hasRelease = style === 'bend-release' || style === 'pre-bend-release';
+      const stepW = colWidthAt(step);
+      const startX = colCenterX(step) + widestHalf + 1.4 * safeZoom;
+      const relArrowHalfW = 2.7 * safeZoom;
+      const maxRightBound = Math.min(
+        staffInnerWidthPx - 4.5 * safeZoom,
+        nextNoteLeftEdge - (hasRelease ? relArrowHalfW + 1.5 * safeZoom : 0),
+      );
+      const availGap = Math.max(4.5 * safeZoom, maxRightBound - startX);
+
+      const desiredSweepX = nextColHasTied
+        ? Math.max(colCenterX(step + 1) - startX + 2.5 * safeZoom, 16 * safeZoom)
+        : hasRelease
+          ? Math.min(availGap * 0.45, Math.max(6 * safeZoom, stepW * 0.34), 10.5 * safeZoom)
+          : nextColHasNotes
+            ? Math.min(availGap, Math.max(5.5 * safeZoom, stepW * 0.42), 10 * safeZoom)
+            : Math.min(availGap, Math.max(9.5 * safeZoom, stepW * 0.72), 15 * safeZoom);
+      const tipX = Math.min(staffInnerWidthPx - 4.5 * safeZoom, startX + desiredSweepX);
+      const tipY = HEADROOM_LANES.bendTipY * safeZoom;
+      const arrowBaseY = tipY + HEADROOM_LANES.bendArrowHeight * safeZoom;
+      const arrowHalfW = HEADROOM_LANES.bendArrowHalfW * safeZoom;
+
       const curves = bendNotes.map((n) => {
         const y0 = stringCenterY(n.stringIndex);
         if (isPreBend) {
@@ -449,16 +465,17 @@ export function computeBarArticulationGeometry(
 
       let releaseCurve: string | undefined;
       let releaseArrowPath: string | undefined;
-      if (style === 'bend-release' || style === 'pre-bend-release') {
-        const relStartX = style === 'pre-bend-release' ? startX : effectiveTipX + 1.5 * safeZoom;
+      if (hasRelease) {
+        const relStartX = style === 'pre-bend-release' ? startX : effectiveTipX + 1.4 * safeZoom;
         const relStartY = tipY + 1.5 * safeZoom;
+        const relRoom = Math.max(5.5 * safeZoom, maxRightBound - relStartX);
         const relEndX = Math.min(
           staffInnerWidthPx - 3.5 * safeZoom,
-          relStartX + Math.max(10 * safeZoom, colWidthAt(step) * 0.72),
+          relStartX + Math.min(relRoom, Math.max(7.5 * safeZoom, stepW * 0.42), 13 * safeZoom),
         );
         const relEndY = stringCenterY(bendNotes[0]!.stringIndex) - 2 * safeZoom;
         releaseCurve = `M ${relStartX.toFixed(1)} ${relStartY.toFixed(1)} C ${relEndX.toFixed(1)} ${relStartY.toFixed(1)}, ${relEndX.toFixed(1)} ${(relStartY + (relEndY - relStartY) * 0.5).toFixed(1)}, ${relEndX.toFixed(1)} ${(relEndY - 3 * safeZoom).toFixed(1)}`;
-        releaseArrowPath = `M ${relEndX.toFixed(1)} ${(relEndY + 2.5 * safeZoom).toFixed(1)} L ${(relEndX - 3 * safeZoom).toFixed(1)} ${(relEndY - 3.2 * safeZoom).toFixed(1)} L ${(relEndX + 3 * safeZoom).toFixed(1)} ${(relEndY - 3.2 * safeZoom).toFixed(1)} Z`;
+        releaseArrowPath = `M ${relEndX.toFixed(1)} ${(relEndY + 2.2 * safeZoom).toFixed(1)} L ${(relEndX - relArrowHalfW).toFixed(1)} ${(relEndY - 3 * safeZoom).toFixed(1)} L ${(relEndX + relArrowHalfW).toFixed(1)} ${(relEndY - 3 * safeZoom).toFixed(1)} Z`;
       }
 
       bends.push({
@@ -470,7 +487,7 @@ export function computeBarArticulationGeometry(
         releaseCurve,
         releaseArrowPath,
         label: style === 'hold' ? `${formatBendPitchLabel(bendNotes[0]!.bendSemitones)} hold` : formatBendPitchLabel(bendNotes[0]!.bendSemitones),
-        labelY: tipY - 3 * safeZoom,
+        labelY: HEADROOM_LANES.bendLabelY * safeZoom,
       });
     }
 
@@ -493,7 +510,7 @@ export function computeBarArticulationGeometry(
         key: `harm-${col.id}`,
         label: hLabel,
         x: cx,
-        y: (hasHeadroomConflict ? -18 : -8.5) * safeZoom,
+        y: (hasHeadroomConflict ? HEADROOM_LANES.upperBadgeY : HEADROOM_LANES.lowerBadgeY) * safeZoom,
       });
     }
 
@@ -502,7 +519,7 @@ export function computeBarArticulationGeometry(
         key: `tap-${col.id}`,
         label: 'T',
         x: cx,
-        y: (hasHeadroomConflict ? -18 : -8.5) * safeZoom,
+        y: (hasHeadroomConflict ? HEADROOM_LANES.upperBadgeY : HEADROOM_LANES.lowerBadgeY) * safeZoom,
         kind: 'tap',
       });
     }
@@ -512,7 +529,7 @@ export function computeBarArticulationGeometry(
         key: `trill-${col.id}`,
         label: `tr(${trillNote.trillFret})`,
         x: cx,
-        y: -15 * safeZoom,
+        y: HEADROOM_LANES.upperBadgeY * safeZoom,
         kind: 'trill',
       });
     }
@@ -530,7 +547,7 @@ export function computeBarArticulationGeometry(
         key: `whammy-${col.id}`,
         label: wLabel,
         x: cx,
-        y: -16 * safeZoom,
+        y: HEADROOM_LANES.upperBadgeY * safeZoom,
         kind: 'whammy',
       });
     }
@@ -540,7 +557,7 @@ export function computeBarArticulationGeometry(
         key: `fade-${col.id}`,
         label: fadeNote.fade === 'in' ? '<' : fadeNote.fade === 'out' ? '>' : '<>',
         x: cx,
-        y: -8.5 * safeZoom,
+        y: HEADROOM_LANES.lowerBadgeY * safeZoom,
         kind: 'fade',
       });
     }
@@ -554,7 +571,7 @@ export function computeBarArticulationGeometry(
       });
     }
 
-    // 2. Vibrato (bold sawtooth ribbon spanning note sustain in headroom; wide vibrato is deeper)
+    // 2. Vibrato (collect span now; collision-resolved against H/P labels & neighbors after loop)
     const vibNote = col.notes.find((n) => n.technique === 'v');
     if (vibNote) {
       const durSteps = Math.max(1, vibNote.durationSteps ?? 1);
@@ -562,38 +579,35 @@ export function computeBarArticulationGeometry(
         step > 0 &&
         bar.columns[step - 1]!.notes.some((n) => n.technique === 'h' || n.technique === 'p');
       const xStart = prevColHasLegato
-        ? colCenterX(step) + 1.5 * safeZoom
-        : Math.max(2, colCenterX(step) - colWidthAt(step) * 0.25);
+        ? colCenterX(step) + 3.5 * safeZoom
+        : Math.max(2 * safeZoom, colCenterX(step) - colWidthAt(step) * 0.25);
       const lastDurStep = Math.min(steps - 1, step + durSteps - 1);
       const naturalEnd = colCenterX(lastDurStep) + colWidthAt(lastDurStep) * 0.42;
-      const minEnd = xStart + 26 * safeZoom;
-      const xEnd = Math.min(staffInnerWidthPx - 2, Math.max(naturalEnd, minEnd));
-      const clampedStart = Math.max(2, Math.min(xStart, xEnd - 16 * safeZoom));
-      vibratos.push({
+      const minEnd = xStart + 24 * safeZoom;
+      const xEnd = Math.min(staffInnerWidthPx - 2 * safeZoom, Math.max(naturalEnd, minEnd));
+      rawVibratos.push({
         key: `vib-${col.id}`,
-        wavePath: buildZigzagWavePath(
-          clampedStart,
-          xEnd,
-          -11.5 * safeZoom,
-          safeZoom,
-          vibNote.vibratoKind === 'wide',
-        ),
+        xStart: Math.max(2 * safeZoom, Math.min(xStart, xEnd - 14 * safeZoom)),
+        xEnd,
+        wide: vibNote.vibratoKind === 'wide',
       });
     }
 
-    // 3. Legato (H / P) slur arcs + bold headroom label
+    // 3. Legato (H / P) slur arcs + bold headroom label (Tier 1, clear of bend arrowheads)
     const legatoNotes = col.notes.filter((n) => n.technique === 'h' || n.technique === 'p');
     for (const note of legatoNotes) {
       const target = findNextNoteOnString(bar.columns, step, note.stringIndex, nextBarFirstCol);
       // A slur belongs to its source. Never invent a destination beyond the score.
       if (!target) continue;
-      const inset = rowHeightPx >= 20 ? Math.min(7, colWidthAt(step) * .23) : 1.5 * safeZoom;
+      const inset = rowHeightPx >= 20 ? Math.min(7, colWidthAt(step) * 0.23) : 2.0 * safeZoom;
       const x1 = colCenterX(step) + inset;
-      const x2 = target.crossBar ? staffInnerWidthPx - 1 : colCenterX(target.step) - inset;
-      const clearance = rowHeightPx >= 20 ? Math.max(5.2 * safeZoom, rowHeightPx * .43) : 5.2 * safeZoom;
+      const rawX2 = target.crossBar ? staffInnerWidthPx - 1 : colCenterX(target.step) - inset;
+      const x2 = Math.max(x1 + 3 * safeZoom, rawX2);
+      const clearance = rowHeightPx >= 20 ? Math.max(5.2 * safeZoom, rowHeightPx * 0.43) : 5.4 * safeZoom;
       const yBase = stringCenterY(note.stringIndex) - clearance;
       const midX = (x1 + x2) / 2;
-      const lift = Math.min(9.5 * safeZoom, Math.max(5.5 * safeZoom, (x2 - x1) * 0.26));
+      const maxLift = Math.min(8.2 * safeZoom, rowHeightPx * 0.48);
+      const lift = Math.min(maxLift, Math.max(3.6 * safeZoom, (x2 - x1) * 0.22));
       const slurPath = `M ${x1.toFixed(1)} ${yBase.toFixed(1)} Q ${midX.toFixed(1)} ${(yBase - lift).toFixed(1)} ${x2.toFixed(1)} ${yBase.toFixed(1)}`;
 
       legatos.push({
@@ -601,7 +615,7 @@ export function computeBarArticulationGeometry(
         slurPath,
         label: note.technique === 'h' ? 'H' : 'P',
         labelX: midX,
-        labelY: -8.5 * safeZoom,
+        labelY: HEADROOM_LANES.legatoLabelY * safeZoom,
       });
     }
 
@@ -724,5 +738,24 @@ export function computeBarArticulationGeometry(
     }
   }
 
-  return { bends, legatos, vibratos, slides, ties, harmonics, badges, brushes, tremoloSlashes };
+  const resolvedLegatos = resolveLegatoLabelCollisions(legatos, bends, staffInnerWidthPx, safeZoom);
+  const vibratos = resolveVibratoCollisions(rawVibratos, resolvedLegatos, staffInnerWidthPx, safeZoom);
+  const { badges: resolvedBadges, harmonics: resolvedHarmonics } = resolveBadgeCollisions(
+    badges,
+    harmonics,
+    bends,
+    safeZoom,
+  );
+
+  return {
+    bends,
+    legatos: resolvedLegatos,
+    vibratos,
+    slides,
+    ties,
+    harmonics: resolvedHarmonics,
+    badges: resolvedBadges,
+    brushes,
+    tremoloSlashes,
+  };
 }

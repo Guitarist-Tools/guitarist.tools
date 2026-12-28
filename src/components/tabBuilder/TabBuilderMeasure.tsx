@@ -17,7 +17,7 @@ import { TabStaffMeasure } from '../tabs/TabStaff';
 import { handleTabContextMenu } from './tabContextMenu';
 import styles from './TabBuilder.module.css';
 
-const EDITOR_STAFF_ROW_HEIGHT_PX = 13.44; // matches --ed-row: 0.84rem
+const EDITOR_STAFF_ROW_HEIGHT_PX = 15.2; // matches --ed-row: 0.95rem
 const EDITOR_STAFF_PADDING_X_PX = 2; // matches padding-inline: 0.12rem
 
 interface InlineBarLabelInputProps {
@@ -336,7 +336,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   };
 
   const hasInterStaffGap = Boolean(staff?.scoreView === 'both' && hasTabArticulations);
-  const interStaffGapPx = hasInterStaffGap ? (studyRowHeight ? 48 : 29.6) * zoom : 0;
+  const interStaffGapPx = hasInterStaffGap ? (studyRowHeight ? 48 : 37.6) * zoom : 0;
 
   return (
     <div
@@ -539,7 +539,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
                   ? {
                       '--tab-art-gap': studyRowHeight
                         ? 'calc(48px * var(--tab-zoom, 1))'
-                        : 'calc(1.85rem * var(--tab-zoom, 1))',
+                        : 'calc(2.35rem * var(--tab-zoom, 1))',
                     }
                   : undefined),
               } as CSSProperties)

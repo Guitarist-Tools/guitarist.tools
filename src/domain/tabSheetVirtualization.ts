@@ -2,9 +2,9 @@ import type { PackedTabSystem } from './tabSheetLayout';
 
 const ROOT_REM_PX = 16;
 const META_ROW_REM = 1.0;
-const ART_BAND_REM = 1.85;
-const STAFF_ROW_REM = 0.82;
-const FOOTER_BASE_REM = 1.1;
+const ART_BAND_REM = 2.35;
+const STAFF_ROW_REM = 0.95;
+const FOOTER_BASE_REM = 1.375;
 const FOOTER_RAIL_EXTRA_REM = 0.78;
 const LYRIC_RAIL_EXTRA_REM = 0.85;
 const SYSTEM_GAP_REM = 0.38;

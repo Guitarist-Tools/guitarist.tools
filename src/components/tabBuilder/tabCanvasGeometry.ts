@@ -62,9 +62,9 @@ export function getEditorVirtualRowMetrics(
   }
   return {
     metaRowPx: isCoarsePointer ? Math.max(44, 16.8 * safeZoom) : 16.8 * safeZoom,
-    artBandPx: 29.6 * safeZoom,
-    staffRowPx: 13.44 * safeZoom,
-    footerBasePx: 20 * safeZoom,
+    artBandPx: 37.6 * safeZoom,
+    staffRowPx: 15.2 * safeZoom,
+    footerBasePx: 22 * safeZoom,
     footerRailExtraPx: 11.8,
     lyricExtraPx: 14,
     gapPx: 6.4 * safeZoom,

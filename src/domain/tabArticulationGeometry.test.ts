@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { structuredBarsToTabBars } from './tabModel';
-import { packBarsIntoFixedSystems, tabTieNeighbors } from './tabSheetLayout';
+import { computeBarColumnGeometry, packBarsIntoFixedSystems, tabTieNeighbors } from './tabSheetLayout';
 import {
   computeBarArticulationGeometry,
   formatBendPitchLabel,
@@ -210,5 +210,48 @@ describe('tabArticulationGeometry', () => {
         prevBar: restBar!,
       }).ties,
     ).toHaveLength(0);
+  });
+
+  it('separates bend arrowheads above legato labels and trims vibratos away from H/P markers', () => {
+    const [bar] = structuredBarsToTabBars([
+      {
+        barNumber: 88,
+        steps: 12,
+        notes: [
+          { s: 3, f: 9, t: 0, d: 1, k: 'b', bend: 2 },
+          { s: 3, f: 7, t: 1, d: 1, k: 'h' },
+          { s: 3, f: 9, t: 2, d: 1, k: 'p' },
+          { s: 3, f: 7, t: 3, d: 1, k: 'h' },
+          { s: 3, f: 9, t: 4, d: 3, k: 'v' },
+          { s: 3, f: 9, t: 8, d: 2, k: 'b', bend: 2, bendStyle: 'bend-release' },
+          { s: 3, f: 7, t: 10, d: 2 },
+        ],
+      },
+    ]);
+
+    const geom = computeBarArticulationGeometry(bar!, 360, 15.2, 1);
+    expect(geom.bends).toHaveLength(2);
+    expect(geom.legatos).toHaveLength(3);
+    expect(geom.vibratos).toHaveLength(1);
+
+    // Tier 2 bend arrowheads sit strictly above Tier 1 legato H/P baselines
+    for (const bend of geom.bends) {
+      for (const leg of geom.legatos) {
+        expect(bend.tipY).toBeLessThan(leg.labelY - 10);
+        expect(bend.labelY).toBeLessThan(bend.tipY);
+      }
+    }
+
+    // Vibrato ribbon starts cleanly past the preceding H label instead of overlapping it
+    const lastLegato = geom.legatos[geom.legatos.length - 1]!;
+    const vibStartX = Number(geom.vibratos[0]!.wavePath.match(/^M\s+(-?\d+(?:\.\d+)?)/)?.[1]);
+    expect(vibStartX).toBeGreaterThanOrEqual(lastLegato.labelX + 5);
+
+    // Bend-release landing arrow stays strictly to the left of the following fret 7
+    const colGeom = computeBarColumnGeometry(bar!.columns, 360);
+    const releaseBend = geom.bends[1]!;
+    expect(releaseBend.releaseArrowPath).toBeDefined();
+    const relTipX = Number(releaseBend.releaseArrowPath!.match(/^M\s+(-?\d+(?:\.\d+)?)/)?.[1]);
+    expect(relTipX).toBeLessThan(colGeom.centers[10]! - 5);
   });
 });

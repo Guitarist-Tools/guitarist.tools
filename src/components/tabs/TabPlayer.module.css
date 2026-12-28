@@ -507,7 +507,7 @@
 
   /* Compact fixed-size engraved TAB Sheet (Songsterr/GP density; scales cleanly with --tab-zoom) */
   .sheetContainer {
-    --staff-row: calc(0.82rem * var(--tab-zoom, 1));
+    --staff-row: calc(0.95rem * var(--tab-zoom, 1));
     --staff-inset: calc(var(--staff-row) / 2);
     display: flex;
     flex-direction: column;
@@ -588,7 +588,7 @@
   .measureArtBand {
     box-sizing: border-box;
     flex-shrink: 0;
-    block-size: calc(1.85rem * var(--tab-zoom, 1));
+    block-size: calc(2.35rem * var(--tab-zoom, 1));
   }
 
   .clefStaff {
@@ -695,7 +695,7 @@
   }
 
   .clefFooterSpacer {
-    block-size: calc(0.98rem * var(--tab-zoom, 1));
+    block-size: calc(22px * var(--tab-zoom, 1));
   }
 
   .systemMeasures {
@@ -832,8 +832,8 @@
     position: absolute;
     inset-inline-end: 0;
     inset-block: var(--staff-inset);
-    inline-size: 1.25px;
-    background: var(--tab-line);
+    inline-size: 1.5px;
+    background: color-mix(in oklab, var(--tab-ink) 45%, var(--tab-line));
     pointer-events: none;
     z-index: 2;
   }
@@ -1074,10 +1074,10 @@
   /* Engraved print-style fret numeral sitting directly on the string line */
   .engravedFret {
     min-block-size: auto;
-    padding: 0 0.08rem;
+    padding: 0 0.1rem;
     border-radius: 2px;
     background: var(--tab-paper);
-    font-size: calc(0.7rem * var(--tab-zoom, 1));
+    font-size: calc(0.74rem * var(--tab-zoom, 1));
     font-weight: var(--weight-bold);
     color: var(--tab-ink);
     line-height: 1;
@@ -1173,12 +1173,12 @@
     gap: 0.06rem;
     padding-inline-start: calc(0.12rem + var(--staff-lead, 0px));
     padding-inline-end: 0.12rem;
-    min-block-size: calc(0.98rem * var(--tab-zoom, 1));
+    min-block-size: calc(22px * var(--tab-zoom, 1));
   }
 
   .rhythmSvg {
     inline-size: 100%;
-    block-size: calc(20px * var(--tab-zoom, 1));
+    block-size: calc(22px * var(--tab-zoom, 1));
     color: var(--tab-label);
     display: block;
     overflow: visible;

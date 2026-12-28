@@ -40,7 +40,7 @@ import { TabRhythmSvg } from './TabRhythmSvg';
 import styles from './TabPlayer.module.css';
 
 const LOOP_DRAG_THRESHOLD_PX = 6;
-const SHEET_BASE_ROW_HEIGHT_PX = 13.12; // matches --staff-row: 0.82rem
+const SHEET_BASE_ROW_HEIGHT_PX = 15.2; // matches --staff-row: 0.95rem
 const SHEET_STAFF_PADDING_X_PX = 2; // matches padding-inline: 0.12rem
 
 interface TabSheetViewProps {
@@ -400,7 +400,7 @@ const TabMeasureView = memo(function TabMeasureView({
     .join(' · ');
 
   const hasInterStaffGap = Boolean(staff?.scoreView === 'both' && systemHasTabArticulations);
-  const interStaffGapPx = hasInterStaffGap ? 1.85 * 16 * zoom : 0;
+  const interStaffGapPx = hasInterStaffGap ? 2.35 * 16 * zoom : 0;
 
   return (
     <div
@@ -483,7 +483,7 @@ const TabMeasureView = memo(function TabMeasureView({
           staff
             ? ({
                 '--notation-height': staff.heightPx + 'px',
-                ...(hasInterStaffGap ? { '--tab-art-gap': 'calc(1.85rem * var(--tab-zoom, 1))' } : undefined),
+                ...(hasInterStaffGap ? { '--tab-art-gap': 'calc(2.35rem * var(--tab-zoom, 1))' } : undefined),
               } as CSSProperties)
             : undefined
         }

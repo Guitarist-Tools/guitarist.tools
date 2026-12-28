@@ -97,9 +97,9 @@ export function computeBarRhythmGeometry(
   const sixteenthsPerStep = (safeBeats * 16 / beatType) / Math.max(1, stepsPerBar || n);
   const beatSteps = Math.max(1, (stepsPerBar || n) / safeBeats);
 
-  const yBottom = 17.5 * safeZoom;
-  const yFullTop = 2 * safeZoom;
-  const yHalfTop = 8.5 * safeZoom;
+  const yBottom = 19.0 * safeZoom;
+  const yFullTop = 2.0 * safeZoom;
+  const yHalfTop = 9.0 * safeZoom;
 
   const events: RhythmEvent[] = [];
   const rests: RhythmRest[] = [];
@@ -201,11 +201,11 @@ export function computeBarRhythmGeometry(
   const beams: RhythmBeamLine[] = [];
   const flags: RhythmFlag[] = [];
   const primaryY = yBottom;
-  const secondaryY = yBottom - 3.6 * safeZoom;
-  const tertiaryY = yBottom - 6.8 * safeZoom;
-  const primaryThick = 2.4 * safeZoom;
-  const secondaryThick = 1.9 * safeZoom;
-  const tertiaryThick = 1.6 * safeZoom;
+  const secondaryY = yBottom - 4.0 * safeZoom;
+  const tertiaryY = yBottom - 7.6 * safeZoom;
+  const primaryThick = 2.1 * safeZoom;
+  const secondaryThick = 1.7 * safeZoom;
+  const tertiaryThick = 1.45 * safeZoom;
 
   for (let gIdx = 0; gIdx < beamGroups.length; gIdx += 1) {
     const grp = beamGroups[gIdx]!;

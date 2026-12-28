@@ -43,18 +43,18 @@ export const TabRhythmSvg = memo(function TabRhythmSvg({
 }: TabRhythmSvgProps) {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const staffInnerW = Math.max(40, measureWidthPx - horizontalPaddingPx * 2 - leadingPaddingPx);
-  const viewH = 20 * safeZoom;
+  const viewH = 22 * safeZoom;
 
   const geom = useMemo(
     () => computeBarRhythmGeometry(columns, stepsPerBar, beats, staffInnerW, safeZoom, beatType),
     [beats, beatType, columns, safeZoom, staffInnerW, stepsPerBar],
   );
 
-  const stemW = 1.3 * safeZoom;
-  const flagW = 1.45 * safeZoom;
-  const dotR = 1.4 * safeZoom;
+  const stemW = 1.2 * safeZoom;
+  const flagW = 1.35 * safeZoom;
+  const dotR = 1.35 * safeZoom;
   const dotOffsetX = 4.2 * safeZoom;
-  const dotY = 14.5 * safeZoom;
+  const dotY = 15.5 * safeZoom;
 
   return (
     <svg
@@ -162,14 +162,14 @@ export const TabRhythmSvg = memo(function TabRhythmSvg({
       {geom.triplets.map((trip) => (
         <g key={trip.key}>
           <path
-            d={`M ${trip.x1.toFixed(1)} ${(19 * safeZoom).toFixed(1)} L ${trip.x1.toFixed(1)} ${(22 * safeZoom).toFixed(1)} L ${(trip.midX - 4 * safeZoom).toFixed(1)} ${(22 * safeZoom).toFixed(1)} M ${(trip.midX + 4 * safeZoom).toFixed(1)} ${(22 * safeZoom).toFixed(1)} L ${trip.x2.toFixed(1)} ${(22 * safeZoom).toFixed(1)} L ${trip.x2.toFixed(1)} ${(19 * safeZoom).toFixed(1)}`}
+            d={`M ${trip.x1.toFixed(1)} ${(20.5 * safeZoom).toFixed(1)} L ${trip.x1.toFixed(1)} ${(23.5 * safeZoom).toFixed(1)} L ${(trip.midX - 4 * safeZoom).toFixed(1)} ${(23.5 * safeZoom).toFixed(1)} M ${(trip.midX + 4 * safeZoom).toFixed(1)} ${(23.5 * safeZoom).toFixed(1)} L ${trip.x2.toFixed(1)} ${(23.5 * safeZoom).toFixed(1)} L ${trip.x2.toFixed(1)} ${(20.5 * safeZoom).toFixed(1)}`}
             fill="none"
             stroke="currentColor"
             strokeWidth={0.95 * safeZoom}
           />
           <text
             x={trip.midX}
-            y={24.5 * safeZoom}
+            y={26 * safeZoom}
             textAnchor="middle"
             fontSize={7.5 * safeZoom}
             fontStyle="italic"

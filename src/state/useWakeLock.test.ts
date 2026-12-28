@@ -76,6 +76,11 @@ vi.mock('react', async () => {
   };
 });
 
+const invokeMock = vi.fn<(...args: unknown[]) => Promise<unknown>>();
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (...args: unknown[]) => invokeMock(...args),
+}));
+
 import { useWakeLock } from './useWakeLock';
 
 interface FakeSentinel {
@@ -121,9 +126,9 @@ async function flushMicrotasks(ticks = 6): Promise<void> {
   }
 }
 
-function runWakeLockHarness() {
+function runWakeLockHarness(options?: { readonly defaultActive?: boolean }) {
   function WakeLockTestComponent() {
-    return useWakeLock();
+    return useWakeLock(options);
   }
   hookState.index = 0;
   hookState.effectIndex = 0;
@@ -139,13 +144,18 @@ function runWakeLockHarness() {
 
 describe('useWakeLock', () => {
   let visibilityListeners: Set<() => void>;
+  let clickListeners: Set<() => void>;
+  let keydownListeners: Set<() => void>;
   let visibilityState: DocumentVisibilityState;
   let requestMock: ReturnType<typeof vi.fn<() => Promise<FakeSentinel>>>;
 
   beforeEach(() => {
     visibilityListeners = new Set();
+    clickListeners = new Set();
+    keydownListeners = new Set();
     visibilityState = 'visible';
     requestMock = vi.fn();
+    invokeMock.mockReset();
 
     vi.stubGlobal('navigator', {
       wakeLock: {
@@ -158,9 +168,13 @@ describe('useWakeLock', () => {
       },
       addEventListener: vi.fn((type: string, cb: () => void) => {
         if (type === 'visibilitychange') visibilityListeners.add(cb);
+        if (type === 'click') clickListeners.add(cb);
+        if (type === 'keydown') keydownListeners.add(cb);
       }),
       removeEventListener: vi.fn((type: string, cb: () => void) => {
         if (type === 'visibilitychange') visibilityListeners.delete(cb);
+        if (type === 'click') clickListeners.delete(cb);
+        if (type === 'keydown') keydownListeners.delete(cb);
       }),
     });
   });
@@ -347,5 +361,209 @@ describe('useWakeLock', () => {
 
     expect(requestMock).toHaveBeenCalledTimes(3);
     expect(runWakeLockHarness().isActive).toBe(true);
+  });
+
+  it('acquires wake lock automatically on mount when defaultActive is true and allows toggling off', async () => {
+    const s1 = createFakeSentinel();
+    const s2 = createFakeSentinel();
+    requestMock.mockResolvedValueOnce(s1).mockResolvedValueOnce(s2);
+
+    const hook = runWakeLockHarness({ defaultActive: true });
+    await flushMicrotasks();
+
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    expect(runWakeLockHarness({ defaultActive: true }).isActive).toBe(true);
+
+    // User toggles OFF
+    hook.toggle();
+    await flushMicrotasks();
+    expect(s1.release).toHaveBeenCalledTimes(1);
+    expect(runWakeLockHarness({ defaultActive: true }).isActive).toBe(false);
+
+    // Visibility return while toggled OFF does not re-acquire
+    visibilityState = 'visible';
+    for (const cb of visibilityListeners) cb();
+    await flushMicrotasks();
+    expect(requestMock).toHaveBeenCalledTimes(1);
+
+    // User toggles back ON
+    runWakeLockHarness({ defaultActive: true }).toggle();
+    await flushMicrotasks();
+    expect(requestMock).toHaveBeenCalledTimes(2);
+    expect(runWakeLockHarness({ defaultActive: true }).isActive).toBe(true);
+  });
+
+  it('defers defaultActive acquisition when mounted hidden and acquires when visible', async () => {
+    visibilityState = 'hidden';
+    const s1 = createFakeSentinel();
+    requestMock.mockResolvedValueOnce(s1);
+
+    runWakeLockHarness({ defaultActive: true });
+    await flushMicrotasks();
+    expect(requestMock).not.toHaveBeenCalled();
+
+    visibilityState = 'visible';
+    for (const cb of visibilityListeners) cb();
+    await flushMicrotasks();
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    expect(runWakeLockHarness({ defaultActive: true }).isActive).toBe(true);
+  });
+
+  it('retries defaultActive acquisition on user gesture after initial rejection and lets first toggle click activate immediately', async () => {
+    const s1 = createFakeSentinel();
+    requestMock.mockRejectedValueOnce(new Error('NotAllowedError')).mockResolvedValueOnce(s1);
+
+    runWakeLockHarness({ defaultActive: true });
+    await flushMicrotasks();
+    expect(runWakeLockHarness({ defaultActive: true }).isActive).toBe(false);
+    expect(clickListeners.size).toBe(1);
+    expect(keydownListeners.size).toBe(1);
+
+    // Next user click anywhere retries acquisition and cleans up gesture listeners
+    for (const cb of clickListeners) cb();
+    await flushMicrotasks();
+    expect(requestMock).toHaveBeenCalledTimes(2);
+    expect(runWakeLockHarness({ defaultActive: true }).isActive).toBe(true);
+    expect(clickListeners.size).toBe(0);
+    expect(keydownListeners.size).toBe(0);
+
+    // Fresh mount where initial request rejects, then user clicks Wake Lock toggle directly -> single click turns ON
+    resetHookState();
+    const s2 = createFakeSentinel();
+    requestMock.mockRejectedValueOnce(new Error('NotAllowedError')).mockResolvedValueOnce(s2);
+    const hook2 = runWakeLockHarness({ defaultActive: true });
+    await flushMicrotasks();
+    expect(runWakeLockHarness({ defaultActive: true }).isActive).toBe(false);
+
+    hook2.toggle();
+    await flushMicrotasks();
+    expect(runWakeLockHarness({ defaultActive: true }).isActive).toBe(true);
+    expect(clickListeners.size).toBe(0);
+  });
+
+  it('re-acquires cleanly across StrictMode effect cleanup and remount when defaultActive is true', async () => {
+    const s1 = createFakeSentinel();
+    requestMock.mockResolvedValueOnce(s1);
+
+    runWakeLockHarness({ defaultActive: true });
+    // Simulate StrictMode synchronous effect cleanup -> remount while refs persist
+    for (const eff of hookState.effects) {
+      eff.cleanup?.();
+      eff.cleanup = undefined;
+    }
+    runWakeLockHarness({ defaultActive: true });
+    await flushMicrotasks();
+
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    expect(s1.release).not.toHaveBeenCalled();
+    expect(runWakeLockHarness({ defaultActive: true }).isActive).toBe(true);
+  });
+
+  it('uses native iOS Tauri set_screen_wake_lock on mount when defaultActive is true and releases on toggle/unmount', async () => {
+    invokeMock.mockResolvedValue(true);
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)',
+      platform: 'iPhone',
+      maxTouchPoints: 5,
+    });
+
+    const hook = runWakeLockHarness({ defaultActive: true });
+    expect(hook.isSupported).toBe(true);
+
+    await vi.waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith('set_screen_wake_lock', { enabled: true });
+    });
+    await flushMicrotasks();
+    expect(runWakeLockHarness({ defaultActive: true }).isActive).toBe(true);
+
+    // Toggle OFF releases native idle timer
+    runWakeLockHarness({ defaultActive: true }).toggle();
+    await vi.waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith('set_screen_wake_lock', { enabled: false });
+    });
+    expect(runWakeLockHarness({ defaultActive: true }).isActive).toBe(false);
+
+    // Toggle back ON, then unmount releases native idle timer
+    runWakeLockHarness({ defaultActive: true }).toggle();
+    await vi.waitFor(() => {
+      expect(runWakeLockHarness({ defaultActive: true }).isActive).toBe(true);
+    });
+    invokeMock.mockClear();
+
+    resetHookState();
+    await vi.waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith('set_screen_wake_lock', { enabled: false });
+    });
+  });
+
+  it('serializes overlapping native iOS ON -> OFF -> ON toggles and preserves lock across multi-holder unmount', async () => {
+    const firstNative = createDeferred<boolean>();
+    invokeMock.mockReturnValueOnce(firstNative.promise).mockResolvedValue(true);
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)',
+      platform: 'iPhone',
+      maxTouchPoints: 5,
+    });
+
+    // Single holder ON -> OFF -> ON while first native IPC is still pending
+    const hook = runWakeLockHarness();
+    hook.toggle(); // ON #1
+    hook.toggle(); // OFF
+    hook.toggle(); // ON #2
+
+    firstNative.resolve(true);
+    await vi.waitFor(() => {
+      expect(runWakeLockHarness().isActive).toBe(true);
+    });
+    await flushMicrotasks();
+
+    // Must never send enabled: false while the latest holder wants the lock active
+    expect(invokeMock).not.toHaveBeenCalledWith('set_screen_wake_lock', { enabled: false });
+
+    // Simulate a second concurrent holder acquiring while Holder A unmounts
+    const savedSlots = hookState.slots;
+    const savedEffects = hookState.effects;
+    hookState.slots = [];
+    hookState.effects = [];
+    const holderB = runWakeLockHarness({ defaultActive: true });
+    await vi.waitFor(() => {
+      expect(runWakeLockHarness({ defaultActive: true }).isActive).toBe(true);
+    });
+
+    // Unmount Holder A: Holder B still holds a lock so native enabled: false must NOT fire
+    for (const eff of savedEffects) eff.cleanup?.();
+    await flushMicrotasks();
+    expect(invokeMock).not.toHaveBeenCalledWith('set_screen_wake_lock', { enabled: false });
+    expect(holderB.isSupported).toBe(true);
+    void savedSlots;
+
+    // Unmount Holder B (last holder): now native enabled: false fires cleanly
+    resetHookState();
+    await vi.waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith('set_screen_wake_lock', { enabled: false });
+    });
+  });
+
+  it('does not fall through to navigator.wakeLock when native iOS returns false after unmount', async () => {
+    const nativeReq = createDeferred<boolean>();
+    invokeMock.mockReturnValueOnce(nativeReq.promise);
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)',
+      platform: 'iPhone',
+      maxTouchPoints: 5,
+      wakeLock: { request: requestMock },
+    });
+
+    const hook = runWakeLockHarness();
+    hook.toggle();
+    // Unmount while native IPC is still in-flight
+    resetHookState();
+    nativeReq.resolve(false);
+    await flushMicrotasks();
+
+    expect(requestMock).not.toHaveBeenCalled();
   });
 });

@@ -22,6 +22,28 @@ pub const fn ios_documents_dir() -> Option<PathBuf> {
     None
 }
 
+/// Enables or disables the iOS screen idle timer (`UIApplication.isIdleTimerDisabled`) so the
+/// screen stays awake during practice sessions even when `WKWebView` rejects `navigator.wakeLock`.
+/// Returns `Ok(true)` when handled natively on iOS, or `Ok(false)` on other platforms.
+#[cfg(target_os = "ios")]
+pub fn set_screen_idle_timer_disabled(disabled: bool) -> Result<bool, String> {
+    run_on_main_thread(move |mtm| {
+        let app = objc2_ui_kit::UIApplication::sharedApplication(mtm);
+        app.setIdleTimerDisabled(disabled);
+        Ok(())
+    })?;
+    Ok(true)
+}
+
+#[cfg(not(target_os = "ios"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "matches the fallible Result<bool, String> signature used on target_os = \"ios\""
+)]
+pub const fn set_screen_idle_timer_disabled(_disabled: bool) -> Result<bool, String> {
+    Ok(false)
+}
+
 /// Validates that an exported audio file exists on disk before presenting a native share or export sheet.
 fn validate_export_file(path: &Path, missing_msg: &str) -> Result<(), String> {
     if !path.is_file() {
@@ -351,6 +373,15 @@ mod tests {
     fn ios_documents_dir_only_resolves_on_ios() {
         #[cfg(not(target_os = "ios"))]
         assert!(ios_documents_dir().is_none());
+    }
+
+    #[test]
+    fn screen_idle_timer_reports_unhandled_outside_ios() {
+        #[cfg(not(target_os = "ios"))]
+        {
+            assert_eq!(set_screen_idle_timer_disabled(true), Ok(false));
+            assert_eq!(set_screen_idle_timer_disabled(false), Ok(false));
+        }
     }
 
     #[test]

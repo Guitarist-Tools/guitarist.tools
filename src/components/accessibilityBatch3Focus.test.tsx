@@ -157,7 +157,7 @@ vi.mock('../state/useAppUpdates', () => ({ useAppUpdateScheduler: vi.fn() }));
 vi.mock('../state/useWorkspaceMode', () => ({
   useWorkspaceMode: () => ({ profile: { id: 'classic', hiddenPedagogyTags: [] }, instrument: { id: 'guitar' } }),
 }));
-vi.mock('../state/useWakeLock', () => ({ useWakeLock: () => ({ isSupported: false, isActive: false, toggle: vi.fn() }) }));
+vi.mock('../state/useWakeLock', () => ({ useWakeLock: () => ({ isSupported: false, isActive: false, toggle: vi.fn(), release: vi.fn() }) }));
 vi.mock('../hooks/useIsPhone', () => ({ useIsPhone: () => false }));
 vi.mock('../components/layout/shortcutHelpContext', () => ({
   useOpenShortcutHelp: () => vi.fn(),

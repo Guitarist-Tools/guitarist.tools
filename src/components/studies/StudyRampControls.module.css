@@ -7,7 +7,8 @@
     border-block-start: 1px solid var(--border-subtle);
   }
 
-  .row {
+  .row,
+  .footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -18,13 +19,32 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .controlsRow {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: end;
+    gap: var(--space-2) var(--space-4);
+    min-inline-size: 0;
+  }
+
+  .toggleSlot {
+    display: flex;
+    align-items: center;
+    min-block-size: max(var(--control-height), var(--target-size));
+  }
+
+  .status {
+    color: var(--text-primary);
+    font-weight: var(--weight-medium);
+  }
+
   .fields {
     display: grid;
     grid-template-columns: 1fr 1fr 1.35fr 1fr;
     gap: var(--space-2);
     align-items: end;
     padding: 0;
-    margin: var(--space-1) 0 0;
+    margin: 0;
     border: 0;
     min-inline-size: 0;
   }
@@ -88,6 +108,17 @@
   }
 
   .stair:focus-within { outline: 2px solid currentColor; outline-offset: .25rem; }
+
+  @container (width < 44rem) {
+    .controlsRow {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-2);
+    }
+
+    .toggleSlot {
+      min-block-size: 0;
+    }
+  }
 
   @container (width < 36rem) {
     .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -61,17 +61,23 @@ function addStringWave(
   buf: Float32Array,
   sr: number,
   f0Hz: number,
+  targetHz: number,
   b: number,
   amp: number,
   phaseOffset: number,
   harms: readonly number[],
 ) {
+  const kRef =
+    targetHz < 55
+      ? 5.8 + 1.5 * Math.max(0, Math.min(1, (targetHz - 23) / 32))
+      : Math.max(1, Math.min(7.3, 660 / Math.max(18, targetHz)));
+  const den = 1 + b * kRef * kRef;
   for (let i = 0; i < buf.length; i += 1) {
     const t = i / sr;
     let s = 0;
     for (let h = 0; h < harms.length; h += 1) {
       const k = h + 1;
-      const fk = k * f0Hz * Math.sqrt(1 + b * k * k);
+      const fk = k * f0Hz * Math.sqrt((1 + b * k * k) / den);
       if (fk < sr * 0.45) {
         s += harms[h]! * Math.sin(2 * Math.PI * fk * t + phaseOffset * k);
       }
@@ -95,7 +101,16 @@ describe('tuner-dsp WASM FFI parity', () => {
     const pcm = new Float32Array(Math.round(sr * 0.6));
     const harms = [1.0, 0.65, 0.42, 0.3, 0.22, 0.16, 0.12, 0.09];
     targets.forEach((t, i) => {
-      addStringWave(pcm, sr, t.targetHz * 2 ** (detunes[i]! / 1200), t.inharmonicityB, 0.14, i * 0.7, harms);
+      addStringWave(
+        pcm,
+        sr,
+        t.targetHz * 2 ** (detunes[i]! / 1200),
+        t.targetHz,
+        t.inharmonicityB,
+        0.14,
+        i * 0.7,
+        harms,
+      );
     });
 
     const tuner = await createWasmTuner(sr);
@@ -122,7 +137,16 @@ describe('tuner-dsp WASM FFI parity', () => {
       captureCents: 75,
     }));
     const singlePcm = new Float32Array(Math.round(sr * 0.6));
-    addStringWave(singlePcm, sr, targets[0]!.targetHz, 0, 0.28, 0, [1.0, 0.55, 0.36, 0.25, 0.19, 0.15]);
+    addStringWave(
+      singlePcm,
+      sr,
+      targets[0]!.targetHz,
+      targets[0]!.targetHz,
+      0,
+      0.28,
+      0,
+      [1.0, 0.55, 0.36, 0.25, 0.19, 0.15],
+    );
 
     const tuner = await createWasmTuner(sr);
     try {
@@ -136,7 +160,7 @@ describe('tuner-dsp WASM FFI parity', () => {
 
       const jiTarget: PolyStringTarget = { targetHz: 432, inharmonicityB: 0, captureCents: 75 };
       const a432Pcm = new Float32Array(Math.round(sr * 0.35));
-      addStringWave(a432Pcm, sr, 432, 0, 0.25, 0, [1.0, 0.3, 0.15]);
+      addStringWave(a432Pcm, sr, 432, 432, 0, 0.25, 0, [1.0, 0.3, 0.15]);
       tuner.configure([jiTarget], 432, 'chromatic');
       const monoSnap = tuner.run(a432Pcm, 1);
       expect(monoSnap!.mono?.midiNote).toBe(69);

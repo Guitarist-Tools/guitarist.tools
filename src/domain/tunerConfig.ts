@@ -319,22 +319,14 @@ const ORDINALS = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th',
 
 /** Estimates wound/plain string stiffness inharmonicity `B_s` from sounded MIDI pitch & scale profile. */
 export function estimateInharmonicityB(midi: number, scale: TunerScaleProfile): number {
-  // Base curve matches physical steel-core guitar & bass strings (low wound strings have higher B).
-  let base: number;
-  if (midi <= 22) base = 0.00052; // F#0..A#0
-  else if (midi <= 26) base = 0.00042; // B0..D1
-  else if (midi <= 31) base = 0.00030; // D#1..G1
-  else if (midi <= 36) base = 0.00018; // G#1..C2
-  else if (midi <= 42) base = 0.00009; // C#2..F#2
-  else if (midi <= 48) base = 0.000055; // G2..C3
-  else if (midi <= 54) base = 0.000035; // C#3..F#3
-  else if (midi <= 59) base = 0.000022; // G3..B3
-  else base = 0.000015; // C4+
-
-  // Longer scale length lowers inharmonicity (B proportional to 1 / L^2).
-  if (scale === 'short') return base * 1.18;
-  if (scale === 'baritone') return base * 0.80;
-  if (scale === 'multiscale') return midi <= 42 ? base * 0.72 : base * 0.96;
+  const freq440 = 440 * 2 ** ((midi - 69) / 12);
+  const base = Math.max(
+    0.000012,
+    Math.min(0.00085, 0.000265 * (58.2705 / Math.max(18, freq440)) ** 1.55),
+  );
+  if (scale === 'short') return Math.min(0.0012, base * 1.14);
+  if (scale === 'baritone') return base * 0.86;
+  if (scale === 'multiscale') return midi <= 42 ? base * 0.78 : base * 0.96;
   return base;
 }
 

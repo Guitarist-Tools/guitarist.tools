@@ -69,18 +69,40 @@ impl StringTarget {
         }
     }
 
-    /// Stretched frequency of harmonic partial `k` accounting for string inharmonicity `B_s`.
+    /// Dominant perceptual and magnetic-pickup harmonic order `k_ref` (`1.0..=7.3`) at which
+    /// hardware tuners and human pitch perception anchor `0.0¢` on stiff wound strings.
+    #[inline]
+    pub fn perceptual_k_ref(reference_hz: f64) -> f64 {
+        let hz = if reference_hz.is_finite() {
+            reference_hz.max(HARD_MIN_FREQ_HZ)
+        } else {
+            110.0
+        };
+        if hz < 55.0 {
+            5.8 + 1.5 * ((hz - 23.0) / 32.0).clamp(0.0, 1.0)
+        } else {
+            (660.0 / hz).clamp(1.0, 7.3)
+        }
+    }
+
+    /// Stretched frequency of harmonic partial `k` for a string at perceived pitch `base_hz`.
     #[inline]
     pub fn stretched_partial_hz(self, base_hz: f64, k: u32) -> f64 {
         let kf = f64::from(k);
-        kf * base_hz * (1.0 + self.inharmonicity_b * kf * kf).sqrt()
+        let kr = Self::perceptual_k_ref(self.target_hz);
+        let num = 1.0 + self.inharmonicity_b * kf * kf;
+        let den = 1.0 + self.inharmonicity_b * kr * kr;
+        kf * base_hz * (num / den).sqrt()
     }
 
-    /// Returns the fundamental estimate corresponding to a measured `k`-th partial frequency.
+    /// Returns the perceived fundamental pitch corresponding to a measured `k`-th partial frequency.
     #[inline]
     pub fn fundamental_from_partial(self, partial_hz: f64, k: u32) -> f64 {
         let kf = f64::from(k);
-        partial_hz / (kf * (1.0 + self.inharmonicity_b * kf * kf).sqrt())
+        let kr = Self::perceptual_k_ref(self.target_hz);
+        let num = 1.0 + self.inharmonicity_b * kr * kr;
+        let den = 1.0 + self.inharmonicity_b * kf * kf;
+        (partial_hz / kf) * (num / den).sqrt()
     }
 }
 
@@ -200,16 +222,28 @@ impl PolyTunerSnapshot {
     }
 }
 
+/// Estimates physical steel-core guitar/bass string stiffness `B_s` from nominal frequency in Hz.
+#[inline]
+pub fn default_inharmonicity_b_for_hz(freq_hz: f64) -> f64 {
+    let hz = if freq_hz.is_finite() {
+        freq_hz.max(HARD_MIN_FREQ_HZ)
+    } else {
+        110.0
+    };
+    (0.000_245 * (58.270_5 / hz).powf(1.55)).clamp(0.000_012, 0.000_85)
+}
+
 /// Standard 6-string guitar E2–E4 targets at `A4 = 440 Hz` (low-to-high).
 pub fn default_guitar_targets() -> Vec<StringTarget> {
     const MIDI: [i32; 6] = [40, 45, 50, 55, 59, 64];
-    const INHARM: [f64; 6] = [0.000_07, 0.000_05, 0.000_04, 0.000_03, 0.000_02, 0.000_015];
     MIDI.iter()
-        .zip(INHARM)
-        .map(|(&midi, b)| StringTarget {
-            target_hz: 440.0 * 2.0_f64.powf(f64::from(midi - 69) / 12.0),
-            inharmonicity_b: b,
-            capture_cents: DEFAULT_CAPTURE_CENTS,
+        .map(|&midi| {
+            let target_hz = 440.0 * 2.0_f64.powf(f64::from(midi - 69) / 12.0);
+            StringTarget {
+                target_hz,
+                inharmonicity_b: default_inharmonicity_b_for_hz(target_hz),
+                capture_cents: DEFAULT_CAPTURE_CENTS,
+            }
         })
         .collect()
 }

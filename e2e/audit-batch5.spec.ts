@@ -236,14 +236,21 @@ test.describe('Batch 5 Regression Audit (AUD-021..AUD-024)', () => {
     await seedAdvancedGuitarProfile(page);
     const errors = attachErrorWatchers(page);
 
-    // 1. Desktop speed-reset WCAG 2.5.3 Label in Name & StudyPlayer disclosure without aria-pressed
+    // 1. Desktop speed-reset WCAG 2.5.3 Label in Name & StudyPlayer disclosures without aria-pressed
     await page.setViewportSize({ width: 1280, height: 820 });
     await gotoAppRoute(page, '#/exercises?tab=study-guitar-meshuggah');
-    const studyToolbar = page.getByRole('toolbar', { name: 'Tab player controls' });
+    const studyTempoBtn = page.getByRole('button', { name: /^Tempo$/i }).first();
+    await expect(studyTempoBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(await studyTempoBtn.getAttribute('aria-pressed')).toBeNull();
+    const studyToolbar = page.getByRole('toolbar', { name: 'Tempo, meter, and sections' });
     const studySpeedReset = studyToolbar.getByRole('button', { name: /100%/i }).first();
     const studySpeedAria = await studySpeedReset.getAttribute('aria-label');
     expect(studySpeedAria).toContain('100%');
     expect(studySpeedAria!.length).toBeGreaterThan('100%'.length);
+    await studyTempoBtn.click();
+    await expect(studyTempoBtn).toHaveAttribute('aria-expanded', 'false');
+    await studyTempoBtn.click();
+    await expect(studyTempoBtn).toHaveAttribute('aria-expanded', 'true');
 
     const studyMetBtn = page.getByRole('button', { name: /^Metronome$/i }).first();
     await expect(studyMetBtn).toHaveAttribute('aria-expanded', 'false');

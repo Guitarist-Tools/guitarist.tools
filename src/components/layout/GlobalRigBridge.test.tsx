@@ -44,6 +44,19 @@ vi.mock('react', async () => {
   };
   return {
     ...actual,
+    useState: <T,>(init: T | (() => T)) => {
+      const idx = hookRuntime.index++;
+      if (!(idx in hookRuntime.slots)) {
+        hookRuntime.slots[idx] = typeof init === 'function' ? (init as () => T)() : init;
+      }
+      const setState = (next: T | ((prev: T) => T)) => {
+        hookRuntime.slots[idx] =
+          typeof next === 'function'
+            ? (next as (prev: T) => T)(hookRuntime.slots[idx] as T)
+            : next;
+      };
+      return [hookRuntime.slots[idx] as T, setState] as const;
+    },
     useRef: <T,>(init: T) => {
       const idx = hookRuntime.index++;
       if (!(idx in hookRuntime.slots)) hookRuntime.slots[idx] = { current: init };
@@ -305,5 +318,13 @@ describe('GlobalRigBridge', () => {
       target: { value: '35' },
     });
     expect(setOutputVolumePct).toHaveBeenCalledWith(35);
+
+    const toggle = elements.find(
+      (el) =>
+        el.type === 'button' &&
+        (el.props as { 'aria-label'?: string })['aria-label'] === 'rig.live.volumeAria: 60%',
+    );
+    expect(toggle).toBeDefined();
+    expect((toggle!.props as { 'aria-expanded'?: boolean })['aria-expanded']).toBe(false);
   });
 });

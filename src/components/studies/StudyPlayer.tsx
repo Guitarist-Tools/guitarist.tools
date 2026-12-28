@@ -43,8 +43,9 @@ import styles from './Study.module.css';
 import { StudyMetronome } from './StudyMetronome';
 import { StudyRampControls } from './StudyRampControls';
 import { StudyTabScoreCard } from './StudyTabScoreCard';
-import { StudyTempo } from './StudyTempo';
-import { MobileStudyControlsPanel, StudyToolbar } from './StudyToolbar';
+import { StudyTempo, StudyTempoReadout } from './StudyTempo';
+import type { StudyTempoPresetConfig } from './StudySpeedControl';
+import { MobileStudyControlsPanel, StudyContextActions, StudyReaderActions, StudyTempoTray, StudyToolbar } from './StudyToolbar';
 import toolbarStyles from './StudyToolbar.module.css';
 import mobilePrimitives from '../tabs/MobilePlaybackPrimitives.module.css';
 import { tabReaderPulses } from './tabReaderPulses';
@@ -195,14 +196,15 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const readerScrollRef = useRef<((barIndex: number) => void) | null>(null);
   const [readerTick, setReaderTick] = useState<number>();
   const metronomePanelId = useId();
+  const tempoTrayId = useId();
   const stickyHostRef = useRef<HTMLDivElement | null>(null);
   const metronomeButtonRef = useRef<HTMLButtonElement>(null);
+  const tempoToggleBtnRef = useRef<HTMLButtonElement>(null);
   const loopButtonRef = useRef<HTMLButtonElement>(null);
   const restoreMetronomeFocus = useRef(false);
   const isStuck = useStickyStuckState(stickyHostRef);
 
   const [override, setOverride] = useState<number>();
-  const [sessionSpeed, setSessionSpeed] = useState(100);
   const [loop, setSessionLoop] = useState<boolean>();
   const [countInOverride, setCountInOverride] = useState<{ base: number; bars: number }>();
   const [loopRange, setLoopRange] = useState<TabLoopRange | null>(null);
@@ -220,6 +222,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const isPhone = useIsPhone();
   const isPhoneLandscape = useIsPhoneLandscape();
   const isPortraitPhone = isPhone && !isPhoneLandscape;
+  const isMetronomeOnly = Boolean(
+    source.metronome && !source.tab && !source.harmony && !source.rhythm && !source.melody && !onMetronomeChange,
+  );
+  const [tempoExpandedOverride, setTempoExpandedOverride] = useState<boolean>();
+  const tempoExpanded = tempoExpandedOverride ?? (!isPhone || isMetronomeOnly);
   const [portraitControlsOpen, setPortraitControlsOpen] = useState(false);
   const portraitDrawerId = useId();
   const portraitSurfaceRef = useRef<HTMLDivElement | null>(null);
@@ -340,32 +347,39 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     if (!ramp || (!rampStep && ramp === metronome.ramp)) return metronome;
     return { ...metronome, ramp: { ...ramp, startBpm: rampBpmAt(ramp, rampStep) } };
   }, [metronome, ramp, rampStep]);
-  const launchTempo = playbackPattern.ramp?.startBpm ?? readerSettings?.bpm ?? override ?? bpm ?? study.bpm;
+  const referenceBpm = Math.max(20, Math.min(400, Math.round(bpm ?? study.bpm)));
+  const legacyReaderBpm =
+    readerSettings?.speed && readerSettings.speed !== 100
+      ? Math.max(20, Math.min(400, Math.round(((readerSettings.bpm ?? referenceBpm) * readerSettings.speed) / 100)))
+      : undefined;
+  const launchTempo =
+    playbackPattern.ramp?.startBpm ??
+    legacyReaderBpm ??
+    readerSettings?.bpm ??
+    override ??
+    referenceBpm;
   const progress = playbackPattern.ramp && cursor && studyRampProgress(playbackPattern.ramp,
     cursor.pass, cursor.bar - cursor.timeline.bars[0]!.index, cursor.timeline.bars.length);
   const tempo = progress?.bpm ?? launchTempo;
-  const speed = readerSettings?.speed ?? sessionSpeed;
-  const clampedTempo = Math.max(20, Math.min(400, tempo));
-  const effectiveTempo = clampedTempo * speed / 100;
+  const clampedTempo = Math.max(20, Math.min(400, Math.round(tempo)));
+  const effectiveTempo = clampedTempo;
+  const speedPct = ramp ? 100 : Math.round((clampedTempo / referenceBpm) * 100);
   const looping = readerSettings?.loop ?? loop ?? study.loop;
   const countInBars = readerSettings?.countIn ??
     (countInOverride?.base === source.countIn ? countInOverride.bars : source.countIn);
 
   const changeRamp = useCallback((next: MetronomeMaterial['ramp']) => {
     setRampStep(0);
+    if (!next && ramp && !readerTabId) setOverride(ramp.startBpm);
     (onMetronomeChange ?? setPracticePattern)({ ...metronome, ramp: next });
-  }, [onMetronomeChange, setPracticePattern, metronome]);
+  }, [onMetronomeChange, setPracticePattern, metronome, ramp, readerTabId]);
 
   const changeTempo = useCallback((value: number) => {
-    if (readerTabId) patchReader({ bpm: value });
-    else if (ramp) changeRamp(withRampStart(ramp, value));
-    else setOverride(value);
+    const next = Math.max(20, Math.min(ramp ? 399 : 400, Math.round(value)));
+    if (readerTabId) patchReader({ bpm: next, speed: 100 });
+    else if (ramp) changeRamp(withRampStart(ramp, next));
+    else setOverride(next);
   }, [patchReader, readerTabId, ramp, changeRamp]);
-
-  const changeSpeed = useCallback((value: number, dragging = false) => {
-    if (readerTabId) patchReader({ speed: value }, dragging);
-    else setSessionSpeed(value);
-  }, [patchReader, readerTabId]);
 
   const setLoop = useCallback((value: boolean) => {
     if (!readerTabId) setSessionLoop(value);
@@ -411,8 +425,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const initial = useMemo(() => withVariations(study, resolveStudy(study, 0, timelineRange), prepared),
     [study, timelineRange, prepared]);
   const secondsToTarget = useMemo(() => playbackPattern.ramp &&
-    secondsToRampTarget(study, initial.bars, playbackPattern.ramp, speed, looping),
-  [study, initial.bars, playbackPattern.ramp, speed, looping]);
+    secondsToRampTarget(study, initial.bars, playbackPattern.ramp, 100, looping),
+  [study, initial.bars, playbackPattern.ramp, looping]);
   const readerPractice = useMemo(() => useDirectEngine ? {
     sourceBpm: source.tab?.bpm ?? source.bpm,
     quartersPerBeat: 4 * source.beat[0] / source.beat[1],
@@ -426,7 +440,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     instrument: source.instrument,
     capo: source.tab?.capo ?? 0,
     baseBpm: clampedTempo,
-    speedRatio: speed / 100,
+    speedRatio: 1,
     clickEnabled: click,
     countInBars,
     countInOnLoop: Boolean(readerTabId) || activitySource === 'tab',
@@ -543,10 +557,10 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       category: study.tab || study.melody ? 'lead' : study.harmony ? 'chords' : study.scale ? 'fretboard' : 'rhythm',
       ...workoutContext,
     },
-    sessionKey: [study.id, study.revision, workoutContext?.workoutId, launchTempo, speed, from, to, looping, capture,
+    sessionKey: [study.id, study.revision, workoutContext?.workoutId, launchTempo, from, to, looping, capture,
       ramp?.targetBpm, ramp?.stepBpm, ramp?.every, ramp?.unit].join(':'),
     getMetrics: () => ({
-      bpm: ramp ? lastRampTempo.current : effectiveTempo, speedPct: speed, usedLoop: looping, completedCycles: cycles.current,
+      bpm: ramp ? lastRampTempo.current : effectiveTempo, speedPct, usedLoop: looping, completedCycles: cycles.current,
       usedSpeedRamp: !!ramp,
       studyRevision: study.revision, usedGuitarInput: capture, harmonicSummary: capture ? read() : undefined,
     }),
@@ -668,6 +682,16 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     releasePointerFocus(event);
     setReaderTick(undefined);
     setMetronomeExpanded(prev => !prev);
+  }, []);
+
+  const toggleTempo = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+    releasePointerFocus(event);
+    setTempoExpandedOverride(prev => !(prev ?? (!isPhone || isMetronomeOnly)));
+  }, [isMetronomeOnly, isPhone]);
+
+  const closeTempoTray = useCallback(() => {
+    setTempoExpandedOverride(false);
+    tempoToggleBtnRef.current?.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => {
@@ -840,10 +864,32 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const hasBackingSource = Boolean(tab || study.harmony || study.rhythm || study.melody);
   const tempoDisabled = isPlaying && !useDirectEngine;
   const tempoInput = useMemo(
-    () => <MetronomeTempoControls bpm={tempo} bounds={{ min: 20, max: ramp ? 399 : 400 }}
-      disabled={tempoDisabled} onBpmChange={changeTempo}
-      readout={<StudyTempo beat={study.beat} value={tempo} disabled={tempoDisabled} onChange={changeTempo} />} />,
-    [changeTempo, study.beat, tempo, tempoDisabled, ramp],
+    () => (
+      <MetronomeTempoControls
+        bpm={clampedTempo}
+        bounds={{ min: 20, max: ramp ? 399 : 400 }}
+        disabled={tempoDisabled}
+        onBpmChange={changeTempo}
+        readout={<StudyTempo beat={study.beat} value={clampedTempo} disabled={tempoDisabled} onChange={changeTempo} />}
+      />
+    ),
+    [changeTempo, clampedTempo, ramp, study.beat, tempoDisabled],
+  );
+  const inlineTempoField = useMemo(
+    () => <StudyTempo beat={study.beat} value={clampedTempo} disabled={tempoDisabled} compact onChange={changeTempo} />,
+    [changeTempo, clampedTempo, study.beat, tempoDisabled],
+  );
+  const tempoActions = useMemo(
+    () => (
+      <MetronomeTempoControls
+        bpm={clampedTempo}
+        bounds={{ min: 20, max: ramp ? 399 : 400 }}
+        disabled={tempoDisabled}
+        onBpmChange={changeTempo}
+        hideReadout
+      />
+    ),
+    [changeTempo, clampedTempo, ramp, tempoDisabled],
   );
 
   const handleCreateExerciseClick = useCallback(() => {
@@ -859,22 +905,74 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     [backing, click, hasBackingSource, onMetronomeChange, patchReader, readerTabId],
   );
 
+  const commitReaderSpeed = useCallback(() => {
+    void flushPracticeToDisk();
+  }, []);
+
+  const handlePlaybackRigChange = useCallback(
+    (choice: typeof playbackRig) => patchReader({ playbackRig: choice }),
+    [patchReader],
+  );
+
   const readerControlsValue = useMemo(
     () => readerTabId ? {
       playbackRig, savedRigs: data.savedRigs,
-      onPlaybackRigChange: (choice: typeof playbackRig) => patchReader({ playbackRig: choice }),
-      onSpeedCommit: () => { void flushPracticeToDisk(); },
+      onPlaybackRigChange: handlePlaybackRigChange,
+      onSpeedCommit: commitReaderSpeed,
       onGoToStart: () => {
         readerScrollRef.current?.(0);
         handleJumpToPos({ bar: 0, step: 0 });
       },
     } : undefined,
-    [data.savedRigs, handleJumpToPos, patchReader, playbackRig, readerTabId],
+    [commitReaderSpeed, data.savedRigs, handleJumpToPos, handlePlaybackRigChange, playbackRig, readerTabId],
+  );
+
+  const tempoPresets = useMemo<StudyTempoPresetConfig | undefined>(
+    () =>
+      tab && !ramp
+        ? {
+            targetBpm: clampedTempo,
+            referenceBpm,
+            speedPct,
+            disabled: tempoDisabled,
+            onSelectBpm: changeTempo,
+          }
+        : undefined,
+    [changeTempo, clampedTempo, ramp, referenceBpm, speedPct, tab, tempoDisabled],
+  );
+
+  const isSpeedModified = Boolean(tempoPresets && tempoPresets.targetBpm !== tempoPresets.referenceBpm);
+  const tempoControlNode = useMemo(
+    () => (
+      <div className={toolbarStyles.tempoControl}>
+        {inlineTempoField}
+        <button
+          ref={tempoToggleBtnRef}
+          type="button"
+          className={`${toolbarStyles.tbBtn} ${toolbarStyles.patternButton} ${
+            isSpeedModified && !tempoExpanded ? toolbarStyles.tbBtnActive : ''
+          }`}
+          aria-label={isSpeedModified && tempoPresets ? `${t('common.tempo')} · ${tempoPresets.speedPct}%` : t('common.tempo')}
+          title={t('tabPlayer.tempoAndSpeed')}
+          aria-expanded={tempoExpanded}
+          aria-controls={tempoExpanded ? tempoTrayId : undefined}
+          onClick={toggleTempo}
+        >
+          {isSpeedModified && !tempoExpanded && tempoPresets && (
+            <span className={`${toolbarStyles.tempoPctHint} mono-tabular`}>{tempoPresets.speedPct}%</span>
+          )}
+          <span className="material-symbols-outlined" aria-hidden="true">
+            {tempoExpanded ? 'expand_less' : 'expand_more'}
+          </span>
+        </button>
+      </div>
+    ),
+    [inlineTempoField, isSpeedModified, t, tempoExpanded, tempoPresets, tempoTrayId, toggleTempo],
   );
 
   const toolbarElement = useMemo(
     () => (
-      <div data-study-toolbar="true">
+      <div data-study-toolbar="true" className={toolbarStyles.toolbarHost}>
         <StudyToolbar
           running={running}
           canStop={canStop}
@@ -882,16 +980,16 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           canToggleLoopLive={useDirectEngine}
           countInBars={countInBars}
           isPlaying={isPlaying}
-          speed={speed}
-          effectiveTempo={effectiveTempo}
-          canEditTempoLive={useDirectEngine}
           metronomeExpanded={metronomeExpanded}
           isPortraitPhone={isPortraitPhone}
+          isPhoneLandscape={isPhoneLandscape}
           controlsOpen={portraitControlsOpen}
           controlsDrawerId={portraitDrawerId}
           controlsBtnRef={portraitControlsBtnRef}
           onToggleControls={handleTogglePortraitControls}
+          tempoControl={isPortraitPhone ? undefined : tempoControlNode}
           tempoInput={tempoInput}
+          tempoPresets={tempoPresets}
           metronomeButton={metronomeButton}
           bpmLog={bpmLogControl}
           mix={mix}
@@ -901,25 +999,46 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           onStop={stopAll}
           onToggleLoop={handleToggleLoop}
           onToggleCountIn={handleToggleCountIn}
-          onSpeedChange={changeSpeed}
           onCreateExerciseClick={onCreateExercise ? handleCreateExerciseClick : undefined}
-          showChordTab={Boolean(study.harmony && !editing)}
-          chordTabEnabled={showChordTab}
-          onChordTabChange={setChordTabOverride}
-          showHeatmap={Boolean(study.harmony) && !preview}
-          heatmapEnabled={analysis}
-          onHeatmapChange={setAnalysis}
           loopButtonRef={loopButtonRef}
         />
       </div>
     ),
     [
-      analysis, canStop, changeSpeed, countInBars, editing, effectiveTempo,
-      bpmLogControl, handleCreateExerciseClick, handlePlayPause, handleToggleCountIn, handleToggleLoop, handleTogglePortraitControls,
-      isPlaying, isPortraitPhone, looping, metronomeButton, metronomeExpanded, mix, onCreateExercise,
-      portraitControlsOpen, portraitDrawerId, preview, readerControlsValue, running, showChordTab, speed, stopAll,
-      study.harmony, tempoInput, useDirectEngine,
+      bpmLogControl, canStop, countInBars,
+      handleCreateExerciseClick, handlePlayPause, handleToggleCountIn, handleToggleLoop, handleTogglePortraitControls,
+      isPhoneLandscape, isPlaying, isPortraitPhone, looping, metronomeButton, metronomeExpanded, mix, onCreateExercise,
+      portraitControlsOpen, portraitDrawerId, readerControlsValue, running, stopAll,
+      tempoControlNode, tempoInput, tempoPresets, useDirectEngine,
     ],
+  );
+
+  const tempoTrayElement = useMemo(
+    () =>
+      !isPortraitPhone && tempoExpanded ? (
+        <StudyTempoTray
+          id={tempoTrayId}
+          tempoActions={tempoActions}
+          tempoPresets={tempoPresets}
+          bpmLog={bpmLogControl}
+          onClose={closeTempoTray}
+        />
+      ) : null,
+    [bpmLogControl, closeTempoTray, isPortraitPhone, tempoActions, tempoExpanded, tempoPresets, tempoTrayId],
+  );
+
+  const desktopReaderSecondary = useMemo(
+    () =>
+      !isPhone && readerTabId ? (
+        <StudyReaderActions
+          playbackRig={playbackRig}
+          savedRigs={data.savedRigs}
+          onPlaybackRigChange={handlePlaybackRigChange}
+          showCreateExercise={Boolean(onCreateExercise)}
+          onCreateExerciseClick={onCreateExercise ? handleCreateExerciseClick : undefined}
+        />
+      ) : null,
+    [data.savedRigs, handleCreateExerciseClick, handlePlaybackRigChange, isPhone, onCreateExercise, playbackRig, readerTabId],
   );
 
   const showTab = study.views.includes('tab') && Boolean(displayedTab);
@@ -1033,7 +1152,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   ) : null;
 
   const metronomePanelNode = (metronomeExpanded || (onMetronomeChange && source.metronome)) ? (
-    <div id={metronomePanelId} className={!isPortraitPhone && metronomeExpanded ? styles.patternPanel : undefined}>
+    <div
+      id={metronomePanelId}
+      data-metronome-panel={metronomeExpanded ? 'true' : undefined}
+      className={!isPortraitPhone && metronomeExpanded ? styles.patternPanel : undefined}
+    >
       <StudyMetronome study={study} value={metronome} meter={meter}
         activeTick={useDirectEngine ? (running && !countIn ? readerTick : undefined) : cursor?.metronomeTick}
         elapsedTicks={currentBar?.elapsedTicks} elapsedGroups={currentBar?.elapsedGroups}
@@ -1051,7 +1174,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
             onClick={handleResetMetronome}>{t('common.reset')}</Button>
         )}
       </StudyMetronome>
-      {!readerTabId && !onMetronomeChange && <StudyRampControls ramp={ramp} bpm={tempo}
+      {!readerTabId && !onMetronomeChange && <StudyRampControls ramp={ramp} bpm={clampedTempo}
         playing={isPlaying} completed={progress?.completed} secondsToTarget={secondsToTarget}
         onSeek={setRampStep} onChange={changeRamp} />}
     </div>
@@ -1081,7 +1204,9 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     <>
       <div className={toolbarStyles.statusLeft}>
         <strong className={toolbarStyles.meterBadge}>{meter.beats}/{meter.unit}</strong>
-        {meter.groups.length > 1 && <span className={styles.note}>{meter.groups.join('+')}</span>}
+        {meter.groups.length > 1 && meter.groups.some(g => g > 1) && (
+          <span className={styles.note}>{meter.groups.join('+')}</span>
+        )}
         {barCounter.barCount > 1 && (
           <span className="mono-tabular">
             {t('syncedTab.barCounter', { bar: barCounter.current, total: barCounter.total })}
@@ -1128,6 +1253,16 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           portraitControlsBtnRef.current?.focus({ preventScroll: true });
           return;
         }
+        if (
+          !isPortraitPhone &&
+          tempoExpanded &&
+          tempoToggleBtnRef.current?.contains(event.target as Node)
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeTempoTray();
+          return;
+        }
         if (effectiveLoopRange && !isInteractiveFieldTarget(event.target)) {
           event.preventDefault();
           event.stopPropagation();
@@ -1147,32 +1282,86 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           longChart ? styles.progressionControls : '',
           staff ? styles.staffControls : '',
         ].filter(Boolean).join(' ')}>
-          <div ref={portraitSurfaceRef} className={isPortraitPhone ? mobilePrimitives.portraitSurface : toolbarStyles.toolbarSurfaceContents}>
-            {toolbarElement}
+          <div
+            ref={portraitSurfaceRef}
+            className={
+              isPortraitPhone
+                ? mobilePrimitives.portraitSurface
+                : !isPhone
+                  ? toolbarStyles.desktopControlSurface
+                  : toolbarStyles.toolbarSurfaceContents
+            }
+          >
+            {isPortraitPhone ? (
+              <>
+                {toolbarElement}
 
-            {isPortraitPhone && portraitControlsOpen && (
-              <div className={mobilePrimitives.drawerShell}>
-                <div
-                  ref={portraitDrawerRef}
-                  id={portraitDrawerId}
-                  data-study-controls-drawer="true"
-                  className={mobilePrimitives.drawerBody}
-                >
-                  <MobileStudyControlsPanel
-                    speed={speed}
-                    effectiveTempo={effectiveTempo}
+                {portraitControlsOpen && (
+                  <div className={mobilePrimitives.drawerShell}>
+                    <div
+                      ref={portraitDrawerRef}
+                      id={portraitDrawerId}
+                      data-study-controls-drawer="true"
+                      className={mobilePrimitives.drawerBody}
+                    >
+                      <MobileStudyControlsPanel
+                        isPlaying={isPlaying}
+                        countInBars={countInBars}
+                        tempoInput={tempoInput}
+                        tempoPresets={tempoPresets}
+                        metronomeButton={metronomeButton}
+                        metronomePanel={metronomePanelNode}
+                        bpmLog={bpmLogControl}
+                        mix={mix}
+                        readerControls={readerControlsValue}
+                        showCreateExercise={Boolean(onCreateExercise)}
+                        onToggleCountIn={handleToggleCountIn}
+                        onCreateExerciseClick={onCreateExercise ? handleCreateExerciseClick : undefined}
+                        showChordTab={Boolean(study.harmony && !editing)}
+                        chordTabEnabled={showChordTab}
+                        onChordTabChange={setChordTabOverride}
+                        showHeatmap={Boolean(study.harmony) && !preview}
+                        heatmapEnabled={analysis}
+                        onHeatmapChange={setAnalysis}
+                        chartViewControl={chartViewControl}
+                        variationControls={showPortraitDrawerVariations ? variationControlsNode : undefined}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className={toolbarStyles.statusStrip}>
+                  {statusStripContent}
+                  {!activeLoopSpan && meter.beats <= 6 && (
+                    <StudyTempoReadout
+                      beat={study.beat}
+                      bpm={effectiveTempo}
+                      className={`${toolbarStyles.mobileSpeedBpmReadout} ${toolbarStyles.portraitStatusBpm}`}
+                    />
+                  )}
+                  {!showPortraitDrawerVariations && variationControlsNode}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className={isPhoneLandscape ? toolbarStyles.landscapeHeaderRow : toolbarStyles.desktopHeaderRow}>
+                  {toolbarElement}
+                  <div className={toolbarStyles.inlineStatus}>{statusStripContent}</div>
+                </div>
+                {(tempoTrayElement || desktopReaderSecondary) && (
+                  <div className={toolbarStyles.secondaryRow}>
+                    {tempoTrayElement}
+                    {desktopReaderSecondary}
+                  </div>
+                )}
+                {(Boolean(study.harmony && !editing) ||
+                  (Boolean(study.harmony) && !preview) ||
+                  (!isPhoneLandscape && !desktopReaderSecondary && Boolean(onCreateExercise)) ||
+                  Boolean(variationControlsNode) ||
+                  Boolean(chartViewControl)) && (
+                  <StudyContextActions
                     isPlaying={isPlaying}
-                    canEditTempoLive={useDirectEngine}
-                    countInBars={countInBars}
-                    tempoInput={tempoInput}
-                    metronomeButton={metronomeButton}
-                    metronomePanel={metronomePanelNode}
-                    bpmLog={bpmLogControl}
-                    mix={mix}
-                    readerControls={readerControlsValue}
-                    showCreateExercise={Boolean(onCreateExercise)}
-                    onToggleCountIn={handleToggleCountIn}
-                    onSpeedChange={changeSpeed}
+                    showCreateExercise={!isPhoneLandscape && !desktopReaderSecondary && Boolean(onCreateExercise)}
                     onCreateExerciseClick={onCreateExercise ? handleCreateExerciseClick : undefined}
                     showChordTab={Boolean(study.harmony && !editing)}
                     chordTabEnabled={showChordTab}
@@ -1180,24 +1369,19 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
                     showHeatmap={Boolean(study.harmony) && !preview}
                     heatmapEnabled={analysis}
                     onHeatmapChange={setAnalysis}
-                    chartViewControl={chartViewControl}
-                    variationControls={showPortraitDrawerVariations ? variationControlsNode : undefined}
-                  />
-                </div>
-              </div>
+                  >
+                    {variationControlsNode}
+                    {chartViewControl}
+                  </StudyContextActions>
+                )}
+              </>
             )}
-
-            {!isPortraitPhone && metronomePanelNode}
-
-            {error && <p role="alert">{t('displacement.audioError')}</p>}
-            {capture && <p className={styles.note}>{inputError || (isListening ? t('rhythm.live') + ' · ' : '') + t('harmonic.estimate')}</p>}
-
-            <div className={toolbarStyles.statusStrip}>
-              {statusStripContent}
-              {!showPortraitDrawerVariations && variationControlsNode}
-              {!isPortraitPhone && chartViewControl}
-            </div>
           </div>
+
+          {!isPortraitPhone && metronomePanelNode}
+
+          {error && <p role="alert">{t('displacement.audioError')}</p>}
+          {capture && <p className={styles.note}>{inputError || (isListening ? t('rhythm.live') + ' · ' : '') + t('harmonic.estimate')}</p>}
 
           {longChart || staff ? (
             <ProgressionChart staff={staff}
@@ -1270,7 +1454,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           occurrence={cursor?.occurrence}
           countIn={Boolean(countIn)}
           selected={selected}
-          tempo={tempo}
+          tempo={effectiveTempo}
         />
       )}
 

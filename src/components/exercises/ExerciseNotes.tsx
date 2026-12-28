@@ -71,7 +71,7 @@ function ExerciseNotesPanel({ exerciseId, description, inline }: Props) {
   const editable = !exerciseWasDeleted(data, exerciseId);
   if (!editable && !hasDescription) return null;
   const content = <>
-    <div className={styles.buttons}>
+    <div className={styles.buttons} data-exercise-notes-buttons="true">
       {hasDescription && <Button variant="ghost" size="sm" aria-controls={descriptionId} {...reference}>
         {t('study.description')}
       </Button>}
@@ -79,10 +79,10 @@ function ExerciseNotesPanel({ exerciseId, description, inline }: Props) {
         {t('study.notes')}
       </Button>}
     </div>
-    {hasDescription && <div id={descriptionId} hidden={!reference['aria-expanded']} className={styles.description} data-selectable="true">
+    {hasDescription && <div id={descriptionId} hidden={!reference['aria-expanded']} className={styles.description} data-exercise-notes-panel="true" data-selectable="true">
       {description}
     </div>}
-    {editable && <div id={notesId} hidden={!notes['aria-expanded']} className={styles.notes}>
+    {editable && <div id={notesId} hidden={!notes['aria-expanded']} className={styles.notes} data-exercise-notes-panel="true">
       <textarea rows={3} maxLength={MAX_EXERCISE_NOTE_LENGTH} aria-label={t('study.notes')}
         placeholder={t('study.notesHint')} value={value}
         onChange={event => setExerciseNote(exerciseId, sanitizeExerciseNoteInput(event.currentTarget.value))} />

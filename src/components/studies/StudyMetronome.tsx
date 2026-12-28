@@ -34,10 +34,11 @@ export const StudyMetronome = memo(function StudyMetronome({ value, meter, study
       onPulse={(tick, state) => onChange(withStudyPulseState(value, meter, tick, state, study))}
       grouping={{ ...clickMeter(meter, value.groupsByMeter), overrides: value.overrides[meterKey(meter)] ?? {},
         onApply: (entry, target) => onChange(withStudyGroups(value, target, entry, study)) }}
-      settings={!hideSound && <div>
+      settings={null}
+      trailingSettings={!hideSound && (
         <MetronomeSoundPicker value={value.sound} accentSound={value.accentSound} disabled={disabled}
           onChange={(sound, accentSound) => onChange({ ...value, sound, accentSound })} />
-      </div>} />
+      )} />
   </div>;
 });
 

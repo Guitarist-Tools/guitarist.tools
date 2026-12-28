@@ -174,6 +174,7 @@
   }
 
   .activeTitle { flex: 1; }
+  .practiceHeader h1:focus:not(:focus-visible) { outline: none; }
   .tag { color: var(--accent-primary); }
   .category { font-size: var(--text-xs); }
 
@@ -413,10 +414,39 @@
 
   @media (max-width: 640px) {
     .controlLabel { display: none; }
+    .practiceHeader {
+      gap: var(--space-1);
+      padding-block-end: var(--space-1);
+    }
     .practiceHeader > button { min-inline-size: 2.75rem; }
     .practiceHeader > button :global(.material-symbols-outlined) { --icon-size: 1.25rem; }
-    .activeTitle { justify-content: center; }
-    .practiceHeader h1 { flex-basis: 100%; text-align: center; }
+    .activeTitle {
+      flex: 1 1 0%;
+      min-inline-size: 0;
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      row-gap: 0.12rem;
+    }
+    .activeTitle > [role='group'] {
+      gap: 0.25rem;
+    }
+    .activeTitle > [role='group'] span {
+      padding-block: 0;
+      padding-inline: 0.35rem;
+      font-size: 0.65rem;
+      line-height: 1.25;
+    }
+    .practiceHeader h1 {
+      flex: 1 0 100%;
+      text-align: start;
+      font-size: var(--text-base);
+      line-height: 1.2;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      overflow-wrap: break-word;
+    }
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {

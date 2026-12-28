@@ -305,7 +305,16 @@ export function computeBarArticulationGeometry(
   const tremoloSlashes: TremoloSlashGraphic[] = [];
 
   function addBarlineTies(side: 'in' | 'out', target?: TabColumn) {
-    if (!target || target.stepInBar !== 0) return;
+    if (!target) return;
+    const isContinuationBoundary =
+      side === 'in'
+        ? Boolean(layout?.prevBar && layout.prevBar.index === bar.index && target === bar.columns[0])
+        : Boolean(
+            target.barIndex === bar.index &&
+              bar.columns.length > 0 &&
+              target.stepInBar > (bar.columns[bar.columns.length - 1]?.stepInBar ?? -1),
+          );
+    if (target.stepInBar !== 0 && !isContinuationBoundary) return;
     const held = target.notes.filter(note => note.tied && !note.dead);
     if (!held.length) return;
     const incoming = side === 'in';

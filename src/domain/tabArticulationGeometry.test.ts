@@ -254,4 +254,34 @@ describe('tabArticulationGeometry', () => {
     const relTipX = Number(releaseBend.releaseArrowPath!.match(/^M\s+(-?\d+(?:\.\d+)?)/)?.[1]);
     expect(relTipX).toBeLessThan(colGeom.centers[10]! - 5);
   });
+
+  it('draws outgoing and incoming wrapped half-ties across split continuation slices of a dense bar', () => {
+    const [fullBar] = structuredBarsToTabBars([
+      {
+        barNumber: 1,
+        steps: 16,
+        notes: [
+          { s: 3, f: 9, t: 0, d: 4 },
+          { s: 3, f: 9, t: 7, d: 1 },
+          { s: 3, f: 9, t: 8, d: 4, tie: true },
+        ],
+      },
+    ]);
+    const slice0 = { ...fullBar!, columns: fullBar!.columns.slice(0, 8) };
+    const slice1 = { ...fullBar!, columns: fullBar!.columns.slice(8) };
+
+    const outGeom = computeBarArticulationGeometry(slice0, 200, 16, 1, slice1.columns[0], {
+      horizontalPaddingPx: 2,
+      prevBar: null,
+    });
+    expect(outGeom.ties).toHaveLength(1);
+    expect(outGeom.ties[0]!.key).toContain('tie-out-');
+
+    const inGeom = computeBarArticulationGeometry(slice1, 200, 16, 1, undefined, {
+      horizontalPaddingPx: 2,
+      prevBar: slice0,
+    });
+    expect(inGeom.ties).toHaveLength(1);
+    expect(inGeom.ties[0]!.key).toContain('tie-in-');
+  });
 });

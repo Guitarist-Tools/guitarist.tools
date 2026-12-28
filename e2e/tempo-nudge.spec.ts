@@ -41,17 +41,19 @@ test('the same tempo nudge survives reload and a switch from Classic Studio to a
   await gotoAppRoute(page, '#/exercises?tab=study-guitar-articulation');
   const tempo = page.getByRole('spinbutton', { name: 'Tempo (BPM) · 1/4' });
   await expect(tempo).toHaveValue('80');
+  await expect(page.getByRole('button', { name: 'Tempo', exact: true })).toHaveAttribute('aria-expanded', 'true');
   const strip = page.getByRole('group', { name: 'Metronome tempo' });
   await expect(strip.getByRole('button')).toHaveText(['−7%', '+7%', '÷2', '×2']);
+  await expect(page.getByRole('slider', { name: 'Speed' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Metronome', exact: true }).click();
   const bounds = await strip.getByRole('button').evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect()));
   expect(bounds.at(-1)!.right - bounds[0]!.left).toBeLessThan(200);
   expect(bounds.at(-1)!.top).toBe(bounds[0]!.top);
   await page.getByRole('button', { name: '75%', exact: true }).click();
+  await expect(tempo).toHaveValue('60');
   await increase.click();
-  await expect(tempo).toHaveValue('86');
+  await expect(tempo).toHaveValue('64');
   await expect(page.locator('[data-study-sticky-host]')).not.toContainText(/\d+ BPM/);
-  await expect(page.getByRole('button', { name: '75%', exact: true })).toHaveAttribute('aria-pressed', 'true');
   errors.assertClean();
 });
 

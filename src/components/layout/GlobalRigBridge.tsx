@@ -152,6 +152,10 @@ export default function GlobalRigBridge({
 }: GlobalRigBridgeProps) {
   const { t } = useI18n();
   const globalRig = useLiveSongRig(savedRigs);
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  const volumeHostRef = useRef<HTMLDivElement | null>(null);
+  const volumeTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const volumePanelRef = useRef<HTMLLabelElement | null>(null);
   const pedalboardRef = useRef(pedalboard);
   useLayoutEffect(() => {
     pedalboardRef.current = pedalboard;
@@ -183,6 +187,54 @@ export default function GlobalRigBridge({
   useEffect(() => {
     return subscribeExternalGlobalRigStop(onExternalStop);
   }, [onExternalStop]);
+
+  const canControlVolume =
+    showStatusBar &&
+    globalRig.isLive &&
+    !globalRig.awaitingHeadphones &&
+    typeof globalRig.setOutputVolumePct === 'function';
+  const isVolumeOpen = volumeOpen && canControlVolume;
+
+  useLayoutEffect(() => {
+    if (!isVolumeOpen || !volumeHostRef.current || !volumePanelRef.current) return;
+    const syncTop = () => {
+      const host = volumeHostRef.current;
+      const panel = volumePanelRef.current;
+      if (!host || !panel) return;
+      const rect = host.getBoundingClientRect();
+      panel.style.top = `max(calc(var(--safe-top) + 0.5rem), ${Math.max(8, Math.round(rect.bottom + 6))}px)`;
+    };
+    syncTop();
+    window.addEventListener('resize', syncTop, { passive: true });
+    window.addEventListener('scroll', syncTop, { passive: true });
+    return () => {
+      window.removeEventListener('resize', syncTop);
+      window.removeEventListener('scroll', syncTop);
+    };
+  }, [isVolumeOpen]);
+
+  useEffect(() => {
+    if (!isVolumeOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setVolumeOpen(false);
+        window.requestAnimationFrame(() => volumeTriggerRef.current?.focus());
+      }
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && volumeHostRef.current && !volumeHostRef.current.contains(target)) {
+        setVolumeOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [isVolumeOpen]);
 
   if (!showStatusBar) return null;
 
@@ -236,8 +288,10 @@ export default function GlobalRigBridge({
           }`}
           aria-hidden="true"
         />
-        <span className={styles.globalRigName}>{activeName}</span>
-        <span className={`${styles.globalRigMeta} mono-tabular`}>{statusLabel}</span>
+        <span className={styles.globalRigInfoText}>
+          <span className={styles.globalRigName}>{activeName}</span>
+          <span className={`${styles.globalRigMeta} mono-tabular`}>{statusLabel}</span>
+        </span>
         <span className="sr-only">. {t('palette.goRig')}</span>
       </NavLink>
 
@@ -248,29 +302,50 @@ export default function GlobalRigBridge({
       )}
 
       <div className={styles.globalRigActions}>
-        {globalRig.isLive && !globalRig.awaitingHeadphones && typeof globalRig.setOutputVolumePct === 'function' && (
-          <label className={styles.globalRigVolume} title={t('rig.live.volumeHint')}>
-            <span className="material-symbols-outlined" aria-hidden="true">
-              {(globalRig.outputVolumePct ?? DEFAULT_OUTPUT_VOLUME_PCT) === 0
-                ? 'volume_off'
-                : 'volume_up'}
-            </span>
-            <input
-              type="range"
-              className={styles.globalRigVolumeSlider}
-              min={OUTPUT_VOLUME_MIN_PCT}
-              max={OUTPUT_VOLUME_MAX_PCT}
-              step={1}
-              value={globalRig.outputVolumePct ?? DEFAULT_OUTPUT_VOLUME_PCT}
-              aria-label={t('rig.live.volumeAria')}
-              aria-valuetext={`${globalRig.outputVolumePct ?? DEFAULT_OUTPUT_VOLUME_PCT}%`}
-              onChange={(e) => globalRig.setOutputVolumePct(Number(e.target.value))}
-            />
-            <span className={`${styles.globalRigVolumeValue} mono-tabular`}>
-              {globalRig.outputVolumePct ?? DEFAULT_OUTPUT_VOLUME_PCT}%
-            </span>
-          </label>
-        )}
+        {globalRig.isLive && !globalRig.awaitingHeadphones && typeof globalRig.setOutputVolumePct === 'function' && (() => {
+          const volumePct = globalRig.outputVolumePct ?? DEFAULT_OUTPUT_VOLUME_PCT;
+          const volumeIcon = volumePct === 0 ? 'volume_off' : 'volume_up';
+          return (
+            <div ref={volumeHostRef} className={styles.globalRigVolumeHost}>
+              <button
+                ref={volumeTriggerRef}
+                type="button"
+                className={`${styles.globalRigVolumeToggle} ${isVolumeOpen ? styles.globalRigTunerBtnActive : ''}`}
+                aria-expanded={isVolumeOpen}
+                aria-label={`${t('rig.live.volumeAria')}: ${volumePct}%`}
+                title={t('rig.live.volumeHint')}
+                onClick={() => setVolumeOpen((open) => !open)}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  {volumeIcon}
+                </span>
+              </button>
+              <label
+                ref={volumePanelRef}
+                className={`${styles.globalRigVolume} ${isVolumeOpen ? styles.globalRigVolumeOpen : ''}`}
+                title={t('rig.live.volumeHint')}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  {volumeIcon}
+                </span>
+                <input
+                  type="range"
+                  className={styles.globalRigVolumeSlider}
+                  min={OUTPUT_VOLUME_MIN_PCT}
+                  max={OUTPUT_VOLUME_MAX_PCT}
+                  step={1}
+                  value={volumePct}
+                  aria-label={t('rig.live.volumeAria')}
+                  aria-valuetext={`${volumePct}%`}
+                  onChange={(e) => globalRig.setOutputVolumePct(Number(e.target.value))}
+                />
+                <span className={`${styles.globalRigVolumeValue} mono-tabular`}>
+                  {volumePct}%
+                </span>
+              </label>
+            </div>
+          );
+        })()}
         {globalRig.awaitingHeadphones && (
           <button
             type="button"

@@ -733,6 +733,11 @@
     contain: layout style;
   }
 
+  .tabSystemScaled {
+    --ed-row: calc(var(--ed-row-base, 0.95rem) * var(--tab-zoom, 1));
+    --ed-inset: calc(var(--ed-row) / 2);
+  }
+
   .systemClef {
     display: flex;
     flex-direction: column;

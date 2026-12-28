@@ -326,21 +326,24 @@ test('starts click-only and loads the selected rig only when backing comes in', 
   errors.assertClean();
 });
 
-test('wide TAB reader keeps percentage nudges together and updates the existing BPM field', async ({ page }) => {
+test('wide TAB reader keeps percentage nudges together and updates the single canonical BPM field', async ({ page }) => {
   await page.setViewportSize({ width: 2048, height: 1000 });
   await openReader(page, { nudgePercent: 7 });
   await button(page, 'Metronome').click();
+  await expect(button(page, 'Tempo')).toHaveAttribute('aria-expanded', 'true');
+  const tempo = page.getByRole('spinbutton', { name: /Tempo/ });
   const strip = page.getByRole('group', { name: 'Metronome tempo' });
-  const tempo = strip.getByRole('spinbutton');
   const buttons = strip.getByRole('button');
   await expect(buttons).toHaveText(['−7%', '+7%', '÷2', '×2']);
   const boxes = await buttons.evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect()));
   expect(boxes.at(-1)!.right - boxes[0]!.left).toBeLessThan(200);
   expect(boxes.at(-1)!.top).toBe(boxes[0]!.top);
+  await expect(page.getByRole('slider', { name: 'Speed' })).toHaveCount(0);
   await button(page, '75%').click();
-  await buttons.nth(1).click();
-  await expect(tempo).toHaveValue('64');
+  await expect(tempo).toHaveValue('45');
   await expect(button(page, '75%')).toHaveAttribute('aria-pressed', 'true');
+  await buttons.nth(1).click();
+  await expect(tempo).toHaveValue('48');
   await expect(page.locator('[data-study-sticky-host]')).not.toContainText(/\d+ BPM/);
 });
 
@@ -361,7 +364,9 @@ test('reader remembers the mix and tempo across parts without editing the tab', 
   await backing.press('Space');
   await button(page, 'Count-In').click();
   await button(page, 'Loop On').click();
+  await expect(button(page, 'Tempo')).toHaveAttribute('aria-expanded', 'true');
   await button(page, '75%').click();
+  await expect(tempo).toHaveValue('45');
   await panel.click();
   await expect(click).not.toBeChecked();
   await tempo.fill('92');
@@ -389,7 +394,6 @@ test('reader remembers the mix and tempo across parts without editing the tab', 
   await expect(backing).not.toBeChecked();
   await expect(button(page, 'Count-In')).toHaveAttribute('aria-pressed', 'false');
   await expect(button(page, 'Loop')).toHaveAttribute('aria-pressed', 'false');
-  await expect(button(page, '75%')).toHaveAttribute('aria-pressed', 'true');
   await expect(panel).toHaveAttribute('aria-expanded', 'false');
   await panel.click();
   await expect(sound).toHaveValue('cowbell');

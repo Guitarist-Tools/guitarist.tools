@@ -72,38 +72,43 @@ export function StudyRampControls({ bpm, ramp, onChange, onSeek, playing = false
   const reached = ramp && bpm >= ramp.targetBpm;
   const bars = t(ramp?.every === 1 ? 'ramp.bar' : 'ramp.bars');
   const loops = t(ramp?.every === 1 ? 'ramp.loop' : 'ramp.loops');
+  const statusText = ramp && onSeek ? (
+    reached ? t('ramp.targetReached', { value: bpm + ' BPM' })
+      : playing ? t('ramp.nowProgress', { value: bpm + ' BPM', current: completed + 1, total: ramp.every, noun: ramp.unit === 'bars' ? bars : loops })
+      : secondsToTarget === undefined ? t('ramp.needsLoop')
+      : t('ramp.timeToTarget', { time: Math.floor(time / 60) + ':' + String(time % 60).padStart(2, '0') })
+  ) : undefined;
   return <div className={styles.panel}>
-    <div className={styles.row}>
-      <Switch checked={!!ramp} disabled={playing} onChange={toggle} ariaLabel={title} offLabel={title} onLabel={title} />
-      {ramp && onSeek && <span role="status" className="mono-tabular">
-        {reached ? t('ramp.targetReached', { value: bpm + ' BPM' })
-          : playing ? t('ramp.nowProgress', { value: bpm + ' BPM', current: completed + 1, total: ramp.every, noun: ramp.unit === 'bars' ? bars : loops })
-          : secondsToTarget === undefined ? t('ramp.needsLoop')
-          : t('ramp.timeToTarget', { time: Math.floor(time / 60) + ':' + String(time % 60).padStart(2, '0') })}
-      </span>}
+    <div className={ramp ? styles.controlsRow : styles.row}>
+      <div className={styles.toggleSlot}>
+        <Switch checked={!!ramp} disabled={playing} onChange={toggle} ariaLabel={title} offLabel={title} onLabel={title} />
+      </div>
+      {ramp && (
+        <fieldset aria-label={title} className={styles.fields} disabled={playing}>
+          <RampField label={t('common.start') + ' (BPM)'} min={20} max={399} value={ramp.startBpm}
+            onChange={n => onChange(withRampStart(ramp, n))} />
+          <RampField label={t('ramp.increase') + ' (BPM)'} min={1} max={380} value={ramp.stepBpm}
+            onChange={stepBpm => onChange({ ...ramp, stepBpm })} />
+          <div className={styles.period}>
+            <RampField label={t('ramp.every')} min={1} max={32} value={ramp.every}
+              onChange={every => onChange({ ...ramp, every })} />
+            <select aria-label={t('ramp.unit')} value={ramp.unit}
+              onChange={e => onChange({ ...ramp, unit: e.target.value === 'bars' ? 'bars' : 'loops' })}>
+              <option value="bars">{bars}</option>
+              <option value="loops">{loops}</option>
+            </select>
+          </div>
+          <RampField label={t('common.target') + ' (BPM)'} min={ramp.startBpm + 1} max={400} value={ramp.targetBpm}
+            onChange={targetBpm => onChange({ ...ramp, targetBpm })} />
+        </fieldset>
+      )}
     </div>
     {ramp && <>
-      <fieldset aria-label={title} className={styles.fields} disabled={playing}>
-        <RampField label={t('common.start') + ' (BPM)'} min={20} max={399} value={ramp.startBpm}
-          onChange={n => onChange(withRampStart(ramp, n))} />
-        <RampField label={t('ramp.increase') + ' (BPM)'} min={1} max={380} value={ramp.stepBpm}
-          onChange={stepBpm => onChange({ ...ramp, stepBpm })} />
-        <div className={styles.period}>
-          <RampField label={t('ramp.every')} min={1} max={32} value={ramp.every}
-            onChange={every => onChange({ ...ramp, every })} />
-          <select aria-label={t('ramp.unit')} value={ramp.unit}
-            onChange={e => onChange({ ...ramp, unit: e.target.value === 'bars' ? 'bars' : 'loops' })}>
-            <option value="bars">{bars}</option>
-            <option value="loops">{loops}</option>
-          </select>
-        </div>
-        <RampField label={t('common.target') + ' (BPM)'} min={ramp.startBpm + 1} max={400} value={ramp.targetBpm}
-          onChange={targetBpm => onChange({ ...ramp, targetBpm })} />
-      </fieldset>
       <RampSteps ramp={ramp} bpm={bpm} onSeek={onSeek} playing={playing} />
-      {onSeek && !reached && <div className={styles.row}>
-        <span>{bpm} BPM</span>
-        <span>{t('common.next')} · {Math.min(ramp.targetBpm, bpm + ramp.stepBpm)} BPM</span>
+      {onSeek && (statusText || !reached) && <div className={styles.footer}>
+        {!reached && <span>{bpm} BPM</span>}
+        {statusText && <span role="status" className={`${styles.status} mono-tabular`}>{statusText}</span>}
+        {!reached && <span>{t('common.next')} · {Math.min(ramp.targetBpm, bpm + ramp.stepBpm)} BPM</span>}
       </div>}
     </>}
   </div>;

@@ -105,9 +105,27 @@ test('Tabs Exercise uses engraved TabSheetView sizing, Tabs-UI looping handles, 
   await stopBtn.click();
   await expect(page.locator('[data-playhead="true"]')).toHaveCount(0);
 
-  // Tempo input exposes BPM in accessible name and renders inline SVG (no SMP tofu characters).
+  // Desktop tab exercises show inline BPM on Row 1 and default the Tempo tray open on Row 2 (collapsible via button or Escape).
   const tempoInput = page.getByRole('spinbutton', { name: /Tempo \(BPM\)/ });
   await expect(tempoInput).toBeVisible();
+  await expect(tempoInput).toHaveValue('88');
+  const tempoToggleBtn = page.getByRole('button', { name: 'Tempo', exact: true });
+  await expect(tempoToggleBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('group', { name: 'Metronome tempo' })).toBeVisible();
+  await expect(page.getByRole('slider', { name: 'Speed' })).toHaveCount(0);
+  await page.getByRole('button', { name: '75%', exact: true }).click();
+  await expect(tempoInput).toHaveValue('66');
+  await page.getByRole('button', { name: /100%.*reset speed/i }).click();
+  await expect(tempoInput).toHaveValue('88');
+  await page.keyboard.press('Escape');
+  await expect(tempoToggleBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect(tempoToggleBtn).toBeFocused();
+  await tempoToggleBtn.click();
+  await expect(tempoToggleBtn).toHaveAttribute('aria-expanded', 'true');
+  await tempoToggleBtn.focus();
+  await page.keyboard.press('Escape');
+  await expect(tempoToggleBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect(tempoToggleBtn).toBeFocused();
 
   // Toggling Loop off then on activates draggable start & end loop handles on TabSheetView.
   await loopBtn.click();

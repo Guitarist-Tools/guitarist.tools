@@ -15,6 +15,24 @@
     min-inline-size: 0;
   }
 
+  .pulseTrailing {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline-start: auto;
+    min-inline-size: 0;
+  }
+
+  .actionsRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
   .grid,
   .group {
     display: flex;
@@ -117,120 +135,153 @@
     background: var(--text-muted);
   }
 
+  /* Tier 2 - Equal-rhythm parameter grid aligned to shared --control-height baseline */
   .settings {
+    --control-height: var(--control-height-md);
     display: grid;
-    grid-template-columns: var(--studio-control-columns);
-    gap: var(--space-2);
-    margin-block-start: var(--space-1);
-  }
-
-  .editor .settings > :is(label, div) {
-    display: grid;
-    font-size: var(--text-xs);
-    color: var(--text-secondary);
-    align-content: end;
-    align-items: stretch;
-    gap: var(--space-1);
-    font-weight: var(--weight-semibold);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--space-2) var(--space-3);
     min-inline-size: 0;
   }
 
-  .grouping {
+  .editor .settings > label,
+  .editor .settings > .field,
+  .editor .grouping {
     display: grid;
-    grid-template-columns: minmax(0, max-content) auto;
-    justify-content: start;
+    grid-template-rows: auto auto;
+    align-content: start;
     align-items: center;
     gap: var(--space-1);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    line-height: 1.25;
+    color: var(--text-secondary);
+    min-inline-size: 0;
   }
 
-  .grouping label {
+  .editor .settings > label > span,
+  .editor .groupingLabel {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    min-inline-size: 0;
-    color: var(--text-secondary);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-semibold);
+    min-block-size: 1rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  .grouping input {
+  .editor .settings select,
+  .editor .grouping input {
+    inline-size: 100%;
     min-inline-size: 0;
-    inline-size: 9rem;
-    max-inline-size: 100%;
-    font: inherit;
+    min-block-size: max(var(--control-height), var(--target-size));
+    font-family: inherit;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    color: var(--text-primary);
+  }
+
+  .groupingControl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .groupingControl > button {
+    min-block-size: max(var(--control-height), var(--target-size));
+    min-inline-size: max(var(--control-height), var(--target-size));
+  }
+
+  .editor .grouping input {
     font-variant-numeric: tabular-nums;
   }
 
-  .grouping small {
-    font-size: inherit;
+  .editor .grouping small {
+    font-size: var(--text-xs);
     font-weight: var(--weight-regular);
+    color: var(--status-danger);
   }
 
-  .editor .settings select {
+  /* Sound picker participates as a 2-column sub-grid matching sibling tracks */
+  .editor .settings > [role='group'] {
+    grid-column: span 2;
     inline-size: 100%;
-    font: inherit;
-  }
-
-  .settings:has(> div) {
-    --control-height: var(--control-height-md);
-  }
-
-  .settings > div {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: start;
-  }
-
-  @container studio-deck (24.25rem <= width < 40rem) {
-    .settings:has(> div) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .settings > div { grid-column: 1 / -1; }
-  }
-
-  @container studio-deck (width < 24.25rem) {
-    .settings { grid-template-columns: 1fr; }
-  }
-
-  /* Keep the full pattern within reach on wide monitors. On small cards the
-     pulse groups wrap independently of the field widths. */
-  .editor[data-follow-meter] {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    gap: var(--space-2) var(--space-4);
-  }
-
-  .editor[data-follow-meter] .settings {
-    display: contents;
-  }
-
-  .editor[data-follow-meter] .settings > label {
-    inline-size: min(11rem, 100%);
-  }
-
-  .editor[data-follow-meter] .grouping {
     max-inline-size: 100%;
-    align-items: end;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-3);
   }
 
-  .editor[data-follow-meter] .grouping label {
+  .editor .settings > [role='group'] > label {
     display: grid;
+    grid-template-rows: auto auto;
+    align-content: start;
+    align-items: center;
     gap: var(--space-1);
+    line-height: 1.25;
   }
 
-  @container studio-deck (width < 40rem) {
-    .editor[data-follow-meter] {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-      column-gap: var(--space-2);
+  .editor .settings > [role='group'] > label > span {
+    min-block-size: 1rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .editor .settings > [role='group'] > label > select {
+    min-block-size: max(var(--control-height), var(--target-size));
+  }
+
+  /* Study metronome (followMeter): 5 equal tracks with sound, 3 equal tracks without sound */
+  .editor[data-follow-meter] .settings {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .editor[data-follow-meter][data-has-sound] .settings {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  @container studio-deck (26rem <= width < 46rem) {
+    .editor[data-follow-meter][data-has-sound] .settings {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
-    .editor[data-follow-meter] .pulseRow { grid-column: 1 / -1; }
-    .editor[data-follow-meter] .settings > div { grid-column: 1 / -1; }
-    .editor[data-follow-meter] .settings > label { inline-size: auto; }
-    .editor[data-follow-meter] .grouping { grid-template-columns: minmax(0, 1fr) auto; }
-    .editor[data-follow-meter] .grouping label { display: contents; }
-    .editor[data-follow-meter] .grouping label > :is(span, small) { grid-column: 1 / -1; }
-    .editor[data-follow-meter] .grouping input { inline-size: 100%; }
+    .editor[data-follow-meter][data-has-sound] .settings > [role='group'] {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @container studio-deck (width < 26rem) {
+    .editor[data-follow-meter] .settings,
+    .editor[data-follow-meter][data-has-sound] .settings {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2);
+    }
+
+    .editor[data-follow-meter] .grouping,
+    .editor[data-follow-meter][data-has-sound] .settings > [role='group'] {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @container studio-deck (width < 19rem) {
+    .editor .settings > [role='group'] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* Studio MetronomeDeck (4 controls: Meter, Note value, Accent pattern, Accent groups) */
+  @container studio-deck (24rem <= width < 40rem) {
+    .editor:not([data-follow-meter]) .settings {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container studio-deck (width < 24rem) {
+    .editor:not([data-follow-meter]) .settings {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   @media (pointer: coarse) {

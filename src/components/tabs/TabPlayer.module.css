@@ -538,6 +538,11 @@
     scroll-margin-block-start: calc(11rem + var(--safe-top));
   }
 
+  .tabSystemScaled {
+    --staff-row: calc(0.95rem * var(--tab-zoom, 1));
+    --staff-inset: calc(var(--staff-row) / 2);
+  }
+
   @media (max-width: 640px) {
     .tabSystem {
       scroll-margin-block-start: calc(5.5rem + var(--safe-top));
@@ -773,6 +778,16 @@
     text-overflow: ellipsis;
   }
 
+  .measureContinueTag {
+    margin-inline-start: auto;
+    font-size: calc(0.66rem * var(--tab-zoom, 1));
+    font-weight: var(--weight-semibold);
+    color: var(--tab-label);
+    line-height: 1;
+    padding-inline-end: 0.12rem;
+    opacity: 0.85;
+  }
+
   .articulationOverlaySvg {
     position: absolute;
     inset: 0;
@@ -843,6 +858,23 @@
     background: transparent;
     border-inline-start: 1.25px solid var(--tab-line);
     border-inline-end: 2.5px solid var(--tab-ink);
+  }
+
+  .measureContinuesAfter .measureStaff::after {
+    inline-size: 0;
+    background: transparent;
+    border-inline-end: 1.5px dashed color-mix(in oklab, var(--tab-ink) 40%, var(--tab-line));
+  }
+
+  .measureContinuesBefore .measureStaff::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block: var(--staff-inset);
+    inline-size: 0;
+    border-inline-start: 1.5px dashed color-mix(in oklab, var(--tab-ink) 40%, var(--tab-line));
+    pointer-events: none;
+    z-index: 2;
   }
 
   .measureStaff[data-score-view="both"]::after,

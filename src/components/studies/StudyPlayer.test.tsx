@@ -117,8 +117,16 @@ vi.mock('../../i18n/useI18n', () => ({
 }));
 
 const saveChordSequence = vi.hoisted(() => vi.fn());
+const setTabPractice = vi.hoisted(() => vi.fn());
+const storeState = vi.hoisted(() => ({
+  data: null as ReturnType<typeof createInitialPracticeData> | null,
+}));
 vi.mock('../../state/store', () => ({
-  usePractice: () => ({ data: createInitialPracticeData(), saveChordSequence }),
+  usePractice: () => ({
+    data: storeState.data ?? createInitialPracticeData(),
+    saveChordSequence,
+    setTabPractice,
+  }),
 }));
 
 vi.mock('../../hooks/usePracticeActivityTracker', () => ({
@@ -143,7 +151,7 @@ vi.mock('../../audio/studyPlayer', () => ({
 
 import { BarNumber } from './BarNumber';
 import { StudyPlayer } from './StudyPlayer';
-import { StudyTempo } from './StudyTempo';
+import { StudyTempo, StudyTempoReadout } from './StudyTempo';
 
 function renderTree(study: Study, extraProps?: Record<string, unknown>): ReactElement<Record<string, unknown>> {
   runtime.index = 0;
@@ -233,6 +241,8 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
 
   beforeEach(() => {
     resetRuntime();
+    storeState.data = createInitialPracticeData();
+    setTabPractice.mockClear();
     (globalThis as unknown as { HTMLElement: unknown }).HTMLElement = FakeHTMLElement;
     (globalThis as unknown as { Element: unknown }).Element = FakeHTMLElement;
   });
@@ -598,6 +608,173 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
     stdTree = renderTree(standard);
     flushEffects();
     expect(collectText(stdTree).join(' ')).toContain('Bar 16 / 16');
+  });
+
+  it('uses a single scalar targetBpm with MetronomeTempoControls across all studies and percentage presets on tabs without silent multiplication', () => {
+    // 1. Tab exercise exposes MetronomeTempoControls AND percentage presets writing directly to targetBpm
+    const tabStudy = { ...makeTabbedStudy(2), bpm: 88 };
+    let tree = renderTree(tabStudy);
+    let toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.tempoInput).toBeDefined();
+    const presets = toolbar.props.tempoPresets as {
+      targetBpm: number;
+      referenceBpm: number;
+      speedPct: number;
+      onSelectBpm: (bpm: number) => void;
+    };
+    expect(presets).toBeDefined();
+    expect(presets.targetBpm).toBe(88);
+    expect(presets.referenceBpm).toBe(88);
+    expect(presets.speedPct).toBe(100);
+
+    // Selecting 75% (66 BPM) updates canonical targetBpm, derived speedPct, and loggable BPM directly
+    presets.onSelectBpm(66);
+    tree = renderTree(tabStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect((toolbar.props.tempoPresets as { targetBpm: number; speedPct: number })).toMatchObject({
+      targetBpm: 66,
+      speedPct: 75,
+    });
+    expect((toolbar.props.bpmLog as { bpm: number }).bpm).toBe(66);
+
+    // 2. Enabling a tempo ramp on a tab study hides percentage presets and keeps canonical BPM (no ramp x speed multiplication)
+    const rampedTabStudy: Study = {
+      ...tabStudy,
+      metronome: {
+        ...makeMetronome('guitar', 'Ramp', 'woodblock'),
+        ramp: { startBpm: 80, targetBpm: 120, stepBpm: 10, every: 2, unit: 'loops' },
+      },
+    };
+    resetRuntime();
+    tree = renderTree(rampedTabStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.tempoPresets).toBeUndefined();
+    expect(toolbar.props.tempoInput).toBeDefined();
+    expect((toolbar.props.bpmLog as { bpm: number }).bpm).toBe(80);
+
+    // 3. Non-tab study exposes MetronomeTempoControls only (no tab percentage presets)
+    resetRuntime();
+    const nonTabStudy = { ...newStudy('guitar', 'study-non-tab'), bpm: 96 };
+    tree = renderTree(nonTabStudy);
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.tempoPresets).toBeUndefined();
+    expect(toolbar.props.tempoInput).toBeDefined();
+    expect((toolbar.props.bpmLog as { bpm: number }).bpm).toBe(96);
+  });
+
+  it('migrates legacy persisted reader { bpm, speed } pairs without discarding speed, and normalizes speed to 100 on edit', () => {
+    const readerStudy = { ...makeTabbedStudy(4), bpm: 120 };
+
+    // 1. Legacy { bpm: 92, speed: 75 } resolves to 69 BPM (Math.round(92 * 0.75))
+    storeState.data = {
+      ...createInitialPracticeData(),
+      tabPracticeById: {
+        reader: {
+          updatedAtIso: '2026-01-01T00:00:00.000Z',
+          settings: { bpm: 92, speed: 75 },
+        },
+      },
+    };
+    let tree = renderTree(readerStudy, { readerTabId: 'reader' });
+    let toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    let presets = toolbar.props.tempoPresets as { targetBpm: number; onSelectBpm: (bpm: number) => void };
+    expect(presets.targetBpm).toBe(69);
+
+    // Editing tempo writes canonical { bpm, speed: 100 } so legacy speed does not re-apply
+    presets.onSelectBpm(100);
+    expect(setTabPractice).toHaveBeenCalledWith('reader', expect.objectContaining({ bpm: 100, speed: 100 }), false);
+
+    // 2. Legacy { speed: 75 } without explicit bpm multiplies the reference BPM (120 * 0.75 = 90)
+    resetRuntime();
+    storeState.data = {
+      ...createInitialPracticeData(),
+      tabPracticeById: {
+        reader: {
+          updatedAtIso: '2026-01-01T00:00:00.000Z',
+          settings: { speed: 75 },
+        },
+      },
+    };
+    tree = renderTree(readerStudy, { readerTabId: 'reader' });
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    presets = toolbar.props.tempoPresets as { targetBpm: number; onSelectBpm: (bpm: number) => void };
+    expect(presets.targetBpm).toBe(90);
+
+    // 3. Migrated { bpm: 92, speed: 100 } preserves exact 92 BPM
+    resetRuntime();
+    storeState.data = {
+      ...createInitialPracticeData(),
+      tabPracticeById: {
+        reader: {
+          updatedAtIso: '2026-01-01T00:00:00.000Z',
+          settings: { bpm: 92, speed: 100 },
+        },
+      },
+    };
+    tree = renderTree(readerStudy, { readerTabId: 'reader' });
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    presets = toolbar.props.tempoPresets as { targetBpm: number; onSelectBpm: (bpm: number) => void };
+    expect(presets.targetBpm).toBe(92);
+  });
+
+  it('defaults desktop Tempo tray to expanded and closes it on Escape from the Tempo button without clearing a loop', () => {
+    const study = makeTabbedStudy(4);
+    let tree = renderTree(study);
+
+    // Desktop defaults tempoExpanded to true so StudyTempoTray is mounted immediately
+    const toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    const tempoControl = toolbar.props.tempoControl as ReactElement<Record<string, unknown>>;
+    const toggleBtn = findElement(tempoControl, el => el.type === 'button')!;
+    expect(toggleBtn.props['aria-expanded']).toBe(true);
+    const trayId = toggleBtn.props['aria-controls'] as string;
+    expect(trayId).toBeTruthy();
+    expect(findElement(tree, el => el.props.id === trayId)).not.toBeNull();
+
+    // Activate a loop range
+    const scoreCard = findElement(tree, el => typeof el.props.onLoopRangeChange === 'function')!;
+    (scoreCard.props.onLoopRangeChange as (r: { startBar: number; startStep: number; endBar: number; endStep: number }) => void)({
+      startBar: 0,
+      startStep: 0,
+      endBar: 2,
+      endStep: 3,
+    });
+    tree = renderTree(study);
+    expect(findElement(tree, el => el.props['aria-label'] === 'study.clearRange')).not.toBeNull();
+
+    // Wire a FakeHTMLElement to tempoToggleBtnRef and press Escape from it
+    const fakeToggleEl = new FakeHTMLElement('BUTTON');
+    const focusSpy = vi.fn();
+    (fakeToggleEl as unknown as { focus: typeof focusSpy }).focus = focusSpy;
+    (toggleBtn.props.ref as { current: unknown }).current = fakeToggleEl;
+
+    const escPrevent = vi.fn();
+    const escStop = vi.fn();
+    (tree.props.onKeyDown as (e: unknown) => void)({
+      key: 'Escape',
+      defaultPrevented: false,
+      target: fakeToggleEl,
+      currentTarget: new FakeHTMLElement('DIV'),
+      preventDefault: escPrevent,
+      stopPropagation: escStop,
+    });
+    expect(escPrevent).toHaveBeenCalledTimes(1);
+    expect(escStop).toHaveBeenCalledTimes(1);
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+
+    // Tray collapsed, while active loop range remained intact
+    tree = renderTree(study);
+    expect(findElement(tree, el => el.props.id === trayId)).toBeNull();
+    expect(findElement(tree, el => el.props['aria-label'] === 'study.clearRange')).not.toBeNull();
+  });
+
+  it('renders StudyTempoReadout with inline SVG beat note and rounded effective BPM', () => {
+    const html = renderToStaticMarkup(
+      createElement(StudyTempoReadout, { beat: [1, 4], bpm: 65.6, className: 'readout' }),
+    );
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain('<svg');
+    expect(html).toContain('66');
+    expect(html).toContain('BPM');
   });
 });
 

@@ -409,7 +409,7 @@
   .portraitSurface {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: 0.28rem;
     min-inline-size: 0;
   }
 
@@ -496,7 +496,10 @@
       color: Highlight;
     }
 
-    .fullSlider::-webkit-slider-runnable-track,
+    .fullSlider::-webkit-slider-runnable-track {
+      border: 1px solid ButtonText;
+    }
+
     .fullSlider::-moz-range-track {
       border: 1px solid ButtonText;
     }

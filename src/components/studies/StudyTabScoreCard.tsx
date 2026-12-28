@@ -58,7 +58,6 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
   const savedTunings = useSavedTunings();
   const { zoom } = useGlobalTabZoom();
   const headerRef = useRef<HTMLDivElement>(null);
-  const notesRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const lastSpaceRef = useRef<number | undefined>(undefined);
 
@@ -94,7 +93,6 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
     const card = viewport.parentElement;
     if (observer) {
       if (headerRef.current) observer.observe(headerRef.current);
-      if (notesRef.current) observer.observe(notesRef.current);
       for (let sib = card?.previousElementSibling ?? null; sib; sib = sib.previousElementSibling) {
         observer.observe(sib);
       }
@@ -136,13 +134,9 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
           {onScoreViewChange && <TabScoreViewControl value={scoreView} onChange={onScoreViewChange} />}
           <TabZoomControl compact />
         </div>
-      </div>
 
-      {headerTools && (
-        <div ref={notesRef} className={styles.scoreNotesBand}>
-          {headerTools}
-        </div>
-      )}
+        {headerTools}
+      </div>
 
       <div
         ref={viewportRef}

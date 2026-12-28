@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSharedNativeLiveRig } from '../audio/nativeLiveRig';
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
+import { acquireWebAudioRecordSessionLease } from '../audio/webAudioSession';
 import {
   AUTO_BALANCE_MANUAL_HOLD_MS,
   createInitialAutoBalanceState,
@@ -116,6 +117,7 @@ export function useSongAutoBalance({
     let webCtx: AudioContext | null = null;
     let webSrc: MediaStreamAudioSourceNode | null = null;
     let webAnalyser: AnalyserNode | null = null;
+    let releaseRecordSessionLease: (() => void) | null = null;
 
     if (isTauriRuntime()) {
       const syncNativeMeter = () => {
@@ -131,6 +133,7 @@ export function useSongAutoBalance({
       syncNativeMeter();
       unsubNativeRig = nativeRig.subscribe(syncNativeMeter);
     } else if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      releaseRecordSessionLease = acquireWebAudioRecordSessionLease();
       void navigator.mediaDevices
         .getUserMedia({
           audio: {
@@ -142,11 +145,15 @@ export function useSongAutoBalance({
         .then((stream) => {
           if (cancelled) {
             stream.getTracks().forEach((track) => track.stop());
+            releaseRecordSessionLease?.();
+            releaseRecordSessionLease = null;
             return;
           }
           const Ctor = window.AudioContext;
           if (!Ctor) {
             stream.getTracks().forEach((track) => track.stop());
+            releaseRecordSessionLease?.();
+            releaseRecordSessionLease = null;
             return;
           }
           let createdCtx: AudioContext | null = null;
@@ -179,10 +186,14 @@ export function useSongAutoBalance({
               void createdCtx.close().catch(() => {});
             }
             stream.getTracks().forEach((track) => track.stop());
+            releaseRecordSessionLease?.();
+            releaseRecordSessionLease = null;
           }
         })
         .catch(() => {
           // Microphone permission denied or unavailable; degrade silently without errors.
+          releaseRecordSessionLease?.();
+          releaseRecordSessionLease = null;
         });
     }
 
@@ -243,6 +254,8 @@ export function useSongAutoBalance({
       if (webStream) {
         webStream.getTracks().forEach((track) => track.stop());
       }
+      releaseRecordSessionLease?.();
+      releaseRecordSessionLease = null;
       if (webCtx) {
         void webCtx.close().catch(() => {});
       }

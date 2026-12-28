@@ -1,6 +1,7 @@
 import { getActiveOutputFromCatalog, subscribeAudioRouteChanges } from './audioRouteSync';
 import { isTauriRuntime, listNativeAudioDevices } from './nativeRhythmBridge';
 import { isAudioContextRetired, retireStalledAudioContext } from './playbackClock';
+import { ensureWebAudioPlaybackSession } from './webAudioSession';
 
 let sharedContext: AudioContext | null = null;
 let sharedRouteUnsubscribe: (() => void) | null = null;
@@ -46,6 +47,7 @@ export function getSharedAudioContext(): AudioContext {
 }
 
 export function createAudioContext(): AudioContext {
+  ensureWebAudioPlaybackSession();
   const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   return new AudioCtx({ latencyHint: 'interactive' });
 }
@@ -64,6 +66,7 @@ export function isAudioContextInterrupted(state: string): boolean {
  * so `AudioContext` transitions out of `'suspended'` or `'interrupted'` before async work runs.
  */
 export function unlockAudioContextSynchronously(ctx: AudioContext): void {
+  ensureWebAudioPlaybackSession();
   try {
     if (ctx.state !== 'running') {
       void ctx.resume().catch(() => {});

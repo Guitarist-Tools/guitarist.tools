@@ -1,3 +1,4 @@
+import { ensureWebAudioPlaybackSession } from '../audio/webAudioSession';
 import { createNativeGuitarBridgeNode } from './nativeGuitarBridgeWorklet';
 import { createStereoWavCaptureNode } from './wavCaptureWorklet';
 import { resolveChannelIndices, type RecordingChannelMode } from './recordingUtils';
@@ -89,6 +90,7 @@ function measureBufferStats(buf: Float32Array): { readonly peak: number; readonl
 
 function createIsolatedMeterContext(factory?: () => AudioContext): AudioContext | null {
   try {
+    if (!factory) ensureWebAudioPlaybackSession();
     return factory ? factory() : new AudioContext({ latencyHint: 'playback' });
   } catch {
     return null;

@@ -1,6 +1,7 @@
 import { deriveAudioInputConfig, type AudioInputDspConfig } from '../domain/dspConfig';
 import { getSharedAudioContext } from './audioContext';
 import { acquireAudioInputLease } from './playbackClock';
+import { acquireWebAudioRecordSessionLease } from './webAudioSession';
 import { selectChannelBuffer, type WebInputChannelMode } from './channelSelection';
 import { detectDecimatedGuitarPitch, SpectralFluxOnsetDetector } from './harmonicComb';
 import {
@@ -94,6 +95,7 @@ export class TunerEngine {
   private fluxDetector: SpectralFluxOnsetDetector | null = null;
   private cleanupLoop: (() => void) | null = null;
   private releaseInputLease: (() => void) | null = null;
+  private releaseRecordSessionLease: (() => void) | null = null;
   private activeLeases = 0;
   private connectEpoch = 0;
 
@@ -238,7 +240,9 @@ export class TunerEngine {
 
     let activeStream: MediaStream | null = null;
     let localSource: MediaStreamAudioSourceNode | null = null;
+    let localRecordSessionLease: (() => void) | null = null;
     try {
+      localRecordSessionLease = acquireWebAudioRecordSessionLease();
       const acquired = await acquirePreferredAudioStream({
         requestedDeviceId: deviceId,
         idealChannelCount: MAX_ANALYSED_CHANNELS,
@@ -257,6 +261,8 @@ export class TunerEngine {
       );
       this.attachChannelAnalysers(ctx, localSource, detectedChannelCount);
       this.releaseInputLease = acquireAudioInputLease(ctx);
+      this.releaseRecordSessionLease = localRecordSessionLease;
+      localRecordSessionLease = null;
       this.stream = activeStream;
       this.source = localSource;
 
@@ -292,6 +298,8 @@ export class TunerEngine {
         detectedChannelCount: 1,
         inputLevel: 0,
       });
+    } finally {
+      localRecordSessionLease?.();
     }
   }
 
@@ -461,6 +469,8 @@ export class TunerEngine {
     this.releaseInputLease = null;
     stopMediaStream(this.stream);
     this.stream = null;
+    this.releaseRecordSessionLease?.();
+    this.releaseRecordSessionLease = null;
     disconnectAudioNode(this.splitter);
     this.splitter = null;
     this.analysers.forEach((a) => disconnectAudioNode(a));

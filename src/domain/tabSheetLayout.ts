@@ -38,6 +38,38 @@ const PRE_BEND_EXTRA_WEIGHT = 0.34;
 const ADJACENT_LEGATO_EXTRA_WEIGHT = 0.24;
 const MIN_BAR_WIDTH_4_4_PX = 96;
 const MIN_BAR_WIDTH_PX = 76;
+const MIN_SYSTEM_FIT_SCALE = 0.78;
+const MIN_UNSPLIT_FIT_SCALE = 0.52;
+const SLICE_TARGET_FILL = 0.9;
+
+export interface TabBarSliceMeta {
+  /** Zero-based slice index within the split measure (`0`, `1`, ...). */
+  readonly sliceIndex: number;
+  /** Total continuation slices for this measure (`>= 2`). */
+  readonly sliceCount: number;
+  /** True when the measure continues onto the next system line. */
+  readonly continuesAfter: boolean;
+  /** True when this slice continues from the previous system line. */
+  readonly continuesBefore: boolean;
+  /** Index of the first column inside the original measure (for beat-aligned rhythm beaming). */
+  readonly startColIndex: number;
+  /** Total step span of the original unsplit measure. */
+  readonly originalStepsPerBar: number;
+}
+
+export interface TabPackLayoutOptions {
+  /**
+   * When true, guarantees no packed system exceeds `containerWidthPx` by proportionally
+   * fit-scaling oversized single-bar systems (and wrapping when `allowBarWrapping` is also set).
+   */
+  readonly fitToContainer?: boolean;
+  /**
+   * When true (read/practice sheets), an extreme single measure that exceeds the viewport
+   * past the comfortable scaling floor splits cleanly at musical beat boundaries across
+   * continuation lines instead of introducing a horizontal scrollbar.
+   */
+  readonly allowBarWrapping?: boolean;
+}
 
 export interface BarColumnGeometry {
   readonly weights: readonly number[];
@@ -53,6 +85,8 @@ export interface PackedTabSystem {
   readonly bars: readonly TabBar[];
   readonly barWidths: readonly number[];
   readonly barLeadPads?: readonly number[];
+  readonly barSlices?: readonly (TabBarSliceMeta | undefined)[];
+  readonly systemZoom?: number;
   readonly startOffset: number;
   readonly hasArticulations: boolean;
   readonly hasTabArticulations?: boolean;
@@ -358,6 +392,253 @@ function packAdaptiveTabRow(
   return { end, barWidths };
 }
 
+function buildSliceBar(
+  bar: TabBar,
+  columns: readonly TabColumn[],
+  sliceIndex: number,
+  sliceCount: number,
+): TabBar {
+  return {
+    ...bar,
+    columns: [...columns],
+    section: sliceIndex === 0 ? bar.section : undefined,
+    bpm: sliceIndex === 0 ? bar.bpm : undefined,
+    repeatStart: sliceIndex === 0 ? bar.repeatStart : undefined,
+    volta: sliceIndex === 0 ? bar.volta : undefined,
+    repeatEnd: sliceIndex === sliceCount - 1 ? bar.repeatEnd : undefined,
+  };
+}
+
+interface ColumnChunk {
+  readonly startIdx: number;
+  readonly endIdx: number;
+  readonly weight: number;
+}
+
+function partitionBarIntoBeatChunks(
+  bar: TabBar,
+  colWeights: readonly number[],
+  maxChunkWeight: number,
+): ColumnChunk[] {
+  const n = bar.columns.length;
+  if (n === 0) return [];
+  const beats = Math.max(1, bar.beats ?? 4);
+  const stepsPerBar = Math.max(n, bar.stepsPerBar || n);
+  const beatSteps = stepsPerBar / beats;
+
+  const beatGroups: Array<{ startIdx: number; endIdx: number }> = [];
+  let curStart = 0;
+  let curBucket = Math.floor((bar.columns[0]?.stepInBar ?? 0) / beatSteps);
+  for (let i = 1; i < n; i += 1) {
+    const bucket = Math.floor((bar.columns[i]?.stepInBar ?? i) / beatSteps);
+    if (bucket !== curBucket) {
+      beatGroups.push({ startIdx: curStart, endIdx: i });
+      curStart = i;
+      curBucket = bucket;
+    }
+  }
+  beatGroups.push({ startIdx: curStart, endIdx: n });
+
+  const chunks: ColumnChunk[] = [];
+  for (const grp of beatGroups) {
+    let grpWeight = 0;
+    for (let i = grp.startIdx; i < grp.endIdx; i += 1) {
+      grpWeight += colWeights[i]!;
+    }
+    const len = grp.endIdx - grp.startIdx;
+    if (grpWeight <= maxChunkWeight || len <= 1) {
+      chunks.push({ startIdx: grp.startIdx, endIdx: grp.endIdx, weight: grpWeight });
+      continue;
+    }
+    // Single beat itself exceeds maxChunkWeight (e.g. dense 64th-note beat on a narrow phone):
+    // subdivide evenly at sub-beat column boundaries so every slice stays within viewport width.
+    const parts = Math.min(len, Math.max(2, Math.ceil(grpWeight / maxChunkWeight)));
+    let pos = grp.startIdx;
+    for (let p = 0; p < parts && pos < grp.endIdx; p += 1) {
+      const remainingCols = grp.endIdx - pos;
+      const remainingParts = parts - p;
+      const take = Math.max(1, Math.round(remainingCols / remainingParts));
+      const nextPos = Math.min(grp.endIdx, pos + take);
+      let w = 0;
+      for (let i = pos; i < nextPos; i += 1) w += colWeights[i]!;
+      chunks.push({ startIdx: pos, endIdx: nextPos, weight: w });
+      pos = nextPos;
+    }
+  }
+  return chunks;
+}
+
+function partitionChunksIntoBalancedSlices(
+  chunks: readonly ColumnChunk[],
+  targetSlices: number,
+  maxSliceWeight: number,
+): Array<{ startIdx: number; endIdx: number }> {
+  const m = chunks.length;
+  if (m === 0) return [];
+  const k = Math.max(2, Math.min(m, targetSlices));
+
+  // Binary search the minimum max-slice-weight that partitions `chunks` into <= k slices,
+  // capped by `maxSliceWeight` so we add a slice if needed rather than overflowing.
+  const maxSingle = chunks.reduce((acc, c) => Math.max(acc, c.weight), 0);
+  const totalWeight = chunks.reduce((acc, c) => acc + c.weight, 0);
+
+  const countNeeded = (limit: number): number => {
+    let slices = 1;
+    let cur = 0;
+    for (let i = 0; i < m; i += 1) {
+      const w = chunks[i]!.weight;
+      if (cur > 0 && cur + w > limit) {
+        slices += 1;
+        cur = w;
+      } else {
+        cur += w;
+      }
+    }
+    return slices;
+  };
+
+  let lo = maxSingle;
+  let hi = totalWeight;
+  for (let iter = 0; iter < 18; iter += 1) {
+    const mid = (lo + hi) * 0.5;
+    if (countNeeded(mid) <= k) hi = mid;
+    else lo = mid;
+  }
+  const limit = Math.max(maxSingle, Math.min(hi, maxSliceWeight));
+
+  const slices: Array<{ startIdx: number; endIdx: number }> = [];
+  let sliceStart = chunks[0]!.startIdx;
+  let sliceEnd = chunks[0]!.endIdx;
+  let curWeight = chunks[0]!.weight;
+  for (let i = 1; i < m; i += 1) {
+    const c = chunks[i]!;
+    if (curWeight + c.weight > limit + 1e-6) {
+      slices.push({ startIdx: sliceStart, endIdx: sliceEnd });
+      sliceStart = c.startIdx;
+      sliceEnd = c.endIdx;
+      curWeight = c.weight;
+    } else {
+      sliceEnd = c.endIdx;
+      curWeight += c.weight;
+    }
+  }
+  slices.push({ startIdx: sliceStart, endIdx: sliceEnd });
+  return slices;
+}
+
+function resolveFittedSingleBarSystem(
+  bar: TabBar,
+  neededWidth: number,
+  startOffset: number,
+  safeContainer: number,
+  clefBaseRatio: number,
+  safeZoom: number,
+  minScale: number,
+  sliceMeta?: TabBarSliceMeta,
+): PackedTabSystem {
+  const baseClef = Math.round(clefBaseRatio * safeZoom);
+  const baseAvailable = Math.max(120, Math.floor(safeContainer - baseClef));
+  let systemZoom: number | undefined;
+  let rowWidth = baseAvailable;
+  if (neededWidth > baseAvailable) {
+    const fitScale = Math.max(minScale, Math.min(1, baseAvailable / neededWidth));
+    const effectiveZoom = Number((safeZoom * fitScale).toFixed(3));
+    const scaledClef = Math.round(clefBaseRatio * effectiveZoom);
+    rowWidth = Math.max(120, Math.floor(safeContainer - scaledClef));
+    if (effectiveZoom < safeZoom - 0.002) {
+      systemZoom = effectiveZoom;
+    }
+  }
+  return {
+    bars: [bar],
+    barWidths: [rowWidth],
+    ...(sliceMeta && { barSlices: [sliceMeta] }),
+    ...(systemZoom !== undefined && { systemZoom }),
+    startOffset,
+    hasArticulations: systemHasArticulations([bar], false),
+    gridTemplateColumns: `${rowWidth}px`,
+  };
+}
+
+function packOversizedTabBar(
+  bar: TabBar,
+  neededWidth: number,
+  startOffset: number,
+  safeContainer: number,
+  clefBaseRatio: number,
+  availableMeasuresWidth: number,
+  safeZoom: number,
+  allowBarWrapping: boolean,
+): PackedTabSystem[] {
+  const maxFitWithoutSplit = availableMeasuresWidth / MIN_SYSTEM_FIT_SCALE;
+  if (!allowBarWrapping || bar.columns.length < 2 || neededWidth <= maxFitWithoutSplit) {
+    return [
+      resolveFittedSingleBarSystem(
+        bar,
+        neededWidth,
+        startOffset,
+        safeContainer,
+        clefBaseRatio,
+        safeZoom,
+        allowBarWrapping ? MIN_SYSTEM_FIT_SCALE : MIN_UNSPLIT_FIT_SCALE,
+      ),
+    ];
+  }
+
+  const colWeights = computeBarColumnWeights(bar.columns);
+  const maxWeightPerSlice = Math.max(
+    4,
+    (availableMeasuresWidth / MIN_SYSTEM_FIT_SCALE / safeZoom - COMPACT_BAR_PADDING_PX) /
+      LEGIBLE_COLUMN_UNIT_PX,
+  );
+  const chunks = partitionBarIntoBeatChunks(bar, colWeights, maxWeightPerSlice);
+  if (chunks.length < 2) {
+    return [
+      resolveFittedSingleBarSystem(
+        bar,
+        neededWidth,
+        startOffset,
+        safeContainer,
+        clefBaseRatio,
+        safeZoom,
+        MIN_UNSPLIT_FIT_SCALE,
+      ),
+    ];
+  }
+
+  const targetSlices = Math.max(
+    2,
+    Math.ceil(neededWidth / Math.max(80, availableMeasuresWidth / SLICE_TARGET_FILL)),
+  );
+  const sliceBounds = partitionChunksIntoBalancedSlices(chunks, targetSlices, maxWeightPerSlice);
+  const sliceCount = sliceBounds.length;
+  const originalStepsPerBar = Math.max(bar.columns.length, bar.stepsPerBar || bar.columns.length);
+
+  return sliceBounds.map((bounds, sliceIndex) => {
+    const sliceCols = bar.columns.slice(bounds.startIdx, bounds.endIdx);
+    const sliceBar = buildSliceBar(bar, sliceCols, sliceIndex, sliceCount);
+    const sliceNeeded = computeMinLegibleBarWidthPx(sliceBar, safeZoom);
+    const sliceMeta: TabBarSliceMeta = {
+      sliceIndex,
+      sliceCount,
+      continuesBefore: sliceIndex > 0,
+      continuesAfter: sliceIndex < sliceCount - 1,
+      startColIndex: bounds.startIdx,
+      originalStepsPerBar,
+    };
+    return resolveFittedSingleBarSystem(
+      sliceBar,
+      sliceNeeded,
+      startOffset,
+      safeContainer,
+      clefBaseRatio,
+      safeZoom,
+      MIN_UNSPLIT_FIT_SCALE,
+      sliceMeta,
+    );
+  });
+}
+
 function notationWidth(bar: TabBar, zoom: number, leadPadPx = 0) {
   const weight = computeBarColumnWeights(bar.columns).reduce((sum, w) => sum + w, 0);
   return Math.ceil(Math.max(bar.anacrusis ? 62 : UNIFORM_MEASURE_MIN_WIDTH_PX, weight * 20 + 8) * zoom) + leadPadPx;
@@ -365,9 +646,10 @@ function notationWidth(bar: TabBar, zoom: number, leadPadPx = 0) {
 
 /**
  * Packs measures into system rows fitting `containerWidthPx`.
- * Normal passages keep uniform aligned bar widths across rows, while dense measures
- * (fast 16th/32nd runs, bends, legato flurries) automatically expand and reduce row
- * bar count so fret numerals and articulations never crowd or overlap.
+ * Normal passages keep uniform aligned bar widths across rows, dense measures expand and
+ * reduce row bar count, moderately oversized bars proportionally fit-scale on their row,
+ * and extreme shred bars wrap cleanly at beat boundaries when `layoutOptions.allowBarWrapping`
+ * is enabled so no system overflows the viewport horizontally.
  */
 export function packBarsIntoFixedSystems(
   bars: readonly TabBar[],
@@ -375,19 +657,24 @@ export function packBarsIntoFixedSystems(
   zoom = 1,
   gutterWidthPx?: number,
   view?: TabStaffOptions,
+  layoutOptions?: TabPackLayoutOptions,
 ): PackedTabSystem[] {
   if (bars.length === 0) return [];
 
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const allowBarWrapping = Boolean(layoutOptions?.allowBarWrapping);
+  const fitToContainer = Boolean(layoutOptions?.fitToContainer || allowBarWrapping);
   const staff = view && view.scoreView !== 'tab' ? view : undefined;
+  const clefBaseRatio = gutterWidthPx !== undefined ? gutterWidthPx / safeZoom : COMPACT_CLEF_WIDTH_PX;
   const clefWidth = staff ? staffClefWidth(bars, safeZoom) : gutterWidthPx ?? Math.round(COMPACT_CLEF_WIDTH_PX * safeZoom);
   const safeContainer =
     Number.isFinite(containerWidthPx) && containerWidthPx > 0
       ? containerWidthPx
       : DEFAULT_SHEET_WIDTH_PX;
-  const availableMeasuresWidth = Math.max(120, safeContainer - clefWidth);
+  const availableMeasuresWidth = Math.max(120, Math.floor(safeContainer - clefWidth));
   const standard = computeUniformSystemMeasureWidth(availableMeasuresWidth, safeZoom);
-  const minimum = staff ? 0 : minimumChordMeasureWidth(bars);
+  const rawMinimum = staff ? 0 : minimumChordMeasureWidth(bars);
+  const minimum = fitToContainer ? Math.min(availableMeasuresWidth, rawMinimum) : rawMinimum;
   const tabLegibleWidths = staff
     ? undefined
     : bars.map((bar) => computeMinLegibleBarWidthPx(bar, safeZoom));
@@ -402,6 +689,7 @@ export function packBarsIntoFixedSystems(
     let measureWidth = standard.measureWidthPx;
     let pickupWidth = 0;
     let customBarWidths: number[] | undefined;
+    let systemZoom: number | undefined;
     if (staff) {
       key = staffKey(initial, key);
       const staffConfig = { key, capo: staff.capo, instrument: staff.instrument, zoom: safeZoom };
@@ -426,21 +714,50 @@ export function packBarsIntoFixedSystems(
         minWidth = nextWidth;
         end++;
       }
-      const available = availableMeasuresWidth - pickupWidth;
+      const available = Math.max(120, availableMeasuresWidth - pickupWidth);
       const capacity = end < bars.length
         ? Math.max(1, end - startOffset - (pickupWidth ? 1 : 0))
         : Math.max(1, Math.floor(available / Math.max(minWidth, 1)));
-      measureWidth = Math.max(minWidth, Math.floor(available / capacity));
+      if (fitToContainer && minWidth > available && capacity === 1) {
+        const fitScale = Math.max(MIN_UNSPLIT_FIT_SCALE, available / minWidth);
+        const effectiveZoom = Number((safeZoom * fitScale).toFixed(3));
+        if (effectiveZoom < safeZoom - 0.002) systemZoom = effectiveZoom;
+        measureWidth = available;
+      } else {
+        const rawMeasureWidth = Math.max(minWidth, Math.floor(available / capacity));
+        measureWidth = fitToContainer ? Math.min(available, rawMeasureWidth) : rawMeasureWidth;
+      }
     } else {
+      const firstLegible = tabLegibleWidths![startOffset]!;
+      if (fitToContainer && firstLegible > availableMeasuresWidth) {
+        const oversizedSystems = packOversizedTabBar(
+          initial,
+          firstLegible,
+          startOffset,
+          safeContainer,
+          clefBaseRatio,
+          availableMeasuresWidth,
+          safeZoom,
+          allowBarWrapping,
+        );
+        systems.push(...oversizedSystems);
+        previousMeter = meter;
+        startOffset += 1;
+        continue;
+      }
+
       const baseMeasureWidth = minimum > measureWidth ? minimum : measureWidth;
       const maxRowBars =
         minimum > measureWidth
           ? Math.max(1, Math.floor(availableMeasuresWidth / minimum))
           : standard.barsPerSystem;
-      const uniformWidth =
+      const rawUniformWidth =
         minimum > measureWidth
           ? Math.max(minimum, Math.floor(availableMeasuresWidth / maxRowBars))
           : measureWidth;
+      const uniformWidth = fitToContainer
+        ? Math.min(availableMeasuresWidth, rawUniformWidth)
+        : rawUniformWidth;
       const candidateEnd = Math.min(bars.length, startOffset + maxRowBars);
       const hasDenseBar = tabLegibleWidths!
         .slice(startOffset, candidateEnd)
@@ -465,8 +782,9 @@ export function packBarsIntoFixedSystems(
     const rowBars = bars.slice(startOffset, end);
     const barWidths =
       customBarWidths ?? rowBars.map((_, i) => (!i && pickupWidth ? pickupWidth : measureWidth));
+    const effectiveRowZoom = systemZoom ?? safeZoom;
     const rowStaff = staff
-      ? layoutStaff(rowBars, key, staff, clefWidth, safeZoom, meter, previousMeter)
+      ? layoutStaff(rowBars, key, staff, clefWidth, effectiveRowZoom, meter, previousMeter)
       : undefined;
     const barLeadPads = rowStaff
       ? rowBars.map(bar => barStaffLeadPaddingPx(bar, rowStaff))
@@ -478,6 +796,7 @@ export function packBarsIntoFixedSystems(
       bars: rowBars,
       barWidths,
       ...(barLeadPads && { barLeadPads }),
+      ...(systemZoom !== undefined && { systemZoom }),
       startOffset,
       hasArticulations: systemHasArticulations(rowBars, Boolean(rowStaff)),
       ...(hasTabArticulations !== undefined && { hasTabArticulations }),

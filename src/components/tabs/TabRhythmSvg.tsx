@@ -20,6 +20,7 @@ export interface TabRhythmSvgProps {
   measureWidthPx: number;
   horizontalPaddingPx: number;
   leadingPaddingPx?: number;
+  stepOffset?: number;
   zoom?: number;
   showPickStrokes?: boolean;
   className?: string;
@@ -37,6 +38,7 @@ export const TabRhythmSvg = memo(function TabRhythmSvg({
   measureWidthPx,
   horizontalPaddingPx,
   leadingPaddingPx = 0,
+  stepOffset = 0,
   zoom = 1,
   showPickStrokes = true,
   className,
@@ -46,8 +48,8 @@ export const TabRhythmSvg = memo(function TabRhythmSvg({
   const viewH = 22 * safeZoom;
 
   const geom = useMemo(
-    () => computeBarRhythmGeometry(columns, stepsPerBar, beats, staffInnerW, safeZoom, beatType),
-    [beats, beatType, columns, safeZoom, staffInnerW, stepsPerBar],
+    () => computeBarRhythmGeometry(columns, stepsPerBar, beats, staffInnerW, safeZoom, beatType, stepOffset),
+    [beats, beatType, columns, safeZoom, staffInnerW, stepOffset, stepsPerBar],
   );
 
   const stemW = 1.2 * safeZoom;

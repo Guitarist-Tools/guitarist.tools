@@ -173,4 +173,98 @@ describe('tabSheetLayout', () => {
     expect(geom.widths[2]!).toBeGreaterThan(geom.widths[1]! * 1.5);
     expect(geom.widths[4]!).toBeGreaterThan(geom.widths[3]! * 1.5);
   });
+
+  it('never exceeds containerWidthPx across narrow mobile and zoomed desktop viewports', () => {
+    const shredBar = makeBar(
+      0,
+      32,
+      Array.from({ length: 32 }, (_, i) => i),
+      9,
+      { technique: 'b', bendSemitones: 2, bendStyle: 'bend-release' },
+    );
+    const moderateBar = makeBar(
+      1,
+      16,
+      Array.from({ length: 16 }, (_, i) => i),
+      7,
+      { technique: 'h' },
+    );
+
+    for (const width of [320, 367, 393, 740, 1040]) {
+      for (const zoom of [1, 1.3]) {
+        for (const allowBarWrapping of [false, true]) {
+          const systems = packBarsIntoFixedSystems(
+            [shredBar, moderateBar],
+            width,
+            zoom,
+            undefined,
+            undefined,
+            { fitToContainer: true, allowBarWrapping },
+          );
+          for (const sys of systems) {
+            const effZoom = sys.systemZoom ?? zoom;
+            const clef = Math.round(COMPACT_CLEF_WIDTH_PX * effZoom);
+            const rowSum = sys.barWidths.reduce((acc, w) => acc + w, 0);
+            expect(clef + rowSum).toBeLessThanOrEqual(width);
+          }
+        }
+      }
+    }
+  });
+
+  it('splits an extreme shred bar into balanced beat-aligned slices when allowBarWrapping is enabled', () => {
+    const shredBar = makeBar(
+      3,
+      32,
+      Array.from({ length: 32 }, (_, i) => i),
+      9,
+      { technique: 'b', bendSemitones: 2, bendStyle: 'bend-release' },
+    );
+
+    const systems = packBarsIntoFixedSystems([shredBar], 367, 1, undefined, undefined, {
+      allowBarWrapping: true,
+    });
+
+    expect(systems.length).toBeGreaterThanOrEqual(2);
+    expect(systems[0]!.barSlices?.[0]).toMatchObject({
+      sliceIndex: 0,
+      continuesBefore: false,
+      continuesAfter: true,
+      startColIndex: 0,
+      originalStepsPerBar: 32,
+    });
+    const last = systems[systems.length - 1]!;
+    expect(last.barSlices?.[0]).toMatchObject({
+      sliceIndex: systems.length - 1,
+      continuesBefore: true,
+      continuesAfter: false,
+      originalStepsPerBar: 32,
+    });
+
+    // Every original column and stepInBar is preserved in order across slices with zero data loss
+    const allSteps = systems.flatMap((s) => s.bars[0]!.columns.map((c) => c.stepInBar));
+    expect(allSteps).toEqual(Array.from({ length: 32 }, (_, i) => i));
+  });
+
+  it('fit-scales a moderately dense bar onto one row without splitting when within comfortable scale floor', () => {
+    const moderateBar = makeBar(
+      0,
+      16,
+      Array.from({ length: 16 }, (_, i) => i),
+      7,
+      { technique: 'h' },
+    );
+    const needed = computeMinLegibleBarWidthPx(moderateBar, 1);
+    const targetContainer = Math.round(needed * 0.88 + COMPACT_CLEF_WIDTH_PX);
+
+    const systems = packBarsIntoFixedSystems([moderateBar], targetContainer, 1, undefined, undefined, {
+      allowBarWrapping: true,
+    });
+
+    expect(systems).toHaveLength(1);
+    expect(systems[0]!.barSlices).toBeUndefined();
+    expect(systems[0]!.systemZoom).toBeDefined();
+    expect(systems[0]!.systemZoom!).toBeGreaterThanOrEqual(0.78);
+    expect(systems[0]!.systemZoom!).toBeLessThan(1);
+  });
 });

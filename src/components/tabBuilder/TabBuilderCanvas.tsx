@@ -142,9 +142,9 @@ function packStudyBars(bars: readonly TabBar[], width: number, zoom = 1): Packed
   const cellBudget = widest * 24 * safeZoom;
   const singleBarThreshold = Math.round(600 * safeZoom);
   const capacity = available < singleBarThreshold ? 1 : Math.max(2, Math.floor(available / cellBudget));
-  const minimum = Math.round(minimumChordMeasureWidth(bars) * safeZoom);
+  const minimum = Math.min(available, Math.round(minimumChordMeasureWidth(bars) * safeZoom));
   const barsPerRow = Math.min(bars.length, capacity, 4, Math.max(1, Math.floor(available / Math.max(1, minimum))));
-  const measureWidth = Math.max(minimum, Math.floor(available / barsPerRow));
+  const measureWidth = Math.min(available, Math.max(minimum, Math.floor(available / barsPerRow)));
   const systems: PackedTabSystem[] = [];
   for (let startOffset = 0; startOffset < bars.length; startOffset += barsPerRow) {
     const rowBars = bars.slice(startOffset, startOffset + barsPerRow);
@@ -865,9 +865,16 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     () =>
       studyLayout && scoreView === 'tab'
         ? packStudyBars(bars, containerWidthPx, safeZoom)
-        : packBarsIntoFixedSystems(bars, containerWidthPx, safeZoom, undefined, {
-            scoreView, capo, instrument, pickupMinWidthPx: 158,
-          }),
+        : packBarsIntoFixedSystems(
+            bars,
+            containerWidthPx,
+            safeZoom,
+            undefined,
+            {
+              scoreView, capo, instrument, pickupMinWidthPx: 158,
+            },
+            { fitToContainer: true },
+          ),
     [bars, containerWidthPx, safeZoom, studyLayout, scoreView, capo, instrument],
   );
 
@@ -1509,6 +1516,21 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
         const firstBeats = sys.staff?.beats ?? firstBar?.beats ?? 4;
         const firstBeatType = sys.staff?.beatType ?? firstBar?.beatType ?? 4;
         const showTab = sys.staff?.scoreView !== 'staff';
+        const effectiveZoom = sys.systemZoom ?? safeZoom;
+        const sysStyle: CSSProperties | undefined =
+          studyLayout || sys.systemZoom !== undefined
+            ? ({
+                ...(sys.systemZoom !== undefined ? { '--tab-zoom': effectiveZoom } : undefined),
+                ...(studyLayout
+                  ? {
+                      inlineSize: sys.barWidths.reduce(
+                        (sum, w) => sum + w,
+                        sys.staff?.clefWidthPx ?? Math.round(COMPACT_CLEF_WIDTH_PX * effectiveZoom),
+                      ),
+                    }
+                  : undefined),
+              } as CSSProperties)
+            : undefined;
 
         return (
           <div
@@ -1518,18 +1540,9 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
               else systemRefs.current.delete(sysIdx);
             }}
             data-system-index={sysIdx}
-            className={styles.tabSystem}
+            className={`${styles.tabSystem} ${sys.systemZoom !== undefined ? styles.tabSystemScaled : ''}`}
             // WebKit caches the pre-wrap max-content width of offscreen rows.
-            style={
-              studyLayout
-                ? {
-                    inlineSize: sys.barWidths.reduce(
-                      (sum, w) => sum + w,
-                      sys.staff?.clefWidthPx ?? Math.round(COMPACT_CLEF_WIDTH_PX * safeZoom),
-                    ),
-                  }
-                : undefined
-            }
+            style={sysStyle}
           >
             <div
               className={`${styles.systemClef} ${sysIdx === 0 ? styles.systemClefFirst : ''}`}
@@ -1612,7 +1625,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     stringCount={tuning.stringCount}
                     barWidthPx={sys.barWidths[barPosInSys] ?? 160}
                     leadPadPx={sys.barLeadPads?.[barPosInSys] ?? 0}
-                    zoom={safeZoom}
+                    zoom={effectiveZoom}
                     studyRowHeight={studyLayout ? STUDY_ROW_PX : undefined}
                     hasArticulations={sys.hasArticulations}
                     hasTabArticulations={Boolean(sys.hasTabArticulations)}

@@ -13,6 +13,7 @@ import {
   resolveColumnIndexFromRatio,
   tabTieNeighbors,
   type PackedTabSystem,
+  type TabBarSliceMeta,
   type TabTieNeighbors,
 } from '../../domain/tabSheetLayout';
 import {
@@ -103,9 +104,18 @@ function resolveStepInMeasureElement(
 function resolvePosAtClientPoint(
   root: HTMLElement,
   barByIndex: ReadonlyMap<number, TabBar>,
+  sliceBarByKey: ReadonlyMap<string, TabBar>,
   clientX: number,
   clientY: number,
 ): TabPos | null {
+  const resolveBarForNode = (node: HTMLElement, barIndex: number): TabBar | undefined => {
+    const sliceAttr = node.dataset.barSlice;
+    if (sliceAttr !== undefined) {
+      const sliced = sliceBarByKey.get(`${barIndex}:${sliceAttr}`);
+      if (sliced) return sliced;
+    }
+    return barByIndex.get(barIndex);
+  };
   if (typeof document !== 'undefined' && typeof document.elementsFromPoint === 'function') {
     const stack = document.elementsFromPoint(clientX, clientY);
     for (let i = 0; i < stack.length; i += 1) {
@@ -126,7 +136,7 @@ function resolvePosAtClientPoint(
         if (rect.width > 0 && rect.height > 0) {
           return {
             bar: barIndex,
-            step: resolveStepInMeasureElement(node, barByIndex.get(barIndex), clientX, rect),
+            step: resolveStepInMeasureElement(node, resolveBarForNode(node, barIndex), clientX, rect),
           };
         }
       }
@@ -161,7 +171,7 @@ function resolvePosAtClientPoint(
   const barIndex = Number(bestEl.dataset.measureBar);
   return {
     bar: barIndex,
-    step: resolveStepInMeasureElement(bestEl, barByIndex.get(barIndex), clientX, bestRect),
+    step: resolveStepInMeasureElement(bestEl, resolveBarForNode(bestEl, barIndex), clientX, bestRect),
   };
 }
 
@@ -183,6 +193,7 @@ interface MemoMeasureProps extends TabTieNeighbors {
   prevBar: TabBar | null;
   timeSignature?: string;
   isOpeningBar: boolean;
+  sliceMeta?: TabBarSliceMeta;
   barWidthPx: number;
   leadPadPx: number;
   zoom: number;
@@ -289,6 +300,7 @@ const TabMeasureView = memo(function TabMeasureView({
   prevBar,
   timeSignature,
   isOpeningBar,
+  sliceMeta,
   barWidthPx,
   leadPadPx,
   zoom,
@@ -405,11 +417,14 @@ const TabMeasureView = memo(function TabMeasureView({
   return (
     <div
       data-bar-index={bar.index}
+      data-bar-slice={sliceMeta ? sliceMeta.sliceIndex : undefined}
       style={leadPadPx > 0 ? ({ '--staff-lead': `${leadPadPx}px` } as CSSProperties) : undefined}
       className={[
         styles.measure,
         hasLoopStartHandle || hasLoopEndHandle ? styles.measureHasLoopHandle : '',
-        isLastBarOfSong ? styles.measureFinal : '',
+        isLastBarOfSong && !sliceMeta?.continuesAfter ? styles.measureFinal : '',
+        sliceMeta?.continuesBefore ? styles.measureContinuesBefore : '',
+        sliceMeta?.continuesAfter ? styles.measureContinuesAfter : '',
         bar.repeatStart ? styles.measureRepeatStart : '',
         bar.repeatEnd ? styles.measureRepeatEnd : '',
       ]
@@ -438,10 +453,10 @@ const TabMeasureView = memo(function TabMeasureView({
             bar: barDisplayNum,
           })}
         >
-          {barDisplayNum}
+          {sliceMeta?.continuesBefore ? `↳ ${barDisplayNum}` : barDisplayNum}
         </button>
         {/* Staff systems already show changes beside the clef. */}
-        {!staff && !isOpeningBar && timeSignature && (
+        {!staff && !isOpeningBar && !sliceMeta?.continuesBefore && timeSignature && (
           <span className={`${styles.measureTimeBadge} mono-tabular`} aria-hidden="true">
             {timeSignature}
           </span>
@@ -464,6 +479,11 @@ const TabMeasureView = memo(function TabMeasureView({
             {bar.repeatEnd}×
           </span>
         )}
+        {sliceMeta?.continuesAfter && (
+          <span className={styles.measureContinueTag} aria-hidden="true">
+            ↪
+          </span>
+        )}
       </div>
 
       {systemHasArticulations && <div className={styles.measureArtBand} aria-hidden="true" />}
@@ -477,6 +497,7 @@ const TabMeasureView = memo(function TabMeasureView({
           .filter(Boolean)
           .join(' ')}
         data-measure-bar={bar.index}
+        data-bar-slice={sliceMeta ? sliceMeta.sliceIndex : undefined}
         data-score-view={staff?.scoreView}
         data-staff-lead={leadPadPx > 0 ? leadPadPx : undefined}
         style={
@@ -694,12 +715,13 @@ const TabMeasureView = memo(function TabMeasureView({
       >
         {showTab && <TabRhythmSvg
           columns={bar.columns}
-          stepsPerBar={bar.stepsPerBar}
+          stepsPerBar={sliceMeta?.originalStepsPerBar ?? bar.stepsPerBar}
           beats={bar.beats}
           beatType={bar.beatType}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={SHEET_STAFF_PADDING_X_PX}
           leadingPaddingPx={leadPadPx}
+          stepOffset={sliceMeta?.startColIndex ?? 0}
           zoom={zoom}
           className={styles.rhythmSvg}
         />}
@@ -750,6 +772,8 @@ const TabMeasureView = memo(function TabMeasureView({
 
 interface TabSystemRowProps {
   readonly sys: PackedTabSystem;
+  readonly prevSys?: PackedTabSystem;
+  readonly nextSys?: PackedTabSystem;
   readonly sysIdx: number;
   readonly zoom: number;
   readonly allBars: readonly TabBar[];
@@ -788,6 +812,8 @@ interface TabSystemRowProps {
  */
 const TabSystemRow = memo(function TabSystemRow({
   sys,
+  prevSys,
+  nextSys,
   sysIdx,
   zoom,
   allBars,
@@ -812,16 +838,28 @@ const TabSystemRow = memo(function TabSystemRow({
   onTapJumpToPos,
   activeRef,
 }: TabSystemRowProps) {
+  const effectiveZoom = sys.systemZoom ?? zoom;
   const measuresGridStyle = useMemo(
     () => ({ gridTemplateColumns: sys.gridTemplateColumns }),
     [sys.gridTemplateColumns],
+  );
+  const scaledStyle = useMemo(
+    () => (sys.systemZoom !== undefined ? ({ '--tab-zoom': effectiveZoom } as CSSProperties) : undefined),
+    [effectiveZoom, sys.systemZoom],
   );
 
   return (
     <div
       ref={activeRef}
       data-system-idx={sysIdx}
-      className={`${styles.tabSystem} ${isDeferred ? styles.tabSystemDeferred : styles.tabSystemContained}`}
+      style={scaledStyle}
+      className={[
+        styles.tabSystem,
+        sys.systemZoom !== undefined ? styles.tabSystemScaled : '',
+        isDeferred ? styles.tabSystemDeferred : styles.tabSystemContained,
+      ]
+        .filter(Boolean)
+        .join(' ')}
     >
       <div
         className={`${styles.systemClef} ${sysIdx === 0 ? styles.systemClefFirst : ''}`}
@@ -867,10 +905,11 @@ const TabSystemRow = memo(function TabSystemRow({
 
       <div className={styles.systemMeasures} style={measuresGridStyle}>
         {sys.bars.map((bar, bPos) => {
+          const sliceMeta = sys.barSlices?.[bPos];
           const globalPos = sys.startOffset + bPos;
           const maxStepSpan = Math.max(
             1,
-            bar.stepsPerBar || 0,
+            sliceMeta?.originalStepsPerBar ?? bar.stepsPerBar ?? 0,
             bar.columns.length > 0 ? bar.columns[bar.columns.length - 1]!.stepInBar + 1 : 0,
           );
           const [loopStartStep, loopEndStep] = getBarLoopSlice(bar.index, maxStepSpan, systemLoop);
@@ -883,25 +922,72 @@ const TabSystemRow = memo(function TabSystemRow({
                 .join('')
             : '';
 
-          const hasStart = systemLoop !== null && systemLoop.startBar === bar.index;
-          const hasEnd = systemLoop !== null && systemLoop.endBar === bar.index;
+          const sliceMinStep = bar.columns[0]?.stepInBar ?? 0;
+          const sliceMaxStep =
+            bar.columns[bar.columns.length - 1]?.stepInBar ?? Math.max(0, maxStepSpan - 1);
+          const hasStart =
+            systemLoop !== null &&
+            systemLoop.startBar === bar.index &&
+            (!sliceMeta ||
+              (systemLoop.startStep >= sliceMinStep && systemLoop.startStep <= sliceMaxStep) ||
+              (!sliceMeta.continuesBefore && systemLoop.startStep < sliceMinStep) ||
+              (!sliceMeta.continuesAfter && systemLoop.startStep > sliceMaxStep));
+          const hasEnd =
+            systemLoop !== null &&
+            systemLoop.endBar === bar.index &&
+            (!sliceMeta ||
+              (systemLoop.endStep >= sliceMinStep && systemLoop.endStep <= sliceMaxStep) ||
+              (!sliceMeta.continuesBefore && systemLoop.endStep < sliceMinStep) ||
+              (!sliceMeta.continuesAfter && systemLoop.endStep > sliceMaxStep));
+          const resolvedPrevBar = sliceMeta?.continuesBefore
+            ? (prevSys?.bars[prevSys.bars.length - 1] ?? null)
+            : globalPos > 0
+              ? allBars[globalPos - 1]!
+              : null;
+          const resolvedNextFirstCol = sliceMeta?.continuesAfter
+            ? nextSys?.bars[0]?.columns[0]
+            : allBars[globalPos + 1]?.columns[0];
+          const baseTieNeighbors = tabTieNeighbors(sys, bPos);
+          const tieNeighbors: TabTieNeighbors = {
+            tieSourceBar:
+              baseTieNeighbors.tieSourceBar ??
+              (sliceMeta?.continuesBefore && bar.columns[0]?.notes.some((n) => n.tied)
+                ? prevSys?.bars[prevSys.bars.length - 1]
+                : undefined),
+            tieSourceWidthPx:
+              baseTieNeighbors.tieSourceWidthPx ??
+              (sliceMeta?.continuesBefore && bar.columns[0]?.notes.some((n) => n.tied)
+                ? prevSys?.barWidths[prevSys.barWidths.length - 1]
+                : undefined),
+            tieTargetBar:
+              baseTieNeighbors.tieTargetBar ??
+              (sliceMeta?.continuesAfter && nextSys?.bars[0]?.columns[0]?.notes.some((n) => n.tied)
+                ? nextSys.bars[0]
+                : undefined),
+            tieTargetWidthPx:
+              baseTieNeighbors.tieTargetWidthPx ??
+              (sliceMeta?.continuesAfter && nextSys?.bars[0]?.columns[0]?.notes.some((n) => n.tied)
+                ? nextSys.barWidths[0]
+                : undefined),
+          };
           return (
             <TabMeasureView
-              key={bar.index}
+              key={`${bar.index}-${sliceMeta?.sliceIndex ?? 0}`}
               staff={sys.staff}
               bar={bar}
-              prevBar={globalPos > 0 ? allBars[globalPos - 1]! : null}
-              {...tabTieNeighbors(sys, bPos)}
-              isOpeningBar={globalPos === 0}
+              prevBar={resolvedPrevBar}
+              {...tieNeighbors}
+              isOpeningBar={globalPos === 0 && !sliceMeta?.continuesBefore}
+              sliceMeta={sliceMeta}
               timeSignature={sys.staff
                 ? (bPos === 0 ? sys.staff.timeSignature : undefined)
                 : tabTimeSignatureLabel(bar, allBars[globalPos - 1])}
               barWidthPx={sys.barWidths[bPos] ?? 160}
               leadPadPx={sys.barLeadPads?.[bPos] ?? 0}
-              zoom={zoom}
-              nextBarFirstCol={allBars[globalPos + 1]?.columns[0]}
+              zoom={effectiveZoom}
+              nextBarFirstCol={resolvedNextFirstCol}
               stringLabels={stringLabels}
-              isLastBarOfSong={globalPos === allBars.length - 1}
+              isLastBarOfSong={globalPos === allBars.length - 1 && !sliceMeta?.continuesAfter}
               systemHasArticulations={sys.hasArticulations}
               systemHasTabArticulations={Boolean(sys.hasTabArticulations)}
               activeStep={activeBarIdx === bar.index ? activeStep : -1}
@@ -1063,27 +1149,68 @@ export const TabSheetView = memo(function TabSheetView({
 
   const systems = useMemo<readonly PackedTabSystem[]>(
     () =>
-      packBarsIntoFixedSystems(bars, containerWidthPx, safeZoom, undefined, {
-        scoreView,
-        instrument,
-        capo,
-      }),
+      packBarsIntoFixedSystems(
+        bars,
+        containerWidthPx,
+        safeZoom,
+        undefined,
+        {
+          scoreView,
+          instrument,
+          capo,
+        },
+        { fitToContainer: true, allowBarWrapping: true },
+      ),
     [bars, containerWidthPx, safeZoom, scoreView, instrument, capo],
   );
 
-  const barToSystemIdx = useMemo(() => {
-    const map = new Map<number, number>();
+  const { barToSystemIdx, barSliceSystems, sliceBarByKey } = useMemo(() => {
+    const firstMap = new Map<number, number>();
+    const slicesMap = new Map<number, Array<{ sysIdx: number; minStep: number; maxStep: number }>>();
+    const bySliceKey = new Map<string, TabBar>();
     for (let s = 0; s < systems.length; s += 1) {
-      for (const b of systems[s]!.bars) {
-        map.set(b.index, s);
+      const sys = systems[s]!;
+      for (let bPos = 0; bPos < sys.bars.length; bPos += 1) {
+        const b = sys.bars[bPos]!;
+        if (!firstMap.has(b.index)) firstMap.set(b.index, s);
+        const sliceMeta = sys.barSlices?.[bPos];
+        if (sliceMeta) {
+          bySliceKey.set(`${b.index}:${sliceMeta.sliceIndex}`, b);
+          const minStep = b.columns[0]?.stepInBar ?? 0;
+          const maxStep = b.columns[b.columns.length - 1]?.stepInBar ?? minStep;
+          const list = slicesMap.get(b.index) ?? [];
+          list.push({ sysIdx: s, minStep, maxStep });
+          slicesMap.set(b.index, list);
+        }
       }
     }
-    return map;
+    return { barToSystemIdx: firstMap, barSliceSystems: slicesMap, sliceBarByKey: bySliceKey };
   }, [systems]);
 
+  const sliceBarByKeyRef = useRef(sliceBarByKey);
+  useEffect(() => {
+    sliceBarByKeyRef.current = sliceBarByKey;
+  }, [sliceBarByKey]);
+
+  const resolveSystemIdxForPos = useCallback(
+    (barIdx: number, step?: number): number => {
+      const slices = barSliceSystems.get(barIdx);
+      if (slices && slices.length > 0 && step !== undefined && step >= 0) {
+        for (let i = 0; i < slices.length; i += 1) {
+          const sl = slices[i]!;
+          if (step >= sl.minStep && step <= sl.maxStep) return sl.sysIdx;
+        }
+        if (step > slices[slices.length - 1]!.maxStep) return slices[slices.length - 1]!.sysIdx;
+        return slices[0]!.sysIdx;
+      }
+      return barToSystemIdx.get(barIdx) ?? -1;
+    },
+    [barSliceSystems, barToSystemIdx],
+  );
+
   const activeSystemIdx = useMemo(
-    () => (activeBarIdx >= 0 ? (barToSystemIdx.get(activeBarIdx) ?? -1) : -1),
-    [barToSystemIdx, activeBarIdx],
+    () => (activeBarIdx >= 0 ? resolveSystemIdxForPos(activeBarIdx, activeStep) : -1),
+    [resolveSystemIdxForPos, activeBarIdx, activeStep],
   );
 
   const isPlayingRef = useRef(isPlaying);
@@ -1218,11 +1345,14 @@ export const TabSheetView = memo(function TabSheetView({
     const root = sheetRef.current;
     if (!root) return;
 
-    const measureElByBar = new Map<number, HTMLElement>();
+    const measureElsByBar = new Map<number, HTMLElement[]>();
     const measureNodes = root.querySelectorAll<HTMLElement>('[data-measure-bar]');
     for (let i = 0; i < measureNodes.length; i += 1) {
       const node = measureNodes[i]!;
-      measureElByBar.set(Number(node.dataset.measureBar), node);
+      const barIdx = Number(node.dataset.measureBar);
+      const list = measureElsByBar.get(barIdx);
+      if (list) list.push(node);
+      else measureElsByBar.set(barIdx, [node]);
     }
 
     const systemElByIdx = new Map<number, HTMLElement>();
@@ -1310,8 +1440,19 @@ export const TabSheetView = memo(function TabSheetView({
       clearHighlight();
       if (!pos) return;
       lastHighlightedPos = { bar: pos.bar, step: pos.step };
-      const measureEl = measureElByBar.get(pos.bar);
-      if (!measureEl) return;
+      const candidates = measureElsByBar.get(pos.bar);
+      if (!candidates || candidates.length === 0) return;
+      let measureEl = candidates[0]!;
+      let lane: HTMLElement | null = null;
+      for (let i = 0; i < candidates.length; i += 1) {
+        const candidate = candidates[i]!;
+        const found = candidate.querySelector<HTMLElement>(`[data-col-step="${pos.step}"]`);
+        if (found) {
+          measureEl = candidate;
+          lane = found;
+          break;
+        }
+      }
       const jumpBtn = measureEl
         .closest('[data-bar-index]')
         ?.querySelector<HTMLElement>('[data-measure-jump-btn="true"]');
@@ -1319,7 +1460,6 @@ export const TabSheetView = memo(function TabSheetView({
         jumpBtn.setAttribute('aria-current', 'true');
         activeMeasureBtn = jumpBtn;
       }
-      const lane = measureEl.querySelector<HTMLElement>(`[data-col-step="${pos.step}"]`);
       if (lane && laneActiveClass) {
         lane.classList.add(laneActiveClass);
         lane.setAttribute('data-playhead', 'true');
@@ -1356,7 +1496,7 @@ export const TabSheetView = memo(function TabSheetView({
       const activePlaying = isPlaying || isPlayingRef.current;
       const skipScrollThisTick = suppressNextScroll;
       suppressNextScroll = false;
-      const nextSysIdx = barToSystemIdx.get(pos.bar) ?? -1;
+      const nextSysIdx = resolveSystemIdxForPos(pos.bar, pos.step);
       if (
         !skipScrollThisTick &&
         shouldVirtualize &&
@@ -1449,7 +1589,7 @@ export const TabSheetView = memo(function TabSheetView({
   }, [
     subscribeCursor,
     systems,
-    barToSystemIdx,
+    resolveSystemIdxForPos,
     autoScrollMode,
     shouldVirtualize,
     virtualLayout,
@@ -1536,7 +1676,13 @@ export const TabSheetView = memo(function TabSheetView({
           }
         }
 
-        const hovered = resolvePosAtClientPoint(activeRoot, barByIndexRef.current, pt.x, pt.y);
+        const hovered = resolvePosAtClientPoint(
+          activeRoot,
+          barByIndexRef.current,
+          sliceBarByKeyRef.current,
+          pt.x,
+          pt.y,
+        );
         if (!hovered) return;
 
         if (!hasDraggedRef.current) {
@@ -1862,6 +2008,8 @@ export const TabSheetView = memo(function TabSheetView({
           <TabSystemRow
             key={sysIdx}
             sys={sys}
+            prevSys={sysIdx > 0 ? systems[sysIdx - 1] : undefined}
+            nextSys={sysIdx < systems.length - 1 ? systems[sysIdx + 1] : undefined}
             sysIdx={sysIdx}
             zoom={safeZoom}
             allBars={bars}

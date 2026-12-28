@@ -88,6 +88,7 @@ export function computeBarRhythmGeometry(
   staffInnerWidthPx: number,
   zoom = 1,
   beatType: TabBeatType = 4,
+  stepOffset = 0,
 ): BarRhythmGeometry {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const n = Math.max(1, columns.length);
@@ -188,8 +189,8 @@ export function computeBarRhythmGeometry(
     const hasRestGap = ev.step > prev.step + prev.durSteps + 0.01;
     const hasSixteenth = ev.sixteenths <= 1.25 || curGroup.some((g) => g.sixteenths <= 1.25);
     const spanSteps = !hasSixteenth && safeBeats === 4 ? beatSteps * 2 : beatSteps;
-    const prevBucket = Math.floor(prev.step / spanSteps);
-    const curBucket = Math.floor(ev.step / spanSteps);
+    const prevBucket = Math.floor((prev.step + stepOffset) / spanSteps);
+    const curBucket = Math.floor((ev.step + stepOffset) / spanSteps);
 
     if (hasRestGap || curBucket !== prevBucket) {
       flushGroup();

@@ -1,8 +1,9 @@
 @layer components {
   .panel {
+    --control-height: var(--control-height-md);
     container-type: inline-size;
     margin-block-start: var(--space-2);
-    padding-block-start: var(--space-1);
+    padding-block-start: var(--space-2);
     border-block-start: 1px solid var(--border-subtle);
   }
 
@@ -49,10 +50,11 @@
   .panel .fields :is(input[type="number"], select) {
     min-inline-size: 0;
     inline-size: 100%;
-    min-block-size: var(--target-size);
+    min-block-size: max(var(--control-height), var(--target-size));
+    block-size: max(var(--control-height), var(--target-size));
     color: var(--text-primary);
     padding-inline-start: var(--space-2);
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
   }
 

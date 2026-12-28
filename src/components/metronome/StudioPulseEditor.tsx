@@ -65,8 +65,8 @@ export const StudioPulseEditor = memo(function StudioPulseEditor({ pattern, puls
     onNote={note => { if (note !== 'beat') onChange({ ...pattern, note, overrides: {} }); }}
     accent={pattern.accent}
     onAccent={accent => onChange(withStudioAccent(pattern, accent))}
-    settings={<label>
-      {t('metronome.meter')}
+    settings={<label className={styles.field}>
+      <span>{t('metronome.meter')}</span>
       <select value={pattern.meter} onChange={(event) => {
         const meter = STUDIO_METERS.find((item) => item === event.target.value);
         if (!meter) return;
@@ -86,6 +86,7 @@ interface PulseControlsProps extends Pick<StudioPulseEditorProps, 'pulses' | 'ac
   onAccent: (accent: StudioAccent) => void;
   onPulse: (tick: number, state: StudioPulseState) => void;
   settings: ReactNode;
+  trailingSettings?: ReactNode;
   actions?: ReactNode;
   grouping?: {
     beats: number;
@@ -101,7 +102,7 @@ interface PulseControlsProps extends Pick<StudioPulseEditorProps, 'pulses' | 'ac
 
 /** Controlled pulse display. Both Studio and exercise playback provide the audio clock. */
 export const PulseControls = memo(function PulseControls({ pulses, activeTick, meta, note, accent, onNote, onAccent,
-  onPulse, settings, actions, grouping, followMeter, compact, disabled }: PulseControlsProps) {
+  onPulse, settings, trailingSettings, actions, grouping, followMeter, compact, disabled }: PulseControlsProps) {
   const { t } = useI18n();
   const grid = useRef<HTMLDivElement>(null);
   const [announcement, setAnnouncement] = useState('');
@@ -127,7 +128,11 @@ export const PulseControls = memo(function PulseControls({ pulses, activeTick, m
   }, [pulses]);
 
   return (
-    <div className={styles.editor} data-follow-meter={followMeter && !compact || undefined}>
+    <div
+      className={styles.editor}
+      data-follow-meter={followMeter && !compact || undefined}
+      data-has-sound={Boolean(trailingSettings) || undefined}
+    >
       <span className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</span>
       <div className={styles.pulseRow}>
         <div ref={grid} data-compact={compact || undefined} role="group" aria-label={t('metronome.pulsePattern')} className={styles.grid}>
@@ -163,13 +168,17 @@ export const PulseControls = memo(function PulseControls({ pulses, activeTick, m
             </div>
           ))}
         </div>
-        {meta}
+        {meta && (
+          <div className={styles.pulseTrailing}>
+            {meta}
+          </div>
+        )}
       </div>
 
       {!compact && <div className={styles.settings}>
         {settings}
-        <label>
-          {t('metronome.noteValue')}
+        <label className={styles.field}>
+          <span>{t('metronome.noteValue')}</span>
           <select value={note} disabled={disabled} onChange={(event) => {
             const value = event.target.value;
             const item = value === 'beat' ? 'beat' : STUDIO_NOTES.find(n => n === value);
@@ -179,8 +188,8 @@ export const PulseControls = memo(function PulseControls({ pulses, activeTick, m
             {STUDIO_NOTES.map((n) => <option key={n} value={n}>{t(NOTE_LABELS[n])}</option>)}
           </select>
         </label>
-        <label>
-          {t('metronome.accentPattern')}
+        <label className={styles.field}>
+          <span>{t('metronome.accentPattern')}</span>
           <select value={allNormal ? 'custom' : accentValue} disabled={disabled} onChange={(event) => {
             const raw = event.target.value;
             const item = raw === 'bar' || raw === 'none' ? raw
@@ -197,11 +206,12 @@ export const PulseControls = memo(function PulseControls({ pulses, activeTick, m
             ))}
           </select>
         </label>
+        {grouping && <AccentGroups
+          beats={grouping.beats} unit={grouping.unit} groups={grouping.groups}
+          onApply={grouping.onApply} disabled={disabled} />}
+        {trailingSettings}
       </div>}
-      {!compact && grouping && <AccentGroups
-        beats={grouping.beats} unit={grouping.unit} groups={grouping.groups}
-        onApply={grouping.onApply} disabled={disabled} />}
-      {actions}
+      {actions && <div className={styles.actionsRow}>{actions}</div>}
     </div>
   );
 });

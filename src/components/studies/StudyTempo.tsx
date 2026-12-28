@@ -105,6 +105,7 @@ interface Props {
   beat: Fraction;
   value: number;
   disabled: boolean;
+  compact?: boolean;
   onChange: (bpm: number) => void;
 }
 
@@ -112,7 +113,7 @@ interface Props {
  * Tempo input displaying the score's beat unit as a crisp cross-platform SVG
  * note icon alongside a draft-committed, WCAG-accessible BPM spinbutton.
  */
-export const StudyTempo = memo(function StudyTempo({ beat, value, disabled, onChange }: Props) {
+export const StudyTempo = memo(function StudyTempo({ beat, value, disabled, compact = false, onChange }: Props) {
   const { t } = useI18n();
   const [n, d] = beat;
   const noteSpec = BEAT_NOTE_MAP.get(n / d);
@@ -131,7 +132,7 @@ export const StudyTempo = memo(function StudyTempo({ beat, value, disabled, onCh
   };
 
   return (
-    <label className={styles.tempo}>
+    <label className={styles.tempo} title={compact ? `${t('common.tempo')} (BPM)` : undefined}>
       <span className={styles.tempoMark} aria-hidden="true">
         {noteSpec ? <BeatNoteIcon base={noteSpec.base} dotted={noteSpec.dotted} /> : `${n}/${d}`}
         <span>=</span>
@@ -186,7 +187,7 @@ export const StudyTempo = memo(function StudyTempo({ beat, value, disabled, onCh
           if (draftRef.current !== null) commit(draftRef.current);
         }}
       />
-      BPM
+      {!compact && 'BPM'}
     </label>
   );
 });

@@ -41,6 +41,7 @@ test('the same tempo nudge survives reload and a switch from Classic Studio to a
   await gotoAppRoute(page, '#/exercises?tab=study-guitar-articulation');
   const tempo = page.getByRole('spinbutton', { name: 'Tempo (BPM) · 1/4' });
   await expect(tempo).toHaveValue('80');
+  await page.getByRole('button', { name: 'Tempo', exact: true }).click();
   const strip = page.getByRole('group', { name: 'Metronome tempo' });
   await expect(strip.getByRole('button')).toHaveText(['−7%', '+7%', '÷2', '×2']);
   await expect(page.getByRole('slider', { name: 'Speed' })).toHaveCount(0);

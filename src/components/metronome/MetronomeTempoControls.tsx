@@ -17,11 +17,12 @@ interface MetronomeTempoControlsProps {
   bounds?: { min: number; max: number };
   disabled?: boolean;
   readout?: ReactNode;
+  hideReadout?: boolean;
 }
 
 /** The nudge and multipliers always adjust base BPM, independently of playback speed. */
 export const MetronomeTempoControls = memo(function MetronomeTempoControls({
-  bpm, tempoNote, onBpmChange, bounds = METRONOME_BPM_RANGE, disabled, readout,
+  bpm, tempoNote, onBpmChange, bounds = METRONOME_BPM_RANGE, disabled, readout, hideReadout = false,
 }: MetronomeTempoControlsProps) {
   const { t, locale } = useI18n();
   const { unit, value } = usePractice().data.exercisePrefs.tools.tempoNudge;
@@ -49,7 +50,7 @@ export const MetronomeTempoControls = memo(function MetronomeTempoControls({
 
   return (
     <div className={styles.tempoStrip} role="group" aria-label={t('drill.metronomeTempoAria')}>
-      {readout ?? (
+      {!hideReadout && (readout ?? (
         <div className={styles.bpmDisplay}>
           {tempoNote && <span data-tempo-note={tempoNote}>
             <span aria-hidden="true">{TEMPO_MARKS[tempoNote].symbol} = </span>
@@ -58,7 +59,7 @@ export const MetronomeTempoControls = memo(function MetronomeTempoControls({
           <span className={`${styles.bpmNumber} mono-tabular`}>{bpm.toLocaleString(locale)}</span>
           {' '}BPM
         </div>
-      )}
+      ))}
       <div className={styles.tempoActions}>
         <div className={styles.nudgeGroup}>
           {nudge(-1)}

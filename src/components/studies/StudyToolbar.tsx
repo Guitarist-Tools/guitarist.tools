@@ -82,11 +82,11 @@ export interface StudyToolbarProps {
   readonly metronomeExpanded: boolean;
   readonly isPortraitPhone?: boolean;
   readonly isPhoneLandscape?: boolean;
-  readonly splitSecondaryRow?: boolean;
   readonly controlsOpen?: boolean;
   readonly controlsDrawerId?: string;
   readonly controlsBtnRef?: React.RefObject<HTMLButtonElement | null>;
   readonly onToggleControls?: () => void;
+  readonly tempoControl?: ReactNode;
   readonly tempoInput?: ReactNode;
   readonly tempoPresets?: StudyTempoPresetConfig;
   readonly metronomeButton: ReactNode;
@@ -99,12 +99,6 @@ export interface StudyToolbarProps {
   readonly onToggleLoop: () => void;
   readonly onToggleCountIn: () => void;
   readonly onCreateExerciseClick?: (target: HTMLButtonElement) => void;
-  readonly showChordTab?: boolean;
-  readonly chordTabEnabled?: boolean;
-  readonly onChordTabChange?: (checked: boolean) => void;
-  readonly showHeatmap?: boolean;
-  readonly heatmapEnabled?: boolean;
-  readonly onHeatmapChange?: (checked: boolean) => void;
   readonly loopButtonRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
@@ -365,12 +359,68 @@ export const StudyToolbar = memo(function StudyToolbar(props: StudyToolbarProps)
   return <DesktopStudyToolbar {...props} />;
 });
 
-export interface DesktopStudySecondaryBarProps {
-  readonly isPlaying: boolean;
-  readonly tempoInput?: ReactNode;
+export interface StudyTempoTrayProps {
+  readonly id: string;
+  readonly tempoActions: ReactNode;
   readonly tempoPresets?: StudyTempoPresetConfig;
   readonly bpmLog?: BpmLogControl;
-  readonly showCreateExercise: boolean;
+  readonly onClose: () => void;
+}
+
+/**
+ * Collapsible tempo drawer opened from the inline `[ ♩ = BPM | ▾ ]` split-capsule.
+ * Keeps tempo nudges, half/double multipliers, percentage presets, and BPM logging
+ * one tap away without adding a permanent second header row.
+ */
+export const StudyTempoTray = memo(function StudyTempoTray({
+  id,
+  tempoActions,
+  tempoPresets,
+  bpmLog,
+  onClose,
+}: StudyTempoTrayProps) {
+  const { t } = useI18n();
+  const trayRef = useRef<HTMLDivElement | null>(null);
+  useToolbarRovingTabindex(trayRef);
+
+  return (
+    <div
+      ref={trayRef}
+      id={id}
+      data-tempo-tray="true"
+      role="toolbar"
+      aria-label={t('tabStrip.tempoClusterAria')}
+      className={styles.tempoTray}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }}
+      {...({ focusgroup: 'toolbar wrap' } as Record<string, string>)}
+    >
+      {tempoActions}
+      {tempoPresets && <StudyTempoPresetGroup {...tempoPresets} />}
+      {bpmLog && (
+        <button
+          type="button"
+          className={styles.tbBtn}
+          title={bpmLog.bestBpm ? `${t('metronome.logBpm', { bpm: bpmLog.bpm })} (${bpmLog.bestBpm})` : undefined}
+          onClick={bpmLog.onLog}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            {bpmLog.logged ? 'check' : 'bookmark_add'}
+          </span>
+          <span>{bpmLog.logged ? t('metronome.logged') : t('metronome.logBpm', { bpm: bpmLog.bpm })}</span>
+        </button>
+      )}
+    </div>
+  );
+});
+
+export interface StudyContextActionsProps {
+  readonly isPlaying: boolean;
+  readonly showCreateExercise?: boolean;
   readonly onCreateExerciseClick?: (target: HTMLButtonElement) => void;
   readonly showChordTab?: boolean;
   readonly chordTabEnabled?: boolean;
@@ -378,18 +428,17 @@ export interface DesktopStudySecondaryBarProps {
   readonly showHeatmap?: boolean;
   readonly heatmapEnabled?: boolean;
   readonly onHeatmapChange?: (checked: boolean) => void;
+  readonly children?: ReactNode;
 }
 
 /**
- * Secondary row toolbar (unified MetronomeTempoControls, optional percentage tempo presets,
- * BPM log, and contextual toggles) placed alongside live status telemetry on desktop.
+ * Contextual study options (Chord tab, Heatmap, Variations, Chart view, Create exercise).
+ * Mounted only for studies that expose these controls, leaving standard tab and rhythm
+ * exercises on a single compact header line.
  */
-export const DesktopStudySecondaryBar = memo(function DesktopStudySecondaryBar({
+export const StudyContextActions = memo(function StudyContextActions({
   isPlaying,
-  tempoInput,
-  tempoPresets,
-  bpmLog,
-  showCreateExercise,
+  showCreateExercise = false,
   onCreateExerciseClick,
   showChordTab,
   chordTabEnabled,
@@ -397,80 +446,50 @@ export const DesktopStudySecondaryBar = memo(function DesktopStudySecondaryBar({
   showHeatmap,
   heatmapEnabled,
   onHeatmapChange,
-}: DesktopStudySecondaryBarProps) {
+  children,
+}: StudyContextActionsProps) {
   const { t } = useI18n();
-  const secondaryRef = useRef<HTMLDivElement | null>(null);
-  useToolbarRovingTabindex(secondaryRef);
 
   return (
-    <div
-      ref={secondaryRef}
-      role="toolbar"
-      aria-label={t('tabStrip.tempoClusterAria')}
-      className={styles.secondaryControls}
-      {...({ focusgroup: 'toolbar wrap' } as Record<string, string>)}
-    >
-      {(tempoInput || tempoPresets || bpmLog) && (
-        <div role="group" aria-label={t('tabStrip.tempoClusterAria')} className={styles.cluster}>
-          {tempoInput}
-          {tempoPresets && <StudyTempoPresetGroup {...tempoPresets} />}
-          {bpmLog && (
-            <button
-              type="button"
-              className={styles.tbBtn}
-              title={bpmLog.bestBpm ? `${t('metronome.logBpm', { bpm: bpmLog.bpm })} (${bpmLog.bestBpm})` : undefined}
-              onClick={bpmLog.onLog}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                {bpmLog.logged ? 'check' : 'bookmark_add'}
-              </span>
-              <span>{bpmLog.logged ? t('metronome.logged') : t('metronome.logBpm', { bpm: bpmLog.bpm })}</span>
-            </button>
-          )}
-        </div>
+    <div className={styles.contextStrip}>
+      {showChordTab && onChordTabChange && (
+        <label className={styles.tbToggleLabel}>
+          <input
+            type="checkbox"
+            checked={Boolean(chordTabEnabled)}
+            onChange={(e) => onChordTabChange(e.target.checked)}
+          />
+          <span>{t('study.chordTab')}</span>
+        </label>
       )}
-
-      {(showChordTab || showCreateExercise || showHeatmap) && (
-        <div className={styles.cluster}>
-          {showChordTab && onChordTabChange && (
-            <label className={styles.tbToggleLabel}>
-              <input
-                type="checkbox"
-                checked={Boolean(chordTabEnabled)}
-                onChange={(e) => onChordTabChange(e.target.checked)}
-              />
-              <span>{t('study.chordTab')}</span>
-            </label>
-          )}
-          {showHeatmap && onHeatmapChange && (
-            <label className={styles.tbToggleLabel}>
-              <input
-                type="checkbox"
-                checked={Boolean(heatmapEnabled)}
-                disabled={isPlaying}
-                onChange={(e) => onHeatmapChange(e.target.checked)}
-              />
-              <span>{t('study.heatmap')}</span>
-            </label>
-          )}
-          {showCreateExercise && onCreateExerciseClick && (
-            <button
-              type="button"
-              className={styles.tbBtn}
-              aria-haspopup="dialog"
-              onClick={(event) => {
-                // WebKit does not focus a button on a pointer click. Restore focus here on close.
-                event.currentTarget.focus({ preventScroll: true });
-                onCreateExerciseClick(event.currentTarget);
-              }}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                add
-              </span>
-              <span>{t('tabs.createExercise')}</span>
-            </button>
-          )}
-        </div>
+      {showHeatmap && onHeatmapChange && (
+        <label className={styles.tbToggleLabel}>
+          <input
+            type="checkbox"
+            checked={Boolean(heatmapEnabled)}
+            disabled={isPlaying}
+            onChange={(e) => onHeatmapChange(e.target.checked)}
+          />
+          <span>{t('study.heatmap')}</span>
+        </label>
+      )}
+      {children}
+      {showCreateExercise && onCreateExerciseClick && (
+        <button
+          type="button"
+          className={styles.tbBtn}
+          aria-haspopup="dialog"
+          onClick={(event) => {
+            // WebKit does not focus a button on a pointer click. Restore focus here on close.
+            event.currentTarget.focus({ preventScroll: true });
+            onCreateExerciseClick(event.currentTarget);
+          }}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            add
+          </span>
+          <span>{t('tabs.createExercise')}</span>
+        </button>
       )}
     </div>
   );
@@ -483,25 +502,14 @@ function DesktopStudyToolbar({
   canToggleLoopLive,
   countInBars,
   isPlaying,
-  splitSecondaryRow = false,
-  tempoInput,
-  tempoPresets,
+  tempoControl,
   metronomeButton,
-  bpmLog,
   mix,
   readerControls,
-  showCreateExercise,
   onPlayPause,
   onStop,
   onToggleLoop,
   onToggleCountIn,
-  onCreateExerciseClick,
-  showChordTab,
-  chordTabEnabled,
-  onChordTabChange,
-  showHeatmap,
-  heatmapEnabled,
-  onHeatmapChange,
   loopButtonRef,
 }: StudyToolbarProps) {
   const { t } = useI18n();
@@ -509,23 +517,6 @@ function DesktopStudyToolbar({
   const loopDisabled = isPlaying && !canToggleLoopLive;
 
   useToolbarRovingTabindex(toolbarRef);
-
-  const inlineActions = !splitSecondaryRow && (
-    <DesktopStudySecondaryBar
-      isPlaying={isPlaying}
-      tempoInput={tempoInput}
-      tempoPresets={tempoPresets}
-      bpmLog={bpmLog}
-      showCreateExercise={showCreateExercise}
-      onCreateExerciseClick={onCreateExerciseClick}
-      showChordTab={showChordTab}
-      chordTabEnabled={chordTabEnabled}
-      onChordTabChange={onChordTabChange}
-      showHeatmap={showHeatmap}
-      heatmapEnabled={heatmapEnabled}
-      onHeatmapChange={onHeatmapChange}
-    />
-  );
 
   return (
     <div
@@ -583,10 +574,9 @@ function DesktopStudyToolbar({
         <CountInToggleButton countInBars={countInBars} onToggleCountIn={onToggleCountIn} />
       </div>
 
+      {tempoControl}
       {mix && <PlaybackMix {...mix} metronomeButton={metronomeButton} />}
       {readerControls && <ReaderRig {...readerControls} />}
-
-      {inlineActions && (readerControls ? <div className={styles.readerActions}>{inlineActions}</div> : inlineActions)}
     </div>
   );
 }
@@ -605,7 +595,7 @@ function MobileStudyToolbar({
   controlsDrawerId,
   controlsBtnRef: externalControlsBtnRef,
   onToggleControls,
-  tempoInput,
+  tempoControl,
   tempoPresets,
   metronomeButton,
   mix,
@@ -616,12 +606,6 @@ function MobileStudyToolbar({
   onToggleLoop,
   onToggleCountIn,
   onCreateExerciseClick,
-  showChordTab,
-  chordTabEnabled,
-  onChordTabChange,
-  showHeatmap,
-  heatmapEnabled,
-  onHeatmapChange,
   loopButtonRef,
 }: StudyToolbarProps) {
   const { t } = useI18n();
@@ -629,10 +613,9 @@ function MobileStudyToolbar({
   const hasExtraDrawerContent = Boolean(
     (isPhoneLandscape && readerControls) || (showCreateExercise && onCreateExerciseClick),
   );
-  const hasLandscapeDrawer = Boolean(tempoPresets || hasExtraDrawerContent);
   const controlsOpen = isPortraitPhone && onToggleControls
     ? Boolean(controlledOpen)
-    : hasLandscapeDrawer && uncontrolledOpen;
+    : hasExtraDrawerContent && uncontrolledOpen;
   const fallbackDrawerId = useId();
   const drawerId = isPortraitPhone && controlsDrawerId ? controlsDrawerId : fallbackDrawerId;
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -696,20 +679,6 @@ function MobileStudyToolbar({
     controlsBtnRef.current?.focus({ preventScroll: true });
   };
 
-  const speedPill = tempoPresets && (
-    <button
-      ref={hasExtraDrawerContent ? undefined : controlsBtnRef}
-      type="button"
-      className={`${styles.tbBtn} ${styles.mobileSpeedPill} ${controlsOpen || isSpeedModified ? styles.tbBtnActive : ''}`}
-      aria-expanded={controlsOpen}
-      aria-controls={controlsOpen ? drawerId : undefined}
-      aria-label={`${t('common.speed')} ${tempoPresets.speedPct}% · ${tempoPresets.targetBpm} BPM`}
-      onClick={() => setUncontrolledOpen((prev) => !prev)}
-    >
-      <span>{tempoPresets.speedPct}%</span>
-    </button>
-  );
-
   const createExerciseAction = showCreateExercise && onCreateExerciseClick && (
     <button
       type="button"
@@ -736,113 +705,82 @@ function MobileStudyToolbar({
       className={styles.mobileWrap}
       onKeyDown={controlsOpen ? handleKeyDown : undefined}
     >
-      <div className={styles.mobileTopLine}>
-        <div
-          role="toolbar"
-          aria-label={t('tabStrip.playerControlsAria')}
-          className={`${styles.mobileEssentialRow} ${readerControls ? styles.readerTransport : ''}`}
+      <div
+        role="toolbar"
+        aria-label={t('tabStrip.playerControlsAria')}
+        className={`${styles.mobileEssentialRow} ${readerControls ? styles.readerTransport : ''}`}
+      >
+        <button
+          type="button"
+          className={`${styles.tbBtn} ${styles.tbBtnPrimary} ${styles.mobilePlayBtn}`}
+          aria-label={t(running ? 'common.pause' : 'common.play')}
+          onClick={onPlayPause}
         >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            {running ? 'pause' : 'play_arrow'}
+          </span>
+          <span className={styles.playLabel}>{t(running ? 'common.pause' : 'common.play')}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`${styles.tbBtn} ${styles.mobileIconBtn}`}
+          aria-disabled={!canStop}
+          aria-label={t('common.stop')}
+          onClick={() => {
+            if (canStop) onStop();
+          }}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            stop
+          </span>
+        </button>
+
+        {readerControls && <GoToStartButton onClick={readerControls.onGoToStart} compact />}
+
+        <button
+          ref={loopButtonRef}
+          type="button"
+          className={`${styles.tbBtn} ${styles.mobileIconBtn}`}
+          aria-pressed={looping}
+          aria-disabled={loopDisabled || undefined}
+          aria-label={t(looping ? 'songs.loopOn' : 'common.loop')}
+          onClick={() => {
+            if (!loopDisabled) onToggleLoop();
+          }}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            repeat
+          </span>
+        </button>
+
+        <CountInToggleButton countInBars={countInBars} onToggleCountIn={onToggleCountIn} compact />
+
+        {tempoControl}
+
+        {mix && <PlaybackMix {...mix} metronomeButton={metronomeButton} />}
+
+        {hasExtraDrawerContent && (
           <button
+            ref={controlsBtnRef}
             type="button"
-            className={`${styles.tbBtn} ${styles.tbBtnPrimary} ${styles.mobilePlayBtn}`}
-            aria-label={t(running ? 'common.pause' : 'common.play')}
-            onClick={onPlayPause}
+            className={`${styles.tbBtn} ${styles.mobileExpandBtn}`}
+            aria-expanded={controlsOpen}
+            aria-controls={controlsOpen ? drawerId : undefined}
+            aria-label={controlsOpen ? t('tabStrip.hideBtn') : t('tabStrip.controlsBtn')}
+            onClick={() => setUncontrolledOpen((prev) => !prev)}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
-              {running ? 'pause' : 'play_arrow'}
-            </span>
-            <span className={styles.playLabel}>{t(running ? 'common.pause' : 'common.play')}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`${styles.tbBtn} ${styles.mobileIconBtn}`}
-            aria-disabled={!canStop}
-            aria-label={t('common.stop')}
-            onClick={() => {
-              if (canStop) onStop();
-            }}
-          >
-            <span className="material-symbols-outlined" aria-hidden="true">
-              stop
+              {controlsOpen ? 'expand_less' : 'tune'}
             </span>
           </button>
-
-          {readerControls && <GoToStartButton onClick={readerControls.onGoToStart} />}
-
-          <button
-            ref={loopButtonRef}
-            type="button"
-            className={`${styles.tbBtn} ${styles.mobileIconBtn}`}
-            aria-pressed={looping}
-            aria-disabled={loopDisabled || undefined}
-            aria-label={t(looping ? 'songs.loopOn' : 'common.loop')}
-            onClick={() => {
-              if (!loopDisabled) onToggleLoop();
-            }}
-          >
-            <span className="material-symbols-outlined" aria-hidden="true">
-              repeat
-            </span>
-          </button>
-
-          <CountInToggleButton countInBars={countInBars} onToggleCountIn={onToggleCountIn} compact />
-
-          {(!readerControls || isPhoneLandscape) && speedPill}
-
-          {hasExtraDrawerContent && (
-            <button
-              ref={controlsBtnRef}
-              type="button"
-              className={`${styles.tbBtn} ${styles.mobileExpandBtn}`}
-              aria-expanded={controlsOpen}
-              aria-controls={controlsOpen ? drawerId : undefined}
-              aria-label={controlsOpen ? t('tabStrip.hideBtn') : t('tabStrip.controlsBtn')}
-              onClick={() => setUncontrolledOpen((prev) => !prev)}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                {controlsOpen ? 'expand_less' : 'tune'}
-              </span>
-            </button>
-          )}
-        </div>
-
-        <div className={styles.mobileSubRow}>
-          {mix && <PlaybackMix {...mix} metronomeButton={metronomeButton} />}
-          {tempoInput}
-          {!isPhoneLandscape && readerControls && <ReaderRig {...readerControls} />}
-          {!isPhoneLandscape && readerControls && speedPill}
-          {showChordTab && onChordTabChange && (
-            <label className={styles.tbToggleLabel}>
-              <input
-                type="checkbox"
-                checked={Boolean(chordTabEnabled)}
-                onChange={(e) => onChordTabChange(e.target.checked)}
-              />
-              <span>{t('study.chordTab')}</span>
-            </label>
-          )}
-          {showHeatmap && onHeatmapChange && (
-            <label className={styles.tbToggleLabel}>
-              <input
-                type="checkbox"
-                checked={Boolean(heatmapEnabled)}
-                disabled={isPlaying}
-                onChange={(e) => onHeatmapChange(e.target.checked)}
-              />
-              <span>{t('study.heatmap')}</span>
-            </label>
-          )}
-        </div>
+        )}
       </div>
 
       {controlsOpen && (
         <div ref={drawerRef} id={drawerId} className={styles.mobileDrawer}>
           {isPhoneLandscape && readerControls && <ReaderRig {...readerControls} />}
-          <div className={styles.mobileDrawerRow}>
-            {tempoPresets && <StudyTempoPresetGroup {...tempoPresets} />}
-            {createExerciseAction}
-          </div>
+          {createExerciseAction && <div className={styles.mobileDrawerRow}>{createExerciseAction}</div>}
         </div>
       )}
     </div>

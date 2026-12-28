@@ -232,18 +232,24 @@ export function ChromaticTuner({
   useEffect(() => {
     const monoFromPoly = polySnapshot?.mono ?? null;
     const nextSample: LivePitchSample | null =
-      pitch.isListening && pitch.midiNote !== null
+      pitch.isListening && monoFromPoly !== null
         ? {
-            midiNote: pitch.midiNote,
+            midiNote: monoFromPoly.midiNote,
             cents:
-              monoFromPoly && monoFromPoly.matchedString >= 0
-                ? monoFromPoly.targetCents
-                : pitch.cents,
-            frequency: pitch.frequency,
-            matchedString: monoFromPoly ? monoFromPoly.matchedString : -1,
-            targetCents: monoFromPoly ? monoFromPoly.targetCents : pitch.cents,
+              monoFromPoly.matchedString >= 0 ? monoFromPoly.targetCents : monoFromPoly.cents,
+            frequency: monoFromPoly.frequency,
+            matchedString: monoFromPoly.matchedString,
+            targetCents: monoFromPoly.targetCents,
           }
-        : null;
+        : pitch.isListening && pitch.midiNote !== null
+          ? {
+              midiNote: pitch.midiNote,
+              cents: pitch.cents,
+              frequency: pitch.frequency,
+              matchedString: -1,
+              targetCents: pitch.cents,
+            }
+          : null;
     latestPitchRef.current = nextSample;
     latestPolyRef.current = pitch.isListening ? polySnapshot : null;
     const hasLivePoly = Boolean(polySnapshot?.strings.some((s) => s.active));

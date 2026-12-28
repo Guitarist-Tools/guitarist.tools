@@ -2,10 +2,11 @@
 //! wound-string inharmonicity compensation, and low-to-high harmonic de-collision.
 
 use crate::fft::{LowpassBiquad, SpectralBand};
-use crate::yin::YinDetector;
+use crate::yin::{YinDetector, match_nearest_target};
 use crate::{
-    ActiveTunerView, MAX_PARTIALS, MAX_STRINGS, PolyStringReading, PolyTunerSnapshot, StringTarget,
-    TunerMode, default_guitar_targets,
+    ActiveTunerView, MAX_PARTIALS, MAX_STRINGS, MonoPitchReading, PolyStringReading,
+    PolyTunerSnapshot, StringTarget, TunerMode, default_guitar_targets,
+    default_inharmonicity_b_for_hz, pitch_relative_to_a4,
 };
 
 const MIN_SIGNAL_RMS: f32 = 0.0022;
@@ -18,13 +19,18 @@ const EMA_ALPHA_FAST: f64 = 0.44;
 const POLY_HOLD_SECONDS: f64 = 0.90;
 const UNISON_MASK_CENTS: f64 = 35.0;
 const COLLISION_REL_TOL: f64 = 0.022; // ~38 cents between two spectral partials
+const MAX_LOWER_COLLISION_HARMONIC: f64 = 14.0;
 const PARTIAL_SNR_THRESHOLD: f64 = 2.6;
 const GHOST_RATIO_THRESHOLD: f64 = 1.40; // >= 2x predicted lower-string overtone power
-const GHOST_FREQ_DIVERGE_CENTS: f64 = 4.5;
+const GHOST_FREQ_DIVERGE_CENTS: f64 = 6.5;
 const K1_ANCHOR_MIN_HZ: f64 = 145.0;
 const K1_ANCHOR_CORRIDOR_CENTS: f64 = 18.0;
 const MID_DECAY_SPIKE_CENTS: f64 = 18.0;
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Compact per-partial classification flags stored in pre-allocated scratch buffer"
+)]
 #[derive(Clone, Copy, Default)]
 struct PartialObs {
     k: u32,
@@ -32,6 +38,8 @@ struct PartialObs {
     mag: f64,
     snr: f64,
     collides_lower: bool,
+    beats_lower_envelope: bool,
+    excess_ratio: f64,
     collides_other_target: bool,
     use_low: bool,
 }
@@ -39,6 +47,7 @@ struct PartialObs {
 #[derive(Clone, Copy, Default)]
 struct ActiveLowerModel {
     active: bool,
+    target_hz: f64,
     base_hz: f64,
     inharmonicity_b: f64,
     /// Estimated log-log spectral envelope `ln(mag) = intercept + slope * ln(k)`.
@@ -46,6 +55,7 @@ struct ActiveLowerModel {
     slope: f64,
     has_envelope: bool,
     partial_mags: [f64; MAX_PARTIALS + 1],
+    tail_mag: f64,
 }
 
 impl ActiveLowerModel {
@@ -53,8 +63,32 @@ impl ActiveLowerModel {
     fn predict_mag(&self, freq_hz: f64) -> f64 {
         let ratio = freq_hz / self.base_hz.max(1.0);
         let h_idx = ratio.round() as usize;
-        if (1..=MAX_PARTIALS).contains(&h_idx) && self.partial_mags[h_idx] > 0.0 {
-            return self.partial_mags[h_idx];
+        if (1..=MAX_PARTIALS).contains(&h_idx) {
+            if self.partial_mags[h_idx] > 0.0 {
+                return self.partial_mags[h_idx];
+            }
+            let lo = (1..h_idx).rev().find(|&k| self.partial_mags[k] > 0.0);
+            let hi = ((h_idx + 1)..=MAX_PARTIALS).find(|&k| self.partial_mags[k] > 0.0);
+            match (lo, hi) {
+                (Some(lk), Some(hk)) => {
+                    let t = (h_idx - lk) as f64 / (hk - lk) as f64;
+                    let linear = self.partial_mags[lk] * (1.0 - t) + self.partial_mags[hk] * t;
+                    if hk <= 6 && self.partial_mags[hk] > self.partial_mags[lk] {
+                        return linear.max(self.partial_mags[hk] * 0.92);
+                    }
+                    return linear;
+                }
+                (Some(lk), None) => {
+                    return self.partial_mags[lk] * (lk as f64 / h_idx as f64).powf(1.2);
+                }
+                (None, Some(hk)) => {
+                    return self.partial_mags[hk];
+                }
+                (None, None) => {}
+            }
+        }
+        if ratio > MAX_PARTIALS as f64 {
+            return self.tail_mag * ((MAX_PARTIALS as f64) / ratio).powi(3);
         }
         if self.has_envelope && ratio >= 1.0 {
             return (self.intercept + self.slope * ratio.ln()).exp();
@@ -127,12 +161,17 @@ pub struct PolyTuner {
     active_partials_scratch: Vec<PartialObs>,
     cand_freqs_scratch: Vec<f64>,
     weighted_f0_scratch: Vec<(f64, f64)>,
+    mono_partials_scratch: Vec<(u32, f64, f64)>,
 
     rms_acc_sq: f64,
     peak_acc: f32,
     rms_acc_n: usize,
     prev_win_rms: f32,
     active_signal_samples: usize,
+    since_attack_samples: usize,
+    mono_tracked_midi: i32,
+    mono_tracked_b: f64,
+    mono_b_initialized: bool,
     poly_hold_sec: f64,
     poly_confirm_hops: u8,
     current_view: ActiveTunerView,
@@ -182,11 +221,16 @@ impl PolyTuner {
             active_partials_scratch: Vec::with_capacity(MAX_PARTIALS * 2),
             cand_freqs_scratch: Vec::with_capacity(64),
             weighted_f0_scratch: Vec::with_capacity(MAX_PARTIALS * 2),
+            mono_partials_scratch: Vec::with_capacity(12),
             rms_acc_sq: 0.0,
             peak_acc: 0.0,
             rms_acc_n: 0,
             prev_win_rms: 0.0,
             active_signal_samples: 0,
+            since_attack_samples: 0,
+            mono_tracked_midi: -1,
+            mono_tracked_b: 0.0,
+            mono_b_initialized: false,
             poly_hold_sec: 0.0,
             poly_confirm_hops: 0,
             current_view: ActiveTunerView::Poly,
@@ -243,6 +287,9 @@ impl PolyTuner {
         for slot in &mut self.smooth {
             *slot = StringSmoothState::default();
         }
+        self.mono_tracked_midi = -1;
+        self.mono_tracked_b = 0.0;
+        self.mono_b_initialized = false;
         self.current_view = match mode {
             TunerMode::Chromatic => ActiveTunerView::Chromatic,
             TunerMode::Auto | TunerMode::Poly => ActiveTunerView::Poly,
@@ -289,6 +336,10 @@ impl PolyTuner {
         self.rms_acc_n = 0;
         self.prev_win_rms = 0.0;
         self.active_signal_samples = 0;
+        self.since_attack_samples = 0;
+        self.mono_tracked_midi = -1;
+        self.mono_tracked_b = 0.0;
+        self.mono_b_initialized = false;
         self.poly_hold_sec = 0.0;
         self.poly_confirm_hops = 0;
         for s in &mut self.smooth {
@@ -377,6 +428,10 @@ impl PolyTuner {
             self.low_band.invalidate_phase();
             self.prev_win_rms = 0.0;
             self.active_signal_samples = 0;
+            self.since_attack_samples = 0;
+            self.mono_tracked_midi = -1;
+            self.mono_tracked_b = 0.0;
+            self.mono_b_initialized = false;
             self.poly_confirm_hops = 0;
             self.snapshot.mono = None;
             for (i, reading) in self.snapshot.strings.iter_mut().enumerate() {
@@ -400,13 +455,12 @@ impl PolyTuner {
         // Advance both spectral bands and run YIN in parallel.
         self.full_band.compute();
         self.low_band.compute();
-        let mono = self.yin.detect(
+        let raw_mono = self.yin.detect(
             &self.mono_ordered,
             MIN_SIGNAL_RMS,
             self.a4_hz,
             &self.targets,
         );
-        self.snapshot.mono = mono;
 
         // Solve configured strings in ascending target_hz order with harmonic peeling.
         for model in &mut self.lower_models {
@@ -431,8 +485,31 @@ impl PolyTuner {
         let just_settled =
             prev_active_samples < settled_samples && self.active_signal_samples >= settled_samples;
 
+        let is_reattack =
+            self.prev_win_rms > 0.0 && win_rms > self.prev_win_rms * 2.2 && win_rms > 0.015;
+        if is_reattack {
+            self.since_attack_samples = 0;
+        } else {
+            self.since_attack_samples = self.since_attack_samples.saturating_add(self.hop_samples);
+        }
+        let low_settled = self.active_signal_samples >= settled_samples
+            && self.since_attack_samples >= (settled_samples * 3) / 4;
+
         let is_fresh_attack = win_rms > self.prev_win_rms * 1.35;
         self.prev_win_rms = win_rms;
+
+        let mono = raw_mono.map(|m| self.refine_mono_reading(m, global_max_mag, low_settled));
+        self.snapshot.mono = mono;
+
+        let has_bass_target = self
+            .sorted_indices
+            .first()
+            .is_some_and(|&idx| self.targets[idx].target_hz < K1_ANCHOR_MIN_HZ);
+        let band_settled = if has_bass_target {
+            low_settled
+        } else {
+            self.active_signal_samples >= self.full_band.win_size
+        };
 
         let sorted_len = self.sorted_indices.len();
         for pos in 0..sorted_len {
@@ -445,6 +522,7 @@ impl PolyTuner {
                 global_max_mag,
                 just_settled,
                 is_fresh_attack,
+                band_settled,
             );
             if reading.active {
                 active_count += 1;
@@ -495,6 +573,161 @@ impl PolyTuner {
 
     #[expect(
         clippy::too_many_lines,
+        reason = "Cohesive monophonic harmonic stiffness estimator and perceptual pitch refiner"
+    )]
+    fn refine_mono_reading(
+        &mut self,
+        raw_mono: MonoPitchReading,
+        global_max_mag: f64,
+        low_settled: bool,
+    ) -> MonoPitchReading {
+        let (ref_hz, b_prior) = usize::try_from(raw_mono.matched_string)
+            .ok()
+            .and_then(|idx| self.targets.get(idx))
+            .map_or_else(
+                || {
+                    (
+                        raw_mono.frequency,
+                        default_inharmonicity_b_for_hz(raw_mono.frequency),
+                    )
+                },
+                |t| (t.target_hz, t.inharmonicity_b),
+            );
+
+        if raw_mono.midi_note != self.mono_tracked_midi {
+            self.mono_tracked_midi = raw_mono.midi_note;
+            self.mono_tracked_b = b_prior;
+            self.mono_b_initialized = false;
+        }
+
+        let k_ref = StringTarget::perceptual_k_ref(ref_hz);
+        let b_search = self.mono_tracked_b;
+
+        self.mono_partials_scratch.clear();
+        let mut max_mag = 0.0_f64;
+        for k in 1..=10u32 {
+            let kf = f64::from(k);
+            let stretch = ((1.0 + b_search * kf * kf) / (1.0 + b_search * k_ref * k_ref)).sqrt();
+            let pred_hz = kf * raw_mono.frequency * stretch;
+            if !low_settled && pred_hz < 160.0 {
+                continue;
+            }
+            let use_low = low_settled && self.prefer_low_band(pred_hz);
+            let band = if use_low {
+                &self.low_band
+            } else {
+                &self.full_band
+            };
+            if pred_hz >= band.sample_rate * 0.44 {
+                break;
+            }
+            let half_bw = (pred_hz * 0.022).max(band.bin_hz * 1.5);
+            let Some((_, inst_hz, mag)) =
+                band.peak_in_range(pred_hz - half_bw, pred_hz + half_bw, false)
+            else {
+                continue;
+            };
+            let floor = Self::local_noise_floor(band, pred_hz, global_max_mag);
+            let snr = mag / floor.max(1e-7);
+            if snr >= PARTIAL_SNR_THRESHOLD && (1200.0 * (inst_hz / pred_hz).log2()).abs() <= 32.0 {
+                if mag > max_mag {
+                    max_mag = mag;
+                }
+                self.mono_partials_scratch.push((k, inst_hz, mag));
+            }
+        }
+
+        if max_mag <= 1e-9 || self.mono_partials_scratch.is_empty() {
+            return raw_mono;
+        }
+        let mag_cutoff = max_mag * 0.06;
+        self.mono_partials_scratch
+            .retain(|&(_, _, mag)| mag >= mag_cutoff);
+        if self.mono_partials_scratch.is_empty() {
+            return raw_mono;
+        }
+
+        let f_est = if self.mono_partials_scratch.len() == 1 && self.mono_partials_scratch[0].0 == 1
+        {
+            self.mono_partials_scratch[0].1
+        } else {
+            if low_settled && self.mono_partials_scratch.len() >= 3 {
+                let mut sw = 0.0_f64;
+                let mut sx = 0.0_f64;
+                let mut sy = 0.0_f64;
+                let mut sxx = 0.0_f64;
+                let mut sxy = 0.0_f64;
+                let mut min_k = u32::MAX;
+                let mut max_k = 0u32;
+                for &(k, inst_hz, mag) in &self.mono_partials_scratch {
+                    let kf = f64::from(k);
+                    let w = mag / max_mag;
+                    let x = kf * kf;
+                    let y = (inst_hz / kf).powi(2);
+                    sw += w;
+                    sx += w * x;
+                    sy += w * y;
+                    sxx += w * x * x;
+                    sxy += w * x * y;
+                    if k < min_k {
+                        min_k = k;
+                    }
+                    if k > max_k {
+                        max_k = k;
+                    }
+                }
+                let span_k2 = max_k
+                    .saturating_mul(max_k)
+                    .saturating_sub(min_k.saturating_mul(min_k));
+                let det = sw * sxx - sx.powi(2);
+                if span_k2 >= 15 && det > 1e-6 {
+                    let a0 = (sy * sxx - sx * sxy) / det;
+                    let a1 = (sw * sxy - sx * sy) / det;
+                    if a0 > 100.0 {
+                        let b_ols = (a1 / a0).clamp(0.0, 0.0015);
+                        let w_data = (f64::from(span_k2) / 14.0).powi(2);
+                        let b_ridge = (w_data * b_ols + b_prior) / (w_data + 1.0);
+                        if self.mono_b_initialized {
+                            self.mono_tracked_b = self.mono_tracked_b * 0.75 + b_ridge * 0.25;
+                        } else {
+                            self.mono_tracked_b = b_ridge;
+                            self.mono_b_initialized = true;
+                        }
+                    }
+                }
+            }
+
+            let active_b = self.mono_tracked_b;
+            self.weighted_f0_scratch.clear();
+            for &(k, inst_hz, mag) in &self.mono_partials_scratch {
+                let kf = f64::from(k);
+                let fp = (inst_hz / kf)
+                    * ((1.0 + active_b * k_ref * k_ref) / (1.0 + active_b * kf * kf)).sqrt();
+                let w = (mag / max_mag).sqrt();
+                self.weighted_f0_scratch.push((fp, w));
+            }
+            weighted_trimmed_mean(&mut self.weighted_f0_scratch, raw_mono.frequency)
+        };
+
+        if !f_est.is_finite() || (1200.0 * (f_est / raw_mono.frequency).log2()).abs() > 45.0 {
+            return raw_mono;
+        }
+
+        let (midi_note, cents, _) = pitch_relative_to_a4(f_est, self.a4_hz);
+        let (matched_string, target_cents) = match_nearest_target(f_est, cents, &self.targets);
+        MonoPitchReading {
+            midi_note,
+            frequency: (f_est * 100.0).round() / 100.0,
+            cents: (cents * 100.0).round() / 100.0,
+            clarity: raw_mono.clarity,
+            matched_string,
+            target_cents: (target_cents * 100.0).round() / 100.0,
+        }
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        clippy::too_many_lines,
         reason = "Cohesive single-string harmonic comb, ghost-suppression, and peeling step"
     )]
     fn evaluate_string(
@@ -505,7 +738,33 @@ impl PolyTuner {
         global_max_mag: f64,
         just_settled: bool,
         is_fresh_attack: bool,
+        band_settled: bool,
     ) -> PolyStringReading {
+        if !band_settled {
+            let prev = &mut self.smooth[s_idx];
+            if prev.active && prev.hold_frames < 18 {
+                prev.hold_frames = prev.hold_frames.saturating_add(1);
+                let coast_hz = prev.freq_hz;
+                let cents = (1200.0 * (coast_hz / target.target_hz).log2()) as f32;
+                return PolyStringReading {
+                    active: true,
+                    cents: (cents * 100.0).round() / 100.0,
+                    frequency: (coast_hz * 100.0).round() / 100.0,
+                    confidence: prev.last_confidence,
+                    level: prev.last_level,
+                    masked: self.unison_masked[s_idx],
+                };
+            }
+            return PolyStringReading {
+                active: false,
+                cents: 0.0,
+                frequency: 0.0,
+                confidence: 0.0,
+                level: 0.0,
+                masked: self.unison_masked[s_idx],
+            };
+        }
+
         let capture_ratio = 2.0_f64.powf(f64::from(target.capture_cents) / 1200.0);
         let lo_f0 = target.target_hz / capture_ratio;
         let hi_f0 = target.target_hz * capture_ratio;
@@ -522,10 +781,35 @@ impl PolyTuner {
                 &self.full_band
             };
             let raw_min = (global_max_mag * 0.03).max(0.0004);
+            let mut lower_k1_pred = 0.0_f64;
+            for lower in self.lower_models.iter().take(sorted_pos) {
+                if !lower.active {
+                    continue;
+                }
+                let h_int = (target.target_hz / lower.base_hz).round();
+                if (1.0..=MAX_LOWER_COLLISION_HARMONIC).contains(&h_int) {
+                    let l_hz = StringTarget {
+                        target_hz: lower.target_hz,
+                        inharmonicity_b: lower.inharmonicity_b,
+                        capture_cents: 75.0,
+                    }
+                    .stretched_partial_hz(lower.base_hz, h_int as u32);
+                    if (target.target_hz - l_hz).abs() / target.target_hz.max(1.0)
+                        <= COLLISION_REL_TOL
+                    {
+                        lower_k1_pred += lower.predict_mag(l_hz);
+                    }
+                }
+            }
+            let min_k1_anchor = raw_min.max(lower_k1_pred * 1.35);
             let k1_anchor_f0 = band1
-                .peak_in_range(lo_f0, hi_f0, false)
-                .filter(|&(_, _, m)| m >= raw_min)
-                .map(|(_, f, _)| f);
+                .peak_in_range(
+                    target.stretched_partial_hz(lo_f0, 1),
+                    target.stretched_partial_hz(hi_f0, 1),
+                    false,
+                )
+                .filter(|&(_, _, m)| m >= min_k1_anchor)
+                .map(|(_, f, _)| target.fundamental_from_partial(f, 1));
             if let Some(anchor_hz) = k1_anchor_f0 {
                 let corridor = 2.0_f64.powf(K1_ANCHOR_CORRIDOR_CENTS / 1200.0);
                 let c_lo = (anchor_hz / corridor).max(lo_f0);
@@ -593,11 +877,13 @@ impl PolyTuner {
 
         // Gather partial observations around the winning fundamental estimate.
         self.active_partials_scratch.clear();
+        let mut uncollided_slots = 0usize;
         let mut uncollided_count = 0usize;
+        let mut max_uncollided_snr = 0.0_f64;
         let mut clean_target_count = 0usize;
         let mut total_energy = 0.0_f64;
         let mut uncollided_energy = 0.0_f64;
-        let mut strong_ghost_evidence = 0usize;
+        let mut envelope_ghost_evidence = 0usize;
         let mut has_lower_collision = false;
         let mut raw_k1_mag = 0.0_f64;
         let mut raw_k2_mag = 0.0_f64;
@@ -613,6 +899,44 @@ impl PolyTuner {
             if expected_hz >= band.sample_rate * 0.45 {
                 break;
             }
+            // Check collisions against already-solved active lower strings BEFORE peak_in_range
+            // so silent uncollided slots (e.g. A#3 k=5..8, D#4 k=4..8 on solo bass plucks) are counted.
+            let mut collides_lower = false;
+            let mut sum_pred_sq = 0.0_f64;
+            let mut sum_pred_linear = 0.0_f64;
+            let mut lower_partial_hzs = [0.0_f64; MAX_STRINGS];
+            let mut lower_partial_count = 0usize;
+            for lower in self.lower_models.iter().take(sorted_pos) {
+                if !lower.active {
+                    continue;
+                }
+                let h_f = expected_hz / lower.base_hz;
+                let h_int = h_f.round();
+                if (1.0..=MAX_LOWER_COLLISION_HARMONIC).contains(&h_int) {
+                    let h_u32 = h_int as u32;
+                    let lower_partial_hz = StringTarget {
+                        target_hz: lower.target_hz,
+                        inharmonicity_b: lower.inharmonicity_b,
+                        capture_cents: 75.0,
+                    }
+                    .stretched_partial_hz(lower.base_hz, h_u32);
+                    let rel_diff = (expected_hz - lower_partial_hz).abs() / expected_hz.max(1.0);
+                    if rel_diff <= COLLISION_REL_TOL {
+                        collides_lower = true;
+                        has_lower_collision = true;
+                        let pred = lower.predict_mag(lower_partial_hz);
+                        sum_pred_sq += pred * pred;
+                        sum_pred_linear += pred;
+                        if lower_partial_count < lower_partial_hzs.len() {
+                            lower_partial_hzs[lower_partial_count] = lower_partial_hz;
+                            lower_partial_count += 1;
+                        }
+                    }
+                }
+            }
+            if !collides_lower && expected_hz <= 1750.0 {
+                uncollided_slots += 1;
+            }
             let win_bin_hz = band.sample_rate / band.win_size as f64;
             let half_bw = (expected_hz * 0.016).max(band.bin_hz * 1.1);
             let Some((_, raw_inst_hz, raw_mag)) =
@@ -623,7 +947,7 @@ impl PolyTuner {
             let floor = Self::local_noise_floor(band, expected_hz, global_max_mag);
             let snr_raw = raw_mag / floor.max(1e-7);
             if snr_raw >= PARTIAL_SNR_THRESHOLD
-                && (1200.0 * (raw_inst_hz / expected_hz).log2()).abs() <= 30.0
+                && (1200.0 * (raw_inst_hz / expected_hz).log2()).abs() <= 15.0
             {
                 if k == 1 && raw_mag > raw_k1_mag {
                     raw_k1_mag = raw_mag;
@@ -637,48 +961,29 @@ impl PolyTuner {
             let collides_other_target =
                 self.partial_collides_other_target(s_idx, expected_hz, win_bin_hz);
 
-            // Check collisions against any already-solved active lower strings in quadrature.
-            let mut collides_lower = false;
-            let mut sum_pred_sq = 0.0_f64;
             let mut min_freq_div_cents = f64::INFINITY;
-            for lower in self.lower_models.iter().take(sorted_pos) {
-                if !lower.active {
-                    continue;
-                }
-                let h_f = expected_hz / lower.base_hz;
-                let h_int = h_f.round();
-                if (1.0..=16.0).contains(&h_int) {
-                    let h_u32 = h_int as u32;
-                    let lower_partial_hz = StringTarget {
-                        target_hz: lower.base_hz,
-                        inharmonicity_b: lower.inharmonicity_b,
-                        capture_cents: 75.0,
-                    }
-                    .stretched_partial_hz(lower.base_hz, h_u32);
-                    let rel_diff = (expected_hz - lower_partial_hz).abs() / expected_hz.max(1.0);
-                    if rel_diff <= COLLISION_REL_TOL {
-                        collides_lower = true;
-                        has_lower_collision = true;
-                        let pred = lower.predict_mag(lower_partial_hz);
-                        sum_pred_sq += pred * pred;
-                        let div_c = (1200.0 * (raw_inst_hz / lower_partial_hz).log2()).abs();
-                        if div_c < min_freq_div_cents {
-                            min_freq_div_cents = div_c;
-                        }
-                    }
+            for &lower_partial_hz in &lower_partial_hzs[..lower_partial_count] {
+                let div_c = (1200.0 * (raw_inst_hz / lower_partial_hz).log2()).abs();
+                if div_c < min_freq_div_cents {
+                    min_freq_div_cents = div_c;
                 }
             }
             let predicted_lower = sum_pred_sq.sqrt();
+            let envelope_floor =
+                (sum_pred_linear * 1.18).max(predicted_lower * GHOST_RATIO_THRESHOLD);
 
             if collides_lower {
-                // Overtone ghost guard: either raw magnitude strongly exceeds the quadrature
-                // predicted lower-string overtone power, or its instantaneous frequency diverges.
-                let beats_envelope =
-                    predicted_lower <= 1e-7 || raw_mag >= predicted_lower * GHOST_RATIO_THRESHOLD;
+                // Overtone ghost guard: either raw magnitude strongly exceeds the coherent
+                // constructive-beating lower-string overtone envelope, or its instantaneous frequency diverges.
+                let beats_envelope = predicted_lower <= 1e-7 || raw_mag >= envelope_floor;
                 let beats_freq = min_freq_div_cents >= GHOST_FREQ_DIVERGE_CENTS
-                    && snr_res >= PARTIAL_SNR_THRESHOLD;
-                if (beats_envelope && snr_raw >= PARTIAL_SNR_THRESHOLD) || beats_freq {
-                    strong_ghost_evidence += 1;
+                    && snr_res >= PARTIAL_SNR_THRESHOLD
+                    && raw_mag >= sum_pred_linear * 0.98;
+                let is_env_beat = beats_envelope && snr_raw >= PARTIAL_SNR_THRESHOLD;
+                if is_env_beat || beats_freq {
+                    if is_env_beat {
+                        envelope_ghost_evidence += 1;
+                    }
                     total_energy += raw_mag;
                     if !collides_other_target {
                         clean_target_count += 1;
@@ -689,12 +994,19 @@ impl PolyTuner {
                         mag: raw_mag,
                         snr: snr_raw,
                         collides_lower: true,
+                        beats_lower_envelope: is_env_beat,
+                        excess_ratio: raw_mag / envelope_floor.max(1e-7),
                         collides_other_target,
                         use_low,
                     });
                 }
-            } else if snr_res >= PARTIAL_SNR_THRESHOLD {
+            } else if snr_res >= PARTIAL_SNR_THRESHOLD
+                && (1200.0 * (res_inst_hz / expected_hz).log2()).abs() <= 18.0
+            {
                 uncollided_count += 1;
+                if snr_res > max_uncollided_snr {
+                    max_uncollided_snr = snr_res;
+                }
                 uncollided_energy += raw_mag;
                 total_energy += raw_mag;
                 if !collides_other_target {
@@ -706,6 +1018,8 @@ impl PolyTuner {
                     mag: raw_mag,
                     snr: snr_res,
                     collides_lower: false,
+                    beats_lower_envelope: true,
+                    excess_ratio: 2.0,
                     collides_other_target,
                     use_low,
                 });
@@ -725,10 +1039,15 @@ impl PolyTuner {
         let active = if !has_raw_anchor {
             false
         } else if has_lower_collision && uncollided_count == 0 {
-            strong_ghost_evidence >= 1 && total_energy >= min_energy * 1.4
+            uncollided_slots <= 1
+                && envelope_ghost_evidence >= 2
+                && total_energy >= min_energy * 1.4
         } else if has_lower_collision {
-            (uncollided_count >= 2 && uncollided_energy >= min_energy * 1.1)
-                || (strong_ghost_evidence >= 1 && total_energy >= min_energy * 1.2)
+            (uncollided_count >= 2 && uncollided_energy >= min_energy)
+                || (uncollided_count == 1
+                    && max_uncollided_snr >= 4.2
+                    && uncollided_energy >= min_energy * 0.65)
+                || (envelope_ghost_evidence >= 2 && total_energy >= min_energy * 1.2)
         } else {
             !self.active_partials_scratch.is_empty() && total_energy >= min_energy
         };
@@ -781,6 +1100,9 @@ impl PolyTuner {
             if prefer_uncollided && obs.collides_lower {
                 continue;
             }
+            if has_lower_collision && !prefer_uncollided && !obs.beats_lower_envelope {
+                continue;
+            }
             let f0_est = target.fundamental_from_partial(obs.inst_hz, obs.k);
             if f0_est >= eff_lo_f0 && f0_est <= eff_hi_f0 {
                 let band = if obs.use_low {
@@ -790,7 +1112,12 @@ impl PolyTuner {
                 };
                 let cycles = obs.inst_hz * (band.win_size as f64) / band.sample_rate;
                 let cycle_factor = (cycles / 16.0).clamp(0.15, 1.0).powi(2);
-                let w = cycle_factor * obs.snr.min(24.0) * obs.mag.sqrt()
+                let excess_w = if obs.collides_lower {
+                    (obs.excess_ratio - 0.85).clamp(0.15, 2.5)
+                } else {
+                    1.0
+                };
+                let w = excess_w * cycle_factor * obs.snr.min(24.0) * obs.mag.sqrt()
                     / (1.0 + 0.08 * f64::from(obs.k - 1));
                 self.weighted_f0_scratch.push((f0_est, w));
             }
@@ -798,6 +1125,9 @@ impl PolyTuner {
         if self.weighted_f0_scratch.is_empty() {
             for obs in &self.active_partials_scratch {
                 if prefer_uncollided && obs.collides_lower {
+                    continue;
+                }
+                if has_lower_collision && !prefer_uncollided && !obs.beats_lower_envelope {
                     continue;
                 }
                 let f0_est = target.fundamental_from_partial(obs.inst_hz, obs.k);
@@ -809,14 +1139,107 @@ impl PolyTuner {
                     };
                     let cycles = obs.inst_hz * (band.win_size as f64) / band.sample_rate;
                     let cycle_factor = (cycles / 16.0).clamp(0.15, 1.0).powi(2);
-                    let w = cycle_factor * obs.snr.min(24.0) * obs.mag.sqrt()
+                    let excess_w = if obs.collides_lower {
+                        (obs.excess_ratio - 0.85).clamp(0.15, 2.5)
+                    } else {
+                        1.0
+                    };
+                    let w = excess_w * cycle_factor * obs.snr.min(24.0) * obs.mag.sqrt()
                         / (1.0 + 0.08 * f64::from(obs.k - 1));
                     self.weighted_f0_scratch.push((f0_est, w));
                 }
             }
         }
 
+        if self.weighted_f0_scratch.is_empty() {
+            return PolyStringReading {
+                active: false,
+                cents: 0.0,
+                frequency: 0.0,
+                confidence: 0.0,
+                level: 0.0,
+                masked: self.unison_masked[s_idx],
+            };
+        }
+
         let refined_hz = weighted_trimmed_mean(&mut self.weighted_f0_scratch, best_f0);
+        let is_mid_treble = target.target_hz >= K1_ANCHOR_MIN_HZ;
+
+        // Build lower-string overtone model from non-colliding partials first, then peel ONLY
+        // this string's expected energy on colliding bins so upper strings aren't erased.
+        let mut model = ActiveLowerModel {
+            active: true,
+            target_hz: target.target_hz,
+            base_hz: refined_hz,
+            inharmonicity_b: target.inharmonicity_b,
+            ..ActiveLowerModel::default()
+        };
+        let mut acc_log_order = 0.0_f64;
+        let mut acc_log_amp = 0.0_f64;
+        let mut acc_order_sq = 0.0_f64;
+        let mut acc_cross = 0.0_f64;
+        let mut fit_n = 0.0_f64;
+
+        for obs in &self.active_partials_scratch {
+            if !obs.collides_other_target && (obs.k as usize) <= MAX_PARTIALS {
+                model.partial_mags[obs.k as usize] = obs.mag;
+            }
+            if !obs.collides_lower && !obs.collides_other_target && obs.mag > 1e-7 {
+                let ord = f64::from(obs.k).ln();
+                let amp = obs.mag.ln();
+                acc_log_order += ord;
+                acc_log_amp += amp;
+                acc_order_sq += ord * ord;
+                acc_cross += ord * amp;
+                fit_n += 1.0;
+            }
+        }
+        if fit_n >= 2.0 {
+            let denom = fit_n * acc_order_sq - acc_log_order.powi(2);
+            if denom.abs() > 1e-6 {
+                let slope =
+                    ((fit_n * acc_cross - acc_log_order * acc_log_amp) / denom).clamp(-2.5, 0.2);
+                let intercept = (acc_log_amp - slope * acc_log_order) / fit_n;
+                model.slope = slope;
+                model.intercept = intercept;
+                model.has_envelope = true;
+            }
+        }
+        let mut tail_sum = 0.0_f64;
+        let mut tail_cnt = 0usize;
+        for &m in &model.partial_mags[6..=MAX_PARTIALS] {
+            if m > 0.0 {
+                tail_sum += m;
+                tail_cnt += 1;
+            }
+        }
+        model.tail_mag = if tail_cnt > 0 {
+            tail_sum / tail_cnt as f64
+        } else if let Some((last_k, last_mag)) = (1..=MAX_PARTIALS)
+            .rev()
+            .map(|k| (k, model.partial_mags[k]))
+            .find(|&(_, m)| m > 0.0)
+        {
+            last_mag * (last_k as f64 / MAX_PARTIALS as f64).powf(1.4)
+        } else if model.has_envelope {
+            (model.intercept + model.slope * (MAX_PARTIALS as f64).ln()).exp()
+        } else {
+            0.0
+        };
+        for obs in &self.active_partials_scratch {
+            let p_hz = target.stretched_partial_hz(refined_hz, obs.k);
+            let peel_mag = if obs.collides_other_target && model.has_envelope {
+                model.predict_mag(p_hz).min(obs.mag)
+            } else {
+                obs.mag
+            };
+            if obs.use_low {
+                self.low_band.subtract_hann_lobe_power(p_hz, peel_mag);
+            }
+            self.full_band.subtract_hann_lobe_power(p_hz, peel_mag);
+        }
+        self.lower_models[sorted_pos] = model;
+
         let smoothed = &mut self.smooth[s_idx];
         let has_warm_state = smoothed.active
             || (!is_fresh_attack && smoothed.freq_hz > 0.0 && smoothed.hold_frames <= 16);
@@ -825,7 +1248,6 @@ impl PolyTuner {
         } else {
             0.0
         };
-        let is_mid_treble = target.target_hz >= K1_ANCHOR_MIN_HZ;
         // Mid-decay harmonic spike guard: during sustained chord decay on mid/treble strings,
         // sudden >18c jumps on a settled string are transient beating/overtone spikes — coast briefly.
         if is_mid_treble
@@ -893,59 +1315,6 @@ impl PolyTuner {
         smoothed.hold_frames = 0;
         smoothed.last_level = level;
         smoothed.last_confidence = confidence;
-
-        // Build lower-string overtone model from non-colliding partials first, then peel ONLY
-        // this string's expected energy on colliding bins so upper strings aren't erased.
-        let mut model = ActiveLowerModel {
-            active: true,
-            base_hz: refined_hz,
-            inharmonicity_b: target.inharmonicity_b,
-            ..ActiveLowerModel::default()
-        };
-        let mut acc_log_order = 0.0_f64;
-        let mut acc_log_amp = 0.0_f64;
-        let mut acc_order_sq = 0.0_f64;
-        let mut acc_cross = 0.0_f64;
-        let mut fit_n = 0.0_f64;
-
-        for obs in &self.active_partials_scratch {
-            if !obs.collides_other_target && (obs.k as usize) <= MAX_PARTIALS {
-                model.partial_mags[obs.k as usize] = obs.mag;
-            }
-            if !obs.collides_lower && !obs.collides_other_target && obs.mag > 1e-7 {
-                let ord = f64::from(obs.k).ln();
-                let amp = obs.mag.ln();
-                acc_log_order += ord;
-                acc_log_amp += amp;
-                acc_order_sq += ord * ord;
-                acc_cross += ord * amp;
-                fit_n += 1.0;
-            }
-        }
-        if fit_n >= 2.0 {
-            let denom = fit_n * acc_order_sq - acc_log_order.powi(2);
-            if denom.abs() > 1e-6 {
-                let slope =
-                    ((fit_n * acc_cross - acc_log_order * acc_log_amp) / denom).clamp(-2.5, 0.2);
-                let intercept = (acc_log_amp - slope * acc_log_order) / fit_n;
-                model.slope = slope;
-                model.intercept = intercept;
-                model.has_envelope = true;
-            }
-        }
-        for obs in &self.active_partials_scratch {
-            let p_hz = target.stretched_partial_hz(refined_hz, obs.k);
-            let peel_mag = if obs.collides_other_target && model.has_envelope {
-                model.predict_mag(p_hz).min(obs.mag)
-            } else {
-                obs.mag
-            };
-            if obs.use_low {
-                self.low_band.subtract_hann_lobe_power(p_hz, peel_mag);
-            }
-            self.full_band.subtract_hann_lobe_power(p_hz, peel_mag);
-        }
-        self.lower_models[sorted_pos] = model;
 
         let cents = (1200.0 * (smooth_hz / target.target_hz).log2()) as f32;
         PolyStringReading {

@@ -144,9 +144,9 @@ impl YinDetector {
             return None;
         }
 
-        // Refine high-frequency lags (< 72 decimated samples, i.e. > ~222 Hz) on the undecimated
+        // Refine lags (< 320 decimated samples, i.e. down to ~50 Hz) on the undecimated
         // full-rate signal for sub-0.1¢ precision.
-        let frequency = if self.decim_factor > 1 && better_tau < 72.0 {
+        let frequency = if self.decim_factor > 1 && better_tau < 320.0 {
             self.sample_rate
                 / refine_high_freq_lag(
                     samples,
@@ -198,7 +198,7 @@ impl YinDetector {
     }
 }
 
-fn match_nearest_target(
+pub fn match_nearest_target(
     frequency: f64,
     fallback_cents: f64,
     targets: &[StringTarget],
@@ -242,7 +242,7 @@ fn refine_high_freq_lag(
     decim_factor: usize,
     diff: &mut Vec<f64>,
 ) -> f64 {
-    let raw_half = (samples.len() / 2).min(2048);
+    let raw_half = samples.len() / 2;
     let center = approx_raw_tau.round() as usize;
     let radius = (decim_factor + 1).max(2);
     let lo = center.saturating_sub(radius).max(2);

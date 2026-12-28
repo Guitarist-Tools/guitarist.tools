@@ -16,7 +16,7 @@ fn add_string_wave(
     buf: &mut [f32],
     sr: f64,
     f0_hz: f64,
-    inharmonicity_b: f64,
+    target: StringTarget,
     amp: f64,
     phase_offset: f64,
     harm_amps: &[f64],
@@ -25,10 +25,10 @@ fn add_string_wave(
         let t = i as f64 / sr;
         let mut s = 0.0_f64;
         for (idx, &h_amp) in harm_amps.iter().enumerate() {
-            let k = (idx + 1) as f64;
-            let fk = k * f0_hz * (1.0 + inharmonicity_b * k * k).sqrt();
+            let k = (idx + 1) as u32;
+            let fk = target.stretched_partial_hz(f0_hz, k);
             if fk < sr * 0.45 {
-                s += h_amp * (TAU * fk * t + phase_offset * k).sin();
+                s += h_amp * (TAU * fk * t + phase_offset * f64::from(k)).sin();
             }
         }
         *sample += (amp * s) as f32;
@@ -62,15 +62,7 @@ fn detects_6_string_strum_within_sub_cent_accuracy() {
     let harm_profile = [1.0, 0.65, 0.42, 0.30, 0.22, 0.16, 0.12, 0.09];
     for (idx, (&t, &dc)) in targets.iter().zip(&detune_cents).enumerate() {
         let f0 = t.target_hz * 2.0_f64.powf(dc / 1200.0);
-        add_string_wave(
-            &mut pcm,
-            sr,
-            f0,
-            t.inharmonicity_b,
-            0.14,
-            idx as f64 * 0.73,
-            &harm_profile,
-        );
+        add_string_wave(&mut pcm, sr, f0, t, 0.14, idx as f64 * 0.73, &harm_profile);
     }
 
     let mut tuner = PolyTuner::new(sr);
@@ -110,7 +102,7 @@ fn single_low_e_pluck_does_not_ghost_upper_strings_and_focuses_chromatic() {
         &mut pcm,
         sr,
         targets[0].target_hz,
-        0.0,
+        targets[0],
         0.28,
         0.0,
         &harm_profile,
@@ -156,15 +148,7 @@ fn detects_8_and_10_string_guitar_and_7_string_bass_with_inharmonicity() {
     let bass_harms = [0.35, 1.0, 0.85, 0.55, 0.35, 0.22, 0.14, 0.10];
     for (idx, (&t, &dc)) in targets.iter().zip(&bass7_detune).enumerate() {
         let f0 = t.target_hz * 2.0_f64.powf(dc / 1200.0);
-        add_string_wave(
-            &mut pcm,
-            sr,
-            f0,
-            t.inharmonicity_b,
-            0.12,
-            idx as f64 * 0.91,
-            &bass_harms,
-        );
+        add_string_wave(&mut pcm, sr, f0, t, 0.12, idx as f64 * 0.91, &bass_harms);
     }
 
     let mut tuner = PolyTuner::new(sr);
@@ -189,15 +173,7 @@ fn detects_8_and_10_string_guitar_and_7_string_bass_with_inharmonicity() {
     // Isolated F#0 pluck for fine tuning should lock tightly (< 0.5c).
     let mut fs0_pcm = vec![0.0_f32; n];
     let fs0_hz = targets[0].target_hz * 2.0_f64.powf(bass7_detune[0] / 1200.0);
-    add_string_wave(
-        &mut fs0_pcm,
-        sr,
-        fs0_hz,
-        targets[0].inharmonicity_b,
-        0.22,
-        0.0,
-        &bass_harms,
-    );
+    add_string_wave(&mut fs0_pcm, sr, fs0_hz, targets[0], 0.22, 0.0, &bass_harms);
     tuner.reset();
     let fs0_snap = run_tuner(&mut tuner, &fs0_pcm, 128).expect("should emit isolated F#0 snapshot");
     assert!(fs0_snap.strings[0].active, "isolated F#0 should be active");
@@ -222,7 +198,7 @@ fn detects_8_and_10_string_guitar_and_7_string_bass_with_inharmonicity() {
             &mut g10_pcm,
             sr,
             t.target_hz,
-            t.inharmonicity_b,
+            *t,
             0.09,
             idx as f64 * 0.5,
             &g_harms,
@@ -269,7 +245,7 @@ fn detects_dadgad_and_custom_a4_just_intonation_targets() {
             &mut pcm,
             sr,
             t.target_hz,
-            t.inharmonicity_b,
+            *t,
             0.14,
             idx as f64 * 1.1,
             &harms,
@@ -300,7 +276,7 @@ fn mono_yin_tracks_a4_432_and_442_sub_tenth_cent() {
         let targets = [target_from_midi(69, 0.0, a4, 0.0)];
         let n = (sr * 0.30) as usize;
         let mut pcm = vec![0.0_f32; n];
-        add_string_wave(&mut pcm, sr, a4, 0.0, 0.25, 0.0, &[1.0, 0.35, 0.15]);
+        add_string_wave(&mut pcm, sr, a4, targets[0], 0.25, 0.0, &[1.0, 0.35, 0.15]);
 
         let mut tuner = PolyTuner::new(sr);
         tuner.configure(&targets, a4, TunerMode::Chromatic);
@@ -329,7 +305,7 @@ fn unison_targets_are_flagged_masked() {
         target_from_midi(59, 0.0, 440.0, 0.0),
     ];
     let mut pcm = vec![0.0_f32; (sr * 0.45) as usize];
-    add_string_wave(&mut pcm, sr, 329.63, 0.0, 0.2, 0.0, &[1.0, 0.4]);
+    add_string_wave(&mut pcm, sr, 329.63, targets[0], 0.2, 0.0, &[1.0, 0.4]);
     let mut tuner = PolyTuner::new(sr);
     tuner.configure(&targets, 440.0, TunerMode::Poly);
     let snap = run_tuner(&mut tuner, &pcm, 128).expect("snapshot");
@@ -407,10 +383,10 @@ fn seven_string_bb_standard_resists_lower_string_overtone_jumps_and_wiggle() {
             };
             let mut s = 0.0_f64;
             for (h_idx, &h_amp) in harms.iter().enumerate() {
-                let k = (h_idx + 1) as f64;
-                let fk = k * f0 * (1.0 + t.inharmonicity_b * k * k).sqrt();
+                let k = (h_idx + 1) as u32;
+                let fk = t.stretched_partial_hz(f0, k);
                 if fk < sr * 0.45 {
-                    s += h_amp * (TAU * fk * time + idx as f64 * 0.67 * k).sin();
+                    s += h_amp * (TAU * fk * time + idx as f64 * 0.67 * f64::from(k)).sin();
                 }
             }
             *sample += (amp * s) as f32;
@@ -469,4 +445,268 @@ fn seven_string_bb_standard_resists_lower_string_overtone_jumps_and_wiggle() {
             "D#4 wiggled too much in tail (0.45..0.90s): spread={spread:.2}c ({dsharp_tail_min:.2}..{dsharp_tail_max:.2}c), max_step={max_dsharp_step:.2}c"
         );
     }
+}
+
+#[test]
+fn polytune3_low_asharp1_agrees_between_poly_and_chromatic_without_decay_drift() {
+    let sr = 48_000.0;
+    let target = target_from_midi(34, 0.000_228, 440.0, 0.0); // A#1 = 58.2705 Hz
+    let targets = [target];
+    let n = (sr * 4.2) as usize;
+    let mut pcm = vec![0.0_f32; n];
+    // Measured magnetic-pickup envelope (k=1 at -20 dB, k=4..7 peak, upper partials decay faster).
+    let amps = [
+        0.10, 0.35, 0.68, 1.00, 0.90, 0.95, 0.88, 0.52, 0.48, 0.25, 0.14,
+    ];
+    let decays = [
+        0.22, 0.25, 0.30, 0.34, 0.42, 0.48, 0.55, 0.85, 0.95, 1.15, 1.35,
+    ];
+    for (i, sample) in pcm.iter_mut().enumerate() {
+        let t = i as f64 / sr;
+        let mut s = 0.0_f64;
+        for (idx, (&a, &d)) in amps.iter().zip(&decays).enumerate() {
+            let k = (idx + 1) as u32;
+            let fk = target.stretched_partial_hz(target.target_hz, k);
+            s += a * (-d * t).exp() * (TAU * fk * t + idx as f64 * 0.41).sin();
+        }
+        *sample = (0.045 * s) as f32;
+    }
+
+    let mut tuner = PolyTuner::new(sr);
+    tuner.configure(&targets, 440.0, TunerMode::Poly);
+
+    let mut samples_seen = 0usize;
+    let mut mono_min = f64::INFINITY;
+    let mut mono_max = f64::NEG_INFINITY;
+    let mut checked = 0usize;
+    for block in pcm.chunks(720) {
+        samples_seen += block.len();
+        let Some(snap) = tuner.push_samples(block) else {
+            continue;
+        };
+        let t_sec = samples_seen as f64 / sr;
+        if t_sec < 0.45 || t_sec > 4.0 {
+            continue;
+        }
+        let s0 = snap.strings[0];
+        let mono = snap.mono.expect("mono reading expected during A#1 ring");
+        assert!(s0.active, "A#1 poly should be active at t={t_sec:.2}s");
+        assert!(
+            f64::from(s0.cents).abs() <= 1.5,
+            "t={t_sec:.2}s poly A#1 offset too high: {:.2}c",
+            s0.cents
+        );
+        assert!(
+            mono.target_cents.abs() <= 1.5,
+            "t={t_sec:.2}s mono A#1 offset too high: {:.2}c",
+            mono.target_cents
+        );
+        assert!(
+            (f64::from(s0.cents) - mono.target_cents).abs() <= 1.0,
+            "t={t_sec:.2}s poly ({:.2}c) vs mono ({:.2}c) disagreed",
+            s0.cents,
+            mono.target_cents
+        );
+        mono_min = mono_min.min(mono.target_cents);
+        mono_max = mono_max.max(mono.target_cents);
+        checked += 1;
+    }
+    assert!(checked > 100);
+    let drift = mono_max - mono_min;
+    assert!(
+        drift < 1.0,
+        "A#1 mono drifted {drift:.2}c across 0.45..4.0s ({mono_min:.2}..{mono_max:.2}c)"
+    );
+}
+
+#[test]
+fn polytune3_7_string_bb_chord_decay_never_hijacks_decayed_treble_strings() {
+    let sr = 48_000.0;
+    let midis = [34, 39, 44, 49, 54, 58, 63]; // A#1..D#4
+    let inharm = [
+        0.000_228, 0.000_140, 0.000_088, 0.000_056, 0.000_036, 0.000_025, 0.000_016,
+    ];
+    let targets: Vec<StringTarget> = midis
+        .iter()
+        .zip(inharm)
+        .map(|(&m, b)| target_from_midi(m, b, 440.0, 0.0))
+        .collect();
+    let n = (sr * 3.8) as usize;
+    let mut pcm = vec![0.0_f32; n];
+    let wound_amps = [0.12, 0.36, 0.72, 1.0, 0.85, 0.90, 0.75, 0.42, 0.35, 0.20];
+    let plain_amps = [0.32, 0.65, 1.00, 0.80, 0.75, 0.48, 0.32, 0.20];
+
+    for (idx, &t) in targets.iter().enumerate() {
+        let is_plain = idx >= 5;
+        let amps = if is_plain {
+            &plain_amps[..]
+        } else {
+            &wound_amps[..]
+        };
+        let decay = if is_plain { 2.2 } else { 0.25 };
+        for (i, sample) in pcm.iter_mut().enumerate() {
+            let time = i as f64 / sr;
+            let decay_t = (time - 0.35).max(0.0);
+            let env = (-decay * decay_t).exp();
+            let mut s = 0.0_f64;
+            for (h_idx, &a) in amps.iter().enumerate() {
+                let k = (h_idx + 1) as u32;
+                let fk = t.stretched_partial_hz(t.target_hz, k);
+                if fk < sr * 0.45 {
+                    s += a * (TAU * fk * time + idx as f64 * 0.59 * f64::from(k)).sin();
+                }
+            }
+            *sample += (0.04 * env * s) as f32;
+        }
+    }
+
+    let mut tuner = PolyTuner::new(sr);
+    tuner.configure(&targets, 440.0, TunerMode::Poly);
+
+    let mut samples_seen = 0usize;
+    let mut checked_lock = false;
+    for block in pcm.chunks(720) {
+        samples_seen += block.len();
+        let Some(snap) = tuner.push_samples(block) else {
+            continue;
+        };
+        let t_sec = samples_seen as f64 / sr;
+        if (0.48..=0.55).contains(&t_sec) && !checked_lock {
+            checked_lock = true;
+            for (i, reading) in snap.strings.iter().enumerate() {
+                assert!(
+                    reading.active,
+                    "string {i} should be active at t={t_sec:.2}s"
+                );
+                assert!(
+                    f64::from(reading.cents).abs() <= 2.0,
+                    "string {i} lock error too high at t={t_sec:.2}s: {:.2}c",
+                    reading.cents
+                );
+            }
+        }
+        if t_sec >= 1.8 {
+            for s_idx in [5usize, 6] {
+                let reading = snap.strings[s_idx];
+                if reading.active {
+                    assert!(
+                        f64::from(reading.cents).abs() <= 3.5,
+                        "t={t_sec:.2}s decayed treble string {s_idx} hijacked: {:.2}c",
+                        reading.cents
+                    );
+                }
+            }
+        }
+    }
+    assert!(checked_lock);
+}
+
+#[test]
+fn solo_comb_filtered_bass_plucks_in_poly_mode_do_not_ghost_upper_strings() {
+    let sr = 48_000.0;
+    let midis = [34, 39, 44, 49, 54, 58, 63]; // A#1..D#4
+    let inharm = [
+        0.000_228, 0.000_146, 0.000_093, 0.000_059, 0.000_038, 0.000_027, 0.000_017,
+    ];
+    let targets: Vec<StringTarget> = midis
+        .iter()
+        .zip(inharm)
+        .map(|(&m, b)| target_from_midi(m, b, 440.0, 0.0))
+        .collect();
+
+    let n = (sr * 1.5) as usize;
+    let mut tuner = PolyTuner::new(sr);
+    tuner.configure(&targets, 440.0, TunerMode::Poly);
+
+    // Sub-case A: solo A#1 with measured take-001 comb-filtered envelope.
+    let asharp1_amps = [
+        0.132, 0.462, 0.733, 1.000, 0.918, 0.763, 0.409, 0.060, 0.321, 0.466, 0.365, 0.192, 0.150,
+        0.052,
+    ];
+    let mut pcm_a1 = vec![0.0_f32; n];
+    add_string_wave(
+        &mut pcm_a1,
+        sr,
+        targets[0].target_hz,
+        targets[0],
+        0.045,
+        0.0,
+        &asharp1_amps,
+    );
+    let mut samples_seen = 0usize;
+    let mut saw_a1 = false;
+    for block in pcm_a1.chunks(720) {
+        samples_seen += block.len();
+        let Some(snap) = tuner.push_samples(block) else {
+            continue;
+        };
+        let t_sec = samples_seen as f64 / sr;
+        for (idx, reading) in snap.strings.iter().enumerate().skip(1) {
+            assert!(
+                !reading.active,
+                "solo A#1 t={t_sec:.3}s ghosted string {idx}: {reading:?}"
+            );
+        }
+        if t_sec >= 0.40 {
+            assert!(
+                snap.strings[0].active,
+                "A#1 should be active at t={t_sec:.3}s"
+            );
+            assert!(
+                f64::from(snap.strings[0].cents).abs() <= 1.5,
+                "A#1 error too high at t={t_sec:.3}s: {:.2}c",
+                snap.strings[0].cents
+            );
+            saw_a1 = true;
+        }
+    }
+    assert!(saw_a1);
+
+    // Sub-case B: solo D#2 with measured take-007 comb-filtered envelope.
+    tuner.reset();
+    let dsharp2_amps = [
+        0.169, 0.105, 1.000, 0.994, 0.485, 0.098, 0.148, 0.444, 0.446, 0.158, 0.163, 0.044, 0.017,
+        0.005,
+    ];
+    let mut pcm_dsharp2 = vec![0.0_f32; n];
+    add_string_wave(
+        &mut pcm_dsharp2,
+        sr,
+        targets[1].target_hz,
+        targets[1],
+        0.045,
+        0.2,
+        &dsharp2_amps,
+    );
+    let mut samples_seen = 0usize;
+    let mut saw_dsharp2 = false;
+    for block in pcm_dsharp2.chunks(720) {
+        samples_seen += block.len();
+        let Some(snap) = tuner.push_samples(block) else {
+            continue;
+        };
+        let t_sec = samples_seen as f64 / sr;
+        for (idx, reading) in snap.strings.iter().enumerate() {
+            if idx == 1 {
+                continue;
+            }
+            assert!(
+                !reading.active,
+                "solo D#2 t={t_sec:.3}s ghosted string {idx}: {reading:?}"
+            );
+        }
+        if t_sec >= 0.40 {
+            assert!(
+                snap.strings[1].active,
+                "D#2 should be active at t={t_sec:.3}s"
+            );
+            assert!(
+                f64::from(snap.strings[1].cents).abs() <= 1.5,
+                "D#2 error too high at t={t_sec:.3}s: {:.2}c",
+                snap.strings[1].cents
+            );
+            saw_dsharp2 = true;
+        }
+    }
+    assert!(saw_dsharp2);
 }

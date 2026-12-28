@@ -11,6 +11,33 @@ test.use({
 test.beforeEach(async ({ page }) => {
   await stubExternalNetwork(page);
   await initTheme(page, 'dark');
+  // Headless Chromium denies real OS screen-wake-lock permission; stub a spec-compliant sentinel
+  // so default-on wake lock acquisition and toggling are verified deterministically.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: {
+        request: async () => {
+          const listeners = new Set<() => void>();
+          const sentinel = {
+            released: false,
+            async release() {
+              if (sentinel.released) return;
+              sentinel.released = true;
+              for (const fn of listeners) fn();
+            },
+            addEventListener(_type: string, fn: () => void) {
+              listeners.add(fn);
+            },
+            removeEventListener(_type: string, fn: () => void) {
+              listeners.delete(fn);
+            },
+          };
+          return sentinel;
+        },
+      },
+    });
+  });
 });
 
 test('phone landscape Session header and Global Rig bar stay compact without double top spacing', async ({ page }) => {
@@ -71,6 +98,13 @@ test('phone landscape Session header and Global Rig bar stay compact without dou
     expect(geometry.wakeWidth).toBeLessThanOrEqual(56);
     expect(geometry.exitRight).toBeLessThanOrEqual(geometry.wakeLeft + 1);
     expect(geometry.wakeRight).toBeLessThanOrEqual(geometry.stepNavLeft + 1);
+
+    const wakeBtn = page.getByTestId('session-wake-lock');
+    await expect(wakeBtn).toHaveAttribute('aria-pressed', 'true');
+    await wakeBtn.click();
+    await expect(wakeBtn).toHaveAttribute('aria-pressed', 'false');
+    await wakeBtn.click();
+    await expect(wakeBtn).toHaveAttribute('aria-pressed', 'true');
   }
 
   // Combined Global Rig + Session header + Timer leaves >215px of the 393px viewport for practice content.

@@ -314,6 +314,18 @@ fn open_url_in_system_browser(url: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
+#[cfg_attr(
+    not(target_os = "ios"),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "calls non-const iOS UIApplication idle-timer FFI on target_os = \"ios\""
+    )
+)]
+fn set_screen_wake_lock(enabled: bool) -> Result<bool, String> {
+    ios_share::set_screen_idle_timer_disabled(enabled)
+}
+
+#[tauri::command]
 async fn open_release_url(url: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || open_url_in_system_browser(&url))
         .await
@@ -1299,6 +1311,7 @@ pub fn run() {
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             updater::relaunch_desktop_app,
             open_release_url,
+            set_screen_wake_lock,
             reveal_desktop_data_dir,
             save_exported_pdf,
             get_movies_directory,

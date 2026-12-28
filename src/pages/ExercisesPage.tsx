@@ -46,6 +46,7 @@ import {
 import type { TranslationKey } from '../i18n/locales/en';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
+import { useWakeLock } from '../state/useWakeLock';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { PageHeader } from '../components/ui/PageHeader';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
@@ -106,6 +107,12 @@ function readTemplatesCollapsed(): boolean {
   } catch {
     return false;
   }
+}
+
+/** Keeps the screen awake automatically while actively practicing a standalone exercise. */
+function ExercisePracticeWakeLock() {
+  useWakeLock({ defaultActive: true });
+  return null;
 }
 
 function ExerciseList({
@@ -1049,6 +1056,7 @@ export default function ExercisesPage() {
 
   return (
     <div className={styles.practice}>
+      <ExercisePracticeWakeLock />
       <header className={styles.practiceHeader}>
         <Button
           icon="chevron_left"

@@ -428,7 +428,7 @@ function SessionRunner({
   const navigate = useNavigate();
   const { data, recordSession } = usePractice();
   const { setGuard, guardAction } = useNavigationGuard();
-  const wakeLock = useWakeLock();
+  const wakeLock = useWakeLock({ defaultActive: true });
 
   const [stepIndex, setStepIndex] = useState(initialStep);
   const [completedIds, setCompletedIds] = useState<Set<string>>(() => new Set());
@@ -454,11 +454,14 @@ function SessionRunner({
     finishedSummaryRef.current = finishedSummary;
   }, [finishedSummary]);
 
+  const { release: releaseWakeLock } = wakeLock;
+
   useEffect(() => {
     if (finishedSummary) {
+      void releaseWakeLock();
       summaryHeadingRef.current?.focus();
     }
-  }, [finishedSummary]);
+  }, [finishedSummary, releaseWakeLock]);
 
   const safeStepIndex = clampSessionStepIndex(stepIndex, workout.blocks.length);
   const activeBlock = workout.blocks[safeStepIndex]!;

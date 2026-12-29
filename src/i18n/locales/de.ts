@@ -168,7 +168,7 @@ export const de: TranslationDictionary = {
   'study.bars': 'Takte',
   'study.clearRange': "Auswahl aufheben",
   'study.countInOnLoop': "Einzähler bei Loop",
-  'study.countInOnLoopHint': "Aktiviere Loop und Einzähler, um den Einzähler beim Loop-Neustart einzustellen.",
+  'study.countInOnLoopHint': "Gilt, wenn Loop und Einzähler aktiviert sind.",
   'study.rangeSelected': 'Takte {from} bis {to} ausgewählt',
   'study.rangeSingleSelected': 'Takt {n} ausgewählt',
   'study.rangeAnchorArmed': 'Bereichsbeginn auf Takt {n} gesetzt. Tippen Sie auf einen weiteren Takt für das Ende.',

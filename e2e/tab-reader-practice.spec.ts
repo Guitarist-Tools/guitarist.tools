@@ -1,5 +1,6 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
+import { assertLayoutAndControlGeometry, attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const scoreView = (page: Page, name: 'TAB' | 'Staff' | 'Both') =>
@@ -812,7 +813,82 @@ test('routine Tab block hides boilerplate Coaching Cues and shares backing, metr
   errors.assertClean();
 });
 
-test('Settings Count-in on loop default applies to tabs and TAB exercises while per-tab overrides persist', async ({ page }) => {
+test('aligns Count-in on loop and Reset practice settings with Tempo ramp and persists per-exercise overrides', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await openReader(page);
+  await page.setViewportSize({ width: 1280, height: 820 });
+
+  // 1. Reader Metronome panel aligns Tempo ramp, Count-in on loop, and Reset practice settings on one row
+  await button(page, 'Metronome').click();
+  const rampSwitch = page.getByRole('switch', { name: 'Tempo ramp', exact: true });
+  const loopCountSwitch = page.getByRole('switch', { name: 'Count-in on loop', exact: true });
+  const resetBtn = button(page, 'Reset practice settings');
+  await expect(rampSwitch).toBeVisible();
+  await expect(loopCountSwitch).toBeVisible();
+  await expect(resetBtn).toBeVisible();
+
+  const rowCenters = await Promise.all([
+    rampSwitch.evaluate((el) => {
+      const r = (el.closest('label') ?? el).getBoundingClientRect();
+      return r.top + r.height / 2;
+    }),
+    loopCountSwitch.evaluate((el) => {
+      const r = (el.closest('label') ?? el).getBoundingClientRect();
+      return r.top + r.height / 2;
+    }),
+    resetBtn.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.top + r.height / 2;
+    }),
+  ]);
+  expect(Math.abs(rowCenters[0] - rowCenters[1])).toBeLessThanOrEqual(2);
+  expect(Math.abs(rowCenters[0] - rowCenters[2])).toBeLessThanOrEqual(2);
+
+  for (const theme of ['dark', 'light'] as const) {
+    await page.evaluate((mode) => {
+      window.gtAppearance?.setPreference(mode);
+    }, theme);
+    for (const [width, height] of [[1280, 820], [820, 900]] as const) {
+      await page.setViewportSize({ width, height });
+      await assertLayoutAndControlGeometry(page, `Reader metronome ${theme} ${width}`, { maxSelectHeightPx: 50 });
+      const axe = await new AxeBuilder({ page })
+        .include('[data-metronome-panel="true"]')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze();
+      expect(axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
+    }
+  }
+
+  // 2. TAB exercise allows toggling Count-in on loop even while Count-In is off, and persists alongside scoreView
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await gotoAppRoute(page, '#/exercises?tab=study-guitar-articulation');
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
+  await scoreView(page, 'Both').click();
+  await expect(scoreView(page, 'Both')).toBeChecked();
+
+  const countInBtn = page.getByRole('button', { name: 'Count-In', exact: true });
+  if ((await countInBtn.getAttribute('aria-pressed')) === 'true') {
+    await countInBtn.click();
+  }
+  await expect(countInBtn).toHaveAttribute('aria-pressed', 'false');
+
+  await button(page, 'Metronome').click();
+  const exerciseLoopCount = page.getByRole('switch', { name: 'Count-in on loop', exact: true });
+  await expect(exerciseLoopCount).toBeEnabled();
+  await expect(exerciseLoopCount).toBeChecked();
+  await exerciseLoopCount.click();
+  await expect(exerciseLoopCount).not.toBeChecked();
+
+  await page.reload();
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
+  await expect(scoreView(page, 'Both')).toBeChecked();
+  await button(page, 'Metronome').click();
+  await expect(page.getByRole('switch', { name: 'Count-in on loop', exact: true })).not.toBeChecked();
+
+  errors.assertClean();
+});
+
+test('Settings Count-in on loop default applies to tabs and TAB exercises while per-item overrides persist', async ({ page }) => {
   const errors = attachErrorWatchers(page);
   await stubExternalNetwork(page);
   await page.addInitScript(() => {
@@ -859,43 +935,32 @@ test('Settings Count-in on loop default applies to tabs and TAB exercises while 
 
   // 1. Toggle global Settings default OFF and verify reload persistence
   await gotoAppRoute(page, '#/settings');
-  const globalSwitch = page.getByRole('switch', { name: 'Count-in on loop' });
+  const globalSwitch = page.getByRole('switch', { name: 'Count-in on loop', exact: true });
   await expect(globalSwitch).toBeChecked();
   await globalSwitch.click();
   await expect(globalSwitch).not.toBeChecked();
   await page.reload();
-  await expect(page.getByRole('switch', { name: 'Count-in on loop' })).not.toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Count-in on loop', exact: true })).not.toBeChecked();
 
-  // 2. Open an unconfigured Advanced TAB exercise -> inherits OFF from Settings
+  // 2. Open an unconfigured Advanced TAB exercise -> inherits OFF from Settings, override ON and reload
   await gotoAppRoute(page, '#/exercises?tab=study-guitar-articulation');
   await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
   await button(page, 'Metronome').click();
-  await expect(page.getByRole('switch', { name: /Count[- ]in on loop/i })).not.toBeChecked();
-
-  // 3. Open an unconfigured My Tabs reader tab -> inherits OFF, then override ON per tab and reload
-  await gotoAppRoute(page, '#/tabs?tab=default-off-tab&view=read');
-  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
-  await button(page, 'Metronome').click();
-  const tabLoopCount = page.getByRole('switch', { name: /Count[- ]in on loop/i });
-  await expect(tabLoopCount).not.toBeChecked();
-
-  const loopBtn = page.getByRole('button', { name: /Loop/i }).first();
-  if ((await loopBtn.getAttribute('aria-pressed')) !== 'true') await loopBtn.click();
-  const countInBtn = page.getByRole('button', { name: /Count-In/i }).first();
-  if ((await countInBtn.getAttribute('aria-pressed')) !== 'true') await countInBtn.click();
-  await tabLoopCount.click();
-  await expect(tabLoopCount).toBeChecked();
+  const loopCountSwitch = page.getByRole('switch', { name: 'Count-in on loop', exact: true });
+  await expect(loopCountSwitch).not.toBeChecked();
+  await loopCountSwitch.click();
+  await expect(loopCountSwitch).toBeChecked();
 
   await page.reload();
   await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
   await button(page, 'Metronome').click();
-  await expect(page.getByRole('switch', { name: /Count[- ]in on loop/i })).toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Count-in on loop', exact: true })).toBeChecked();
 
-  // 4. Unconfigured exercise still inherits OFF from Settings
-  await gotoAppRoute(page, '#/exercises?tab=study-guitar-articulation');
+  // 3. An unconfigured My Tabs reader tab still inherits OFF from Settings
+  await gotoAppRoute(page, '#/tabs?tab=default-off-tab&view=read');
   await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
   await button(page, 'Metronome').click();
-  await expect(page.getByRole('switch', { name: /Count[- ]in on loop/i })).not.toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Count-in on loop', exact: true })).not.toBeChecked();
 
   errors.assertClean();
 });

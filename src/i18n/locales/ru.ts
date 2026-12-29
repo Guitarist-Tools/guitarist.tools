@@ -168,7 +168,7 @@ export const ru: TranslationDictionary = {
   'study.bars': 'Такты',
   'study.clearRange': "Снять выделение",
   'study.countInOnLoop': "Отсчёт на повторе лупа",
-  'study.countInOnLoopHint': "Включите Луп и Отсчёт, чтобы настроить отсчёт при повторе лупа.",
+  'study.countInOnLoopHint': "Применяется, когда включены Луп и Отсчёт.",
   'study.rangeSelected': 'Выбраны такты с {from} по {to}',
   'study.rangeSingleSelected': 'Выбран такт {n}',
   'study.rangeAnchorArmed': 'Начало диапазона — такт {n}. Нажмите на другой такт, чтобы задать конец.',

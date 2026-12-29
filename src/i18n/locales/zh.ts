@@ -168,7 +168,7 @@ export const zh: TranslationDictionary = {
   'study.bars': '小节',
   'study.clearRange': "清除选择",
   'study.countInOnLoop': "循环时预备拍",
-  'study.countInOnLoopHint': "请同时开启循环和预备拍以配置循环衔接时的预备拍。",
+  'study.countInOnLoopHint': "同时开启循环和预备拍时生效。",
   'study.rangeSelected': '已选择第 {from} 至 {to} 小节',
   'study.rangeSingleSelected': '已选择第 {n} 小节',
   'study.rangeAnchorArmed': '已将区间起点设为第 {n} 小节。轻点另一小节以设置终点。',

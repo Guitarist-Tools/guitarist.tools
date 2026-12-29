@@ -168,7 +168,7 @@ export const es: TranslationDictionary = {
   'study.bars': 'Compases',
   'study.clearRange': "Borrar selección",
   'study.countInOnLoop': "Cuenta previa en bucle",
-  'study.countInOnLoopHint': "Activa Bucle y Cuenta previa para configurar la cuenta en cada repetición.",
+  'study.countInOnLoopHint': "Se aplica cuando Bucle y Cuenta previa están activados.",
   'study.rangeSelected': 'Compases {from} a {to} seleccionados',
   'study.rangeSingleSelected': 'Compás {n} seleccionado',
   'study.rangeAnchorArmed': 'Inicio del rango en el compás {n}. Toca otro compás para marcar el final.',

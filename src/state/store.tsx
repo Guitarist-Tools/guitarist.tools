@@ -1419,11 +1419,12 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         const idx = list.findIndex((r) => r.id === stamped.id);
         const nextList =
           idx >= 0 ? list.map((r, i) => (i === idx ? stamped : r)) : [stamped, ...list];
+        const shouldAutoActivate = idx < 0 && list.length === 0 && !prev.activeRoadmapId;
         return {
           ...prev,
           practiceRoadmaps: nextList,
-          activeRoadmapId: prev.activeRoadmapId ?? stamped.id,
-          activeRoadmapUpdatedAt: prev.activeRoadmapId ? prev.activeRoadmapUpdatedAt : nowIso,
+          activeRoadmapId: shouldAutoActivate ? stamped.id : prev.activeRoadmapId,
+          activeRoadmapUpdatedAt: shouldAutoActivate ? nowIso : prev.activeRoadmapUpdatedAt,
         };
       });
     },
@@ -1434,8 +1435,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     const nowIso = new Date().toISOString();
     setData((prev) => {
       const nextList = (prev.practiceRoadmaps ?? []).filter((r) => r.id !== roadmapId);
-      const nextActive =
-        prev.activeRoadmapId === roadmapId ? nextList[0]?.id : prev.activeRoadmapId;
+      const nextActive = prev.activeRoadmapId === roadmapId ? undefined : prev.activeRoadmapId;
       return {
         ...prev,
         practiceRoadmaps: nextList.length > 0 ? nextList : undefined,

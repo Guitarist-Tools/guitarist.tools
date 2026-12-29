@@ -22,6 +22,12 @@ export interface RoadmapGate {
   readonly songTitle?: string;
   readonly targetSpeedPct?: number;
   readonly requireVerifiedTake?: boolean;
+  /** Optional user-edited BPM progress override for exercise-bpm gates. */
+  readonly manualBpm?: number;
+  /** Optional user-edited accuracy override paired with manualBpm. */
+  readonly manualAccuracyPct?: number;
+  /** Optional user-edited clean speed % override for song-speed gates. */
+  readonly manualSpeedPct?: number;
   readonly completed?: boolean;
   readonly completedAtIso?: string;
   /** Estimated practice hours required to clear this gate from scratch (used for pace ETA). */
@@ -131,6 +137,7 @@ export function createRoadmapPhase(title: string, targetWeeks = 2): RoadmapPhase
 
 /** Creates a custom roadmap gate (rhythm BPM, song speed, or manual milestone). */
 export function createRoadmapGate(input: {
+  readonly id?: string;
   readonly label: string;
   readonly kind: RoadmapGateKind;
   readonly exerciseId?: string;
@@ -140,6 +147,10 @@ export function createRoadmapGate(input: {
   readonly songTitle?: string;
   readonly targetSpeedPct?: number;
   readonly requireVerifiedTake?: boolean;
+  readonly manualBpm?: number;
+  readonly manualAccuracyPct?: number;
+  readonly manualSpeedPct?: number;
+  readonly completed?: boolean;
   readonly effortHours?: number;
 }): RoadmapGate {
   const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -148,7 +159,7 @@ export function createRoadmapGate(input: {
       ? Math.min(100, Math.round(input.effortHours * 10) / 10)
       : 4;
   return {
-    id: `gate-${suffix}`,
+    id: input.id ?? `gate-${suffix}`,
     label: input.label.trim().slice(0, 140),
     kind: input.kind,
     ...(input.kind === 'exercise-bpm'
@@ -159,6 +170,12 @@ export function createRoadmapGate(input: {
           ...(typeof input.minAccuracyPct === 'number'
             ? { minAccuracyPct: Math.round(Math.max(0, Math.min(100, input.minAccuracyPct))) }
             : {}),
+          ...(typeof input.manualBpm === 'number' && Number.isFinite(input.manualBpm)
+            ? { manualBpm: Math.round(Math.max(0, Math.min(300, input.manualBpm))) }
+            : {}),
+          ...(typeof input.manualAccuracyPct === 'number' && Number.isFinite(input.manualAccuracyPct)
+            ? { manualAccuracyPct: Math.round(Math.max(0, Math.min(100, input.manualAccuracyPct))) }
+            : {}),
         }
       : {}),
     ...(input.kind === 'song-speed'
@@ -166,9 +183,12 @@ export function createRoadmapGate(input: {
           songTitle: (input.songTitle ?? input.label).trim().slice(0, 120),
           targetSpeedPct: Math.round(Math.max(30, Math.min(150, input.targetSpeedPct ?? 100))),
           ...(input.requireVerifiedTake ? { requireVerifiedTake: true } : {}),
+          ...(typeof input.manualSpeedPct === 'number' && Number.isFinite(input.manualSpeedPct)
+            ? { manualSpeedPct: Math.round(Math.max(0, Math.min(150, input.manualSpeedPct))) }
+            : {}),
         }
       : {}),
-    ...(input.kind === 'manual' ? { completed: false } : {}),
+    ...(input.kind === 'manual' ? { completed: Boolean(input.completed) } : {}),
     effortHours,
   };
 }
@@ -221,6 +241,34 @@ function evaluateExerciseBpmGate(
   const route = patternId
     ? `/exercises?tab=${gate.exerciseId ?? 'gallop-sync'}&pattern=${patternId}`
     : `/exercises?tab=${gate.exerciseId ?? 'gallop-sync'}`;
+
+  if (typeof gate.manualBpm === 'number' && Number.isFinite(gate.manualBpm)) {
+    const manualBpm = Math.max(0, Math.round(gate.manualBpm));
+    const manualAcc =
+      typeof gate.manualAccuracyPct === 'number' && Number.isFinite(gate.manualAccuracyPct)
+        ? Math.round(gate.manualAccuracyPct)
+        : minAcc;
+    const accOk = minAcc === 0 || manualAcc >= minAcc;
+    const passed = manualBpm >= targetBpm && accOk;
+    const rawRatio = accOk
+      ? manualBpm / targetBpm
+      : Math.min(0.85, (manualBpm / targetBpm) * (manualAcc / Math.max(1, minAcc)));
+    const progressPct = passed ? 100 : Math.min(99, Math.max(0, Math.round(rawRatio * 100)));
+    const currentSummary =
+      manualBpm > 0
+        ? minAcc > 0
+          ? `${manualBpm} BPM (${manualAcc}%)`
+          : `${manualBpm} BPM`
+        : 'Not logged';
+    return {
+      gate,
+      passed,
+      progressPct,
+      currentSummary,
+      targetSummary: minAcc > 0 ? `${targetBpm} BPM @ ${minAcc}%` : `${targetBpm} BPM`,
+      actionRoute: route,
+    };
+  }
 
   let bestQualifiedBpm = 0;
   let bestAnyBpm = 0;
@@ -283,7 +331,6 @@ function evaluateExerciseBpmGate(
 
 function evaluateSongSpeedGate(
   gate: RoadmapGate,
-  activities: readonly PracticeActivityEntry[],
   data: Pick<PracticeData, 'songSectionPlans' | 'songProgress'>,
   instrument: InstrumentFamily,
 ): EvaluatedGate {
@@ -291,19 +338,13 @@ function evaluateSongSpeedGate(
   const needle = normTitle(gate.songTitle ?? gate.label);
   let bestSpeed = 0;
   let hasVerified = false;
-
-  for (const act of activities) {
-    if (!matchesInstrument(act.instrument, instrument)) continue;
-    if (act.source !== 'song' && act.source !== 'tab') continue;
-    if (!normTitle(act.title).includes(needle) && !needle.includes(normTitle(act.title))) continue;
-    const spd = act.metrics.speedPct ?? 0;
-    if (spd > bestSpeed) bestSpeed = spd;
-  }
+  let matchedSectionPlan = false;
 
   for (const plan of Object.values(data.songSectionPlans ?? {})) {
     if (!matchesInstrument(plan.instrument, instrument)) continue;
     if (normTitle(plan.songTitle) !== needle) continue;
     if (plan.sections.length > 0) {
+      matchedSectionPlan = true;
       const avgSec = Math.round(
         plan.sections.reduce((sum, s) => sum + s.bestCleanSpeedPct, 0) / plan.sections.length,
       );
@@ -314,9 +355,13 @@ function evaluateSongSpeedGate(
     }
   }
 
-  for (const [slug, status] of Object.entries(data.songProgress ?? {})) {
-    if (normTitle(slug) === needle && status.rhythmStatus === 'mastered') {
-      bestSpeed = Math.max(bestSpeed, 100);
+  if (typeof gate.manualSpeedPct === 'number' && Number.isFinite(gate.manualSpeedPct)) {
+    bestSpeed = Math.max(0, Math.round(gate.manualSpeedPct));
+  } else if (!matchedSectionPlan) {
+    for (const [slug, status] of Object.entries(data.songProgress ?? {})) {
+      if (normTitle(slug) === needle && status.rhythmStatus === 'mastered') {
+        bestSpeed = Math.max(bestSpeed, 100);
+      }
     }
   }
 
@@ -360,7 +405,7 @@ export function evaluateRoadmap(
         return evaluateExerciseBpmGate(gate, data.practiceActivities, data, roadmap.instrument);
       }
       if (gate.kind === 'song-speed') {
-        return evaluateSongSpeedGate(gate, data.practiceActivities, data, roadmap.instrument);
+        return evaluateSongSpeedGate(gate, data, roadmap.instrument);
       }
       const passed = Boolean(gate.completed);
       return {
@@ -473,6 +518,15 @@ export function normalizePracticeRoadmaps(raw: unknown): PracticeRoadmap[] | und
                 ? { targetSpeedPct: Math.round(Math.max(30, Math.min(150, g.targetSpeedPct))) }
                 : {}),
               ...(g.requireVerifiedTake === true ? { requireVerifiedTake: true } : {}),
+              ...(typeof g.manualBpm === 'number' && Number.isFinite(g.manualBpm)
+                ? { manualBpm: Math.round(Math.max(0, Math.min(300, g.manualBpm))) }
+                : {}),
+              ...(typeof g.manualAccuracyPct === 'number' && Number.isFinite(g.manualAccuracyPct)
+                ? { manualAccuracyPct: Math.round(Math.max(0, Math.min(100, g.manualAccuracyPct))) }
+                : {}),
+              ...(typeof g.manualSpeedPct === 'number' && Number.isFinite(g.manualSpeedPct)
+                ? { manualSpeedPct: Math.round(Math.max(0, Math.min(150, g.manualSpeedPct))) }
+                : {}),
               ...(g.completed === true ? { completed: true } : {}),
               ...(typeof g.completedAtIso === 'string' ? { completedAtIso: g.completedAtIso } : {}),
               effortHours:

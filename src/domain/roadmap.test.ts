@@ -141,4 +141,83 @@ describe('roadmap evaluation and normalization', () => {
     expect(normPlans).toBeDefined();
     expect(Object.keys(normPlans!)).toEqual(['plan-song-a']);
   });
+
+  it('does not falsely mark song gates 100% from passive playback and honors manual progress edits', () => {
+    const now = '2026-12-28T00:00:00.000Z';
+    const base = createCustomRoadmap({
+      title: 'Song Accuracy Check',
+      instrument: 'guitar',
+      firstPhaseTitle: 'Phase 1',
+      nowIso: now,
+    });
+    const songGate = createRoadmapGate({
+      label: 'Song B (100% rhythm)',
+      kind: 'song-speed',
+      songTitle: 'Song B',
+      targetSpeedPct: 100,
+    });
+    const bpmGate = createRoadmapGate({
+      label: 'Gallop 160 BPM (>= 90%)',
+      kind: 'exercise-bpm',
+      exerciseId: 'gallop-sync',
+      patternId: 'gallop',
+      targetBpm: 160,
+      minAccuracyPct: 90,
+      manualBpm: 145,
+      manualAccuracyPct: 91,
+    });
+    const roadmap: PracticeRoadmap = {
+      ...base,
+      phases: [{ ...base.phases[0]!, gates: [songGate, bpmGate] }],
+    };
+
+    const passivePlayback = evaluateRoadmap(
+      roadmap,
+      {
+        practiceActivities: [
+          {
+            id: 'song-play-1',
+            source: 'song',
+            category: 'songs',
+            itemId: 'song:b',
+            title: 'Song B',
+            instrument: 'guitar',
+            startedAtIso: '2026-12-27T18:00:00.000Z',
+            endedAtIso: '2026-12-27T18:05:00.000Z',
+            durationSec: 300,
+            metrics: { speedPct: 100 },
+          },
+        ],
+        bpmLogs: [],
+        songProgress: {},
+      },
+      now,
+    );
+
+    expect(passivePlayback.phases[0]!.gates[0]!.passed).toBe(false);
+    expect(passivePlayback.phases[0]!.gates[0]!.progressPct).toBe(0);
+    expect(passivePlayback.phases[0]!.gates[1]!.currentSummary).toBe('145 BPM (91%)');
+
+    const editedRoadmap: PracticeRoadmap = {
+      ...roadmap,
+      phases: [
+        {
+          ...roadmap.phases[0]!,
+          gates: [{ ...songGate, manualSpeedPct: 75 }, bpmGate],
+        },
+      ],
+    };
+    const edited = evaluateRoadmap(
+      editedRoadmap,
+      { practiceActivities: [], bpmLogs: [], songProgress: {} },
+      now,
+    );
+    expect(edited.phases[0]!.gates[0]!.passed).toBe(false);
+    expect(edited.phases[0]!.gates[0]!.progressPct).toBe(75);
+    expect(edited.phases[0]!.gates[0]!.currentSummary).toBe('75% speed');
+
+    const normalized = normalizePracticeRoadmaps([editedRoadmap]);
+    expect(normalized?.[0]?.phases[0]?.gates[0]?.manualSpeedPct).toBe(75);
+    expect(normalized?.[0]?.phases[0]?.gates[1]?.manualBpm).toBe(145);
+  });
 });

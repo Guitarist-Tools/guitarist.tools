@@ -15,6 +15,11 @@ import { RoadmapEditorModal, RoadmapGateModal } from './RoadmapBuilderModals';
 import { SongSectionMatrix } from './SongSectionMatrix';
 import styles from './RoadmapTab.module.css';
 
+interface GateModalTarget {
+  readonly phaseId: string;
+  readonly existingGate: RoadmapGate | null;
+}
+
 /** Auto-evaluated Custom Goal & Milestone Roadmap Builder paired with the Song Section Mastery Matrix. */
 export const RoadmapTab = memo(function RoadmapTab() {
   const { locale, t } = useI18n();
@@ -31,12 +36,20 @@ export const RoadmapTab = memo(function RoadmapTab() {
     () => (data.practiceRoadmaps ?? []).filter((r) => r.instrument === instrument),
     [data.practiceRoadmaps, instrument],
   );
-  const activeRoadmap: PracticeRoadmap | null =
-    roadmaps.find((r) => r.id === data.activeRoadmapId) ?? roadmaps[0] ?? null;
+  const [selectedRoadmapId, setSelectedRoadmapId] = useState<string>('');
+  const viewedRoadmap: PracticeRoadmap | null =
+    roadmaps.find((r) => r.id === selectedRoadmapId) ??
+    roadmaps.find((r) => r.id === data.activeRoadmapId) ??
+    roadmaps[0] ??
+    null;
+
+  const isViewedRoadmapActive = Boolean(
+    viewedRoadmap && data.activeRoadmapId === viewedRoadmap.id,
+  );
 
   const evaluated = useMemo(
-    () => (activeRoadmap ? evaluateRoadmap(activeRoadmap, data) : null),
-    [activeRoadmap, data],
+    () => (viewedRoadmap ? evaluateRoadmap(viewedRoadmap, data) : null),
+    [viewedRoadmap, data],
   );
 
   const knownSongTitles = useMemo(() => {
@@ -50,7 +63,7 @@ export const RoadmapTab = memo(function RoadmapTab() {
   }, [data.songSectionPlans, instrument]);
 
   const [editorMode, setEditorMode] = useState<'create' | 'edit' | null>(null);
-  const [gateModalPhaseId, setGateModalPhaseId] = useState<string | null>(null);
+  const [gateModalTarget, setGateModalTarget] = useState<GateModalTarget | null>(null);
   const [newPhaseTitle, setNewPhaseTitle] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -60,9 +73,9 @@ export const RoadmapTab = memo(function RoadmapTab() {
     readonly budget: RoadmapCategoryBudget;
   }) => {
     const nowIso = new Date().toISOString();
-    if (editorMode === 'edit' && activeRoadmap) {
+    if (editorMode === 'edit' && viewedRoadmap) {
       upsertPracticeRoadmap({
-        ...activeRoadmap,
+        ...viewedRoadmap,
         title: input.title,
         budget: input.budget,
         updatedAtIso: nowIso,
@@ -77,70 +90,93 @@ export const RoadmapTab = memo(function RoadmapTab() {
       nowIso,
     });
     upsertPracticeRoadmap(created);
+    setSelectedRoadmapId(created.id);
     setActiveRoadmap(created.id);
     setConfirmDeleteId(null);
   };
 
-  const handleDeleteActiveRoadmap = () => {
-    if (!activeRoadmap) return;
-    if (confirmDeleteId !== activeRoadmap.id) {
-      setConfirmDeleteId(activeRoadmap.id);
+  const handleDeleteViewedRoadmap = () => {
+    if (!viewedRoadmap) return;
+    if (confirmDeleteId !== viewedRoadmap.id) {
+      setConfirmDeleteId(viewedRoadmap.id);
       return;
     }
-    deletePracticeRoadmap(activeRoadmap.id);
+    deletePracticeRoadmap(viewedRoadmap.id);
+    setSelectedRoadmapId('');
     setConfirmDeleteId(null);
   };
 
+  const handleToggleActiveRoadmap = () => {
+    if (!viewedRoadmap) return;
+    setActiveRoadmap(isViewedRoadmapActive ? undefined : viewedRoadmap.id);
+  };
+
   const handleAddPhase = () => {
-    if (!activeRoadmap) return;
+    if (!viewedRoadmap) return;
     const title = newPhaseTitle.trim();
     if (!title) return;
     upsertPracticeRoadmap({
-      ...activeRoadmap,
+      ...viewedRoadmap,
       updatedAtIso: new Date().toISOString(),
-      phases: [...activeRoadmap.phases, createRoadmapPhase(title)],
+      phases: [...viewedRoadmap.phases, createRoadmapPhase(title)],
     });
     setNewPhaseTitle('');
   };
 
   const handleRemovePhase = (phaseId: string) => {
-    if (!activeRoadmap || activeRoadmap.phases.length <= 1) return;
+    if (!viewedRoadmap || viewedRoadmap.phases.length <= 1) return;
     upsertPracticeRoadmap({
-      ...activeRoadmap,
+      ...viewedRoadmap,
       updatedAtIso: new Date().toISOString(),
-      phases: activeRoadmap.phases.filter((p) => p.id !== phaseId),
+      phases: viewedRoadmap.phases.filter((p) => p.id !== phaseId),
     });
   };
 
-  const handleAddGateToPhase = (phaseId: string, gate: RoadmapGate) => {
-    if (!activeRoadmap) return;
+  const handleSaveGate = (
+    targetPhaseId: string,
+    gate: RoadmapGate,
+    previousPhaseId?: string,
+  ) => {
+    if (!viewedRoadmap) return;
+    const nowIso = new Date().toISOString();
+    const isMovingPhase = Boolean(previousPhaseId && previousPhaseId !== targetPhaseId);
     upsertPracticeRoadmap({
-      ...activeRoadmap,
-      updatedAtIso: new Date().toISOString(),
-      phases: activeRoadmap.phases.map((p) =>
-        p.id !== phaseId ? p : { ...p, gates: [...p.gates, gate] },
-      ),
+      ...viewedRoadmap,
+      updatedAtIso: nowIso,
+      phases: viewedRoadmap.phases.map((p) => {
+        if (isMovingPhase && p.id === previousPhaseId) {
+          return { ...p, gates: p.gates.filter((g) => g.id !== gate.id) };
+        }
+        if (p.id !== targetPhaseId) return p;
+        const exists = p.gates.some((g) => g.id === gate.id);
+        return {
+          ...p,
+          gates: exists
+            ? p.gates.map((g) => (g.id === gate.id ? gate : g))
+            : [...p.gates, gate],
+        };
+      }),
     });
   };
 
   const handleRemoveGate = (phaseId: string, gateId: string) => {
-    if (!activeRoadmap) return;
+    if (!viewedRoadmap) return;
     upsertPracticeRoadmap({
-      ...activeRoadmap,
+      ...viewedRoadmap,
       updatedAtIso: new Date().toISOString(),
-      phases: activeRoadmap.phases.map((p) =>
+      phases: viewedRoadmap.phases.map((p) =>
         p.id !== phaseId ? p : { ...p, gates: p.gates.filter((g) => g.id !== gateId) },
       ),
     });
   };
 
   const handleToggleManualGate = (phaseId: string, gateId: string) => {
-    if (!activeRoadmap) return;
+    if (!viewedRoadmap) return;
     const nowIso = new Date().toISOString();
     upsertPracticeRoadmap({
-      ...activeRoadmap,
+      ...viewedRoadmap,
       updatedAtIso: nowIso,
-      phases: activeRoadmap.phases.map((p) =>
+      phases: viewedRoadmap.phases.map((p) =>
         p.id !== phaseId
           ? p
           : {
@@ -178,7 +214,7 @@ export const RoadmapTab = memo(function RoadmapTab() {
 
   return (
     <div className={styles.stack}>
-      {!evaluated || !activeRoadmap ? (
+      {!evaluated || !viewedRoadmap ? (
         <Card className={styles.emptyCard}>
           <h2 className={styles.heroTitle}>{t('roadmap.emptyTitle')}</h2>
           <p className={styles.heroSub}>{t('roadmap.emptyDesc')}</p>
@@ -194,11 +230,11 @@ export const RoadmapTab = memo(function RoadmapTab() {
             <div className={styles.managerBar}>
               {roadmaps.length > 1 ? (
                 <select
-                  value={activeRoadmap.id}
+                  value={viewedRoadmap.id}
                   aria-label={t('roadmap.selectRoadmapAria')}
                   className={styles.roadmapSelect}
                   onChange={(e) => {
-                    setActiveRoadmap(e.target.value);
+                    setSelectedRoadmapId(e.target.value);
                     setConfirmDeleteId(null);
                   }}
                 >
@@ -210,7 +246,9 @@ export const RoadmapTab = memo(function RoadmapTab() {
                 </select>
               ) : (
                 <div className={styles.badgeRow}>
-                  <Badge tone="accent">{t('roadmap.scopeAllTime')}</Badge>
+                  <Badge tone={isViewedRoadmapActive ? 'success' : 'neutral'}>
+                    {t(isViewedRoadmapActive ? 'roadmap.statusActive' : 'roadmap.statusPaused')}
+                  </Badge>
                   <Badge tone="neutral" className="mono-tabular">
                     {t('roadmap.pacePerDay', { min: evaluated.rolling14DayMinPerDay })}
                   </Badge>
@@ -218,6 +256,14 @@ export const RoadmapTab = memo(function RoadmapTab() {
               )}
 
               <div className={styles.managerActions}>
+                <Button
+                  variant={isViewedRoadmapActive ? 'secondary' : 'primary'}
+                  size="sm"
+                  icon={isViewedRoadmapActive ? 'pause' : 'play_arrow'}
+                  onClick={handleToggleActiveRoadmap}
+                >
+                  {t(isViewedRoadmapActive ? 'roadmap.deactivate' : 'roadmap.activate')}
+                </Button>
                 <Button variant="secondary" size="sm" icon="add" onClick={() => setEditorMode('create')}>
                   {t('roadmap.newRoadmap')}
                 </Button>
@@ -225,12 +271,12 @@ export const RoadmapTab = memo(function RoadmapTab() {
                   {t('roadmap.editRoadmap')}
                 </Button>
                 <Button
-                  variant={confirmDeleteId === activeRoadmap.id ? 'danger' : 'ghost'}
+                  variant={confirmDeleteId === viewedRoadmap.id ? 'danger' : 'ghost'}
                   size="sm"
                   icon="delete"
-                  onClick={handleDeleteActiveRoadmap}
+                  onClick={handleDeleteViewedRoadmap}
                 >
-                  {confirmDeleteId === activeRoadmap.id
+                  {confirmDeleteId === viewedRoadmap.id
                     ? t('roadmap.confirmDelete')
                     : t('common.delete')}
                 </Button>
@@ -241,7 +287,9 @@ export const RoadmapTab = memo(function RoadmapTab() {
               <div>
                 {roadmaps.length > 1 && (
                   <div className={styles.badgeRow}>
-                    <Badge tone="accent">{t('roadmap.scopeAllTime')}</Badge>
+                    <Badge tone={isViewedRoadmapActive ? 'success' : 'neutral'}>
+                      {t(isViewedRoadmapActive ? 'roadmap.statusActive' : 'roadmap.statusPaused')}
+                    </Badge>
                     <Badge tone="neutral" className="mono-tabular">
                       {t('roadmap.pacePerDay', { min: evaluated.rolling14DayMinPerDay })}
                     </Badge>
@@ -368,6 +416,18 @@ export const RoadmapTab = memo(function RoadmapTab() {
                             <Button
                               variant="ghost"
                               size="sm"
+                              icon="edit"
+                              aria-label={t('roadmap.editGateAria', { gate: evGate.gate.label })}
+                              onClick={() =>
+                                setGateModalTarget({
+                                  phaseId: evPhase.phase.id,
+                                  existingGate: evGate.gate,
+                                })
+                              }
+                            />
+                            <Button
+                              variant="ghost"
+                              size="sm"
                               icon="close"
                               aria-label={t('roadmap.removeGateAria', { gate: evGate.gate.label })}
                               onClick={() => handleRemoveGate(evPhase.phase.id, evGate.gate.id)}
@@ -383,7 +443,9 @@ export const RoadmapTab = memo(function RoadmapTab() {
                       variant="secondary"
                       size="sm"
                       icon="add"
-                      onClick={() => setGateModalPhaseId(evPhase.phase.id)}
+                      onClick={() =>
+                        setGateModalTarget({ phaseId: evPhase.phase.id, existingGate: null })
+                      }
                     >
                       {t('roadmap.addGate')}
                     </Button>
@@ -418,19 +480,20 @@ export const RoadmapTab = memo(function RoadmapTab() {
 
       <RoadmapEditorModal
         open={editorMode !== null}
-        existingRoadmap={editorMode === 'edit' ? activeRoadmap : null}
+        existingRoadmap={editorMode === 'edit' ? viewedRoadmap : null}
         onClose={() => setEditorMode(null)}
         onSave={handleSaveRoadmap}
       />
 
-      {activeRoadmap && (
+      {viewedRoadmap && (
         <RoadmapGateModal
-          open={gateModalPhaseId !== null}
-          phases={activeRoadmap.phases}
-          initialPhaseId={gateModalPhaseId ?? activeRoadmap.phases[0]?.id ?? ''}
+          open={gateModalTarget !== null}
+          phases={viewedRoadmap.phases}
+          initialPhaseId={gateModalTarget?.phaseId ?? viewedRoadmap.phases[0]?.id ?? ''}
+          existingGate={gateModalTarget?.existingGate ?? null}
           knownSongTitles={knownSongTitles}
-          onClose={() => setGateModalPhaseId(null)}
-          onAddGate={handleAddGateToPhase}
+          onClose={() => setGateModalTarget(null)}
+          onSaveGate={handleSaveGate}
         />
       )}
     </div>

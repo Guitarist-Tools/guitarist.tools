@@ -16,8 +16,9 @@ export const TodayGoalGuardrailsCard = memo(function TodayGoalGuardrailsCard() {
   const instrument = data.workspaceMode?.instrument ?? 'guitar';
 
   const activeRoadmap = useMemo(() => {
+    if (!data.activeRoadmapId) return null;
     const list = (data.practiceRoadmaps ?? []).filter((r) => r.instrument === instrument);
-    return list.find((r) => r.id === data.activeRoadmapId) ?? list[0] ?? null;
+    return list.find((r) => r.id === data.activeRoadmapId) ?? null;
   }, [data.activeRoadmapId, data.practiceRoadmaps, instrument]);
 
   const evaluated = useMemo(

@@ -816,12 +816,45 @@ test('Settings Count in on loop default applies to TAB exercises and per-exercis
   const errors = attachErrorWatchers(page);
   await stubExternalNetwork(page);
   await page.addInitScript(() => {
-    if (localStorage.getItem('guitarist_tools_v2_data')) return;
-    localStorage.setItem('guitarist_tools_v2_data', JSON.stringify({
-      version: 2,
-      workspaceMode: { instrument: 'guitar', profile: 'advanced' },
-      globalRigEnabled: false,
-    }));
+    if (!localStorage.getItem('guitarist_tools_v2_data')) {
+      localStorage.setItem('guitarist_tools_v2_data', JSON.stringify({
+        version: 2,
+        workspaceMode: { instrument: 'guitar', profile: 'advanced' },
+        globalRigEnabled: false,
+      }));
+    }
+    if (!localStorage.getItem('guitarist_tools_tab_library_fallback_v1')) {
+      const tuning = { stringCount: 6, presetId: '6-standard', midiNotes: [64, 59, 55, 50, 45, 40] };
+      const now = new Date().toISOString();
+      localStorage.setItem('guitarist_tools_tab_library_fallback_v1', JSON.stringify({
+        version: 1,
+        folders: [],
+        tabs: [{
+          id: 'default-off-tab',
+          title: 'Default Off Tab',
+          artist: '',
+          folderId: null,
+          bpm: 90,
+          tuning,
+          bars: [{
+            index: 0,
+            barNumber: 1,
+            beats: 4,
+            beatType: 4,
+            stepsPerBar: 8,
+            columns: [{
+              id: '0-0',
+              barIndex: 0,
+              stepInBar: 0,
+              isPalmMuted: false,
+              notes: [{ stringIndex: 5, fret: 0, midiNote: 40, durationSteps: 4 }],
+            }],
+          }],
+          createdAt: now,
+          updatedAt: now,
+        }],
+      }));
+    }
   });
 
   // 1. Toggle global Settings default OFF and verify reload persistence
@@ -854,8 +887,8 @@ test('Settings Count in on loop default applies to TAB exercises and per-exercis
   await button(page, 'Metronome').click();
   await expect(page.getByRole('switch', { name: 'Count in on loop' })).toBeChecked();
 
-  // 4. Another unconfigured TAB exercise still inherits OFF from Settings
-  await gotoAppRoute(page, '#/exercises?tab=study-guitar-comping');
+  // 4. An unconfigured My Tabs reader tab still inherits OFF from Settings
+  await gotoAppRoute(page, '#/tabs?tab=default-off-tab&view=read');
   await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
   await button(page, 'Metronome').click();
   await expect(page.getByRole('switch', { name: 'Count in on loop' })).not.toBeChecked();

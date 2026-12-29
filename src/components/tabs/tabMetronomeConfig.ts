@@ -28,11 +28,14 @@ export function createTabLoopMetronomeConfig(opts: {
 }
 
 /** Preserves tab loop count-in invariants across MetronomePopoverControl updates. */
-export function preserveTabLoopMetronomeFlags(next: TabMetronomeConfig): TabMetronomeConfig {
+export function preserveTabLoopMetronomeFlags(
+  next: TabMetronomeConfig,
+  defaultCountInOnLoop = true,
+): TabMetronomeConfig {
   return {
     ...next,
     countInWithoutClick: true,
-    countInOnLoop: next.countInOnLoop ?? true,
+    countInOnLoop: next.countInOnLoop ?? defaultCountInOnLoop,
   };
 }
 

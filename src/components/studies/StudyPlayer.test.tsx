@@ -1105,4 +1105,45 @@ describe('StudyTempo accessibility, draft-commit semantics, and cross-platform S
     (editSwitch.props.onChange as (next: boolean) => void)(false);
     expect(setTabPractice).not.toHaveBeenCalled();
   });
+
+  it('respects global Settings countInOnLoopDefault and lets per-item overrides win', () => {
+    const tabStudy = { ...makeTabbedStudy(2), loop: true, countIn: 1 };
+    const configure = vi.spyOn(TabPlaybackEngine.prototype, 'configure');
+    try {
+      const base = createInitialPracticeData();
+      storeState.data = {
+        ...base,
+        exercisePrefs: {
+          ...base.exercisePrefs,
+          tabPlayer: { ...base.exercisePrefs.tabPlayer, countInOnLoopDefault: false },
+        },
+      };
+      for (const props of [
+        {},
+        { readerTabId: 'tab-1' },
+        { activitySource: 'tab' as const, tabPracticeId: 'tab-1' },
+      ]) {
+        resetRuntime();
+        configure.mockClear();
+        renderTree(tabStudy, props);
+        flushEffects();
+        expect(configure.mock.lastCall?.[0]).toMatchObject({ metronome: { countInOnLoop: false } });
+      }
+
+      // Per-tab override ON beats the global OFF default
+      storeState.data = {
+        ...storeState.data,
+        tabPracticeById: {
+          'tab-1': { updatedAtIso: '2026-12-01T00:00:00.000Z', settings: { countInOnLoop: true } },
+        },
+      };
+      resetRuntime();
+      configure.mockClear();
+      renderTree(tabStudy, { readerTabId: 'tab-1' });
+      flushEffects();
+      expect(configure.mock.lastCall?.[0]).toMatchObject({ metronome: { countInOnLoop: true } });
+    } finally {
+      configure.mockRestore();
+    }
+  });
 });

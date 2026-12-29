@@ -887,3 +887,80 @@ test('aligns Count-in on loop and Reset practice settings with Tempo ramp and pe
 
   errors.assertClean();
 });
+
+test('Settings Count-in on loop default applies to tabs and TAB exercises while per-item overrides persist', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await stubExternalNetwork(page);
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('guitarist_tools_v2_data')) {
+      localStorage.setItem('guitarist_tools_v2_data', JSON.stringify({
+        version: 2,
+        workspaceMode: { instrument: 'guitar', profile: 'advanced' },
+        globalRigEnabled: false,
+      }));
+    }
+    if (!localStorage.getItem('guitarist_tools_tab_library_fallback_v1')) {
+      const tuning = { stringCount: 6, presetId: '6-standard', midiNotes: [64, 59, 55, 50, 45, 40] };
+      const now = new Date().toISOString();
+      localStorage.setItem('guitarist_tools_tab_library_fallback_v1', JSON.stringify({
+        version: 1,
+        folders: [],
+        tabs: [{
+          id: 'default-off-tab',
+          title: 'Default Off Tab',
+          artist: '',
+          folderId: null,
+          bpm: 90,
+          tuning,
+          bars: [{
+            index: 0,
+            barNumber: 1,
+            beats: 4,
+            beatType: 4,
+            stepsPerBar: 8,
+            columns: [{
+              id: '0-0',
+              barIndex: 0,
+              stepInBar: 0,
+              isPalmMuted: false,
+              notes: [{ stringIndex: 5, fret: 0, midiNote: 40, durationSteps: 4 }],
+            }],
+          }],
+          createdAt: now,
+          updatedAt: now,
+        }],
+      }));
+    }
+  });
+
+  // 1. Toggle global Settings default OFF and verify reload persistence
+  await gotoAppRoute(page, '#/settings');
+  const globalSwitch = page.getByRole('switch', { name: 'Count-in on loop', exact: true });
+  await expect(globalSwitch).toBeChecked();
+  await globalSwitch.click();
+  await expect(globalSwitch).not.toBeChecked();
+  await page.reload();
+  await expect(page.getByRole('switch', { name: 'Count-in on loop', exact: true })).not.toBeChecked();
+
+  // 2. Open an unconfigured Advanced TAB exercise -> inherits OFF from Settings, override ON and reload
+  await gotoAppRoute(page, '#/exercises?tab=study-guitar-articulation');
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
+  await button(page, 'Metronome').click();
+  const loopCountSwitch = page.getByRole('switch', { name: 'Count-in on loop', exact: true });
+  await expect(loopCountSwitch).not.toBeChecked();
+  await loopCountSwitch.click();
+  await expect(loopCountSwitch).toBeChecked();
+
+  await page.reload();
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
+  await button(page, 'Metronome').click();
+  await expect(page.getByRole('switch', { name: 'Count-in on loop', exact: true })).toBeChecked();
+
+  // 3. An unconfigured My Tabs reader tab still inherits OFF from Settings
+  await gotoAppRoute(page, '#/tabs?tab=default-off-tab&view=read');
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
+  await button(page, 'Metronome').click();
+  await expect(page.getByRole('switch', { name: 'Count-in on loop', exact: true })).not.toBeChecked();
+
+  errors.assertClean();
+});

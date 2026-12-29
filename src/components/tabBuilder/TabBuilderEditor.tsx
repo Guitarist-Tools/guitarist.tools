@@ -456,18 +456,19 @@ function TrackEditor({
   const [copiedBar, setCopiedBar] = useState<TabBar | null>(null);
   const [barMenuState, setBarMenuState] = useState<BarContextMenuState | null>(null);
   const barMenuSeqRef = useRef(0);
+  const resolvedCountInOnLoop = countInOnLoop ?? tabPrefs.countInOnLoopDefault ?? true;
   const [metronome, setMetronome] = useState<TabMetronomeConfig>(() =>
     createTabLoopMetronomeConfig({
       enabled: tabPrefs.metronomeEnabled,
       beatsPerBar: tabPrefs.metronomeBeatsPerBar,
       countInEnabled: data.trackStudio.countInEnabled,
       savedCountInBeats: tabPrefs.metronomeCountInBeats,
-      countInOnLoop,
+      countInOnLoop: resolvedCountInOnLoop,
     }),
   );
   const handleMetronomeChange = useCallback(
     (next: TabMetronomeConfig) => {
-      const preserved = preserveTabLoopMetronomeFlags(next);
+      const preserved = preserveTabLoopMetronomeFlags(next, resolvedCountInOnLoop);
       setMetronome(preserved);
       updateExercisePrefs('tabPlayer', {
         metronomeEnabled: next.enabled,
@@ -482,7 +483,14 @@ function TrackEditor({
         setCountInEnabled(nextCountIn);
       }
     },
-    [data.trackStudio.countInEnabled, metronome.countInOnLoop, onCountInOnLoopChange, setCountInEnabled, updateExercisePrefs],
+    [
+      data.trackStudio.countInEnabled,
+      metronome.countInOnLoop,
+      onCountInOnLoopChange,
+      resolvedCountInOnLoop,
+      setCountInEnabled,
+      updateExercisePrefs,
+    ],
   );
   const [countInStatus, setCountInStatus] = useState<{ beat: number; total: number } | null>(null);
   const playCursorRef = useRef<{ bar: number; step: number }>({ bar: 0, step: 0 });

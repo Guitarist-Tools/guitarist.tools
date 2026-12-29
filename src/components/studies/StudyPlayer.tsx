@@ -405,10 +405,14 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const looping = practiceSettings?.loop ?? loop ?? study.loop;
   const countInBars = practiceSettings?.countIn ??
     (countInOverride?.base === source.countIn ? countInOverride.bars : source.countIn);
+  const globalCountInOnLoopDefault = data.exercisePrefs?.tabPlayer?.countInOnLoopDefault ?? true;
   const persistedCountInOnLoop = practiceTabId
     ? practiceSettings?.countInOnLoop
     : scoreViewSettings?.countInOnLoop;
-  const countInOnLoop = persistedCountInOnLoop ?? countInOnLoopOverride ?? Boolean(tab);
+  const countInOnLoop =
+    persistedCountInOnLoop ??
+    countInOnLoopOverride ??
+    (Boolean(tab) && globalCountInOnLoopDefault);
   const loopCountInActive = looping && countInBars > 0 && !ramp;
 
   const handleToggleCountInOnLoop = useCallback((next: boolean) => {

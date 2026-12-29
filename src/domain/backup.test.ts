@@ -160,11 +160,16 @@ describe('backup (portable v2/v3 serialization)', () => {
     const metronomePattern = { meter: '7/8', note: 'sixteenth-triplet', accent: 3, overrides: { 0: 'off', 4: 'accent' } } as const;
     const edited = {
       ...migrated.data,
-      exercisePrefs: { ...prefs, tools: { ...prefs.tools, metronomePattern, tempoNudge } },
+      exercisePrefs: {
+        ...prefs,
+        tools: { ...prefs.tools, metronomePattern, tempoNudge },
+        tabPlayer: { ...prefs.tabPlayer, countInOnLoopDefault: false },
+      },
     };
     const restored = parseBackup(serializeBackup(edited), defaults);
     expect(restored.ok && restored.data.exercisePrefs.tools.metronomePattern).toEqual(metronomePattern);
     expect(restored.ok && restored.data.exercisePrefs.tools.tempoNudge).toEqual(tempoNudge);
+    expect(restored.ok && restored.data.exercisePrefs.tabPlayer.countInOnLoopDefault).toBe(false);
   });
 
   it('normalizes missing or legacy pedalboard.nam fields when restoring backups', () => {

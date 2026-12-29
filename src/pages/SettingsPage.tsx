@@ -15,7 +15,7 @@ import { useI18n } from '../i18n/useI18n';
 import { createInitialPracticeData } from '../state/storage';
 import { loadTabLibrary, saveTabLibrary } from '../state/tabLibraryDb';
 import { useExerciseNotesSnapshot, usePractice } from '../state/store';
-import { Button, Card, ModalDialog } from '../components/ui/Primitives';
+import { Button, Card, ModalDialog, Switch } from '../components/ui/Primitives';
 import { NumericDraftInput } from '../components/builder/NumericDraftInput';
 import { AppearanceSettingsCard } from '../components/settings/AppearanceSettingsCard';
 import { SettingsSections } from '../components/settings/SettingsSections';
@@ -40,10 +40,13 @@ export default function SettingsPage() {
   const tabImport = useTabImport();
   const { data, replaceAllData, resetStatisticsOnly, resetAllData, updateExercisePrefs } = usePractice();
   const { tempoNudge } = data.exercisePrefs.tools;
+  const { countInOnLoopDefault } = data.exercisePrefs.tabPlayer;
   const exerciseNotes = useExerciseNotesSnapshot();
   const { locale, isLoadingLocale, setLocale, t } = useI18n();
   const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
   const languageSelectId = useId();
+  const countInOnLoopTitleId = useId();
+  const countInOnLoopSubId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmResetStatsOpen, setConfirmResetStatsOpen] = useState(false);
   const [confirmResetAllOpen, setConfirmResetAllOpen] = useState(false);
@@ -183,6 +186,26 @@ export default function SettingsPage() {
                     <option value="percent">{t('settings.tempoNudge.percent')}</option>
                   </select>
                 </div>
+              </div>
+            </Card>
+            <Card className={styles.section}>
+              <div className={styles.rowBetween}>
+                <div>
+                  <h3 id={countInOnLoopTitleId} className={styles.sectionTitle}>
+                    {t('settings.countInOnLoop.title')}
+                  </h3>
+                  <p id={countInOnLoopSubId} className={styles.sectionSub}>
+                    {t('settings.countInOnLoop.sub')}
+                  </p>
+                </div>
+                <Switch
+                  checked={countInOnLoopDefault}
+                  ariaLabelledBy={countInOnLoopTitleId}
+                  ariaDescribedBy={countInOnLoopSubId}
+                  onChange={(checked) =>
+                    updateExercisePrefs('tabPlayer', { countInOnLoopDefault: checked })
+                  }
+                />
               </div>
             </Card>
             {!isMobileNativeApp && <AppUpdatesSettingsCard />}

@@ -1201,6 +1201,8 @@ export const pt: TranslationDictionary = {
   'settings.tempoNudge.amount': 'Valor do passo do andamento',
   'settings.tempoNudge.unit': 'Unidade do passo do andamento',
   'settings.tempoNudge.percent': 'Porcentagem',
+  'settings.countInOnLoop.title': 'Contagem no loop',
+  'settings.countInOnLoop.sub': 'Padrão para tablaturas e exercícios TAB em loop quando a contagem está ativada. Substitua por tablatura ou exercício no painel do metrônomo.',
   'settings.language.title': 'Idioma',
   'settings.language.label': 'Idioma de exibição',
   'settings.language.loading': 'Carregando idioma…',

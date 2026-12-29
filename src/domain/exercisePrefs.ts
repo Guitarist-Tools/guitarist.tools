@@ -187,6 +187,7 @@ export interface TabPlayerPreferences {
   readonly metronomeEnabled: boolean;
   readonly metronomeBeatsPerBar: number;
   readonly metronomeCountInBeats: number;
+  readonly countInOnLoopDefault: boolean;
   readonly playbackVolume: number;
   readonly speedRatio: number;
   readonly loopEnabled: boolean;
@@ -371,6 +372,7 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     metronomeEnabled: false,
     metronomeBeatsPerBar: 0,
     metronomeCountInBeats: 4,
+    countInOnLoopDefault: true,
     playbackVolume: 0.82,
     speedRatio: 1.0,
     loopEnabled: false,
@@ -961,6 +963,10 @@ export function normalizeExercisePreferences(raw: unknown, legacySubdivision: Su
           DEFAULT_EXERCISE_PREFS.tabPlayer.metronomeCountInBeats,
         ),
       ),
+      countInOnLoopDefault:
+        typeof tp.countInOnLoopDefault === 'boolean'
+          ? tp.countInOnLoopDefault
+          : DEFAULT_EXERCISE_PREFS.tabPlayer.countInOnLoopDefault,
       playbackVolume:
         Math.round(
           clampFinite(tp.playbackVolume, 0, 1.5, DEFAULT_EXERCISE_PREFS.tabPlayer.playbackVolume) *

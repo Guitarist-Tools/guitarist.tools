@@ -1201,6 +1201,8 @@ export const de: TranslationDictionary = {
   'settings.tempoNudge.amount': 'Größe des Temposchritts',
   'settings.tempoNudge.unit': 'Einheit des Temposchritts',
   'settings.tempoNudge.percent': 'Prozent',
+  'settings.countInOnLoop.title': 'Einzähler bei Loop',
+  'settings.countInOnLoop.sub': 'Standard für geloopte Tabs und TAB-Übungen, wenn der Einzähler aktiviert ist. Pro Tab oder Übung im Metronom-Panel überschreibbar.',
   'settings.language.title': 'Sprache',
   'settings.language.label': 'Anzeigesprache',
   'settings.language.loading': 'Sprache wird geladen…',

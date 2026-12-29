@@ -96,6 +96,25 @@ describe('exercisePrefs normalization', () => {
     expect(normalized.tools.visiblePanels).toEqual(['metronome']);
     expect(normalized.tools.metronomeBpm).toBe(63);
     expect(normalized.tabPlayer.metronomeCountInBeats).toBe(8);
+    expect(normalized.tabPlayer.countInOnLoopDefault).toBe(true);
+  });
+
+  it('persists boolean countInOnLoopDefault and falls back to true for invalid inputs', () => {
+    expect(DEFAULT_EXERCISE_PREFS.tabPlayer.countInOnLoopDefault).toBe(true);
+    expect(
+      normalizeExercisePreferences({ tabPlayer: { countInOnLoopDefault: false } }).tabPlayer
+        .countInOnLoopDefault,
+    ).toBe(false);
+    expect(
+      normalizeExercisePreferences({ tabPlayer: { countInOnLoopDefault: true } }).tabPlayer
+        .countInOnLoopDefault,
+    ).toBe(true);
+    for (const invalid of [undefined, null, 'false', 0, {}]) {
+      expect(
+        normalizeExercisePreferences({ tabPlayer: { countInOnLoopDefault: invalid } }).tabPlayer
+          .countInOnLoopDefault,
+      ).toBe(true);
+    }
   });
 
   it('restores a saved 400 BPM Studio tempo at the current ceiling', () => {

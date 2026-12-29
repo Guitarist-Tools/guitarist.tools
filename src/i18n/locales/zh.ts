@@ -1201,6 +1201,8 @@ export const zh: TranslationDictionary = {
   'settings.tempoNudge.amount': '速度调节步长值',
   'settings.tempoNudge.unit': '速度调节单位',
   'settings.tempoNudge.percent': '百分比',
+  'settings.countInOnLoop.title': '循环时预备拍',
+  'settings.countInOnLoop.sub': '开启预备拍时，循环播放曲谱和 TAB 练习的默认设置。可在节拍器面板中针对单个曲谱或练习覆盖。',
   'settings.language.title': '语言',
   'settings.language.label': '显示语言',
   'settings.language.loading': '正在加载语言…',

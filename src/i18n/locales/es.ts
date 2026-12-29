@@ -1201,6 +1201,8 @@ export const es: TranslationDictionary = {
   'settings.tempoNudge.amount': 'Cantidad del ajuste del tempo',
   'settings.tempoNudge.unit': 'Unidad del ajuste del tempo',
   'settings.tempoNudge.percent': 'Porcentaje',
+  'settings.countInOnLoop.title': 'Cuenta previa en bucle',
+  'settings.countInOnLoop.sub': 'Valor predeterminado para tablaturas y ejercicios TAB en bucle cuando la cuenta previa está activada. Se puede anular por tablatura o ejercicio en el panel del metrónomo.',
   'settings.language.title': 'Idioma',
   'settings.language.label': 'Idioma de pantalla',
   'settings.language.loading': 'Cargando idioma…',

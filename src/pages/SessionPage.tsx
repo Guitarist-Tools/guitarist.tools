@@ -16,7 +16,12 @@ import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { useI18n } from '../i18n/useI18n';
 import { useNavigationGuard } from '../state/navigationGuard';
 import { usePractice } from '../state/store';
-import { usePracticeActivityTracker, type WorkoutContext } from '../hooks/usePracticeActivityTracker';
+import {
+  SessionDiscardContext,
+  usePracticeActivityTracker,
+  type WorkoutContext,
+} from '../hooks/usePracticeActivityTracker';
+import { evaluateSessionPracticeState } from './sessionPracticeSignal';
 import type { PracticeCategoryKey } from '../domain/practiceActivity';
 import { useWakeLock } from '../state/useWakeLock';
 import { Badge, Button, Card, ProgressBar } from '../components/ui/Primitives';
@@ -426,7 +431,7 @@ function SessionRunner({
 }) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const { data, recordSession } = usePractice();
+  const { data, recordSession, discardPracticeActivities } = usePractice();
   const { setGuard, guardAction } = useNavigationGuard();
   const wakeLock = useWakeLock({ defaultActive: true });
 
@@ -441,6 +446,7 @@ function SessionRunner({
   const practicedIdsRef = useRef<Set<string>>(practicedIds);
   const finishedSummaryRef = useRef(finishedSummary);
   const sessionSavedRef = useRef(false);
+  const sessionDiscardedRef = useRef(false);
 
   useEffect(() => {
     completedIdsRef.current = completedIds;
@@ -524,6 +530,31 @@ function SessionRunner({
     [workout.id, workout.name],
   );
 
+  const practiceAssessment = useMemo(
+    () =>
+      evaluateSessionPracticeState({
+        workoutId: workout.id,
+        startedAtMs,
+        completedBlockIds: completedIds,
+        activities: data.practiceActivities ?? [],
+        bpmLogs: data.bpmLogs ?? [],
+      }),
+    [completedIds, data.bpmLogs, data.practiceActivities, startedAtMs, workout.id],
+  );
+  const latestAssessmentRef = useRef(practiceAssessment);
+  useEffect(() => {
+    latestAssessmentRef.current = practiceAssessment;
+  }, [practiceAssessment]);
+
+  const discardSessionProgress = useCallback(() => {
+    sessionDiscardedRef.current = true;
+    sessionSavedRef.current = true;
+    const ids = latestAssessmentRef.current.sessionActivityIds;
+    if (ids.length > 0) {
+      discardPracticeActivities?.(ids);
+    }
+  }, [discardPracticeActivities]);
+
   const exitSession = useCallback(() => {
     if (shouldExitSessionViaHistory(window.history.state)) {
       navigate(-1);
@@ -533,11 +564,18 @@ function SessionRunner({
   }, [navigate]);
 
   const savePartialSession = useCallback((): { saved: boolean; count: number } => {
-    if (sessionSavedRef.current || finishedSummaryRef.current !== null) {
+    if (
+      sessionSavedRef.current ||
+      sessionDiscardedRef.current ||
+      finishedSummaryRef.current !== null ||
+      !latestAssessmentRef.current.hasMeaningfulPractice
+    ) {
       return { saved: false, count: 0 };
     }
     const touched = new Set<string>([...completedIdsRef.current, ...practicedIdsRef.current]);
-    if (touched.size === 0) return { saved: false, count: 0 };
+    if (touched.size === 0) {
+      touched.add(activeBlockIdRef.current);
+    }
     sessionSavedRef.current = true;
     const elapsedSec = Math.max(1, Math.round((Date.now() - startedAtMs) / 1000));
     recordSession({
@@ -558,13 +596,30 @@ function SessionRunner({
   ]);
 
   const savePartialSessionRef = useRef(savePartialSession);
+  const discardSessionProgressRef = useRef(discardSessionProgress);
   useEffect(() => {
     savePartialSessionRef.current = savePartialSession;
-  }, [savePartialSession]);
+    discardSessionProgressRef.current = discardSessionProgress;
+  }, [discardSessionProgress, savePartialSession]);
 
-  // Auto-save partial session progress only on actual tab close, refresh, or component unmount
+  // Auto-save meaningful partial session progress on tab close, refresh, or unmount.
+  // Discard sub-threshold visits silently so brief checks/edits never pollute Statistics.
   useEffect(() => {
+    // Reset refs on mount/remount so React StrictMode effect replay never leaves cleanup flags latched.
+    sessionDiscardedRef.current = false;
+    sessionSavedRef.current = false;
     const flushPartial = () => {
+      if (
+        sessionDiscardedRef.current ||
+        sessionSavedRef.current ||
+        finishedSummaryRef.current !== null
+      ) {
+        return;
+      }
+      if (!latestAssessmentRef.current.hasMeaningfulPractice) {
+        discardSessionProgressRef.current();
+        return;
+      }
       savePartialSessionRef.current();
     };
     window.addEventListener('pagehide', flushPartial);
@@ -578,7 +633,9 @@ function SessionRunner({
     () => new Set([...completedIds, ...practicedIds]).size,
     [completedIds, practicedIds],
   );
-  const hasInProgressSession = touchedCount > 0 && finishedSummary === null;
+  const displayBlockCount = Math.max(1, touchedCount);
+  const hasInProgressSession =
+    practiceAssessment.hasMeaningfulPractice && finishedSummary === null;
   useEffect(() => {
     if (!hasInProgressSession) {
       setGuard(null);
@@ -587,10 +644,10 @@ function SessionRunner({
     setGuard({
       isDirty: true,
       title: t('session.exitConfirmTitle'),
-      message: `${touchedCount} / ${workout.blocks.length} ${t('common.exercises')} — ${workout.name}. ${t('session.exitConfirmBody')}`,
+      message: `${displayBlockCount} / ${workout.blocks.length} ${t('common.exercises')} — ${workout.name}. ${t('session.exitConfirmBody')}`,
       keepLabel: t('common.cancel'),
+      discardLabel: t('session.discardAndExit'),
       saveLabel: t('session.saveAndExit'),
-      hideDiscard: true,
       onSave: () => {
         const res = savePartialSession();
         setGuard(null);
@@ -605,17 +662,22 @@ function SessionRunner({
         }
       },
       onDiscard: () => {
-        savePartialSession();
+        discardSessionProgress();
         setGuard(null);
+        showAppToast({
+          tone: 'info',
+          message: t('session.progressDiscardedToast'),
+        });
       },
     });
     return () => setGuard(null);
   }, [
+    discardSessionProgress,
+    displayBlockCount,
     hasInProgressSession,
     savePartialSession,
     setGuard,
     t,
-    touchedCount,
     workout.blocks.length,
     workout.name,
   ]);
@@ -684,7 +746,8 @@ function SessionRunner({
   const hasMultipleSteps = workout.blocks.length > 1;
 
   return (
-    <div className={styles.page}>
+    <SessionDiscardContext.Provider value={sessionDiscardedRef}>
+      <div className={styles.page}>
       <header
         className={styles.topBar}
         data-has-steps={hasMultipleSteps ? 'true' : undefined}
@@ -754,7 +817,8 @@ function SessionRunner({
         onActivityStarted={() => markBlockPracticed(activeBlock.id)}
         onComplete={handleCompleteAndNext}
       />
-    </div>
+      </div>
+    </SessionDiscardContext.Provider>
   );
 }
 

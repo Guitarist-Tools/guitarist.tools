@@ -141,6 +141,7 @@ describe('SessionPage ?step= query parameter sanitization (AUD-037)', () => {
       setMetronomeSound: () => {},
       updateSongProgress: () => {},
       upsertPracticeActivity: () => {},
+      discardPracticeActivities: () => {},
     } as unknown as PracticeContextValue;
 
     const cases: Array<{ query: string; expectedTitle: string }> = [

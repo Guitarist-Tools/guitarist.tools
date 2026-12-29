@@ -29,6 +29,8 @@ describe('TabWidgetConfig', () => {
     expect(hasDedicatedSessionWidget(block)).toBe(true);
     expect(getWidgetBadgeLabel(widget)).toBe('Tab');
     expect(formatWidgetSummary(block)).toBe('Studio Study · Lead · 92 BPM');
+    expect(block.subtitle).toBe('');
+    expect(block.cues).toEqual([]);
   });
 
   it('formats summary without duplicating the block title for single-track tabs', () => {

@@ -118,4 +118,57 @@ describe('tab reader settings', () => {
     expect(mergeTabPractice(reset, b.tabPracticeById)).toBe(reset);
     expect(mergeTabPractice(b, reset.tabPracticeById)).toEqual(reset);
   });
+
+  it('round-trips, validates, and merges loopRangeByTrack, ramp, and notes', () => {
+    const initial = createInitialPracticeData();
+    const saved = applyTabPractice(initial, 'tab-x', {
+      backing: false,
+      countInOnLoop: true,
+      loopRangeByTrack: { lead: { startBar: 1, startStep: 2, endBar: 3, endStep: 6 } },
+      ramp: { startBpm: 80, targetBpm: 120, stepBpm: 5, every: 2, unit: 'loops' },
+      notes: 'Accent the 3rd beat in 7/8.',
+    }, now);
+    const restored = normalizePracticeData(JSON.parse(serializePracticeMetadata(saved)));
+    expect(restored.tabPracticeById?.['tab-x']?.settings).toEqual({
+      backing: false,
+      countInOnLoop: true,
+      loopRangeByTrack: { lead: { startBar: 1, startStep: 2, endBar: 3, endStep: 6 } },
+      ramp: { startBpm: 80, targetBpm: 120, stepBpm: 5, every: 2, unit: 'loops' },
+      notes: 'Accent the 3rd beat in 7/8.',
+    });
+
+    const sanitized = normalizeTabPractice({
+      a: {
+        updatedAtIso: stamp,
+        settings: {
+          countInOnLoop: 'yes',
+          loopRangeByTrack: {
+            ok: { startBar: 0, startStep: 0, endBar: 0, endStep: 4 },
+            reversedBar: { startBar: 3, startStep: 0, endBar: 1, endStep: 0 },
+            reversedStep: { startBar: 2, startStep: 5, endBar: 2, endStep: 2 },
+            __proto__: { startBar: 0, startStep: 0, endBar: 1, endStep: 0 },
+            ' ': { startBar: 0, startStep: 0, endBar: 1, endStep: 0 },
+          },
+          ramp: { startBpm: 120, targetBpm: 120, stepBpm: 5, every: 2, unit: 'loops' },
+          notes: 'a'.repeat(4001),
+        },
+      },
+      b: {
+        updatedAtIso: stamp,
+        settings: { notes: '' },
+      },
+    });
+    expect(sanitized).toEqual({
+      a: {
+        updatedAtIso: stamp,
+        settings: {
+          loopRangeByTrack: { ok: { startBar: 0, startStep: 0, endBar: 0, endStep: 4 } },
+        },
+      },
+    });
+
+    const reset = applyTabPractice(saved, 'tab-x', null, now + 10);
+    expect(mergeTabPractice(saved, reset.tabPracticeById)).toEqual(reset);
+    expect(mergeTabPractice(reset, saved.tabPracticeById)).toBe(reset);
+  });
 });

@@ -3,11 +3,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import { DEFAULT_SONG_PLAYBACK_RATE } from '../../domain/trackStudioPrefs';
 import type { SongWidgetConfig } from '../../domain/routineWidgets';
 import type { WorkoutContext } from '../../hooks/usePracticeActivityTracker';
+import { usePractice } from '../../state/store';
 import { matchSongWidgetJob } from '../../tracks/songWidgetMatch';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import { useAvailableSongs } from '../../tracks/useAvailableSongs';
+import { ExerciseNotes } from '../exercises/ExerciseNotes';
 import { StemMixer } from '../tracks/StemMixer';
 import type { RegisterMetronomeTransport } from '../metronome/MetronomeDeck';
 import { useI18n } from '../../i18n/useI18n';
@@ -15,6 +18,7 @@ import { Button, Card } from '../ui/Primitives';
 
 interface SessionSongWidgetProps {
   readonly widget: SongWidgetConfig;
+  readonly useBlockTempo?: boolean;
   readonly workoutContext?: WorkoutContext;
   readonly onPlayingChange?: (playing: boolean) => void;
   readonly onRegisterTransport?: RegisterMetronomeTransport;
@@ -26,6 +30,7 @@ interface SessionSongWidgetProps {
  */
 export function SessionSongWidget({
   widget,
+  useBlockTempo = false,
   workoutContext,
   onPlayingChange,
   onRegisterTransport,
@@ -33,6 +38,7 @@ export function SessionSongWidget({
   const { t } = useI18n();
   const isPhone = useIsPhone();
   const navigate = useNavigate();
+  const { data: practiceData, saveTrackMixPreset } = usePractice();
   const { guardAction } = useNavigationGuard();
   const { isMobileNativeApp } = getRuntimeCapabilities();
   const { apiBaseUrl, extractedJobs, isLoading, engineError, refresh } = useAvailableSongs(
@@ -107,6 +113,14 @@ export function SessionSongWidget({
   }
 
   const useSavedSection = !widget.strictTrackJobId || matchedJob.id === widget.trackJobId;
+  const savedMix = practiceData.trackStudio.trackMixByJobId[matchedJob.id];
+  const initialPlaybackRate =
+    useBlockTempo ||
+    (savedMix?.playbackRate === undefined &&
+      widget.playbackRate !== undefined &&
+      Math.abs(widget.playbackRate - DEFAULT_SONG_PLAYBACK_RATE) > 0.001)
+      ? widget.playbackRate
+      : undefined;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
       {extractedJobs.length > 1 && (
@@ -155,16 +169,24 @@ export function SessionSongWidget({
         </div>
       )}
 
+      <ExerciseNotes
+        key={`song:${matchedJob.id}`}
+        exerciseId={`song:${matchedJob.id}`}
+        description=""
+        value={savedMix?.notes ?? ''}
+        onChange={(next) => saveTrackMixPreset(matchedJob.id, { notes: next })}
+      />
+
       <StemMixer
         key={`${matchedJob.id}:${widget.sectionQuery ?? ''}:${widget.sectionRange ? `${widget.sectionRange.startTime}-${widget.sectionRange.endTime}` : ''}`}
         apiBaseUrl={apiBaseUrl}
         job={matchedJob}
         headingLevel="h2"
-        initialPlaybackRate={widget.playbackRate}
+        initialPlaybackRate={initialPlaybackRate}
         initialSectionQuery={useSavedSection ? widget.sectionQuery : undefined}
         initialSectionRange={useSavedSection ? widget.sectionRange : undefined}
         initialAutoLoop={useSavedSection ? widget.autoLoop : undefined}
-        initialAutoCountIn={useSavedSection ? widget.autoCountIn : undefined}
+        initialAutoCountIn={useSavedSection && widget.autoCountIn === true ? true : undefined}
         workoutContext={workoutContext}
         onPlayingChange={onPlayingChange}
         onRegisterTransport={onRegisterTransport}

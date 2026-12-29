@@ -31,7 +31,7 @@ import { RhythmSyncMonitor } from '../rhythm/RhythmSyncMonitor';
 import { StudyPlayer, type StudyPlayerControls } from '../studies/StudyPlayer';
 import { Card } from '../ui/Primitives';
 import { SessionBpmTrendCard } from './SessionBpmTrendCard';
-import { sessionBlockText } from './sessionBlockText';
+import { filterBoilerplateSessionBlock, sessionBlockText } from './sessionBlockText';
 import { SessionSongWidget } from './SessionSongWidget';
 
 interface SessionWidgetHostProps {
@@ -223,11 +223,15 @@ function TabSessionWidget({
     () => tracks.find((item) => item.id === effectiveTrackId) ?? tracks[0],
     [effectiveTrackId, tracks],
   );
+  const filteredCues = useMemo(
+    () => filterBoilerplateSessionBlock(block, t('builder.defaultCue')).cues.join('\n'),
+    [block, t],
+  );
   const study = useMemo(() => {
     if (!doc || !track || !track.bars.length) return undefined;
     const base = tabReaderStudy(tabFromDocument(doc, track));
-    return { ...base, id: `tab:${doc.id}:${track.id}` };
-  }, [doc, track]);
+    return { ...base, id: `tab:${doc.id}:${track.id}`, cues: filteredCues };
+  }, [doc, filteredCues, track]);
 
   const controlsRef = useRef<StudyPlayerControls>(null);
   const runningRef = useRef(false);
@@ -280,9 +284,12 @@ function TabSessionWidget({
         key={study.id}
         controlsRef={controlsRef}
         study={study}
-        bpm={block.defaultBpm}
-        scoreViewTabId={doc.id}
+        bpm={block.useBlockTempo ? block.defaultBpm : undefined}
+        tabPracticeId={doc.id}
+        tabPracticeTrackId={track.id}
+        useBlockTempo={block.useBlockTempo}
         activitySource="tab"
+        showNotes
         workoutContext={workoutContext}
         onRunningChange={handleRunningChange}
       />
@@ -427,6 +434,7 @@ function SessionTrainer({ block, workoutContext, onPlayingChange, onRegisterTran
         <SessionSongWidget
           key={block.id}
           widget={widget}
+          useBlockTempo={block.useBlockTempo}
           workoutContext={workoutContext}
           onPlayingChange={onPlayingChange}
           onRegisterTransport={onRegisterTransport}

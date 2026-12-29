@@ -353,6 +353,7 @@ function DesktopTabBuilderToolbar({
 
               <MetronomePopoverControl
                 value={metronome}
+                loopEnabled={loopEnabled}
                 countInStatus={countInStatus}
                 onChange={onChangeMetronome}
               />

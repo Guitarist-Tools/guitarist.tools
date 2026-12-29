@@ -134,22 +134,58 @@ describe('single study clock', () => {
     expect(tabAudio.dispose).toHaveBeenCalledTimes(1);
   });
 
-  it('counts in a selected 7/8 passage once and keeps the 3+2+2 accents across loops', () => {
+  it('replays count-in on loop wraps for a 7/8 TAB exercise and keeps 3+2+2 accents across loops', () => {
     const meter = { beats: 7, unit: 8, groups: [2, 2, 3] };
     const score = { ...study, meters: [...study.meters, meter], countIn: 2 };
     const pattern = withStudyGroups({ ...metronome, accent: 'bar' }, meter, [3, 2, 2], score);
     const frame = vi.fn<(cursor: Cursor) => void>();
     const transport = playStudy({ ...score, metronome: pattern, tab: blankTab(score, 'Loop') },
       { from: 1, to: 1 }, options, frame, vi.fn());
-    vi.advanceTimersByTime(6700);
-    // Two lead-in bars followed by two played bars.
-    expect(times()).toEqual([80, 830, 1330, 1830, 2580, 3080, 3580, 4330, 4830, 5330, 6080, 6580]);
-    expect(clicks().map(call => call[5])).toEqual(Array(4).fill([true, false, false]).flat());
+    vi.advanceTimersByTime(10200);
+    // Two lead-in bars + pass 0 bar + two loop-wrap count-in bars + pass 1 bar (6 bars of 1750 ms).
+    expect(times()).toEqual([
+      80, 830, 1330,
+      1830, 2580, 3080,
+      3580, 4330, 4830,
+      5330, 6080, 6580,
+      7080, 7830, 8330,
+      8830, 9580, 10080,
+    ]);
+    expect(clicks().map(call => call[5])).toEqual(Array(6).fill([true, false, false]).flat());
     expect(frame.mock.calls.slice(0, 14).map(([c]) => c.count)).toEqual(Array.from({ length: 14 }, (_, i) => 14 - i));
     expect(frame.mock.calls[14]![0]).toMatchObject({ pass: 0, bar: 1, step: 0 });
+    const pass1CountFrames = frame.mock.calls.filter(([c]) => c.pass === 1 && c.count !== undefined);
+    expect(pass1CountFrames.map(([c]) => c.count)).toEqual(Array.from({ length: 14 }, (_, i) => 14 - i));
     const downbeats = tabAudio.playStudyColumn.mock.calls.filter(([, col]) => col.stepInBar === 0);
-    expect(downbeats.map(([, , time]) => Math.round(time * 1000))).toEqual([3580, 5330]);
+    expect(downbeats.map(([, , time]) => Math.round(time * 1000))).toEqual([3580, 8830]);
     transport.stop();
+  });
+
+  it('honors countInOnLoop and live setMix updates for TAB exercises while non-TAB exercises count in once', () => {
+    const tabScore = { ...study, countIn: 1, tab: blankTab(study, 'LiveCountIn') };
+    const tabFrame = vi.fn<(cursor: Cursor) => void>();
+    const tabTransport = playStudy(tabScore, { from: 0, to: 0 }, options, tabFrame, vi.fn(), undefined, null, true);
+    // Pass 0: count-in bar (0.08..2.08), played bar (2.08..4.08). Disable countInOnLoop mid-pass 0.
+    vi.advanceTimersByTime(2500);
+    tabTransport.setMix({
+      click: tabScore.click,
+      backing: tabScore.backing,
+      metronome: tabScore.metronome,
+      countInOnLoop: false,
+    });
+    vi.advanceTimersByTime(2500);
+    expect(tabFrame.mock.calls.some(([c]) => c.pass === 1 && c.count !== undefined)).toBe(false);
+    expect(tabFrame.mock.calls.some(([c]) => c.pass === 1 && c.count === undefined)).toBe(true);
+    tabTransport.stop();
+
+    // Non-TAB exercise still counts in only once when looping.
+    const nonTabFrame = vi.fn<(cursor: Cursor) => void>();
+    const nonTabTransport = playStudy({ ...study, countIn: 1, loop: true }, undefined, options, nonTabFrame, vi.fn());
+    vi.advanceTimersByTime(5000);
+    expect(nonTabFrame.mock.calls.some(([c]) => c.pass === 0 && c.count !== undefined)).toBe(true);
+    expect(nonTabFrame.mock.calls.some(([c]) => c.pass === 1 && c.count !== undefined)).toBe(false);
+    expect(nonTabFrame.mock.calls.some(([c]) => c.pass === 1 && c.count === undefined)).toBe(true);
+    nonTabTransport.stop();
   });
 
   it('keeps custom count-in subdivisions and muted beats when the playback click is disabled', () => {

@@ -21,7 +21,12 @@ import {
 } from '../domain/trackStudioPrefs';
 import { metronomeTone } from '../domain/types';
 import type { EffectiveBeat } from './beatMapMath';
-import { hasGuitarMixModes, isStemActiveForGuitarMode } from './guitarMix';
+import {
+  hasGuitarMixModes,
+  isStemActiveForGuitarMode,
+  partitionStemsByPriority,
+} from './guitarMix';
+import { decodedStemCache } from './decodedStemCache';
 import {
   computeEffectivePitchRatio,
   computePitchRestorerLatencySec,
@@ -61,6 +66,37 @@ import { isAudioContextInterrupted } from './recordingUtils';
 const ATOMIC_START_LEAD_SEC = 0.03;
 const PITCH_RESTORER_BYPASS_EPSILON = 0.002;
 const RESUME_TIMEOUT_MS = 1200;
+
+function mergeDecodedStemSets(base: DecodedStemSet, extra: DecodedStemSet): DecodedStemSet {
+  return {
+    buffers: { ...base.buffers, ...extra.buffers },
+    waveforms: { ...base.waveforms, ...extra.waveforms },
+    duration: Math.max(base.duration, extra.duration),
+  };
+}
+
+function areAllStemsDecoded(
+  stems: readonly StemMetadata[],
+  buffers: Readonly<Record<string, AudioBuffer>>,
+): boolean {
+  return stems.every((stem) => Boolean(buffers[stem.id]));
+}
+
+function isCompactTouchDevice(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(pointer: coarse)')?.matches || window.innerWidth <= 640)
+  );
+}
+
+function resolvePriorityDecodeConcurrency(isCompactTouch: boolean): number {
+  if (isCompactTouch) return 1;
+  const cores =
+    typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
+      ? navigator.hardwareConcurrency
+      : 4;
+  return Math.max(4, Math.min(6, cores));
+}
 
 function needsPitchProcessor(playbackRate: number, pitchSemitones: number): boolean {
   return (
@@ -362,23 +398,46 @@ export function useMultiTrackAudio(
       ? clampSongPitchSemitones(initialMixPreset.pitchSemitones)
       : DEFAULT_SONG_PITCH_SEMITONES;
 
-  const [isLoading, setIsLoading] = useState(stems.length > 0);
+  const initialGuitarMode: GuitarMixMode = initialMixPreset?.guitarMode ?? 'split';
+  const effectiveInitialGuitarMode: GuitarMixMode = !auditionStem
+    ? initialGuitarMode
+    : auditionStem === 'guitar'
+      ? 'combined'
+      : 'split';
+  const initialCacheHit = useMemo(() => {
+    if (stems.length === 0) return null;
+    const lookup = decodedStemCache.lookup(apiBaseUrl, jobId, separationToken, stems);
+    if (!lookup.hasAnyHit) return null;
+    const { priorityStems } = partitionStemsByPriority(
+      stems,
+      hasSplitGuitar,
+      effectiveInitialGuitarMode,
+      auditionStem,
+    );
+    return areAllStemsDecoded(priorityStems, lookup.hit.buffers) ? lookup.hit : null;
+    // Only evaluate synchronously for initial mount state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const [isLoading, setIsLoading] = useState(
+    () => stems.length > 0 && initialCacheHit === null,
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [countInState, setCountInState] = useState<CountInLiveState | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [duration, setDuration] = useState(() => initialCacheHit?.duration ?? 0);
   const [loopPass, setLoopPass] = useState(1);
-  const [waveforms, setWaveforms] = useState<Record<string, Float32Array>>({});
+  const [waveforms, setWaveforms] = useState<Record<string, Float32Array>>(
+    () => initialCacheHit?.waveforms ?? {},
+  );
   const [savedMix, setMixState] = useState<Record<string, TrackMixState>>(() =>
     buildInitialMixState(stems, initialMixPreset),
   );
   const [masterVolume, setMasterVolumeState] = useState(initialMasterVol);
   const [playbackRate, setPlaybackRateState] = useState(initialPlaybackRate);
   const [pitchSemitones, setPitchSemitonesState] = useState(initialPitchSemitones);
-  const [savedMode, setGuitarMode] = useState<GuitarMixMode>(
-    initialMixPreset?.guitarMode ?? 'split',
-  );
+  const [savedMode, setGuitarMode] = useState<GuitarMixMode>(initialGuitarMode);
 
   // Temporary solo for the beat editor. The mixer preset remains untouched.
   const mixState = useMemo(() => {
@@ -402,13 +461,24 @@ export function useMultiTrackAudio(
   const pitchSemitonesRef = useRef(initialPitchSemitones);
   const mixStateRef = useRef(mixState);
   const guitarModeRef = useRef(guitarMode);
+  const auditionStemRef = useRef(auditionStem);
   const decodedRef = useRef<{
     readonly apiBaseUrl: string;
     readonly jobId: string;
     readonly separationToken: string;
     readonly stems: readonly StemMetadata[];
     readonly audio: DecodedStemSet;
-  } | null>(null);
+  } | null>(
+    initialCacheHit
+      ? {
+          apiBaseUrl,
+          jobId,
+          separationToken,
+          stems,
+          audio: initialCacheHit,
+        }
+      : null,
+  );
   const activeNodesRef = useRef<ActiveNodes | null>(null);
   const countInGainRef = useRef<GainNode | null>(null);
   const beatSchedulerRef = useRef<TrackBeatScheduler | null>(null);
@@ -416,7 +486,7 @@ export function useMultiTrackAudio(
   const metronomeSettingsRef = useRef<SmartMetronomeSettings>(metronomeSettings);
   const startedAtContextTimeRef = useRef(0);
   const offsetSecondsRef = useRef(0);
-  const durationRef = useRef(0);
+  const durationRef = useRef(initialCacheHit?.duration ?? 0);
   const pendingSeekRef = useRef<number | null>(null);
   const currentTimeRef = useRef(0);
   const lastReportedSecKeyRef = useRef('0:0');
@@ -588,9 +658,29 @@ export function useMultiTrackAudio(
   }, [guitarMode]);
 
   useEffect(() => {
+    auditionStemRef.current = auditionStem;
+  }, [auditionStem]);
+
+  useEffect(() => {
     const active = activeNodesRef.current;
     const ctx = audioContextRef.current;
     if (!active || !ctx) return;
+
+    const buffers = decodedRef.current?.audio.buffers;
+    if (isPlayingRef.current && buffers) {
+      const missingActiveSource = stems.some(
+        (stem) =>
+          Boolean(buffers[stem.id]) &&
+          !active.gains[stem.id] &&
+          isStemActiveForGuitarMode(stem, hasSplitGuitar, guitarMode),
+      );
+      if (missingActiveSource) {
+        const livePos = resolvePositionRef.current(ctx, activeLoopRef.current);
+        const currentPass = loopPassesRef.current[0]?.passNumber ?? 1;
+        startPlaybackRef.current(livePos, undefined, false, currentPass, true);
+        return;
+      }
+    }
 
     const hasAnySolo = stems.some(
       (s) => isStemActiveForGuitarMode(s, hasSplitGuitar, guitarMode) && mixState[s.id]?.isSolo,
@@ -964,9 +1054,25 @@ export function useMultiTrackAudio(
       }
       setWaveforms(prunedWaveforms);
     } else {
-      setIsLoading(stems.length > 0);
-      setWaveforms({});
-      setDuration(0);
+      const cached =
+        stems.length > 0
+          ? decodedStemCache.lookup(apiBaseUrl, jobId, separationToken, stems)
+          : null;
+      const { priorityStems } = partitionStemsByPriority(
+        stems,
+        hasSplitGuitar,
+        guitarMode,
+        auditionStem,
+      );
+      if (cached && cached.hasAnyHit && areAllStemsDecoded(priorityStems, cached.hit.buffers)) {
+        setIsLoading(false);
+        setWaveforms(cached.hit.waveforms);
+        setDuration(cached.hit.duration);
+      } else {
+        setIsLoading(stems.length > 0);
+        setWaveforms({});
+        setDuration(0);
+      }
     }
   }
 
@@ -1127,6 +1233,7 @@ export function useMultiTrackAudio(
     // Pure subset deletion on the same separation run: prune buffers in place without reloading.
     if (retained) {
       let isCancelled = false;
+      decodedStemCache.pruneJobStems(jobId, currentStems);
       decodedRef.current = {
         apiBaseUrl,
         jobId,
@@ -1154,54 +1261,162 @@ export function useMultiTrackAudio(
       };
     }
 
-    decodedRef.current = null;
-    durationRef.current = 0;
     const abortController = new AbortController();
     let isCancelled = false;
-
     const { ctx } = ensureAudioOutputBus();
-    const isCompactTouch =
-      typeof window !== 'undefined' &&
-      (window.matchMedia?.('(pointer: coarse)')?.matches || window.innerWidth <= 640);
-    const decodeConcurrency = isCompactTouch ? 1 : 2;
+    const isCompactTouch = isCompactTouchDevice();
+    const priorityConcurrency = resolvePriorityDecodeConcurrency(isCompactTouch);
+    const deferredConcurrency = isCompactTouch ? 1 : 2;
+    const songHasSplitGuitar = hasGuitarMixModes(currentStems);
+
+    const cached = decodedStemCache.lookup(apiBaseUrl, jobId, separationToken, currentStems);
+    const { priorityStems: missingPriority, deferredStems: missingDeferred } =
+      partitionStemsByPriority(
+        cached.missingStems,
+        songHasSplitGuitar,
+        guitarModeRef.current,
+        auditionStemRef.current,
+      );
+
+    const commitReadyAudio = (readyAudio: DecodedStemSet) => {
+      decodedRef.current = {
+        apiBaseUrl,
+        jobId,
+        separationToken,
+        stems: currentStems,
+        audio: readyAudio,
+      };
+      durationRef.current = readyAudio.duration;
+      setWaveforms(readyAudio.waveforms);
+      setDuration(readyAudio.duration);
+      setLoadError(null);
+      setIsLoading(false);
+
+      const targetInitialPos =
+        pendingSeekRef.current !== null
+          ? pendingSeekRef.current
+          : offsetSecondsRef.current <= 0.01 &&
+              activeLoopRef.current &&
+              activeLoopRef.current.startTime > 0.05
+            ? activeLoopRef.current.startTime
+            : null;
+      pendingSeekRef.current = null;
+      if (targetInitialPos !== null && readyAudio.duration > 0) {
+        const clamped = Math.max(0, Math.min(targetInitialPos, readyAudio.duration));
+        offsetSecondsRef.current = clamped;
+        emitPlaybackTime(clamped, true);
+      }
+    };
+
+    const hydrateDeferredStems = (baseAudio: DecodedStemSet) => {
+      if (missingDeferred.length === 0 || isCancelled || abortController.signal.aborted) return;
+      void loadAndDecodeStems(
+        ctx,
+        apiBaseUrl,
+        jobId,
+        missingDeferred,
+        abortController.signal,
+        {
+          concurrency: deferredConcurrency,
+          cacheVersion: separationToken || undefined,
+          useWorkers: !isCompactTouch,
+          preferNativeRead: true,
+        },
+      )
+        .then((deferredDecoded) => {
+          if (isCancelled || abortController.signal.aborted) return;
+          decodedStemCache.merge(
+            apiBaseUrl,
+            jobId,
+            separationToken,
+            missingDeferred,
+            deferredDecoded,
+          );
+          const currentAudio = decodedRef.current?.audio ?? baseAudio;
+          const merged = mergeDecodedStemSets(currentAudio, deferredDecoded);
+          decodedRef.current = {
+            apiBaseUrl,
+            jobId,
+            separationToken,
+            stems: currentStems,
+            audio: merged,
+          };
+          durationRef.current = merged.duration;
+          setWaveforms(merged.waveforms);
+          setDuration(merged.duration);
+
+          const liveCtx = audioContextRef.current;
+          const activeNodes = activeNodesRef.current;
+          if (isPlayingRef.current && liveCtx && activeNodes) {
+            const newlyActive = missingDeferred.some(
+              (stem) =>
+                Boolean(merged.buffers[stem.id]) &&
+                !activeNodes.gains[stem.id] &&
+                isStemActiveForGuitarMode(stem, songHasSplitGuitar, guitarModeRef.current),
+            );
+            if (newlyActive) {
+              const livePos = resolvePositionRef.current(liveCtx, activeLoopRef.current);
+              const currentPass = loopPassesRef.current[0]?.passNumber ?? 1;
+              startPlaybackRef.current(livePos, undefined, false, currentPass, true);
+            }
+          }
+        })
+        .catch((error: unknown) => {
+          if (isCancelled || abortController.signal.aborted) return;
+          console.warn('Deferred stem background hydration failed:', error);
+        });
+    };
+
+    if (missingPriority.length === 0) {
+      decodedRef.current = {
+        apiBaseUrl,
+        jobId,
+        separationToken,
+        stems: currentStems,
+        audio: cached.hit,
+      };
+      durationRef.current = cached.hit.duration;
+      window.queueMicrotask(() => {
+        if (isCancelled) return;
+        commitReadyAudio(cached.hit);
+        hydrateDeferredStems(cached.hit);
+      });
+      return () => {
+        isCancelled = true;
+        abortController.abort();
+      };
+    }
+
+    decodedRef.current = null;
+    durationRef.current = 0;
 
     void loadAndDecodeStems(
       ctx,
       apiBaseUrl,
       jobId,
-      currentStems,
+      missingPriority,
       abortController.signal,
-      decodeConcurrency,
+      {
+        concurrency: priorityConcurrency,
+        cacheVersion: separationToken || undefined,
+        useWorkers: !isCompactTouch,
+        preferNativeRead: true,
+      },
     )
-      .then((decoded) => {
-        if (isCancelled) return;
-        decodedRef.current = {
+      .then((priorityDecoded) => {
+        if (isCancelled || abortController.signal.aborted) return;
+        decodedStemCache.merge(
           apiBaseUrl,
           jobId,
           separationToken,
-          stems: currentStems,
-          audio: decoded,
-        };
-        durationRef.current = decoded.duration;
-        setWaveforms(decoded.waveforms);
-        setDuration(decoded.duration);
-        setLoadError(null);
-        setIsLoading(false);
-
-        const targetInitialPos =
-          pendingSeekRef.current !== null
-            ? pendingSeekRef.current
-            : offsetSecondsRef.current <= 0.01 &&
-                activeLoopRef.current &&
-                activeLoopRef.current.startTime > 0.05
-              ? activeLoopRef.current.startTime
-              : null;
-        pendingSeekRef.current = null;
-        if (targetInitialPos !== null && decoded.duration > 0) {
-          const clamped = Math.max(0, Math.min(targetInitialPos, decoded.duration));
-          offsetSecondsRef.current = clamped;
-          emitPlaybackTime(clamped, true);
-        }
+          missingPriority,
+          priorityDecoded,
+        );
+        const readyAudio = cached.hasAnyHit
+          ? mergeDecodedStemSets(cached.hit, priorityDecoded)
+          : priorityDecoded;
+        commitReadyAudio(readyAudio);
+        hydrateDeferredStems(readyAudio);
       })
       .catch((error: unknown) => {
         if (isCancelled || abortController.signal.aborted) return;
@@ -1822,19 +2037,19 @@ export function useMultiTrackAudio(
   }, [activeLoopRange, countInBars, resolveCurrentSongPosition, startPlaybackFrom]);
 
   const play = useCallback(() => {
-    const ctx = audioContextRef.current;
-    if (!ctx || isLoading || duration <= 0 || isPlayingRef.current) return;
+    if (isLoading || duration <= 0 || isPlayingRef.current) return;
+    if (!audioContextRef.current) ensureAudioOutputBus();
     const startPos = resolveTrackPlayStart(
       offsetSecondsRef.current,
       activeLoopRef.current !== null,
       activeLoopRef.current,
     );
     startPlaybackFrom(startPos, undefined, true);
-  }, [isLoading, duration, startPlaybackFrom]);
+  }, [isLoading, duration, ensureAudioOutputBus, startPlaybackFrom]);
 
   const togglePlay = useCallback(() => {
-    const ctx = audioContextRef.current;
-    if (!ctx || isLoading || duration <= 0) return;
+    if (isLoading || duration <= 0) return;
+    const ctx = audioContextRef.current ?? ensureAudioOutputBus().ctx;
     if (!isPlayingRef.current) {
       play();
       return;
@@ -1847,7 +2062,15 @@ export function useMultiTrackAudio(
     setCountInState(null);
     emitPlaybackTime(offsetSecondsRef.current, true);
     setIsPlaying(false);
-  }, [isLoading, duration, play, resolveCurrentSongPosition, stopActiveSources, emitPlaybackTime]);
+  }, [
+    isLoading,
+    duration,
+    ensureAudioOutputBus,
+    play,
+    resolveCurrentSongPosition,
+    stopActiveSources,
+    emitPlaybackTime,
+  ]);
 
   const stop = useCallback(
     (resetPositionSec?: number) => {

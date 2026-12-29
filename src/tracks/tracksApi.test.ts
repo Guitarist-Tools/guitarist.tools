@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   deleteTrackJobArtwork,
   deleteTrackStem,
+  isLoopbackApiUrl,
   isValidNativeWavBuffer,
   listAllTrackJobs,
   listTrackJobs,
+  stemAudioUrl,
   syncTrackTab,
   trackArtworkUrl,
   uploadTrackJobArtwork,
@@ -25,6 +27,25 @@ function makeWavBuffer(byteLength: number, header = 'RIFF', format = 'WAVE'): Ar
 describe('isValidNativeWavBuffer', () => {
   it('accepts a valid RIFF/WAVE buffer with audio payload', () => {
     expect(isValidNativeWavBuffer(makeWavBuffer(64))).toBe(true);
+  });
+
+  it('versions playback stem URLs with ?v= while keeping downloads unversioned', () => {
+    expect(stemAudioUrl('http://127.0.0.1:8765/api', 'job-1', 'drums')).toBe(
+      'http://127.0.0.1:8765/api/jobs/job-1/stems/drums',
+    );
+    expect(stemAudioUrl('http://127.0.0.1:8765/api', 'job-1', 'drums', false, '2026-12|wav')).toBe(
+      'http://127.0.0.1:8765/api/jobs/job-1/stems/drums?v=2026-12%7Cwav',
+    );
+    expect(stemAudioUrl('http://127.0.0.1:8765/api', 'job-1', 'drums', true, '2026-12|wav')).toBe(
+      'http://127.0.0.1:8765/api/jobs/job-1/stems/drums?download=true',
+    );
+  });
+
+  it('identifies loopback API URLs accurately', () => {
+    expect(isLoopbackApiUrl('http://127.0.0.1:8765/api')).toBe(true);
+    expect(isLoopbackApiUrl('http://localhost:5179/api')).toBe(true);
+    expect(isLoopbackApiUrl('https://192.168.1.42:8765/api')).toBe(false);
+    expect(isLoopbackApiUrl('not-a-url')).toBe(false);
   });
 
   it('rejects empty, truncated, non-RIFF, or non-ArrayBuffer payloads', () => {

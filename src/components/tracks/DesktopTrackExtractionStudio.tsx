@@ -24,6 +24,7 @@ import {
   writeSongsEngineSnapshot,
   writeSongsLibraryJobs,
 } from '../../tracks/songsLibraryCache';
+import { decodedStemCache } from '../../tracks/decodedStemCache';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type {
   BeatMap,
@@ -296,6 +297,7 @@ export function DesktopTrackExtractionStudio() {
     setPendingDelete(null);
     try {
       await deleteTrackJob(apiBaseUrl, targetId);
+      decodedStemCache.invalidateJob(targetId);
       updateJobs((prev) => prev.filter((job) => job.id !== targetId));
       if (selectedJobId === targetId) {
         navigateToLibraryUrl(true);
@@ -369,6 +371,7 @@ export function DesktopTrackExtractionStudio() {
     async (jobId: string, stemId: string) => {
       if (!apiBaseUrl) throw new Error(t('songs.engineOfflineError'));
       const updated = await deleteTrackStem(apiBaseUrl, jobId, stemId);
+      decodedStemCache.pruneJobStems(jobId, updated.stems);
       updateJobs((prev) => upsertTrackJob(prev, updated));
     },
     [apiBaseUrl, t, updateJobs],
@@ -380,6 +383,7 @@ export function DesktopTrackExtractionStudio() {
         throw new Error(t('songs.engineOfflineError'));
       }
       const updated = await reseparateTrackJob(apiBaseUrl, jobId, { mode });
+      decodedStemCache.invalidateJob(jobId);
       updateJobs((prev) => upsertTrackJob(prev, updated));
       openTrackInUrl(updated.id, selectedJobId === updated.id);
     },

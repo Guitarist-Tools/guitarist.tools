@@ -1,13 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildSeparationToken,
   computeMasterWaveformPeaks,
   formatTrackFileSize,
   formatTrackTime,
   isPureStemSubsetDeletion,
+  loadAndDecodeStems,
   remainingDecodedStems,
 } from './audioWaveforms';
-import { hasGuitarMixModes } from './guitarMix';
+import { hasGuitarMixModes, partitionStemsByPriority } from './guitarMix';
+import * as tracksApi from './tracksApi';
 import type { StemMetadata } from './types';
 
 function makeStem(id: string, isSub = false): StemMetadata {
@@ -155,5 +157,194 @@ describe('formatTrackTime', () => {
     expect(formatTrackTime(3661.042, { showMilliseconds: true })).toBe('61:01.042');
     expect(formatTrackTime(-1, { showMilliseconds: true })).toBe('0:00.000');
     expect(formatTrackTime(Number.NaN, { showMilliseconds: true })).toBe('0:00.000');
+  });
+});
+
+function buildTestPcm16Wav(frames = 64, sampleRate = 44_100): ArrayBuffer {
+  const dataBytes = frames * 4;
+  const buf = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buf);
+  const fourCc = (off: number, s: string) => {
+    for (let i = 0; i < 4; i += 1) view.setUint8(off + i, s.charCodeAt(i));
+  };
+  fourCc(0, 'RIFF');
+  view.setUint32(4, 36 + dataBytes, true);
+  fourCc(8, 'WAVE');
+  fourCc(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 2, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 4, true);
+  view.setUint16(32, 4, true);
+  view.setUint16(34, 16, true);
+  fourCc(36, 'data');
+  view.setUint32(40, dataBytes, true);
+  for (let i = 0; i < frames; i += 1) {
+    view.setInt16(44 + i * 4, i % 2 === 0 ? 16_384 : -16_384, true);
+    view.setInt16(44 + i * 4 + 2, 8_192, true);
+  }
+  return buf;
+}
+
+describe('partitionStemsByPriority', () => {
+  const stems = [
+    makeStem('drums'),
+    makeStem('bass'),
+    makeStem('guitar'),
+    makeStem('lead_guitar', true),
+    makeStem('rhythm_guitar', true),
+  ];
+
+  it('defers combined guitar in split mode and defers sub-stems in combined mode', () => {
+    const split = partitionStemsByPriority(stems, true, 'split');
+    expect(split.priorityStems.map((s) => s.id)).toEqual(['drums', 'bass', 'lead_guitar', 'rhythm_guitar']);
+    expect(split.deferredStems.map((s) => s.id)).toEqual(['guitar']);
+
+    const combined = partitionStemsByPriority(stems, true, 'combined');
+    expect(combined.priorityStems.map((s) => s.id)).toEqual(['drums', 'bass', 'guitar']);
+    expect(combined.deferredStems.map((s) => s.id)).toEqual(['lead_guitar', 'rhythm_guitar']);
+  });
+
+  it('promotes an explicitly auditioned stem into the priority batch', () => {
+    const auditioning = partitionStemsByPriority(stems, true, 'split', 'guitar');
+    expect(auditioning.priorityStems.map((s) => s.id)).toContain('guitar');
+    expect(auditioning.deferredStems).toEqual([]);
+  });
+});
+
+describe('loadAndDecodeStems', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function createFakeAudioCtx() {
+    const decodeAudioData = vi.fn(async () => ({
+      numberOfChannels: 2,
+      length: 32,
+      sampleRate: 48_000,
+      duration: 32 / 48_000,
+      getChannelData: () => new Float32Array(32).fill(0.5),
+    }));
+    const ctx = {
+      sampleRate: 48_000,
+      decodeAudioData,
+      createBuffer: vi.fn((channels: number, length: number, sampleRate: number) => {
+        const data = Array.from({ length: channels }, () => new Float32Array(length));
+        return {
+          numberOfChannels: channels,
+          length,
+          sampleRate,
+          duration: length / sampleRate,
+          getChannelData: (idx: number) => data[idx]!,
+          copyToChannel: (src: Float32Array, idx: number) => data[idx]!.set(src),
+        };
+      }),
+    } as unknown as AudioContext;
+    return { ctx, decodeAudioData };
+  }
+
+  it('uses direct PCM16 WAV fast-path without calling decodeAudioData while falling back for MP3', async () => {
+    const wavBytes = buildTestPcm16Wav(128, 44_100);
+    const mp3Bytes = new Uint8Array([0x49, 0x44, 0x33, 0x03, 0, 0, 0, 0, 0, 0]).buffer;
+
+    vi.spyOn(tracksApi, 'readLocalTrackStem').mockResolvedValue(null);
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => ({
+      ok: true,
+      arrayBuffer: async () => (url.includes('/drums') ? wavBytes.slice(0) : mp3Bytes.slice(0)),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { ctx, decodeAudioData } = createFakeAudioCtx();
+    const drums: StemMetadata = { ...makeStem('drums'), filename: 'drums.wav', format: 'wav' };
+    const bass: StemMetadata = { ...makeStem('bass'), filename: 'bass.mp3', format: 'mp3' };
+
+    const result = await loadAndDecodeStems(
+      ctx,
+      'http://127.0.0.1:8765/api',
+      'job-1',
+      [drums, bass],
+      undefined,
+      { concurrency: 3, cacheVersion: 'sep-v1' },
+    );
+
+    // WAV bypassed decodeAudioData completely; only MP3 invoked decodeAudioData.
+    expect(decodeAudioData).toHaveBeenCalledTimes(1);
+    expect(result.buffers.drums!.sampleRate).toBe(44_100);
+    expect(result.buffers.bass!.sampleRate).toBe(48_000);
+    expect(result.waveforms.drums!.length).toBeGreaterThan(0);
+
+    // Versioned URL uses default HTTP caching instead of no-store.
+    const [drumsUrl, drumsInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(drumsUrl).toContain('?v=sep-v1');
+    expect(drumsInit.cache).toBe('default');
+  });
+
+  it('decodes Rust symphonia-converted MP3 stems via zero-copy WAV fast-path without decodeAudioData', async () => {
+    const wavFromRustMp3 = buildTestPcm16Wav(128, 44_100);
+    const nativeSpy = vi.spyOn(tracksApi, 'readLocalTrackStem').mockResolvedValue(wavFromRustMp3);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { ctx, decodeAudioData } = createFakeAudioCtx();
+    const vocals: StemMetadata = { ...makeStem('vocals'), filename: 'vocals.mp3', format: 'mp3' };
+
+    const result = await loadAndDecodeStems(
+      ctx,
+      'http://127.0.0.1:8765/api',
+      'job-mp3',
+      [vocals],
+      undefined,
+      { concurrency: 3, cacheVersion: 'sep-mp3', preferNativeRead: true, decodeCompressedNatively: true },
+    );
+
+    expect(nativeSpy).toHaveBeenCalledWith(
+      'http://127.0.0.1:8765/api',
+      'job-mp3',
+      vocals,
+      { decodeCompressed: true },
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(decodeAudioData).not.toHaveBeenCalled();
+    expect(result.buffers.vocals!.sampleRate).toBe(44_100);
+  });
+
+  it('prefers native Tauri IPC reads when available and runs up to 3 concurrent desktop workers', async () => {
+    const wavBytes = buildTestPcm16Wav(64, 44_100);
+    let inFlight = 0;
+    let peakInFlight = 0;
+
+    const nativeSpy = vi.spyOn(tracksApi, 'readLocalTrackStem').mockImplementation(async () => {
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      inFlight -= 1;
+      return wavBytes.slice(0);
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { ctx, decodeAudioData } = createFakeAudioCtx();
+    const stems = ['vocals', 'drums', 'bass', 'guitar', 'piano', 'other'].map((id) => ({
+      ...makeStem(id),
+      filename: `${id}.wav`,
+      format: 'wav' as const,
+    }));
+
+    const decoded = await loadAndDecodeStems(
+      ctx,
+      'http://127.0.0.1:8765/api',
+      'job-2',
+      stems,
+      undefined,
+      { concurrency: 3, cacheVersion: 'sep-v2', preferNativeRead: true },
+    );
+
+    expect(nativeSpy).toHaveBeenCalledTimes(6);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(decodeAudioData).not.toHaveBeenCalled();
+    expect(peakInFlight).toBe(3);
+    expect(Object.keys(decoded.buffers)).toHaveLength(6);
   });
 });

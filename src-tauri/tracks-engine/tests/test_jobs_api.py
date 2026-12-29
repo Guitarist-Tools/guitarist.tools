@@ -149,7 +149,24 @@ def test_should_process_mp3_upload_and_serve_all_stems_and_zip(tmp_path: Path) -
         stem_resp = client.get(f"/api/jobs/{job_id}/stems/lead_guitar")
         assert stem_resp.status_code == 200
         assert stem_resp.headers["content-type"].startswith("audio/wav")
+        assert stem_resp.headers["cache-control"] == "no-store"
         assert len(stem_resp.content) > 1000
+
+        versioned_stem_resp = client.get(f"/api/jobs/{job_id}/stems/lead_guitar?v=run-1")
+        assert versioned_stem_resp.status_code == 200
+        assert versioned_stem_resp.headers["cache-control"] == "private, max-age=86400, immutable"
+        assert versioned_stem_resp.content == stem_resp.content
+
+        download_stem_resp = client.get(
+            f"/api/jobs/{job_id}/stems/lead_guitar?download=true&v=run-1"
+        )
+        assert download_stem_resp.status_code == 200
+        assert download_stem_resp.headers["cache-control"] == "no-store"
+        assert "attachment;" in download_stem_resp.headers.get("content-disposition", "")
+
+        from app.routes.jobs import _LargeChunkFileResponse
+
+        assert _LargeChunkFileResponse.chunk_size == 1024 * 1024
 
         zip_resp = client.get(f"/api/jobs/{job_id}/download")
         assert zip_resp.status_code == 200

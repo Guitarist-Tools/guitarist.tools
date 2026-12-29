@@ -22,6 +22,7 @@ import {
   type SyncedSongsUpdateDetail,
 } from '../../sync/syncApi';
 import { formatTrackTime } from '../../tracks/audioWaveforms';
+import { decodedStemCache } from '../../tracks/decodedStemCache';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import { listTrackJobs } from '../../tracks/tracksApi';
 import type { TrackJobRecord } from '../../tracks/types';
@@ -218,6 +219,7 @@ export function MobileSongsStudio({
       if (!previewJobs) {
         await deleteSyncedSong(target.id);
       }
+      decodedStemCache.invalidateJob(target.id);
       setJobs((prev) => prev.filter((j) => j.id !== target.id));
       showAppToast({ tone: 'info', message: t('songs.removed', { title: meta.title }) });
     } catch (err) {

@@ -13,10 +13,13 @@
 
   .patternHeader {
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-4);
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+  }
+
+  .patternMeta {
+    min-inline-size: 0;
   }
 
   .badges {
@@ -34,6 +37,8 @@
     font-size: var(--text-sm);
     color: var(--text-secondary);
     margin-block-start: var(--space-1);
+    line-height: 1.45;
+    min-block-size: 1.45em;
   }
 
   .controlCard {
@@ -324,6 +329,15 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--space-3);
+  }
+
+  .scopeHeadCopy {
+    min-inline-size: 0;
+    flex: 1 1 20rem;
+  }
+
+  .scopeHeadCopy .cardHint {
+    min-block-size: 1.45em;
   }
 
   .telemetryHeadCopy {

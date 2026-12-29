@@ -1234,7 +1234,8 @@ export function NativeCoreAudioSync({
     <div className={styles.wrapper}>
       <Card className={styles.patternCard}>
         <div className={styles.patternHeader}>
-          <div>
+          <RhythmPatternSelector value={patternId} onChange={handleSelectPattern} />
+          <div className={styles.patternMeta}>
             <div className={styles.badges}>
               <Badge tone="neutral">{t('rhythm.goalBpm', { bpm: pattern.graduationBpm })}</Badge>
               {exerciseStats.bestBpm && (
@@ -1244,15 +1245,14 @@ export function NativeCoreAudioSync({
               )}
             </div>
             <h2 className={styles.patternTitle}>{pattern.title}</h2>
-            {pattern.subtitle && <p className={styles.patternSub}>{pattern.subtitle}</p>}
+            <p className={styles.patternSub}>{pattern.subtitle || '\u00A0'}</p>
           </div>
-          <RhythmPatternSelector value={patternId} onChange={handleSelectPattern} />
         </div>
       </Card>
 
       <Card className={styles.scopeCard}>
         <div className={styles.scopeHeader}>
-          <div>
+          <div className={styles.scopeHeadCopy}>
             <div className={styles.badges}>
               <h3 className={styles.cardHeading}>{t('rhythm.waveformTitle')}</h3>
               <Badge

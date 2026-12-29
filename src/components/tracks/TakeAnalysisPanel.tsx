@@ -289,17 +289,24 @@ export const TakeAnalysisPanel = memo(function TakeAnalysisPanel({
           <div className={styles.summaryBadges}>
             {analysis && (
               <>
-                <Badge tone={analysis.lockedPct >= 80 ? 'success' : 'warning'} className="mono-tabular">
+                <Badge
+                  tone={analysis.lockedPct >= 80 ? 'success' : 'warning'}
+                  className={`${styles.badgeLocked} mono-tabular`}
+                >
                   {t('takeAnalysis.lockedPct', { pct: analysis.lockedPct })}
                 </Badge>
-                {analysis.overallAvgOffsetMs !== null && (
-                  <Badge tone="neutral" className="mono-tabular">
-                    {t('takeAnalysis.avgOffset', {
-                      ms: `${analysis.overallAvgOffsetMs > 0 ? '+' : ''}${analysis.overallAvgOffsetMs}`,
-                    })}
-                  </Badge>
-                )}
-                <Badge tone={analysis.flaggedBarCount > 0 ? 'warning' : 'success'} className="mono-tabular">
+                <Badge tone="neutral" className={`${styles.badgeOffset} mono-tabular`}>
+                  {t('takeAnalysis.avgOffset', {
+                    ms:
+                      analysis.overallAvgOffsetMs !== null
+                        ? `${analysis.overallAvgOffsetMs > 0 ? '+' : ''}${analysis.overallAvgOffsetMs}`
+                        : '--',
+                  })}
+                </Badge>
+                <Badge
+                  tone={analysis.flaggedBarCount > 0 ? 'warning' : 'success'}
+                  className={`${styles.badgeFlagged} mono-tabular`}
+                >
                   {t('takeAnalysis.flaggedBars', { count: analysis.flaggedBarCount })}
                 </Badge>
               </>
@@ -429,44 +436,46 @@ export const TakeAnalysisPanel = memo(function TakeAnalysisPanel({
 
             <div className={styles.hintsSection}>
               <h3 className={styles.hintsHeading}>{t('takeAnalysis.hintsTitle')}</h3>
-              {analysis.hints.length === 0 ? (
-                <p className={styles.allCleanMsg} role="status">
-                  {t('takeAnalysis.allClean')}
-                </p>
-              ) : (
-                <ul className={styles.hintsList} role="list">
-                  {analysis.hints.map((hint) => (
-                    <li key={hint.id} className={styles.hintRow}>
-                      <div className={styles.hintInfo}>
-                        <Badge tone={issueBadgeTone(hint.primaryIssue)}>
-                          <span className="material-symbols-outlined" aria-hidden="true">
-                            {issueIcon(hint.primaryIssue)}
-                          </span>
-                          {t(`takeAnalysis.issue.${hint.primaryIssue}`)}
-                        </Badge>
-                        <span className={styles.hintText}>{formatHintSummary(hint)}</span>
-                      </div>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        icon="repeat"
-                        className={styles.hintLoopBtn}
-                        onClick={() => {
-                          onLoopRange(hint.startSec, hint.endSec, hint.startBar, hint.endBar);
-                          onClose();
-                        }}
-                      >
-                        {t('takeAnalysis.loopBars', {
-                          bars:
-                            hint.startBar === hint.endBar
-                              ? `${hint.startBar}`
-                              : `${hint.startBar}-${hint.endBar}`,
-                        })}
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <div className={styles.hintsViewport}>
+                {analysis.hints.length === 0 ? (
+                  <p className={styles.allCleanMsg} role="status">
+                    {t('takeAnalysis.allClean')}
+                  </p>
+                ) : (
+                  <ul className={styles.hintsList} role="list">
+                    {analysis.hints.map((hint) => (
+                      <li key={hint.id} className={styles.hintRow}>
+                        <div className={styles.hintInfo}>
+                          <Badge tone={issueBadgeTone(hint.primaryIssue)}>
+                            <span className="material-symbols-outlined" aria-hidden="true">
+                              {issueIcon(hint.primaryIssue)}
+                            </span>
+                            {t(`takeAnalysis.issue.${hint.primaryIssue}`)}
+                          </Badge>
+                          <span className={styles.hintText}>{formatHintSummary(hint)}</span>
+                        </div>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          icon="repeat"
+                          className={styles.hintLoopBtn}
+                          onClick={() => {
+                            onLoopRange(hint.startSec, hint.endSec, hint.startBar, hint.endBar);
+                            onClose();
+                          }}
+                        >
+                          {t('takeAnalysis.loopBars', {
+                            bars:
+                              hint.startBar === hint.endBar
+                                ? `${hint.startBar}`
+                                : `${hint.startBar}-${hint.endBar}`,
+                          })}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
           </>
         )}

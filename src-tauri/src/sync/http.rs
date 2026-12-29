@@ -54,7 +54,7 @@ fn contains_http_token_break(value: &str) -> bool {
     contains_http_control(value) || value.bytes().any(|b| b.is_ascii_whitespace())
 }
 
-const fn is_allowed_lan_ip(ip: IpAddr) -> bool {
+pub(super) const fn is_allowed_lan_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
         IpAddr::V6(v6) => {
@@ -85,9 +85,12 @@ pub struct HttpRequest {
     pub method: String,
     pub path: String,
     pub headers: HashMap<String, String>,
-    #[expect(
-        dead_code,
-        reason = "Retained on general HTTP request struct for future handlers and tests"
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Read by sync HTTP integration tests; production handlers stream via read_http_request_head"
+        )
     )]
     pub body: Vec<u8>,
 }

@@ -24,14 +24,17 @@ use crate::mobile_recordings::{
 use crate::storage::DesktopStorage;
 use crate::tracks::TracksEngineManager;
 
+use super::discovery::spawn_discovery_responder;
 use super::http::{
     HttpRequestHead, content_type_for_name, find_artwork_in_dir, http_json_request,
     is_safe_segment, percent_decode, read_bounded_body, read_http_request_head,
     stream_body_to_file, stream_file_response, write_json_response,
 };
+use super::local_tracks::load_synced_jobs;
 use super::merge::{SyncMergeSummary, merge_practice_documents, merge_tab_libraries};
 use super::rig_assets::{
     build_desktop_rigs_catalog, content_type_for_kind, resolve_rig_asset_file,
+    upsert_local_rig_asset,
 };
 use super::{
     DEFAULT_LAN_SYNC_PORT, ct_eq, generate_hex_token, generate_six_digit_pin,
@@ -41,8 +44,9 @@ use super::{
 const PIN_TTL: Duration = Duration::from_secs(600);
 const MAX_PIN_ATTEMPTS: u32 = 5;
 
-/// Shared mutable state for an active Desktop LAN sync server.
+/// Shared mutable state for an active P2P LAN sync server.
 pub struct LanServerState {
+    pub device_id: String,
     pub device_name: String,
     pub active_pin: Option<String>,
     pub pin_expires_at: Option<Instant>,
@@ -57,6 +61,18 @@ pub struct LanServerState {
 struct PairRequest {
     pin: String,
     device_name: Option<String>,
+    device_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RigAssetUploadRequest {
+    id: String,
+    kind: String,
+    name: String,
+    data_base64: String,
+    #[serde(default)]
+    tone3000: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -166,6 +182,8 @@ pub fn spawn_lan_server(
     let (listener, port) = bind_lan_listener(preferred_port)?;
     let _ = listener.set_nonblocking(true);
     let active_conns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let discovery_handle =
+        spawn_discovery_responder(Arc::clone(&state), port, Arc::clone(&stop_flag));
 
     let join_handle = thread::spawn(move || {
         while !stop_flag.load(Ordering::Relaxed) {
@@ -193,6 +211,9 @@ pub fn spawn_lan_server(
                 }
                 Err(_) => break,
             }
+        }
+        if let Some(handle) = discovery_handle {
+            let _ = handle.join();
         }
     });
 
@@ -254,9 +275,9 @@ fn handle_lan_request(
     let stream = reader.into_inner();
 
     if head.method == "GET" && path == "/sync/ping" {
-        let device_name = state.lock().map_or_else(
-            |_| "Guitarist Tools Desktop".to_string(),
-            |g| g.device_name.clone(),
+        let (device_id, device_name) = state.lock().map_or_else(
+            |_| (String::new(), "Guitarist Tools".to_string()),
+            |g| (g.device_id.clone(), g.device_name.clone()),
         );
         write_json_response(
             stream,
@@ -264,6 +285,7 @@ fn handle_lan_request(
             "OK",
             &json!({
                 "app": "guitarist.tools",
+                "deviceId": device_id,
                 "deviceName": device_name,
                 "version": env!("CARGO_PKG_VERSION"),
             }),
@@ -286,24 +308,52 @@ fn handle_lan_request(
         return;
     }
 
-    if head.method == "POST" && path == "/sync/merge" {
-        handle_merge(stream, &body, app, storage, state);
+    dispatch_authenticated_lan_request(
+        stream,
+        &head.method,
+        path,
+        &segments,
+        &body,
+        app,
+        storage,
+        tracks_mgr,
+        state,
+    );
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Internal HTTP route dispatcher forwards borrowed request and Tauri state handles"
+)]
+fn dispatch_authenticated_lan_request(
+    stream: &mut TcpStream,
+    method: &str,
+    path: &str,
+    segments: &[&str],
+    body: &[u8],
+    app: &AppHandle,
+    storage: &DesktopStorage,
+    tracks_mgr: &TracksEngineManager,
+    state: &Mutex<LanServerState>,
+) {
+    if method == "POST" && path == "/sync/merge" {
+        handle_merge(stream, body, app, storage, state);
         return;
     }
 
-    if head.method == "GET" && path == "/sync/songs" {
+    if method == "GET" && path == "/sync/songs" {
         let songs = collect_desktop_songs(app, storage, tracks_mgr);
         write_json_response(stream, 200, "OK", &songs);
         return;
     }
 
-    if head.method == "GET" && path == "/sync/rigs" {
+    if method == "GET" && path == "/sync/rigs" {
         let catalog = build_desktop_rigs_catalog(storage);
         write_json_response(stream, 200, "OK", &catalog);
         return;
     }
 
-    if head.method == "GET" && path == "/sync/recordings" {
+    if method == "GET" && path == "/sync/recordings" {
         let ids: Vec<String> = load_recordings_index(storage)
             .into_iter()
             .map(|item| item.id)
@@ -312,18 +362,23 @@ fn handle_lan_request(
         return;
     }
 
-    if head.method == "POST"
+    if method == "POST"
         && segments.len() == 4
         && segments[0] == "sync"
         && segments[1] == "recordings"
         && segments[3] == "meta"
     {
         let rec_id = percent_decode(segments[2]);
-        handle_recording_meta_upload(stream, app, storage, &rec_id, &body);
+        handle_recording_meta_upload(stream, app, storage, &rec_id, body);
         return;
     }
 
-    if head.method == "GET"
+    if method == "POST" && path == "/sync/rig-assets" {
+        handle_rig_asset_upload(stream, app, storage, body);
+        return;
+    }
+
+    if method == "GET"
         && segments.len() == 4
         && segments[0] == "sync"
         && segments[1] == "rig-assets"
@@ -460,6 +515,43 @@ fn handle_recording_meta_upload(
     }
 }
 
+fn handle_rig_asset_upload(
+    stream: &mut TcpStream,
+    app: &AppHandle,
+    storage: &DesktopStorage,
+    body: &[u8],
+) {
+    let Ok(payload) = serde_json::from_slice::<RigAssetUploadRequest>(body) else {
+        write_json_response(
+            stream,
+            400,
+            "Bad Request",
+            &json!({ "detail": "Invalid rig asset upload payload" }),
+        );
+        return;
+    };
+    match upsert_local_rig_asset(
+        storage,
+        &payload.id,
+        &payload.kind,
+        &payload.name,
+        &payload.data_base64,
+        payload.tone3000,
+    ) {
+        Ok(saved) => {
+            let summary = SyncMergeSummary {
+                added_rig_assets: 1,
+                ..Default::default()
+            };
+            let _ = app.emit("sync:data-updated", &summary);
+            write_json_response(stream, 200, "OK", &saved);
+        }
+        Err(err) => {
+            write_json_response(stream, 400, "Bad Request", &json!({ "detail": err }));
+        }
+    }
+}
+
 fn handle_rig_asset_download(
     stream: &mut TcpStream,
     storage: &DesktopStorage,
@@ -489,6 +581,7 @@ fn handle_rig_asset_download(
 
 struct PairSuccess {
     token: String,
+    device_id: String,
     device_name: String,
     client_name: String,
 }
@@ -508,6 +601,7 @@ fn complete_pair_registration(
     state: &Mutex<LanServerState>,
     raw_pin: &str,
     requested_device_name: Option<String>,
+    requested_device_id: Option<&str>,
     bound_port: u16,
 ) -> Result<PairSuccess, PairError> {
     let clean_pin: String = raw_pin.chars().filter(char::is_ascii_digit).collect();
@@ -520,12 +614,25 @@ fn complete_pair_registration(
         });
     };
 
+    if let Some(req_id) = requested_device_id.map(str::trim).filter(|s| !s.is_empty())
+        && !guard.device_id.is_empty()
+        && req_id == guard.device_id
+    {
+        return Err(PairError {
+            status: 400,
+            reason: "Bad Request",
+            detail: "Cannot pair a device with itself. Enter the address shown on another device."
+                .to_string(),
+        });
+    }
+
     let expired = guard.pin_expires_at.is_none_or(|exp| Instant::now() > exp);
     let Some(expected_pin) = guard.active_pin.clone() else {
         return Err(PairError {
             status: 403,
             reason: "Forbidden",
-            detail: "Pairing PIN is not active. Generate a new PIN on your computer.".to_string(),
+            detail: "Pairing PIN is not active. Generate a new PIN on the other device."
+                .to_string(),
         });
     };
     if expired || guard.failed_pin_attempts >= MAX_PIN_ATTEMPTS {
@@ -533,7 +640,7 @@ fn complete_pair_registration(
         return Err(PairError {
             status: 403,
             reason: "Forbidden",
-            detail: "Pairing PIN expired. Generate a fresh PIN on your computer.".to_string(),
+            detail: "Pairing PIN expired. Generate a fresh PIN on the other device.".to_string(),
         });
     }
     if !ct_eq(clean_pin.as_bytes(), expected_pin.as_bytes()) {
@@ -558,7 +665,7 @@ fn complete_pair_registration(
 
     let client_name = requested_device_name
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "iPhone / Mobile".to_string());
+        .unwrap_or_else(|| "Paired Device".to_string());
     let added_client = !guard.paired_clients.contains(&client_name);
 
     // Tentatively register the paired device while holding `state.lock()` across disk write.
@@ -589,11 +696,13 @@ fn complete_pair_registration(
         });
     }
 
+    let device_id = guard.device_id.clone();
     let device_name = guard.device_name.clone();
     drop(guard);
 
     Ok(PairSuccess {
         token,
+        device_id,
         device_name,
         client_name,
     })
@@ -622,6 +731,7 @@ fn handle_pair(
         state,
         &payload.pin,
         payload.device_name,
+        payload.device_id.as_deref(),
         bound_port,
     ) {
         Ok(paired) => {
@@ -638,6 +748,7 @@ fn handle_pair(
                 "OK",
                 &json!({
                     "token": paired.token,
+                    "deviceId": paired.device_id,
                     "deviceName": paired.device_name,
                     "version": env!("CARGO_PKG_VERSION"),
                 }),
@@ -852,10 +963,25 @@ fn collect_desktop_songs(
     storage: &DesktopStorage,
     tracks_mgr: &TracksEngineManager,
 ) -> Vec<RemoteSongSummary> {
-    let Some((_, jobs)) = fetch_tracks_api_jobs(app, storage, tracks_mgr) else {
-        return Vec::new();
-    };
-    summarize_desktop_jobs(&jobs, &storage.tracks_dir())
+    let mut combined = Vec::new();
+    let mut seen_ids = std::collections::HashSet::new();
+
+    if let Some((_, jobs)) = fetch_tracks_api_jobs(app, storage, tracks_mgr) {
+        for summary in summarize_desktop_jobs(&jobs, &storage.tracks_dir()) {
+            if seen_ids.insert(summary.id.clone()) {
+                combined.push(summary);
+            }
+        }
+    }
+
+    let synced_jobs = load_synced_jobs(storage);
+    for summary in summarize_desktop_jobs(&synced_jobs, &storage.synced_tracks_dir()) {
+        if seen_ids.insert(summary.id.clone()) {
+            combined.push(summary);
+        }
+    }
+
+    combined
 }
 
 /// Converts raw `tracks-engine` job records and on-disk track directories into syncable song summaries.
@@ -962,6 +1088,12 @@ fn read_beat_map_from_disk(job_dir: &Path) -> Option<Value> {
     })
 }
 
+fn find_synced_job_by_id(storage: &DesktopStorage, job_id: &str) -> Option<Value> {
+    load_synced_jobs(storage)
+        .into_iter()
+        .find(|j| j.get("id").and_then(Value::as_str) == Some(job_id))
+}
+
 fn handle_song_subroute(
     stream: &mut TcpStream,
     app: &AppHandle,
@@ -970,13 +1102,24 @@ fn handle_song_subroute(
     job_id: &str,
     rest: &[&str],
 ) {
-    let job_dir = storage.tracks_dir().join(job_id);
+    let tracks_job_dir = storage.tracks_dir().join(job_id);
+    let synced_job_dir = storage.synced_tracks_dir().join(job_id);
     match rest {
         ["manifest"] => {
             if let Some(api_url) = ensure_tracks_api_url(app, storage, tracks_mgr)
                 && let Some(job) = fetch_single_job_from_tracks_api(&api_url, job_id)
             {
-                let beat_map = load_job_beat_map(&api_url, job_id, &job_dir);
+                let beat_map = load_job_beat_map(&api_url, job_id, &tracks_job_dir);
+                write_json_response(
+                    stream,
+                    200,
+                    "OK",
+                    &json!({ "job": job, "beatMap": beat_map }),
+                );
+                return;
+            }
+            if let Some(job) = find_synced_job_by_id(storage, job_id) {
+                let beat_map = read_beat_map_from_disk(&synced_job_dir);
                 write_json_response(
                     stream,
                     200,
@@ -993,7 +1136,9 @@ fn handle_song_subroute(
             );
         }
         ["artwork"] => {
-            if let Some(art) = find_artwork_in_dir(&job_dir) {
+            if let Some(art) = find_artwork_in_dir(&tracks_job_dir)
+                .or_else(|| find_artwork_in_dir(&synced_job_dir))
+            {
                 let name = art
                     .file_name()
                     .and_then(|n| n.to_str())
@@ -1019,7 +1164,8 @@ fn handle_song_subroute(
                 );
                 return;
             }
-            let stem_path = resolve_stem_file(&job_dir, &stem_name);
+            let stem_path = resolve_stem_file(&tracks_job_dir, &stem_name)
+                .or_else(|| resolve_stem_file(&synced_job_dir, &stem_name));
             match stem_path {
                 Some(path) => {
                     let resolved_name = path
@@ -1353,6 +1499,7 @@ mod tests {
         let storage = DesktopStorage::new(cfg_dir, data_dir, false).expect("storage");
 
         let state = Mutex::new(LanServerState {
+            device_id: "host-mac-id".to_string(),
             device_name: "Minko's Mac".to_string(),
             active_pin: None,
             pin_expires_at: None,
@@ -1363,16 +1510,29 @@ mod tests {
         });
         let pin = super::rotate_pairing_pin(&state).expect("pin");
 
+        // Self-pairing attempt with the same device_id is rejected with 400 and does NOT consume the PIN.
+        let self_pair = super::complete_pair_registration(
+            &storage,
+            &state,
+            &pin,
+            Some("Minko's Mac".to_string()),
+            Some("host-mac-id"),
+            47_832,
+        );
+        assert_eq!(self_pair.err().map(|e| e.status), Some(400));
+
         // Pairing succeeds, consumes one-time PIN, and writes token + client + port to disk.
         let paired = super::complete_pair_registration(
             &storage,
             &state,
             &pin,
             Some("iPhone 16 Pro".to_string()),
+            Some("client-iphone-id"),
             47_832,
         )
         .expect("pair ok");
         assert_eq!(paired.client_name, "iPhone 16 Pro");
+        assert_eq!(paired.device_id, "host-mac-id");
         assert_eq!(paired.device_name, "Minko's Mac");
         assert_eq!(paired.token.len(), 64);
 
@@ -1382,6 +1542,7 @@ mod tests {
             &state,
             &pin,
             Some("Other Phone".to_string()),
+            Some("other-id"),
             47_832,
         );
         assert_eq!(second.err().map(|e| e.status), Some(403));
@@ -1397,6 +1558,7 @@ mod tests {
         );
 
         let restarted_state = Mutex::new(LanServerState {
+            device_id: "host-mac-id".to_string(),
             device_name: "Minko's Mac".to_string(),
             active_pin: None,
             pin_expires_at: None,
@@ -1418,6 +1580,7 @@ mod tests {
             &restarted_state,
             &pin,
             Some("Attacker".to_string()),
+            Some("attacker-id"),
             47_832,
         );
         assert_eq!(blocked_pair.err().map(|e| e.status), Some(403));
@@ -1440,6 +1603,7 @@ mod tests {
             DesktopStorage::new(root.join("cfg"), root.join("data"), false).expect("storage"),
         );
         let state = Arc::new(Mutex::new(LanServerState {
+            device_id: "studio-mac-id".to_string(),
             device_name: "Studio Mac".to_string(),
             active_pin: None,
             pin_expires_at: None,

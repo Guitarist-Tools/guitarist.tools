@@ -4,7 +4,7 @@ import { translateFromDict } from '../i18n/loader';
 import { en, type TranslationKey } from '../i18n/locales/en';
 import type { TranslateFn } from '../i18n/useI18n';
 import type { TrackJobRecord } from '../tracks/types';
-import { hydrateDiskRigAssetsToIndexedDb } from './rigAssetSync';
+import { hydrateDiskRigAssetsToIndexedDb, mirrorAllIndexedDbRigAssetsToDisk } from './rigAssetSync';
 import {
   broadcastLocalSyncReload,
   subscribeSyncDataUpdated,
@@ -25,14 +25,32 @@ export {
   type SyncStatusUpdatedEvent,
 };
 
+export interface PairedPeerSummary {
+  readonly id: string;
+  readonly deviceName: string;
+  readonly host: string;
+  readonly lastSyncIso: string | null;
+}
+
+export interface DiscoveredLanPeer {
+  readonly deviceId: string;
+  readonly deviceName: string;
+  readonly host: string;
+  readonly pairingActive: boolean;
+  readonly version: string;
+  readonly alreadyPaired: boolean;
+}
+
 export interface DeviceSyncStatus {
   readonly serverRunning: boolean;
   readonly serverHost: string | null;
   readonly serverPort: number | null;
   readonly pairingPin: string | null;
   readonly pairingUri: string | null;
+  readonly deviceId?: string;
   readonly deviceName: string;
   readonly pairedClients: readonly string[];
+  readonly pairedPeers?: readonly PairedPeerSummary[];
   readonly pairedHost: string | null;
   readonly pairedDeviceName: string | null;
   readonly isPaired: boolean;
@@ -41,6 +59,30 @@ export interface DeviceSyncStatus {
   readonly syncedSongCount: number;
   readonly autoSyncRecordings?: boolean;
   readonly syncInstrumentPreferences?: boolean;
+}
+
+/**
+ * Returns the normalized list of outbound paired peers, gracefully synthesizing
+ * a single entry from legacy `pairedHost`/`pairedDeviceName` fields when needed.
+ */
+export function getNormalizedPairedPeers(
+  status: DeviceSyncStatus | null | undefined,
+): PairedPeerSummary[] {
+  if (!status) return [];
+  if (Array.isArray(status.pairedPeers) && status.pairedPeers.length > 0) {
+    return [...status.pairedPeers];
+  }
+  if (status.isPaired && status.pairedHost) {
+    return [
+      {
+        id: status.pairedHost,
+        deviceName: status.pairedDeviceName ?? status.pairedHost,
+        host: status.pairedHost,
+        lastSyncIso: status.lastSyncIso ?? null,
+      },
+    ];
+  }
+  return [];
 }
 
 export interface LocalSyncSnapshot {
@@ -197,9 +239,15 @@ export async function pairWithDesktop(hostPort: string, pin: string): Promise<De
   return invoke<DeviceSyncStatus>('pair_with_desktop', { hostPort, pin });
 }
 
-export async function unpairDesktop(): Promise<DeviceSyncStatus> {
+export async function discoverLanPeers(): Promise<DiscoveredLanPeer[]> {
+  if (!isTauriRuntime()) return [];
   const invoke = await getInvoke();
-  return invoke<DeviceSyncStatus>('unpair_desktop');
+  return invoke<DiscoveredLanPeer[]>('discover_lan_peers');
+}
+
+export async function unpairDesktop(peerId?: string): Promise<DeviceSyncStatus> {
+  const invoke = await getInvoke();
+  return invoke<DeviceSyncStatus>('unpair_desktop', peerId ? { peerId } : {});
 }
 
 export async function forgetPairedClients(): Promise<DeviceSyncStatus> {
@@ -207,23 +255,33 @@ export async function forgetPairedClients(): Promise<DeviceSyncStatus> {
   return invoke<DeviceSyncStatus>('forget_paired_clients');
 }
 
-export async function syncProgressTwoWay(): Promise<TwoWaySyncResult> {
+export async function syncProgressTwoWay(peerId?: string): Promise<TwoWaySyncResult> {
   const invoke = await getInvoke();
-  const result = await invoke<TwoWaySyncResult>('sync_progress_two_way');
+  await mirrorAllIndexedDbRigAssetsToDisk().catch(() => 0);
+  const result = await invoke<TwoWaySyncResult>(
+    'sync_progress_two_way',
+    peerId ? { peerId } : {},
+  );
   await hydrateDiskRigAssetsToIndexedDb().catch(() => 0);
   broadcastLocalSyncReload();
   return result;
 }
 
-export async function listRemoteSongs(): Promise<RemoteSongSummary[]> {
+export async function listRemoteSongs(peerId?: string): Promise<RemoteSongSummary[]> {
   if (!isTauriRuntime()) return [];
   const invoke = await getInvoke();
-  return invoke<RemoteSongSummary[]>('list_remote_songs');
+  return invoke<RemoteSongSummary[]>('list_remote_songs', peerId ? { peerId } : {});
 }
 
-export async function downloadRemoteSong(jobId: string): Promise<TrackJobRecord> {
+export async function downloadRemoteSong(
+  jobId: string,
+  peerId?: string,
+): Promise<TrackJobRecord> {
   const invoke = await getInvoke();
-  const job = await invoke<TrackJobRecord>('download_remote_song', { jobId });
+  const job = await invoke<TrackJobRecord>(
+    'download_remote_song',
+    peerId ? { jobId, peerId } : { jobId },
+  );
   broadcastSyncedSongsUpdated({ addedJob: job });
   return job;
 }
@@ -235,15 +293,21 @@ export async function deleteSyncedSong(jobId: string): Promise<DeviceSyncStatus>
   return status;
 }
 
-export async function listRemoteRigs(): Promise<RemoteRigSummary[]> {
+export async function listRemoteRigs(peerId?: string): Promise<RemoteRigSummary[]> {
   if (!isTauriRuntime()) return [];
   const invoke = await getInvoke();
-  return invoke<RemoteRigSummary[]>('list_remote_rigs');
+  return invoke<RemoteRigSummary[]>('list_remote_rigs', peerId ? { peerId } : {});
 }
 
-export async function downloadRemoteRig(rigId: string): Promise<RemoteRigSummary> {
+export async function downloadRemoteRig(
+  rigId: string,
+  peerId?: string,
+): Promise<RemoteRigSummary> {
   const invoke = await getInvoke();
-  const rig = await invoke<RemoteRigSummary>('download_remote_rig', { rigId });
+  const rig = await invoke<RemoteRigSummary>(
+    'download_remote_rig',
+    peerId ? { rigId, peerId } : { rigId },
+  );
   await hydrateDiskRigAssetsToIndexedDb().catch(() => 0);
   broadcastLocalSyncReload();
   return rig;

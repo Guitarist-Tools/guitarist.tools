@@ -10,6 +10,7 @@ import {
   collectRoutineSongIds,
   computeLocalSyncSnapshot,
   formatSyncSummary,
+  getNormalizedPairedPeers,
 } from './syncApi';
 
 describe('device sync utilities', () => {
@@ -258,5 +259,54 @@ describe('device sync utilities', () => {
 
     const afterRemove = applySyncedSongUpdate(afterReplace, { removedJobId: 'song-2' });
     expect(afterRemove.map((j) => j.id)).toEqual(['song-1']);
+  });
+
+  it('normalizes multi-peer lists and synthesizes legacy single-peer status cleanly', () => {
+    expect(getNormalizedPairedPeers(null)).toEqual([]);
+
+    const legacy = getNormalizedPairedPeers({
+      serverRunning: false,
+      serverHost: null,
+      serverPort: null,
+      pairingPin: null,
+      pairingUri: null,
+      deviceName: 'MacBook Air',
+      pairedClients: [],
+      pairedHost: '192.168.1.10:47832',
+      pairedDeviceName: 'Studio Desktop',
+      isPaired: true,
+      lastSyncIso: '2026-12-28T10:00:00Z',
+      syncedTracksApiUrl: null,
+      syncedSongCount: 0,
+    });
+    expect(legacy).toEqual([
+      {
+        id: '192.168.1.10:47832',
+        deviceName: 'Studio Desktop',
+        host: '192.168.1.10:47832',
+        lastSyncIso: '2026-12-28T10:00:00Z',
+      },
+    ]);
+
+    const multi = getNormalizedPairedPeers({
+      serverRunning: true,
+      serverHost: '192.168.1.11:47832',
+      serverPort: 47832,
+      pairingPin: '123456',
+      pairingUri: 'gt-pair://192.168.1.11:47832?pin=123456',
+      deviceName: 'MacBook Air',
+      pairedClients: ['iPhone'],
+      pairedPeers: [
+        { id: 'peer-1', deviceName: 'Studio Mac', host: '192.168.1.10:47832', lastSyncIso: null },
+        { id: 'peer-2', deviceName: 'ThinkPad', host: '192.168.1.22:47832', lastSyncIso: '2026-12-28T11:00:00Z' },
+      ],
+      pairedHost: '192.168.1.10:47832',
+      pairedDeviceName: 'Studio Mac',
+      isPaired: true,
+      lastSyncIso: '2026-12-28T11:00:00Z',
+      syncedTracksApiUrl: null,
+      syncedSongCount: 0,
+    });
+    expect(multi.map((p) => p.id)).toEqual(['peer-1', 'peer-2']);
   });
 });

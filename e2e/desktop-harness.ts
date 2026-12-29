@@ -659,13 +659,29 @@ export async function installDesktopHarness(
     };
     let pairingPin: string | null = null;
     let pairedClients: string[] = [];
-    const syncStatus = () => ({
-      serverRunning,
-      serverHost: serverRunning ? 'studio.local:49500' : null,
-      pairingPin,
-      pairedClients,
-      isPaired: false,
-    });
+    let pairedPeers: Array<{ id: string; deviceName: string; host: string; lastSyncIso: string | null }> = [];
+    let lastSyncIso: string | null = null;
+    const syncStatus = () => {
+      const primary = pairedPeers[0] ?? null;
+      const serverHost = serverRunning ? '192.168.1.42:47832' : null;
+      return {
+        serverRunning,
+        serverHost,
+        serverPort: serverRunning ? 47832 : null,
+        pairingPin,
+        pairingUri: serverRunning && pairingPin && serverHost ? `gt-pair://${serverHost}?pin=${pairingPin}` : null,
+        deviceId: 'local-desktop-device',
+        deviceName: 'Studio Mac',
+        pairedClients,
+        pairedPeers: [...pairedPeers],
+        pairedHost: primary?.host ?? null,
+        pairedDeviceName: primary?.deviceName ?? null,
+        isPaired: pairedPeers.length > 0,
+        lastSyncIso,
+        syncedTracksApiUrl: null,
+        syncedSongCount: 0,
+      };
+    };
 
     const buildRigStatus = () => ({
       running: rigRunning,
@@ -798,6 +814,49 @@ export async function installDesktopHarness(
         case 'forget_paired_clients':
           pairedClients = [];
           return syncStatus();
+        case 'pair_with_desktop': {
+          const host = String(args?.hostPort ?? '').trim();
+          const id = `peer-${host}`;
+          const name = host.includes('.25:') ? 'Travel ThinkPad' : 'Studio Laptop';
+          const existing = pairedPeers.find((p) => p.host === host);
+          if (!existing) {
+            pairedPeers.push({ id, deviceName: name, host, lastSyncIso: null });
+          }
+          return syncStatus();
+        }
+        case 'unpair_desktop': {
+          const peerId = typeof args?.peerId === 'string' ? args.peerId : null;
+          pairedPeers = peerId ? pairedPeers.filter((p) => p.id !== peerId && p.host !== peerId) : [];
+          return syncStatus();
+        }
+        case 'discover_lan_peers':
+          return [];
+        case 'sync_progress_two_way': {
+          const peerId = typeof args?.peerId === 'string' ? args.peerId : null;
+          const peer = (peerId ? pairedPeers.find((p) => p.id === peerId) : pairedPeers[0]) ?? null;
+          const nowIso = new Date().toISOString();
+          lastSyncIso = nowIso;
+          if (peer) peer.lastSyncIso = nowIso;
+          return {
+            syncedAtIso: nowIso,
+            computerName: peer?.deviceName ?? 'Paired Device',
+            summary: {
+              addedActivities: 0,
+              totalActivities: 0,
+              addedBpmLogs: 0,
+              addedSessions: 0,
+              addedWorkouts: 0,
+              addedTabs: 2,
+              addedFolders: 0,
+              addedRigs: 0,
+              addedChordSequences: 0,
+            },
+          };
+        }
+        case 'list_remote_songs':
+          return [];
+        case 'list_remote_rigs':
+          return [];
         case 'get_desktop_storage_info':
           return buildStorageInfo();
         case 'get_ui_scale_prefs':

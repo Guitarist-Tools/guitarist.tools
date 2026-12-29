@@ -214,9 +214,9 @@ test.describe('Batch 4 Core, Logic & Mobile Regression Suite', () => {
 
     // 3. Manual pairing entry succeeds cleanly
     await page.getByText(/Enter address manually/i).click();
-    await page.getByLabel(/Computer address/i).fill('192.168.1.42:47832');
+    await page.getByLabel(/Device address/i).fill('192.168.1.42:47832');
     await page.getByLabel(/6-digit PIN/i).fill('123456');
-    await page.getByRole('button', { name: /Pair with computer/i }).click();
+    await page.getByRole('button', { name: /Pair device/i }).click();
 
     await expect
       .poll(async () =>

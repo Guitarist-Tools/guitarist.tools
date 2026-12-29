@@ -74,6 +74,7 @@ use models_manager::{LocalModelStatus, StandaloneEnvironmentSummary};
 use recording::{RecordingSaveResult, RecordingSessionStart, VideoRecordingManager};
 use recording_audio::{PlayAlongAudioCapture, PlayAlongCaptureInfo};
 use storage::{DesktopStorage, DesktopStorageInfo};
+use sync::discovery::DiscoveredLanPeer;
 use sync::rig_assets::{RemoteRigSummary, RigAssetEntry, RigAssetPayload};
 use sync::server::RemoteSongSummary;
 use sync::{DeviceSyncManager, DeviceSyncStatus, TwoWaySyncResult};
@@ -925,15 +926,30 @@ async fn pair_with_desktop(
 }
 
 #[tauri::command]
+async fn discover_lan_peers(
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+) -> Result<Vec<DiscoveredLanPeer>, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || sync_mgr.discover_lan_peers(&storage))
+        .await
+        .map_err(|e| format!("LAN peer discovery failed: {e}"))?
+}
+
+#[tauri::command]
 async fn unpair_desktop(
     storage: State<'_, Arc<DesktopStorage>>,
     sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+    peer_id: Option<String>,
 ) -> Result<DeviceSyncStatus, String> {
     let storage = Arc::clone(storage.inner());
     let sync_mgr = Arc::clone(sync_mgr.inner());
-    tauri::async_runtime::spawn_blocking(move || sync_mgr.unpair_desktop(&storage))
-        .await
-        .map_err(|e| format!("Device unpair failed: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        sync_mgr.unpair_desktop(&storage, peer_id.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Device unpair failed: {e}"))?
 }
 
 #[tauri::command]
@@ -954,24 +970,30 @@ async fn sync_progress_two_way(
     app: AppHandle,
     storage: State<'_, Arc<DesktopStorage>>,
     sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+    peer_id: Option<String>,
 ) -> Result<TwoWaySyncResult, String> {
     let storage = Arc::clone(storage.inner());
     let sync_mgr = Arc::clone(sync_mgr.inner());
-    tauri::async_runtime::spawn_blocking(move || sync_mgr.sync_progress_two_way(&app, &storage))
-        .await
-        .map_err(|e| format!("Two-way sync failed: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        sync_mgr.sync_progress_two_way(&app, &storage, peer_id.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Two-way sync failed: {e}"))?
 }
 
 #[tauri::command]
 async fn list_remote_songs(
     storage: State<'_, Arc<DesktopStorage>>,
     sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+    peer_id: Option<String>,
 ) -> Result<Vec<RemoteSongSummary>, String> {
     let storage = Arc::clone(storage.inner());
     let sync_mgr = Arc::clone(sync_mgr.inner());
-    tauri::async_runtime::spawn_blocking(move || sync_mgr.list_remote_songs(&storage))
-        .await
-        .map_err(|e| format!("Failed listing remote songs: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        sync_mgr.list_remote_songs(&storage, peer_id.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Failed listing remote songs: {e}"))?
 }
 
 #[tauri::command]
@@ -980,11 +1002,12 @@ async fn download_remote_song(
     storage: State<'_, Arc<DesktopStorage>>,
     sync_mgr: State<'_, Arc<DeviceSyncManager>>,
     job_id: String,
+    peer_id: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let storage = Arc::clone(storage.inner());
     let sync_mgr = Arc::clone(sync_mgr.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        sync_mgr.download_remote_song(&app, &storage, &job_id)
+        sync_mgr.download_remote_song(&app, &storage, &job_id, peer_id.as_deref())
     })
     .await
     .map_err(|e| format!("Song download failed: {e}"))?
@@ -1007,12 +1030,15 @@ async fn delete_synced_song(
 async fn list_remote_rigs(
     storage: State<'_, Arc<DesktopStorage>>,
     sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+    peer_id: Option<String>,
 ) -> Result<Vec<RemoteRigSummary>, String> {
     let storage = Arc::clone(storage.inner());
     let sync_mgr = Arc::clone(sync_mgr.inner());
-    tauri::async_runtime::spawn_blocking(move || sync_mgr.list_remote_rigs(&storage))
-        .await
-        .map_err(|e| format!("Failed listing remote rigs: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        sync_mgr.list_remote_rigs(&storage, peer_id.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Failed listing remote rigs: {e}"))?
 }
 
 #[tauri::command]
@@ -1021,11 +1047,12 @@ async fn download_remote_rig(
     storage: State<'_, Arc<DesktopStorage>>,
     sync_mgr: State<'_, Arc<DeviceSyncManager>>,
     rig_id: String,
+    peer_id: Option<String>,
 ) -> Result<RemoteRigSummary, String> {
     let storage = Arc::clone(storage.inner());
     let sync_mgr = Arc::clone(sync_mgr.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        sync_mgr.download_remote_rig(&app, &storage, &rig_id)
+        sync_mgr.download_remote_rig(&app, &storage, &rig_id, peer_id.as_deref())
     })
     .await
     .map_err(|e| format!("Rig download failed: {e}"))?
@@ -1386,6 +1413,7 @@ pub fn run() {
             start_device_pairing_server,
             stop_device_pairing_server,
             pair_with_desktop,
+            discover_lan_peers,
             unpair_desktop,
             forget_paired_clients,
             sync_progress_two_way,

@@ -7,6 +7,7 @@ import { flushTabLibraryToDisk } from '../../state/tabLibraryDb';
 import {
   formatSyncSummary,
   getDeviceSyncStatus,
+  getNormalizedPairedPeers,
   subscribeSyncDataUpdated,
   subscribeSyncStatusUpdated,
   syncProgressTwoWay,
@@ -31,13 +32,14 @@ interface DeviceSyncTriggerProps {
 }
 
 /**
- * Clean header entry point for two-way LAN sync (progress, stats, routines & exercises)
- * in the Exercise Builder and Statistics views.
+ * Clean header entry point for peer-to-peer LAN sync (progress, stats, tabs, rigs & routines)
+ * in the Tab Library, Routine Builder, and Statistics views.
  *
- * - On paired mobile devices: 1-tap triggers immediate two-way sync with a toast action to
- *   open full Sync & Pairing settings (and opens the sheet automatically if offline).
- * - On unpaired mobile or Desktop: opens a focused modal hosting `DeviceSyncCard` without
- *   leaving the current workspace.
+ * - On any device paired with at least one peer: 1-click triggers immediate two-way sync across
+ *   paired peer(s) with a toast action to open full Sync & Pairing settings (and opens the modal
+ *   automatically if the peer is offline).
+ * - When not paired outbound: opens a focused modal hosting `DeviceSyncCard` without leaving
+ *   the current workspace.
  */
 export function DeviceSyncTrigger({
   size = 'md',
@@ -49,7 +51,6 @@ export function DeviceSyncTrigger({
   const { webAutosavePaused } = usePractice();
   const caps = getRuntimeCapabilities();
   const isNative = caps.isDesktopApp;
-  const isMobileRole = caps.isMobileNativeApp;
 
   const [internalOpen, setInternalOpen] = useState(false);
   const [status, setStatus] = useState<DeviceSyncStatus | null>(null);
@@ -111,7 +112,8 @@ export function DeviceSyncTrigger({
   }, [isNative, refreshStatus]);
 
   const handleClick = useCallback(async () => {
-    if (isMobileRole && status?.isPaired) {
+    const peers = getNormalizedPairedPeers(status);
+    if (status?.isPaired || peers.length > 0) {
       if (webAutosavePaused) {
         showAppToast({
           tone: 'danger',
@@ -125,12 +127,29 @@ export function DeviceSyncTrigger({
           flushPracticeToDisk(),
           flushTabLibraryToDisk().catch(() => {}),
         ]);
-        const result = await syncProgressTwoWay();
+        const targetIds = peers.length > 1 ? peers.map((p) => p.id) : [undefined];
+        let lastResult = null;
+        let syncedCount = 0;
+        let firstError: unknown = null;
+        for (const peerId of targetIds) {
+          try {
+            lastResult = await syncProgressTwoWay(peerId);
+            syncedCount += 1;
+          } catch (err) {
+            firstError ??= err;
+          }
+        }
+        if (syncedCount === 0 && firstError) {
+          throw firstError;
+        }
         await refreshStatus();
         onSyncedRef.current?.();
         showAppToast({
           tone: 'success',
-          message: formatSyncSummary(result.summary, result.pushedSummary, t),
+          message:
+            syncedCount === 1 && lastResult
+              ? formatSyncSummary(lastResult.summary, lastResult.pushedSummary, t)
+              : t('sync.allDevicesSynced', { count: syncedCount }),
           action: {
             label: t('sync.manageAction'),
             onClick: () => setOpen(true),
@@ -148,13 +167,12 @@ export function DeviceSyncTrigger({
       return;
     }
     setOpen(true);
-  }, [isMobileRole, refreshStatus, setOpen, status?.isPaired, t, webAutosavePaused]);
+  }, [refreshStatus, setOpen, status, t, webAutosavePaused]);
 
   if (!isNative) return null;
 
-  const isPaired = isMobileRole
-    ? Boolean(status?.isPaired)
-    : (status?.pairedClients.length ?? 0) > 0;
+  const hasOutboundPeer = Boolean(status?.isPaired) || getNormalizedPairedPeers(status).length > 0;
+  const isPaired = hasOutboundPeer || (status?.pairedClients.length ?? 0) > 0;
   const isListening = Boolean(status?.serverRunning);
   const dotTone = isPaired ? styles.dotSuccess : isListening ? styles.dotAccent : null;
   const statusSrLabel = isPaired
@@ -164,7 +182,7 @@ export function DeviceSyncTrigger({
       : null;
   const buttonLabel = syncing
     ? t('sync.syncing')
-    : isMobileRole && isPaired
+    : hasOutboundPeer
       ? t('sync.quickSyncBtn')
       : t('sync.devicesBtn');
 
@@ -177,7 +195,7 @@ export function DeviceSyncTrigger({
         aria-busy={syncing || undefined}
         title={t('sync.modalTitle')}
         className={styles.triggerBtn}
-        aria-haspopup={isMobileRole && isPaired ? undefined : 'dialog'}
+        aria-haspopup={hasOutboundPeer ? undefined : 'dialog'}
         onClick={() => void handleClick()}
       >
         <span

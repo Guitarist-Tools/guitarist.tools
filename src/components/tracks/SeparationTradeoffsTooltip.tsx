@@ -4,12 +4,13 @@ import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import {
   getSeparationModelSubtitle,
-  ULTRA_VOCAL_CLEANUP_MODEL_SUBTITLE,
+  resolveStudioSeparationMode,
 } from '../../tracks/separationModes';
 import styles from './SeparationTradeoffsTooltip.module.css';
 
 interface SeparationTradeoffsTooltipProps {
   readonly supportsSixStemRoformer?: boolean;
+  readonly supportsStemFission?: boolean;
 }
 
 interface TradeoffRow {
@@ -30,43 +31,32 @@ const ANCHOR_GAP_PX = 6;
 const MIN_POPOVER_BLOCK_PX = 96;
 const CLOSED_STATE: ToggletipState = { isOpen: false, isPinned: false };
 
-const SIX_STEM_TRADEOFF_ROWS: readonly TradeoffRow[] = [
-  {
-    id: 'fast',
-    titleKey: 'songs.modeFastTitle',
-    model: getSeparationModelSubtitle('fast_6stem'),
-    summaryKey: 'songs.tradeoffsFastSummary',
-  },
-  {
-    id: 'balanced',
-    titleKey: 'songs.modeEnsembleTitle',
-    model: getSeparationModelSubtitle('ensemble'),
-    summaryKey: 'songs.tradeoffsBalancedSummary',
-  },
-  {
-    id: 'ultra',
-    titleKey: 'songs.modeRoformerSixStemTitle',
-    model: getSeparationModelSubtitle('ultra_roformer_6s'),
-    summaryKey: 'songs.tradeoffsUltraSummary',
-  },
-  {
-    id: 'vocal-cleanup',
-    titleKey: 'songs.ultraVocalPrepassTitle',
-    model: ULTRA_VOCAL_CLEANUP_MODEL_SUBTITLE,
-    summaryKey: 'songs.tradeoffsVocalCleanupSummary',
-  },
-];
+function resolveStudioSummaryKey(studioMode: ReturnType<typeof resolveStudioSeparationMode>): TranslationKey {
+  if (studioMode === 'stem_fission') return 'songs.tradeoffsStudioSummary';
+  if (studioMode === 'ultra_roformer_6s') return 'songs.tradeoffsUltraSummary';
+  return 'songs.tradeoffsBalancedSummary';
+}
 
-const LEGACY_TRADEOFF_ROWS: readonly TradeoffRow[] = [
-  SIX_STEM_TRADEOFF_ROWS[0]!,
-  SIX_STEM_TRADEOFF_ROWS[1]!,
-  {
-    id: 'ultra-legacy',
-    titleKey: 'songs.modeRoformerTitle',
-    model: getSeparationModelSubtitle('ultra_roformer'),
-    summaryKey: 'songs.tradeoffsUltraVocalsSummary',
-  },
-];
+function buildTradeoffRows(
+  supportsStemFission: boolean,
+  supportsSixStemRoformer: boolean,
+): readonly TradeoffRow[] {
+  const studioMode = resolveStudioSeparationMode(supportsStemFission, supportsSixStemRoformer);
+  return [
+    {
+      id: 'fast',
+      titleKey: 'songs.modeFastTitle',
+      model: getSeparationModelSubtitle('fast_6stem'),
+      summaryKey: 'songs.tradeoffsFastSummary',
+    },
+    {
+      id: 'studio',
+      titleKey: 'songs.modeStudioTitle',
+      model: getSeparationModelSubtitle(studioMode),
+      summaryKey: resolveStudioSummaryKey(studioMode),
+    },
+  ];
+}
 
 let cachedPopoverMode: 'hint' | 'auto' | 'unsupported' | null = null;
 
@@ -300,6 +290,7 @@ function useToggletipController(
 /** Accessible toggletip explaining speed vs. accuracy tradeoffs across stem separation tiers. */
 export function SeparationTradeoffsTooltip({
   supportsSixStemRoformer = true,
+  supportsStemFission = true,
 }: SeparationTradeoffsTooltipProps) {
   const { t } = useI18n();
   const tooltipId = useId();
@@ -308,7 +299,7 @@ export function SeparationTradeoffsTooltip({
   const { isOpen, cancelScheduledClose, openTransient, scheduleCloseIfUnpinned, togglePinned } =
     useToggletipController(triggerRef, popoverRef);
 
-  const rows = supportsSixStemRoformer ? SIX_STEM_TRADEOFF_ROWS : LEGACY_TRADEOFF_ROWS;
+  const rows = buildTradeoffRows(supportsStemFission, supportsSixStemRoformer);
   const popoverMode = resolveSupportedPopoverMode();
   const popoverProps = popoverMode ? ({ popover: popoverMode } as Record<string, string>) : {};
   const triggerPopoverProps = popoverMode
@@ -358,7 +349,7 @@ export function SeparationTradeoffsTooltip({
           {rows.map((row) => (
             <li key={row.id} className={styles.item}>
               <strong>{t(row.titleKey)}</strong>{' '}
-              <span className={styles.modelName}>({row.model})</span> — {t(row.summaryKey)}
+              <span className={styles.modelName}>({row.model})</span> - {t(row.summaryKey)}
             </li>
           ))}
         </ul>

@@ -48,11 +48,12 @@ describe('CrossoverHintBanner', () => {
     expect(html).toContain('role="status"');
     expect(html).toContain('Possible bass ↔ guitar register crossover detected.');
     expect(html).toContain('0:00–0:24');
-    expect(html).toContain('Re-separate with Ultra 6-Stem');
+    expect(html).toContain('Re-separate with Studio');
     expect(html).toContain('Dismiss');
   });
 
-  it('stays hidden for native 6-stem BS-RoFormer modes even if diagnostics are passed', () => {
+  it('stays hidden for Stem Fission and native 6-stem BS-RoFormer modes even if diagnostics are passed', () => {
+    expect(renderBanner({ mode: 'stem_fission', diagnostics: suspected })).toBe('');
     expect(renderBanner({ mode: 'ultra_roformer_6s', diagnostics: suspected })).toBe('');
     expect(renderBanner({ mode: 'max_roformer_ensemble', diagnostics: suspected })).toBe('');
   });

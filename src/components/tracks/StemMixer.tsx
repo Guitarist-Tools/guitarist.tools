@@ -99,6 +99,7 @@ import { formatSeparationPipelineBadge } from '../../tracks/separationModes';
 import type {
   BeatMap,
   GuitarMixMode,
+  SeparationMode,
   SmartMetronomeSettings,
   StemMetadata,
   TrackJobRecord,
@@ -159,6 +160,7 @@ interface StemMixerProps {
   readonly onReseparateTrack?: (job: TrackJobRecord) => void;
   readonly onQuickUpgradeToUltra?: (job: TrackJobRecord) => void;
   readonly supportsSixStemRoformer?: boolean;
+  readonly quickUpgradeMode?: SeparationMode;
   readonly onContextMenuTrack?: (job: TrackJobRecord, x: number, y: number) => void;
   readonly onBeatMapDetected?: (jobId: string, beatMap: BeatMap) => void;
   readonly workoutContext?: WorkoutContext;
@@ -196,6 +198,7 @@ export function StemMixer({
   onReseparateTrack,
   onQuickUpgradeToUltra,
   supportsSixStemRoformer = true,
+  quickUpgradeMode = 'stem_fission',
   onContextMenuTrack,
   onBeatMapDetected,
   workoutContext,
@@ -3226,6 +3229,7 @@ export function StemMixer({
           mode={job.mode}
           diagnostics={job.diagnostics}
           dismissed={crossoverHintDismissed}
+          upgradeTargetMode={quickUpgradeMode}
           onSeekToTime={(seconds) => audio.seek(seconds)}
           onUpgradeToUltra={
             supportsSixStemRoformer

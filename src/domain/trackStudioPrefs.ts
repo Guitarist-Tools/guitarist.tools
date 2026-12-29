@@ -142,7 +142,7 @@ export const DEFAULT_TRACK_STUDIO_PREFS: TrackStudioPreferences = {
   syncedTabsExpanded: false,
   snapToBars: true,
   followPlayhead: true,
-  defaultSeparationMode: 'ensemble',
+  defaultSeparationMode: 'stem_fission',
   defaultOutputFormat: 'wav',
   defaultSplitGuitar: true,
   songSpeedRamp: createDefaultPercentRampConfig(SONG_SPEED_RAMP_BOUNDS),

@@ -7,6 +7,7 @@ import os
 import tempfile
 import urllib.request
 from pathlib import Path
+from typing import Callable
 
 DEFAULT_CHUNK_SIZE = 64 * 1024
 
@@ -41,6 +42,7 @@ def download_file_verified(
     *,
     timeout_sec: float = 60.0,
     label: str = "file",
+    on_progress: Callable[[int, int | None], None] | None = None,
 ) -> Path:
     """Atomically download `url` into `dest` with bounded timeout and SHA-256 verification."""
     norm_expected = expected_sha256.strip().lower()
@@ -59,12 +61,18 @@ def download_file_verified(
         ) as tmp_file:
             tmp_path = Path(tmp_file.name)
             with urllib.request.urlopen(request, timeout=timeout_sec) as response:
+                content_length = response.headers.get("Content-Length")
+                total_bytes = int(content_length) if content_length and content_length.isdigit() else None
+                downloaded = 0
                 while True:
                     chunk = response.read(DEFAULT_CHUNK_SIZE)
                     if not chunk:
                         break
                     tmp_file.write(chunk)
                     hasher.update(chunk)
+                    downloaded += len(chunk)
+                    if on_progress is not None:
+                        on_progress(downloaded, total_bytes)
 
         actual = hasher.hexdigest()
         if actual != norm_expected:

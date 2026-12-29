@@ -112,7 +112,10 @@ function sound(ctx: AudioContext, bus: GainNode, frame: StudyFrame, time: number
   });
 }
 
-type StudyMix = Pick<Study, 'click' | 'metronome' | 'backing'>;
+type StudyMix = Pick<Study, 'click' | 'metronome' | 'backing'> & {
+  readonly countIn?: number;
+  readonly countInOnLoop?: boolean;
+};
 interface QueuedFrame { when: number; cursor: Cursor; frame: StudyFrame }
 interface ScheduledBar { timeline: StudyTimeline; pass: number; barIndex: number; start: number; countBars: number }
 
@@ -125,6 +128,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   onFrame: (cursor: Cursor) => void, onEnd: () => void,
   onChord?: (index: number, symbol: string, atMs: number, root: number) => void,
   initialPlan: VariationPlan | null = prepareVariations(study.harmony) ?? null,
+  initialCountInOnLoop = Boolean(study.tab && study.tab.bars.length > 0),
 ) {
   let ctx = getSharedAudioContext();
   unlockAudioContextSynchronously(ctx);
@@ -136,7 +140,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   let syncedTimeline: StudyTimeline | undefined;
   const ramp = study.metronome?.ramp;
   let pass = 0, barIndex = 0, index = 0;
-  let mix: StudyMix = study;
+  let mix: StudyMix = { ...study, countInOnLoop: initialCountInOnLoop };
   let plan = initialPlan ?? undefined;
   let through = 0;
   const compile = () => withVariations(study, resolveStudy(study, pass, range), plan);
@@ -355,6 +359,11 @@ export function playStudy(study: Study, range: StudyRange | undefined,
           pass++;
           timeline = compile();
           barIndex = 0;
+          // Replay count-in on loop wraps when enabled (default ON for TAB exercises; ramps and echo responses stay continuous).
+          countBars =
+            study.loop && (mix.countInOnLoop ?? initialCountInOnLoop) && !ramp && !timeline.response
+              ? (mix.countIn ?? study.countIn)
+              : 0;
         }
         index = 0;
         scheduledBars.push({ timeline, pass, barIndex, start, countBars });
@@ -427,7 +436,11 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       // A live edit in the restart delay must not rebuild already rendered beats.
       const now = Math.max(pausedAt ?? ctx.currentTime, resumedAt);
       const previous = mix;
-      mix = next;
+      mix = {
+        ...next,
+        countIn: next.countIn ?? previous.countIn,
+        countInOnLoop: next.countInOnLoop ?? previous.countInOnLoop,
+      };
       const changedPattern = previous.metronome !== next.metronome;
       const changedClick = changedPattern || previous.click !== next.click;
       if (pausedAt === undefined && changedClick && pending.some(item =>

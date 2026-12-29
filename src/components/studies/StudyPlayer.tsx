@@ -405,7 +405,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const looping = practiceSettings?.loop ?? loop ?? study.loop;
   const countInBars = practiceSettings?.countIn ??
     (countInOverride?.base === source.countIn ? countInOverride.bars : source.countIn);
-  const countInOnLoop = practiceSettings?.countInOnLoop ?? countInOnLoopOverride ?? isStandaloneReader;
+  const countInOnLoop = practiceSettings?.countInOnLoop ?? countInOnLoopOverride ?? Boolean(tab);
   const canToggleCountInOnLoop = looping && countInBars > 0 && !ramp;
 
   const handleToggleCountInOnLoop = useCallback((next: boolean) => {
@@ -557,8 +557,14 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   );
 
   useEffect(() => {
-    transport.current?.setMix({ click, backing, metronome: playbackPattern });
-  }, [click, backing, playbackPattern]);
+    transport.current?.setMix({
+      click,
+      backing,
+      metronome: playbackPattern,
+      countIn: countInBars,
+      countInOnLoop,
+    });
+  }, [click, backing, playbackPattern, countInBars, countInOnLoop]);
 
   useLayoutEffect(() => {
     if (!restoreMetronomeFocus.current) return;
@@ -674,7 +680,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
             ? prev
             : frame
         ));
-      }, () => { cycles.current++; finishStudyPlayback(); }, capture ? chord : undefined, prepared ?? null);
+      }, () => { cycles.current++; finishStudyPlayback(); }, capture ? chord : undefined, prepared ?? null, countInOnLoop);
       setLivePlan(prepared);
       setStudyPlaying(source);
       onPlayingChange?.(source);
@@ -682,7 +688,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
       finishStudyPlayback();
       setError(true);
     }
-  }, [backing, blank, bounded, capture, chord, click, countInBars, data, directTab, effectiveTempo, finishStudyPlayback, isSongOnly, looping, metronome, onPlayingChange, paused, playbackPattern, playbackRig, practiceTabId, prepared, source, useDirectEngine]);
+  }, [backing, blank, bounded, capture, chord, click, countInBars, countInOnLoop, data, directTab, effectiveTempo, finishStudyPlayback, isSongOnly, looping, metronome, onPlayingChange, paused, playbackPattern, playbackRig, practiceTabId, prepared, source, useDirectEngine]);
 
   const pausePlayback = useCallback(() => {
     if (isSongOnly) {

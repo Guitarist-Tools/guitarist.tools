@@ -500,10 +500,10 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
   });
 
   it.each([
-    ['TAB exercise', {}, false],
+    ['TAB exercise', {}, true],
     ['My Tabs', { readerTabId: 'tab-1' }, true],
-    ['workout Tab block', { activitySource: 'tab', tabPracticeId: 'tab-1' }, false],
-  ] as const)('sets the loop count-in for %s', (_, props, countInOnLoop) => {
+    ['workout Tab block', { activitySource: 'tab', tabPracticeId: 'tab-1' }, true],
+  ] as const)('defaults loop count-in on for %s', (_, props, countInOnLoop) => {
     const configure = vi.spyOn(TabPlaybackEngine.prototype, 'configure');
     try {
       renderTree(makeTabbedStudy(1), props);
@@ -1007,9 +1007,9 @@ describe('StudyTempo accessibility, draft-commit semantics, and cross-platform S
       tree = renderTree(tabStudy, { tabPracticeId: 'tab-loop', activitySource: 'tab' });
       let loopCountSwitch = findElement(tree, el => el.props.ariaLabel === 'study.countInOnLoop')!;
       expect(loopCountSwitch.props.disabled).toBe(true);
-      expect(loopCountSwitch.props.checked).toBe(false);
+      expect(loopCountSwitch.props.checked).toBe(true);
 
-      // Enabled when both Loop and Count-In are on, and persists via setTabPractice
+      // Enabled when both Loop and Count-In are on, and persists opt-out / opt-in via setTabPractice
       storeState.data = {
         ...createInitialPracticeData(),
         tabPracticeById: {
@@ -1023,20 +1023,21 @@ describe('StudyTempo accessibility, draft-commit semantics, and cross-platform S
       tree = renderTree(tabStudy, { tabPracticeId: 'tab-loop', activitySource: 'tab' });
       loopCountSwitch = findElement(tree, el => el.props.ariaLabel === 'study.countInOnLoop')!;
       expect(loopCountSwitch.props.disabled).toBe(false);
-      (loopCountSwitch.props.onChange as (next: boolean) => void)(true);
+      expect(loopCountSwitch.props.checked).toBe(true);
+      (loopCountSwitch.props.onChange as (next: boolean) => void)(false);
       expect(setTabPractice).toHaveBeenCalledWith(
         'tab-loop',
-        expect.objectContaining({ loop: true, countIn: 1, countInOnLoop: true }),
+        expect.objectContaining({ loop: true, countIn: 1, countInOnLoop: false }),
         false,
       );
 
-      // Disabled again when Count-In is 0
+      // Disabled again when Count-In is 0 while preserving saved countInOnLoop preference
       storeState.data = {
         ...createInitialPracticeData(),
         tabPracticeById: {
           'tab-loop': {
             updatedAtIso: '2026-12-01T00:00:01.000Z',
-            settings: { loop: true, countIn: 0, countInOnLoop: true },
+            settings: { loop: true, countIn: 0, countInOnLoop: false },
           },
         },
       };
@@ -1044,7 +1045,7 @@ describe('StudyTempo accessibility, draft-commit semantics, and cross-platform S
       flushEffects();
       loopCountSwitch = findElement(tree, el => el.props.ariaLabel === 'study.countInOnLoop')!;
       expect(loopCountSwitch.props.disabled).toBe(true);
-      expect(configure.mock.lastCall?.[0]).toMatchObject({ metronome: { countInOnLoop: true } });
+      expect(configure.mock.lastCall?.[0]).toMatchObject({ metronome: { countInOnLoop: false } });
     } finally {
       configure.mockRestore();
     }

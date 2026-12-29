@@ -2,13 +2,15 @@
 //! Decodes MP3, M4A/MP4/AAC, FLAC, OGG/Vorbis, and WAV files into canonical 16-bit PCM WAV
 //! so users never need to install external `ffmpeg` binaries for audio uploads.
 
+use std::fs::File;
 use std::io::Cursor;
+use std::path::Path;
 
 use symphonia::core::codecs::{CodecParameters, audio::AudioDecoderOptions};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::FormatOptions;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
+use symphonia::core::io::{MediaSource, MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
 
 const MAX_DECODED_WAV_BYTES: usize = 200 * 1024 * 1024;
@@ -68,9 +70,49 @@ pub fn decode_audio_bytes_to_wav(
     if input_bytes.is_empty() {
         return Err("Cannot decode empty audio payload.".to_string());
     }
+    decode_media_source_to_wav(
+        Box::new(Cursor::new(input_bytes)),
+        extension_hint,
+        MAX_DECODED_WAV_BYTES,
+    )
+}
 
-    let cursor = Cursor::new(input_bytes);
-    let mss = MediaSourceStream::new(Box::new(cursor), MediaSourceStreamOptions::default());
+/// Decodes a local audio file directly from disk into canonical 16-bit stereo/mono WAV
+/// without buffering the compressed file separately in memory.
+pub fn decode_audio_file_to_wav(
+    path: &Path,
+    extension_hint: Option<&str>,
+    max_decoded_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    let file = File::open(path).map_err(|e| format!("Failed opening audio file: {e}"))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("Failed inspecting audio file metadata: {e}"))?;
+    if meta.len() == 0 {
+        return Err("Cannot decode empty audio file.".to_string());
+    }
+    decode_media_source_to_wav(Box::new(file), extension_hint, max_decoded_bytes)
+}
+
+fn estimate_wav_capacity(n_frames: Option<u64>, channels: u16, max_decoded_bytes: usize) -> usize {
+    let Some(frames) = n_frames else {
+        return WAV_HEADER_LEN;
+    };
+    let estimated_data = frames.saturating_mul(u64::from(channels)).saturating_mul(2);
+    let total = u64::try_from(WAV_HEADER_LEN)
+        .unwrap_or(44)
+        .saturating_add(estimated_data);
+    usize::try_from(total)
+        .unwrap_or(max_decoded_bytes)
+        .min(max_decoded_bytes)
+}
+
+fn decode_media_source_to_wav(
+    source: Box<dyn MediaSource>,
+    extension_hint: Option<&str>,
+    max_decoded_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    let mss = MediaSourceStream::new(source, MediaSourceStreamOptions::default());
 
     let mut hint = Hint::new();
     if let Some(ext) = extension_hint {
@@ -89,11 +131,11 @@ pub fn decode_audio_bytes_to_wav(
         )
         .map_err(|e| format!("Unsupported or unreadable audio container: {e}"))?;
 
-    let (track_id, audio_params) = format
+    let (track_id, num_frames, audio_params) = format
         .tracks()
         .iter()
         .find_map(|t| match t.codec_params.as_ref() {
-            Some(CodecParameters::Audio(params)) => Some((t.id, params.clone())),
+            Some(CodecParameters::Audio(params)) => Some((t.id, t.num_frames, params.clone())),
             _ => None,
         })
         .ok_or_else(|| "No decodable audio track found in file.".to_string())?;
@@ -109,7 +151,9 @@ pub fn decode_audio_bytes_to_wav(
         .map_or(2, |c| u16::try_from(c.count()).unwrap_or(2))
         .clamp(1, 2);
 
-    let mut wav_out: Vec<u8> = vec![0u8; WAV_HEADER_LEN];
+    let initial_cap = estimate_wav_capacity(num_frames, channels, max_decoded_bytes);
+    let mut wav_out: Vec<u8> = Vec::with_capacity(initial_cap);
+    wav_out.resize(WAV_HEADER_LEN, 0);
     let mut interleaved: Vec<f32> = Vec::new();
 
     loop {
@@ -157,11 +201,11 @@ pub fn decode_audio_bytes_to_wav(
         interleaved.clear();
         audio_buf.copy_to_vec_interleaved::<f32>(&mut interleaved);
         append_downmixed_pcm16_bytes(&interleaved, src_channels, &mut wav_out);
-        if wav_out.len() > MAX_DECODED_WAV_BYTES {
-            return Err(
-                "Decoded audio exceeds the 200 MB limit. Trim the file or use a shorter track."
-                    .to_string(),
-            );
+        if wav_out.len() > max_decoded_bytes {
+            return Err(format!(
+                "Decoded audio exceeds the {} MB limit. Trim the file or use a shorter track.",
+                max_decoded_bytes / (1024 * 1024),
+            ));
         }
     }
 
@@ -239,5 +283,29 @@ mod tests {
     fn rejects_empty_input_cleanly() {
         let err = decode_audio_bytes_to_wav(Vec::new(), Some("mp3")).unwrap_err();
         assert!(err.contains("empty"));
+    }
+
+    #[test]
+    fn decodes_file_directly_from_disk_with_preallocated_capacity() {
+        let sr = 44_100u32;
+        let frames = 1024usize;
+        let mut samples = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let s = f32_to_i16(((i as f32) / 32.0).sin() * 0.4);
+            samples.push(s);
+            samples.push(-s);
+        }
+        let wav_in = encode_pcm16_wav(&samples, sr, 2);
+        let tmp_path =
+            std::env::temp_dir().join(format!("gt-audio-decode-file-{}.wav", std::process::id()));
+        std::fs::write(&tmp_path, &wav_in).expect("write temp wav");
+
+        let wav_out = decode_audio_file_to_wav(&tmp_path, Some("wav"), MAX_DECODED_WAV_BYTES)
+            .expect("decode file");
+        let _ = std::fs::remove_file(&tmp_path);
+
+        assert!(wav_out.starts_with(b"RIFF"));
+        assert_eq!(&wav_out[8..12], b"WAVE");
+        assert_eq!(wav_out.len(), 44 + frames * 2 * 2);
     }
 }

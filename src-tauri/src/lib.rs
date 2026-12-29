@@ -34,6 +34,7 @@ mod recording_audio;
 mod runtime_pack;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod sidecars;
+mod stem_io;
 mod storage;
 mod sync;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -691,6 +692,34 @@ async fn read_dropped_file(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// Reads a separated audio stem directly from local `DesktopStorage` as raw binary IPC
+/// so Desktop and Mobile `WebViews` bypass chunked localhost HTTP transfers.
+#[tauri::command]
+async fn read_local_track_stem(
+    job_id: String,
+    stem_id: String,
+    filename: Option<String>,
+    expected_size_bytes: Option<u64>,
+    decode_compressed: Option<bool>,
+    storage: State<'_, Arc<DesktopStorage>>,
+) -> Result<tauri::ipc::Response, String> {
+    let storage = Arc::clone(storage.inner());
+    let decode = decode_compressed.unwrap_or(false);
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        stem_io::read_local_stem_bytes(
+            &storage,
+            &job_id,
+            &stem_id,
+            filename.as_deref(),
+            expected_size_bytes,
+            decode,
+        )
+    })
+    .await
+    .map_err(|e| format!("Local stem read task failed: {e}"))??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 // ---------------------------------------------------------------------------
 // Standalone Local Separation & Beat Models
 // ---------------------------------------------------------------------------
@@ -1331,6 +1360,7 @@ pub fn run() {
             stop_tracks_engine,
             decode_audio_to_wav,
             read_dropped_file,
+            read_local_track_stem,
             list_local_models,
             download_local_model,
             delete_local_model,

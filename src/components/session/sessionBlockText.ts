@@ -17,13 +17,21 @@ export function filterBoilerplateSessionBlock(
   block: Pick<WorkoutBlock, 'cues' | 'subtitle'>,
   defaultCueText?: string,
 ): { cues: string[]; subtitle: string | undefined } {
-  const cues = (block.cues ?? [])
-    .map((line) => line.trim())
-    .filter((line) => !isBoilerplateCueText(line, defaultCueText));
-  const subtitle = isBoilerplateCueText(block.subtitle, defaultCueText)
+  const rawCues = (block.cues ?? []).map((line) => line.trim()).filter(Boolean);
+  const cues = rawCues.filter((line) => !isBoilerplateCueText(line, defaultCueText));
+  const rawSubtitle = isBoilerplateCueText(block.subtitle, defaultCueText)
     ? undefined
     : block.subtitle?.trim();
-  return { cues, subtitle };
+  const normalizedSubtitle = rawSubtitle
+    ?.split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n');
+  const duplicatesCues = Boolean(
+    normalizedSubtitle &&
+      (normalizedSubtitle === rawCues.join('\n') || normalizedSubtitle === cues.join('\n')),
+  );
+  return { cues, subtitle: duplicatesCues ? undefined : rawSubtitle };
 }
 
 /** A linked block can store its cues verbatim in the subtitle, including blank lines. */

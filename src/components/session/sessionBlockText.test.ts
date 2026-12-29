@@ -42,4 +42,49 @@ describe('sessionBlockText boilerplate filtering', () => {
       cues: ['Listen for buzz on string 7.'],
     });
   });
+
+  it('deduplicates detached linked block subtitles that mirror cues', () => {
+    expect(
+      filterBoilerplateSessionBlock({
+        subtitle: 'Keep the wrist loose.',
+        cues: ['Keep the wrist loose.'],
+      }),
+    ).toEqual({
+      subtitle: undefined,
+      cues: ['Keep the wrist loose.'],
+    });
+
+    expect(
+      filterBoilerplateSessionBlock({
+        subtitle: 'Line 1\n\nLine 2',
+        cues: ['Line 1', 'Line 2'],
+      }),
+    ).toEqual({
+      subtitle: undefined,
+      cues: ['Line 1', 'Line 2'],
+    });
+
+    expect(
+      filterBoilerplateSessionBlock(
+        {
+          subtitle: 'Focus on relaxed hands and clean timing.\nKeep the wrist loose.',
+          cues: ['Focus on relaxed hands and clean timing.', 'Keep the wrist loose.'],
+        },
+        'Focus on relaxed hands and clean timing.',
+      ),
+    ).toEqual({
+      subtitle: undefined,
+      cues: ['Keep the wrist loose.'],
+    });
+
+    expect(
+      filterBoilerplateSessionBlock({
+        subtitle: 'Distinct subtitle',
+        cues: [],
+      }),
+    ).toEqual({
+      subtitle: 'Distinct subtitle',
+      cues: [],
+    });
+  });
 });

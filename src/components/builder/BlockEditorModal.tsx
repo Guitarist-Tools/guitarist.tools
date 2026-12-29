@@ -47,7 +47,7 @@ import { TabTuningControl } from '../tabs/TabTuningControl';
 import { TabBuilderEditor } from '../tabBuilder/TabBuilderEditor';
 import { NumericDraftInput } from './NumericDraftInput';
 import { commitNumericDraft } from './numericDraftUtils';
-import { filterBoilerplateSessionBlock, isBoilerplateCueText } from '../session/sessionBlockText';
+import { filterBoilerplateSessionBlock } from '../session/sessionBlockText';
 import { WidgetConfigFields } from './WidgetConfigFields';
 import { useI18n } from '../../i18n/useI18n';
 import styles from './BlockEditorModal.module.css';
@@ -284,12 +284,11 @@ export function BlockEditorModal({
     }
 
     const defaultCueText = t('builder.defaultCue');
-    const savedSubtitle =
-      normalizedWidget.type === 'exercise' || normalizedWidget.type === 'study'
+    const savedSubtitle = linked
+      ? block.subtitle
+      : normalizedWidget.type === 'exercise' || normalizedWidget.type === 'study'
         ? cues.join('\n')
-        : isBoilerplateCueText(block.subtitle, defaultCueText)
-          ? ''
-          : block.subtitle;
+        : (filterBoilerplateSessionBlock(block, defaultCueText).subtitle ?? '');
 
     onSave({
       ...block,

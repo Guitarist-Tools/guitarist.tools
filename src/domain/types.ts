@@ -3,6 +3,7 @@ import type { TabBar, UploadedTabSong } from './tabModel';
 import type { TabPracticeById } from './tabPractice';
 import type { PedalboardConfig, SavedRigPreset } from './pedalboard';
 import type { PracticeActivityEntry } from './practiceActivity';
+import type { PracticeRoadmap, SongSectionPlan } from './roadmap';
 import type { StudyLibrary } from './studyTypes';
 import type { ExerciseNotes } from './exerciseNotes';
 import type { ExerciseOrganization } from './exerciseOrganization';
@@ -300,4 +301,11 @@ export interface PracticeData {
   parkedWorkspaces?: Partial<Record<InstrumentFamily, ParkedInstrumentWorkspace>>;
   trackStudio: TrackStudioPreferences;
   exercisePrefs: ExercisePreferences;
+  /** Optional goal & milestone roadmaps with auto-evaluated exit gates. */
+  practiceRoadmaps?: PracticeRoadmap[];
+  /** Currently selected roadmap ID (synced via LWW timestamp). */
+  activeRoadmapId?: string;
+  activeRoadmapUpdatedAt?: string;
+  /** Per-song section mastery matrices (clean speed % & verified takes). */
+  songSectionPlans?: Record<string, SongSectionPlan>;
 }

@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import type { RhythmTimingStats } from '../../domain/rhythm';
+import type { FatigueDriftSnapshot } from '../../domain/telemetryAccumulators';
 import { useI18n } from '../../i18n/useI18n';
 import { Button, Card } from '../ui/Primitives';
 import styles from './RhythmSyncMonitor.module.css';
@@ -8,15 +9,45 @@ interface TimingTelemetryCardProps {
   readonly stats: RhythmTimingStats;
   readonly onReset: () => void;
   readonly thresholdHint?: boolean;
+  readonly fatigueDrift?: FatigueDriftSnapshot | null;
 }
 
-/** Displays On-Grid %, Tight %, Streak / Best, and Hits Graded directly below the waveform. */
+/** Displays On-Grid %, Tight %, Streak / Best, Hits Graded, and a stamina drift strip below. */
 export const TimingTelemetryCard = memo(function TimingTelemetryCard({
   stats,
   onReset,
   thresholdHint = false,
+  fatigueDrift = null,
 }: TimingTelemetryCardProps) {
   const { t } = useI18n();
+  const fatigueIcon =
+    fatigueDrift === null
+      ? 'trending_flat'
+      : fatigueDrift.accuracyDeltaPct <= -4
+        ? 'trending_down'
+        : fatigueDrift.accuracyDeltaPct >= 3
+          ? 'trending_up'
+          : 'trending_flat';
+  const fatigueTone =
+    fatigueDrift === null
+      ? ''
+      : fatigueDrift.accuracyDeltaPct <= -4
+        ? styles.fatigueStripWarn
+        : fatigueDrift.accuracyDeltaPct >= 3
+          ? styles.fatigueStripGood
+          : '';
+  const signedAcc =
+    fatigueDrift !== null
+      ? `${fatigueDrift.accuracyDeltaPct > 0 ? '+' : ''}${Math.round(fatigueDrift.accuracyDeltaPct)}%`
+      : '';
+  const offsetText =
+    fatigueDrift?.offsetDriftMs !== null && fatigueDrift?.offsetDriftMs !== undefined
+      ? fatigueDrift.offsetDriftMs > 3
+        ? t('rhythm.fatigueDragging', { ms: `+${fatigueDrift.offsetDriftMs.toFixed(1)}` })
+        : fatigueDrift.offsetDriftMs < -3
+          ? t('rhythm.fatigueRushing', { ms: fatigueDrift.offsetDriftMs.toFixed(1) })
+          : t('rhythm.fatigueSteadyOffset')
+      : '';
 
   return (
     <Card className={styles.telemetryCard}>
@@ -53,6 +84,20 @@ export const TimingTelemetryCard = memo(function TimingTelemetryCard({
           <span className={`${styles.metricVal} mono-tabular`} role="cell">{stats.totalHits}</span>
         </div>
       </div>
+
+      {fatigueDrift && (
+        <div className={`${styles.fatigueStrip} ${fatigueTone}`} role="status" aria-live="polite">
+          <span className="material-symbols-outlined" aria-hidden="true">
+            {fatigueIcon}
+          </span>
+          <span className="mono-tabular">
+            {t('rhythm.fatigueSummary', {
+              acc: signedAcc,
+              drift: offsetText ? ` · ${offsetText}` : '',
+            })}
+          </span>
+        </div>
+      )}
 
       {thresholdHint && (
         <p className={styles.thresholdHint} role="status">

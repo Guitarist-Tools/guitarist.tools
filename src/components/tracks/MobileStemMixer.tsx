@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   clampSongPitchSemitones,
   formatSemitoneShift,
@@ -12,7 +12,10 @@ import {
   listMobileRecordings,
   subscribeMobileRecordingsChanged,
 } from '../../recordings/mobileRecordingApi';
-import { isMobileRecordingEnabled } from '../../recordings/mobileRecordingMath';
+import {
+  buildRecordingAudioUrl,
+  isMobileRecordingEnabled,
+} from '../../recordings/mobileRecordingMath';
 import { ensureSongRigArmedForRecording } from '../../recordings/songRigGuard';
 import type { CaptureMode, RecordingTake, StemMixEntry } from '../../recordings/mobileRecordingTypes';
 import { useMobileRecorder } from '../../recordings/useMobileRecorder';
@@ -22,13 +25,19 @@ import type { TrackMixPresetPatch } from '../../state/practiceContext';
 import { findBeatStateAtTime, type ActiveBeatState, type EffectiveBeat } from '../../tracks/beatMapMath';
 import { computeMasterWaveformPeaks } from '../../tracks/audioWaveforms';
 import {
+  decodeDiEnvelopeFromUrl,
+  type CapturedDiEnvelope,
+} from '../../tracks/diEnvelopeRecorder';
+import {
   computeMixPresetTargets,
   detectActiveMixPreset,
   getVisibleMobileStems,
   MOBILE_MIX_PRESETS,
   type MobileMixPresetId,
 } from '../../tracks/mobileMixPresets';
+import { normalizeTrackLoopRange } from '../../tracks/trackLoopMath';
 import { useMobileLoopController } from '../../tracks/useMobileLoopController';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { GuitarMixMode, SmartMetronomeSettings, TrackJobRecord } from '../../tracks/types';
 import { buildSeparationToken } from '../../tracks/audioWaveforms';
@@ -108,6 +117,11 @@ const DEFAULT_STEM_STATE = { volume: 1, isMuted: false, isSolo: false } as const
 const MIX_SAVE_DEBOUNCE_MS = 220;
 const MOBILE_MIXER_RECORDING_GUARD_OWNER = 'stem-mixer-recording';
 
+const TakeAnalysisPanel = lazyWithRetry(
+  () => import('./TakeAnalysisPanel').then((m) => ({ default: m.TakeAnalysisPanel })),
+  'take-analysis-panel',
+);
+
 /**
  * Full-bleed, Moises-inspired mobile stem player & practice mixer.
  * Adapts seamlessly between iPhone portrait (`393×852`) and landscape (`852×393`)
@@ -137,6 +151,7 @@ export function MobileStemMixer({
   const [recCountInBars, setRecCountInBars] = useState(1);
   const [fadersLocked, setFadersLocked] = useState(true);
   const [reviewTake, setReviewTake] = useState<RecordingTake | null>(null);
+  const [analyzedEnvelope, setAnalyzedEnvelope] = useState<CapturedDiEnvelope | null>(null);
   const [isRecAudioLocked, setIsRecAudioLocked] = useState(false);
 
   const [autoBalanceEnabled, setAutoBalanceEnabled] = useState(
@@ -214,7 +229,7 @@ export function MobileStemMixer({
     [setCountInEnabled],
   );
   const [activeSheet, setActiveSheet] = useState<
-    'speed' | 'click' | 'loop' | 'more' | 'rig' | 'record-setup' | null
+    'speed' | 'click' | 'loop' | 'more' | 'rig' | 'record-setup' | 'take-analysis' | null
   >(null);
 
   const audioActionsRef = useRef<{
@@ -684,6 +699,44 @@ export function MobileStemMixer({
     visibleStems,
   ]);
 
+  const handleAnalyzeTake = useCallback(
+    async (take: RecordingTake) => {
+      setReviewTake(null);
+      const trackKind = take.hasDryDi ? 'dry_di' : take.hasWet ? 'wet' : 'mix';
+      const audioUrl = buildRecordingAudioUrl(apiBaseUrl, take.id, trackKind);
+      if (!audioUrl) {
+        showAppToast({ tone: 'danger', message: t('takeAnalysis.importFailed') });
+        setActiveSheet('take-analysis');
+        return;
+      }
+      try {
+        const envelope = await decodeDiEnvelopeFromUrl(audioUrl, {
+          label: take.title,
+          songStartSec: take.songStartSec ?? 0,
+          playbackRate: take.playbackRate ?? 1.0,
+        });
+        if (envelope) {
+          setAnalyzedEnvelope(envelope);
+        } else {
+          showAppToast({ tone: 'danger', message: t('takeAnalysis.importFailed') });
+        }
+      } catch {
+        showAppToast({ tone: 'danger', message: t('takeAnalysis.importFailed') });
+      }
+      setActiveSheet('take-analysis');
+    },
+    [apiBaseUrl, t],
+  );
+
+  const handleOpenTakeAnalysis = useCallback(() => {
+    const latestTake = songTakes[0] ?? null;
+    if (latestTake && !analyzedEnvelope) {
+      void handleAnalyzeTake(latestTake);
+      return;
+    }
+    setActiveSheet('take-analysis');
+  }, [analyzedEnvelope, handleAnalyzeTake, songTakes]);
+
   return (
     <div className={styles.studio}>
       <header className={styles.headerGroup}>
@@ -1076,6 +1129,7 @@ export function MobileStemMixer({
         autoBalanceEnabled={autoBalanceEnabled}
         isAutoAdjusting={autoBalance.isAdjusting}
         onOpenSpeedPitch={() => setActiveSheet('speed')}
+        onOpenTakeAnalysis={handleOpenTakeAnalysis}
         onOpenRigPicker={() => setActiveSheet('rig')}
         onToggleAutoBalance={handleToggleAutoBalance}
         onToggleGuitarMode={handleToggleGuitarMode}
@@ -1083,6 +1137,31 @@ export function MobileStemMixer({
         onRequestDelete={onRequestDelete ? () => onRequestDelete(job) : undefined}
         onClose={() => setActiveSheet(null)}
       />
+
+      {activeSheet === 'take-analysis' && (
+        <Suspense fallback={null}>
+          <TakeAnalysisPanel
+            open
+            onClose={() => setActiveSheet(null)}
+            songTitle={displayMeta.title}
+            capturedEnvelope={analyzedEnvelope}
+            effectiveBeats={beatMapState.effectiveBeats}
+            onLoopRange={(startSec, endSec, startBar, endBar) => {
+              const clamped = normalizeTrackLoopRange(startSec, endSec, effectiveDuration);
+              if (clamped) {
+                loop.updateRange(clamped);
+                audio.seek(clamped.startTime);
+              }
+              showAppToast({
+                tone: 'info',
+                message: t('takeAnalysis.loopedToast', {
+                  bars: startBar === endBar ? `${startBar}` : `${startBar}-${endBar}`,
+                }),
+              });
+            }}
+          />
+        </Suspense>
+      )}
 
       <LiveRigPicker open={activeSheet === 'rig'} onClose={() => setActiveSheet(null)} />
 
@@ -1117,6 +1196,7 @@ export function MobileStemMixer({
             apiBaseUrl={apiBaseUrl}
             onClose={() => setReviewTake(null)}
             onSelectTake={(nextTake) => setReviewTake(nextTake)}
+            onAnalyzeTake={(take) => void handleAnalyzeTake(take)}
             onViewAllTakes={
               onOpenRecordings
                 ? () => {

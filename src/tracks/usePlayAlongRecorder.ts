@@ -55,6 +55,7 @@ import {
 } from './recordingUtils';
 import type { TrackAudioOutputBus } from './useMultiTrackAudio';
 import { buildPcm24WavHeader } from './wavCaptureWorklet';
+import { DiEnvelopeRecorder, type CapturedDiEnvelope } from './diEnvelopeRecorder';
 
 export type RecorderStatus = 'idle' | 'initializing' | 'ready' | 'recording' | 'saving' | 'error';
 
@@ -98,6 +99,9 @@ export interface PlayAlongRecorderOptions {
   readonly initialGuitarGain?: number;
   readonly initialBackingGain?: number;
   readonly onGainsChange?: (gains: { readonly guitarGain: number; readonly backingGain: number }) => void;
+  readonly getSongTimeSec?: () => number;
+  readonly getPlaybackRate?: () => number;
+  readonly isCountInActive?: () => boolean;
 }
 
 export interface RecorderMeterSnapshot {
@@ -162,6 +166,7 @@ export interface PlayAlongRecorderController {
   readonly moviesDir: string | null;
   readonly musicDir: string | null;
   readonly lastSaved: SavedVideoRecording | null;
+  readonly lastCapturedEnvelope?: CapturedDiEnvelope | null;
   readonly setRecordingMode: (mode: RecordingMediaMode) => void;
   readonly setSelectedCameraId: (deviceId: string) => void;
   readonly setSelectedAudioId: (deviceId: string) => void;
@@ -273,7 +278,21 @@ export function usePlayAlongRecorder(
     initialGuitarGain = hasBackingTrack ? 0.7 : 1.0,
     initialBackingGain = hasBackingTrack ? 1.0 : 0,
     onGainsChange,
+    getSongTimeSec,
+    getPlaybackRate,
+    isCountInActive,
   } = options;
+
+  const getSongTimeSecRef = useRef(getSongTimeSec);
+  const getPlaybackRateRef = useRef(getPlaybackRate);
+  const isCountInActiveRef = useRef(isCountInActive);
+  useEffect(() => {
+    getSongTimeSecRef.current = getSongTimeSec;
+    getPlaybackRateRef.current = getPlaybackRate;
+    isCountInActiveRef.current = isCountInActive;
+  }, [getPlaybackRate, getSongTimeSec, isCountInActive]);
+  const diRecorderRef = useRef<DiEnvelopeRecorder>(new DiEnvelopeRecorder());
+  const [lastCapturedEnvelope, setLastCapturedEnvelope] = useState<CapturedDiEnvelope | null>(null);
 
   const savedDevicePrefsRef = useRef(loadSavedRecorderDevicePrefs());
   const [recordingMode, setRecordingModeState] = useState<RecordingMediaMode>(
@@ -873,6 +892,17 @@ export function usePlayAlongRecorder(
                   graph.updateNativeGuitarLevels(packet.peak, packet.rms);
                   if (packet.pcmBuffer) {
                     graph.pushNativeGuitarPcm(packet.sampleRate, packet.pcmBuffer);
+                  }
+                  if (diRecorderRef.current.isActive()) {
+                    const backingRms = graph.readLoudnessSnapshot().rawBackingRms;
+                    diRecorderRef.current.push({
+                      songTimeSec: getSongTimeSecRef.current?.() ?? 0,
+                      peak: packet.peak,
+                      rms: packet.rms,
+                      backingRms,
+                      playbackRate: getPlaybackRateRef.current?.() ?? 1.0,
+                      isCountInActive: isCountInActiveRef.current?.() ?? false,
+                    });
                   }
                 },
               });
@@ -2366,6 +2396,36 @@ export function usePlayAlongRecorder(
     }
   }, [lastSaved]);
 
+  useEffect(() => {
+    if (!hasBackingTrack) return;
+    if (recordingPhase === 'recording') {
+      diRecorderRef.current.start(songTitle);
+      if (nativeAudioActiveRef.current) {
+        return;
+      }
+      const timer = window.setInterval(() => {
+        const graph = graphRef.current;
+        if (!graph || !diRecorderRef.current.isActive()) return;
+        const snap = graph.readLoudnessSnapshot();
+        diRecorderRef.current.push({
+          songTimeSec: getSongTimeSecRef.current?.() ?? 0,
+          peak: snap.rawGuitarPeak,
+          rms: snap.rawGuitarRms,
+          backingRms: snap.rawBackingRms,
+          playbackRate: getPlaybackRateRef.current?.() ?? 1.0,
+          isCountInActive: isCountInActiveRef.current?.() ?? false,
+        });
+      }, 10);
+      return () => window.clearInterval(timer);
+    }
+    if (diRecorderRef.current.isActive()) {
+      const captured = diRecorderRef.current.finish();
+      if (captured) {
+        setLastCapturedEnvelope(captured);
+      }
+    }
+  }, [hasBackingTrack, recordingPhase, songTitle]);
+
   return useMemo(
     () => ({
       status,
@@ -2398,6 +2458,7 @@ export function usePlayAlongRecorder(
       moviesDir,
       musicDir,
       lastSaved,
+      lastCapturedEnvelope,
       setRecordingMode,
       setSelectedCameraId,
       setSelectedAudioId,
@@ -2451,6 +2512,7 @@ export function usePlayAlongRecorder(
       moviesDir,
       musicDir,
       lastSaved,
+      lastCapturedEnvelope,
       setRecordingMode,
       setSelectedCameraId,
       setSelectedAudioId,

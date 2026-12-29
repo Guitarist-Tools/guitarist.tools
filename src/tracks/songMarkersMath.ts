@@ -33,6 +33,12 @@ export interface SongSavedSection {
   readonly name: string;
   readonly startMarkerId: string;
   readonly endMarkerId: string;
+  /** Optional best clean speed percentage achieved for this section (0..125). */
+  readonly bestCleanSpeedPct?: number;
+  /** Optional ISO timestamp when a clean recorded take was verified. */
+  readonly verifiedTakeAtIso?: string;
+  /** Last edit timestamp for two-way sync LWW merge. */
+  readonly updatedAt?: string;
 }
 
 export interface SongPracticeMap {
@@ -512,6 +518,19 @@ export function normalizeSongPracticeMap(raw: unknown): SongPracticeMap | null {
         continue;
       }
       seenSectionIds.add(id);
+      const speedRaw = s.bestCleanSpeedPct;
+      const bestCleanSpeedPct =
+        typeof speedRaw === 'number' && Number.isFinite(speedRaw)
+          ? Math.round(Math.max(0, Math.min(125, speedRaw)))
+          : undefined;
+      const verifiedTakeAtIso =
+        typeof s.verifiedTakeAtIso === 'string' && s.verifiedTakeAtIso.trim().length > 0
+          ? s.verifiedTakeAtIso.trim()
+          : undefined;
+      const updatedAt =
+        typeof s.updatedAt === 'string' && s.updatedAt.trim().length > 0
+          ? s.updatedAt.trim()
+          : undefined;
       sections.push({
         id,
         name:
@@ -520,6 +539,9 @@ export function normalizeSongPracticeMap(raw: unknown): SongPracticeMap | null {
             : `Section ${sections.length + 1}`,
         startMarkerId,
         endMarkerId,
+        ...(bestCleanSpeedPct !== undefined ? { bestCleanSpeedPct } : {}),
+        ...(verifiedTakeAtIso ? { verifiedTakeAtIso } : {}),
+        ...(updatedAt ? { updatedAt } : {}),
       });
     }
   }

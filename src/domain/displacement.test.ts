@@ -111,6 +111,9 @@ describe('rhythmic displacement', () => {
       const phrase = resizePhrase(DEFAULT_DISPLACEMENT, meter, 1);
       createPhraseClock(phrase, 128).stepAt(0);
     }
-    expect(RHYTHM_PATTERNS.map((p) => p.activeSlotsPerBeat)).toEqual([[0, 2, 3], [0, 1, 2], [0, 2], [0, 1, 2, 3]]);
+    const coreIds = ['gallop', 'reverse-gallop', 'downpicking', 'sixteenths'];
+    expect(
+      coreIds.map((id) => RHYTHM_PATTERNS.find((p) => p.id === id)?.activeSlotsPerBeat),
+    ).toEqual([[0, 2, 3], [0, 1, 2], [0, 2], [0, 1, 2, 3]]);
   });
 });

@@ -1050,4 +1050,86 @@ describe('StudyTempo accessibility, draft-commit semantics, and cross-platform S
       configure.mockRestore();
     }
   });
+
+  it('respects global Settings countInOnLoopDefault and lets per-item overrides win', () => {
+    const tabStudy = { ...makeTabbedStudy(2), loop: true, countIn: 1 };
+    const configure = vi.spyOn(TabPlaybackEngine.prototype, 'configure');
+    try {
+      const base = createInitialPracticeData();
+      storeState.data = {
+        ...base,
+        exercisePrefs: {
+          ...base.exercisePrefs,
+          tabPlayer: { ...base.exercisePrefs.tabPlayer, countInOnLoopDefault: false },
+        },
+      };
+      for (const props of [
+        {},
+        { readerTabId: 'tab-1' },
+        { activitySource: 'tab' as const, tabPracticeId: 'tab-1' },
+      ]) {
+        resetRuntime();
+        configure.mockClear();
+        renderTree(tabStudy, props);
+        flushEffects();
+        expect(configure.mock.lastCall?.[0]).toMatchObject({ metronome: { countInOnLoop: false } });
+      }
+
+      // Per-tab override ON beats the global OFF default
+      storeState.data = {
+        ...storeState.data,
+        tabPracticeById: {
+          'tab-1': { updatedAtIso: '2026-12-01T00:00:00.000Z', settings: { countInOnLoop: true } },
+        },
+      };
+      resetRuntime();
+      configure.mockClear();
+      renderTree(tabStudy, { readerTabId: 'tab-1' });
+      flushEffects();
+      expect(configure.mock.lastCall?.[0]).toMatchObject({ metronome: { countInOnLoop: true } });
+    } finally {
+      configure.mockRestore();
+    }
+  });
+
+  it('persists Count in on loop per TAB exercise via scoreViewKey without dropping scoreView, and skips persistence in editing preview', () => {
+    const tabStudy = { ...makeTabbedStudy(2), loop: true, countIn: 1 };
+    const base = createInitialPracticeData();
+    storeState.data = {
+      ...base,
+      tabPracticeById: {
+        [tabStudy.id]: {
+          updatedAtIso: '2026-12-01T00:00:00.000Z',
+          settings: { scoreView: 'both' },
+        },
+      },
+    };
+    setTabPractice.mockClear();
+    resetRuntime();
+    let tree = renderTree(tabStudy);
+    const toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    const metronomeBtn = toolbar.props.metronomeButton as ReactElement<Record<string, unknown>>;
+    (metronomeBtn.props.onClick as (e: unknown) => void)({ currentTarget: { blur: () => {} } });
+    tree = renderTree(tabStudy);
+    const loopCountSwitch = findElement(tree, el => el.props.ariaLabel === 'study.countInOnLoop')!;
+    expect(loopCountSwitch.props.disabled).toBe(false);
+    expect(loopCountSwitch.props.checked).toBe(true);
+    (loopCountSwitch.props.onChange as (next: boolean) => void)(false);
+    expect(setTabPractice).toHaveBeenCalledWith(tabStudy.id, {
+      scoreView: 'both',
+      countInOnLoop: false,
+    });
+
+    // Editing preview must not persist per-exercise countInOnLoop overrides.
+    setTabPractice.mockClear();
+    resetRuntime();
+    let editTree = renderTree(tabStudy, { editing: true });
+    const editToolbar = findElement(editTree, el => typeof el.props.onToggleCountIn === 'function')!;
+    const editMetBtn = editToolbar.props.metronomeButton as ReactElement<Record<string, unknown>>;
+    (editMetBtn.props.onClick as (e: unknown) => void)({ currentTarget: { blur: () => {} } });
+    editTree = renderTree(tabStudy, { editing: true });
+    const editSwitch = findElement(editTree, el => el.props.ariaLabel === 'study.countInOnLoop')!;
+    (editSwitch.props.onChange as (next: boolean) => void)(false);
+    expect(setTabPractice).not.toHaveBeenCalled();
+  });
 });

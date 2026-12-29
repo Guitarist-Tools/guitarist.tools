@@ -1217,6 +1217,8 @@ export const bg: TranslationDictionary = {
   'settings.tempoNudge.amount': 'Размер на стъпката на темпото',
   'settings.tempoNudge.unit': 'Единица на стъпката на темпото',
   'settings.tempoNudge.percent': 'Процент',
+  'settings.countInOnLoop.title': 'Отброяване при луп',
+  'settings.countInOnLoop.sub': 'По подразбиране за повтарящи се табове и TAB упражнения, когато отброяването е включено. Може да се промени за всеки таб или упражнение в панела на метронома.',
   'settings.language.title': 'Език',
   'settings.language.label': 'Език на интерфейса',
   'settings.language.loading': 'Зареждане на езика…',

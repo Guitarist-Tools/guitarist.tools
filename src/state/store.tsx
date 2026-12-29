@@ -164,6 +164,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       !Array.isArray(rawData.exercisePrefs.tools?.visiblePanels) ||
       !rawData.exercisePrefs.tools?.metronomePattern ||
       !rawData.exercisePrefs.tabPlayer ||
+      typeof rawData.exercisePrefs.tabPlayer.countInOnLoopDefault !== 'boolean' ||
       !rawData.exercisePrefs.tabPlayer.speedRamp ||
       !rawData.workspaceMode ||
       !rawData.lastSubdivisionByExercise ||

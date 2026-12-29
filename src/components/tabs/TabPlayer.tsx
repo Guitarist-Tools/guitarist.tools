@@ -144,11 +144,12 @@ export function TabPlayer({
       beatsPerBar: tabPrefs.metronomeBeatsPerBar,
       countInEnabled: data.trackStudio.countInEnabled,
       savedCountInBeats: tabPrefs.metronomeCountInBeats,
+      countInOnLoop: tabPrefs.countInOnLoopDefault,
     }),
   );
   const handleMetronomeChange = useCallback(
     (next: TabMetronomeConfig) => {
-      setMetronome(preserveTabLoopMetronomeFlags(next));
+      setMetronome(preserveTabLoopMetronomeFlags(next, tabPrefs.countInOnLoopDefault));
       updateExercisePrefs('tabPlayer', {
         metronomeEnabled: next.enabled,
         metronomeBeatsPerBar: next.beatsPerBar,
@@ -159,7 +160,7 @@ export function TabPlayer({
         setCountInEnabled(nextCountIn);
       }
     },
-    [data.trackStudio.countInEnabled, setCountInEnabled, updateExercisePrefs],
+    [data.trackStudio.countInEnabled, setCountInEnabled, tabPrefs.countInOnLoopDefault, updateExercisePrefs],
   );
   const [countInStatus, setCountInStatus] = useState<{ beat: number; total: number } | null>(null);
 

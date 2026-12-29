@@ -811,3 +811,54 @@ test('routine Tab block hides boilerplate Coaching Cues and shares backing, metr
 
   errors.assertClean();
 });
+
+test('Settings Count in on loop default applies to TAB exercises and per-exercise overrides persist across reloads', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await stubExternalNetwork(page);
+  await page.addInitScript(() => {
+    if (localStorage.getItem('guitarist_tools_v2_data')) return;
+    localStorage.setItem('guitarist_tools_v2_data', JSON.stringify({
+      version: 2,
+      workspaceMode: { instrument: 'guitar', profile: 'advanced' },
+      globalRigEnabled: false,
+    }));
+  });
+
+  // 1. Toggle global Settings default OFF and verify reload persistence
+  await gotoAppRoute(page, '#/settings');
+  const globalSwitch = page.getByRole('switch', { name: 'Count in on loop' });
+  await expect(globalSwitch).toBeChecked();
+  await globalSwitch.click();
+  await expect(globalSwitch).not.toBeChecked();
+  await page.reload();
+  await expect(page.getByRole('switch', { name: 'Count in on loop' })).not.toBeChecked();
+
+  // 2. Open an unconfigured Advanced TAB exercise -> inherits OFF from Settings
+  await gotoAppRoute(page, '#/exercises?tab=study-guitar-articulation');
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
+  await button(page, 'Metronome').click();
+  const loopCountSwitch = page.getByRole('switch', { name: 'Count in on loop' });
+  await expect(loopCountSwitch).not.toBeChecked();
+
+  // 3. Ensure Loop + Count-In are enabled, override Count in on loop ON for this exercise, and reload
+  const loopBtn = page.getByRole('button', { name: /Loop/i }).first();
+  if ((await loopBtn.getAttribute('aria-pressed')) !== 'true') await loopBtn.click();
+  const countInBtn = page.getByRole('button', { name: /Count-In/i }).first();
+  if ((await countInBtn.getAttribute('aria-pressed')) !== 'true') await countInBtn.click();
+  await expect(loopCountSwitch).toBeEnabled();
+  await loopCountSwitch.click();
+  await expect(loopCountSwitch).toBeChecked();
+
+  await page.reload();
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
+  await button(page, 'Metronome').click();
+  await expect(page.getByRole('switch', { name: 'Count in on loop' })).toBeChecked();
+
+  // 4. Another unconfigured TAB exercise still inherits OFF from Settings
+  await gotoAppRoute(page, '#/exercises?tab=study-guitar-comping');
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
+  await button(page, 'Metronome').click();
+  await expect(page.getByRole('switch', { name: 'Count in on loop' })).not.toBeChecked();
+
+  errors.assertClean();
+});

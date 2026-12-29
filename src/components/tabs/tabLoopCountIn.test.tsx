@@ -163,6 +163,13 @@ describe('Tabs loop count-in across MetronomePopoverControl, TabBuilderEditor, T
     });
     expect(explicitOff.countInOnLoop).toBe(false);
     expect(explicitOff.countInWithoutClick).toBe(true);
+
+    const defaultOff = preserveTabLoopMetronomeFlags(
+      { enabled: false, beatsPerBar: 4, countInBeats: 4 },
+      false,
+    );
+    expect(defaultOff.countInOnLoop).toBe(false);
+    expect(defaultOff.countInWithoutClick).toBe(true);
   });
 
   it('syncLiveLoopRangeChange snaps cursor and restarts playback WITH count-in when outside the loop', () => {
@@ -413,5 +420,111 @@ describe('Tabs loop count-in across MetronomePopoverControl, TabBuilderEditor, T
     expect(capturedMetronomeProps[0]!.countInStatus).toBeNull();
     expect(panelHtml).not.toContain('Count-in 2/4');
     expect(panelHtml).not.toContain('role="status"');
+  });
+
+  it('TabPlayer and TabBuilderEditor honor global countInOnLoopDefault: false and allow per-tab override', () => {
+    const { ctx: baseCtx, updateExercisePrefs } = createPracticeCtx();
+    const ctx = {
+      ...baseCtx,
+      data: {
+        ...baseCtx.data,
+        exercisePrefs: {
+          ...baseCtx.data.exercisePrefs,
+          tabPlayer: {
+            ...baseCtx.data.exercisePrefs.tabPlayer,
+            countInOnLoopDefault: false,
+          },
+        },
+      },
+    } as PracticeContextValue;
+    const bars = [createEmptyBar(0, 8, 4), createEmptyBar(1, 8, 4)];
+
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          PracticeContext.Provider,
+          { value: ctx },
+          createElement(
+            I18nProvider,
+            null,
+            createElement(TabPlayer, {
+              track: {
+                id: 'trk-default-off',
+                name: 'Rhythm',
+                role: 'rhythm',
+                bpm: 120,
+                tuning: DEFAULT_GUITAR_TUNING_CONFIG,
+                bars,
+                rawAscii: '',
+              },
+              onUpdateTrack: vi.fn(),
+            }),
+          ),
+        ),
+      ),
+    );
+    const playerMet = capturedMetronomeProps[0]!;
+    expect(playerMet.value.countInOnLoop).toBe(false);
+    playerMet.onChange({ ...applyCountInBeatsSelection(playerMet.value, 8), countInOnLoop: undefined });
+    expect(updateExercisePrefs).toHaveBeenCalled();
+
+    capturedMetronomeProps.length = 0;
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          ShortcutHelpContext.Provider,
+          { value: { open: vi.fn(), register: () => () => {}, hasScope: () => false } },
+          createElement(
+            PracticeContext.Provider,
+            { value: ctx },
+            createElement(
+              I18nProvider,
+              null,
+              createElement(TabBuilderEditor, {
+                bars,
+                bpm: 120,
+                tuning: DEFAULT_GUITAR_TUNING_CONFIG,
+                onChangeBars: vi.fn(),
+                onChangeBpm: vi.fn(),
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(capturedMetronomeProps[0]!.value.countInOnLoop).toBe(false);
+
+    capturedMetronomeProps.length = 0;
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          ShortcutHelpContext.Provider,
+          { value: { open: vi.fn(), register: () => () => {}, hasScope: () => false } },
+          createElement(
+            PracticeContext.Provider,
+            { value: ctx },
+            createElement(
+              I18nProvider,
+              null,
+              createElement(TabBuilderEditor, {
+                bars,
+                bpm: 120,
+                tuning: DEFAULT_GUITAR_TUNING_CONFIG,
+                countInOnLoop: true,
+                onChangeBars: vi.fn(),
+                onChangeBpm: vi.fn(),
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(capturedMetronomeProps[0]!.value.countInOnLoop).toBe(true);
   });
 });

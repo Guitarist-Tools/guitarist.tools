@@ -1201,6 +1201,8 @@ export const hi: TranslationDictionary = {
   'settings.tempoNudge.amount': 'टेम्पो में बदलाव की मात्रा',
   'settings.tempoNudge.unit': 'टेम्पो में बदलाव की इकाई',
   'settings.tempoNudge.percent': 'प्रतिशत',
+  'settings.countInOnLoop.title': 'लूप पर काउंट-इन',
+  'settings.countInOnLoop.sub': 'काउंट-इन चालू होने पर लूपिंग टैब्स और TAB अभ्यासों के लिए डिफ़ॉल्ट। मेट्रोनोम पैनल में प्रत्येक टैब या अभ्यास के लिए अलग से बदलें।',
   'settings.language.title': 'भाषा',
   'settings.language.label': 'प्रदर्शन भाषा',
   'settings.language.loading': 'भाषा लोड हो रही है…',

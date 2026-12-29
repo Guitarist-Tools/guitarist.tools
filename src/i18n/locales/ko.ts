@@ -1201,6 +1201,8 @@ export const ko: TranslationDictionary = {
   'settings.tempoNudge.amount': '템포 조절 값',
   'settings.tempoNudge.unit': '템포 조절 단위',
   'settings.tempoNudge.percent': '백분율',
+  'settings.countInOnLoop.title': '루프 시 카운트인',
+  'settings.countInOnLoop.sub': '카운트인이 켜져 있을 때 루프 탭 및 TAB 연습의 기본값입니다. 메트로놈 패널에서 탭 또는 연습별로 재정의할 수 있습니다.',
   'settings.language.title': '언어',
   'settings.language.label': '표시 언어',
   'settings.language.loading': '언어 불러오는 중…',

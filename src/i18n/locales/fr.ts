@@ -1201,6 +1201,8 @@ export const fr: TranslationDictionary = {
   'settings.tempoNudge.amount': 'Valeur du pas de tempo',
   'settings.tempoNudge.unit': 'Unité du pas de tempo',
   'settings.tempoNudge.percent': 'Pourcentage',
+  'settings.countInOnLoop.title': 'Décompte à chaque boucle',
+  'settings.countInOnLoop.sub': 'Réglage par défaut pour les tablatures et exercices TAB en boucle lorsque le décompte est activé. Modifiable par tablature ou exercice dans le panneau Métronome.',
   'settings.language.title': 'Langue',
   'settings.language.label': "Langue d'affichage",
   'settings.language.loading': 'Chargement de la langue…',

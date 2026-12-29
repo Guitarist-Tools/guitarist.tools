@@ -1201,6 +1201,8 @@ export const ru: TranslationDictionary = {
   'settings.tempoNudge.amount': 'Величина шага темпа',
   'settings.tempoNudge.unit': 'Единица шага темпа',
   'settings.tempoNudge.percent': 'Проценты',
+  'settings.countInOnLoop.title': 'Отсчёт на повторе лупа',
+  'settings.countInOnLoop.sub': 'По умолчанию для зацикленных табулатур и TAB-упражнений при включённом отсчёте. Можно переопределить для каждого таба или упражнения на панели метронома.',
   'settings.language.title': 'Язык',
   'settings.language.label': 'Язык интерфейса',
   'settings.language.loading': 'Загрузка языка…',

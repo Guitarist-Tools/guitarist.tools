@@ -1201,6 +1201,8 @@ export const ja: TranslationDictionary = {
   'settings.tempoNudge.amount': 'テンポの変更量',
   'settings.tempoNudge.unit': 'テンポの変更単位',
   'settings.tempoNudge.percent': 'パーセント',
+  'settings.countInOnLoop.title': 'ループ時にカウントイン',
+  'settings.countInOnLoop.sub': 'カウントインが有効なときのループ再生タブ・TABエクササイズのデフォルト設定です。メトロノームパネルから個別に変更できます。',
   'settings.language.title': '言語',
   'settings.language.label': '表示言語',
   'settings.language.loading': '言語を読み込み中…',

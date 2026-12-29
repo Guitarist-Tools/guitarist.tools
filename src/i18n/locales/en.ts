@@ -1223,6 +1223,8 @@ export const en = {
   'settings.tempoNudge.amount': 'Tempo nudge amount',
   'settings.tempoNudge.unit': 'Tempo nudge unit',
   'settings.tempoNudge.percent': 'Percentage',
+  'settings.countInOnLoop.title': 'Count in on loop',
+  'settings.countInOnLoop.sub': 'Default for looping tabs and TAB exercises when Count-In is enabled. Override per tab or exercise in the Metronome panel.',
   'settings.language.title': 'Language',
   'settings.language.label': 'Display language',
   'settings.language.loading': 'Loading language…',

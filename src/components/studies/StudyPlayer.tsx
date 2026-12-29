@@ -405,14 +405,34 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const looping = practiceSettings?.loop ?? loop ?? study.loop;
   const countInBars = practiceSettings?.countIn ??
     (countInOverride?.base === source.countIn ? countInOverride.bars : source.countIn);
-  const countInOnLoop = practiceSettings?.countInOnLoop ?? countInOnLoopOverride ?? Boolean(tab);
+  const globalCountInOnLoopDefault = data.exercisePrefs?.tabPlayer?.countInOnLoopDefault ?? true;
+  const persistedCountInOnLoop = practiceTabId
+    ? practiceSettings?.countInOnLoop
+    : scoreViewSettings?.countInOnLoop;
+  const countInOnLoop =
+    persistedCountInOnLoop ??
+    countInOnLoopOverride ??
+    (Boolean(tab) && globalCountInOnLoopDefault);
   const canToggleCountInOnLoop = looping && countInBars > 0 && !ramp;
 
   const handleToggleCountInOnLoop = useCallback((next: boolean) => {
     if (!canToggleCountInOnLoop) return;
-    if (practiceTabId) patchTabPractice({ countInOnLoop: next });
-    else setCountInOnLoopOverride(next);
-  }, [canToggleCountInOnLoop, patchTabPractice, practiceTabId]);
+    if (practiceTabId) {
+      patchTabPractice({ countInOnLoop: next });
+    } else if (scoreViewKey && !editing) {
+      setTabPractice(scoreViewKey, { ...(scoreViewSettings ?? {}), countInOnLoop: next });
+    } else {
+      setCountInOnLoopOverride(next);
+    }
+  }, [
+    canToggleCountInOnLoop,
+    editing,
+    patchTabPractice,
+    practiceTabId,
+    scoreViewKey,
+    scoreViewSettings,
+    setTabPractice,
+  ]);
 
   const changeRamp = useCallback((next: MetronomeMaterial['ramp']) => {
     setRampStep(0);

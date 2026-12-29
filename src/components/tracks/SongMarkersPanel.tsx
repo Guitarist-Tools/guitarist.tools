@@ -55,6 +55,10 @@ export interface SongMarkersPanelProps {
   readonly onActivateSection: (sectionId: string, options?: { readonly chain?: boolean }) => void;
   readonly onStepSection: (direction: -1 | 1) => void;
   readonly onRenameSection: (sectionId: string, name: string) => void;
+  readonly onUpdateSectionMastery?: (
+    sectionId: string,
+    patch: { readonly bestCleanSpeedPct?: number; readonly verifiedTakeAtIso?: string },
+  ) => void;
   readonly onDeleteSection: (sectionId: string) => void;
   readonly onExtendLeadInBar: () => void;
   readonly onScaleLoopLength: (factor: 0.5 | 2) => void;
@@ -96,6 +100,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
   onActivateSection,
   onStepSection,
   onRenameSection,
+  onUpdateSectionMastery,
   onDeleteSection,
   onExtendLeadInBar,
   onScaleLoopLength,
@@ -568,6 +573,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
               const isRenaming = editingSectionId === section.id;
 
               if (isRenaming) {
+                const isVerified = Boolean(section.verifiedTakeAtIso);
                 return (
                   <div key={section.id} role="listitem" className={styles.saveInlineForm}>
                     <input
@@ -582,6 +588,42 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                         if (e.key === 'Escape') setEditingSectionId(null);
                       }}
                     />
+                    {onUpdateSectionMastery && (
+                      <>
+                        <select
+                          className={styles.inlineInput}
+                          aria-label={t('sectionMatrix.speedAria', { section: title })}
+                          value={section.bestCleanSpeedPct ?? 0}
+                          onChange={(e) =>
+                            onUpdateSectionMastery(section.id, {
+                              bestCleanSpeedPct: Number(e.target.value),
+                            })
+                          }
+                        >
+                          {[0, 60, 70, 80, 90, 95, 100].map((pct) => (
+                            <option key={pct} value={pct}>
+                              {pct === 0 ? t('sectionMatrix.notStarted') : `${pct}%`}
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          variant={isVerified ? 'primary' : 'secondary'}
+                          size="sm"
+                          icon={isVerified ? 'verified' : 'radio_button_unchecked'}
+                          aria-pressed={isVerified}
+                          onClick={() =>
+                            onUpdateSectionMastery(section.id, {
+                              verifiedTakeAtIso: isVerified ? undefined : new Date().toISOString(),
+                              ...(isVerified
+                                ? {}
+                                : { bestCleanSpeedPct: Math.max(section.bestCleanSpeedPct ?? 0, 100) }),
+                            })
+                          }
+                        >
+                          {t(isVerified ? 'sectionMatrix.verified' : 'sectionMatrix.markVerified')}
+                        </Button>
+                      </>
+                    )}
                     <Button variant="primary" size="sm" onClick={commitSectionRename}>
                       {t('common.save')}
                     </Button>
@@ -621,6 +663,11 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                       <span className={`${styles.sectionSpan} mono-tabular`}>· {markerSpan}</span>
                     )}
                     {barText && <span className={`${styles.sectionBars} mono-tabular`}>{barText}</span>}
+                    {(section.bestCleanSpeedPct ?? 0) > 0 && (
+                      <span className={`${styles.sectionBars} mono-tabular`}>
+                        {section.bestCleanSpeedPct}%{section.verifiedTakeAtIso ? ' ✓' : ''}
+                      </span>
+                    )}
                   </button>
                   <button
                     type="button"

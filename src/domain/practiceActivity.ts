@@ -18,7 +18,7 @@ export type PracticeCategoryKey =
   | 'songs'
   | 'workout';
 
-export type RhythmSubdivisionKey = '1' | 'e' | '&' | 'a';
+export type RhythmSubdivisionKey = '1' | 'e' | '&' | 'a' | 'trip' | 'let';
 
 export interface SubdivisionTimingStat {
   /** Total expected or stray attempts evaluated on this beat subdivision. */
@@ -64,6 +64,10 @@ export interface PracticeActivityMetrics {
   tightHitPct?: number;
   /** Share of off-center hits that rushed early rather than dragging late (0..100). */
   earlyHitPct?: number;
+  /** Second-half minus first-half on-grid accuracy percentage points (negative = fatigue drop). */
+  fatigueAccuracyDeltaPct?: number;
+  /** Second-half minus first-half average timing offset in ms (positive = late-run dragging). */
+  fatigueOffsetDriftMs?: number;
   /** Average absolute pitch/bend error in cents. */
   avgPitchErrorCents?: number;
   /** Average signed pitch/bend error in cents (negative = flat, positive = sharp). */
@@ -176,12 +180,36 @@ function sanitizeMissedTargets(raw: unknown): Record<string, number> | undefined
 }
 
 const SIXTEENTH_SUB_LABELS = ['', 'e', '&', 'a'] as const;
-const VALID_SUBDIVISION_KEYS: readonly RhythmSubdivisionKey[] = ['1', 'e', '&', 'a'];
+const TRIPLET_SUB_LABELS = ['', 'trip', 'let'] as const;
+const VALID_SUBDIVISION_KEYS: readonly RhythmSubdivisionKey[] = ['1', 'e', '&', 'a', 'trip', 'let'];
 
 /** Maps a 0-based 16th-note bar slot (0..15) to its beat subdivision key ("1", "e", "&", or "a"). */
 export function formatSubdivisionKey(slotInBar: number): RhythmSubdivisionKey {
   const normalized = ((Math.floor(slotInBar) % 4) + 4) % 4;
-  return VALID_SUBDIVISION_KEYS[normalized] ?? '1';
+  return (['1', 'e', '&', 'a'] as const)[normalized] ?? '1';
+}
+
+/** Maps a 0-based bar slot (16-slot or 12-slot triplet) to its subdivision key. */
+export function formatBarSlotSubdivisionKey(
+  slotInBar: number,
+  slotsPerBar: 12 | 16 = 16,
+): RhythmSubdivisionKey {
+  if (slotsPerBar === 12) {
+    const normalized = ((Math.floor(slotInBar) % 3) + 3) % 3;
+    return (['1', 'trip', 'let'] as const)[normalized] ?? '1';
+  }
+  return formatSubdivisionKey(slotInBar);
+}
+
+/** Formats a 0-based bar slot (16-slot or 12-slot triplet) as musical count notation. */
+export function formatBarSlotLabel(slotInBar: number, slotsPerBar: 12 | 16 = 16): string {
+  if (slotsPerBar === 12) {
+    const normalized = ((Math.floor(slotInBar) % 12) + 12) % 12;
+    const beat = Math.floor(normalized / 3) + 1;
+    const sub = TRIPLET_SUB_LABELS[normalized % 3] ?? '';
+    return sub ? `${beat} ${sub}` : `${beat}`;
+  }
+  return formatSixteenthSlotLabel(slotInBar);
 }
 
 function sanitizeSubdivisionStats(
@@ -306,6 +334,16 @@ export function sanitizePracticeMetrics(raw: unknown): PracticeActivityMetrics {
 
   const earlyHitPct = cleanFinite(m.earlyHitPct, 0, 100);
   if (earlyHitPct !== undefined) out.earlyHitPct = Math.round(earlyHitPct * 10) / 10;
+
+  const fatigueAccuracyDeltaPct = cleanFinite(m.fatigueAccuracyDeltaPct, -100, 100);
+  if (fatigueAccuracyDeltaPct !== undefined) {
+    out.fatigueAccuracyDeltaPct = Math.round(fatigueAccuracyDeltaPct * 10) / 10;
+  }
+
+  const fatigueOffsetDriftMs = cleanFinite(m.fatigueOffsetDriftMs, -200, 200);
+  if (fatigueOffsetDriftMs !== undefined) {
+    out.fatigueOffsetDriftMs = Math.round(fatigueOffsetDriftMs * 10) / 10;
+  }
 
   const avgPitchErrorCents = cleanFinite(m.avgPitchErrorCents, 0, 300);
   if (avgPitchErrorCents !== undefined) out.avgPitchErrorCents = Math.round(avgPitchErrorCents * 10) / 10;

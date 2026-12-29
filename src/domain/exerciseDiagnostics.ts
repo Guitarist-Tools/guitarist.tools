@@ -51,6 +51,8 @@ export interface RhythmProgressionSummary {
   /** Positive means |timing offset| moved closer to 0 ms. */
   readonly offsetImprovementMs: number | null;
   readonly bpmDelta: number | null;
+  readonly avgFatigueAccuracyDeltaPct: number | null;
+  readonly avgFatigueOffsetDriftMs: number | null;
   readonly subdivisions: readonly SubdivisionDiagnostic[];
   readonly restSubdivisions: readonly RestSubdivisionDiagnostic[];
   readonly weakestSubdivision: SubdivisionDiagnostic | null;
@@ -139,7 +141,7 @@ function findPrimaryExercise(entries: readonly PracticeActivityEntry[]): Exercis
   return topId;
 }
 
-const SUBDIVISION_KEYS: readonly RhythmSubdivisionKey[] = ['1', 'e', '&', 'a'];
+const SUBDIVISION_KEYS: readonly RhythmSubdivisionKey[] = ['1', 'e', '&', 'a', 'trip', 'let'];
 
 /**
  * Splits per-subdivision metrics into played target strokes (`1`, `&`, `a`, etc.) and silent
@@ -255,6 +257,12 @@ export function buildRhythmProgressionSummary(
   const activePlayPcts = chron
     .map((e) => computeActivePlayPct(e))
     .filter((v): v is number => v !== null);
+  const fatigueAccDeltas = chron
+    .map((e) => e.metrics.fatigueAccuracyDeltaPct)
+    .filter((v): v is number => v !== undefined && Number.isFinite(v));
+  const fatigueOffsetDrifts = chron
+    .map((e) => e.metrics.fatigueOffsetDriftMs)
+    .filter((v): v is number => v !== undefined && Number.isFinite(v));
   const { played: subdivisions, rest: restSubdivisions } = buildPartitionedSubdivisions(chron);
 
   const hasTimingData =
@@ -313,6 +321,8 @@ export function buildRhythmProgressionSummary(
     stdDevImprovementMs: stdDelta !== null ? round1(-stdDelta) : null,
     offsetImprovementMs: offsetDelta !== null ? round1(-offsetDelta) : null,
     bpmDelta: halfSplitDelta(bpms, 2),
+    avgFatigueAccuracyDeltaPct: fatigueAccDeltas.length > 0 ? round1(meanOf(fatigueAccDeltas)!) : null,
+    avgFatigueOffsetDriftMs: fatigueOffsetDrifts.length > 0 ? round1(meanOf(fatigueOffsetDrifts)!) : null,
     subdivisions,
     restSubdivisions,
     weakestSubdivision,

@@ -29,6 +29,8 @@ interface VideoRecorderPanelProps {
   readonly hasBackingTrack?: boolean;
   /** 'side' for Songs right-hand split; 'wide' for Rig Builder top dock under header buttons. */
   readonly layout?: 'side' | 'wide';
+  /** Opens the Recorded Take Analyzer modal when a backing-track take is available. */
+  readonly onAnalyzeTake?: () => void;
 }
 
 const RECORDING_MODE_OPTIONS: readonly { value: RecordingMediaMode; labelKey: TranslationKey }[] = [
@@ -163,6 +165,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
   onClose,
   hasBackingTrack = recorder.hasBackingTrack,
   layout = 'side',
+  onAnalyzeTake,
 }: VideoRecorderPanelProps) {
   const { t } = useI18n();
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -960,6 +963,17 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                 </span>
               </div>
             </div>
+
+            {hasBackingTrack && onAnalyzeTake && (
+              <Button
+                variant="primary"
+                size="sm"
+                icon="graphic_eq"
+                onClick={onAnalyzeTake}
+              >
+                {t('takeAnalysis.analyzeBtn')}
+              </Button>
+            )}
 
             {recorder.lastSaved.savedToMovies && (
               <Button

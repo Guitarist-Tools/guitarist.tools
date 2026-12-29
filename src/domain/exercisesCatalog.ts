@@ -1,7 +1,7 @@
 import type { TranslationKey } from '../i18n/locales/en';
 import { isCapabilityVisibleInMode } from './modes/specs';
 import type { CapabilityRequirement, ResolvedWorkspaceMode } from './modes/types';
-import type { RhythmPatternId } from './rhythm';
+import { RHYTHM_PATTERNS, type RhythmPatternId } from './rhythm';
 
 export type ExerciseCategoryId = 'chords' | 'rhythm' | 'lead' | 'fretboard';
 
@@ -287,12 +287,9 @@ const EXERCISE_TAB_ALIASES: Readonly<Record<string, ExerciseTabId>> = {
   'berklee-bass': 'bass-berklee',
 };
 
-const VALID_RHYTHM_PATTERNS: ReadonlySet<RhythmPatternId> = new Set([
-  'gallop',
-  'reverse-gallop',
-  'downpicking',
-  'sixteenths',
-]);
+const VALID_RHYTHM_PATTERNS: ReadonlySet<RhythmPatternId> = new Set(
+  RHYTHM_PATTERNS.map((pattern) => pattern.id),
+);
 
 /**
  * Parses a `?tab=` query parameter into a valid `ExerciseTabId`, supporting legacy aliases.

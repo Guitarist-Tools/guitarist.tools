@@ -256,6 +256,27 @@
     --icon-size: 1.05rem;
   }
 
+  .analyzeTakeBtn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    inline-size: 100%;
+    min-block-size: max(2.75rem, var(--target-size));
+    padding: 0 14px;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--accent-primary) 55%, transparent);
+    background: color-mix(in srgb, var(--accent-primary) 16%, var(--surface-panel));
+    color: var(--accent-primary);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .analyzeTakeBtn :global(.material-symbols-outlined) {
+    --icon-size: 1.15rem;
+  }
+
   .actionsGrid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

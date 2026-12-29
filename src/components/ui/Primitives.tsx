@@ -53,7 +53,7 @@ export function Badge({
   title,
 }: {
   children: ReactNode;
-  tone?: 'neutral' | 'accent' | 'success' | 'danger' | 'info';
+  tone?: 'neutral' | 'accent' | 'success' | 'warning' | 'danger' | 'info';
   className?: string;
   title?: string;
 }) {

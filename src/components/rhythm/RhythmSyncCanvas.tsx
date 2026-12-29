@@ -1,5 +1,12 @@
 import { memo, useEffect, useRef } from 'react';
-import { isTargetSlot, TIGHT_WINDOW_MS, type HitJudgment, type RhythmPattern } from '../../domain/rhythm';
+import {
+  getPatternSlotLabel,
+  getPatternSlotsPerBar,
+  isTargetSlot,
+  TIGHT_WINDOW_MS,
+  type HitJudgment,
+  type RhythmPattern,
+} from '../../domain/rhythm';
 import { useI18n } from '../../i18n/useI18n';
 import { resolveCanvasTokens } from '../../utils/canvasColors';
 import styles from './RhythmSyncMonitor.module.css';
@@ -37,8 +44,13 @@ interface RhythmSyncCanvasProps {
   isActive?: boolean;
 }
 
-const SLOTS_PER_BAR = 16;
 const MIN_CANVAS_HEIGHT = 84;
+
+/** Maps a bar fraction (0..1) so each slot lands at the horizontal center of its step cell below. */
+function barFractionToX(barFraction: number, width: number, slotsPerBar: number): number {
+  const shifted = (((barFraction + 0.5 / slotsPerBar) % 1) + 1) % 1;
+  return shifted * width;
+}
 
 interface CanvasPalette {
   bg: string;
@@ -50,12 +62,6 @@ interface CanvasPalette {
   warning: string;
   danger: string;
   info: string;
-}
-
-/** Maps a bar fraction (0..1) so each 16th-note slot lands at the horizontal center of its step cell below. */
-function barFractionToX(barFraction: number, width: number): number {
-  const shifted = (((barFraction + 0.5 / SLOTS_PER_BAR) % 1) + 1) % 1;
-  return shifted * width;
 }
 
 function readCanvasPalette(el: HTMLElement): CanvasPalette {
@@ -123,11 +129,15 @@ export const RhythmSyncCanvas = memo(function RhythmSyncCanvas({ pattern, stateR
       const barDur = Math.max(0.4, state.barDurationSec);
       const tightBandWidthPx = Math.max(4, ((TIGHT_WINDOW_MS / 1000) / barDur) * width);
 
-      // Draw 16th-note gridlines and target pocket zones aligned to the center of each step cell below
+      const slotsPerBar = getPatternSlotsPerBar(pattern);
+      const slotsPerBeat = slotsPerBar / 4;
+      const subNames = slotsPerBar === 12 ? ['', 'trip', 'let'] : ['', 'e', '&', 'a'];
+
+      // Draw gridlines and target pocket zones aligned to the center of each step cell below
       const isRest = Boolean(state.isPlaying && state.isRestBar);
-      for (let slot = 0; slot < SLOTS_PER_BAR; slot++) {
-        const x = barFractionToX(slot / SLOTS_PER_BAR, width);
-        const isBeat = slot % 4 === 0;
+      for (let slot = 0; slot < slotsPerBar; slot++) {
+        const x = barFractionToX(slot / slotsPerBar, width, slotsPerBar);
+        const isBeat = slot % slotsPerBeat === 0;
         const isTarget = isTargetSlot(pattern, slot);
 
         if (isTarget && !isRest) {
@@ -161,14 +171,13 @@ export const RhythmSyncCanvas = memo(function RhythmSyncCanvas({ pattern, stateR
 
         if (isBeat) {
           ctx.fillStyle = isRest ? muted : accent;
-          ctx.fillText(String(slot / 4 + 1), labelX, 16);
+          ctx.fillText(String(slot / slotsPerBeat + 1), labelX, 16);
         } else if (isTarget) {
-          const subNames = ['', 'e', '&', 'a'];
           ctx.fillStyle = muted;
-          ctx.fillText(subNames[slot % 4] ?? '', labelX, 16);
+          ctx.fillText(subNames[slot % slotsPerBeat] ?? '', labelX, 16);
         }
 
-        const pickLabel = isRest ? '·' : (pattern.slotLabels[slot % 4] ?? '·');
+        const pickLabel = isRest ? '·' : getPatternSlotLabel(pattern, slot);
         ctx.fillStyle = isTarget && !isRest ? accent : muted;
         ctx.fillText(pickLabel, labelX, height - 9);
       }
@@ -210,7 +219,7 @@ export const RhythmSyncCanvas = memo(function RhythmSyncCanvas({ pattern, stateR
         const ageBars = state.barIndex - sample.barIndex;
         if (ageBars < 0 || ageBars > 1) continue;
         const alpha = ageBars === 0 ? 0.92 : 0.22;
-        const x = barFractionToX(sample.barFraction, width);
+        const x = barFractionToX(sample.barFraction, width, slotsPerBar);
         const amp = Math.min(plotHeight * 0.46, (sample.rms / 0.15) * (plotHeight * 0.46));
         if (amp < 1.2) continue;
 
@@ -226,7 +235,7 @@ export const RhythmSyncCanvas = memo(function RhythmSyncCanvas({ pattern, stateR
       for (const marker of state.markers) {
         const ageBars = state.barIndex - marker.barIndex;
         if (ageBars < -1 || ageBars > 1) continue;
-        const x = barFractionToX(marker.barFraction, width);
+        const x = barFractionToX(marker.barFraction, width, slotsPerBar);
         const color = marker.grade === 'tight' ? success : marker.grade === 'close' ? warning : danger;
         ctx.globalAlpha = ageBars <= 0 ? 1 : 0.35;
 
@@ -278,7 +287,7 @@ export const RhythmSyncCanvas = memo(function RhythmSyncCanvas({ pattern, stateR
       if (state.isPlaying && state.barDurationSec > 0) {
         const now = state.getCurrentAudioTime();
         const rawFrac = (now - state.barStartAudioTime) / state.barDurationSec;
-        const playheadX = barFractionToX(rawFrac, width);
+        const playheadX = barFractionToX(rawFrac, width, slotsPerBar);
 
         ctx.beginPath();
         ctx.moveTo(playheadX, plotTop);

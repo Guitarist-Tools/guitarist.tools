@@ -13,12 +13,15 @@
  */
 
 import {
-  formatSixteenthSlotLabel,
-  formatSubdivisionKey,
+  formatBarSlotLabel,
+  formatBarSlotSubdivisionKey,
   type PracticeActivityMetrics,
 } from './practiceActivity';
 import type { HitJudgment, ScheduledTarget } from './rhythm';
-import { RhythmTelemetryAccumulator } from './telemetryAccumulators';
+import {
+  RhythmTelemetryAccumulator,
+  type FatigueDriftSnapshot,
+} from './telemetryAccumulators';
 
 const MAX_PENDING_EXPIRED = 32;
 const MIN_PAUSE_GAP_SEC = 1.5;
@@ -33,6 +36,17 @@ export class GallopTelemetryTracker {
   private readonly playedBarsInStretch = new Set<number>();
   private hintStrayBaseline = 0;
   private hintHitBaseline = 0;
+  private slotsPerBar: 12 | 16 = 16;
+
+  /** Sets the active bar slot count (16 for 8ths/16ths, 12 for triplets) for subdivision formatting. */
+  public setSlotsPerBar(slots: 12 | 16): void {
+    this.slotsPerBar = slots;
+  }
+
+  /** Returns live first-half vs second-half stamina drift once >= 24 attempts are recorded. */
+  public getFatigueDrift(): FatigueDriftSnapshot | null {
+    return this.accumulator.getFatigueDrift();
+  }
 
   /** Resets all accumulated telemetry for a brand-new practice session entry. */
   public reset(initialBpm = 0): void {
@@ -86,8 +100,10 @@ export class GallopTelemetryTracker {
       grade: judgment.grade,
       deltaMs: judgment.deltaMs,
       slotLabel:
-        judgment.grade === 'off' ? `Beat ${formatSixteenthSlotLabel(judgment.slotInBar)}` : undefined,
-      subdivisionKey: formatSubdivisionKey(judgment.slotInBar),
+        judgment.grade === 'off'
+          ? `Beat ${formatBarSlotLabel(judgment.slotInBar, this.slotsPerBar)}`
+          : undefined,
+      subdivisionKey: formatBarSlotSubdivisionKey(judgment.slotInBar, this.slotsPerBar),
     });
     this.lastAttackAudioTime = judgment.hitTime;
   }
@@ -115,8 +131,8 @@ export class GallopTelemetryTracker {
       this.accumulator.recordHit({
         grade: 'off',
         deltaMs,
-        slotLabel: `Beat ${formatSixteenthSlotLabel(attributed.slotInBar)}`,
-        subdivisionKey: formatSubdivisionKey(attributed.slotInBar),
+        slotLabel: `Beat ${formatBarSlotLabel(attributed.slotInBar, this.slotsPerBar)}`,
+        subdivisionKey: formatBarSlotSubdivisionKey(attributed.slotInBar, this.slotsPerBar),
       });
       this.lastAttackAudioTime = audioTime;
       return;
@@ -125,8 +141,8 @@ export class GallopTelemetryTracker {
     this.commitOrDiscardPendingMisses(audioTime, barDurationSec);
     const labelPrefix = isExpectedTargetSlot ? 'Beat' : 'Rest';
     this.accumulator.recordStray(
-      `${labelPrefix} ${formatSixteenthSlotLabel(slotInBar)}`,
-      formatSubdivisionKey(slotInBar),
+      `${labelPrefix} ${formatBarSlotLabel(slotInBar, this.slotsPerBar)}`,
+      formatBarSlotSubdivisionKey(slotInBar, this.slotsPerBar),
       !isExpectedTargetSlot,
     );
     this.lastAttackAudioTime = audioTime;
@@ -196,8 +212,8 @@ export class GallopTelemetryTracker {
       }
       if (isWithinActiveGroove) {
         this.accumulator.recordMiss(
-          `Beat ${formatSixteenthSlotLabel(missed.slotInBar)}`,
-          formatSubdivisionKey(missed.slotInBar),
+          `Beat ${formatBarSlotLabel(missed.slotInBar, this.slotsPerBar)}`,
+          formatBarSlotSubdivisionKey(missed.slotInBar, this.slotsPerBar),
         );
       }
     }

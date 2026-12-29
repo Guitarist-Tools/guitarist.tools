@@ -502,7 +502,7 @@ describe('StudyPlayer BarNumber, Escape, and focus restoration', () => {
   it.each([
     ['TAB exercise', {}, false],
     ['My Tabs', { readerTabId: 'tab-1' }, true],
-    ['workout Tab block', { activitySource: 'tab' }, true],
+    ['workout Tab block', { activitySource: 'tab', tabPracticeId: 'tab-1' }, false],
   ] as const)('sets the loop count-in for %s', (_, props, countInOnLoop) => {
     const configure = vi.spyOn(TabPlaybackEngine.prototype, 'configure');
     try {
@@ -881,5 +881,172 @@ describe('StudyTempo accessibility, draft-commit semantics, and cross-platform S
       stopPropagation: vi.fn(),
     });
     expect(onChange).toHaveBeenLastCalledWith(125);
+  });
+
+  it('shares tabPracticeById settings in routine Tab mode while keeping Log BPM, ramp, loop range, and useBlockTempo', () => {
+    const tabStudy = { ...makeTabbedStudy(4), bpm: 120 };
+    storeState.data = {
+      ...createInitialPracticeData(),
+      tabPracticeById: {
+        'tab-shared': {
+          updatedAtIso: '2026-12-01T00:00:00.000Z',
+          settings: {
+            backing: false,
+            click: true,
+            bpm: 92,
+            speed: 100,
+            loop: false,
+            loopRangeByTrack: { lead: { startBar: 1, startStep: 0, endBar: 2, endStep: 4 } },
+            notes: 'Relax picking wrist.',
+          },
+        },
+      },
+    };
+
+    // Routine Tab block using saved tab tempo (useBlockTempo false/undefined)
+    let tree = renderTree(tabStudy, {
+      tabPracticeId: 'tab-shared',
+      tabPracticeTrackId: 'lead',
+      activitySource: 'tab',
+      showNotes: true,
+    });
+    let toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.bpmLog).toBeDefined();
+    expect((toolbar.props.bpmLog as { bpm: number }).bpm).toBe(92);
+    expect((toolbar.props.mix as { backing: boolean }).backing).toBe(false);
+
+    // Toggling Loop ON restores saved loopRangeByTrack without wiping it; turning OFF keeps it saved
+    (toolbar.props.onToggleLoop as () => void)();
+    expect(setTabPractice).toHaveBeenLastCalledWith(
+      'tab-shared',
+      expect.objectContaining({
+        loop: true,
+        loopRangeByTrack: { lead: { startBar: 1, startStep: 0, endBar: 2, endStep: 4 } },
+      }),
+      false,
+    );
+
+    // Clearing the loop range removes only this track's entry from loopRangeByTrack
+    const clearBtn = findElement(tree, el => el.type === 'button' && el.props['aria-label'] === 'study.clearRange');
+    expect(clearBtn).toBeNull(); // hidden while loop is false
+
+    // Now render with loop: true to verify Clear selection clears saved range
+    storeState.data = {
+      ...storeState.data,
+      tabPracticeById: {
+        'tab-shared': {
+          updatedAtIso: '2026-12-01T00:00:01.000Z',
+          settings: {
+            ...storeState.data.tabPracticeById!['tab-shared']!.settings!,
+            loop: true,
+          },
+        },
+      },
+    };
+    resetRuntime();
+    setTabPractice.mockClear();
+    tree = renderTree(tabStudy, {
+      tabPracticeId: 'tab-shared',
+      tabPracticeTrackId: 'lead',
+      activitySource: 'tab',
+      showNotes: true,
+    });
+    const activeClearBtn = findElement(tree, el => el.type === 'button' && el.props['aria-label'] === 'study.clearRange')!;
+    expect(activeClearBtn).not.toBeNull();
+    (activeClearBtn.props.onClick as () => void)();
+    const clearedSettings = setTabPractice.mock.calls.at(-1)?.[1] as Record<string, unknown>;
+    expect(clearedSettings.loopRangeByTrack).toBeUndefined();
+    expect(clearedSettings.notes).toBe('Relax picking wrist.');
+
+    // useBlockTempo: true launches at routine block bpm instead of saved 92 BPM
+    resetRuntime();
+    tree = renderTree(tabStudy, {
+      tabPracticeId: 'tab-shared',
+      tabPracticeTrackId: 'lead',
+      useBlockTempo: true,
+      bpm: 110,
+      activitySource: 'tab',
+    });
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect((toolbar.props.bpmLog as { bpm: number }).bpm).toBe(110);
+
+    // Saved ramp disables direct tab engine and persists ramp edits
+    storeState.data = {
+      ...createInitialPracticeData(),
+      tabPracticeById: {
+        'tab-shared': {
+          updatedAtIso: '2026-12-01T00:00:02.000Z',
+          settings: {
+            ramp: { startBpm: 75, targetBpm: 115, stepBpm: 5, every: 2, unit: 'loops' },
+          },
+        },
+      },
+    };
+    resetRuntime();
+    tree = renderTree(tabStudy, {
+      tabPracticeId: 'tab-shared',
+      tabPracticeTrackId: 'lead',
+      activitySource: 'tab',
+    });
+    toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+    expect(toolbar.props.tempoPresets).toBeUndefined();
+    expect((toolbar.props.bpmLog as { bpm: number }).bpm).toBe(75);
+  });
+
+  it('gates Count in on loop switch on Loop + Count-In and persists per-tab override', () => {
+    const tabStudy = { ...makeTabbedStudy(2), loop: false, countIn: 1 };
+    const configure = vi.spyOn(TabPlaybackEngine.prototype, 'configure');
+    try {
+      // Disabled while Loop is off
+      storeState.data = createInitialPracticeData();
+      resetRuntime();
+      let tree = renderTree(tabStudy, { tabPracticeId: 'tab-loop', activitySource: 'tab' });
+      const toolbar = findElement(tree, el => typeof el.props.onToggleCountIn === 'function')!;
+      const metronomeBtn = toolbar.props.metronomeButton as ReactElement<Record<string, unknown>>;
+      (metronomeBtn.props.onClick as (e: unknown) => void)({ currentTarget: { blur: () => {} } });
+      tree = renderTree(tabStudy, { tabPracticeId: 'tab-loop', activitySource: 'tab' });
+      let loopCountSwitch = findElement(tree, el => el.props.ariaLabel === 'study.countInOnLoop')!;
+      expect(loopCountSwitch.props.disabled).toBe(true);
+      expect(loopCountSwitch.props.checked).toBe(false);
+
+      // Enabled when both Loop and Count-In are on, and persists via setTabPractice
+      storeState.data = {
+        ...createInitialPracticeData(),
+        tabPracticeById: {
+          'tab-loop': {
+            updatedAtIso: '2026-12-01T00:00:00.000Z',
+            settings: { loop: true, countIn: 1 },
+          },
+        },
+      };
+      setTabPractice.mockClear();
+      tree = renderTree(tabStudy, { tabPracticeId: 'tab-loop', activitySource: 'tab' });
+      loopCountSwitch = findElement(tree, el => el.props.ariaLabel === 'study.countInOnLoop')!;
+      expect(loopCountSwitch.props.disabled).toBe(false);
+      (loopCountSwitch.props.onChange as (next: boolean) => void)(true);
+      expect(setTabPractice).toHaveBeenCalledWith(
+        'tab-loop',
+        expect.objectContaining({ loop: true, countIn: 1, countInOnLoop: true }),
+        false,
+      );
+
+      // Disabled again when Count-In is 0
+      storeState.data = {
+        ...createInitialPracticeData(),
+        tabPracticeById: {
+          'tab-loop': {
+            updatedAtIso: '2026-12-01T00:00:01.000Z',
+            settings: { loop: true, countIn: 0, countInOnLoop: true },
+          },
+        },
+      };
+      tree = renderTree(tabStudy, { tabPracticeId: 'tab-loop', activitySource: 'tab' });
+      flushEffects();
+      loopCountSwitch = findElement(tree, el => el.props.ariaLabel === 'study.countInOnLoop')!;
+      expect(loopCountSwitch.props.disabled).toBe(true);
+      expect(configure.mock.lastCall?.[0]).toMatchObject({ metronome: { countInOnLoop: true } });
+    } finally {
+      configure.mockRestore();
+    }
   });
 });

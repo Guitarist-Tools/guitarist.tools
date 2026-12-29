@@ -329,7 +329,7 @@ test.describe('Batch 3 UX & State Consistency Audits', () => {
     await page.getByRole('button', { name: 'Exit', exact: true }).click();
     await expect(page).toHaveURL(/\/app\.html#\/$/);
 
-    // 6. Completing a block triggers session exit guard with Save & Exit that preserves partial progress
+    // 6. Completing a block triggers session exit guard with Cancel, Discard & Exit, and Save & Exit
     await gotoAppRoute(page, '#/session/daily');
     await page.getByRole('button', { name: 'Done & Next', exact: true }).click();
     const sidebar = page.getByRole('complementary', { name: 'Studio navigation' });
@@ -338,7 +338,8 @@ test.describe('Batch 3 UX & State Consistency Audits', () => {
     await expect(exitDialog).toContainText('Exit practice session?');
     await expect(exitDialog).toContainText('1 /');
     await expect(exitDialog).toContainText('saved to your statistics');
-    await expect(exitDialog.getByRole('button', { name: 'Save & Exit' })).toBeVisible();
+    await expect(exitDialog.getByRole('button', { name: 'Discard & Exit', exact: true })).toBeVisible();
+    await expect(exitDialog.getByRole('button', { name: 'Save & Exit', exact: true })).toBeVisible();
     await exitDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(exitDialog).toBeHidden();
     await expect(page).toHaveURL(/#\/session\/daily$/);
@@ -358,6 +359,33 @@ test.describe('Batch 3 UX & State Consistency Audits', () => {
     await expect(page.getByText(/Saved practice progress \(1\//i)).toBeVisible();
     await page.getByRole('tab', { name: /Activity Log/i }).click();
     await expect(page.getByRole('table')).toContainText('Routine');
+
+    // 7. Discard & Exit skips saving a workout session record to Statistics
+    const sessionsBeforeDiscard = await page.evaluate(() => {
+      const raw = localStorage.getItem('guitarist_tools_v2_data');
+      return raw ? (JSON.parse(raw).sessions?.length ?? 0) : 0;
+    });
+    await gotoAppRoute(page, '#/session/daily');
+    await page.getByRole('button', { name: 'Done & Next', exact: true }).click();
+    await page.getByRole('button', { name: 'Exit', exact: true }).click();
+    await expect(exitDialog).toBeVisible();
+    await exitDialog.getByRole('button', { name: 'Discard & Exit', exact: true }).click();
+    await expect(page.getByText('Exited without saving session progress.')).toBeVisible();
+    const sessionsAfterDiscard = await page.evaluate(() => {
+      const raw = localStorage.getItem('guitarist_tools_v2_data');
+      return raw ? (JSON.parse(raw).sessions?.length ?? 0) : 0;
+    });
+    expect(sessionsAfterDiscard).toBe(sessionsBeforeDiscard);
+
+    // 8. Brief visit without completing a block or hitting meaningful threshold exits cleanly with no modal
+    await gotoAppRoute(page, '#/session/daily');
+    await page.getByRole('button', { name: 'Exit', exact: true }).click();
+    await expect(exitDialog).toBeHidden();
+    const sessionsAfterQuickExit = await page.evaluate(() => {
+      const raw = localStorage.getItem('guitarist_tools_v2_data');
+      return raw ? (JSON.parse(raw).sessions?.length ?? 0) : 0;
+    });
+    expect(sessionsAfterQuickExit).toBe(sessionsBeforeDiscard);
 
     errors.assertClean();
   });

@@ -108,7 +108,7 @@ function TabReader({ doc, onEdit, onBack, onCreateExercise }: {
         <Button icon="edit" size="sm" onClick={() => onEdit(track.id)}>{t('ui.editTab')}</Button>
       </>} />
     <Suspense fallback={t('common.loading')}>
-      {study ? <StudyPlayer key={track.id} study={study} readerTabId={doc.id} preview shortcutScope="player"
+      {study ? <StudyPlayer key={track.id} study={study} readerTabId={doc.id} tabPracticeTrackId={track.id} showNotes preview shortcutScope="player"
         onCreateExercise={({ from, to }) => onCreateExercise(track, { startBar: from, endBar: to })} />
         : t('studyTab.noTrack')}
     </Suspense>
@@ -798,6 +798,8 @@ export default function TabBuilderPage() {
             key={JSON.stringify([workingTab.id, discardSeq, docTracks.map(track => [track.id, track.tuning])])}
             scoreView={settings?.scoreView}
             onScoreViewChange={scoreView => setTabPractice(workingTab.id, { ...settings, scoreView })}
+            countInOnLoop={settings?.countInOnLoop}
+            onCountInOnLoopChange={countInOnLoop => setTabPractice(workingTab.id, { ...settings, countInOnLoop })}
             onCreateExercise={selection => createExercise(activeTrack, selection)}
             tabMeta={{
               tabId: workingTab.id,

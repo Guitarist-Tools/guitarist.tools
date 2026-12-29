@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useRef, type RefObject } from 'react';
 import { exerciseTab, type ExerciseDefinition } from '../domain/exerciseLibrary';
 import type { InstrumentFamily } from '../domain/modes/types';
 import {
@@ -13,6 +13,7 @@ import { usePracticeActions } from '../state/store';
 
 export type ExerciseActivityIdentity = Pick<ExerciseDefinition, 'id' | 'trainer' | 'title'>;
 export const ExerciseIdentity = createContext<ExerciseActivityIdentity | undefined>(undefined);
+export const SessionDiscardContext = createContext<RefObject<boolean> | null>(null);
 
 export interface WorkoutContext {
   readonly workoutId: string;
@@ -159,6 +160,7 @@ export function usePracticeActivityTracker({
   onSessionReset,
 }: PracticeActivityTrackerOptions): void {
   const definition = useContext(ExerciseIdentity);
+  const sessionDiscardedRef = useContext(SessionDiscardContext);
   const spec = identifyExercise(originalSpec, definition);
   const { upsertPracticeActivity } = usePracticeActions();
   const activeInstrument = useContext(PracticeInstrumentContext);
@@ -169,6 +171,7 @@ export function usePracticeActivityTracker({
   const getMetricsRef = useRef(getMetrics);
   const upsertRef = useRef(upsertPracticeActivity);
   const onSessionResetRef = useRef(onSessionReset);
+  const discardedRefHolder = useRef(sessionDiscardedRef);
   const lastTickMsRef = useRef<number | null>(null);
 
   // A copy shares one history, but each change to its musical material still starts a new run.
@@ -177,6 +180,7 @@ export function usePracticeActivityTracker({
   // Include the last partial tick on a switch or pause. Never rewrite a
   // paused entry on a later unmount with a new end time or reset metrics.
   const updateActiveTime = (nowMs: number, flush: boolean) => {
+    if (discardedRefHolder.current?.current) return;
     const lastTick = lastTickMsRef.current;
     if (lastTick === null) return;
     stateRef.current.activeSec += Math.min(MAX_TICK_DELTA_SEC, Math.max(0, (nowMs - lastTick) / 1000));
@@ -216,7 +220,8 @@ export function usePracticeActivityTracker({
     getMetricsRef.current = getMetrics;
     upsertRef.current = upsertPracticeActivity;
     onSessionResetRef.current = onSessionReset;
-  }, [activeInstrument, getMetrics, upsertPracticeActivity, onSessionReset]);
+    discardedRefHolder.current = sessionDiscardedRef;
+  }, [activeInstrument, getMetrics, upsertPracticeActivity, onSessionReset, sessionDiscardedRef]);
 
   // Handle active/paused transitions and 1-second active accumulation loop
   useEffect(() => {

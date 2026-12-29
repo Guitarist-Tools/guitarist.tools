@@ -20,6 +20,7 @@ import type { ExerciseDefinition } from '../domain/exerciseLibrary';
 import type { ExercisePreferences } from '../domain/exercisePrefs';
 import type { PedalboardConfig, SavedRigPreset } from '../domain/pedalboard';
 import type { PracticeActivityEntry } from '../domain/practiceActivity';
+import type { SpeedRampConfig } from '../domain/speedRamp';
 import type {
   TrackGuitarMixPreference,
   TrackStudioPreferences,
@@ -41,6 +42,12 @@ export interface TrackMixPresetPatch {
   readonly pitchSemitones?: number;
   readonly guitarMode?: TrackGuitarMixPreference;
   readonly autoBalance?: boolean;
+  readonly countInEnabled?: boolean;
+  readonly smartMetronomeEnabled?: boolean;
+  readonly smartMetronomeSubdivision?: Subdivision;
+  readonly smartMetronomeAccentDownbeat?: boolean;
+  readonly songSpeedRamp?: SpeedRampConfig;
+  readonly notes?: string;
   readonly stemVolumes?: Readonly<Record<string, number>>;
   readonly stemMuted?: Readonly<Record<string, boolean>>;
   readonly stemSolo?: Readonly<Record<string, boolean>>;
@@ -85,6 +92,7 @@ export interface PracticeContextValue {
   recordSession: (record: Omit<SessionRecord, 'id' | 'dateIso'>) => void;
   upsertPracticeActivity: (entry: PracticeActivityEntry) => void;
   deletePracticeActivity: (entryId: string) => void;
+  discardPracticeActivities: (entryIds: readonly string[]) => void;
   updateSongProgress: (songId: string, patch: Partial<SongProgressState>) => void;
   upsertCustomWorkout: (workout: Workout) => void;
   deleteCustomWorkout: (workoutId: string) => void;

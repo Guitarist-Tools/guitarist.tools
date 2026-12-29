@@ -66,7 +66,6 @@ import { isAudioContextInterrupted } from './recordingUtils';
 const ATOMIC_START_LEAD_SEC = 0.03;
 const PITCH_RESTORER_BYPASS_EPSILON = 0.002;
 const RESUME_TIMEOUT_MS = 1200;
-const DEFERRED_HYDRATION_DELAY_MS = 250;
 const LARGE_WAV_STEM_BYTES = 15 * 1024 * 1024;
 
 function mergeDecodedStemSets(base: DecodedStemSet, extra: DecodedStemSet): DecodedStemSet {
@@ -1293,7 +1292,6 @@ export function useMultiTrackAudio(
 
     const abortController = new AbortController();
     let isCancelled = false;
-    let deferredTimerId: number | null = null;
     const { ctx } = ensureAudioOutputBus();
     const isCompactTouch = isCompactTouchDevice();
     const songHasSplitGuitar = hasGuitarMixModes(currentStems);
@@ -1398,24 +1396,8 @@ export function useMultiTrackAudio(
         });
     };
 
-    const scheduleDeferredHydration = (baseAudio: DecodedStemSet, delayMs: number) => {
-      if (missingDeferred.length === 0 || isCancelled || abortController.signal.aborted) return;
-      if (delayMs <= 0) {
-        runDeferredHydration(baseAudio);
-        return;
-      }
-      deferredTimerId = window.setTimeout(() => {
-        deferredTimerId = null;
-        runDeferredHydration(baseAudio);
-      }, delayMs);
-    };
-
     const cleanupLoad = () => {
       isCancelled = true;
-      if (deferredTimerId !== null) {
-        window.clearTimeout(deferredTimerId);
-        deferredTimerId = null;
-      }
       abortController.abort();
     };
 
@@ -1431,7 +1413,7 @@ export function useMultiTrackAudio(
       window.queueMicrotask(() => {
         if (isCancelled) return;
         commitReadyAudio(cached.hit);
-        scheduleDeferredHydration(cached.hit, DEFERRED_HYDRATION_DELAY_MS);
+        runDeferredHydration(cached.hit);
       });
       return cleanupLoad;
     }
@@ -1466,7 +1448,7 @@ export function useMultiTrackAudio(
           ? mergeDecodedStemSets(cached.hit, priorityDecoded)
           : priorityDecoded;
         commitReadyAudio(readyAudio);
-        scheduleDeferredHydration(readyAudio, DEFERRED_HYDRATION_DELAY_MS);
+        runDeferredHydration(readyAudio);
       })
       .catch((error: unknown) => {
         if (isCancelled || abortController.signal.aborted) return;

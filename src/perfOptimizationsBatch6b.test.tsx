@@ -488,6 +488,7 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
       recordSession: vi.fn(),
       upsertPracticeActivity: vi.fn(),
       deletePracticeActivity: vi.fn(),
+      discardPracticeActivities: vi.fn(),
       updateSongProgress: vi.fn(),
       upsertPracticeRoadmap: vi.fn(),
       deletePracticeRoadmap: vi.fn(),

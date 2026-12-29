@@ -8,6 +8,7 @@ import type {
   BeatMap,
   BeatMapOverridesPatch,
   ReseparateTrackOptions,
+  StemMetadata,
   TrackJobMetadataPatch,
   TrackJobRecord,
   TracksEngineStatus,
@@ -366,9 +367,74 @@ export function stemAudioUrl(
   jobId: string,
   stemId: string,
   download = false,
+  cacheVersion?: string,
 ): string {
   const base = `${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}/stems/${encodeURIComponent(stemId)}`;
-  return download ? `${base}?download=true` : base;
+  if (download) return `${base}?download=true`;
+  if (cacheVersion && cacheVersion.trim().length > 0) {
+    return `${base}?v=${encodeURIComponent(cacheVersion)}`;
+  }
+  return base;
+}
+
+/** Returns true when `apiBaseUrl` targets the local host loopback interface. */
+export function isLoopbackApiUrl(apiBaseUrl: string): boolean {
+  try {
+    const parsed = new URL(apiBaseUrl);
+    return (
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '::1' ||
+      parsed.hostname === '[::1]'
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Returns true when running inside Android WebView where Tauri IPC uses JSON postMessage. */
+function isAndroidWebView(): boolean {
+  return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent ?? '');
+}
+
+export interface ReadLocalTrackStemOptions {
+  /** Decode compressed stems (MP3/FLAC/OGG/M4A) to PCM16 WAV natively in Rust via symphonia. */
+  readonly decodeCompressed?: boolean;
+}
+
+/**
+ * Attempts a zero-TCP native Tauri binary IPC read of a local stem file.
+ * Skips Android (where Tauri IPC falls back to JSON-array postMessage, making native Rust
+ * loopback HTTP faster) and returns `null` on mismatch/failure so callers fall back to HTTP.
+ */
+export async function readLocalTrackStem(
+  apiBaseUrl: string,
+  jobId: string,
+  stem: Pick<StemMetadata, 'id' | 'filename' | 'size_bytes'>,
+  options?: ReadLocalTrackStemOptions,
+): Promise<ArrayBuffer | null> {
+  if (!isTauriRuntime() || isAndroidWebView() || !isLoopbackApiUrl(apiBaseUrl)) return null;
+  if (!VALID_JOB_ID_PATTERN.test(jobId) || !VALID_STEM_ID_PATTERN.test(stem.id)) return null;
+  try {
+    const invoke = await getInvoke();
+    const expectedSizeBytes =
+      typeof stem.size_bytes === 'number' && Number.isFinite(stem.size_bytes) && stem.size_bytes > 0
+        ? Math.round(stem.size_bytes)
+        : undefined;
+    const raw = await invoke<ArrayBuffer>('read_local_track_stem', {
+      jobId,
+      stemId: stem.id,
+      filename: stem.filename || undefined,
+      expectedSizeBytes,
+      decodeCompressed: options?.decodeCompressed !== false,
+    });
+    if (raw instanceof ArrayBuffer && raw.byteLength > 0) {
+      return raw;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export function downloadAllStemsUrl(apiBaseUrl: string, jobId: string): string {

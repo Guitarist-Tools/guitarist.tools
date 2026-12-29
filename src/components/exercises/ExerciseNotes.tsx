@@ -56,19 +56,22 @@ interface Props {
   exerciseId: string;
   description: string;
   inline?: boolean;
+  value?: string;
+  onChange?: (next: string) => void;
 }
 
-function ExerciseNotesPanel({ exerciseId, description, inline }: Props) {
+function ExerciseNotesPanel({ exerciseId, description, inline, value: controlledValue, onChange }: Props) {
   const { t } = useI18n();
   const { data } = usePractice();
   const { setExerciseNote } = usePracticeActions();
-  const value = useExerciseNote(exerciseId);
+  const storedValue = useExerciseNote(exerciseId);
+  const value = onChange ? (controlledValue ?? '') : storedValue;
   const descriptionId = useId();
   const notesId = useId();
   const reference = useDisclosure('gt:description:' + exerciseId, true);
   const notes = useDisclosure('gt:notes:' + exerciseId, false);
   const hasDescription = !!description.trim();
-  const editable = !exerciseWasDeleted(data, exerciseId);
+  const editable = onChange ? true : !exerciseWasDeleted(data, exerciseId);
   if (!editable && !hasDescription) return null;
   const content = <>
     <div className={styles.buttons} data-exercise-notes-buttons="true">
@@ -85,7 +88,11 @@ function ExerciseNotesPanel({ exerciseId, description, inline }: Props) {
     {editable && <div id={notesId} hidden={!notes['aria-expanded']} className={styles.notes} data-exercise-notes-panel="true">
       <textarea rows={3} maxLength={MAX_EXERCISE_NOTE_LENGTH} aria-label={t('study.notes')}
         placeholder={t('study.notesHint')} value={value}
-        onChange={event => setExerciseNote(exerciseId, sanitizeExerciseNoteInput(event.currentTarget.value))} />
+        onChange={event => {
+          const next = sanitizeExerciseNoteInput(event.currentTarget.value);
+          if (onChange) onChange(next);
+          else setExerciseNote(exerciseId, next);
+        }} />
     </div>}
   </>;
   return inline ? content : <div className={styles.panel}>{content}</div>;

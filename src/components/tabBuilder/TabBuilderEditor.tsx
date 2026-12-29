@@ -259,6 +259,8 @@ function describeCursorCell(
 export interface TabBuilderEditorProps {
   scoreView?: TabScoreView;
   onScoreViewChange?: (view: TabScoreView) => void;
+  countInOnLoop?: boolean;
+  onCountInOnLoopChange?: (enabled: boolean) => void;
   tabMeta?: {
     readonly tabId: string;
     readonly title: string;
@@ -321,6 +323,8 @@ function TrackEditor({
   compact,
   scoreView = 'tab',
   onScoreViewChange,
+  countInOnLoop,
+  onCountInOnLoopChange,
   tabMeta,
   bars,
   backingTracks,
@@ -458,22 +462,27 @@ function TrackEditor({
       beatsPerBar: tabPrefs.metronomeBeatsPerBar,
       countInEnabled: data.trackStudio.countInEnabled,
       savedCountInBeats: tabPrefs.metronomeCountInBeats,
+      countInOnLoop,
     }),
   );
   const handleMetronomeChange = useCallback(
     (next: TabMetronomeConfig) => {
-      setMetronome(preserveTabLoopMetronomeFlags(next));
+      const preserved = preserveTabLoopMetronomeFlags(next);
+      setMetronome(preserved);
       updateExercisePrefs('tabPlayer', {
         metronomeEnabled: next.enabled,
         metronomeBeatsPerBar: next.beatsPerBar,
         metronomeCountInBeats: next.countInBeats,
       });
+      if (preserved.countInOnLoop !== metronome.countInOnLoop) {
+        onCountInOnLoopChange?.(Boolean(preserved.countInOnLoop));
+      }
       const nextCountIn = next.countInBeats > 0;
       if (nextCountIn !== data.trackStudio.countInEnabled) {
         setCountInEnabled(nextCountIn);
       }
     },
-    [data.trackStudio.countInEnabled, setCountInEnabled, updateExercisePrefs],
+    [data.trackStudio.countInEnabled, metronome.countInOnLoop, onCountInOnLoopChange, setCountInEnabled, updateExercisePrefs],
   );
   const [countInStatus, setCountInStatus] = useState<{ beat: number; total: number } | null>(null);
   const playCursorRef = useRef<{ bar: number; step: number }>({ bar: 0, step: 0 });

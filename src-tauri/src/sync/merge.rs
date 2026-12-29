@@ -442,13 +442,46 @@ fn reader_pattern(raw: &Value) -> Option<Value> {
     Some(pattern)
 }
 
+fn reader_loop_range(raw: &Value) -> Option<Value> {
+    let start_bar = practice_integer(&raw["startBar"], 0, 10_000)?;
+    let end_bar = practice_integer(&raw["endBar"], start_bar, 10_000)?;
+    let start_step = practice_integer(&raw["startStep"], 0, 4096)?;
+    let end_step = practice_integer(&raw["endStep"], 0, 4096)?;
+    if end_bar == start_bar && end_step < start_step {
+        return None;
+    }
+    Some(json!({
+        "startBar": start_bar,
+        "startStep": start_step,
+        "endBar": end_bar,
+        "endStep": end_step
+    }))
+}
+
+fn reader_ramp(raw: &Value) -> Option<Value> {
+    let start_bpm = practice_integer(&raw["startBpm"], 20, 399)?;
+    let target_bpm = practice_integer(&raw["targetBpm"], start_bpm + 1, 400)?;
+    let step_bpm = practice_integer(&raw["stepBpm"], 1, 380)?;
+    let every = practice_integer(&raw["every"], 1, 32)?;
+    let unit @ ("bars" | "loops") = raw["unit"].as_str()? else {
+        return None;
+    };
+    Some(json!({
+        "startBpm": start_bpm,
+        "targetBpm": target_bpm,
+        "stepBpm": step_bpm,
+        "every": every,
+        "unit": unit
+    }))
+}
+
 // Normalize before comparing revisions. The frontend discards rows with no usable settings.
 fn reader_settings(raw: &Value) -> Option<Value> {
     if raw.is_null() {
         return Some(Value::Null);
     }
     let mut clean = Map::new();
-    for key in ["click", "backing", "loop"] {
+    for key in ["click", "backing", "loop", "countInOnLoop"] {
         if let Some(flag) = raw[key].as_bool() {
             clean.insert(key.to_owned(), Value::Bool(flag));
         }
@@ -469,6 +502,28 @@ fn reader_settings(raw: &Value) -> Option<Value> {
             clean.insert(key.to_owned(), Value::from(n));
         }
     }
+    if let Some(ranges) = raw["loopRangeByTrack"].as_object() {
+        let mut valid_ranges = Map::new();
+        for (track_id, range) in ranges {
+            if valid_ranges.len() >= 64 {
+                break;
+            }
+            if track_id.trim().is_empty()
+                || matches!(track_id.as_str(), "__proto__" | "constructor" | "prototype")
+            {
+                continue;
+            }
+            if let Some(clean_range) = reader_loop_range(range) {
+                valid_ranges.insert(track_id.clone(), clean_range);
+            }
+        }
+        if !valid_ranges.is_empty() {
+            clean.insert("loopRangeByTrack".to_owned(), Value::Object(valid_ranges));
+        }
+    }
+    if let Some(ramp) = reader_ramp(&raw["ramp"]) {
+        clean.insert("ramp".to_owned(), ramp);
+    }
     if let Some(pattern) = reader_pattern(&raw["metronome"]) {
         clean.insert("metronome".to_owned(), pattern);
     }
@@ -482,6 +537,12 @@ fn reader_settings(raw: &Value) -> Option<Value> {
         if !groups.is_empty() {
             clean.insert("groupsByMeter".to_owned(), Value::Object(groups));
         }
+    }
+    if let Some(notes) = raw["notes"].as_str()
+        && !notes.is_empty()
+        && notes.encode_utf16().count() <= 4_000
+    {
+        clean.insert("notes".to_owned(), Value::from(notes));
     }
     (!clean.is_empty()).then_some(Value::Object(clean))
 }
@@ -1979,6 +2040,101 @@ mod tests {
             let (merged, _) = merge_practice_documents(a, b);
             assert_eq!(merged["tabPracticeById"], expected);
         }
+    }
+
+    #[test]
+    fn tab_loop_ranges_ramp_and_notes_sync_and_reject_invalid_values() {
+        let before = "2026-12-01T00:00:00Z";
+        let now = "2026-12-01T00:00:00.001Z";
+        let too_long = "x".repeat(4_001);
+        let prior = json!({ "tabPracticeById": {
+            "a": {"updatedAtIso": before, "settings": {
+                "countInOnLoop": false,
+                "loopRangeByTrack": {"lead": {"startBar": 0, "startStep": 0, "endBar": 2, "endStep": 8}},
+                "ramp": {"startBpm": 80, "targetBpm": 120, "stepBpm": 5, "every": 2, "unit": "loops"},
+                "notes": "Keep wrist relaxed."
+            }},
+            "reset": {"updatedAtIso": before, "settings": {"notes": "Old note"}}
+        }});
+        let next = json!({ "tabPracticeById": {
+            "a": {"updatedAtIso": now, "settings": {
+                "countInOnLoop": true,
+                "loopRangeByTrack": {
+                    "lead": {"startBar": 1, "startStep": 2, "endBar": 3, "endStep": 4, "extra": true},
+                    "bad_order": {"startBar": 2, "startStep": 4, "endBar": 2, "endStep": 2},
+                    "bad_bar": {"startBar": 3, "startStep": 0, "endBar": 2, "endStep": 0},
+                    "__proto__": {"startBar": 0, "startStep": 0, "endBar": 1, "endStep": 0},
+                    " ": {"startBar": 0, "startStep": 0, "endBar": 1, "endStep": 0}
+                },
+                "ramp": {"startBpm": 90, "targetBpm": 130, "stepBpm": 10, "every": 4, "unit": "bars", "extra": 1},
+                "notes": "Updated note"
+            }},
+            "bad": {"updatedAtIso": now, "settings": {
+                "countInOnLoop": "yes",
+                "loopRangeByTrack": {"lead": {"startBar": 0, "startStep": 0, "endBar": 10_001, "endStep": 0}},
+                "ramp": {"startBpm": 120, "targetBpm": 120, "stepBpm": 5, "every": 2, "unit": "loops"},
+                "notes": too_long
+            }},
+            "reset": {"updatedAtIso": now, "settings": null}
+        }});
+        let expected = json!({
+            "a": {"updatedAtIso": now, "settings": {
+                "countInOnLoop": true,
+                "loopRangeByTrack": {"lead": {"startBar": 1, "startStep": 2, "endBar": 3, "endStep": 4}},
+                "ramp": {"startBpm": 90, "targetBpm": 130, "stepBpm": 10, "every": 4, "unit": "bars"},
+                "notes": "Updated note"
+            }},
+            "reset": {"updatedAtIso": now, "settings": null}
+        });
+        for (a, b) in [(&prior, &next), (&next, &prior)] {
+            let (merged, _) = merge_practice_documents(a, b);
+            assert_eq!(merged["tabPracticeById"], expected);
+        }
+    }
+
+    #[test]
+    fn track_mix_presets_lww_preserve_per_song_click_count_in_ramp_and_notes() {
+        let local = json!({
+            "trackStudio": {
+                "trackMixByJobId": {
+                    "job-1": {
+                        "masterVolume": 0.9,
+                        "updatedAt": "2026-12-08T10:00:00Z",
+                        "stemVolumes": {},
+                        "countInEnabled": false
+                    }
+                }
+            }
+        });
+        let remote = json!({
+            "trackStudio": {
+                "trackMixByJobId": {
+                    "job-1": {
+                        "masterVolume": 0.8,
+                        "updatedAt": "2026-12-09T10:00:00Z",
+                        "stemVolumes": {},
+                        "countInEnabled": true,
+                        "smartMetronomeEnabled": true,
+                        "smartMetronomeSubdivision": 2,
+                        "smartMetronomeAccentDownbeat": false,
+                        "songSpeedRamp": {
+                            "enabled": true,
+                            "startValue": 70,
+                            "targetValue": 100,
+                            "stepValue": 5,
+                            "passesPerStep": 2,
+                            "minAccuracyPct": 0
+                        },
+                        "notes": "Watch the pickup bar"
+                    }
+                }
+            }
+        });
+        let (merged, _) = merge_practice_documents(&local, &remote);
+        assert_eq!(
+            merged["trackStudio"]["trackMixByJobId"]["job-1"],
+            remote["trackStudio"]["trackMixByJobId"]["job-1"]
+        );
     }
 
     #[test]

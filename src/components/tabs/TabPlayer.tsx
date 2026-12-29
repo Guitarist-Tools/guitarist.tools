@@ -494,6 +494,7 @@ export function TabPlayer({
 
       <MetronomePopoverControl
         value={metronome}
+        loopEnabled={loopEnabled}
         countInStatus={isPhone ? null : countInStatus}
         onChange={handleMetronomeChange}
       />

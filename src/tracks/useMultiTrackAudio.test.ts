@@ -114,6 +114,7 @@ import {
   computeEffectivePitchRatio,
   computePitchRestorerLatencySec,
 } from './pitchPreservingWorkletSource';
+import { decodedStemCache } from './decodedStemCache';
 import { useMultiTrackAudio, type MultiTrackAudioController } from './useMultiTrackAudio';
 import { TrackBeatScheduler } from './trackBeatScheduler';
 
@@ -257,13 +258,15 @@ function RenderMultiTrack(
   activeLoopRange: import('./trackLoopMath').TrackLoopRange | null = null,
   countInBars = 0,
   metronome = METRONOME,
+  stems: readonly StemMetadata[] = STEMS,
+  separationToken = '',
 ): MultiTrackAudioController {
   hookState.index = 0;
   hookState.effectIndex = 0;
   const ctrl = useMultiTrackAudio(
     'http://127.0.0.1:9999/api',
     jobId,
-    STEMS,
+    stems,
     [],
     metronome,
     activeLoopRange,
@@ -271,6 +274,7 @@ function RenderMultiTrack(
     120,
     4,
     initialMixPreset,
+    separationToken,
   );
   flushEffects();
   return ctrl;
@@ -284,6 +288,7 @@ describe('useMultiTrackAudio WebKit AudioWorklet & resume recovery', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    decodedStemCache.clear();
     resetHookState();
     FakeAudioContext.instances = [];
     FakeAudioContext.nextInitialState = 'running';
@@ -315,6 +320,7 @@ describe('useMultiTrackAudio WebKit AudioWorklet & resume recovery', () => {
 
   afterEach(() => {
     resetHookState();
+    decodedStemCache.clear();
     vi.restoreAllMocks();
     vi.useRealTimers();
     (globalThis as unknown as { AudioContext: typeof AudioContext }).AudioContext =
@@ -743,5 +749,129 @@ describe('useMultiTrackAudio WebKit AudioWorklet & resume recovery', () => {
         value: originalNavigator,
       });
     }
+  });
+
+  it('serves an instant warm cache hit when exiting and re-opening the same song', async () => {
+    RenderMultiTrack('job-warm');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mockLoadAndDecodeStems).toHaveBeenCalledTimes(1);
+    expect(RenderMultiTrack('job-warm').isLoading).toBe(false);
+
+    // Simulate exiting Song Studio back to Library (full StemMixer unmount closes AudioContext).
+    resetHookState();
+    expect(FakeAudioContext.instances[0]!.close).toHaveBeenCalledTimes(1);
+
+    // Re-opening the same song is immediately ready with 0 reload calls and working playback.
+    const reopened = RenderMultiTrack('job-warm');
+    expect(reopened.isLoading).toBe(false);
+    expect(reopened.duration).toBe(120);
+    expect(reopened.waveforms.guitar).toBeDefined();
+    expect(mockLoadAndDecodeStems).toHaveBeenCalledTimes(1);
+
+    reopened.play();
+    expect(RenderMultiTrack('job-warm').isPlaying).toBe(true);
+  });
+
+  it('invalidates cached stems when separationToken changes after re-separation', async () => {
+    RenderMultiTrack('job-resep', undefined, null, 0, METRONOME, STEMS, 'run-1|ensemble|wav|0');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockLoadAndDecodeStems).toHaveBeenCalledTimes(1);
+
+    resetHookState();
+    // Same song with a new separation token must miss cache and re-decode.
+    const afterResep = RenderMultiTrack(
+      'job-resep',
+      undefined,
+      null,
+      0,
+      METRONOME,
+      STEMS,
+      'run-2|ultra_roformer_6s|wav|0',
+    );
+    expect(afterResep.isLoading).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockLoadAndDecodeStems).toHaveBeenCalledTimes(2);
+    expect(
+      RenderMultiTrack(
+        'job-resep',
+        undefined,
+        null,
+        0,
+        METRONOME,
+        STEMS,
+        'run-2|ultra_roformer_6s|wav|0',
+      ).isLoading,
+    ).toBe(false);
+  });
+
+  it('prioritizes active split-guitar stems first, unlocks Play early, and seamlessly attaches deferred guitar on mode switch', async () => {
+    const splitStems: readonly StemMetadata[] = [
+      { ...STEMS[0]!, id: 'drums', filename: 'drums.wav', group: 'main' },
+      { ...STEMS[0]!, id: 'guitar', filename: 'guitar.wav', group: 'guitar', is_sub_stem: false },
+      { ...STEMS[0]!, id: 'lead_guitar', filename: 'lead_guitar.wav', group: 'guitar', is_sub_stem: true, parent_stem: 'guitar' },
+      { ...STEMS[0]!, id: 'rhythm_guitar', filename: 'rhythm_guitar.wav', group: 'guitar', is_sub_stem: true, parent_stem: 'guitar' },
+    ];
+
+    let resolveDeferred!: (value: unknown) => void;
+    const deferredPromise = new Promise((resolve) => {
+      resolveDeferred = resolve;
+    });
+
+    mockLoadAndDecodeStems
+      .mockResolvedValueOnce({
+        buffers: {
+          drums: { duration: 100, numberOfChannels: 2, length: 1000 },
+          lead_guitar: { duration: 100, numberOfChannels: 2, length: 1000 },
+          rhythm_guitar: { duration: 100, numberOfChannels: 2, length: 1000 },
+        },
+        waveforms: {
+          drums: new Float32Array(8),
+          lead_guitar: new Float32Array(8),
+          rhythm_guitar: new Float32Array(8),
+        },
+        duration: 100,
+      })
+      .mockReturnValueOnce(deferredPromise);
+
+    const renderSplit = () =>
+      RenderMultiTrack('job-split', undefined, null, 0, METRONOME, splitStems, 'tok-split');
+
+    renderSplit();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // First call loaded ONLY the 3 active split stems; deferred guitar starts immediately in background.
+    expect(mockLoadAndDecodeStems).toHaveBeenCalledTimes(2);
+    const firstBatch = mockLoadAndDecodeStems.mock.calls[0]![3] as readonly StemMetadata[];
+    const secondBatch = mockLoadAndDecodeStems.mock.calls[1]![3] as readonly StemMetadata[];
+    expect(firstBatch.map((s) => s.id)).toEqual(['drums', 'lead_guitar', 'rhythm_guitar']);
+    expect(secondBatch.map((s) => s.id)).toEqual(['guitar']);
+
+    // Mixer is already usable and Play starts immediately before deferred guitar finishes!
+    const ready = renderSplit();
+    expect(ready.isLoading).toBe(false);
+    ready.play();
+    expect(renderSplit().isPlaying).toBe(true);
+    const startsBeforeDeferred = FakeAudioContext.instances[0]!.starts.length;
+    expect(startsBeforeDeferred).toBe(3);
+
+    // Deferred combined guitar finishes in the background (while still in split mode -> no restart).
+    resolveDeferred({
+      buffers: { guitar: { duration: 100, numberOfChannels: 2, length: 1000 } },
+      waveforms: { guitar: new Float32Array(8) },
+      duration: 100,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(FakeAudioContext.instances[0]!.starts.length).toBe(startsBeforeDeferred);
+
+    // User later toggles to Combined mode while playing -> playback seamlessly restarts to attach guitar!
+    renderSplit().setGuitarMode('combined');
+    renderSplit();
+    expect(FakeAudioContext.instances[0]!.starts.length).toBeGreaterThan(startsBeforeDeferred);
   });
 });

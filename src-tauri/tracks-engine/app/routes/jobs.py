@@ -43,12 +43,19 @@ from app.services.store import JobStore, sanitize_download_stem, utc_now_iso
 from app.services.worker import EventBroker, JobWorker
 
 UPLOAD_CHUNK_BYTES = 1024 * 1024  # 1 MiB
+STEM_STREAM_CHUNK_BYTES = 1024 * 1024  # 1 MiB (16x Starlette's 64 KiB default)
 SSE_HEARTBEAT_SECONDS = 5.0
 TERMINAL_STATUSES = frozenset({JobStatus.COMPLETED, JobStatus.FAILED})
 MEDIA_TYPE_BY_FORMAT = {
     OutputFormat.WAV: "audio/wav",
     OutputFormat.MP3: "audio/mpeg",
 }
+
+
+class _LargeChunkFileResponse(FileResponse):
+    """FileResponse with 1 MiB chunks to minimize threadpool hops for large WAV stems."""
+
+    chunk_size = STEM_STREAM_CHUNK_BYTES
 
 
 class _StemExportResponse(Response):
@@ -190,16 +197,27 @@ def build_jobs_router(
         return worker.delete_stem(job_id, stem_id)
 
     @router.get("/jobs/{job_id}/stems/{stem_id}")
-    def download_stem(job_id: str, stem_id: str, download: bool = False) -> FileResponse:
+    def download_stem(
+        job_id: str,
+        stem_id: str,
+        download: bool = False,
+        v: str | None = None,
+    ) -> FileResponse:
         """Stream or download an individual extracted audio stem with Range support."""
         stem, stem_path = store.resolve_stem_path(job_id, stem_id)
         job = store.get_job(job_id)
         download_name = f"{Path(job.original_filename).stem}_{stem.filename}"
-        return FileResponse(
+        version_token = v.strip() if v else ""
+        cache_control = (
+            "private, max-age=86400, immutable"
+            if version_token and not download
+            else "no-store"
+        )
+        return _LargeChunkFileResponse(
             path=stem_path,
             media_type=MEDIA_TYPE_BY_FORMAT[stem.format],
             filename=download_name if download else None,
-            headers={"Cache-Control": "no-store"},
+            headers={"Cache-Control": cache_control},
         )
 
     @router.get("/jobs/{job_id}/download")

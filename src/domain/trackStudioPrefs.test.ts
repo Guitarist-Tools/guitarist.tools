@@ -206,4 +206,55 @@ describe('trackStudioPrefs', () => {
     expect(prefs.trackMixByJobId['song-d']?.playbackRate).toBe(0.85);
     expect(prefs.trackMixByJobId['song-bad']?.pitchSemitones).toBeUndefined();
   });
+
+  it('persists optional per-song click, count-in, subdivision, accent, ramp, and notes with safe fallbacks', () => {
+    const prefs = normalizeTrackStudioPreferences({
+      trackMixByJobId: {
+        'song-full': {
+          masterVolume: 0.9,
+          stemVolumes: {},
+          countInEnabled: false,
+          smartMetronomeEnabled: true,
+          smartMetronomeSubdivision: 2,
+          smartMetronomeAccentDownbeat: false,
+          songSpeedRamp: {
+            enabled: true,
+            startValue: 75,
+            targetValue: 100,
+            stepValue: 5,
+            passesPerStep: 2,
+            minAccuracyPct: 0,
+          },
+          notes: 'Start on the upbeat.',
+        },
+        'song-legacy': {
+          masterVolume: 1,
+          stemVolumes: {},
+          smartMetronomeSubdivision: 99,
+          notes: '',
+        },
+      },
+    });
+    expect(prefs.trackMixByJobId['song-full']).toEqual({
+      masterVolume: 0.9,
+      stemVolumes: {},
+      countInEnabled: false,
+      smartMetronomeEnabled: true,
+      smartMetronomeSubdivision: 2,
+      smartMetronomeAccentDownbeat: false,
+      songSpeedRamp: {
+        enabled: true,
+        startValue: 75,
+        targetValue: 100,
+        stepValue: 5,
+        passesPerStep: 2,
+        minAccuracyPct: 0,
+      },
+      notes: 'Start on the upbeat.',
+    });
+    expect(prefs.trackMixByJobId['song-legacy']).toEqual({
+      masterVolume: 1,
+      stemVolumes: {},
+    });
+  });
 });

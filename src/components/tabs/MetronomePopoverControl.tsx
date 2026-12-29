@@ -4,6 +4,7 @@ import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import { useI18n } from '../../i18n/useI18n';
 import { positionFloatingPopoverFallback } from '../tabBuilder/positionPopoverFallback';
 import { MetronomeIcon } from '../metronome/MetronomeControls';
+import { Switch } from '../ui/Primitives';
 import { applyCountInBeatsSelection } from './tabMetronomeConfig';
 import styles from './MetronomePopoverControl.module.css';
 
@@ -12,6 +13,7 @@ const COUNT_IN_PRESETS = [0, 2, 3, 4, 8] as const;
 
 interface MetronomePopoverControlProps {
   value: TabMetronomeConfig;
+  loopEnabled?: boolean;
   countInStatus?: { beat: number; total: number } | null;
   onChange: (next: TabMetronomeConfig) => void;
 }
@@ -23,6 +25,7 @@ interface MetronomePopoverControlProps {
  */
 export function MetronomePopoverControl({
   value,
+  loopEnabled = true,
   countInStatus = null,
   onChange,
 }: MetronomePopoverControlProps) {
@@ -208,6 +211,14 @@ export function MetronomePopoverControl({
                 </button>
               ))}
             </div>
+            <Switch
+              checked={value.countInOnLoop !== false}
+              title={!loopEnabled || value.countInBeats <= 0 ? t('study.countInOnLoopHint') : undefined}
+              ariaLabel={t('study.countInOnLoop')}
+              onLabel={t('study.countInOnLoop')}
+              offLabel={t('study.countInOnLoop')}
+              onChange={(checked) => onChange({ ...value, countInOnLoop: checked })}
+            />
           </div>
         </div>
       </div>

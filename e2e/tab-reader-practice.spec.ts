@@ -1,5 +1,6 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
+import { assertLayoutAndControlGeometry, attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const scoreView = (page: Page, name: 'TAB' | 'Staff' | 'Both') =>
@@ -455,6 +456,10 @@ test('a selected column survives the disclosure and plays after a custom pulse e
   await waitForPlayhead(page, 1, 3);
   await button(page, 'Stop').click();
   await page.reload();
+  await expect(page.getByText('Bar 2 / 6')).toBeVisible();
+  await expect(page.locator('[data-loop-handle="start"]')).toBeVisible();
+  await button(page, 'Clear selection').click();
+  await page.reload();
   await expect(page.getByText('Bar 1 / 6')).toBeVisible();
   await expect(page.locator('[data-loop-handle]')).toHaveCount(0);
 });
@@ -688,5 +693,197 @@ test('keeps staff barlines aligned and string lines continuous across accidental
   await expect(page.getByRole('textbox', { name: 'Tab title' })).toBeVisible();
   await expect(page.locator('svg[data-tab-staff="measure"]').first()).toBeVisible();
   await assertSystemGeometry(true);
+  errors.assertClean();
+});
+
+test('routine Tab block hides boilerplate Coaching Cues and shares backing, metronome, notes, and loop with Tabs', async ({ page }) => {
+  await stubExternalNetwork(page);
+  const errors = attachErrorWatchers(page);
+  await page.addInitScript(() => {
+    const now = new Date().toISOString();
+    const bars = Array.from({ length: 4 }, (_, index) => ({
+      index,
+      barNumber: index + 1,
+      beats: 7,
+      beatType: 8,
+      stepsPerBar: 7,
+      columns: Array.from({ length: 7 }, (_, stepInBar) => ({
+        id: `${index}-${stepInBar}`,
+        barIndex: index,
+        stepInBar,
+        isPalmMuted: false,
+        notes: [{ stringIndex: 0, fret: 5 + stepInBar, midiNote: 69 + stepInBar, durationSteps: 1 }],
+      })),
+    }));
+    localStorage.setItem('guitarist_tools_tab_library_fallback_v1', JSON.stringify({
+      version: 1,
+      folders: [],
+      tabs: [
+        {
+          id: 'shared-routine-tab',
+          title: '7-String Permutations',
+          artist: '',
+          folderId: null,
+          bpm: 84,
+          tuning: { stringCount: 6, presetId: '6-standard', midiNotes: [64, 59, 55, 50, 45, 40] },
+          bars,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'other-tab',
+          title: 'Other Tab',
+          artist: '',
+          folderId: null,
+          bpm: 100,
+          tuning: { stringCount: 6, presetId: '6-standard', midiNotes: [64, 59, 55, 50, 45, 40] },
+          bars: bars.slice(0, 1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    }));
+    localStorage.setItem('guitarist_tools_v2_data', JSON.stringify({
+      version: 2,
+      workspaceMode: { instrument: 'guitar', profile: 'classic' },
+      customWorkouts: [{
+        id: 'wk-shared-tab',
+        name: 'FUNDAMENTALS A',
+        description: '',
+        updatedAt: now,
+        blocks: [{
+          id: 'blk-tab-1',
+          exerciseId: 'widget-tab-blk-tab-1',
+          title: '7-String Permutations',
+          subtitle: 'Play a saved tab from your library with tempo, loop, and staff view.',
+          category: 'picking',
+          mode: 'timer',
+          durationMin: 10,
+          defaultBpm: 84,
+          subdivision: 2,
+          beatsPerBar: 7,
+          cues: ['Play a saved tab from your library with tempo, loop, and staff view.'],
+          widget: {
+            type: 'tab',
+            tabId: 'shared-routine-tab',
+            tabTitle: '7-String Permutations',
+            sourceBpm: 84,
+          },
+        }],
+      }],
+    }));
+  });
+
+  // 1. Open routine Tab block -> verify zero boilerplate Coaching Cues card
+  await gotoAppRoute(page, '#/session/wk-shared-tab');
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
+  await expect(page.getByText('Play a saved tab from your library with tempo, loop, and staff view.')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Coaching Cues' })).toHaveCount(0);
+
+  // 2. Toggle Play backing off, switch Score view to Both, and add a personal note inline
+  const backingSwitch = page.getByRole('switch', { name: 'Play backing' });
+  await expect(backingSwitch).toBeChecked();
+  await backingSwitch.click();
+  await expect(backingSwitch).not.toBeChecked();
+
+  await scoreView(page, 'Both').click();
+  await expect(scoreView(page, 'Both')).toBeChecked();
+
+  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  const noteBox = page.getByRole('textbox', { name: 'Notes' });
+  await noteBox.fill('Keep thumb relaxed on 7/8.');
+
+  // 3. Log BPM remains visible inside routine Tab blocks
+  await expect(page.getByRole('button', { name: /Log 84/ })).toBeVisible();
+
+  // 4. Exit immediately with no modal (no meaningful practice yet)
+  await page.getByRole('button', { name: 'Exit', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // 5. Open parent tab in Tabs -> backing off, Both view, and note persisted; other tab stays on TAB!
+  await gotoAppRoute(page, '#/tabs?tab=shared-routine-tab&view=read');
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Play backing' })).not.toBeChecked();
+  await expect(scoreView(page, 'Both')).toBeChecked();
+  await expect(page.getByRole('textbox', { name: 'Notes' })).toHaveValue('Keep thumb relaxed on 7/8.');
+
+  await gotoAppRoute(page, '#/tabs?tab=other-tab&view=read');
+  await expect(scoreView(page, 'TAB')).toBeChecked();
+
+  errors.assertClean();
+});
+
+test('aligns Count-in on loop and Reset practice settings with Tempo ramp and persists per-exercise overrides', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await openReader(page);
+  await page.setViewportSize({ width: 1280, height: 820 });
+
+  // 1. Reader Metronome panel aligns Tempo ramp, Count-in on loop, and Reset practice settings on one row
+  await button(page, 'Metronome').click();
+  const rampSwitch = page.getByRole('switch', { name: 'Tempo ramp', exact: true });
+  const loopCountSwitch = page.getByRole('switch', { name: 'Count-in on loop', exact: true });
+  const resetBtn = button(page, 'Reset practice settings');
+  await expect(rampSwitch).toBeVisible();
+  await expect(loopCountSwitch).toBeVisible();
+  await expect(resetBtn).toBeVisible();
+
+  const rowCenters = await Promise.all([
+    rampSwitch.evaluate((el) => {
+      const r = (el.closest('label') ?? el).getBoundingClientRect();
+      return r.top + r.height / 2;
+    }),
+    loopCountSwitch.evaluate((el) => {
+      const r = (el.closest('label') ?? el).getBoundingClientRect();
+      return r.top + r.height / 2;
+    }),
+    resetBtn.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.top + r.height / 2;
+    }),
+  ]);
+  expect(Math.abs(rowCenters[0] - rowCenters[1])).toBeLessThanOrEqual(2);
+  expect(Math.abs(rowCenters[0] - rowCenters[2])).toBeLessThanOrEqual(2);
+
+  for (const theme of ['dark', 'light'] as const) {
+    await page.evaluate((mode) => {
+      window.gtAppearance?.setPreference(mode);
+    }, theme);
+    for (const [width, height] of [[1280, 820], [820, 900]] as const) {
+      await page.setViewportSize({ width, height });
+      await assertLayoutAndControlGeometry(page, `Reader metronome ${theme} ${width}`, { maxSelectHeightPx: 50 });
+      const axe = await new AxeBuilder({ page })
+        .include('[data-metronome-panel="true"]')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze();
+      expect(axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
+    }
+  }
+
+  // 2. TAB exercise allows toggling Count-in on loop even while Count-In is off, and persists alongside scoreView
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await gotoAppRoute(page, '#/exercises?tab=study-guitar-articulation');
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
+  await scoreView(page, 'Both').click();
+  await expect(scoreView(page, 'Both')).toBeChecked();
+
+  const countInBtn = page.getByRole('button', { name: 'Count-In', exact: true });
+  if ((await countInBtn.getAttribute('aria-pressed')) === 'true') {
+    await countInBtn.click();
+  }
+  await expect(countInBtn).toHaveAttribute('aria-pressed', 'false');
+
+  await button(page, 'Metronome').click();
+  const exerciseLoopCount = page.getByRole('switch', { name: 'Count-in on loop', exact: true });
+  await expect(exerciseLoopCount).toBeEnabled();
+  await expect(exerciseLoopCount).toBeChecked();
+  await exerciseLoopCount.click();
+  await expect(exerciseLoopCount).not.toBeChecked();
+
+  await page.reload();
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
+  await expect(scoreView(page, 'Both')).toBeChecked();
+  await button(page, 'Metronome').click();
+  await expect(page.getByRole('switch', { name: 'Count-in on loop', exact: true })).not.toBeChecked();
+
   errors.assertClean();
 });

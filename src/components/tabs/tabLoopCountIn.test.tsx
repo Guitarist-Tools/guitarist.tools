@@ -154,6 +154,15 @@ describe('Tabs loop count-in across MetronomePopoverControl, TabBuilderEditor, T
       countInWithoutClick: true,
       countInOnLoop: true,
     });
+
+    const explicitOff = preserveTabLoopMetronomeFlags({
+      enabled: false,
+      beatsPerBar: 4,
+      countInBeats: 4,
+      countInOnLoop: false,
+    });
+    expect(explicitOff.countInOnLoop).toBe(false);
+    expect(explicitOff.countInWithoutClick).toBe(true);
   });
 
   it('syncLiveLoopRangeChange snaps cursor and restarts playback WITH count-in when outside the loop', () => {

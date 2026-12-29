@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { StudyTempoRamp } from '../../domain/studyTypes';
 import { rampBpmAt, rampSteps, withRampStart } from '../../domain/studyTempoRamp';
 import { useI18n } from '../../i18n/useI18n';
@@ -14,6 +14,8 @@ interface Props {
   completed?: number;
   secondsToTarget?: number;
   onSeek?: (step: number) => void;
+  extraControls?: ReactNode;
+  trailingActions?: ReactNode;
 }
 
 function RampField({ label, value, min, max, onChange }: {
@@ -54,7 +56,17 @@ function RampSteps({ ramp, bpm, onSeek, playing }: Required<Pick<Props, 'ramp' |
   </div>;
 }
 
-export function StudyRampControls({ bpm, ramp, onChange, onSeek, playing = false, completed = 0, secondsToTarget }: Props) {
+export function StudyRampControls({
+  bpm,
+  ramp,
+  onChange,
+  onSeek,
+  playing = false,
+  completed = 0,
+  secondsToTarget,
+  extraControls,
+  trailingActions,
+}: Props) {
   const { t } = useI18n();
   const previous = useRef<StudyTempoRamp | undefined>(undefined);
   const title = t('ramp.tempo');
@@ -78,31 +90,46 @@ export function StudyRampControls({ bpm, ramp, onChange, onSeek, playing = false
       : secondsToTarget === undefined ? t('ramp.needsLoop')
       : t('ramp.timeToTarget', { time: Math.floor(time / 60) + ':' + String(time % 60).padStart(2, '0') })
   ) : undefined;
-  return <div className={styles.panel}>
-    <div className={ramp ? styles.controlsRow : styles.row}>
-      <div className={styles.toggleSlot}>
-        <Switch checked={!!ramp} disabled={playing} onChange={toggle} ariaLabel={title} offLabel={title} onLabel={title} />
+  const hasHeaderExtras = Boolean(extraControls || trailingActions);
+  const rampFields = ramp && (
+    <fieldset aria-label={title} className={styles.fields} disabled={playing}>
+      <RampField label={t('common.start') + ' (BPM)'} min={20} max={399} value={ramp.startBpm}
+        onChange={n => onChange(withRampStart(ramp, n))} />
+      <RampField label={t('ramp.increase') + ' (BPM)'} min={1} max={380} value={ramp.stepBpm}
+        onChange={stepBpm => onChange({ ...ramp, stepBpm })} />
+      <div className={styles.period}>
+        <RampField label={t('ramp.every')} min={1} max={32} value={ramp.every}
+          onChange={every => onChange({ ...ramp, every })} />
+        <select aria-label={t('ramp.unit')} value={ramp.unit}
+          onChange={e => onChange({ ...ramp, unit: e.target.value === 'bars' ? 'bars' : 'loops' })}>
+          <option value="bars">{bars}</option>
+          <option value="loops">{loops}</option>
+        </select>
       </div>
-      {ramp && (
-        <fieldset aria-label={title} className={styles.fields} disabled={playing}>
-          <RampField label={t('common.start') + ' (BPM)'} min={20} max={399} value={ramp.startBpm}
-            onChange={n => onChange(withRampStart(ramp, n))} />
-          <RampField label={t('ramp.increase') + ' (BPM)'} min={1} max={380} value={ramp.stepBpm}
-            onChange={stepBpm => onChange({ ...ramp, stepBpm })} />
-          <div className={styles.period}>
-            <RampField label={t('ramp.every')} min={1} max={32} value={ramp.every}
-              onChange={every => onChange({ ...ramp, every })} />
-            <select aria-label={t('ramp.unit')} value={ramp.unit}
-              onChange={e => onChange({ ...ramp, unit: e.target.value === 'bars' ? 'bars' : 'loops' })}>
-              <option value="bars">{bars}</option>
-              <option value="loops">{loops}</option>
-            </select>
+      <RampField label={t('common.target') + ' (BPM)'} min={ramp.startBpm + 1} max={400} value={ramp.targetBpm}
+        onChange={targetBpm => onChange({ ...ramp, targetBpm })} />
+    </fieldset>
+  );
+  return <div className={styles.panel}>
+    {hasHeaderExtras ? (
+      <>
+        <div className={styles.row}>
+          <div className={styles.toggleGroup}>
+            <Switch checked={!!ramp} disabled={playing} onChange={toggle} ariaLabel={title} offLabel={title} onLabel={title} />
+            {extraControls}
           </div>
-          <RampField label={t('common.target') + ' (BPM)'} min={ramp.startBpm + 1} max={400} value={ramp.targetBpm}
-            onChange={targetBpm => onChange({ ...ramp, targetBpm })} />
-        </fieldset>
-      )}
-    </div>
+          {trailingActions}
+        </div>
+        {rampFields && <div className={styles.stackedFields}>{rampFields}</div>}
+      </>
+    ) : (
+      <div className={ramp ? styles.controlsRow : styles.row}>
+        <div className={styles.toggleSlot}>
+          <Switch checked={!!ramp} disabled={playing} onChange={toggle} ariaLabel={title} offLabel={title} onLabel={title} />
+        </div>
+        {rampFields}
+      </div>
+    )}
     {ramp && <>
       <RampSteps ramp={ramp} bpm={bpm} onSeek={onSeek} playing={playing} />
       {onSeek && (statusText || !reached) && <div className={styles.footer}>

@@ -33,6 +33,18 @@
     min-block-size: max(var(--control-height), var(--target-size));
   }
 
+  .toggleGroup {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    min-inline-size: 0;
+  }
+
+  .stackedFields {
+    margin-block-start: var(--space-2);
+  }
+
   .status {
     color: var(--text-primary);
     font-weight: var(--weight-medium);

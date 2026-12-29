@@ -15,6 +15,7 @@ export function createTabLoopMetronomeConfig(opts: {
   readonly beatsPerBar: number;
   readonly countInEnabled: boolean;
   readonly savedCountInBeats: number;
+  readonly countInOnLoop?: boolean;
 }): TabMetronomeConfig {
   return {
     ...DEFAULT_TAB_METRONOME,
@@ -22,7 +23,7 @@ export function createTabLoopMetronomeConfig(opts: {
     beatsPerBar: opts.beatsPerBar,
     countInBeats: opts.countInEnabled ? Math.max(1, opts.savedCountInBeats || 4) : 0,
     countInWithoutClick: true,
-    countInOnLoop: true,
+    countInOnLoop: opts.countInOnLoop ?? true,
   };
 }
 
@@ -31,7 +32,7 @@ export function preserveTabLoopMetronomeFlags(next: TabMetronomeConfig): TabMetr
   return {
     ...next,
     countInWithoutClick: true,
-    countInOnLoop: true,
+    countInOnLoop: next.countInOnLoop ?? true,
   };
 }
 

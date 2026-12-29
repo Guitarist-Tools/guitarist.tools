@@ -182,6 +182,7 @@ export function Switch({
   ariaLabel,
   ariaLabelledBy,
   ariaDescribedBy,
+  title,
   onLabel,
   offLabel,
   showStatusLabel = true,
@@ -194,6 +195,7 @@ export function Switch({
   ariaLabel?: string;
   ariaLabelledBy?: string;
   ariaDescribedBy?: string;
+  title?: string;
   onLabel?: string;
   offLabel?: string;
   showStatusLabel?: boolean;
@@ -207,6 +209,7 @@ export function Switch({
   return (
     <label
       htmlFor={switchId}
+      title={title}
       className={`${styles.switchLabel} ${disabled ? styles.switchDisabled : ''}${className ? ` ${className}` : ''}`}
     >
       <span className={styles.switchHitArea}>

@@ -356,7 +356,7 @@ jobs:
     name: Rust Checks (${{ matrix.label }})
     needs: changes
     if: needs.changes.outputs.rust == 'true'
-    # Cross-platform Rust matrix: ubuntu-22.04, macos-15, windows-latest (defined in scripts/ci-detect-changes.mjs)
+    # Cross-platform Rust matrix: ubuntu-22.04, macos-latest, windows-latest (defined in scripts/ci-detect-changes.mjs)
     strategy:
       fail-fast: false
       matrix:
@@ -377,7 +377,7 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
-          shared-key: "rust-checks-${{ matrix.os }}"
+          shared-key: "rust-checks-${{ matrix.os == 'macos' && matrix.platform || matrix.os }}"
           key: ${{ hashFiles('crates/rig/Cargo.toml', 'crates/rig/Cargo.lock', 'crates/rig-core/Cargo.toml', 'crates/rig-session/Cargo.toml', 'crates/tuner-dsp/Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 

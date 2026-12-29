@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { Suspense, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { RoutineSearchField } from '../components/builder/RoutineSearchField';
 import { indexRoutines, routineSearchKey, searchRoutines } from '../domain/routineSearch';
@@ -24,8 +24,16 @@ import { MobileActionSheet, type MobileSheetAction } from '../components/ui/Mobi
 import { MobileDisclosure } from '../components/ui/MobileDisclosure';
 import { Badge, Button, Card } from '../components/ui/Primitives';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TodayGoalGuardrailsCard } from '../components/today/TodayGoalGuardrailsCard';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import styles from './TodayPage.module.css';
+
+const TodayGoalGuardrailsCard = lazyWithRetry(
+  () =>
+    import('../components/today/TodayGoalGuardrailsCard').then((m) => ({
+      default: m.TodayGoalGuardrailsCard,
+    })),
+  'today-goal-guardrails',
+);
 
 function RoutineBlockList({
   workout,
@@ -394,7 +402,11 @@ export default function TodayPage() {
         </Card>
       )}
 
-      <TodayGoalGuardrailsCard />
+      {data.activeRoadmapId && (
+        <Suspense fallback={null}>
+          <TodayGoalGuardrailsCard />
+        </Suspense>
+      )}
 
       {historyBody && (
         <MobileDisclosure label={t('today.routineHistory')} summaryHint={String(savedHistory.length)} icon="history">

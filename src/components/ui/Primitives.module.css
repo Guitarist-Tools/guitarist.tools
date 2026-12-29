@@ -114,42 +114,38 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    border: 1px solid color-mix(in oklab, currentColor 27%, transparent);
   }
 
   .tone_neutral {
     background: var(--surface-elevated);
     color: var(--text-secondary);
-    border: 1px solid var(--border-subtle);
+    border-color: var(--border-subtle);
   }
 
   .tone_accent {
     background: var(--accent-soft);
     color: var(--accent-primary);
-    border: 1px solid color-mix(in oklab, var(--accent-primary) 26%, transparent);
   }
 
   .tone_success {
     background: var(--status-success-soft);
     color: var(--status-success);
-    border: 1px solid color-mix(in oklab, var(--status-success) 26%, transparent);
   }
 
   .tone_warning {
     background: var(--status-warning-soft);
     color: var(--status-warning);
-    border: 1px solid color-mix(in oklab, var(--status-warning) 28%, transparent);
   }
 
   .tone_danger {
     background: var(--status-danger-soft);
     color: var(--status-danger);
-    border: 1px solid color-mix(in oklab, var(--status-danger) 28%, transparent);
   }
 
   .tone_info {
     background: var(--status-info-soft);
     color: var(--status-info);
-    border: 1px solid color-mix(in oklab, var(--status-info) 26%, transparent);
   }
 
   .progressTrack {

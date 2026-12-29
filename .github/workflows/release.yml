@@ -329,7 +329,7 @@ jobs:
       matrix:
         include:
           - label: macOS Apple Silicon (ARM64)
-            platform: macos-15
+            platform: macos-latest
             os: macos
             arch: aarch64
             target: aarch64-apple-darwin
@@ -373,7 +373,7 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
-          shared-key: "release-desktop-${{ matrix.os }}-${{ matrix.arch }}"
+          shared-key: "release-desktop-${{ matrix.os == 'macos' && matrix.platform || matrix.os }}-${{ matrix.arch }}"
 
       - name: Install Linux Tauri & ALSA audio dependencies
         if: matrix.os == 'linux'
@@ -519,7 +519,7 @@ jobs:
       matrix:
         include:
           - label: macOS Apple Silicon (ARM64)
-            platform: macos-15
+            platform: macos-latest
             os: macos
             arch: aarch64
           - label: macOS Intel (x64)

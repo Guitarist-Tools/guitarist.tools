@@ -24,7 +24,7 @@ jobs:
   build-ipa:
     name: Build unsigned iOS device IPA
     if: github.event_name == 'workflow_dispatch' && inputs.ios_ipa_only
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -184,7 +184,7 @@ jobs:
   build-ios:
     if: ${{ !inputs.ios_ipa_only && !inputs.upload_testflight }}
     name: Build iOS App (CoreAudio Low-Latency)
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -102,7 +102,7 @@ export interface EvaluatedRoadmap {
   readonly projectedReadyDateIso: string | null;
 }
 
-export const DEFAULT_THRASH_BUDGET: RoadmapCategoryBudget = {
+export const DEFAULT_ROADMAP_BUDGET: RoadmapCategoryBudget = {
   rhythmMinPct: 25,
   songsMinPct: 40,
   fretboardMaxPct: 20,
@@ -117,252 +117,89 @@ function normTitle(raw: string): string {
     .trim();
 }
 
-/** Creates the pre-populated 4-phase Bay Area Thrash Band Ready curriculum template. */
-export function createThrashBandRoadmap(nowIso = new Date().toISOString()): PracticeRoadmap {
+/** Creates a blank custom roadmap phase with a unique id. */
+export function createRoadmapPhase(title: string, targetWeeks = 2): RoadmapPhase {
+  const cleanTitle = title.trim().slice(0, 120) || 'Phase 1';
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   return {
-    id: 'roadmap-bay-area-thrash',
-    title: 'Bay Area Thrash Band Ready',
-    instrument: 'guitar',
-    createdAtIso: nowIso,
-    updatedAtIso: nowIso,
-    budget: DEFAULT_THRASH_BUDGET,
-    phases: [
-      {
-        id: 'phase-1-loops',
-        title: 'Phase 1: Close Open Loops & Core Engines',
-        targetWeeks: 2,
-        gates: [
-          {
-            id: 'g-p1-gallop',
-            label: 'Gallop 150 BPM (>= 90% on-grid)',
-            kind: 'exercise-bpm',
-            exerciseId: 'gallop-sync',
-            patternId: 'gallop',
-            targetBpm: 150,
-            minAccuracyPct: 90,
-            effortHours: 4,
-          },
-          {
-            id: 'g-p1-downpick',
-            label: 'Downpicking 165 BPM (>= 88% on-grid)',
-            kind: 'exercise-bpm',
-            exerciseId: 'gallop-sync',
-            patternId: 'downpicking',
-            targetBpm: 165,
-            minAccuracyPct: 88,
-            effortHours: 4,
-          },
-          {
-            id: 'g-p1-alt16',
-            label: '16th Alt Picking 120 BPM (>= 88% on-grid)',
-            kind: 'exercise-bpm',
-            exerciseId: 'gallop-sync',
-            patternId: 'sixteenths',
-            targetBpm: 120,
-            minAccuracyPct: 88,
-            effortHours: 3,
-          },
-          {
-            id: 'g-p1-seek',
-            label: 'Seek & Destroy (100% speed)',
-            kind: 'song-speed',
-            songTitle: 'Seek & Destroy',
-            targetSpeedPct: 100,
-            effortHours: 4,
-          },
-          {
-            id: 'g-p1-hellbent',
-            label: 'Hell Bent for Leather (100% rhythm)',
-            kind: 'song-speed',
-            songTitle: 'Hell Bent for Leather',
-            targetSpeedPct: 100,
-            effortHours: 4,
-          },
-        ],
-      },
-      {
-        id: 'phase-2-pocket',
-        title: 'Phase 2: Mid-Tempo Bay Area Pocket',
-        targetWeeks: 4,
-        gates: [
-          {
-            id: 'g-p2-gallop',
-            label: 'Gallop 160 BPM (>= 90% on-grid)',
-            kind: 'exercise-bpm',
-            exerciseId: 'gallop-sync',
-            patternId: 'gallop',
-            targetBpm: 160,
-            minAccuracyPct: 90,
-            effortHours: 5,
-          },
-          {
-            id: 'g-p2-downpick',
-            label: 'Downpicking 180 BPM (>= 88% on-grid)',
-            kind: 'exercise-bpm',
-            exerciseId: 'gallop-sync',
-            patternId: 'downpicking',
-            targetBpm: 180,
-            minAccuracyPct: 88,
-            effortHours: 6,
-          },
-          {
-            id: 'g-p2-amievil',
-            label: 'Am I Evil? (100% rhythm)',
-            kind: 'song-speed',
-            songTitle: 'Am I Evil?',
-            targetSpeedPct: 100,
-            effortHours: 6,
-          },
-          {
-            id: 'g-p2-pwyp',
-            label: 'Practice What You Preach (100% rhythm)',
-            kind: 'song-speed',
-            songTitle: 'Practice What You Preach',
-            targetSpeedPct: 100,
-            effortHours: 7,
-          },
-        ],
-      },
-      {
-        id: 'phase-3-speed',
-        title: 'Phase 3: Thrash Speed & String Crossing',
-        targetWeeks: 5,
-        gates: [
-          {
-            id: 'g-p3-downpick',
-            label: 'Downpicking 195 BPM (>= 88% on-grid)',
-            kind: 'exercise-bpm',
-            exerciseId: 'gallop-sync',
-            patternId: 'downpicking',
-            targetBpm: 195,
-            minAccuracyPct: 88,
-            effortHours: 8,
-          },
-          {
-            id: 'g-p3-alt16',
-            label: '16th Alt Picking 160 BPM (>= 88% on-grid)',
-            kind: 'exercise-bpm',
-            exerciseId: 'gallop-sync',
-            patternId: 'sixteenths',
-            targetBpm: 160,
-            minAccuracyPct: 88,
-            effortHours: 8,
-          },
-          {
-            id: 'g-p3-rtl',
-            label: 'Ride the Lightning (100% rhythm + harmonies)',
-            kind: 'song-speed',
-            songTitle: 'Ride the Lightning',
-            targetSpeedPct: 100,
-            effortHours: 8,
-          },
-          {
-            id: 'g-p3-otw',
-            label: 'Over the Wall (100% rhythm)',
-            kind: 'song-speed',
-            songTitle: 'Over the Wall',
-            targetSpeedPct: 100,
-            effortHours: 10,
-          },
-        ],
-      },
-      {
-        id: 'phase-4-audition',
-        title: 'Phase 4: Audition Set & Endurance',
-        targetWeeks: 4,
-        gates: [
-          {
-            id: 'g-p4-creeping',
-            label: 'Creeping Death (100% rhythm)',
-            kind: 'song-speed',
-            songTitle: 'Creeping Death',
-            targetSpeedPct: 100,
-            effortHours: 10,
-          },
-          {
-            id: 'g-p4-set',
-            label: 'Recorded 4-song thrash audition set back-to-back',
-            kind: 'manual',
-            completed: false,
-            effortHours: 6,
-          },
-        ],
-      },
-    ],
+    id: `phase-${suffix}`,
+    title: cleanTitle,
+    targetWeeks: Math.max(1, Math.min(52, Math.round(targetWeeks))),
+    gates: [],
   };
 }
 
-/** Creates starter section mastery plans for the Bay Area Thrash curriculum queue. */
-export function createDefaultThrashSectionPlans(
-  nowIso = new Date().toISOString(),
-): Record<string, SongSectionPlan> {
-  const mk = (
-    id: string,
-    songTitle: string,
-    artist: string,
-    names: readonly string[],
-  ): SongSectionPlan => ({
-    id,
-    songTitle,
-    artist,
-    instrument: 'guitar',
-    updatedAtIso: nowIso,
-    sections: names.map((name, idx) => ({
-      id: `${id}-sec-${idx + 1}`,
-      name,
-      bestCleanSpeedPct: 0,
-      updatedAtIso: nowIso,
-    })),
-  });
+/** Creates a custom roadmap gate (rhythm BPM, song speed, or manual milestone). */
+export function createRoadmapGate(input: {
+  readonly label: string;
+  readonly kind: RoadmapGateKind;
+  readonly exerciseId?: string;
+  readonly patternId?: string;
+  readonly targetBpm?: number;
+  readonly minAccuracyPct?: number;
+  readonly songTitle?: string;
+  readonly targetSpeedPct?: number;
+  readonly requireVerifiedTake?: boolean;
+  readonly effortHours?: number;
+}): RoadmapGate {
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const effortHours =
+    typeof input.effortHours === 'number' && Number.isFinite(input.effortHours) && input.effortHours > 0
+      ? Math.min(100, Math.round(input.effortHours * 10) / 10)
+      : 4;
+  return {
+    id: `gate-${suffix}`,
+    label: input.label.trim().slice(0, 140),
+    kind: input.kind,
+    ...(input.kind === 'exercise-bpm'
+      ? {
+          exerciseId: input.exerciseId ?? 'gallop-sync',
+          ...(input.patternId ? { patternId: input.patternId } : {}),
+          targetBpm: Math.round(Math.max(40, Math.min(300, input.targetBpm ?? 140))),
+          ...(typeof input.minAccuracyPct === 'number'
+            ? { minAccuracyPct: Math.round(Math.max(0, Math.min(100, input.minAccuracyPct))) }
+            : {}),
+        }
+      : {}),
+    ...(input.kind === 'song-speed'
+      ? {
+          songTitle: (input.songTitle ?? input.label).trim().slice(0, 120),
+          targetSpeedPct: Math.round(Math.max(30, Math.min(150, input.targetSpeedPct ?? 100))),
+          ...(input.requireVerifiedTake ? { requireVerifiedTake: true } : {}),
+        }
+      : {}),
+    ...(input.kind === 'manual' ? { completed: false } : {}),
+    effortHours,
+  };
+}
 
-  const plans = [
-    mk('plan-the-trooper', 'The Trooper', 'Iron Maiden', [
-      'Intro Riff',
-      'Main Theme (Trills)',
-      'Transition Chords',
-      'Verse Gallop',
-      'Chorus Riff',
-      'Solo Rhythm Backing',
-      'Solo 1 (Adrian)',
-      'Solo 2 (Dave)',
-    ]),
-    mk('plan-seek-and-destroy', 'Seek & Destroy', 'Metallica', [
-      'Main Riff',
-      'Verse',
-      'Chorus',
-      'Fast Bridge',
-      'Outro',
-    ]),
-    mk('plan-practice-what-you-preach', 'Practice What You Preach', 'Testament', [
-      'Intro & Main Riff',
-      'Verse Chugs',
-      'Chorus',
-      'Bridge / Interlude',
-      'Solo Backing',
-    ]),
-    mk('plan-over-the-wall', 'Over the Wall', 'Testament', [
-      'Intro Harmony',
-      'Main Alt-Pick Riff',
-      'Verse',
-      'Chorus',
-      'Bridge & Outro',
-    ]),
-    mk('plan-ride-the-lightning', 'Ride the Lightning', 'Metallica', [
-      'Intro & Main Riff',
-      'Verse',
-      'Chorus',
-      'Spider-Chord Bridge',
-      'Harmony Interlude',
-    ]),
-    mk('plan-creeping-death', 'Creeping Death', 'Metallica', [
-      'Intro & Main Downpick Riff',
-      'Verse',
-      'Chorus',
-      'Die Bridge',
-      'Outro',
-    ]),
-  ];
-  return Object.fromEntries(plans.map((p) => [p.id, p]));
+/** Creates a user-defined PracticeRoadmap with an initial phase and focus budget. */
+export function createCustomRoadmap(options: {
+  readonly title: string;
+  readonly instrument: InstrumentFamily;
+  readonly firstPhaseTitle?: string;
+  readonly budget?: Partial<RoadmapCategoryBudget>;
+  readonly nowIso?: string;
+}): PracticeRoadmap {
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const clampPct = (v: number | undefined, fb: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.max(0, Math.min(100, v))) : fb;
+  const firstPhase = createRoadmapPhase(options.firstPhaseTitle?.trim() || 'Phase 1');
+  return {
+    id: `roadmap-${suffix}`,
+    title: options.title.trim().slice(0, 120) || 'Practice Roadmap',
+    instrument: options.instrument,
+    createdAtIso: nowIso,
+    updatedAtIso: nowIso,
+    phases: [firstPhase],
+    budget: {
+      rhythmMinPct: clampPct(options.budget?.rhythmMinPct, DEFAULT_ROADMAP_BUDGET.rhythmMinPct),
+      songsMinPct: clampPct(options.budget?.songsMinPct, DEFAULT_ROADMAP_BUDGET.songsMinPct),
+      fretboardMaxPct: clampPct(options.budget?.fretboardMaxPct, DEFAULT_ROADMAP_BUDGET.fretboardMaxPct),
+      leadMinPct: clampPct(options.budget?.leadMinPct, DEFAULT_ROADMAP_BUDGET.leadMinPct),
+    },
+  };
 }
 
 function matchesInstrument(
@@ -671,10 +508,10 @@ export function normalizePracticeRoadmaps(raw: unknown): PracticeRoadmap[] | und
       updatedAtIso: typeof r.updatedAtIso === 'string' ? r.updatedAtIso : '',
       phases,
       budget: {
-        rhythmMinPct: clampPct(bRaw.rhythmMinPct, DEFAULT_THRASH_BUDGET.rhythmMinPct),
-        songsMinPct: clampPct(bRaw.songsMinPct, DEFAULT_THRASH_BUDGET.songsMinPct),
-        fretboardMaxPct: clampPct(bRaw.fretboardMaxPct, DEFAULT_THRASH_BUDGET.fretboardMaxPct),
-        leadMinPct: clampPct(bRaw.leadMinPct, DEFAULT_THRASH_BUDGET.leadMinPct),
+        rhythmMinPct: clampPct(bRaw.rhythmMinPct, DEFAULT_ROADMAP_BUDGET.rhythmMinPct),
+        songsMinPct: clampPct(bRaw.songsMinPct, DEFAULT_ROADMAP_BUDGET.songsMinPct),
+        fretboardMaxPct: clampPct(bRaw.fretboardMaxPct, DEFAULT_ROADMAP_BUDGET.fretboardMaxPct),
+        leadMinPct: clampPct(bRaw.leadMinPct, DEFAULT_ROADMAP_BUDGET.leadMinPct),
       },
     });
   }

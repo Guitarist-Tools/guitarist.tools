@@ -1,10 +1,6 @@
 import { memo, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  createDefaultThrashSectionPlans,
-  type SongSectionItem,
-  type SongSectionPlan,
-} from '../../domain/roadmap';
+import type { SongSectionItem, SongSectionPlan } from '../../domain/roadmap';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { Badge, Button, Card } from '../ui/Primitives';
@@ -33,13 +29,6 @@ export const SongSectionMatrix = memo(function SongSectionMatrix() {
 
   const activePlan =
     plans.find((p) => p.id === selectedPlanId) ?? plans[0] ?? null;
-
-  const handleLoadStarter = () => {
-    const starter = createDefaultThrashSectionPlans();
-    for (const plan of Object.values(starter)) {
-      upsertSongSectionPlan(plan);
-    }
-  };
 
   const handleAddSong = () => {
     const title = newSongTitle.trim();
@@ -127,9 +116,6 @@ export const SongSectionMatrix = memo(function SongSectionMatrix() {
       {plans.length === 0 ? (
         <div className={styles.emptyBox}>
           <p>{t('sectionMatrix.emptyBody')}</p>
-          <Button variant="primary" size="sm" icon="playlist_add" onClick={handleLoadStarter}>
-            {t('sectionMatrix.loadThrashStarter')}
-          </Button>
         </div>
       ) : (
         <>

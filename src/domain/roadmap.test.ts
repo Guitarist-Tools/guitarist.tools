@@ -1,79 +1,144 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createDefaultThrashSectionPlans,
-  createThrashBandRoadmap,
+  createCustomRoadmap,
+  createRoadmapGate,
+  createRoadmapPhase,
   evaluateRoadmap,
   normalizePracticeRoadmaps,
   normalizeSongSectionPlans,
+  type PracticeRoadmap,
+  type SongSectionPlan,
 } from './roadmap';
 
-describe('roadmap evaluation & normalization', () => {
-  it('evaluates exercise-bpm and song-speed gates while ignoring other instruments', () => {
-    const roadmap = createThrashBandRoadmap('2026-12-28T00:00:00.000Z');
-    const result = evaluateRoadmap(
+function makeSampleRoadmap(nowIso: string): PracticeRoadmap {
+  const base = createCustomRoadmap({
+    title: 'Live Rhythm Readiness',
+    instrument: 'guitar',
+    firstPhaseTitle: 'Phase 1: Core Pocket',
+    nowIso,
+  });
+  const phase1 = {
+    ...base.phases[0]!,
+    gates: [
+      createRoadmapGate({
+        label: 'Gallop 150 BPM (>= 90%)',
+        kind: 'exercise-bpm',
+        exerciseId: 'gallop-sync',
+        patternId: 'gallop',
+        targetBpm: 150,
+        minAccuracyPct: 90,
+        effortHours: 4,
+      }),
+      createRoadmapGate({
+        label: 'Song A (100% rhythm)',
+        kind: 'song-speed',
+        songTitle: 'Song A',
+        targetSpeedPct: 100,
+        effortHours: 4,
+      }),
+    ],
+  };
+  const phase2 = {
+    ...createRoadmapPhase('Phase 2: Speed & Tightness', 3),
+    gates: [
+      createRoadmapGate({
+        label: 'Downpicking 170 BPM (>= 88%)',
+        kind: 'exercise-bpm',
+        exerciseId: 'gallop-sync',
+        patternId: 'downpicking',
+        targetBpm: 170,
+        minAccuracyPct: 88,
+        effortHours: 6,
+      }),
+      createRoadmapGate({
+        label: 'Record clean full take',
+        kind: 'manual',
+        effortHours: 3,
+      }),
+    ],
+  };
+  return { ...base, phases: [phase1, phase2] };
+}
+
+function makeSampleSectionPlans(nowIso: string): Record<string, SongSectionPlan> {
+  return {
+    'plan-song-a': {
+      id: 'plan-song-a',
+      songTitle: 'Song A',
+      artist: 'Artist A',
+      instrument: 'guitar',
+      updatedAtIso: nowIso,
+      sections: [
+        { id: 'sec-1', name: 'Main Riff', bestCleanSpeedPct: 100, updatedAtIso: nowIso },
+        { id: 'sec-2', name: 'Verse', bestCleanSpeedPct: 100, updatedAtIso: nowIso },
+      ],
+    },
+  };
+}
+
+describe('roadmap evaluation and normalization', () => {
+  it('auto-evaluates exercise BPM gates and song speed gates scoped by instrument', () => {
+    const now = '2026-12-28T00:00:00.000Z';
+    const roadmap = makeSampleRoadmap(now);
+    const evaluated = evaluateRoadmap(
       roadmap,
       {
         practiceActivities: [
           {
-            id: 'a1',
+            id: 'act-1',
             source: 'exercise',
             category: 'rhythm',
             itemId: 'exercise:gallop-sync:gallop',
             title: 'Gallop',
             exerciseType: 'gallop-sync',
             instrument: 'guitar',
-            startedAtIso: '2026-12-27T10:00:00.000Z',
-            endedAtIso: '2026-12-27T10:15:00.000Z',
-            durationSec: 900,
-            metrics: { bpm: 152, peakBpm: 152, accuracyPct: 91 },
+            startedAtIso: '2026-12-27T18:00:00.000Z',
+            endedAtIso: '2026-12-27T18:30:00.000Z',
+            durationSec: 1800,
+            metrics: { peakBpm: 155, accuracyPct: 92 },
           },
           {
-            id: 'a-bass',
+            id: 'act-bass-ignored',
             source: 'exercise',
             category: 'rhythm',
             itemId: 'exercise:gallop-sync:downpicking',
             title: 'Downpicking',
             exerciseType: 'gallop-sync',
             instrument: 'bass',
-            startedAtIso: '2026-12-27T11:00:00.000Z',
-            endedAtIso: '2026-12-27T11:20:00.000Z',
+            startedAtIso: '2026-12-27T19:00:00.000Z',
+            endedAtIso: '2026-12-27T19:20:00.000Z',
             durationSec: 1200,
-            metrics: { bpm: 200, peakBpm: 200, accuracyPct: 95 },
-          },
-          {
-            id: 'a-song',
-            source: 'song',
-            category: 'songs',
-            itemId: 'song:seek',
-            title: 'Seek & Destroy',
-            instrument: 'guitar',
-            startedAtIso: '2026-12-28T10:00:00.000Z',
-            endedAtIso: '2026-12-28T10:20:00.000Z',
-            durationSec: 1200,
-            metrics: { speedPct: 100 },
+            metrics: { peakBpm: 200, accuracyPct: 98 },
           },
         ],
         bpmLogs: [],
         songProgress: {},
-        songSectionPlans: createDefaultThrashSectionPlans('2026-12-28T00:00:00.000Z'),
+        songSectionPlans: makeSampleSectionPlans(now),
       },
-      '2026-12-28T12:00:00.000Z',
+      now,
     );
 
-    const p1 = result.phases[0]!;
-    expect(p1.gates.find((g) => g.gate.id === 'g-p1-gallop')?.passed).toBe(true);
-    expect(p1.gates.find((g) => g.gate.id === 'g-p1-downpick')?.passed).toBe(false);
-    expect(p1.gates.find((g) => g.gate.id === 'g-p1-seek')?.passed).toBe(true);
-    expect(result.weakestOpenGate).not.toBeNull();
+    const p1 = evaluated.phases[0]!;
+    expect(p1.gates[0]!.passed).toBe(true);
+    expect(p1.gates[1]!.passed).toBe(true);
+    expect(p1.isComplete).toBe(true);
+    // Bass telemetry must not satisfy the guitar downpicking gate in Phase 2.
+    expect(evaluated.phases[1]!.gates[0]!.passed).toBe(false);
+    expect(evaluated.activePhaseIndex).toBe(1);
+    expect(evaluated.projectedWeeksRemaining).toBeNull();
   });
 
-  it('round-trips roadmaps and song section plans through normalizers', () => {
-    const roadmap = createThrashBandRoadmap('2026-12-28T00:00:00.000Z');
-    const plans = createDefaultThrashSectionPlans('2026-12-28T00:00:00.000Z');
-    const normR = normalizePracticeRoadmaps([roadmap]);
-    const normP = normalizeSongSectionPlans(plans);
-    expect(normR).toHaveLength(1);
-    expect(normR![0]!.phases.length).toBe(4);
-    expect(Object.keys(normP ?? {}).length).toBeGreaterThanOrEqual(5);
+  it('normalizes roadmaps and song section plans safely without throwing', () => {
+    const now = '2026-12-28T00:00:00.000Z';
+    const roadmap = makeSampleRoadmap(now);
+    const plans = makeSampleSectionPlans(now);
+
+    const normRms = normalizePracticeRoadmaps([roadmap, null, { bad: true }]);
+    expect(normRms).toHaveLength(1);
+    expect(normRms![0]!.phases).toHaveLength(2);
+
+    const normPlans = normalizeSongSectionPlans(plans);
+    expect(normPlans).toBeDefined();
+    expect(Object.keys(normPlans!)).toEqual(['plan-song-a']);
   });
 });

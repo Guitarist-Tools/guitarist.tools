@@ -2953,25 +2953,25 @@ mod tests {
         let local = json!({
             "version": 2,
             "practiceRoadmaps": [
-                {"id": "rm-1", "title": "Thrash v1", "updatedAtIso": "2026-12-27T10:00:00Z"}
+                {"id": "rm-1", "title": "Rhythm Goal v1", "updatedAtIso": "2026-12-27T10:00:00Z"}
             ],
             "activeRoadmapId": "rm-1",
             "activeRoadmapUpdatedAt": "2026-12-27T10:00:00Z",
             "songSectionPlans": {
-                "plan-trooper": {"id": "plan-trooper", "songTitle": "The Trooper", "updatedAtIso": "2026-12-27T10:00:00Z"}
+                "plan-song-a": {"id": "plan-song-a", "songTitle": "Song A", "updatedAtIso": "2026-12-27T10:00:00Z"}
             }
         });
         let remote = json!({
             "version": 2,
             "practiceRoadmaps": [
-                {"id": "rm-1", "title": "Thrash v2", "updatedAtIso": "2026-12-28T10:00:00Z"},
+                {"id": "rm-1", "title": "Rhythm Goal v2", "updatedAtIso": "2026-12-28T10:00:00Z"},
                 {"id": "rm-2", "title": "Lead Focus", "updatedAtIso": "2026-12-28T11:00:00Z"}
             ],
             "activeRoadmapId": "rm-2",
             "activeRoadmapUpdatedAt": "2026-12-28T12:00:00Z",
             "songSectionPlans": {
-                "plan-trooper": {"id": "plan-trooper", "songTitle": "The Trooper", "updatedAtIso": "2026-12-28T12:00:00Z"},
-                "plan-otw": {"id": "plan-otw", "songTitle": "Over the Wall", "updatedAtIso": "2026-12-28T12:00:00Z"}
+                "plan-song-a": {"id": "plan-song-a", "songTitle": "Song A", "updatedAtIso": "2026-12-28T12:00:00Z"},
+                "plan-song-b": {"id": "plan-song-b", "songTitle": "Song B", "updatedAtIso": "2026-12-28T12:00:00Z"}
             }
         });
 
@@ -2981,13 +2981,13 @@ mod tests {
             .as_array()
             .expect("roadmaps array");
         assert_eq!(rms.len(), 2);
-        assert_eq!(rms[0]["title"], json!("Thrash v2"));
+        assert_eq!(rms[0]["title"], json!("Rhythm Goal v2"));
         let plans = merged["songSectionPlans"].as_object().expect("plans obj");
         assert_eq!(plans.len(), 2);
         assert_eq!(
-            plans["plan-trooper"]["updatedAtIso"],
+            plans["plan-song-a"]["updatedAtIso"],
             json!("2026-12-28T12:00:00Z")
         );
-        assert!(plans.contains_key("plan-otw"));
+        assert!(plans.contains_key("plan-song-b"));
     }
 }

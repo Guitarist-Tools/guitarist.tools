@@ -7,10 +7,12 @@
 //!   two-way progress & statistics sync, downloads extracted songs into `<data_dir>/synced-tracks/`,
 //!   and serves them offline via a local loopback media server so Song Studio works natively.
 
+pub mod discovery;
 pub mod http;
 mod instrument;
 pub mod local_tracks;
 pub mod merge;
+pub mod peers;
 pub mod rig_assets;
 mod saved_tunings;
 pub mod server;
@@ -30,14 +32,21 @@ use tauri::{AppHandle, Emitter};
 use crate::storage::DesktopStorage;
 use crate::tracks::TracksEngineManager;
 
+use self::discovery::{DiscoveredLanPeer, discover_lan_peers as probe_lan_peers};
 use self::http::{detect_local_lan_ip, http_download_to_file, http_json_request, is_safe_segment};
 use self::local_tracks::{
     delete_synced_job, load_synced_jobs, spawn_local_tracks_server, upsert_synced_job,
 };
 use self::merge::{SyncMergeSummary, merge_practice_documents, merge_tab_libraries};
+use self::peers::{
+    PairedPeer, PairedPeerSummary, clear_all_instrument_baselines, ensure_device_id,
+    normalize_peers, peer_summaries, remove_peer, resolve_peer, sync_legacy_fields_from_primary,
+    upsert_peer,
+};
 use self::rig_assets::{
     RemoteRigSummary, RemoteRigsCatalog, RigAssetEntry, asset_filename, extract_rig_asset_ids,
-    load_rig_asset_index, summarize_remote_rigs, upsert_index_entry, upsert_rig_into_practice,
+    load_rig_asset_index, read_local_rig_asset, summarize_remote_rigs, upsert_index_entry,
+    upsert_rig_into_practice,
 };
 use self::server::{LanServerState, RemoteSongSummary, rotate_pairing_pin, spawn_lan_server};
 
@@ -52,9 +61,11 @@ static SYNC_CONFIG_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PersistedSyncConfig {
+    pub device_id: Option<String>,
     pub paired_host: Option<String>,
     pub paired_device_name: Option<String>,
     pub paired_token: Option<String>,
+    pub paired_peers: Vec<PairedPeer>,
     pub authorized_client_tokens: Vec<String>,
     pub paired_clients: Vec<String>,
     pub preferred_server_port: Option<u16>,
@@ -78,8 +89,10 @@ pub struct DeviceSyncStatus {
     pub server_port: Option<u16>,
     pub pairing_pin: Option<String>,
     pub pairing_uri: Option<String>,
+    pub device_id: String,
     pub device_name: String,
     pub paired_clients: Vec<String>,
+    pub paired_peers: Vec<PairedPeerSummary>,
     pub paired_host: Option<String>,
     pub paired_device_name: Option<String>,
     pub is_paired: bool,
@@ -160,9 +173,12 @@ impl DeviceSyncManager {
         Ok(url)
     }
 
-    /// Returns the current sync & pairing status for both Desktop host and Mobile client roles.
+    /// Returns the current sync & pairing status for both host and peer-client roles.
     pub fn status(&self, storage: &Arc<DesktopStorage>) -> DeviceSyncStatus {
         let mut cfg = read_sync_config(storage);
+        normalize_peers(&mut cfg);
+        let device_id = cfg.device_id.clone().unwrap_or_default();
+        let paired_peers = peer_summaries(&cfg);
         let synced_song_count = load_synced_jobs(storage).len();
         let synced_tracks_api_url = self.ensure_local_tracks_server(storage).ok();
 
@@ -199,9 +215,11 @@ impl DeviceSyncManager {
             server_port,
             pairing_pin,
             pairing_uri,
+            device_id,
             device_name: default_device_name(),
             paired_clients,
-            is_paired: cfg.paired_host.is_some() && cfg.paired_token.is_some(),
+            is_paired: !paired_peers.is_empty(),
+            paired_peers,
             paired_host: cfg.paired_host,
             paired_device_name: cfg.paired_device_name,
             last_sync_iso: cfg.last_sync_iso,
@@ -260,9 +278,11 @@ impl DeviceSyncManager {
             return Ok(self.status(storage));
         }
 
+        let device_id = ensure_persisted_device_id(storage)?;
         let cfg = read_sync_config(storage);
         let preferred_port = cfg.preferred_server_port;
         let state = Arc::new(Mutex::new(LanServerState {
+            device_id,
             device_name: default_device_name(),
             active_pin: None,
             pin_expires_at: None,
@@ -348,7 +368,7 @@ impl DeviceSyncManager {
         Ok(status)
     }
 
-    /// Pairs this device (iPhone / Android / secondary device) with a Desktop server via Host + 6-digit PIN.
+    /// Pairs this device with any peer running the Guitarist Tools LAN sync server via Host + 6-digit PIN.
     pub fn pair_with_desktop(
         &self,
         storage: &Arc<DesktopStorage>,
@@ -358,7 +378,7 @@ impl DeviceSyncManager {
         let (clean_host, clean_pin) = parse_host_and_pin(host_port, pin);
         if clean_host.is_empty() {
             return Err(
-                "Enter your computer's Wi-Fi address (e.g. 192.168.1.42:51234).".to_string(),
+                "Enter the other device's Wi-Fi address (e.g. 192.168.1.42:47832).".to_string(),
             );
         }
         if clean_host.contains('/')
@@ -368,14 +388,15 @@ impl DeviceSyncManager {
                 .any(|b| b.is_ascii_whitespace() || b < 0x20 || b == 0x7f)
         {
             return Err(
-                "Enter only host:port (e.g. 192.168.1.42:51234) without paths or spaces."
+                "Enter only host:port (e.g. 192.168.1.42:47832) without paths or spaces."
                     .to_string(),
             );
         }
         if clean_pin.len() != 6 {
-            return Err("Enter the 6-digit pairing PIN shown on your computer.".to_string());
+            return Err("Enter the 6-digit pairing PIN shown on the other device.".to_string());
         }
 
+        let local_device_id = ensure_persisted_device_id(storage)?;
         let (code, resp) = http_json_request(
             &clean_host,
             "POST",
@@ -384,6 +405,7 @@ impl DeviceSyncManager {
             Some(&json!({
                 "pin": clean_pin,
                 "deviceName": default_device_name(),
+                "deviceId": local_device_id,
             })),
         )?;
         if code != 200 {
@@ -399,20 +421,54 @@ impl DeviceSyncManager {
             .and_then(Value::as_str)
             .ok_or_else(|| "Pairing response missing token".to_string())?
             .to_string();
-        let desktop_name = resp
+        let remote_device_id = resp
+            .get("deviceId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        if remote_device_id.as_deref() == Some(local_device_id.as_str()) {
+            return Err(
+                "Cannot pair a device with itself. Enter the address shown on another device."
+                    .to_string(),
+            );
+        }
+        let remote_name = resp
             .get("deviceName")
             .and_then(Value::as_str)
-            .unwrap_or("Desktop Computer")
+            .unwrap_or("Paired Device")
             .to_string();
+        let peer_id = remote_device_id.unwrap_or_else(|| clean_host.clone());
 
         update_sync_config(storage, |cfg| {
-            cfg.paired_host = Some(clean_host);
-            cfg.paired_device_name = Some(desktop_name);
-            cfg.paired_token = Some(token);
-            cfg.instrument_sync_base = None;
+            upsert_peer(
+                cfg,
+                PairedPeer {
+                    id: peer_id,
+                    device_name: remote_name,
+                    host: clean_host,
+                    token,
+                    last_sync_iso: None,
+                    instrument_sync_base: None,
+                },
+            );
         })?;
 
         Ok(self.status(storage))
+    }
+
+    /// Scans the local Wi-Fi network for nearby Guitarist Tools devices running the sync server.
+    pub fn discover_lan_peers(
+        &self,
+        storage: &Arc<DesktopStorage>,
+    ) -> Result<Vec<DiscoveredLanPeer>, String> {
+        let local_device_id = ensure_persisted_device_id(storage)?;
+        let mut cfg = read_sync_config(storage);
+        normalize_peers(&mut cfg);
+        let known_ids: HashSet<String> = cfg.paired_peers.iter().map(|p| p.id.clone()).collect();
+        let known_hosts: HashSet<String> =
+            cfg.paired_peers.iter().map(|p| p.host.clone()).collect();
+        probe_lan_peers(&local_device_id, &known_ids, &known_hosts)
     }
 
     /// Persists whether new mobile recordings should auto-sync to the paired computer on Wi-Fi.
@@ -437,43 +493,38 @@ impl DeviceSyncManager {
         update_sync_config(storage, |cfg| {
             if cfg.instrument_sync_id.is_some() != enabled {
                 cfg.instrument_sync_id = session;
-                cfg.instrument_sync_base = None;
+                clear_all_instrument_baselines(cfg);
             }
         })?;
         Ok(self.status(storage))
     }
 
-    /// Clears the saved paired computer credentials on this device.
+    /// Clears saved credentials for a single paired peer (or all outbound peers if `peer_id` is `None`).
     pub fn unpair_desktop(
         &self,
         storage: &Arc<DesktopStorage>,
+        peer_id: Option<&str>,
     ) -> Result<DeviceSyncStatus, String> {
         update_sync_config(storage, |cfg| {
-            cfg.paired_host = None;
-            cfg.paired_device_name = None;
-            cfg.paired_token = None;
-            cfg.instrument_sync_base = None;
+            remove_peer(cfg, peer_id);
         })?;
         Ok(self.status(storage))
     }
 
     /// Performs true two-way sync of `practice.json` (all statistics, sessions, routines, rigs, chords)
-    /// and `tab-library.json` (folders & tabs) with the paired computer.
+    /// and `tab-library.json` (folders & tabs) with a paired peer device.
     pub fn sync_progress_two_way(
         &self,
         app: &AppHandle,
         storage: &Arc<DesktopStorage>,
+        peer_id: Option<&str>,
     ) -> Result<TwoWaySyncResult, String> {
-        let cfg = read_sync_config(storage);
-        let host = cfg
-            .paired_host
-            .ok_or_else(|| "Pair with your computer first.".to_string())?;
-        let token = cfg
-            .paired_token
-            .ok_or_else(|| "Missing pairing token. Pair with your computer again.".to_string())?;
-        let computer_name = cfg
-            .paired_device_name
-            .unwrap_or_else(|| "Computer".to_string());
+        let mut cfg = read_sync_config(storage);
+        normalize_peers(&mut cfg);
+        let peer = resolve_peer(&cfg, peer_id)?.clone();
+        let host = peer.host.clone();
+        let token = peer.token.clone();
+        let computer_name = peer.device_name.clone();
 
         let local_practice = storage.read_practice()?.unwrap_or(Value::Null);
         let local_tabs = storage
@@ -492,7 +543,7 @@ impl DeviceSyncManager {
                 "practice": local_practice,
                 "tabLibrary": local_tabs,
                 "syncInstrumentPreferences": cfg.instrument_sync_id.is_some(),
-                "instrumentSyncBase": cfg.instrument_sync_base,
+                "instrumentSyncBase": peer.instrument_sync_base,
             })),
         )?;
         if code != 200 {
@@ -503,81 +554,45 @@ impl DeviceSyncManager {
             return Err(msg.to_string());
         }
 
-        let pushed_summary: Option<SyncMergeSummary> = resp
+        let mut pushed_summary: Option<SyncMergeSummary> = resp
             .get("summary")
             .cloned()
             .and_then(|v| serde_json::from_value(v).ok());
 
-        let mut baseline = None;
-        // Atomically re-read local disk state and merge the computer's unified state back into local
-        // while keeping this device's local UI prefs and any concurrent edits intact.
-        let (final_practice, mut local_summary) =
-            storage.with_document_lock(|| -> Result<(Value, SyncMergeSummary), String> {
-                let latest_local_practice = storage
-                    .read_practice_unlocked()?
-                    .unwrap_or_else(|| local_practice.clone());
-                let latest_local_tabs = storage
-                    .read_document_unlocked("tab-library")
-                    .ok()
-                    .flatten()
-                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                    .unwrap_or(local_tabs);
+        let (final_practice, mut local_summary, baseline) = apply_two_way_merge_response(
+            storage,
+            &peer,
+            cfg.instrument_sync_id.as_deref(),
+            &local_practice,
+            local_tabs,
+            &resp,
+        )?;
 
-                let (mut final_practice, mut local_summary) = match resp.get("practice") {
-                    Some(remote_p) if remote_p.is_object() => {
-                        merge_practice_documents(&latest_local_practice, remote_p)
-                    }
-                    _ => (latest_local_practice.clone(), SyncMergeSummary::default()),
-                };
-                let current = read_sync_config(storage);
-                if cfg.instrument_sync_id.is_some()
-                    && cfg.instrument_sync_id == current.instrument_sync_id
-                    && current.paired_token.as_ref() == Some(&token)
-                {
-                    baseline = instrument::receive(
-                        &mut final_practice,
-                        &latest_local_practice,
-                        &local_practice,
-                        &resp,
-                        &mut local_summary,
-                    );
-                }
-                let (final_tabs, added_tabs, added_folders) = match resp.get("tabLibrary") {
-                    Some(remote_t) if remote_t.is_object() => {
-                        merge_tab_libraries(&latest_local_tabs, remote_t)
-                    }
-                    _ => (latest_local_tabs, 0, 0),
-                };
-                local_summary.added_tabs = added_tabs;
-                local_summary.added_folders = added_folders;
-
-                if final_practice.is_object() {
-                    let serialized = serde_json::to_string(&final_practice)
-                        .map_err(|e| format!("Failed serializing merged practice: {e}"))?;
-                    storage.write_document_unlocked("practice", &serialized)?;
-                }
-                if final_tabs.is_object() {
-                    let serialized = serde_json::to_string(&final_tabs)
-                        .map_err(|e| format!("Failed serializing merged tab library: {e}"))?;
-                    storage.write_document_unlocked("tab-library", &serialized)?;
-                }
-                Ok((final_practice, local_summary))
-            })?;
-
-        // Pull any missing custom/TONE3000 .nam/.wav assets referenced by synced rigs (non-fatal on older hosts).
-        if let Ok(downloaded_assets) =
-            sync_missing_rig_assets(&host, &token, storage, &final_practice)
+        // Sync missing custom/TONE3000 .nam/.wav assets in both directions (non-fatal on older peers).
+        if let Ok((downloaded_assets, uploaded_assets)) =
+            sync_rig_assets_two_way(&host, &token, storage, &final_practice)
         {
             local_summary.added_rig_assets = downloaded_assets;
+            if uploaded_assets > 0 {
+                let pushed = pushed_summary.get_or_insert_with(SyncMergeSummary::default);
+                pushed.added_rig_assets = pushed.added_rig_assets.saturating_add(uploaded_assets);
+            }
         }
 
         let synced_at = now_iso_utc();
         let saved_config = update_sync_config(storage, |persisted| {
-            if persisted.paired_token.as_ref() == Some(&token) {
-                persisted.last_sync_iso = Some(synced_at.clone());
+            normalize_peers(persisted);
+            if let Some(slot) = persisted
+                .paired_peers
+                .iter_mut()
+                .find(|p| p.id == peer.id && p.token == token)
+            {
+                slot.last_sync_iso = Some(synced_at.clone());
                 if persisted.instrument_sync_id == cfg.instrument_sync_id {
-                    persisted.instrument_sync_base = baseline;
+                    slot.instrument_sync_base = baseline;
                 }
+                persisted.last_sync_iso = Some(synced_at.clone());
+                sync_legacy_fields_from_primary(persisted);
             }
         });
         let _ = app.emit("sync:data-updated", &local_summary);
@@ -594,25 +609,20 @@ impl DeviceSyncManager {
         })
     }
 
-    /// Lists all completed extracted songs available on the paired computer, marking those already synced locally.
+    /// Lists all completed extracted songs available on a paired peer, marking those already available locally.
     pub fn list_remote_songs(
         &self,
         storage: &Arc<DesktopStorage>,
+        peer_id: Option<&str>,
     ) -> Result<Vec<RemoteSongSummary>, String> {
-        let cfg = read_sync_config(storage);
-        let host = cfg
-            .paired_host
-            .ok_or_else(|| "Pair with your computer first.".to_string())?;
-        let token = cfg
-            .paired_token
-            .ok_or_else(|| "Missing pairing token.".to_string())?;
+        let (host, token) = paired_credentials_for(storage, peer_id)?;
 
         let (code, resp) = http_json_request(&host, "GET", "/sync/songs", Some(&token), None)?;
         if code != 200 {
             let msg = resp
                 .get("detail")
                 .and_then(Value::as_str)
-                .unwrap_or("Could not list songs on computer");
+                .unwrap_or("Could not list songs on paired device");
             return Err(msg.to_string());
         }
 
@@ -622,8 +632,10 @@ impl DeviceSyncManager {
             .into_iter()
             .filter_map(|j| j.get("id").and_then(Value::as_str).map(str::to_string))
             .collect();
+        let tracks_dir = storage.tracks_dir();
         for song in &mut songs {
-            song.synced_locally = local_ids.contains(&song.id);
+            song.synced_locally = local_ids.contains(&song.id)
+                || (is_safe_segment(&song.id) && tracks_dir.join(&song.id).join("stems").is_dir());
         }
         Ok(songs)
     }
@@ -634,17 +646,12 @@ impl DeviceSyncManager {
         app: &AppHandle,
         storage: &Arc<DesktopStorage>,
         job_id: &str,
+        peer_id: Option<&str>,
     ) -> Result<Value, String> {
         if !is_safe_segment(job_id) {
             return Err("Invalid song id".to_string());
         }
-        let cfg = read_sync_config(storage);
-        let host = cfg
-            .paired_host
-            .ok_or_else(|| "Pair with your computer first.".to_string())?;
-        let token = cfg
-            .paired_token
-            .ok_or_else(|| "Missing pairing token.".to_string())?;
+        let (host, token) = paired_credentials_for(storage, peer_id)?;
 
         let (code, manifest) = http_json_request(
             &host,
@@ -764,12 +771,13 @@ impl DeviceSyncManager {
         Ok(self.status(storage))
     }
 
-    /// Lists all user-saved rigs (including TONE3000 rigs) available on the paired computer.
+    /// Lists all user-saved rigs (including TONE3000 rigs) available on a paired peer.
     pub fn list_remote_rigs(
         &self,
         storage: &Arc<DesktopStorage>,
+        peer_id: Option<&str>,
     ) -> Result<Vec<RemoteRigSummary>, String> {
-        let (host, token) = paired_credentials(storage)?;
+        let (host, token) = paired_credentials_for(storage, peer_id)?;
         let catalog = fetch_remote_rigs_catalog(&host, &token)?;
         let local_practice = read_local_practice_value(storage);
         let local_assets = load_rig_asset_index(storage);
@@ -781,17 +789,18 @@ impl DeviceSyncManager {
     }
 
     /// Downloads one rig preset and all of its referenced custom/TONE3000 `.nam` / `.wav` assets
-    /// from the paired computer into local storage.
+    /// from a paired peer into local storage.
     pub fn download_remote_rig(
         &self,
         app: &AppHandle,
         storage: &Arc<DesktopStorage>,
         rig_id: &str,
+        peer_id: Option<&str>,
     ) -> Result<RemoteRigSummary, String> {
         if rig_id.trim().is_empty() {
             return Err("Invalid rig id".to_string());
         }
-        let (host, token) = paired_credentials(storage)?;
+        let (host, token) = paired_credentials_for(storage, peer_id)?;
         let catalog = fetch_remote_rigs_catalog(&host, &token)?;
         let target_rig = catalog
             .rigs
@@ -879,20 +888,110 @@ impl DeviceSyncManager {
     }
 }
 
-/// Reads paired host and Bearer token for LAN sync requests from mobile to desktop.
+/// Reads primary paired host and Bearer token for LAN sync requests (used by mobile recordings).
 pub fn read_paired_credentials(storage: &DesktopStorage) -> Result<(String, String), String> {
-    paired_credentials(storage)
+    paired_credentials_for(storage, None)
 }
 
-fn paired_credentials(storage: &DesktopStorage) -> Result<(String, String), String> {
-    let cfg = read_sync_config(storage);
-    let host = cfg
-        .paired_host
-        .ok_or_else(|| "Pair with your computer first.".to_string())?;
-    let token = cfg
-        .paired_token
-        .ok_or_else(|| "Missing pairing token.".to_string())?;
-    Ok((host, token))
+fn apply_two_way_merge_response(
+    storage: &DesktopStorage,
+    peer: &PairedPeer,
+    instrument_sync_id: Option<&str>,
+    local_practice: &Value,
+    local_tabs: Value,
+    resp: &Value,
+) -> Result<(Value, SyncMergeSummary, Option<Value>), String> {
+    let mut baseline = None;
+    let (final_practice, local_summary) =
+        storage.with_document_lock(|| -> Result<(Value, SyncMergeSummary), String> {
+            let latest_local_practice = storage
+                .read_practice_unlocked()?
+                .unwrap_or_else(|| local_practice.clone());
+            let latest_local_tabs = storage
+                .read_document_unlocked("tab-library")
+                .ok()
+                .flatten()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .unwrap_or(local_tabs);
+
+            let (mut final_practice, mut local_summary) = match resp.get("practice") {
+                Some(remote_p) if remote_p.is_object() => {
+                    merge_practice_documents(&latest_local_practice, remote_p)
+                }
+                _ => (latest_local_practice.clone(), SyncMergeSummary::default()),
+            };
+            let mut current = read_sync_config(storage);
+            normalize_peers(&mut current);
+            let peer_still_matches = current
+                .paired_peers
+                .iter()
+                .any(|p| p.id == peer.id && p.token == peer.token);
+            if instrument_sync_id.is_some()
+                && instrument_sync_id == current.instrument_sync_id.as_deref()
+                && peer_still_matches
+            {
+                baseline = instrument::receive(
+                    &mut final_practice,
+                    &latest_local_practice,
+                    local_practice,
+                    resp,
+                    &mut local_summary,
+                );
+            }
+            let (final_tabs, added_tabs, added_folders) = match resp.get("tabLibrary") {
+                Some(remote_t) if remote_t.is_object() => {
+                    merge_tab_libraries(&latest_local_tabs, remote_t)
+                }
+                _ => (latest_local_tabs, 0, 0),
+            };
+            local_summary.added_tabs = added_tabs;
+            local_summary.added_folders = added_folders;
+
+            if final_practice.is_object() {
+                let serialized = serde_json::to_string(&final_practice)
+                    .map_err(|e| format!("Failed serializing merged practice: {e}"))?;
+                storage.write_document_unlocked("practice", &serialized)?;
+            }
+            if final_tabs.is_object() {
+                let serialized = serde_json::to_string(&final_tabs)
+                    .map_err(|e| format!("Failed serializing merged tab library: {e}"))?;
+                storage.write_document_unlocked("tab-library", &serialized)?;
+            }
+            Ok((final_practice, local_summary))
+        })?;
+    Ok((final_practice, local_summary, baseline))
+}
+
+fn paired_credentials_for(
+    storage: &DesktopStorage,
+    peer_id: Option<&str>,
+) -> Result<(String, String), String> {
+    let mut cfg = read_sync_config(storage);
+    normalize_peers(&mut cfg);
+    let peer = resolve_peer(&cfg, peer_id)?;
+    Ok((peer.host.clone(), peer.token.clone()))
+}
+
+fn ensure_persisted_device_id(storage: &DesktopStorage) -> Result<String, String> {
+    let existing = read_sync_config(storage);
+    if let Some(id) = existing
+        .device_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Ok(id.to_string());
+    }
+    let mut generated = String::new();
+    let mut gen_err: Option<String> = None;
+    update_sync_config(storage, |cfg| match ensure_device_id(cfg) {
+        Ok(id) => generated = id,
+        Err(err) => gen_err = Some(err),
+    })?;
+    if let Some(err) = gen_err {
+        return Err(err);
+    }
+    Ok(generated)
 }
 
 fn read_local_practice_value(storage: &DesktopStorage) -> Value {
@@ -943,16 +1042,24 @@ fn download_assets_for_rig(
     Ok(downloaded)
 }
 
-fn sync_missing_rig_assets(
+const MAX_RIG_ASSET_JSON_PUSH_BYTES: u64 = 20 * 1024 * 1024;
+
+fn sync_rig_assets_two_way(
     host: &str,
     token: &str,
     storage: &DesktopStorage,
     merged_practice: &Value,
-) -> Result<usize, String> {
+) -> Result<(usize, usize), String> {
     let catalog = fetch_remote_rigs_catalog(host, token)?;
-    let local_keys: HashSet<(String, String)> = load_rig_asset_index(storage)
-        .into_iter()
-        .map(|a| (a.kind, a.id))
+    let local_assets = load_rig_asset_index(storage);
+    let local_keys: HashSet<(String, String)> = local_assets
+        .iter()
+        .map(|a| (a.kind.clone(), a.id.clone()))
+        .collect();
+    let remote_keys: HashSet<(String, String)> = catalog
+        .assets
+        .iter()
+        .map(|a| (a.kind.clone(), a.id.clone()))
         .collect();
     let mut needed: HashSet<(String, String)> = HashSet::new();
     if let Some(rigs) = merged_practice.get("savedRigs").and_then(Value::as_array) {
@@ -973,7 +1080,51 @@ fn sync_missing_rig_assets(
             downloaded += 1;
         }
     }
-    Ok(downloaded)
+
+    let mut uploaded = 0usize;
+    for local_entry in &local_assets {
+        let key = (local_entry.kind.clone(), local_entry.id.clone());
+        if !needed.contains(&key)
+            || remote_keys.contains(&key)
+            || local_entry.byte_length > MAX_RIG_ASSET_JSON_PUSH_BYTES
+        {
+            continue;
+        }
+        if upload_single_rig_asset(host, token, storage, local_entry).is_ok() {
+            uploaded += 1;
+        }
+    }
+
+    Ok((downloaded, uploaded))
+}
+
+fn upload_single_rig_asset(
+    host: &str,
+    token: &str,
+    storage: &DesktopStorage,
+    entry: &RigAssetEntry,
+) -> Result<(), String> {
+    let Some(payload) = read_local_rig_asset(storage, &entry.id, &entry.kind)? else {
+        return Err("Local rig asset missing".to_string());
+    };
+    let (code, _) = http_json_request(
+        host,
+        "POST",
+        "/sync/rig-assets",
+        Some(token),
+        Some(&json!({
+            "id": payload.entry.id,
+            "kind": payload.entry.kind,
+            "name": payload.entry.name,
+            "dataBase64": payload.data_base64,
+            "tone3000": payload.entry.tone3000,
+        })),
+    )?;
+    if code == 200 {
+        Ok(())
+    } else {
+        Err(format!("Peer rejected rig asset upload (HTTP {code})"))
+    }
 }
 
 fn download_single_rig_asset(
@@ -1341,7 +1492,7 @@ mod tests {
             read_sync_config(&storage).instrument_sync_base,
             enabled.instrument_sync_base
         );
-        manager.unpair_desktop(&storage).expect("unpair");
+        manager.unpair_desktop(&storage, None).expect("unpair");
         assert!(read_sync_config(&storage).instrument_sync_base.is_none());
         manager
             .set_sync_instrument_preferences(&storage, false)
@@ -1661,6 +1812,140 @@ mod tests {
         let loaded = read_sync_config(&storage);
         assert_eq!(loaded.authorized_client_tokens, vec!["tok-keep"]);
         assert_eq!(loaded.paired_clients, vec!["iPhone"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn spawn_mock_p2p_peer(
+        peer_storage_dir: std::path::PathBuf,
+    ) -> (u16, std::thread::JoinHandle<()>) {
+        use std::net::TcpListener;
+        use std::thread;
+
+        use super::http::{read_http_request, write_bytes_response_cors, write_json_response};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock peer");
+        let port = listener.local_addr().expect("addr").port();
+        let handle = thread::spawn(move || {
+            for step in 0..5 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let req = read_http_request(&mut stream).expect("read req");
+                match (step, req.method.as_str(), req.path.as_str()) {
+                    (0, "POST", "/sync/pair") => {
+                        let body: serde_json::Value =
+                            serde_json::from_slice(&req.body).expect("pair json");
+                        let echoed_id = body["deviceId"].as_str().unwrap_or("").to_string();
+                        write_json_response(
+                            &mut stream,
+                            200,
+                            "OK",
+                            &json!({ "token": "tok-self", "deviceId": echoed_id, "deviceName": "Self Mac" }),
+                        );
+                    }
+                    (1, "POST", "/sync/pair") => write_json_response(
+                        &mut stream,
+                        200,
+                        "OK",
+                        &json!({ "token": "tok-peer-a", "deviceId": "peer-a-id", "deviceName": "Studio Laptop" }),
+                    ),
+                    (2, "GET", "/sync/rigs") => write_json_response(
+                        &mut stream,
+                        200,
+                        "OK",
+                        &json!({
+                            "rigs": [],
+                            "assets": [{
+                                "id": "remote-ir-1",
+                                "kind": "ir",
+                                "name": "Greenback 4x12",
+                                "filename": "ir_remote-ir-1.wav",
+                                "byteLength": 12
+                            }]
+                        }),
+                    ),
+                    (3, "GET", "/sync/rig-assets/ir/remote-ir-1") => write_bytes_response_cors(
+                        &mut stream,
+                        200,
+                        "OK",
+                        "audio/wav",
+                        b"RIFF_IR_DATA",
+                        None,
+                    ),
+                    (4, "POST", "/sync/rig-assets") => {
+                        let body: serde_json::Value =
+                            serde_json::from_slice(&req.body).expect("upload json");
+                        assert_eq!(body["id"], "local-nam-1");
+                        assert_eq!(body["kind"], "nam");
+                        fs::write(peer_storage_dir.join("uploaded.txt"), b"ok")
+                            .expect("mark uploaded");
+                        write_json_response(&mut stream, 200, "OK", &json!({ "saved": true }));
+                    }
+                    other => panic!("unexpected mock peer request: {other:?}"),
+                }
+            }
+        });
+        (port, handle)
+    }
+
+    #[test]
+    fn pairs_multiple_peers_rejects_self_pairing_and_syncs_rig_assets_two_way() {
+        use super::rig_assets::{read_local_rig_asset, upsert_local_rig_asset_bytes};
+
+        let (storage, root) = make_temp_storage("gt_p2p_multi_peer");
+        let manager = DeviceSyncManager::new();
+        upsert_local_rig_asset_bytes(
+            &storage,
+            "local-nam-1",
+            "nam",
+            "Local Crunch",
+            br#"{"version":"0.5.4","weights":[]}"#,
+            None,
+        )
+        .expect("seed local nam");
+
+        let peer_storage_dir = root.join("peer_received");
+        fs::create_dir_all(&peer_storage_dir).expect("peer dir");
+        let (port, server) = spawn_mock_p2p_peer(peer_storage_dir.clone());
+        let host = format!("127.0.0.1:{port}");
+
+        let self_err = manager
+            .pair_with_desktop(&storage, &host, "123456")
+            .unwrap_err();
+        assert!(self_err.contains("itself"), "unexpected error: {self_err}");
+
+        let status = manager
+            .pair_with_desktop(&storage, &host, "123456")
+            .expect("pair peer A");
+        assert!(status.is_paired);
+        assert_eq!(status.paired_peers.len(), 1);
+        assert_eq!(status.paired_peers[0].id, "peer-a-id");
+        assert_eq!(status.paired_peers[0].device_name, "Studio Laptop");
+
+        let merged_practice = json!({
+            "savedRigs": [{
+                "id": "rig-1",
+                "board": { "nam": { "activeProfileId": "local-nam-1", "activeIrId": "remote-ir-1" } }
+            }]
+        });
+        let (downloaded, uploaded) =
+            super::sync_rig_assets_two_way(&host, "tok-peer-a", &storage, &merged_practice)
+                .expect("two-way rig assets");
+        assert_eq!(downloaded, 1);
+        assert_eq!(uploaded, 1);
+        assert!(
+            read_local_rig_asset(&storage, "remote-ir-1", "ir")
+                .expect("read downloaded ir")
+                .is_some()
+        );
+        assert!(peer_storage_dir.join("uploaded.txt").is_file());
+
+        server.join().expect("server thread");
+
+        let after_unpair = manager
+            .unpair_desktop(&storage, Some("peer-a-id"))
+            .expect("unpair peer A");
+        assert!(!after_unpair.is_paired);
+        assert_eq!(after_unpair.paired_peers, Vec::new());
+
         let _ = fs::remove_dir_all(&root);
     }
 }

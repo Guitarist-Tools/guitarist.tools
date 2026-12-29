@@ -3,6 +3,102 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+    container: device-sync-card / inline-size;
+  }
+
+  .syncSection {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
+  .sectionHeader {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .sectionCopy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-inline-size: 0;
+  }
+
+  .discoveryBlock {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-sunken);
+  }
+
+  .peerList {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .peerActions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex-wrap: wrap;
+  }
+
+  .pairedBannerActive {
+    border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--border-subtle));
+  }
+
+  .copyGroup {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .copyStatus {
+    font-size: var(--text-xs);
+    color: var(--status-success);
+    min-inline-size: 0;
+  }
+
+  .pairDisclosure {
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--surface-sunken);
+  }
+
+  .pairDisclosureSummary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: var(--control-height-md);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    color: var(--text-primary);
+    cursor: pointer;
+    list-style: none;
+    border-radius: var(--radius-md);
+  }
+
+  .pairDisclosureSummary::-webkit-details-marker {
+    display: none;
+  }
+
+  .pairDisclosureSummary:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .pairDisclosureBody {
+    padding: 0 var(--space-3) var(--space-3);
   }
 
   .header {
@@ -361,6 +457,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
+    container: device-sync-card / inline-size;
   }
 
   .songMeta {
@@ -390,6 +487,43 @@
     margin: 0;
     font-size: var(--text-xs);
     color: var(--status-danger);
+  }
+
+  @container device-sync-card (max-width: 30rem) {
+    .scopeGrid {
+      grid-template-columns: 1fr;
+      gap: 0.35rem;
+    }
+
+    .scopeItem {
+      flex-direction: row;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: var(--space-2);
+      padding: 0.45rem var(--space-3);
+    }
+
+    .scopeValue {
+      text-align: end;
+    }
+
+    .hostPanel {
+      grid-template-columns: 1fr;
+      justify-items: center;
+      text-align: center;
+    }
+
+    .formGrid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .copyGroup button,
+    .peerActions button {
+      min-block-size: var(--touch-target, 2.75rem);
+      min-inline-size: var(--touch-target, 2.75rem);
+    }
   }
 
   @media (width <= 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {

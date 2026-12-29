@@ -207,9 +207,18 @@ const syncApiMocks = vi.hoisted(() => ({
   stopDevicePairingServer: vi.fn(),
   forgetPairedClients: vi.fn(),
   pairWithDesktop: vi.fn(),
+  discoverLanPeers: vi.fn(async () => []),
   unpairDesktop: vi.fn(),
   setSyncInstrumentPreferences: vi.fn(),
   syncProgressTwoWay: vi.fn(),
+  getNormalizedPairedPeers: vi.fn((status: { pairedPeers?: unknown[]; isPaired?: boolean; pairedHost?: string | null; pairedDeviceName?: string | null; lastSyncIso?: string | null } | null) => {
+    if (!status) return [];
+    if (Array.isArray(status.pairedPeers) && status.pairedPeers.length > 0) return status.pairedPeers;
+    if (status.isPaired && status.pairedHost) {
+      return [{ id: status.pairedHost, deviceName: status.pairedDeviceName ?? status.pairedHost, host: status.pairedHost, lastSyncIso: status.lastSyncIso ?? null }];
+    }
+    return [];
+  }),
   listRemoteSongs: vi.fn(async () => []),
   listRemoteRigs: vi.fn(async () => []),
   downloadRemoteSong: vi.fn(),
@@ -853,12 +862,13 @@ describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', ()
     await flushMicrotasks();
     let tree = renderComponent(DeviceSyncCard, { forceMobileClientPreview: true });
 
-    const syncNowBtn = findAllElements(tree, (el) => typeof el.props.onClick === 'function').find(
-      (el) => el.props.children === 'sync.syncNow',
+    const pairedSection = findElement(
+      tree,
+      (el) => typeof el.props.onSyncPeer === 'function',
     )!;
-    expect(syncNowBtn).toBeTruthy();
+    expect(pairedSection).toBeTruthy();
 
-    await (syncNowBtn.props.onClick as () => Promise<void>)();
+    await (pairedSection.props.onSyncPeer as (peerId: string) => Promise<void>)('192.168.1.50:47832');
     tree = renderComponent(DeviceSyncCard, { forceMobileClientPreview: true });
 
     expect(syncApiMocks.syncProgressTwoWay).not.toHaveBeenCalled();

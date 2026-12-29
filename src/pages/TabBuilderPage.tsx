@@ -71,6 +71,7 @@ import { TabExportMenu } from '../components/tabBuilder/TabExportMenu';
 import { TrackStrip } from '../components/tabBuilder/TrackStrip';
 import { handleTabContextMenu } from '../components/tabBuilder/tabContextMenu';
 import { useTabImport } from '../components/tabs/tabImportContext';
+import { DeviceSyncTrigger } from '../components/settings/DeviceSyncTrigger';
 import { PageHeader } from '../components/ui/PageHeader';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import styles from './TabBuilderPage.module.css';
@@ -890,6 +891,7 @@ export default function TabBuilderPage() {
             </>
           ) : (
             <>
+              <DeviceSyncTrigger size="sm" />
               <Button variant="secondary" size="sm" icon="upload_file" onClick={openImport}>
                 {t('tabs.uploadTab')}
               </Button>

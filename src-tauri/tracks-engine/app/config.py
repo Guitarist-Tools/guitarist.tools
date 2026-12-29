@@ -30,9 +30,40 @@ DEMUCS_SIX_STEM_MODEL = "htdemucs_6s.yaml"
 BEAT_THIS_CHECKPOINT = "final0"
 
 
+MIN_STEM_FISSION_MPS_MEMORY_BYTES = 12 * 1024 * 1024 * 1024  # 12 GiB unified memory
+GPU_ACCELERATOR_LABELS = frozenset({"CUDA GPU", "ROCm GPU"})
+
+
 def supports_roformer_six_stem() -> bool:
     """Return False on legacy Intel macOS where audio-separator is pinned to 0.24.1."""
     return not (sys.platform == "darwin" and platform.machine() == "x86_64")
+
+
+def _total_physical_memory_bytes() -> int | None:
+    """Return host physical memory in bytes when available via POSIX sysconf."""
+    sysconf = getattr(os, "sysconf", None)
+    if sysconf is None:
+        return None
+    try:
+        page_size = int(sysconf("SC_PAGE_SIZE"))
+        phys_pages = int(sysconf("SC_PHYS_PAGES"))
+        if page_size > 0 and phys_pages > 0:
+            return page_size * phys_pages
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def supports_stem_fission() -> bool:
+    """Return True on hosts with GPU acceleration suitable for Stem Fission v1-Small."""
+    if not supports_roformer_six_stem():
+        return False
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        mem_bytes = _total_physical_memory_bytes()
+        return mem_bytes is None or mem_bytes >= MIN_STEM_FISSION_MPS_MEMORY_BYTES
+    from app.engines.torch_runtime import detect_accelerator_label
+
+    return detect_accelerator_label() in GPU_ACCELERATOR_LABELS
 
 
 @dataclass(frozen=True)

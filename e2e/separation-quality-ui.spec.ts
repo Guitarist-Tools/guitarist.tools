@@ -34,10 +34,9 @@ test.describe('Separation quality UI & tradeoffs toggletip', () => {
 
     const radioGroup = page.getByRole('radiogroup', { name: 'Separation quality' });
     const radios = radioGroup.getByRole('radio');
-    await expect(radios).toHaveCount(3);
+    await expect(radios).toHaveCount(2);
     await expect(radios.nth(0)).toHaveAttribute('value', 'fast_6stem');
-    await expect(radios.nth(1)).toHaveAttribute('value', 'ensemble');
-    await expect(radios.nth(2)).toHaveAttribute('value', 'ultra_roformer_6s');
+    await expect(radios.nth(1)).toHaveAttribute('value', 'stem_fission');
 
     const trigger = page.getByRole('button', { name: 'Explain separation quality tradeoffs' });
     const tooltip = page.getByRole('tooltip');
@@ -176,7 +175,7 @@ test.describe('Separation quality UI & tradeoffs toggletip', () => {
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText('BS-RoFormer SW', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Stem Fission + HT-Demucs', { exact: true })).toBeVisible();
     await expect(dialog.getByText('HT-Demucs', { exact: true })).toBeVisible();
 
     const trigger = dialog.getByRole('button', { name: 'Explain separation quality tradeoffs' });

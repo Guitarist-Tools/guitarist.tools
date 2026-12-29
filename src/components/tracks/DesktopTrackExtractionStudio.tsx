@@ -26,6 +26,7 @@ import {
 } from '../../tracks/songsLibraryCache';
 import { decodedStemCache } from '../../tracks/decodedStemCache';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
+import { resolveStudioSeparationMode } from '../../tracks/separationModes';
 import type {
   BeatMap,
   SeparationMode,
@@ -422,6 +423,8 @@ export function DesktopTrackExtractionStudio() {
   const hasAudioDecoder = Boolean(engineStatus?.nativeDecoderReady || engineStatus?.ffmpegReady);
   const isEngineReady = Boolean(apiBaseUrl) && hasAudioDecoder && !engineError;
   const supportsSixStemRoformer = health?.roformer_six_stem_supported !== false;
+  const supportsStemFission = health?.stem_fission_supported !== false;
+  const studioMode = resolveStudioSeparationMode(supportsStemFission, supportsSixStemRoformer);
 
   const deletingActiveJob =
     pendingDelete && pendingDelete.status !== 'completed' && pendingDelete.status !== 'failed';
@@ -620,6 +623,7 @@ export function DesktopTrackExtractionStudio() {
             isUploading={isUploading}
             isEngineReady={isEngineReady}
             supportsSixStemRoformer={supportsSixStemRoformer}
+            supportsStemFission={supportsStemFission}
             errorMessage={uploadError}
             onSubmit={(file, options) => void handleUpload(file, options)}
           />
@@ -649,11 +653,12 @@ export function DesktopTrackExtractionStudio() {
                   setReseparateInitialError(null);
                   setReseparatingJobId(job.id);
                 }}
-                supportsSixStemRoformer={supportsSixStemRoformer}
+                supportsSixStemRoformer={supportsSixStemRoformer || supportsStemFission}
+                quickUpgradeMode={studioMode}
                 onQuickUpgradeToUltra={
-                  supportsSixStemRoformer
+                  supportsStemFission || supportsSixStemRoformer
                     ? (job) => {
-                        void handleReseparateTrack(job.id, 'ultra_roformer_6s').catch((err) => {
+                        void handleReseparateTrack(job.id, studioMode).catch((err) => {
                           setReseparateInitialError(
                             err instanceof Error ? err.message : t('songs.reseparateFailed'),
                           );
@@ -703,6 +708,7 @@ export function DesktopTrackExtractionStudio() {
       <ReseparateTrackModal
         job={reseparatingJob}
         supportsSixStemRoformer={supportsSixStemRoformer}
+        supportsStemFission={supportsStemFission}
         initialError={reseparateInitialError}
         onClose={() => {
           setReseparatingJobId(null);

@@ -9,6 +9,7 @@ interface CrossoverHintBannerProps {
   readonly mode: SeparationMode;
   readonly diagnostics?: SeparationDiagnostics | null;
   readonly dismissed: boolean;
+  readonly upgradeTargetMode?: SeparationMode;
   readonly onSeekToTime: (seconds: number) => void;
   readonly onUpgradeToUltra?: () => void;
   readonly onDismiss: () => void;
@@ -23,6 +24,7 @@ export function CrossoverHintBanner({
   mode,
   diagnostics,
   dismissed,
+  upgradeTargetMode = 'stem_fission',
   onSeekToTime,
   onUpgradeToUltra,
   onDismiss,
@@ -69,7 +71,11 @@ export function CrossoverHintBanner({
             icon="auto_awesome"
             onClick={onUpgradeToUltra}
           >
-            {t('songs.reseparateUltraBtn')}
+            {t(
+              upgradeTargetMode === 'stem_fission'
+                ? 'songs.reseparateStudioBtn'
+                : 'songs.reseparateUltraBtn',
+            )}
           </Button>
         )}
         <Button variant="ghost" size="sm" onClick={onDismiss}>

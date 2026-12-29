@@ -36,6 +36,7 @@
       "tracks-engine/pyproject.toml",
       "tracks-engine/requirements.txt",
       "tracks-engine/app/**/*.py",
+      "tracks-engine/app/engines/stem_fission/LICENSE*",
       "jam-engine/requirements.txt",
       "jam-engine/app/**/*.py"
     ],

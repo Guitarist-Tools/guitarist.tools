@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.types import Receive, Scope, Send
 
-from app.config import AppSettings, supports_roformer_six_stem
+from app.config import AppSettings, supports_roformer_six_stem, supports_stem_fission
 from app.engines.beat_grid import preview_beat_grid
 from app.engines.beat_tracker import BeatTracker
 from app.engines.tab_extractor.types import ExtractionStrategy, InstrumentKind
@@ -101,6 +101,7 @@ def build_jobs_router(
             "storage_dir": str(settings.storage_dir),
             "models_cache_dir": str(settings.models_cache_dir),
             "roformer_six_stem_supported": supports_roformer_six_stem(),
+            "stem_fission_supported": supports_stem_fission(),
         }
 
     @router.get("/jobs", response_model=list[JobRecord])

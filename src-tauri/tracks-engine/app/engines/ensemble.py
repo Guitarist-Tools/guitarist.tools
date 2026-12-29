@@ -7,9 +7,18 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.config import BS_ROFORMER_SIX_STEM_MODEL, supports_roformer_six_stem
+from app.config import (
+    BS_ROFORMER_SIX_STEM_MODEL,
+    supports_roformer_six_stem,
+    supports_stem_fission,
+)
 from app.engines.base import ProgressCallback, ProgressDetail
 from app.engines.guitar_splitter import split_guitar_wav
+from app.engines.stem_fission_hybrid import (
+    STEM_FISSION_MODEL_LABEL,
+    apply_ratio_mask_split,
+    run_stem_fission_stage,
+)
 from app.engines.progress_capture import (
     TqdmProgressTick,
     capture_tqdm_progress,
@@ -73,6 +82,7 @@ class OpenSourceEnsembleSeparator:
     """Multi-mode open-source stem separator powered by audio-separator.
 
     Modes:
+      - STEM_FISSION: Stem Fission v1-Small 4-stem -> masked HT-Demucs 6-stem on `other`.
       - ENSEMBLE: MDX-Net HQ4 vocal/instrumental split -> HT-Demucs 6-stem.
       - FAST_SIX_STEM: Single-pass HT-Demucs 6-stem.
       - ULTRA_ROFORMER: BS-RoFormer vocal/instrumental split -> HT-Demucs 6-stem.
@@ -152,6 +162,22 @@ class OpenSourceEnsembleSeparator:
                 "Choose Ultra BS-RoFormer, Studio Ensemble, or Fast 6-Stem instead."
             )
 
+        if mode is SeparationMode.STEM_FISSION:
+            if supports_stem_fission():
+                return self._run_stem_fission_hybrid_pipeline(
+                    source_wav, raw_dir, demucs_stage, on_progress
+                )
+            if supports_roformer_six_stem():
+                return self._run_single_stage_six_stem(
+                    source_wav, raw_dir, roformer_sw_stage, on_progress
+                )
+            return self._run_two_stage_pipeline(
+                source_wav,
+                raw_dir,
+                vocal_stage=mdx_vocal_stage,
+                instrument_stage=demucs_stage,
+                on_progress=on_progress,
+            )
         if mode is SeparationMode.FAST_SIX_STEM:
             return self._run_single_stage_six_stem(
                 source_wav,
@@ -261,6 +287,71 @@ class OpenSourceEnsembleSeparator:
         for stem_id in ("drums", "bass", "guitar", "piano", "other"):
             if stem_id in instrument_outputs:
                 merged[stem_id] = instrument_outputs[stem_id]
+        return merged
+
+    def _run_stem_fission_hybrid_pipeline(
+        self,
+        source_wav: Path,
+        raw_dir: Path,
+        demucs_stage: _StageConfig,
+        on_progress: ProgressCallback,
+    ) -> dict[str, Path]:
+        stage1_msg = f"Separating vocals, drums, bass, and instruments with {STEM_FISSION_MODEL_LABEL}..."
+        sf_outputs = run_stem_fission_stage(
+            source_wav=source_wav,
+            output_dir=raw_dir / "stage1_stem_fission",
+            models_cache_dir=self._models_cache_dir,
+            stage_status=JobStatus.SEPARATING_VOCALS,
+            stage_message=stage1_msg,
+            progress_start=20,
+            progress_end=58,
+            on_progress=on_progress,
+        )
+        other_path = sf_outputs.get("other")
+        if other_path is None:
+            raise SeparationError(
+                f"{STEM_FISSION_MODEL_LABEL} did not produce expected 'other' stem."
+            )
+
+        stage2_msg = "Refining guitar, piano, and other stems with masked HT-Demucs 6-stem..."
+        demucs_outputs = self._run_audio_separator(
+            input_path=other_path,
+            output_dir=raw_dir / "stage2_demucs_other",
+            model_filename=demucs_stage.model_filename,
+            model_label=demucs_stage.model_label,
+            stage_status=JobStatus.SEPARATING_INSTRUMENTS,
+            stage_message=stage2_msg,
+            progress_start=60,
+            progress_end=74,
+            use_autocast=False,
+            on_progress=on_progress,
+        )
+        d_guitar = demucs_outputs.get("guitar")
+        d_piano = demucs_outputs.get("piano")
+        d_other = demucs_outputs.get("other")
+        if d_guitar is None or d_piano is None or d_other is None:
+            raise SeparationError(
+                f"Model '{demucs_stage.model_filename}' did not produce expected guitar/piano/other stems."
+            )
+
+        masked = apply_ratio_mask_split(
+            source_other_wav=other_path,
+            demucs_guitar_wav=d_guitar,
+            demucs_piano_wav=d_piano,
+            demucs_other_wav=d_other,
+            output_dir=raw_dir / "stage2_masked_other",
+        )
+        on_progress(
+            JobStatus.SEPARATING_INSTRUMENTS,
+            76,
+            stage2_msg,
+            ProgressDetail(stage_progress=100, stage_detail="Guitar, piano, and other stems refined"),
+        )
+        merged: dict[str, Path] = {}
+        for stem_id in ("vocals", "drums", "bass"):
+            if stem_id in sf_outputs:
+                merged[stem_id] = sf_outputs[stem_id]
+        merged.update(masked)
         return merged
 
     def _run_single_stage_six_stem(

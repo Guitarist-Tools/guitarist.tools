@@ -14,6 +14,7 @@ class SeparationMode(StrEnum):
 
     ENSEMBLE = "ensemble"
     FAST_SIX_STEM = "fast_6stem"
+    STEM_FISSION = "stem_fission"
     ULTRA_ROFORMER = "ultra_roformer"
     ULTRA_ROFORMER_SIX_STEM = "ultra_roformer_6s"
     MAX_ROFORMER_ENSEMBLE = "max_roformer_ensemble"

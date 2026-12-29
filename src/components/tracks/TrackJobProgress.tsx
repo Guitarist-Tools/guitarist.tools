@@ -55,6 +55,20 @@ const STATUS_RANK: Record<JobStatus, number> = {
   failed: -1,
 };
 
+function buildPipelineSteps(mode: TrackJobRecord['mode']): readonly PipelineStepSpec[] {
+  if (mode === 'stem_fission') {
+    return [
+      { status: 'extracting_audio', labelKey: 'songs.stepExtractAudio' },
+      { status: 'separating_vocals', labelKey: 'songs.stepStemFission' },
+      { status: 'separating_instruments', labelKey: 'songs.stepGuitarPianoRefinement' },
+      { status: 'splitting_guitar', labelKey: 'songs.stepSplitGuitar' },
+      { status: 'encoding_stems', labelKey: 'songs.stepEncode' },
+      { status: 'analyzing_beats', labelKey: 'songs.stepBeatMap' },
+    ];
+  }
+  return PIPELINE_STEPS;
+}
+
 function modeLabel(mode: TrackJobRecord['mode'], t: TranslateFn): string {
   return t(getSeparationModeLabelKey(mode));
 }
@@ -192,7 +206,7 @@ export function TrackJobProgress({
   const isActiveJob = job.status !== 'completed' && !isFailed;
   const nowMs = useLiveClock(isActiveJob);
 
-  const visibleSteps = PIPELINE_STEPS.filter((step) => {
+  const visibleSteps = buildPipelineSteps(job.mode).filter((step) => {
     if (step.status === 'separating_vocals' && isSinglePassSeparationMode(job.mode)) return false;
     if (step.status === 'splitting_guitar' && !job.split_guitar) return false;
     return true;
@@ -285,7 +299,7 @@ export function TrackJobProgress({
 
             {isHeavyRoformerStageActive && (
               <p className={styles.stageHint}>
-                {t('songs.roformerChunkHint')}
+                {t(job.mode === 'stem_fission' ? 'songs.stemFissionChunkHint' : 'songs.roformerChunkHint')}
               </p>
             )}
 

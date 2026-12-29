@@ -248,6 +248,8 @@ export async function installDesktopHarness(
           beat_model: 'final0',
           storage_dir: '/Users/test/GuitaristTools/tracks',
           models_cache_dir: '/Users/test/GuitaristTools/models_cache',
+          roformer_six_stem_supported: true,
+          stem_fission_supported: true,
         }),
       });
       return;

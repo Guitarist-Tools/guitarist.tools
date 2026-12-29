@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { exerciseTab } from '../../domain/exerciseLibrary';
 import { EXERCISE_LABEL_KEYS, INTERACTIVE_EXERCISES } from '../../domain/exercisesCatalog';
 import type { InstrumentFamily } from '../../domain/modes/types';
@@ -23,10 +25,19 @@ import { PracticeVolumeChart } from './PracticeVolumeChart';
 import styles from '../../pages/StatisticsPage.module.css';
 import studyStyles from './AdvancedStatistics.module.css';
 
+const RoadmapTab = lazyWithRetry(
+  () => import('./RoadmapTab').then((mod) => ({ default: mod.RoadmapTab })),
+  'stats-roadmap-adv',
+);
+
 type Filter = 'all' | 'exercise' | 'repertoire' | 'workout' | 'analysis';
 
 export default function AdvancedStatistics({ instrument }: { instrument: InstrumentFamily }) {
   const { locale, t } = useI18n();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [viewMode, setViewMode] = useState<'analytics' | 'roadmap'>(() =>
+    searchParams.get('tab') === 'roadmap' ? 'roadmap' : 'analytics',
+  );
   const { data, deletePracticeActivity, upsertPracticeActivity } = usePractice();
   const [range, setRange] = useState<StatsTimeRange>('30d');
   const [family, setFamily] = useState<StatsInstrumentFilter>(instrument);
@@ -132,6 +143,26 @@ export default function AdvancedStatistics({ instrument }: { instrument: Instrum
     <div className={styles.page}>
       <PageHeader title={t('stats.title')} subtitle={t('stats.volumeSub')} stackActionsOnPhone actions={(
         <>
+          <SegmentedControl<'analytics' | 'roadmap'>
+            ariaLabel={t('stats.tab.roadmap')}
+            value={viewMode}
+            onChange={(next) => {
+              setViewMode(next);
+              setSearchParams(
+                (prev) => {
+                  const copy = new URLSearchParams(prev);
+                  if (next === 'roadmap') copy.set('tab', 'roadmap');
+                  else copy.delete('tab');
+                  return copy;
+                },
+                { replace: true },
+              );
+            }}
+            options={[
+              { value: 'analytics', label: t('stats.tab.overview') },
+              { value: 'roadmap', label: t('stats.tab.roadmap') },
+            ]}
+          />
           {(instrument === 'bass' || feed.some((row) => row.instrument === 'bass') || data.bpmLogs.some((row) => row.instrument === 'bass')) && (
             <SegmentedControl<StatsInstrumentFilter>
               ariaLabel={t('stats.instrument.label')} value={family}
@@ -151,6 +182,12 @@ export default function AdvancedStatistics({ instrument }: { instrument: Instrum
           <DeviceSyncTrigger size="md" />
         </>
       )} />
+      {viewMode === 'roadmap' ? (
+        <Suspense fallback={null}>
+          <RoadmapTab />
+        </Suspense>
+      ) : (
+      <>
       <section aria-label={t('stats.title')} className={`${styles.statsStrip} ${studyStyles.metrics}`}>
         {stats.map(([label, value]) => (
           <div key={label} className={styles.statCell}>
@@ -266,6 +303,8 @@ export default function AdvancedStatistics({ instrument }: { instrument: Instrum
           <p className={styles.sectionSub}>{date.format(new Date(review.endedAtIso))}</p>
           <HarmonicReview summary={review.metrics.harmonicSummary} />
         </ModalDialog>
+      )}
+      </>
       )}
     </div>
   );

@@ -4,6 +4,7 @@ import { withoutProviderKeys } from '../domain/practiceNormalization';
 import { loadWebStudies, saveWebStudies } from './studyLibraryDb';
 import { organizeExercises, type OrganizationChange } from '../domain/exerciseOrganization';
 import { applyExerciseNote } from '../domain/exerciseNotes';
+import type { PracticeRoadmap, SongSectionPlan } from '../domain/roadmap';
 import type { ExerciseDefinition } from '../domain/exerciseLibrary';
 import type { ChordSequence } from '../domain/chordSequence';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -1354,6 +1355,75 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const upsertPracticeRoadmap = useCallback(
+    (roadmap: PracticeRoadmap) => {
+      const nowIso = new Date().toISOString();
+      const stamped: PracticeRoadmap = { ...roadmap, updatedAtIso: nowIso };
+      setData((prev) => {
+        const list = prev.practiceRoadmaps ?? [];
+        const idx = list.findIndex((r) => r.id === stamped.id);
+        const nextList =
+          idx >= 0 ? list.map((r, i) => (i === idx ? stamped : r)) : [stamped, ...list];
+        return {
+          ...prev,
+          practiceRoadmaps: nextList,
+          activeRoadmapId: prev.activeRoadmapId ?? stamped.id,
+          activeRoadmapUpdatedAt: prev.activeRoadmapId ? prev.activeRoadmapUpdatedAt : nowIso,
+        };
+      });
+    },
+    [],
+  );
+
+  const deletePracticeRoadmap = useCallback((roadmapId: string) => {
+    const nowIso = new Date().toISOString();
+    setData((prev) => {
+      const nextList = (prev.practiceRoadmaps ?? []).filter((r) => r.id !== roadmapId);
+      const nextActive =
+        prev.activeRoadmapId === roadmapId ? nextList[0]?.id : prev.activeRoadmapId;
+      return {
+        ...prev,
+        practiceRoadmaps: nextList.length > 0 ? nextList : undefined,
+        activeRoadmapId: nextActive,
+        activeRoadmapUpdatedAt: nowIso,
+      };
+    });
+  }, []);
+
+  const setActiveRoadmap = useCallback((roadmapId: string | undefined) => {
+    const nowIso = new Date().toISOString();
+    setData((prev) => ({
+      ...prev,
+      activeRoadmapId: roadmapId,
+      activeRoadmapUpdatedAt: nowIso,
+    }));
+  }, []);
+
+  const upsertSongSectionPlan = useCallback((plan: SongSectionPlan) => {
+    const nowIso = new Date().toISOString();
+    const stamped: SongSectionPlan = { ...plan, updatedAtIso: nowIso };
+    setData((prev) => ({
+      ...prev,
+      songSectionPlans: {
+        ...(prev.songSectionPlans ?? {}),
+        [stamped.id]: stamped,
+      },
+    }));
+  }, []);
+
+  const deleteSongSectionPlan = useCallback((planId: string) => {
+    setData((prev) => {
+      const existing = prev.songSectionPlans;
+      if (!existing || !Object.hasOwn(existing, planId)) return prev;
+      const next = { ...existing };
+      delete next[planId];
+      return {
+        ...prev,
+        songSectionPlans: Object.keys(next).length > 0 ? next : undefined,
+      };
+    });
+  }, []);
+
   const actionsValue = useMemo<PracticeActionsValue>(
     () => ({
       persistPracticeChange,
@@ -1382,6 +1452,11 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       upsertPracticeActivity,
       deletePracticeActivity,
       updateSongProgress,
+      upsertPracticeRoadmap,
+      deletePracticeRoadmap,
+      setActiveRoadmap,
+      upsertSongSectionPlan,
+      deleteSongSectionPlan,
       upsertCustomWorkout,
       deleteCustomWorkout,
       toggleRoutinePin,
@@ -1440,6 +1515,11 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       upsertPracticeActivity,
       deletePracticeActivity,
       updateSongProgress,
+      upsertPracticeRoadmap,
+      deletePracticeRoadmap,
+      setActiveRoadmap,
+      upsertSongSectionPlan,
+      deleteSongSectionPlan,
       upsertCustomWorkout,
       deleteCustomWorkout,
       toggleRoutinePin,

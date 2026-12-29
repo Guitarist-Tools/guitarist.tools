@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import {
   buildExerciseMasteryOverview,
   buildSpeedAccuracyFrontier,
@@ -71,15 +72,25 @@ import { Button, Card, SegmentedControl } from '../components/ui/Primitives';
 import { PageHeader } from '../components/ui/PageHeader';
 import styles from './StatisticsPage.module.css';
 
-type DashboardTabId = 'overview' | 'exercises' | 'repertoire' | 'workouts' | 'log';
+const RoadmapTab = lazyWithRetry(
+  () => import('../components/statistics/RoadmapTab').then((mod) => ({ default: mod.RoadmapTab })),
+  'stats-roadmap',
+);
+
+type DashboardTabId = 'overview' | 'roadmap' | 'exercises' | 'repertoire' | 'workouts' | 'log';
 
 const DASHBOARD_TABS: readonly DashboardTabId[] = [
   'overview',
+  'roadmap',
   'exercises',
   'repertoire',
   'workouts',
   'log',
 ];
+
+function parseStatsTab(raw: string | null): DashboardTabId {
+  return DASHBOARD_TABS.find((tab) => tab === raw) ?? 'overview';
+}
 
 export default function StatisticsPage() {
   const { profile, instrument } = useWorkspaceMode();
@@ -100,8 +111,34 @@ function ClassicStatisticsPage() {
   const tabButtonRefs = useRef<Partial<Record<DashboardTabId, HTMLButtonElement | null>>>({});
   const pendingTabFocusRef = useRef<DashboardTabId | null>(null);
 
+  const [searchParams, setSearchParams] = useSearchParams();
   const [timeRange, setTimeRange] = useState<StatsTimeRange>('30d');
-  const [activeTab, setActiveTab] = useState<DashboardTabId>('overview');
+  const urlTabParam = searchParams.get('tab');
+  const [activeTab, setActiveTabState] = useState<DashboardTabId>(() =>
+    parseStatsTab(urlTabParam),
+  );
+  const [prevUrlTabParam, setPrevUrlTabParam] = useState(urlTabParam);
+  if (urlTabParam !== prevUrlTabParam) {
+    setPrevUrlTabParam(urlTabParam);
+    if (urlTabParam) {
+      setActiveTabState(parseStatsTab(urlTabParam));
+    }
+  }
+  const setActiveTab = useCallback(
+    (next: DashboardTabId) => {
+      setActiveTabState(next);
+      setSearchParams(
+        (prev) => {
+          const copy = new URLSearchParams(prev);
+          if (next === 'overview') copy.delete('tab');
+          else copy.set('tab', next);
+          return copy;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
   const [drilldownState, setDrilldownState] = useState<{
     readonly itemId: string;
     readonly opener: HTMLElement | null;
@@ -508,6 +545,7 @@ function ClassicStatisticsPage() {
 
   const tabMeta: ReadonlyArray<{ id: DashboardTabId; label: string; count?: number }> = [
     { id: 'overview', label: t('stats.tab.overview') },
+    { id: 'roadmap', label: t('stats.tab.roadmap') },
     { id: 'exercises', label: t('stats.tab.exercises'), count: exerciseItems.length },
     { id: 'repertoire', label: t('stats.tab.tabsSongs'), count: repertoireItems.length },
     { id: 'workouts', label: t('stats.tab.workouts'), count: routineStats.length },
@@ -1056,6 +1094,14 @@ function ClassicStatisticsPage() {
                 onInspectItem={openItemDrilldown}
                 onOpenBuilder={() => navigate('/workouts')}
               />
+            </div>
+          )}
+
+          {activeTab === 'roadmap' && (
+            <div role="tabpanel" aria-labelledby="stats-tab-roadmap" tabIndex={-1}>
+              <Suspense fallback={null}>
+                <RoadmapTab />
+              </Suspense>
             </div>
           )}
 

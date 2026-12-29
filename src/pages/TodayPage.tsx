@@ -24,6 +24,7 @@ import { MobileActionSheet, type MobileSheetAction } from '../components/ui/Mobi
 import { MobileDisclosure } from '../components/ui/MobileDisclosure';
 import { Badge, Button, Card } from '../components/ui/Primitives';
 import { PageHeader } from '../components/ui/PageHeader';
+import { TodayGoalGuardrailsCard } from '../components/today/TodayGoalGuardrailsCard';
 import styles from './TodayPage.module.css';
 
 function RoutineBlockList({
@@ -392,6 +393,8 @@ export default function TodayPage() {
           </div>
         </Card>
       )}
+
+      <TodayGoalGuardrailsCard />
 
       {historyBody && (
         <MobileDisclosure label={t('today.routineHistory')} summaryHint={String(savedHistory.length)} icon="history">

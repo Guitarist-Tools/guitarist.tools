@@ -19,6 +19,7 @@ export interface RhythmProgressionLabels {
   readonly tightShort: string;
   readonly driftEarly: string;
   readonly driftLate: string;
+  readonly staminaDrift?: (accDelta: string, offsetDrift: string | null) => string;
 }
 
 interface RhythmProgressionCardProps {
@@ -42,7 +43,8 @@ export function RhythmProgressionCard({ progression, labels }: RhythmProgression
     (progression.accuracyDeltaPct !== null && Math.abs(progression.accuracyDeltaPct) >= 1) ||
     (progression.tightHitDeltaPct !== null && Math.abs(progression.tightHitDeltaPct) >= 1) ||
     (progression.stdDevImprovementMs !== null && Math.abs(progression.stdDevImprovementMs) >= 1) ||
-    (progression.bpmDelta !== null && Math.abs(progression.bpmDelta) >= 1);
+    (progression.bpmDelta !== null && Math.abs(progression.bpmDelta) >= 1) ||
+    progression.avgFatigueAccuracyDeltaPct !== null;
   const hasBreakdown =
     progression.noteAccuracyPct !== null ||
     progression.avgTightHitPct !== null ||
@@ -149,6 +151,30 @@ export function RhythmProgressionCard({ progression, labels }: RhythmProgression
             <Badge tone={progression.bpmDelta > 0 ? 'accent' : 'neutral'}>
               {progression.bpmDelta > 0 ? '+' : ''}
               {Math.round(progression.bpmDelta)} BPM
+            </Badge>
+          )}
+          {progression.avgFatigueAccuracyDeltaPct !== null && (
+            <Badge
+              tone={
+                progression.avgFatigueAccuracyDeltaPct <= -5
+                  ? 'warning'
+                  : progression.avgFatigueAccuracyDeltaPct >= 2
+                    ? 'success'
+                    : 'neutral'
+              }
+            >
+              {labels.staminaDrift
+                ? labels.staminaDrift(
+                    formatSignedPct(progression.avgFatigueAccuracyDeltaPct),
+                    progression.avgFatigueOffsetDriftMs !== null
+                      ? `${progression.avgFatigueOffsetDriftMs >= 0 ? '+' : ''}${progression.avgFatigueOffsetDriftMs.toFixed(1)} ms`
+                      : null,
+                  )
+                : `2nd half ${formatSignedPct(progression.avgFatigueAccuracyDeltaPct)}${
+                    progression.avgFatigueOffsetDriftMs !== null
+                      ? ` · ${progression.avgFatigueOffsetDriftMs >= 0 ? '+' : ''}${progression.avgFatigueOffsetDriftMs.toFixed(1)} ms`
+                      : ''
+                  }`}
             </Badge>
           )}
         </div>

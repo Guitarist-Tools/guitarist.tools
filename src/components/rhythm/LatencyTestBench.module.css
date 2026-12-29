@@ -188,6 +188,94 @@
     gap: var(--space-4);
   }
 
+  .manualTrimBox {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-4);
+    border-radius: var(--radius-md);
+    background: var(--surface-panel);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .manualTrimHead {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .trimReadout {
+    font-size: var(--text-md);
+    font-weight: var(--weight-bold);
+    color: var(--accent-primary);
+    white-space: nowrap;
+  }
+
+  .trimSlider {
+    appearance: none;
+    inline-size: 100%;
+    block-size: 2.25rem;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .trimSlider::-webkit-slider-runnable-track {
+    block-size: 0.4rem;
+    border-radius: var(--radius-full);
+    background: var(--surface-sunken);
+    border: 1px solid var(--border-strong);
+  }
+
+  .trimSlider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    inline-size: 1.2rem;
+    block-size: 1.2rem;
+    margin-block-start: -0.42rem;
+    border-radius: var(--radius-full);
+    background: var(--accent-primary);
+    border: 2px solid var(--surface-panel);
+  }
+
+  .trimSlider::-moz-range-track {
+    block-size: 0.4rem;
+    border-radius: var(--radius-full);
+    background: var(--surface-sunken);
+    border: 1px solid var(--border-strong);
+  }
+
+  .trimSlider::-moz-range-thumb {
+    inline-size: 1.2rem;
+    block-size: 1.2rem;
+    border-radius: var(--radius-full);
+    background: var(--accent-primary);
+    border: 2px solid var(--surface-panel);
+  }
+
+  .trimSlider:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+    border-radius: var(--radius-xs);
+  }
+
+  .trimScaleLegend {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .trimNudgeGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(5.2rem, 1fr));
+    gap: var(--space-2);
+    margin-block-start: var(--space-1);
+  }
+
   .testBox {
     display: flex;
     flex-direction: column;

@@ -5,23 +5,24 @@ import type { RegisterMetronomeTransport } from '../metronome/MetronomeDeck';
 import { fourBeatPattern, type TrainerPulsePosition } from '../../audio/trainerPulse';
 import type { MetronomeMaterial } from '../../domain/studyTypes';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { useIsPhone } from '../../hooks/useIsPhone';
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import { ExerciseIdentity, usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { GallopTelemetryTracker } from '../../domain/gallopTelemetry';
+import type { FatigueDriftSnapshot } from '../../domain/telemetryAccumulators';
 import {
   computeDebounceSec,
   computeMatchWindows,
   computeTimingStats,
   createEmptyTimingStats,
+  getPatternSlotLabel,
+  getPatternSlotsPerBar,
   getRhythmBpmId,
   getRhythmPattern,
   isTargetSlot,
   matchAttackToTarget,
   recordTimingHit,
   recordTimingMiss,
-  RHYTHM_PATTERNS,
   type HitJudgment,
   type RhythmPatternId,
   type RhythmTimingStats,
@@ -44,8 +45,9 @@ import {
   type SpeedRampState,
 } from '../../domain/speedRamp';
 import type { ClickSubdivision } from '../../audio/nativeRhythmBridge';
-import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
+import { Badge, Button, Card } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
+import { RhythmPatternSelector } from './RhythmPatternSelector';
 import { RhythmSyncCanvas, type RhythmCanvasStateRef } from './RhythmSyncCanvas';
 import { TimingTelemetryCard } from './TimingTelemetryCard';
 import styles from './RhythmSyncMonitor.module.css';
@@ -58,7 +60,6 @@ const CLICK_SUBDIVISIONS: readonly { value: ClickSubdivision; label: string }[] 
 ];
 
 const MAX_RECENT_JUDGMENTS = 32;
-const SLOTS_PER_BAR = 16;
 
 interface RhythmSyncMonitorProps {
   initialPatternId?: RhythmPatternId;
@@ -87,7 +88,7 @@ export function RhythmSyncMonitor({
     updateExercisePrefs,
   } = usePractice();
   const savedGallop = data.exercisePrefs.gallop;
-  const isPhone = useIsPhone();
+  const webLatencySliderId = useId();
   const inputSnap = useSyncExternalStore(rhythmInput.subscribe, rhythmInput.getSnapshot);
 
   const onPlayingChangeRef = useRef(onPlayingChange);
@@ -135,6 +136,7 @@ export function RhythmSyncMonitor({
   const [activeSlot, setActiveSlot] = useState<number>(-1);
   const [slotGrades, setSlotGrades] = useState<Record<number, HitJudgment['grade']>>({});
   const [sessionStats, setSessionStats] = useState<RhythmTimingStats>(createEmptyTimingStats);
+  const [fatigueDrift, setFatigueDrift] = useState<FatigueDriftSnapshot | null>(null);
   const [recentJudgments, setRecentJudgments] = useState<HitJudgment[]>([]);
   const [hintThreshold, setHintThreshold] = useState<number | null>(null);
   const showThresholdHint = hintThreshold !== null && hintThreshold === inputSnap.threshold;
@@ -163,7 +165,10 @@ export function RhythmSyncMonitor({
 
   useEffect(() => {
     patternRef.current = pattern;
-  }, [pattern]);
+    const patSlots = getPatternSlotsPerBar(pattern);
+    telemetryRef.current.setSlotsPerBar(patSlots);
+    rhythmInput.setMinDebounceSec(computeDebounceSec(bpm, patSlots));
+  }, [bpm, pattern]);
 
   useEffect(() => {
     canvasStateRef.current.threshold = inputSnap.threshold;
@@ -171,7 +176,7 @@ export function RhythmSyncMonitor({
   }, [inputSnap.threshold]);
 
   useEffect(() => {
-    rhythmInput.setMinDebounceSec(computeDebounceSec(bpm));
+    rhythmInput.setMinDebounceSec(computeDebounceSec(bpm, getPatternSlotsPerBar(patternRef.current)));
     canvasStateRef.current.bpm = bpm;
     canvasStateRef.current.barDurationSec = (60 / bpm) * 4;
     metronomeRef.current?.setTempo(bpm);
@@ -222,13 +227,14 @@ export function RhythmSyncMonitor({
     engine.halfNoteClick = clickSubdivision === '1/2';
 
     engine.onStep = (step: MetronomeStepInfo) => {
-      const ticksPerSlot = step.ticksPerBeat / 4;
+      const patSlots = getPatternSlotsPerBar(patternRef.current);
+      const ticksPerSlot = step.ticksPerBeat / (patSlots / 4);
       if (step.tick % ticksPerSlot !== 0) return;
       const slotInBar = step.tick / ticksPerSlot;
       const curState = canvasStateRef.current;
 
       // Break the active streak once any scheduled target expires past the late window unplayed
-      const { maxLateSec } = computeMatchWindows(curState.bpm);
+      const { maxLateSec } = computeMatchWindows(curState.bpm, patSlots);
       const nowAudioTime = engine.getCurrentAudioTime();
       let missedAny = false;
       for (const target of scheduledTargetsRef.current) {
@@ -352,7 +358,8 @@ export function RhythmSyncMonitor({
       const cs = canvasStateRef.current;
       if (!cs.isPlaying || cs.barDurationSec <= 0) return;
 
-      const { maxLateSec, maxEarlySec } = computeMatchWindows(cs.bpm);
+      const patSlots = getPatternSlotsPerBar(patternRef.current);
+      const { maxLateSec, maxEarlySec } = computeMatchWindows(cs.bpm, patSlots);
       const judgment = matchAttackToTarget(
         compensatedAudioTime,
         scheduledTargetsRef.current,
@@ -376,9 +383,10 @@ export function RhythmSyncMonitor({
         setSessionStats((prev) => recordTimingHit(prev, judgment));
         setRecentJudgments((prev) => [...prev.slice(-(MAX_RECENT_JUDGMENTS - 1)), judgment]);
         telemetryRef.current.onAttackMatched(judgment, cs.barDurationSec);
+        setFatigueDrift(telemetryRef.current.getFatigueDrift());
         setHintThreshold(telemetryRef.current.shouldShowThresholdHint() ? cs.threshold : null);
       } else {
-        // Flush targets that already passed maxLateSec before the next 16th-note step tick so a
+        // Flush targets that already passed maxLateSec before the next step tick so a
         // late dead-zone attack can be attributed once instead of double-penalized.
         for (const target of scheduledTargetsRef.current) {
           if (
@@ -390,7 +398,7 @@ export function RhythmSyncMonitor({
             telemetryRef.current.onTargetExpired(target);
           }
         }
-        const nearestSlot = Math.round(barFrac * SLOTS_PER_BAR) % SLOTS_PER_BAR;
+        const nearestSlot = Math.round(barFrac * patSlots) % patSlots;
         cs.markers.push({
           barFraction: barFrac,
           barIndex: cs.barIndex,
@@ -405,6 +413,7 @@ export function RhythmSyncMonitor({
           isTargetSlot(patternRef.current, nearestSlot),
           cs.barDurationSec,
         );
+        setFatigueDrift(telemetryRef.current.getFatigueDrift());
         setHintThreshold(telemetryRef.current.shouldShowThresholdHint() ? cs.threshold : null);
       }
     });
@@ -423,6 +432,7 @@ export function RhythmSyncMonitor({
       data.lastBpmByExercise[getRhythmBpmId(nextPattern, definition)] ?? nextPattern.defaultBpm;
     setBpm(nextBpm);
     setSessionStats(createEmptyTimingStats());
+    setFatigueDrift(null);
     setRecentJudgments([]);
     setHintThreshold(null);
     setSlotGrades({});
@@ -585,6 +595,7 @@ export function RhythmSyncMonitor({
     sessionKey: `${rhythmSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
     onSessionReset: () => {
       telemetryRef.current.reset(0);
+      setFatigueDrift(null);
       setHintThreshold(null);
     },
     getMetrics: () => ({
@@ -600,6 +611,7 @@ export function RhythmSyncMonitor({
 
   const handleResetTiming = useCallback(() => {
     setSessionStats(createEmptyTimingStats());
+    setFatigueDrift(null);
     setRecentJudgments([]);
     setHintThreshold(null);
     setSlotGrades({});
@@ -620,6 +632,7 @@ export function RhythmSyncMonitor({
       stats={sessionStats}
       onReset={handleResetTiming}
       thresholdHint={showThresholdHint}
+      fatigueDrift={fatigueDrift}
     />
   );
 
@@ -767,15 +780,7 @@ export function RhythmSyncMonitor({
             {pattern.subtitle && <p className={styles.patternSub}>{pattern.subtitle}</p>}
           </div>
 
-          <SegmentedControl<RhythmPatternId>
-            ariaLabel={t('rhythm.pattern')}
-            value={patternId}
-            onChange={handleSelectPattern}
-            options={RHYTHM_PATTERNS.map((p) => ({
-              value: p.id,
-              label: isPhone ? p.shortLabel.replace(/\s*\(.*\)$/, '') : p.shortLabel,
-            }))}
-          />
+          <RhythmPatternSelector value={patternId} onChange={handleSelectPattern} />
         </div>
       </Card>
 
@@ -800,18 +805,24 @@ export function RhythmSyncMonitor({
 
         <RhythmSyncCanvas pattern={pattern} stateRef={canvasStateRef} isActive={isPlaying} />
 
-        <div className={styles.stepGrid} role="group" aria-label={t('rhythm.meterStep')}>
-          {Array.from({ length: SLOTS_PER_BAR }, (_, slot) => {
+        <div
+          className={styles.stepGrid}
+          data-slots={getPatternSlotsPerBar(pattern)}
+          role="group"
+          aria-label={t('rhythm.meterStep')}
+        >
+          {Array.from({ length: getPatternSlotsPerBar(pattern) }, (_, slot) => {
+            const slotsPerBeat = getPatternSlotsPerBar(pattern) / 4;
             const isTarget = isTargetSlot(pattern, slot);
             const isCurrent = isPlaying && activeSlot === slot;
             const grade = slotGrades[slot];
-            const label = pattern.slotLabels[slot % 4] ?? '·';
+            const label = getPatternSlotLabel(pattern, slot);
             return (
               <div
                 key={slot}
                 className={[
                   styles.slotCell,
-                  slot % 4 === 0 ? styles.slotBeatStart : '',
+                  slot % slotsPerBeat === 0 ? styles.slotBeatStart : '',
                   isTarget ? styles.slotTarget : styles.slotRest,
                   isCurrent ? styles.slotNow : '',
                   grade ? styles[`grade_${grade}`] : '',
@@ -829,6 +840,60 @@ export function RhythmSyncMonitor({
       {timingCard}
 
       {metronomeCard}
+
+      <Card className={styles.controlCard}>
+        <MobileDisclosure
+          label={t('rhythm.wirelessTrimTitle')}
+          summaryHint={`${inputSnap.latencyMs > 0 ? '+' : ''}${Math.round(inputSnap.latencyMs)} ms`}
+          icon="tune"
+        >
+          <div className={styles.webCalBox}>
+            <div className={styles.webCalHead}>
+              <label htmlFor={webLatencySliderId} className={styles.cardHeading}>
+                {t('rhythm.latencyOffset')}
+              </label>
+              <span className="mono-tabular" aria-hidden="true">
+                {inputSnap.latencyMs > 0 ? '+' : ''}
+                {Math.round(inputSnap.latencyMs)} ms
+              </span>
+            </div>
+            <input
+              id={webLatencySliderId}
+              type="range"
+              min={-80}
+              max={180}
+              step={1}
+              value={Math.round(inputSnap.latencyMs)}
+              aria-valuetext={`${Math.round(inputSnap.latencyMs)} ms`}
+              className={styles.webCalSlider}
+              onChange={(e) => rhythmInput.setLatencyMs(Number(e.target.value))}
+            />
+            <div className={styles.webCalLegend} aria-hidden="true">
+              <span>← {t('rhythm.trimPoleLess')}</span>
+              <span>0 ms</span>
+              <span>{t('rhythm.trimPoleMore')} →</span>
+            </div>
+            <div className={styles.webCalNudgeGrid}>
+              {([-5, -1, 1, 5] as const).map((delta) => (
+                <Button
+                  key={delta}
+                  variant="secondary"
+                  size="sm"
+                  className="mono-tabular"
+                  onClick={() => rhythmInput.setLatencyMs(Math.round(inputSnap.latencyMs) + delta)}
+                >
+                  {delta > 0 ? `+${delta} ms` : `${delta} ms`}
+                </Button>
+              ))}
+              {inputSnap.latencyMs !== 0 && (
+                <Button variant="ghost" size="sm" onClick={() => rhythmInput.setLatencyMs(0)}>
+                  {t('common.reset')} (0 ms)
+                </Button>
+              )}
+            </div>
+          </div>
+        </MobileDisclosure>
+      </Card>
     </div>
   );
 }

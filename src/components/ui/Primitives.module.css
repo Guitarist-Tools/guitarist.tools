@@ -134,6 +134,12 @@
     border: 1px solid color-mix(in oklab, var(--status-success) 26%, transparent);
   }
 
+  .tone_warning {
+    background: var(--status-warning-soft);
+    color: var(--status-warning);
+    border: 1px solid color-mix(in oklab, var(--status-warning) 28%, transparent);
+  }
+
   .tone_danger {
     background: var(--status-danger-soft);
     color: var(--status-danger);

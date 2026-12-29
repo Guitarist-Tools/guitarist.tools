@@ -20,6 +20,7 @@ import type { ExerciseDefinition } from '../domain/exerciseLibrary';
 import type { ExercisePreferences } from '../domain/exercisePrefs';
 import type { PedalboardConfig, SavedRigPreset } from '../domain/pedalboard';
 import type { PracticeActivityEntry } from '../domain/practiceActivity';
+import type { PracticeRoadmap, SongSectionPlan } from '../domain/roadmap';
 import type {
   TrackGuitarMixPreference,
   TrackStudioPreferences,
@@ -86,6 +87,11 @@ export interface PracticeContextValue {
   upsertPracticeActivity: (entry: PracticeActivityEntry) => void;
   deletePracticeActivity: (entryId: string) => void;
   updateSongProgress: (songId: string, patch: Partial<SongProgressState>) => void;
+  upsertPracticeRoadmap: (roadmap: PracticeRoadmap) => void;
+  deletePracticeRoadmap: (roadmapId: string) => void;
+  setActiveRoadmap: (roadmapId: string | undefined) => void;
+  upsertSongSectionPlan: (plan: SongSectionPlan) => void;
+  deleteSongSectionPlan: (planId: string) => void;
   upsertCustomWorkout: (workout: Workout) => void;
   deleteCustomWorkout: (workoutId: string) => void;
   toggleRoutinePin: (workoutId: string) => void;

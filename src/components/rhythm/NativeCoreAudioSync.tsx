@@ -13,6 +13,7 @@ import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import { ExerciseIdentity, usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { deriveAudioInputConfig } from '../../domain/dspConfig';
 import { GallopTelemetryTracker } from '../../domain/gallopTelemetry';
+import type { FatigueDriftSnapshot } from '../../domain/telemetryAccumulators';
 import type { MetronomeSound } from '../../domain/types';
 import {
   BAR_CYCLE_PRESETS,
@@ -20,13 +21,14 @@ import {
   computeTimingStats,
   createEmptyTimingStats,
   getBarPhase,
+  getPatternSlotLabel,
+  getPatternSlotsPerBar,
   getRhythmBpmId,
   getRhythmPattern,
   isTargetSlot,
   matchAttackToTarget,
   recordTimingHit,
   recordTimingMiss,
-  RHYTHM_PATTERNS,
   type BarPhaseInfo,
   type HitJudgment,
   type RhythmPatternId,
@@ -40,6 +42,7 @@ import {
   hydrateNativeAudioPrefsFromDesktop,
   listNativeAudioDevices,
   loadNativeAudioPrefs,
+  runNativeLoopbackTest,
   saveNativeAudioPrefs,
   setNativeMetronomeRunning,
   startNativeAudioEngine,
@@ -48,6 +51,7 @@ import {
   subscribeNativeAudioPrefs,
   updateNativeAudioParams,
   type ClickSubdivision,
+  type HalLatencyReport,
   type NativeStepEvent,
 } from '../../audio/nativeRhythmBridge';
 import { stopAllWebMetronomes } from '../../audio/metronome';
@@ -62,8 +66,10 @@ import {
   type SpeedRampState,
 } from '../../domain/speedRamp';
 import { getExerciseStats } from '../../domain/progress';
-import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
+import { Badge, Button, Card } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
+import { LatencyTestBench } from './LatencyTestBench';
+import { RhythmPatternSelector } from './RhythmPatternSelector';
 import { RhythmSyncCanvas, type RhythmCanvasStateRef } from './RhythmSyncCanvas';
 import { TimingTelemetryCard } from './TimingTelemetryCard';
 import styles from './RhythmSyncMonitor.module.css';
@@ -149,6 +155,13 @@ export function NativeCoreAudioSync({
 
   const [engineRunning, setEngineRunning] = useState(false);
   const [engineError, setEngineError] = useState<string | null>(null);
+  const [halReport, setHalReport] = useState<HalLatencyReport | null>(null);
+  const [isClickVerifying, setIsClickVerifying] = useState(false);
+  const [clickSamplesMs, setClickSamplesMs] = useState<number[]>([]);
+  const isClickVerifyingRef = useRef(false);
+  useEffect(() => {
+    isClickVerifyingRef.current = isClickVerifying;
+  }, [isClickVerifying]);
 
   const [bpm, setBpm] = useState<number>(
     () => initialBpm ?? data.lastBpmByExercise[bpmId] ?? pattern.defaultBpm,
@@ -180,6 +193,7 @@ export function NativeCoreAudioSync({
   const [activeSlot, setActiveSlot] = useState<number>(-1);
   const [slotGrades, setSlotGrades] = useState<Record<number, HitJudgment['grade']>>({});
   const [sessionStats, setSessionStats] = useState<RhythmTimingStats>(createEmptyTimingStats);
+  const [fatigueDrift, setFatigueDrift] = useState<FatigueDriftSnapshot | null>(null);
   const [recentJudgments, setRecentJudgments] = useState<HitJudgment[]>([]);
   const [hintThreshold, setHintThreshold] = useState<number | null>(null);
   const showThresholdHint = hintThreshold !== null && hintThreshold === threshold;
@@ -245,6 +259,7 @@ export function NativeCoreAudioSync({
 
   useEffect(() => {
     patternRef.current = pattern;
+    telemetryRef.current.setSlotsPerBar(getPatternSlotsPerBar(pattern));
   }, [pattern]);
 
   useEffect(() => {
@@ -358,6 +373,7 @@ export function NativeCoreAudioSync({
         const nextPlaying = shouldAutoStart ? true : status.metronomePlaying;
         const wasPlaying = canvasStateRef.current.isPlaying;
         setEngineRunning(status.running);
+        setHalReport(status.hal ?? null);
         setIsPlaying(nextPlaying);
         canvasStateRef.current.isPlaying = nextPlaying;
         if (shouldAutoStart) {
@@ -531,7 +547,8 @@ export function NativeCoreAudioSync({
         const cs = canvasStateRef.current;
 
         // Break the active streak once any scheduled PLAY target expires past the late window unplayed
-        const { maxLateSec } = computeMatchWindows(cs.bpm);
+        const patSlots = getPatternSlotsPerBar(patternRef.current);
+        const { maxLateSec } = computeMatchWindows(cs.bpm, patSlots);
         let missedAny = false;
         for (const target of targetsRef.current) {
           if (
@@ -554,8 +571,8 @@ export function NativeCoreAudioSync({
           scheduledBarsRef.current.add(bIndex);
           const phase = getBarPhase(bIndex, cycleRef.current.playBars, cycleRef.current.restBars);
           if (phase.mode === 'rest') return;
-          const slotDur = bDur / SLOTS_PER_BAR;
-          for (let s = 0; s < SLOTS_PER_BAR; s++) {
+          const slotDur = bDur / patSlots;
+          for (let s = 0; s < patSlots; s++) {
             if (isTargetSlot(patternRef.current, s)) {
               targetsRef.current.push({
                 id: nextTargetIdRef.current++,
@@ -568,14 +585,15 @@ export function NativeCoreAudioSync({
         };
 
         // A speed ramp takes effect on the device after the downbeat that
-        // requested it. Move future targets to the new grid without regrading
-        // an already consumed slot or losing late hits on the previous one.
+        // requested it. Move future targets to the new grid via bar fractions so
+        // 12-slot triplet patterns and 16-slot patterns stay exact.
         if (cs.barDurationSec !== step.barDurationSec) {
+          const stepBarPos = step.barIndex + step.slotInBar / SLOTS_PER_BAR;
           for (const target of targetsRef.current) {
-            const ahead =
-              (target.barIndex - step.barIndex) * SLOTS_PER_BAR + target.slotInBar - step.slotInBar;
-            if (ahead >= 0) {
-              target.audioTime = step.audioTime + (ahead * step.barDurationSec) / SLOTS_PER_BAR;
+            const targetBarPos = target.barIndex + target.slotInBar / patSlots;
+            const aheadBars = targetBarPos - stepBarPos;
+            if (aheadBars >= 0) {
+              target.audioTime = step.audioTime + aheadBars * step.barDurationSec;
             }
           }
         }
@@ -638,13 +656,18 @@ export function NativeCoreAudioSync({
           step.barStartTime + step.barDurationSec,
           step.barDurationSec,
         );
-        setActiveSlot(step.slotInBar);
+        const displaySlot =
+          patSlots === 12
+            ? Math.min(11, Math.floor((step.slotInBar / SLOTS_PER_BAR) * 12))
+            : step.slotInBar;
+        setActiveSlot(displaySlot);
       },
       onAttack: (ev) => {
         const cs = canvasStateRef.current;
         if (!cs.isPlaying || cs.barDurationSec <= 0) return;
 
-        const { maxLateSec, maxEarlySec } = computeMatchWindows(cs.bpm);
+        const patSlots = getPatternSlotsPerBar(patternRef.current);
+        const { maxLateSec, maxEarlySec } = computeMatchWindows(cs.bpm, patSlots);
         const judgment = matchAttackToTarget(
           ev.audioTime,
           targetsRef.current,
@@ -656,6 +679,16 @@ export function NativeCoreAudioSync({
         const barFrac = (((elapsed / cs.barDurationSec) % 1) + 1) % 1;
 
         if (judgment) {
+          if (isClickVerifyingRef.current) {
+            setClickSamplesMs((prev) => {
+              const next = [...prev, judgment.deltaMs];
+              if (next.length >= 8) {
+                isClickVerifyingRef.current = false;
+                setIsClickVerifying(false);
+              }
+              return next.slice(0, 8);
+            });
+          }
           consumedRef.current.add(judgment.targetId);
           cs.markers.push({
             barFraction: barFrac,
@@ -674,9 +707,10 @@ export function NativeCoreAudioSync({
           setSessionStats((prev) => recordTimingHit(prev, judgment));
           setRecentJudgments((prev) => [...prev.slice(-(MAX_RECENT_JUDGMENTS - 1)), judgment]);
           telemetryRef.current.onAttackMatched(judgment, cs.barDurationSec);
+          setFatigueDrift(telemetryRef.current.getFatigueDrift());
           setHintThreshold(telemetryRef.current.shouldShowThresholdHint() ? cs.threshold : null);
         } else if (!cs.isRestBar) {
-          // Flush targets that already passed maxLateSec before the next 16th-note step tick so a
+          // Flush targets that already passed maxLateSec before the next step tick so a
           // late dead-zone attack is attributed once instead of double-penalized.
           for (const target of targetsRef.current) {
             if (
@@ -689,7 +723,7 @@ export function NativeCoreAudioSync({
             }
           }
           // Ignore stray noise or string muting during REST bars; break streak and log stray off-grid hits during PLAY bars
-          const nearestSlot = Math.round(barFrac * SLOTS_PER_BAR) % SLOTS_PER_BAR;
+          const nearestSlot = Math.round(barFrac * patSlots) % patSlots;
           cs.markers.push({ barFraction: barFrac, barIndex: cs.barIndex, grade: 'off', deltaMs: null });
           setSessionStats(recordTimingMiss);
           telemetryRef.current.onStrayAttack(
@@ -699,6 +733,7 @@ export function NativeCoreAudioSync({
             isTargetSlot(patternRef.current, nearestSlot),
             cs.barDurationSec,
           );
+          setFatigueDrift(telemetryRef.current.getFatigueDrift());
           setHintThreshold(telemetryRef.current.shouldShowThresholdHint() ? cs.threshold : null);
         }
       },
@@ -708,6 +743,7 @@ export function NativeCoreAudioSync({
         resetBarClock();
         setEngineError(null);
         setEngineRunning(status.running);
+        setHalReport(status.hal ?? null);
         setIsPlaying(status.metronomePlaying);
         canvasStateRef.current.isPlaying = status.metronomePlaying;
         if (wasPlaying !== status.metronomePlaying) {
@@ -861,6 +897,7 @@ export function NativeCoreAudioSync({
     const nextBpm = data.lastBpmByExercise[getRhythmBpmId(nextPat, definition)] ?? nextPat.defaultBpm;
     updateBpm(nextBpm, false);
     setSessionStats(createEmptyTimingStats());
+    setFatigueDrift(null);
     setRecentJudgments([]);
     setHintThreshold(null);
     setSlotGrades({});
@@ -910,6 +947,7 @@ export function NativeCoreAudioSync({
     sessionKey: `${nativeRhythmSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
     onSessionReset: () => {
       telemetryRef.current.reset(0);
+      setFatigueDrift(null);
       setHintThreshold(null);
     },
     getMetrics: () => ({
@@ -924,6 +962,7 @@ export function NativeCoreAudioSync({
 
   const handleResetTiming = useCallback(() => {
     setSessionStats(createEmptyTimingStats());
+    setFatigueDrift(null);
     setRecentJudgments([]);
     setHintThreshold(null);
     setSlotGrades({});
@@ -941,11 +980,63 @@ export function NativeCoreAudioSync({
     telemetryRef.current.resetThresholdHintWindow();
   }, []);
 
+  const handleChangeFineTrimMs = useCallback(
+    (nextMs: number) => {
+      const clamped = Math.round(Math.max(-100, Math.min(100, nextMs)) * 10) / 10;
+      updateExercisePrefs('gallop', { fineTrimMs: clamped });
+      if (engineRunning) {
+        void updateNativeAudioParams({ fineTrimMs: clamped }).catch(() => {});
+      }
+    },
+    [engineRunning, updateExercisePrefs],
+  );
+
+  const handleChangeBufferFrames = useCallback(
+    (frames: number) => {
+      setBufferFrames(frames);
+      updateExercisePrefs('gallop', { bufferFrames: frames });
+      const route = activeRouteRef.current;
+      const params = liveParamsRef.current;
+      void startCoreAudio({
+        inDev: route.inputDevice,
+        outDev: route.outputDevice,
+        buf: frames,
+        chMode: route.channelMode,
+        curBpm: params.bpm,
+        gate: params.threshold,
+        trim: params.fineTrimMs,
+        snd: params.sound,
+        accentSound: params.accentSound,
+        clickSub: params.clickSubdivision,
+        clickPulses: params.clickPulses,
+      });
+    },
+    [startCoreAudio, updateExercisePrefs],
+  );
+
+  const handleToggleClickVerify = useCallback(() => {
+    setIsClickVerifying((prev) => {
+      const next = !prev;
+      isClickVerifyingRef.current = next;
+      if (next) {
+        setClickSamplesMs([]);
+        if (!canvasStateRef.current.isPlaying) {
+          setPlayingState(true, true);
+        }
+      }
+      return next;
+    });
+  }, [setPlayingState]);
+
+  const slotsPerBar = getPatternSlotsPerBar(pattern);
+  const slotsPerBeat = slotsPerBar / 4;
+
   const timingCard = (
     <TimingTelemetryCard
       stats={sessionStats}
       onReset={handleResetTiming}
       thresholdHint={showThresholdHint}
+      fatigueDrift={fatigueDrift}
     />
   );
 
@@ -1155,15 +1246,7 @@ export function NativeCoreAudioSync({
             <h2 className={styles.patternTitle}>{pattern.title}</h2>
             {pattern.subtitle && <p className={styles.patternSub}>{pattern.subtitle}</p>}
           </div>
-          <SegmentedControl<RhythmPatternId>
-            ariaLabel={t('rhythm.pattern')}
-            value={patternId}
-            onChange={handleSelectPattern}
-            options={RHYTHM_PATTERNS.map((p) => ({
-              value: p.id,
-              label: isPhone ? p.shortLabel.replace(/\s*\(.*\)$/, '') : p.shortLabel,
-            }))}
-          />
+          <RhythmPatternSelector value={patternId} onChange={handleSelectPattern} />
         </div>
       </Card>
 
@@ -1191,7 +1274,7 @@ export function NativeCoreAudioSync({
                   {!isPlaying
                     ? 'IDLE'
                     : barPhase.mode === 'rest'
-                      ? `REST · Bar ${barPhase.barInPhase}/${barPhase.phaseLength}${activeSlot >= 12 ? ' · GET READY!' : ''}`
+                      ? `REST · Bar ${barPhase.barInPhase}/${barPhase.phaseLength}${activeSlot >= Math.round(slotsPerBar * 0.75) ? ' · GET READY!' : ''}`
                       : restBars > 0
                         ? `PLAY · Bar ${barPhase.barInPhase}/${barPhase.phaseLength}`
                         : 'PLAYING'}
@@ -1215,8 +1298,13 @@ export function NativeCoreAudioSync({
 
         <RhythmSyncCanvas pattern={pattern} stateRef={canvasStateRef} isActive={isPlaying} />
 
-        <div className={styles.stepGrid} role="group" aria-label={t('rhythm.meterStep')}>
-          {Array.from({ length: SLOTS_PER_BAR }, (_, slot) => {
+        <div
+          className={styles.stepGrid}
+          data-slots={slotsPerBar}
+          role="group"
+          aria-label={t('rhythm.meterStep')}
+        >
+          {Array.from({ length: slotsPerBar }, (_, slot) => {
             const isTarget = isTargetSlot(pattern, slot);
             const isCurrent = isPlaying && activeSlot === slot;
             const grade = slotGrades[slot];
@@ -1225,7 +1313,7 @@ export function NativeCoreAudioSync({
                 key={slot}
                 className={[
                   styles.slotCell,
-                  slot % 4 === 0 ? styles.slotBeatStart : '',
+                  slot % slotsPerBeat === 0 ? styles.slotBeatStart : '',
                   isTarget ? styles.slotTarget : styles.slotRest,
                   isCurrent ? styles.slotNow : '',
                   grade ? styles[`grade_${grade}`] : '',
@@ -1233,7 +1321,7 @@ export function NativeCoreAudioSync({
                   .filter(Boolean)
                   .join(' ')}
               >
-                <span className="mono-tabular">{pattern.slotLabels[slot % 4] ?? '·'}</span>
+                <span className="mono-tabular">{getPatternSlotLabel(pattern, slot)}</span>
               </div>
             );
           })}
@@ -1243,6 +1331,19 @@ export function NativeCoreAudioSync({
       {timingCard}
 
       {metronomeCard}
+
+      <LatencyTestBench
+        hal={halReport}
+        bufferFrames={bufferFrames}
+        fineTrimMs={fineTrimMs}
+        isEngineRunning={engineRunning}
+        isClickVerifying={isClickVerifying}
+        clickSamplesMs={clickSamplesMs}
+        onChangeBufferFrames={handleChangeBufferFrames}
+        onChangeFineTrimMs={handleChangeFineTrimMs}
+        onRunLoopback={runNativeLoopbackTest}
+        onToggleClickVerify={handleToggleClickVerify}
+      />
     </div>
   );
 }

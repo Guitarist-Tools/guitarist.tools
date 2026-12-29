@@ -1,7 +1,14 @@
 import type { ExerciseDefinition } from './exerciseLibrary';
 import type { Subdivision } from './types';
 
-export type RhythmPatternId = 'gallop' | 'reverse-gallop' | 'downpicking' | 'sixteenths';
+export type RhythmPatternId =
+  | 'gallop'
+  | 'reverse-gallop'
+  | 'downpicking'
+  | 'sixteenths'
+  | 'speed-bursts'
+  | 'stop-start'
+  | 'triplets';
 
 export type TimingGrade = 'tight' | 'close' | 'off';
 
@@ -16,10 +23,16 @@ export interface RhythmPattern {
   defaultBpm: number;
   graduationBpm: number;
   subdivision: Subdivision;
-  /** Active 16th-note slots within each 4-slot beat (0 = beat, 1 = e, 2 = &, 3 = a). */
+  /** Active 16th-note (or triplet) slots within each beat (0 = beat, 1 = e/trip, 2 = &/let, 3 = a). */
   activeSlotsPerBeat: readonly number[];
-  /** Picking label for each of the 4 16th-note slots in a beat. */
-  slotLabels: readonly [string, string, string, string];
+  /** Optional bar-level active slots (0..slotsPerBar-1) when beats differ across the bar. */
+  activeSlotsInBar?: readonly number[];
+  /** Slots per 4/4 bar: 16 for 8th/16th patterns, 12 for triplet chugs. */
+  slotsPerBar?: 12 | 16;
+  /** Picking label for each slot in a beat (length 4 for 16-slot, length 3 for 12-slot). */
+  slotLabels: readonly string[];
+  /** Optional full-bar picking labels when beats differ across the bar. */
+  barSlotLabels?: readonly string[];
   coachingTip: string;
 }
 
@@ -154,7 +167,52 @@ export const RHYTHM_PATTERNS: readonly RhythmPattern[] = [
     subdivision: 4,
     activeSlotsPerBeat: [0, 1, 2, 3],
     slotLabels: ['D', 'U', 'D', 'U'],
-    coachingTip: 'Check that all four spikes per beat have equal spacing and height — zero lopsided triplet feel.',
+    coachingTip: 'Check that all four spikes per beat have equal spacing and height - zero lopsided triplet feel.',
+  },
+  {
+    id: 'speed-bursts',
+    title: 'Speed Bursts',
+    shortLabel: 'Bursts (8ths -> 16ths)',
+    subtitle: 'Two beats of driving 8th-note chugs launching into a two-beat 16th-note burst.',
+    linkedExerciseId: 'tech-speed-bursts',
+    defaultBpm: 120,
+    graduationBpm: 165,
+    subdivision: 4,
+    activeSlotsPerBeat: [0, 1, 2, 3],
+    activeSlotsInBar: [0, 2, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15],
+    slotLabels: ['D', 'U', 'D', 'U'],
+    barSlotLabels: ['D', '·', 'D', '·', 'D', '·', 'D', '·', 'D', 'U', 'D', 'U', 'D', 'U', 'D', 'U'],
+    coachingTip: 'Stay relaxed during beats 1-2 so the jump into 16ths on beat 3 snaps cleanly without rushing.',
+  },
+  {
+    id: 'stop-start',
+    title: 'Stop-Start Muting',
+    shortLabel: 'Stop-Start (Mute)',
+    subtitle: 'Two-beat gallop into a beat 3 stab and dead-silent palm-muted stop on beat 4.',
+    linkedExerciseId: 'tech-stop-start-muting',
+    defaultBpm: 130,
+    graduationBpm: 175,
+    subdivision: 4,
+    activeSlotsPerBeat: [0, 2, 3],
+    activeSlotsInBar: [0, 2, 3, 4, 6, 7, 8],
+    slotLabels: ['D', '·', 'D', 'U'],
+    barSlotLabels: ['D', '·', 'D', 'U', 'D', '·', 'D', 'U', 'D', '·', '·', '·', '·', '·', '·', '·'],
+    coachingTip: 'Kill all string ring right after beat 3 so beat 4 stays completely silent with zero stray triggers.',
+  },
+  {
+    id: 'triplets',
+    title: 'Triplet Chugs',
+    shortLabel: 'Triplets (1 trip let)',
+    subtitle: 'Three-notes-per-beat triplet chugging across 4/4 bars.',
+    linkedExerciseId: 'tech-triplet-chugs',
+    defaultBpm: 125,
+    graduationBpm: 170,
+    subdivision: 3,
+    slotsPerBar: 12,
+    activeSlotsPerBeat: [0, 1, 2],
+    slotLabels: ['D', 'U', 'D'],
+    barSlotLabels: ['D', 'U', 'D', 'U', 'D', 'U', 'D', 'U', 'D', 'U', 'D', 'U'],
+    coachingTip: 'Accent each downbeat cleanly while alternating picking direction across every triplet group.',
   },
 ];
 
@@ -169,9 +227,31 @@ export function getRhythmBpmId(pattern: RhythmPattern, definition?: Pick<Exercis
     : pattern.linkedExerciseId;
 }
 
-/** Returns true if a 16th-note slot (0..15) in a 4/4 bar is an expected hit for `pattern`. */
+/** Returns the number of bar slots for `pattern` (16 for 8ths/16ths, 12 for triplets). */
+export function getPatternSlotsPerBar(pattern: Pick<RhythmPattern, 'slotsPerBar'>): 12 | 16 {
+  return pattern.slotsPerBar === 12 ? 12 : 16;
+}
+
+/** Returns the picking/rest label for a specific bar slot index. */
+export function getPatternSlotLabel(pattern: RhythmPattern, slotInBar: number): string {
+  const slotsPerBar = getPatternSlotsPerBar(pattern);
+  const normalized = ((Math.floor(slotInBar) % slotsPerBar) + slotsPerBar) % slotsPerBar;
+  if (pattern.barSlotLabels && pattern.barSlotLabels.length === slotsPerBar) {
+    return pattern.barSlotLabels[normalized] ?? '·';
+  }
+  const slotsPerBeat = slotsPerBar / 4;
+  return pattern.slotLabels[normalized % slotsPerBeat] ?? '·';
+}
+
+/** Returns true if a bar slot (`0..slotsPerBar-1`) in a 4/4 bar is an expected hit for `pattern`. */
 export function isTargetSlot(pattern: RhythmPattern, slotInBar: number): boolean {
-  const slotInBeat = ((slotInBar % 4) + 4) % 4;
+  const slotsPerBar = getPatternSlotsPerBar(pattern);
+  const normalized = ((Math.floor(slotInBar) % slotsPerBar) + slotsPerBar) % slotsPerBar;
+  if (pattern.activeSlotsInBar) {
+    return pattern.activeSlotsInBar.includes(normalized);
+  }
+  const slotsPerBeat = slotsPerBar / 4;
+  const slotInBeat = normalized % slotsPerBeat;
   return pattern.activeSlotsPerBeat.includes(slotInBeat);
 }
 
@@ -188,18 +268,23 @@ export function gradeHitOffset(deltaMs: number): { grade: TimingGrade; direction
   };
 }
 
-/** Computes an adaptive attack debounce window (seconds) so fast 16th gallops never drop notes. */
-export function computeDebounceSec(bpm: number): number {
-  const sixteenthSec = 60 / Math.max(30, bpm) / 4;
-  return Math.max(0.032, Math.min(0.075, sixteenthSec * 0.52));
+/** Computes an adaptive attack debounce window (seconds) so fast 16th/triplet chugs never drop notes. */
+export function computeDebounceSec(bpm: number, slotsPerBar: 12 | 16 = 16): number {
+  const slotsPerBeat = slotsPerBar / 4;
+  const slotSec = 60 / Math.max(30, bpm) / slotsPerBeat;
+  return Math.max(0.032, Math.min(0.075, slotSec * 0.52));
 }
 
 /** Computes asymmetric late/early matching windows (seconds) that prevent late hits from stealing upcoming slots. */
-export function computeMatchWindows(bpm: number): { maxLateSec: number; maxEarlySec: number } {
-  const sixteenthSec = 60 / Math.max(30, bpm) / 4;
+export function computeMatchWindows(
+  bpm: number,
+  slotsPerBar: 12 | 16 = 16,
+): { maxLateSec: number; maxEarlySec: number } {
+  const slotsPerBeat = slotsPerBar / 4;
+  const slotSec = 60 / Math.max(30, bpm) / slotsPerBeat;
   return {
-    maxLateSec: Math.min(0.24, sixteenthSec * 0.72),
-    maxEarlySec: Math.min(0.12, sixteenthSec * 0.42),
+    maxLateSec: Math.min(0.24, slotSec * 0.72),
+    maxEarlySec: Math.min(0.12, slotSec * 0.42),
   };
 }
 

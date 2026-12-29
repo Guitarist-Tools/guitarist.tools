@@ -10,6 +10,7 @@ import { mergeStudies, migrateStudies, normalizeStudies, type StudyLibrary } fro
 import { refreshStudyWorkouts } from './studyWorkouts';
 import { refreshLinkedWorkouts } from './workoutSnapshots';
 import { normalizePracticeActivities } from './practiceActivity';
+import { normalizePracticeRoadmaps, normalizeSongSectionPlans } from './roadmap';
 import { normalizeTrackStudioPreferences } from './trackStudioPrefs';
 import { normalizeGuitarTuning } from './tuning';
 import { normalizeSavedTunings } from './savedTunings';
@@ -327,6 +328,17 @@ export function normalizePracticeDataWithDefaults(
     parsed.activeTodayWorkoutUpdatedAt.trim().length > 0
       ? parsed.activeTodayWorkoutUpdatedAt
       : undefined;
+  const practiceRoadmaps = normalizePracticeRoadmaps(parsed.practiceRoadmaps);
+  const songSectionPlans = normalizeSongSectionPlans(parsed.songSectionPlans);
+  const activeRoadmapId =
+    typeof parsed.activeRoadmapId === 'string' && parsed.activeRoadmapId.trim().length > 0
+      ? parsed.activeRoadmapId.trim()
+      : undefined;
+  const activeRoadmapUpdatedAt =
+    typeof parsed.activeRoadmapUpdatedAt === 'string' &&
+    parsed.activeRoadmapUpdatedAt.trim().length > 0
+      ? parsed.activeRoadmapUpdatedAt
+      : undefined;
 
   const customWorkouts = refreshLinkedWorkouts(
     Array.isArray(parsed.customWorkouts) ? normalizeStoredWorkouts(parsed.customWorkouts) : defaults.customWorkouts,
@@ -427,6 +439,12 @@ export function normalizePracticeDataWithDefaults(
       ? syncStudioSubdivision(exercisePrefs, metronomeSubdivision)
       : exercisePrefs,
     pedalboard,
+    ...(practiceRoadmaps ? { practiceRoadmaps } : { practiceRoadmaps: undefined }),
+    ...(activeRoadmapId ? { activeRoadmapId } : { activeRoadmapId: undefined }),
+    ...(activeRoadmapUpdatedAt
+      ? { activeRoadmapUpdatedAt }
+      : { activeRoadmapUpdatedAt: undefined }),
+    ...(songSectionPlans ? { songSectionPlans } : { songSectionPlans: undefined }),
   };
   return refreshStudyWorkouts(migrateStudies(withoutProviderKeys(normalized)));
 }

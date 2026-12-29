@@ -135,7 +135,14 @@ import { SyncedTabPreview } from './SyncedTabPreview';
 import { TrackArtwork } from './TrackArtwork';
 import { SongLoopBar, TrackLoopTimeline } from './TrackLoopTimeline';
 import { RecorderElapsedText, VideoRecorderPanel } from './VideoRecorderPanel';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { Suspense } from 'react';
 import styles from '../../pages/TrackExtractionPage.module.css';
+
+const TakeAnalysisPanel = lazyWithRetry(
+  () => import('./TakeAnalysisPanel').then((mod) => ({ default: mod.TakeAnalysisPanel })),
+  'take-analysis',
+);
 
 interface StemMixerProps {
   readonly apiBaseUrl: string;
@@ -1025,6 +1032,8 @@ export function StemMixer({
     [updateTrackStudioPrefs],
   );
 
+  const [isTakeAnalysisOpen, setIsTakeAnalysisOpen] = useState(false);
+
   const recorder = usePlayAlongRecorder({
     isEnabled: isRecorderOpen,
     songTitle: displayMeta.title,
@@ -1037,7 +1046,27 @@ export function StemMixer({
     initialGuitarGain: trackPrefs.recordedGuitarGain,
     initialBackingGain: trackPrefs.recordedBackingGain,
     onGainsChange: handleRecorderGainsChange,
+    getSongTimeSec: audio.getCurrentTime,
+    getPlaybackRate: () => audio.playbackRate,
+    isCountInActive: () => Boolean(audio.countInState),
   });
+
+  const handleLoopAnalyzedBars = useCallback(
+    (startSec: number, endSec: number, startBar: number, endBar: number) => {
+      const clampedStart = Math.max(0, startSec);
+      const clampedEnd = Math.max(clampedStart + 0.25, endSec);
+      setLoopRange({ startTime: clampedStart, endTime: clampedEnd });
+      setLoopEnabled(true);
+      audio.seek(clampedStart);
+      showAppToast({
+        message: t('takeAnalysis.loopedToast', {
+          bars: startBar === endBar ? `${startBar}` : `${startBar}-${endBar}`,
+        }),
+        tone: 'info',
+      });
+    },
+    [audio, t],
+  );
 
   const { resetPreview: resetRecorderPreview } = recorder;
   const isRecorderActiveForGuard =
@@ -1979,6 +2008,28 @@ export function StemMixer({
     [job.id, saveSongPracticeMap],
   );
 
+  const handleUpdateSectionMastery = useCallback(
+    (
+      sectionId: string,
+      patch: { readonly bestCleanSpeedPct?: number; readonly verifiedTakeAtIso?: string },
+    ) => {
+      const nowIso = new Date().toISOString();
+      saveSongPracticeMap(job.id, (prev) => ({
+        ...prev,
+        sections: prev.sections.map((sec) =>
+          sec.id === sectionId
+            ? {
+                ...sec,
+                ...patch,
+                updatedAt: nowIso,
+              }
+            : sec,
+        ),
+      }));
+    },
+    [job.id, saveSongPracticeMap],
+  );
+
   const handleDeleteSection = useCallback(
     (sectionId: string) => {
       saveSongPracticeMap(job.id, (prev) => ({
@@ -2691,6 +2742,7 @@ export function StemMixer({
             onActivateSection={handleActivateSection}
             onStepSection={handleStepSection}
             onRenameSection={handleRenameSection}
+            onUpdateSectionMastery={handleUpdateSectionMastery}
             onDeleteSection={handleDeleteSection}
             onExtendLeadInBar={handleExtendLeadInBar}
             onScaleLoopLength={handleScaleLoopLength}
@@ -2850,6 +2902,17 @@ export function StemMixer({
                 t('rig.recordBtn')
               )}
             </Button>
+
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="graphic_eq"
+              disabled={audio.isLoading || audio.duration <= 0}
+              title={t('takeAnalysis.openBtnTitle')}
+              onClick={() => setIsTakeAnalysisOpen(true)}
+            >
+              {t('takeAnalysis.analyzeBtn')}
+            </Button>
           </div>
         </div>
       </Card>
@@ -2946,6 +3009,7 @@ export function StemMixer({
           onActivateSection={handleActivateSection}
           onStepSection={handleStepSection}
           onRenameSection={handleRenameSection}
+          onUpdateSectionMastery={handleUpdateSectionMastery}
           onDeleteSection={handleDeleteSection}
           onExtendLeadInBar={handleExtendLeadInBar}
           onScaleLoopLength={handleScaleLoopLength}
@@ -3239,11 +3303,26 @@ export function StemMixer({
                 hasBackingTrack
                 layout="side"
                 onClose={handleCloseRecorder}
+                onAnalyzeTake={() => setIsTakeAnalysisOpen(true)}
               />
             </aside>
           </>
         )}
       </div>
+
+      {isTakeAnalysisOpen && (
+        <Suspense fallback={null}>
+          <TakeAnalysisPanel
+            open={isTakeAnalysisOpen}
+            onClose={() => setIsTakeAnalysisOpen(false)}
+            songTitle={displayMeta.title}
+            capturedEnvelope={recorder.lastCapturedEnvelope ?? null}
+            effectiveBeats={playbackBeats}
+            tabBars={selectedTab?.bars ?? null}
+            onLoopRange={handleLoopAnalyzedBars}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

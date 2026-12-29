@@ -298,6 +298,7 @@ interface OverflowSheetProps {
   readonly autoBalanceEnabled: boolean;
   readonly isAutoAdjusting: boolean;
   readonly onOpenSpeedPitch?: () => void;
+  readonly onOpenTakeAnalysis?: () => void;
   readonly onOpenRigPicker: () => void;
   readonly onToggleAutoBalance: () => void;
   readonly onToggleGuitarMode: () => void;
@@ -317,6 +318,7 @@ export function MobileMixerOverflowSheet({
   autoBalanceEnabled,
   isAutoAdjusting,
   onOpenSpeedPitch,
+  onOpenTakeAnalysis,
   onOpenRigPicker,
   onToggleAutoBalance,
   onToggleGuitarMode,
@@ -340,6 +342,18 @@ export function MobileMixerOverflowSheet({
             tone: clampedPitch !== 0 ? ('accent' as const) : ('default' as const),
             active: clampedPitch !== 0,
             onSelect: onOpenSpeedPitch,
+          },
+        ]
+      : []),
+    ...(onOpenTakeAnalysis
+      ? [
+          {
+            id: 'analyze-take',
+            label: t('takeAnalysis.analyzeBtn'),
+            subtitle: t('takeAnalysis.openBtnTitle'),
+            icon: 'graphic_eq',
+            tone: 'accent' as const,
+            onSelect: onOpenTakeAnalysis,
           },
         ]
       : []),

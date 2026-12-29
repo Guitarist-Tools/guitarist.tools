@@ -273,6 +273,69 @@ fn merge_library_and_progress(
     {
         merged.insert("trackStudio".to_string(), merged_ts);
     }
+    merge_roadmaps_and_section_plans(merged, local_obj, remote_obj);
+}
+
+fn merge_roadmaps_and_section_plans(
+    merged: &mut Map<String, Value>,
+    local_obj: &Map<String, Value>,
+    remote_obj: &Map<String, Value>,
+) {
+    let (roadmaps, _) = merge_array_by_id(
+        local_obj.get("practiceRoadmaps"),
+        remote_obj.get("practiceRoadmaps"),
+        "updatedAtIso",
+        None,
+    );
+    if !roadmaps.is_empty() {
+        merged.insert("practiceRoadmaps".to_string(), Value::Array(roadmaps));
+    }
+    let local_rm_ts = local_obj
+        .get("activeRoadmapUpdatedAt")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let remote_rm_ts = remote_obj
+        .get("activeRoadmapUpdatedAt")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if remote_rm_ts > local_rm_ts {
+        if let Some(id) = remote_obj.get("activeRoadmapId") {
+            merged.insert("activeRoadmapId".to_string(), id.clone());
+        } else {
+            merged.remove("activeRoadmapId");
+        }
+        merged.insert(
+            "activeRoadmapUpdatedAt".to_string(),
+            Value::String(remote_rm_ts.to_string()),
+        );
+    }
+    if let Some(plans) = merge_song_section_plans(
+        local_obj.get("songSectionPlans"),
+        remote_obj.get("songSectionPlans"),
+    ) {
+        merged.insert("songSectionPlans".to_string(), Value::Object(plans));
+    }
+}
+
+fn merge_song_section_plans(
+    local: Option<&Value>,
+    remote: Option<&Value>,
+) -> Option<Map<String, Value>> {
+    let mut out = local
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(rem_map) = remote.and_then(Value::as_object) {
+        for (key, rem_val) in rem_map {
+            let replace = out.get(key).is_none_or(|loc_val| {
+                timestamp_str(rem_val, "updatedAtIso") > timestamp_str(loc_val, "updatedAtIso")
+            });
+            if replace {
+                out.insert(key.clone(), rem_val.clone());
+            }
+        }
+    }
+    if out.is_empty() { None } else { Some(out) }
 }
 
 // A simultaneous reset wins. Otherwise compare sorted JSON in JavaScript UTF-16 order.
@@ -2883,5 +2946,48 @@ mod tests {
         assert!(!views.contains_key("song-3"));
         assert!(!views.contains_key("__proto__"));
         assert!(!views.contains_key("   "));
+    }
+
+    #[test]
+    fn merges_practice_roadmaps_active_selection_and_song_section_plans() {
+        let local = json!({
+            "version": 2,
+            "practiceRoadmaps": [
+                {"id": "rm-1", "title": "Rhythm Goal v1", "updatedAtIso": "2026-12-27T10:00:00Z"}
+            ],
+            "activeRoadmapId": "rm-1",
+            "activeRoadmapUpdatedAt": "2026-12-27T10:00:00Z",
+            "songSectionPlans": {
+                "plan-song-a": {"id": "plan-song-a", "songTitle": "Song A", "updatedAtIso": "2026-12-27T10:00:00Z"}
+            }
+        });
+        let remote = json!({
+            "version": 2,
+            "practiceRoadmaps": [
+                {"id": "rm-1", "title": "Rhythm Goal v2", "updatedAtIso": "2026-12-28T10:00:00Z"},
+                {"id": "rm-2", "title": "Lead Focus", "updatedAtIso": "2026-12-28T11:00:00Z"}
+            ],
+            "activeRoadmapId": "rm-2",
+            "activeRoadmapUpdatedAt": "2026-12-28T12:00:00Z",
+            "songSectionPlans": {
+                "plan-song-a": {"id": "plan-song-a", "songTitle": "Song A", "updatedAtIso": "2026-12-28T12:00:00Z"},
+                "plan-song-b": {"id": "plan-song-b", "songTitle": "Song B", "updatedAtIso": "2026-12-28T12:00:00Z"}
+            }
+        });
+
+        let (merged, _) = merge_practice_documents(&local, &remote);
+        assert_eq!(merged["activeRoadmapId"], json!("rm-2"));
+        let rms = merged["practiceRoadmaps"]
+            .as_array()
+            .expect("roadmaps array");
+        assert_eq!(rms.len(), 2);
+        assert_eq!(rms[0]["title"], json!("Rhythm Goal v2"));
+        let plans = merged["songSectionPlans"].as_object().expect("plans obj");
+        assert_eq!(plans.len(), 2);
+        assert_eq!(
+            plans["plan-song-a"]["updatedAtIso"],
+            json!("2026-12-28T12:00:00Z")
+        );
+        assert!(plans.contains_key("plan-song-b"));
     }
 }

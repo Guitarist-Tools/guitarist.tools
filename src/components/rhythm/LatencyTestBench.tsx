@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useId, useState } from 'react';
 import { RHYTHM_BUFFER_OPTIONS } from '../../audio/nativeBufferDefaults';
 import type { HalLatencyReport, LoopbackTestResult } from '../../audio/nativeRhythmBridge';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
@@ -20,6 +20,14 @@ interface LatencyTestBenchProps {
 }
 
 const BUFFER_OPTIONS = RHYTHM_BUFFER_OPTIONS;
+const TRIM_SLIDER_MIN_MS = -80;
+const TRIM_SLIDER_MAX_MS = 80;
+const TRIM_NUDGE_STEPS = [-5, -1, 1, 5] as const;
+
+function clampFineTrim(ms: number): number {
+  const clamped = Math.max(-100, Math.min(100, ms));
+  return Math.round(clamped * 10) / 10;
+}
 
 function medianOf(values: readonly number[]): number {
   if (values.length === 0) return 0;
@@ -43,6 +51,7 @@ export const LatencyTestBench = memo(function LatencyTestBench({
   onToggleClickVerify,
 }: LatencyTestBenchProps) {
   const { t } = useI18n();
+  const fineTrimSliderId = useId();
   const [expanded, setExpanded] = useState(false);
   const [testingLoopback, setTestingLoopback] = useState(false);
   const [loopbackResult, setLoopbackResult] = useState<LoopbackTestResult | null>(null);
@@ -67,6 +76,13 @@ export const LatencyTestBench = memo(function LatencyTestBench({
 
   const clickMedian = medianOf(clickSamplesMs);
   const trimText = `${fineTrimMs > 0 ? '+' : ''}${fineTrimMs.toFixed(1)} ms`;
+  const sliderVal = Math.max(TRIM_SLIDER_MIN_MS, Math.min(TRIM_SLIDER_MAX_MS, fineTrimMs));
+  const trimStatusText =
+    Math.abs(fineTrimMs) < 0.1
+      ? t('rhythm.trimAutoHal')
+      : fineTrimMs > 0
+        ? t('rhythm.trimCompensating', { ms: `+${fineTrimMs.toFixed(1)}` })
+        : t('rhythm.trimNegativeWarn', { ms: fineTrimMs.toFixed(1) });
 
   return (
     <Card className={`${styles.bench} ${isOpen ? styles.benchOpen : styles.benchCollapsed}`}>
@@ -176,6 +192,57 @@ export const LatencyTestBench = memo(function LatencyTestBench({
           </div>
         </div>
       )}
+
+      <div className={styles.manualTrimBox}>
+        <div className={styles.manualTrimHead}>
+          <div>
+            <label htmlFor={fineTrimSliderId} className={styles.testTitle}>
+              {t('rhythm.wirelessTrimTitle')}
+            </label>
+            <p className={styles.testDesc}>{trimStatusText}</p>
+          </div>
+          <span className={`${styles.trimReadout} mono-tabular`} aria-hidden="true">
+            {trimText}
+          </span>
+        </div>
+
+        <input
+          id={fineTrimSliderId}
+          type="range"
+          min={TRIM_SLIDER_MIN_MS}
+          max={TRIM_SLIDER_MAX_MS}
+          step={0.5}
+          value={sliderVal}
+          aria-valuetext={trimStatusText}
+          className={styles.trimSlider}
+          onChange={(e) => onChangeFineTrimMs(clampFineTrim(Number(e.target.value)))}
+        />
+
+        <div className={styles.trimScaleLegend} aria-hidden="true">
+          <span>← {t('rhythm.trimPoleLess')}</span>
+          <span>0 ms</span>
+          <span>{t('rhythm.trimPoleMore')} →</span>
+        </div>
+
+        <div className={styles.trimNudgeGrid}>
+          {TRIM_NUDGE_STEPS.map((delta) => (
+            <Button
+              key={delta}
+              variant="secondary"
+              size="sm"
+              className="mono-tabular"
+              onClick={() => onChangeFineTrimMs(clampFineTrim(fineTrimMs + delta))}
+            >
+              {delta > 0 ? `+${delta} ms` : `${delta} ms`}
+            </Button>
+          ))}
+          {fineTrimMs !== 0 && (
+            <Button variant="ghost" size="sm" onClick={() => onChangeFineTrimMs(0)}>
+              {t('common.reset')} (0 ms)
+            </Button>
+          )}
+        </div>
+      </div>
 
       <div className={styles.testsGrid}>
         <div className={styles.testBox}>

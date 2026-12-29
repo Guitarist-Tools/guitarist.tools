@@ -37,6 +37,7 @@ interface MobileTakesSheetProps {
   readonly apiBaseUrl: string | null;
   readonly onClose: () => void;
   readonly onSelectTake?: (take: RecordingTake) => void;
+  readonly onAnalyzeTake?: (take: RecordingTake) => void;
   readonly onViewAllTakes?: () => void;
   readonly onTakeUpdated?: (take: RecordingTake) => void;
   readonly onTakeDeleted?: (id: string) => void;
@@ -55,6 +56,7 @@ export function MobileTakesSheet({
   apiBaseUrl,
   onClose,
   onSelectTake,
+  onAnalyzeTake,
   onViewAllTakes,
   onTakeUpdated,
   onTakeDeleted,
@@ -687,6 +689,24 @@ export function MobileTakesSheet({
               setIsPlaying(false);
             }}
           />
+        )}
+
+        {onAnalyzeTake && (
+          <button
+            type="button"
+            className={styles.analyzeTakeBtn}
+            disabled={busyAction !== null}
+            onClick={() => {
+              audioRef.current?.pause();
+              setIsPlaying(false);
+              onAnalyzeTake(take);
+            }}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              graphic_eq
+            </span>
+            <span>{t('takeAnalysis.analyzeBtn')}</span>
+          </button>
         )}
 
         <div className={styles.actionsGrid}>

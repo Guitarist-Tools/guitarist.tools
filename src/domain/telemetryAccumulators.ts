@@ -13,7 +13,21 @@ import {
 } from './practiceActivity';
 
 const MAX_OFFSET_SAMPLES = 600;
-const SUBDIVISION_ORDER: readonly RhythmSubdivisionKey[] = ['1', 'e', '&', 'a'];
+const MAX_FATIGUE_BUCKETS = 64;
+const MIN_ATTEMPTS_FOR_FATIGUE = 24;
+const SUBDIVISION_ORDER: readonly RhythmSubdivisionKey[] = ['1', 'e', '&', 'a', 'trip', 'let'];
+
+interface FatigueBucket {
+  attempts: number;
+  onGrid: number;
+  offsetSum: number;
+  offsetCount: number;
+}
+
+export interface FatigueDriftSnapshot {
+  readonly accuracyDeltaPct: number;
+  readonly offsetDriftMs: number | null;
+}
 
 interface SubdivisionBucket {
   attempts: number;
@@ -45,6 +59,9 @@ export class RhythmTelemetryAccumulator {
   private completedBars = 0;
   private missedSlots = new Map<string, number>();
   private subdivisions = new Map<RhythmSubdivisionKey, SubdivisionBucket>();
+  private fatigueBuckets: FatigueBucket[] = [];
+  private fatigueBucketSpan = 1;
+  private fatigueActive: FatigueBucket | null = null;
 
   public reset(initialBpm = 0): void {
     this.offsets = [];
@@ -61,6 +78,9 @@ export class RhythmTelemetryAccumulator {
     this.completedBars = 0;
     this.missedSlots.clear();
     this.subdivisions.clear();
+    this.fatigueBuckets = [];
+    this.fatigueBucketSpan = 1;
+    this.fatigueActive = null;
   }
 
   public noteBpm(bpm: number): void {
@@ -113,6 +133,8 @@ export class RhythmTelemetryAccumulator {
       this.offsets.push(delta);
     }
 
+    this.recordFatigueSample(isOnGrid, hasFiniteDelta ? (input.deltaMs as number) : null);
+
     if (input.subdivisionKey) {
       const bucket = this.getOrCreateSubdivision(input.subdivisionKey);
       bucket.attempts += 1;
@@ -159,6 +181,86 @@ export class RhythmTelemetryAccumulator {
     return this.tightCount + this.closeCount;
   }
 
+  /** Computes first-half vs second-half accuracy and timing offset drift without sliding-window bias. */
+  public getFatigueDrift(): FatigueDriftSnapshot | null {
+    const allBuckets = this.fatigueActive
+      ? [...this.fatigueBuckets, this.fatigueActive]
+      : this.fatigueBuckets;
+    const totalAttempts = allBuckets.reduce((sum, b) => sum + b.attempts, 0);
+    if (totalAttempts < MIN_ATTEMPTS_FOR_FATIGUE || allBuckets.length < 2) return null;
+
+    const halfTarget = totalAttempts / 2;
+    let firstAtt = 0;
+    let firstHits = 0;
+    let firstOffSum = 0;
+    let firstOffCnt = 0;
+    let secondAtt = 0;
+    let secondHits = 0;
+    let secondOffSum = 0;
+    let secondOffCnt = 0;
+    let seen = 0;
+
+    for (const bucket of allBuckets) {
+      if (seen + bucket.attempts / 2 <= halfTarget) {
+        firstAtt += bucket.attempts;
+        firstHits += bucket.onGrid;
+        firstOffSum += bucket.offsetSum;
+        firstOffCnt += bucket.offsetCount;
+      } else {
+        secondAtt += bucket.attempts;
+        secondHits += bucket.onGrid;
+        secondOffSum += bucket.offsetSum;
+        secondOffCnt += bucket.offsetCount;
+      }
+      seen += bucket.attempts;
+    }
+
+    if (firstAtt < 4 || secondAtt < 4) return null;
+    const firstPct = (firstHits / firstAtt) * 100;
+    const secondPct = (secondHits / secondAtt) * 100;
+    const accuracyDeltaPct = Math.round((secondPct - firstPct) * 10) / 10;
+    const offsetDriftMs =
+      firstOffCnt >= 4 && secondOffCnt >= 4
+        ? Math.round((secondOffSum / secondOffCnt - firstOffSum / firstOffCnt) * 10) / 10
+        : null;
+    return { accuracyDeltaPct, offsetDriftMs };
+  }
+
+  private recordFatigueSample(onGrid: boolean, deltaMs: number | null): void {
+    if (!this.fatigueActive) {
+      this.fatigueActive = { attempts: 0, onGrid: 0, offsetSum: 0, offsetCount: 0 };
+    }
+    this.fatigueActive.attempts += 1;
+    if (onGrid) this.fatigueActive.onGrid += 1;
+    if (deltaMs !== null) {
+      this.fatigueActive.offsetSum += deltaMs;
+      this.fatigueActive.offsetCount += 1;
+    }
+    if (this.fatigueActive.attempts < this.fatigueBucketSpan) return;
+
+    this.fatigueBuckets.push(this.fatigueActive);
+    this.fatigueActive = null;
+    if (this.fatigueBuckets.length < MAX_FATIGUE_BUCKETS) return;
+
+    const merged: FatigueBucket[] = [];
+    for (let i = 0; i < this.fatigueBuckets.length; i += 2) {
+      const a = this.fatigueBuckets[i]!;
+      const b = this.fatigueBuckets[i + 1];
+      if (!b) {
+        merged.push(a);
+      } else {
+        merged.push({
+          attempts: a.attempts + b.attempts,
+          onGrid: a.onGrid + b.onGrid,
+          offsetSum: a.offsetSum + b.offsetSum,
+          offsetCount: a.offsetCount + b.offsetCount,
+        });
+      }
+    }
+    this.fatigueBuckets = merged;
+    this.fatigueBucketSpan *= 2;
+  }
+
   private buildSubdivisionStats(): Partial<Record<RhythmSubdivisionKey, SubdivisionTimingStat>> | undefined {
     if (this.subdivisions.size === 0) return undefined;
     const out: Partial<Record<RhythmSubdivisionKey, SubdivisionTimingStat>> = {};
@@ -193,6 +295,7 @@ export class RhythmTelemetryAccumulator {
     }
 
     const subdivisionStats = this.buildSubdivisionStats();
+    const fatigue = this.getFatigueDrift();
     return {
       bpm: safeBpm,
       peakBpm,
@@ -213,6 +316,10 @@ export class RhythmTelemetryAccumulator {
         this.offsetCount > 0
           ? Math.round((this.earlyCount / this.offsetCount) * 1000) / 10
           : undefined,
+      ...(fatigue ? { fatigueAccuracyDeltaPct: fatigue.accuracyDeltaPct } : {}),
+      ...(fatigue && fatigue.offsetDriftMs !== null
+        ? { fatigueOffsetDriftMs: fatigue.offsetDriftMs }
+        : {}),
       missedTargets: buildTopMissedTargets(this.missedSlots),
       ...(subdivisionStats ? { subdivisionStats } : {}),
     };

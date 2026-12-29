@@ -663,11 +663,11 @@ export async function installDesktopHarness(
     let lastSyncIso: string | null = null;
     const syncStatus = () => {
       const primary = pairedPeers[0] ?? null;
-      const serverHost = serverRunning ? '192.168.1.42:47832' : null;
+      const serverHost = serverRunning ? 'studio.local:49500' : null;
       return {
         serverRunning,
         serverHost,
-        serverPort: serverRunning ? 47832 : null,
+        serverPort: serverRunning ? 49500 : null,
         pairingPin,
         pairingUri: serverRunning && pairingPin && serverHost ? `gt-pair://${serverHost}?pin=${pairingPin}` : null,
         deviceId: 'local-desktop-device',

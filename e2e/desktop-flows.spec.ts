@@ -21,7 +21,7 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
     await gotoAppRoute(page, '#/settings');
     const sync = page.locator('#settings-sync-cards');
     await sync.getByRole('button', { name: 'Start pairing' }).click();
-    const pin = sync.getByText('6-digit PIN');
+    const pin = sync.getByText('123 456');
     await expect(pin).toBeVisible();
     await emitTauriEvent(page, 'sync:status-updated', { event: 'paired', clientName: 'Studio phone' });
     await expect(pin).toBeHidden();

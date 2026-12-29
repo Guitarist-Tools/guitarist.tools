@@ -1,7 +1,10 @@
 import { useId, useState } from 'react';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
-import { getSeparationModelSubtitle } from '../../tracks/separationModes';
+import {
+  getSeparationModelSubtitle,
+  resolveStudioSeparationMode,
+} from '../../tracks/separationModes';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { SeparationMode, TrackJobRecord } from '../../tracks/types';
 import { Badge, Button, ModalDialog } from '../ui/Primitives';
@@ -11,6 +14,7 @@ import styles from './ReseparateTrackModal.module.css';
 interface ReseparateTrackModalProps {
   readonly job: TrackJobRecord | null;
   readonly supportsSixStemRoformer?: boolean;
+  readonly supportsStemFission?: boolean;
   readonly initialError?: string | null;
   readonly onClose: () => void;
   readonly onConfirm: (jobId: string, mode: SeparationMode) => Promise<void>;
@@ -23,56 +27,36 @@ interface ReseparateModeOption {
   readonly recommended?: boolean;
 }
 
-const SIX_STEM_ROFORMER_OPTIONS: readonly ReseparateModeOption[] = [
-  {
-    value: 'ultra_roformer_6s',
-    titleKey: 'songs.modeRoformerSixStemTitle',
-    detailKey: 'songs.roformerSixStemDetail',
-    recommended: true,
-  },
-  {
-    value: 'max_roformer_ensemble',
-    titleKey: 'songs.modeMaxRoformerTitle',
-    detailKey: 'songs.maxRoformerDetail',
-  },
-];
+function resolveStudioDetailKey(studioMode: SeparationMode): TranslationKey {
+  if (studioMode === 'stem_fission') return 'songs.studioDetail';
+  if (studioMode === 'ultra_roformer_6s') return 'songs.roformerSixStemDetail';
+  return 'songs.ensembleDetail';
+}
 
-const LEGACY_ROFORMER_OPTIONS: readonly ReseparateModeOption[] = [
-  {
-    value: 'ultra_roformer',
-    titleKey: 'songs.modeRoformerTitle',
-    detailKey: 'songs.roformerDetail',
-    recommended: true,
-  },
-];
+function buildReseparateOptions(studioMode: SeparationMode): readonly ReseparateModeOption[] {
+  return [
+    {
+      value: studioMode,
+      titleKey: 'songs.modeStudioTitle',
+      detailKey: resolveStudioDetailKey(studioMode),
+      recommended: true,
+    },
+    {
+      value: 'fast_6stem',
+      titleKey: 'songs.modeFastTitle',
+      detailKey: 'songs.fastDetail',
+    },
+  ];
+}
 
-const STANDARD_RESEPARATE_OPTIONS: readonly ReseparateModeOption[] = [
-  {
-    value: 'ensemble',
-    titleKey: 'songs.modeEnsembleTitle',
-    detailKey: 'songs.ensembleDetail',
-  },
-  {
-    value: 'fast_6stem',
-    titleKey: 'songs.modeFastTitle',
-    detailKey: 'songs.fastDetail',
-  },
-];
-
-function defaultTargetMode(
-  currentMode: SeparationMode,
-  supportsSixStemRoformer: boolean,
-): SeparationMode {
-  if (!supportsSixStemRoformer) {
-    return currentMode === 'ultra_roformer' ? 'ensemble' : 'ultra_roformer';
-  }
-  if (currentMode === 'ultra_roformer_6s') return 'max_roformer_ensemble';
-  return 'ultra_roformer_6s';
+function defaultTargetMode(currentMode: SeparationMode, studioMode: SeparationMode): SeparationMode {
+  return currentMode === studioMode ? 'fast_6stem' : studioMode;
 }
 
 interface ReseparateTrackDialogBodyProps {
   readonly job: TrackJobRecord;
   readonly supportsSixStemRoformer: boolean;
+  readonly supportsStemFission: boolean;
   readonly initialError: string | null;
   readonly onClose: () => void;
   readonly onConfirm: (jobId: string, mode: SeparationMode) => Promise<void>;
@@ -81,18 +65,17 @@ interface ReseparateTrackDialogBodyProps {
 function ReseparateTrackDialogBody({
   job,
   supportsSixStemRoformer,
+  supportsStemFission,
   initialError,
   onClose,
   onConfirm,
 }: ReseparateTrackDialogBodyProps) {
   const { t } = useI18n();
   const groupName = useId();
-  const options = [
-    ...(supportsSixStemRoformer ? SIX_STEM_ROFORMER_OPTIONS : LEGACY_ROFORMER_OPTIONS),
-    ...STANDARD_RESEPARATE_OPTIONS,
-  ];
+  const studioMode = resolveStudioSeparationMode(supportsStemFission, supportsSixStemRoformer);
+  const options = buildReseparateOptions(studioMode);
   const [selectedMode, setSelectedMode] = useState<SeparationMode>(() =>
-    defaultTargetMode(job.mode, supportsSixStemRoformer),
+    defaultTargetMode(job.mode, studioMode),
   );
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(() => initialError);
@@ -138,7 +121,10 @@ function ReseparateTrackDialogBody({
 
       <div className={styles.sectionHeader}>
         <span className={styles.sectionLabel}>{t('songs.separationModel')}</span>
-        <SeparationTradeoffsTooltip supportsSixStemRoformer={supportsSixStemRoformer} />
+        <SeparationTradeoffsTooltip
+          supportsSixStemRoformer={supportsSixStemRoformer}
+          supportsStemFission={supportsStemFission}
+        />
       </div>
 
       <div className={styles.optionList} role="radiogroup" aria-label={t('songs.separationModel')}>
@@ -190,6 +176,7 @@ function ReseparateTrackDialogBody({
 export function ReseparateTrackModal({
   job,
   supportsSixStemRoformer = true,
+  supportsStemFission = true,
   initialError = null,
   onClose,
   onConfirm,
@@ -197,9 +184,10 @@ export function ReseparateTrackModal({
   if (!job) return null;
   return (
     <ReseparateTrackDialogBody
-      key={`${job.id}:${job.mode}:${supportsSixStemRoformer}:${initialError ?? ''}`}
+      key={`${job.id}:${job.mode}:${supportsSixStemRoformer}:${supportsStemFission}:${initialError ?? ''}`}
       job={job}
       supportsSixStemRoformer={supportsSixStemRoformer}
+      supportsStemFission={supportsStemFission}
       initialError={initialError}
       onClose={onClose}
       onConfirm={onConfirm}

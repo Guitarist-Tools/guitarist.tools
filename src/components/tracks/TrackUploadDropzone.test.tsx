@@ -25,8 +25,9 @@ function createPracticeValue(defaultSeparationMode: SeparationMode): PracticeCon
 function renderDropzone(options?: {
   defaultMode?: SeparationMode;
   supportsSixStemRoformer?: boolean;
+  supportsStemFission?: boolean;
 }): string {
-  const practiceValue = createPracticeValue(options?.defaultMode ?? 'ultra_roformer_6s');
+  const practiceValue = createPracticeValue(options?.defaultMode ?? 'stem_fission');
   return renderToStaticMarkup(
     createElement(
       PracticeContext.Provider,
@@ -38,6 +39,7 @@ function renderDropzone(options?: {
           isUploading: false,
           isEngineReady: true,
           supportsSixStemRoformer: options?.supportsSixStemRoformer ?? true,
+          supportsStemFission: options?.supportsStemFission ?? true,
           errorMessage: null,
           onSubmit: () => {},
         }),
@@ -46,7 +48,10 @@ function renderDropzone(options?: {
   );
 }
 
-function renderReseparateModal(mode: SeparationMode = 'ensemble'): string {
+function renderReseparateModal(
+  mode: SeparationMode = 'fast_6stem',
+  options?: { supportsStemFission?: boolean; supportsSixStemRoformer?: boolean },
+): string {
   const practiceValue = createPracticeValue(mode);
   const job = {
     id: 'job-1',
@@ -69,7 +74,8 @@ function renderReseparateModal(mode: SeparationMode = 'ensemble'): string {
         null,
         createElement(ReseparateTrackModal, {
           job,
-          supportsSixStemRoformer: true,
+          supportsSixStemRoformer: options?.supportsSixStemRoformer ?? true,
+          supportsStemFission: options?.supportsStemFission ?? true,
           onClose: () => {},
           onConfirm: async () => {},
         }),
@@ -79,8 +85,8 @@ function renderReseparateModal(mode: SeparationMode = 'ensemble'): string {
 }
 
 describe('TrackUploadDropzone separation quality UI', () => {
-  it('renders Fast, Balanced, and Ultra in order with muted model subtitles and one-sentence tradeoffs', () => {
-    const html = renderDropzone({ defaultMode: 'ultra_roformer_6s' });
+  it('renders Fast and Studio in order with model subtitles, Recommended badge, and tradeoffs tooltip', () => {
+    const html = renderDropzone({ defaultMode: 'stem_fission' });
 
     expect(html).toContain('Separation quality');
     expect(html).toContain('Explain separation quality tradeoffs');
@@ -88,60 +94,49 @@ describe('TrackUploadDropzone separation quality UI', () => {
     expect(html).toContain('Speed vs. separation quality');
 
     const fastIdx = html.indexOf('<strong>Fast</strong>');
-    const balancedIdx = html.indexOf('<strong>Balanced</strong>');
-    const ultraIdx = html.indexOf('<strong>Ultra</strong>');
+    const studioIdx = html.indexOf('<strong>Studio</strong>');
     expect(fastIdx).toBeGreaterThan(-1);
-    expect(balancedIdx).toBeGreaterThan(fastIdx);
-    expect(ultraIdx).toBeGreaterThan(balancedIdx);
+    expect(studioIdx).toBeGreaterThan(fastIdx);
 
     expect(html).toContain('HT-Demucs');
-    expect(html).toContain('MDX-Net + HT-Demucs');
-    expect(html).toContain('BS-RoFormer SW');
+    expect(html).toContain('Stem Fission + HT-Demucs');
     expect(html).toContain('Recommended');
-    expect(html).toContain(
-      'Fastest option for quick practice, with slightly more bleed between vocals and instruments.',
-    );
-    expect(html).toContain(
-      'Cleaner vocals than Fast with a moderate wait, though low guitars and bass can still overlap.',
-    );
-    expect(html).toContain(
-      'Takes longer to process, but delivers the cleanest guitar and bass separation across all registers.',
-    );
-    expect(html).toContain('Extra vocal cleanup');
-    expect(html).toContain('BS-RoFormer');
-  });
-
-  it('hides the Ultra extra vocal cleanup option when Fast is selected', () => {
-    const html = renderDropzone({ defaultMode: 'fast_6stem' });
     expect(html).toContain('Separate lead and rhythm guitar');
-    expect(html).not.toContain('ultraSubOption');
-    expect(html).not.toContain(
-      'Cleanest vocals with minimal bleed into guitars, at the cost of roughly double the processing time.',
-    );
+    expect(html).not.toContain('<strong>Balanced</strong>');
+    expect(html).not.toContain('Extra vocal cleanup');
   });
 
-  it('falls back to Ultra Vocals on platforms without 6-stem BS-RoFormer support', () => {
+  it('falls back to BS-RoFormer SW for Studio when Stem Fission is unsupported on the host', () => {
     const html = renderDropzone({
-      defaultMode: 'ultra_roformer_6s',
+      defaultMode: 'stem_fission',
+      supportsStemFission: false,
+      supportsSixStemRoformer: true,
+    });
+    expect(html).toContain('<strong>Studio</strong>');
+    expect(html).toContain('BS-RoFormer SW');
+    expect(html).not.toContain('Stem Fission + HT-Demucs');
+  });
+
+  it('falls back to MDX-Net + HT-Demucs for Studio on legacy Intel macOS', () => {
+    const html = renderDropzone({
+      defaultMode: 'stem_fission',
+      supportsStemFission: false,
       supportsSixStemRoformer: false,
     });
-    expect(html).toContain('<strong>Ultra Vocals</strong>');
-    expect(html).toContain('BS-RoFormer + HT-Demucs');
+    expect(html).toContain('<strong>Studio</strong>');
+    expect(html).toContain('MDX-Net + HT-Demucs');
+    expect(html).not.toContain('Stem Fission + HT-Demucs');
     expect(html).not.toContain('BS-RoFormer SW');
-    expect(html).not.toContain('ultraSubOption');
   });
 
-  it('renders plain-language tiers, model subtitles, and tradeoffs tooltip in ReseparateTrackModal', () => {
+  it('renders two clean options (Studio and Fast) and tradeoffs tooltip in ReseparateTrackModal', () => {
     const html = renderReseparateModal('fast_6stem');
     expect(html).toContain('Separation quality');
     expect(html).toContain('Explain separation quality tradeoffs');
-    expect(html).toContain('<strong>Ultra</strong>');
-    expect(html).toContain('BS-RoFormer SW');
-    expect(html).toContain('<strong>Ultra + Extra Vocal Cleanup</strong>');
-    expect(html).toContain('BS-RoFormer Vocals + SW');
-    expect(html).toContain('<strong>Balanced</strong>');
-    expect(html).toContain('MDX-Net + HT-Demucs');
+    expect(html).toContain('<strong>Studio</strong>');
+    expect(html).toContain('Stem Fission + HT-Demucs');
     expect(html).toContain('<strong>Fast</strong>');
     expect(html).toContain('HT-Demucs');
+    expect(html).not.toContain('<strong>Balanced</strong>');
   });
 });

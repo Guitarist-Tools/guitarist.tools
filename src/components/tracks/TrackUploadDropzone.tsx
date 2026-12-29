@@ -5,9 +5,9 @@ import { hasAcceptedExtension, useTauriFileDrop } from '../../hooks/useTauriFile
 import { usePractice } from '../../state/store';
 import {
   getSeparationModelSubtitle,
-  isUltraRoformerSelection,
+  isStudioSeparationSelection,
   resolveEffectiveSeparationMode,
-  ULTRA_VOCAL_CLEANUP_MODEL_SUBTITLE,
+  resolveStudioSeparationMode,
 } from '../../tracks/separationModes';
 import type { OutputFormat, SeparationMode, TrackUploadOptions } from '../../tracks/types';
 import { Badge, Button, Card } from '../ui/Primitives';
@@ -18,6 +18,7 @@ interface TrackUploadDropzoneProps {
   readonly isUploading: boolean;
   readonly isEngineReady: boolean;
   readonly supportsSixStemRoformer?: boolean;
+  readonly supportsStemFission?: boolean;
   readonly errorMessage: string | null;
   readonly onSubmit: (file: File, options: TrackUploadOptions) => void;
 }
@@ -45,37 +46,33 @@ interface UploadModeOption {
   readonly recommended?: boolean;
 }
 
-const BASE_MODE_OPTIONS: readonly UploadModeOption[] = [
-  {
-    value: 'fast_6stem',
-    titleKey: 'songs.modeFastTitle',
-    detailKey: 'songs.fastDetail',
-  },
-  {
-    value: 'ensemble',
-    titleKey: 'songs.modeEnsembleTitle',
-    detailKey: 'songs.ensembleDetail',
-  },
-];
+function resolveStudioDetailKey(studioMode: SeparationMode): TranslationKey {
+  if (studioMode === 'stem_fission') return 'songs.studioDetail';
+  if (studioMode === 'ultra_roformer_6s') return 'songs.roformerSixStemDetail';
+  return 'songs.ensembleDetail';
+}
 
-const ULTRA_SIX_STEM_OPTION: UploadModeOption = {
-  value: 'ultra_roformer_6s',
-  titleKey: 'songs.modeRoformerSixStemTitle',
-  detailKey: 'songs.roformerSixStemDetail',
-  recommended: true,
-};
-
-const ULTRA_LEGACY_OPTION: UploadModeOption = {
-  value: 'ultra_roformer',
-  titleKey: 'songs.modeRoformerTitle',
-  detailKey: 'songs.roformerDetail',
-  recommended: true,
-};
+function buildModeOptions(studioMode: SeparationMode): readonly UploadModeOption[] {
+  return [
+    {
+      value: 'fast_6stem',
+      titleKey: 'songs.modeFastTitle',
+      detailKey: 'songs.fastDetail',
+    },
+    {
+      value: studioMode,
+      titleKey: 'songs.modeStudioTitle',
+      detailKey: resolveStudioDetailKey(studioMode),
+      recommended: true,
+    },
+  ];
+}
 
 export function TrackUploadDropzone({
   isUploading,
   isEngineReady,
   supportsSixStemRoformer = true,
+  supportsStemFission = true,
   errorMessage,
   onSubmit,
 }: TrackUploadDropzoneProps) {
@@ -84,24 +81,22 @@ export function TrackUploadDropzone({
   const modeHintId = useId();
   const formatSelectId = useId();
   const splitCheckboxId = useId();
-  const vocalPrepassId = useId();
 
   const { data, updateTrackStudioPrefs } = usePractice();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [dropError, setDropError] = useState<string | null>(null);
+
+  const studioMode = resolveStudioSeparationMode(supportsStemFission, supportsSixStemRoformer);
   const mode = resolveEffectiveSeparationMode(
     data.trackStudio.defaultSeparationMode,
     supportsSixStemRoformer,
+    supportsStemFission,
   );
   const outputFormat = data.trackStudio.defaultOutputFormat;
   const splitGuitar = data.trackStudio.defaultSplitGuitar;
-  const isUltraSelected = isUltraRoformerSelection(mode);
-  const hasVocalPrepass = supportsSixStemRoformer && mode === 'max_roformer_ensemble';
-  const modeOptions = [
-    ...BASE_MODE_OPTIONS,
-    supportsSixStemRoformer ? ULTRA_SIX_STEM_OPTION : ULTRA_LEGACY_OPTION,
-  ];
+  const isStudioSelected = isStudioSeparationSelection(mode);
+  const modeOptions = buildModeOptions(studioMode);
 
   const acceptAudioFile = (file: File | null) => {
     if (!file) return;
@@ -204,14 +199,15 @@ export function TrackUploadDropzone({
               <span className={styles.sectionLabel} id={modeHintId}>
                 {t('songs.separationModel')}
               </span>
-              <SeparationTradeoffsTooltip supportsSixStemRoformer={supportsSixStemRoformer} />
+              <SeparationTradeoffsTooltip
+                supportsSixStemRoformer={supportsSixStemRoformer}
+                supportsStemFission={supportsStemFission}
+              />
             </div>
             <div className={styles.modeGrid} role="radiogroup" aria-labelledby={modeHintId}>
               {modeOptions.map((option) => {
                 const isSelected =
-                  option.value === 'ultra_roformer_6s' || option.value === 'ultra_roformer'
-                    ? isUltraSelected
-                    : mode === option.value;
+                  option.value === 'fast_6stem' ? !isStudioSelected : isStudioSelected;
                 return (
                   <label
                     key={option.value}
@@ -242,32 +238,6 @@ export function TrackUploadDropzone({
                 );
               })}
             </div>
-            {supportsSixStemRoformer && isUltraSelected && (
-              <label className={styles.ultraSubOption} htmlFor={vocalPrepassId}>
-                <input
-                  id={vocalPrepassId}
-                  type="checkbox"
-                  className={styles.accentCheckbox}
-                  checked={hasVocalPrepass}
-                  onChange={(event) =>
-                    updateTrackStudioPrefs({
-                      defaultSeparationMode: event.target.checked
-                        ? 'max_roformer_ensemble'
-                        : 'ultra_roformer_6s',
-                    })
-                  }
-                />
-                <span className={styles.ultraSubOptionCopy}>
-                  <span className={styles.ultraSubOptionHeading}>
-                    <strong>{t('songs.ultraVocalPrepassTitle')}</strong>
-                    <span className={styles.modeModelSubtitle}>
-                      {ULTRA_VOCAL_CLEANUP_MODEL_SUBTITLE}
-                    </span>
-                  </span>
-                  <small>{t('songs.ultraVocalPrepassDetail')}</small>
-                </span>
-              </label>
-            )}
           </div>
 
           <div className={styles.fieldRow}>

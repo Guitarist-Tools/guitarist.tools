@@ -3,6 +3,7 @@ import type { MetronomeSound, Subdivision } from '../domain/types';
 export type SeparationMode =
   | 'ensemble'
   | 'fast_6stem'
+  | 'stem_fission'
   | 'ultra_roformer'
   | 'ultra_roformer_6s'
   | 'max_roformer_ensemble';
@@ -228,4 +229,5 @@ export interface TracksHealthInfo {
   readonly storage_dir?: string;
   readonly models_cache_dir?: string;
   readonly roformer_six_stem_supported?: boolean;
+  readonly stem_fission_supported?: boolean;
 }

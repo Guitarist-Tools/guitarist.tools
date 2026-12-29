@@ -43,9 +43,15 @@
     border-color: var(--border-strong);
   }
 
-  .optionCardActive {
+  .optionCardActive,
+  .optionCard:has(> input[type='radio']:checked) {
     border-color: var(--accent-primary);
     background: color-mix(in oklab, var(--accent-primary) 7%, var(--surface-elevated));
+  }
+
+  .optionCard:has(> input[type='radio']:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   .optionCard input[type='radio'] {
@@ -57,7 +63,7 @@
     display: flex;
     flex-direction: column;
     gap: 0.2rem;
-    min-width: 0;
+    min-inline-size: 0;
   }
 
   .optionHeading {

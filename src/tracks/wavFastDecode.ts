@@ -31,6 +31,8 @@ const INV_INT8 = 1 / 128;
 const INV_INT16 = 1 / 32_768;
 const INV_INT24 = 1 / 8_388_608;
 const INV_INT32 = 1 / 2_147_483_648;
+const CHUNK_BARS_PER_SLICE = 240;
+const YIELD_BUDGET_MS = 12;
 
 const IS_LITTLE_ENDIAN_HOST = (() => {
   const probe = new Uint16Array([0x00ff]);
@@ -45,19 +47,20 @@ function normalizePeaks(peaks: Float32Array<ArrayBuffer>, maxPeak: number): Floa
   return peaks;
 }
 
-function unpackStereoInt16Aligned(
+function unpackStereoAlignedSlice(
   samples: Int16Array,
   left: Float32Array,
   right: Float32Array,
   frameCount: number,
+  blockSize: number,
+  startBar: number,
+  endBar: number,
   peaks: Float32Array<ArrayBuffer>,
-): Float32Array<ArrayBuffer> {
-  const bars = peaks.length;
-  const blockSize = Math.max(1, Math.floor(frameCount / bars));
-  let maxPeak = MIN_PEAK_FLOOR;
-  let frame = 0;
+): number {
+  let sliceMax = MIN_PEAK_FLOOR;
+  let frame = startBar * blockSize;
 
-  for (let b = 0; b < bars && frame < frameCount; b += 1) {
+  for (let b = startBar; b < endBar && frame < frameCount; b += 1) {
     const end = Math.min(frame + blockSize, frameCount);
     let peak = 0;
     for (; frame < end; frame += 1) {
@@ -69,37 +72,38 @@ function unpackStereoInt16Aligned(
       if (abs > peak) peak = abs;
     }
     peaks[b] = peak;
-    if (peak > maxPeak) maxPeak = peak;
+    if (peak > sliceMax) sliceMax = peak;
   }
 
-  let tailPeak = peaks[bars - 1] ?? 0;
-  for (; frame < frameCount; frame += 1) {
-    const base = frame * 2;
-    const l = samples[base]! * INV_INT16;
-    left[frame] = l;
-    right[frame] = samples[base + 1]! * INV_INT16;
-    const abs = l < 0 ? -l : l;
-    if (abs > tailPeak) tailPeak = abs;
+  if (endBar >= peaks.length && frame < frameCount && peaks.length > 0) {
+    let tailPeak = peaks[peaks.length - 1] ?? 0;
+    for (; frame < frameCount; frame += 1) {
+      const base = frame * 2;
+      const l = samples[base]! * INV_INT16;
+      left[frame] = l;
+      right[frame] = samples[base + 1]! * INV_INT16;
+      const abs = l < 0 ? -l : l;
+      if (abs > tailPeak) tailPeak = abs;
+    }
+    peaks[peaks.length - 1] = tailPeak;
+    if (tailPeak > sliceMax) sliceMax = tailPeak;
   }
-  if (bars > 0) {
-    peaks[bars - 1] = tailPeak;
-    if (tailPeak > maxPeak) maxPeak = tailPeak;
-  }
-  return normalizePeaks(peaks, maxPeak);
+  return sliceMax;
 }
 
-function unpackMonoInt16Aligned(
+function unpackMonoAlignedSlice(
   samples: Int16Array,
   mono: Float32Array,
   frameCount: number,
+  blockSize: number,
+  startBar: number,
+  endBar: number,
   peaks: Float32Array<ArrayBuffer>,
-): Float32Array<ArrayBuffer> {
-  const bars = peaks.length;
-  const blockSize = Math.max(1, Math.floor(frameCount / bars));
-  let maxPeak = MIN_PEAK_FLOOR;
-  let frame = 0;
+): number {
+  let sliceMax = MIN_PEAK_FLOOR;
+  let frame = startBar * blockSize;
 
-  for (let b = 0; b < bars && frame < frameCount; b += 1) {
+  for (let b = startBar; b < endBar && frame < frameCount; b += 1) {
     const end = Math.min(frame + blockSize, frameCount);
     let peak = 0;
     for (; frame < end; frame += 1) {
@@ -109,21 +113,54 @@ function unpackMonoInt16Aligned(
       if (abs > peak) peak = abs;
     }
     peaks[b] = peak;
-    if (peak > maxPeak) maxPeak = peak;
+    if (peak > sliceMax) sliceMax = peak;
   }
 
-  let tailPeak = peaks[bars - 1] ?? 0;
-  for (; frame < frameCount; frame += 1) {
-    const s = samples[frame]! * INV_INT16;
-    mono[frame] = s;
-    const abs = s < 0 ? -s : s;
-    if (abs > tailPeak) tailPeak = abs;
+  if (endBar >= peaks.length && frame < frameCount && peaks.length > 0) {
+    let tailPeak = peaks[peaks.length - 1] ?? 0;
+    for (; frame < frameCount; frame += 1) {
+      const s = samples[frame]! * INV_INT16;
+      mono[frame] = s;
+      const abs = s < 0 ? -s : s;
+      if (abs > tailPeak) tailPeak = abs;
+    }
+    peaks[peaks.length - 1] = tailPeak;
+    if (tailPeak > sliceMax) sliceMax = tailPeak;
   }
-  if (bars > 0) {
-    peaks[bars - 1] = tailPeak;
-    if (tailPeak > maxPeak) maxPeak = tailPeak;
+  return sliceMax;
+}
+
+function unpackAlignedInt16BarSlice(
+  samples: Int16Array,
+  targets: readonly Float32Array[],
+  channels: number,
+  frameCount: number,
+  blockSize: number,
+  startBar: number,
+  endBar: number,
+  peaks: Float32Array<ArrayBuffer>,
+): number {
+  if (channels === 2) {
+    return unpackStereoAlignedSlice(
+      samples,
+      targets[0]!,
+      targets[1]!,
+      frameCount,
+      blockSize,
+      startBar,
+      endBar,
+      peaks,
+    );
   }
-  return normalizePeaks(peaks, maxPeak);
+  return unpackMonoAlignedSlice(
+    samples,
+    targets[0]!,
+    frameCount,
+    blockSize,
+    startBar,
+    endBar,
+    peaks,
+  );
 }
 
 function readSampleViaDataView(view: DataView, byteOffset: number, encoding: WavSampleEncoding): number {
@@ -192,10 +229,18 @@ export function decodePcmWavIntoChannels(
 
   if (useAlignedInt16) {
     const samples = new Int16Array(buffer, header.dataOffset, header.frameCount * header.channels);
-    if (header.channels === 2) {
-      return unpackStereoInt16Aligned(samples, targets[0]!, targets[1]!, header.frameCount, peaks);
-    }
-    return unpackMonoInt16Aligned(samples, targets[0]!, header.frameCount, peaks);
+    const blockSize = Math.max(1, Math.floor(header.frameCount / peakBars));
+    const maxPeak = unpackAlignedInt16BarSlice(
+      samples,
+      targets,
+      header.channels,
+      header.frameCount,
+      blockSize,
+      0,
+      peakBars,
+      peaks,
+    );
+    return normalizePeaks(peaks, maxPeak);
   }
 
   return unpackViaDataView(new DataView(buffer), header, targets, peaks);
@@ -258,7 +303,7 @@ export function createAudioBufferFromChannels(
 
 /**
  * Zero-extra-copy direct PCM WAV decode straight into `AudioBuffer` backing memory.
- * Preferred on memory-constrained mobile devices and environments without Web Workers.
+ * Preferred on memory-constrained devices and synchronous callers.
  */
 export function decodePcmWavDirectlyToAudioBuffer(
   ctx: AudioContext,
@@ -275,4 +320,75 @@ export function decodePcmWavDirectlyToAudioBuffer(
   }
   const peaks = decodePcmWavIntoChannels(buffer, header, targets, peakBars);
   return { buffer: audioBuffer, peaks };
+}
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/**
+ * Zero-extra-copy chunked async PCM WAV decode straight into `AudioBuffer` backing memory.
+ * Eliminates intermediate Float32 worker copies and `copyToChannel` memcpy while yielding
+ * cleanly between slices so the UI stays responsive and honors `AbortSignal` mid-decode.
+ */
+export async function decodePcmWavDirectlyAsync(
+  ctx: AudioContext,
+  buffer: ArrayBuffer,
+  peakBars = DEFAULT_WAV_PEAK_BARS,
+  signal?: AbortSignal,
+): Promise<DecodedAudioStem | null> {
+  if (signal?.aborted) return null;
+  const header = parsePcmWavHeader(buffer);
+  if (!header) return null;
+
+  const audioBuffer = allocateAudioBuffer(ctx, header.channels, header.frameCount, header.sampleRate);
+  const targets: Float32Array[] = [];
+  for (let ch = 0; ch < header.channels; ch += 1) {
+    targets.push(audioBuffer.getChannelData(ch));
+  }
+
+  const useAlignedInt16 =
+    IS_LITTLE_ENDIAN_HOST && header.encoding === 'pcm16' && header.dataOffset % 2 === 0;
+  if (!useAlignedInt16) {
+    const peaks = unpackViaDataView(
+      new DataView(buffer),
+      header,
+      targets,
+      new Float32Array(new ArrayBuffer(peakBars * 4)),
+    );
+    return { buffer: audioBuffer, peaks };
+  }
+
+  const peaks = new Float32Array(new ArrayBuffer(peakBars * 4));
+  const samples = new Int16Array(buffer, header.dataOffset, header.frameCount * header.channels);
+  const blockSize = Math.max(1, Math.floor(header.frameCount / peakBars));
+  let maxPeak = MIN_PEAK_FLOOR;
+  let lastYieldAt = typeof performance !== 'undefined' ? performance.now() : 0;
+
+  for (let startBar = 0; startBar < peakBars; startBar += CHUNK_BARS_PER_SLICE) {
+    if (signal?.aborted) return null;
+    const endBar = Math.min(peakBars, startBar + CHUNK_BARS_PER_SLICE);
+    const sliceMax = unpackAlignedInt16BarSlice(
+      samples,
+      targets,
+      header.channels,
+      header.frameCount,
+      blockSize,
+      startBar,
+      endBar,
+      peaks,
+    );
+    if (sliceMax > maxPeak) maxPeak = sliceMax;
+
+    if (endBar < peakBars && typeof performance !== 'undefined') {
+      const now = performance.now();
+      if (now - lastYieldAt >= YIELD_BUDGET_MS) {
+        await yieldToEventLoop();
+        if (signal?.aborted) return null;
+        lastYieldAt = performance.now();
+      }
+    }
+  }
+
+  return { buffer: audioBuffer, peaks: normalizePeaks(peaks, maxPeak) };
 }

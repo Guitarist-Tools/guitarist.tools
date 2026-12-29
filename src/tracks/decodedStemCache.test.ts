@@ -182,4 +182,91 @@ describe('DecodedStemCache', () => {
     expect(cache.entryCount).toBe(0);
     expect(cache.totalBytes).toBe(0);
   });
+
+  it('prunes deferred inactive guitar stems from older songs before evicting whole songs so 3 songs stay warm', () => {
+    const activeBuf = makeFakeBuffer(10_000, 2); // 80_000 bytes
+    const deferredBuf = makeFakeBuffer(10_000, 2); // 80_000 bytes
+    const peaks = new Float32Array(100); // 400 bytes
+    const oneStemBytes = estimateDecodedStemBytes(activeBuf, peaks);
+
+    // Budget holds 4 stems (~321.6 KB): 3 active songs (1 active stem each) + 1 deferred stem on newest song,
+    // NOT all 6 stems (3 active + 3 deferred = ~482 KB).
+    const cache = new DecodedStemCache({
+      maxBytes: oneStemBytes * 4 + 1024,
+      maxEntries: 3,
+      keepMostRecentOverBudget: true,
+    });
+    const drums = makeStem('drums');
+    const guitar = makeStem('guitar');
+
+    const loadSong = (jobId: string) => {
+      cache.merge(
+        API,
+        jobId,
+        'tok',
+        [drums],
+        {
+          buffers: { drums: activeBuf },
+          waveforms: { drums: peaks },
+          duration: activeBuf.duration,
+        },
+        { deferred: false },
+      );
+      cache.merge(
+        API,
+        jobId,
+        'tok',
+        [guitar],
+        {
+          buffers: { guitar: deferredBuf },
+          waveforms: { guitar: peaks },
+          duration: deferredBuf.duration,
+        },
+        { deferred: true },
+      );
+    };
+
+    loadSong('song-1');
+    loadSong('song-2');
+    loadSong('song-3');
+
+    // All 3 songs remain cached with their active `drums` stem warm!
+    expect(cache.entryCount).toBe(3);
+    expect(cache.lookup(API, 'song-1', 'tok', [drums]).isCompleteHit).toBe(true);
+    expect(cache.lookup(API, 'song-2', 'tok', [drums]).isCompleteHit).toBe(true);
+    expect(cache.lookup(API, 'song-3', 'tok', [drums]).isCompleteHit).toBe(true);
+
+    // Older songs' inactive `guitar` stems were trimmed first; newest song kept its `guitar`.
+    expect(cache.lookup(API, 'song-1', 'tok', [guitar]).hasAnyHit).toBe(false);
+    expect(cache.lookup(API, 'song-2', 'tok', [guitar]).hasAnyHit).toBe(false);
+    expect(cache.lookup(API, 'song-3', 'tok', [guitar]).isCompleteHit).toBe(true);
+  });
+
+  it('respects setDeferredStemIds when a song switches guitar mode', () => {
+    const buf = makeFakeBuffer(10_000, 2);
+    const peaks = new Float32Array(100);
+    const oneStemBytes = estimateDecodedStemBytes(buf, peaks);
+    const cache = new DecodedStemCache({
+      maxBytes: oneStemBytes * 3 + 1024,
+      maxEntries: 3,
+      keepMostRecentOverBudget: true,
+    });
+    const lead = makeStem('lead_guitar');
+    const guitar = makeStem('guitar');
+
+    cache.merge(API, 'song-1', 'tok', [lead], { buffers: { lead_guitar: buf }, waveforms: { lead_guitar: peaks }, duration: 1 }, { deferred: false });
+    cache.merge(API, 'song-1', 'tok', [guitar], { buffers: { guitar: buf }, waveforms: { guitar: peaks }, duration: 1 }, { deferred: true });
+    // User switches song-1 to Combined mode: `guitar` is now active and `lead_guitar` is deferred.
+    cache.setDeferredStemIds(API, 'song-1', 'tok', ['lead_guitar']);
+
+    // Loading song-2 (2 stems) puts total at 4 stems > 3-stem cap -> Stage-1 trims `lead_guitar`, keeping `guitar`!
+    cache.merge(API, 'song-2', 'tok', [lead, guitar], {
+      buffers: { lead_guitar: buf, guitar: buf },
+      waveforms: { lead_guitar: peaks, guitar: peaks },
+      duration: 1,
+    });
+
+    expect(cache.lookup(API, 'song-1', 'tok', [guitar]).isCompleteHit).toBe(true);
+    expect(cache.lookup(API, 'song-1', 'tok', [lead]).hasAnyHit).toBe(false);
+  });
 });

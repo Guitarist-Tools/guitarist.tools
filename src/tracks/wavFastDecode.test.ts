@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createAudioBufferFromChannels,
+  decodePcmWavDirectlyAsync,
   decodePcmWavDirectlyToAudioBuffer,
   decodePcmWavToChannels,
   parsePcmWavHeader,
@@ -198,5 +199,28 @@ describe('wavFastDecode', () => {
     const adpcm = valid.slice(0);
     new DataView(adpcm).setUint16(20, 0x0011, true);
     expect(parsePcmWavHeader(adpcm)).toBeNull();
+  });
+
+  it('decodePcmWavDirectlyAsync matches synchronous decode across multiple bar slices and honors AbortSignal', async () => {
+    const frames = 2500;
+    const interleaved: number[] = [];
+    for (let f = 0; f < frames; f += 1) {
+      interleaved.push(f === 1200 ? 32_767 : (f % 100) * 100, -((f % 50) * 200));
+    }
+    const wav = buildPcm16Wav({ sampleRate: 44_100, channels: 2, samples: interleaved });
+    const ctx = makeFakeContext(48_000);
+
+    const syncResult = decodePcmWavDirectlyToAudioBuffer(ctx, wav, 600);
+    const asyncResult = await decodePcmWavDirectlyAsync(ctx, wav, 600);
+    expect(asyncResult).not.toBeNull();
+    expect(asyncResult!.buffer.sampleRate).toBe(44_100);
+    expect(Array.from(asyncResult!.buffer.getChannelData(0))).toEqual(
+      Array.from(syncResult!.buffer.getChannelData(0)),
+    );
+    expect(Array.from(asyncResult!.peaks)).toEqual(Array.from(syncResult!.peaks));
+
+    const controller = new AbortController();
+    controller.abort();
+    expect(await decodePcmWavDirectlyAsync(ctx, wav, 600, controller.signal)).toBeNull();
   });
 });

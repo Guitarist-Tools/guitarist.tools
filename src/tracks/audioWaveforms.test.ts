@@ -266,7 +266,7 @@ describe('loadAndDecodeStems', () => {
       'job-1',
       [drums, bass],
       undefined,
-      { concurrency: 4, cacheVersion: 'sep-v1', useWorkers: false },
+      { concurrency: 3, cacheVersion: 'sep-v1' },
     );
 
     // WAV bypassed decodeAudioData completely; only MP3 invoked decodeAudioData.
@@ -281,7 +281,36 @@ describe('loadAndDecodeStems', () => {
     expect(drumsInit.cache).toBe('default');
   });
 
-  it('prefers native Tauri IPC reads when available and runs up to 4 concurrent desktop workers', async () => {
+  it('decodes Rust symphonia-converted MP3 stems via zero-copy WAV fast-path without decodeAudioData', async () => {
+    const wavFromRustMp3 = buildTestPcm16Wav(128, 44_100);
+    const nativeSpy = vi.spyOn(tracksApi, 'readLocalTrackStem').mockResolvedValue(wavFromRustMp3);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { ctx, decodeAudioData } = createFakeAudioCtx();
+    const vocals: StemMetadata = { ...makeStem('vocals'), filename: 'vocals.mp3', format: 'mp3' };
+
+    const result = await loadAndDecodeStems(
+      ctx,
+      'http://127.0.0.1:8765/api',
+      'job-mp3',
+      [vocals],
+      undefined,
+      { concurrency: 3, cacheVersion: 'sep-mp3', preferNativeRead: true, decodeCompressedNatively: true },
+    );
+
+    expect(nativeSpy).toHaveBeenCalledWith(
+      'http://127.0.0.1:8765/api',
+      'job-mp3',
+      vocals,
+      { decodeCompressed: true },
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(decodeAudioData).not.toHaveBeenCalled();
+    expect(result.buffers.vocals!.sampleRate).toBe(44_100);
+  });
+
+  it('prefers native Tauri IPC reads when available and runs up to 3 concurrent desktop workers', async () => {
     const wavBytes = buildTestPcm16Wav(64, 44_100);
     let inFlight = 0;
     let peakInFlight = 0;
@@ -309,13 +338,13 @@ describe('loadAndDecodeStems', () => {
       'job-2',
       stems,
       undefined,
-      { concurrency: 4, cacheVersion: 'sep-v2', useWorkers: false, preferNativeRead: true },
+      { concurrency: 3, cacheVersion: 'sep-v2', preferNativeRead: true },
     );
 
     expect(nativeSpy).toHaveBeenCalledTimes(6);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(decodeAudioData).not.toHaveBeenCalled();
-    expect(peakInFlight).toBe(4);
+    expect(peakInFlight).toBe(3);
     expect(Object.keys(decoded.buffers)).toHaveLength(6);
   });
 });

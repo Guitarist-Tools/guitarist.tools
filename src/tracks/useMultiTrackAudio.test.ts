@@ -844,20 +844,24 @@ describe('useMultiTrackAudio WebKit AudioWorklet & resume recovery', () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    // First call loaded ONLY the 3 active split stems; deferred guitar is still pending.
-    expect(mockLoadAndDecodeStems).toHaveBeenCalledTimes(2);
+    // First call loaded ONLY the 3 active split stems; deferred guitar waits briefly so Play has 0 contention.
+    expect(mockLoadAndDecodeStems).toHaveBeenCalledTimes(1);
     const firstBatch = mockLoadAndDecodeStems.mock.calls[0]![3] as readonly StemMetadata[];
-    const secondBatch = mockLoadAndDecodeStems.mock.calls[1]![3] as readonly StemMetadata[];
     expect(firstBatch.map((s) => s.id)).toEqual(['drums', 'lead_guitar', 'rhythm_guitar']);
-    expect(secondBatch.map((s) => s.id)).toEqual(['guitar']);
 
-    // Mixer is already usable and Play starts immediately before deferred guitar finishes!
+    // Mixer is already usable and Play starts immediately before deferred guitar even kicks off!
     const ready = renderSplit();
     expect(ready.isLoading).toBe(false);
     ready.play();
     expect(renderSplit().isPlaying).toBe(true);
     const startsBeforeDeferred = FakeAudioContext.instances[0]!.starts.length;
     expect(startsBeforeDeferred).toBe(3);
+
+    // Advance past the 250 ms settle window -> deferred combined guitar starts loading in background.
+    vi.advanceTimersByTime(260);
+    expect(mockLoadAndDecodeStems).toHaveBeenCalledTimes(2);
+    const secondBatch = mockLoadAndDecodeStems.mock.calls[1]![3] as readonly StemMetadata[];
+    expect(secondBatch.map((s) => s.id)).toEqual(['guitar']);
 
     // Deferred combined guitar finishes in the background (while still in split mode -> no restart).
     resolveDeferred({

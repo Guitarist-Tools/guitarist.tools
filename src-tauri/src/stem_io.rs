@@ -7,13 +7,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::audio_decode;
 use crate::storage::DesktopStorage;
 
 const MAX_JOB_ID_LEN: usize = 128;
 const MAX_STEM_ID_LEN: usize = 64;
 const MAX_LOCAL_STEM_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_DECODED_STEM_WAV_BYTES: usize = 256 * 1024 * 1024;
 const ALLOWED_STEM_EXTENSIONS: &[&str] = &["wav", "mp3", "flac", "ogg", "oga", "opus", "m4a"];
 const PROBE_EXTENSIONS: &[&str] = &["wav", "mp3", "flac", "ogg"];
+const RUST_DECODABLE_COMPRESSED_EXTS: &[&str] = &["mp3", "flac", "ogg", "oga", "m4a"];
 
 fn is_valid_job_id(value: &str) -> bool {
     !value.is_empty()
@@ -76,6 +79,7 @@ fn read_validated_stem_file(
     stems_dir: &Path,
     candidate: &Path,
     expected_size_bytes: Option<u64>,
+    decode_compressed: bool,
 ) -> Result<Vec<u8>, String> {
     let dir_meta = fs::symlink_metadata(stems_dir)
         .map_err(|e| format!("Failed inspecting stems directory: {e}"))?;
@@ -111,16 +115,34 @@ fn read_validated_stem_file(
         return Err("Stem file size did not match expected metadata.".to_string());
     }
 
+    if decode_compressed
+        && let Some(ext) = canon_file.extension().and_then(|e| e.to_str())
+        && RUST_DECODABLE_COMPRESSED_EXTS
+            .iter()
+            .any(|supported| ext.eq_ignore_ascii_case(supported))
+        && let Ok(wav_bytes) = audio_decode::decode_audio_file_to_wav(
+            &canon_file,
+            Some(ext),
+            MAX_DECODED_STEM_WAV_BYTES,
+        )
+    {
+        return Ok(wav_bytes);
+    }
+
     fs::read(&canon_file).map_err(|e| format!("Failed reading stem file: {e}"))
 }
 
 /// Validates identifiers and reads a separated audio stem directly from local `DesktopStorage`.
+/// When `decode_compressed` is true, compressed stems (MP3, FLAC, OGG, M4A) are decoded
+/// natively via `symphonia` into canonical 16-bit PCM WAV at their original sample rate so
+/// `WebViews` skip `AudioContext.decodeAudioData()` and upfront 44.1 -> 48 kHz resampling.
 pub fn read_local_stem_bytes(
     storage: &DesktopStorage,
     job_id: &str,
     stem_id: &str,
     expected_filename: Option<&str>,
     expected_size_bytes: Option<u64>,
+    decode_compressed: bool,
 ) -> Result<Vec<u8>, String> {
     if !is_valid_job_id(job_id) {
         return Err("Invalid job identifier.".to_string());
@@ -141,7 +163,12 @@ pub fn read_local_stem_bytes(
         else {
             continue;
         };
-        match read_validated_stem_file(&stems_dir, &candidate, expected_size_bytes) {
+        match read_validated_stem_file(
+            &stems_dir,
+            &candidate,
+            expected_size_bytes,
+            decode_compressed,
+        ) {
             Ok(bytes) => return Ok(bytes),
             Err(err) => last_error = Some(err),
         }
@@ -182,13 +209,67 @@ mod tests {
             "lead_guitar",
             Some("lead_guitar.wav"),
             Some(payload.len() as u64),
+            true,
         )
         .expect("read wav");
         assert_eq!(wav, payload);
 
-        let mp3 =
-            read_local_stem_bytes(&storage, "job_abc123", "drums", None, None).expect("probe mp3");
+        // Undecodable MP3 dummy bytes fall back cleanly to raw bytes without erroring.
+        let mp3 = read_local_stem_bytes(&storage, "job_abc123", "drums", None, None, true)
+            .expect("probe mp3");
         assert_eq!(mp3, b"ID3dummy");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn decodes_valid_mp3_stem_natively_to_pcm16_wav_when_requested() {
+        let (root, storage) = temp_storage();
+        let stems_dir = storage.tracks_dir().join("job_mp3").join("stems");
+        fs::create_dir_all(&stems_dir).expect("mkdir");
+        // Two minimal valid MPEG-1 Layer III 128 kbps 44.1 kHz stereo silent frames (417 bytes each).
+        let mut mp3_bytes = Vec::with_capacity(417 * 2);
+        for _ in 0..2 {
+            let mut frame = vec![0u8; 417];
+            frame[0] = 0xFF;
+            frame[1] = 0xFB;
+            frame[2] = 0x90;
+            frame[3] = 0x00;
+            mp3_bytes.extend_from_slice(&frame);
+        }
+        fs::write(stems_dir.join("vocals.mp3"), &mp3_bytes).expect("write mp3");
+
+        let raw = read_local_stem_bytes(
+            &storage,
+            "job_mp3",
+            "vocals",
+            Some("vocals.mp3"),
+            Some(mp3_bytes.len() as u64),
+            false,
+        )
+        .expect("raw mp3");
+        assert_eq!(raw, mp3_bytes);
+
+        let decoded_wav = read_local_stem_bytes(
+            &storage,
+            "job_mp3",
+            "vocals",
+            Some("vocals.mp3"),
+            Some(mp3_bytes.len() as u64),
+            true,
+        )
+        .expect("decoded mp3 to wav");
+        assert!(decoded_wav.starts_with(b"RIFF"));
+        assert_eq!(&decoded_wav[8..12], b"WAVE");
+        assert!(decoded_wav.len() > 44);
+        // Preserves native 44.1 kHz sample rate (bytes 24..28 LE).
+        let sr = u32::from_le_bytes([
+            decoded_wav[24],
+            decoded_wav[25],
+            decoded_wav[26],
+            decoded_wav[27],
+        ]);
+        assert_eq!(sr, 44_100);
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -196,13 +277,20 @@ mod tests {
     #[test]
     fn rejects_traversal_and_invalid_filenames() {
         let (root, storage) = temp_storage();
-        assert!(read_local_stem_bytes(&storage, "../etc", "drums", None, None).is_err());
-        assert!(read_local_stem_bytes(&storage, "job1", "../drums", None, None).is_err());
-        assert!(read_local_stem_bytes(&storage, "job1", "Drums", None, None).is_err());
-        assert!(read_local_stem_bytes(&storage, "job1", "drums", Some("bass.wav"), None).is_err());
-        assert!(read_local_stem_bytes(&storage, "job1", "drums", Some("drums.exe"), None).is_err());
+        assert!(read_local_stem_bytes(&storage, "../etc", "drums", None, None, false).is_err());
+        assert!(read_local_stem_bytes(&storage, "job1", "../drums", None, None, false).is_err());
+        assert!(read_local_stem_bytes(&storage, "job1", "Drums", None, None, false).is_err());
         assert!(
-            read_local_stem_bytes(&storage, "job1", "drums", Some("../drums.wav"), None).is_err()
+            read_local_stem_bytes(&storage, "job1", "drums", Some("bass.wav"), None, false)
+                .is_err()
+        );
+        assert!(
+            read_local_stem_bytes(&storage, "job1", "drums", Some("drums.exe"), None, false)
+                .is_err()
+        );
+        assert!(
+            read_local_stem_bytes(&storage, "job1", "drums", Some("../drums.wav"), None, false)
+                .is_err()
         );
         let _ = fs::remove_dir_all(&root);
     }
@@ -214,8 +302,15 @@ mod tests {
         fs::create_dir_all(&stems_dir).expect("mkdir");
         fs::write(stems_dir.join("bass.wav"), b"12345678").expect("write wav");
 
-        let err = read_local_stem_bytes(&storage, "job_size", "bass", Some("bass.wav"), Some(999))
-            .expect_err("size mismatch must fail");
+        let err = read_local_stem_bytes(
+            &storage,
+            "job_size",
+            "bass",
+            Some("bass.wav"),
+            Some(999),
+            false,
+        )
+        .expect_err("size mismatch must fail");
         assert!(err.contains("size did not match"));
 
         let _ = fs::remove_dir_all(&root);
@@ -233,8 +328,15 @@ mod tests {
         fs::create_dir_all(&stems_dir).expect("mkdir");
         symlink(&secret, stems_dir.join("vocals.wav")).expect("symlink");
 
-        let err = read_local_stem_bytes(&storage, "job_sym", "vocals", Some("vocals.wav"), None)
-            .expect_err("symlink must be rejected");
+        let err = read_local_stem_bytes(
+            &storage,
+            "job_sym",
+            "vocals",
+            Some("vocals.wav"),
+            None,
+            false,
+        )
+        .expect_err("symlink must be rejected");
         assert!(err.contains("symlink"));
 
         let _ = fs::remove_dir_all(&root);
@@ -247,8 +349,15 @@ mod tests {
         fs::create_dir_all(&stems_dir).expect("mkdir");
         fs::write(stems_dir.join("guitar.mp3"), b"synced-mp3-bytes").expect("write");
 
-        let bytes = read_local_stem_bytes(&storage, "synced_1", "guitar", Some("guitar.mp3"), None)
-            .expect("read synced stem");
+        let bytes = read_local_stem_bytes(
+            &storage,
+            "synced_1",
+            "guitar",
+            Some("guitar.mp3"),
+            None,
+            false,
+        )
+        .expect("read synced stem");
         assert_eq!(bytes, b"synced-mp3-bytes");
 
         let _ = fs::remove_dir_all(&root);

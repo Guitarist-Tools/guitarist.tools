@@ -66,6 +66,8 @@ import { isAudioContextInterrupted } from './recordingUtils';
 const ATOMIC_START_LEAD_SEC = 0.03;
 const PITCH_RESTORER_BYPASS_EPSILON = 0.002;
 const RESUME_TIMEOUT_MS = 1200;
+const DEFERRED_HYDRATION_DELAY_MS = 250;
+const LARGE_WAV_STEM_BYTES = 15 * 1024 * 1024;
 
 function mergeDecodedStemSets(base: DecodedStemSet, extra: DecodedStemSet): DecodedStemSet {
   return {
@@ -89,13 +91,27 @@ function isCompactTouchDevice(): boolean {
   );
 }
 
-function resolvePriorityDecodeConcurrency(isCompactTouch: boolean): number {
+/**
+ * Picks memory-safe decode concurrency:
+ * - Compact/mobile: 1 (strict peak-RAM cap).
+ * - Large uncompressed WAV stems on desktop: 2 (prevents ~1 GB+ IPC/buffer spikes on 8 GB laptops).
+ * - Compressed MP3/FLAC/OGG stems on desktop: 3 on 6+ logical threads (2 on <= 4 threads) to
+ *   parallelize native Rust `symphonia` decoding cleanly without thrashing RAM.
+ */
+function resolvePriorityDecodeConcurrency(
+  isCompactTouch: boolean,
+  stems: readonly StemMetadata[],
+): number {
   if (isCompactTouch) return 1;
+  const hasLargeWav = stems.some(
+    (s) => s.format === 'wav' && (s.size_bytes ?? 0) >= LARGE_WAV_STEM_BYTES,
+  );
+  if (hasLargeWav) return 2;
   const cores =
     typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
       ? navigator.hardwareConcurrency
       : 4;
-  return Math.max(4, Math.min(6, cores));
+  return cores >= 6 ? 3 : 2;
 }
 
 function needsPitchProcessor(playbackRate: number, pitchSemitones: number): boolean {
@@ -655,7 +671,21 @@ export function useMultiTrackAudio(
 
   useEffect(() => {
     guitarModeRef.current = guitarMode;
-  }, [guitarMode]);
+    if (hasSplitGuitar && stems.length > 0) {
+      const { deferredStems } = partitionStemsByPriority(
+        stems,
+        hasSplitGuitar,
+        guitarMode,
+        auditionStem,
+      );
+      decodedStemCache.setDeferredStemIds(
+        apiBaseUrl,
+        jobId,
+        separationToken,
+        deferredStems.map((s) => s.id),
+      );
+    }
+  }, [apiBaseUrl, auditionStem, guitarMode, hasSplitGuitar, jobId, separationToken, stems]);
 
   useEffect(() => {
     auditionStemRef.current = auditionStem;
@@ -1263,10 +1293,9 @@ export function useMultiTrackAudio(
 
     const abortController = new AbortController();
     let isCancelled = false;
+    let deferredTimerId: number | null = null;
     const { ctx } = ensureAudioOutputBus();
     const isCompactTouch = isCompactTouchDevice();
-    const priorityConcurrency = resolvePriorityDecodeConcurrency(isCompactTouch);
-    const deferredConcurrency = isCompactTouch ? 1 : 2;
     const songHasSplitGuitar = hasGuitarMixModes(currentStems);
 
     const cached = decodedStemCache.lookup(apiBaseUrl, jobId, separationToken, currentStems);
@@ -1277,6 +1306,7 @@ export function useMultiTrackAudio(
         guitarModeRef.current,
         auditionStemRef.current,
       );
+    const priorityConcurrency = resolvePriorityDecodeConcurrency(isCompactTouch, missingPriority);
 
     const commitReadyAudio = (readyAudio: DecodedStemSet) => {
       decodedRef.current = {
@@ -1308,7 +1338,7 @@ export function useMultiTrackAudio(
       }
     };
 
-    const hydrateDeferredStems = (baseAudio: DecodedStemSet) => {
+    const runDeferredHydration = (baseAudio: DecodedStemSet) => {
       if (missingDeferred.length === 0 || isCancelled || abortController.signal.aborted) return;
       void loadAndDecodeStems(
         ctx,
@@ -1317,10 +1347,10 @@ export function useMultiTrackAudio(
         missingDeferred,
         abortController.signal,
         {
-          concurrency: deferredConcurrency,
+          concurrency: 1,
           cacheVersion: separationToken || undefined,
-          useWorkers: !isCompactTouch,
           preferNativeRead: true,
+          decodeCompressedNatively: true,
         },
       )
         .then((deferredDecoded) => {
@@ -1331,6 +1361,7 @@ export function useMultiTrackAudio(
             separationToken,
             missingDeferred,
             deferredDecoded,
+            { deferred: true },
           );
           const currentAudio = decodedRef.current?.audio ?? baseAudio;
           const merged = mergeDecodedStemSets(currentAudio, deferredDecoded);
@@ -1367,6 +1398,27 @@ export function useMultiTrackAudio(
         });
     };
 
+    const scheduleDeferredHydration = (baseAudio: DecodedStemSet, delayMs: number) => {
+      if (missingDeferred.length === 0 || isCancelled || abortController.signal.aborted) return;
+      if (delayMs <= 0) {
+        runDeferredHydration(baseAudio);
+        return;
+      }
+      deferredTimerId = window.setTimeout(() => {
+        deferredTimerId = null;
+        runDeferredHydration(baseAudio);
+      }, delayMs);
+    };
+
+    const cleanupLoad = () => {
+      isCancelled = true;
+      if (deferredTimerId !== null) {
+        window.clearTimeout(deferredTimerId);
+        deferredTimerId = null;
+      }
+      abortController.abort();
+    };
+
     if (missingPriority.length === 0) {
       decodedRef.current = {
         apiBaseUrl,
@@ -1379,12 +1431,9 @@ export function useMultiTrackAudio(
       window.queueMicrotask(() => {
         if (isCancelled) return;
         commitReadyAudio(cached.hit);
-        hydrateDeferredStems(cached.hit);
+        scheduleDeferredHydration(cached.hit, DEFERRED_HYDRATION_DELAY_MS);
       });
-      return () => {
-        isCancelled = true;
-        abortController.abort();
-      };
+      return cleanupLoad;
     }
 
     decodedRef.current = null;
@@ -1399,8 +1448,8 @@ export function useMultiTrackAudio(
       {
         concurrency: priorityConcurrency,
         cacheVersion: separationToken || undefined,
-        useWorkers: !isCompactTouch,
         preferNativeRead: true,
+        decodeCompressedNatively: true,
       },
     )
       .then((priorityDecoded) => {
@@ -1411,12 +1460,13 @@ export function useMultiTrackAudio(
           separationToken,
           missingPriority,
           priorityDecoded,
+          { deferred: false },
         );
         const readyAudio = cached.hasAnyHit
           ? mergeDecodedStemSets(cached.hit, priorityDecoded)
           : priorityDecoded;
         commitReadyAudio(readyAudio);
-        hydrateDeferredStems(readyAudio);
+        scheduleDeferredHydration(readyAudio, DEFERRED_HYDRATION_DELAY_MS);
       })
       .catch((error: unknown) => {
         if (isCancelled || abortController.signal.aborted) return;
@@ -1424,10 +1474,7 @@ export function useMultiTrackAudio(
         setIsLoading(false);
       });
 
-    return () => {
-      isCancelled = true;
-      abortController.abort();
-    };
+    return cleanupLoad;
   }, [
     apiBaseUrl,
     jobId,

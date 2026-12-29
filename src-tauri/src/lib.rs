@@ -700,9 +700,11 @@ async fn read_local_track_stem(
     stem_id: String,
     filename: Option<String>,
     expected_size_bytes: Option<u64>,
+    decode_compressed: Option<bool>,
     storage: State<'_, Arc<DesktopStorage>>,
 ) -> Result<tauri::ipc::Response, String> {
     let storage = Arc::clone(storage.inner());
+    let decode = decode_compressed.unwrap_or(false);
     let bytes = tauri::async_runtime::spawn_blocking(move || {
         stem_io::read_local_stem_bytes(
             &storage,
@@ -710,6 +712,7 @@ async fn read_local_track_stem(
             &stem_id,
             filename.as_deref(),
             expected_size_bytes,
+            decode,
         )
     })
     .await

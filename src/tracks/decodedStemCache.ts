@@ -26,14 +26,20 @@ interface CachedSongEntry {
   readonly jobId: string;
   readonly separationToken: string;
   readonly signatures: Map<string, StemFileSignature>;
+  readonly deferredStemIds: Set<string>;
   readonly buffers: Record<string, AudioBuffer>;
   readonly waveforms: Record<string, Float32Array>;
   duration: number;
   byteSize: number;
 }
 
+export interface MergeDecodedStemsOptions {
+  /** Marks these stems as inactive guitar-mode stems eligible for Stage-1 pruning before whole-song eviction. */
+  readonly deferred?: boolean;
+}
+
 const MIB = 1024 * 1024;
-const DESKTOP_DEFAULT_MAX_BYTES = 1536 * MIB;
+const DESKTOP_DEFAULT_MAX_BYTES = 1792 * MIB;
 const DESKTOP_LOW_RAM_MAX_BYTES = 768 * MIB;
 const MOBILE_MAX_BYTES = 256 * MIB;
 const FLOAT32_BYTES_PER_SAMPLE = 4;
@@ -186,6 +192,7 @@ export class DecodedStemCache {
     separationToken: string,
     stems: readonly StemMetadata[],
     decoded: DecodedStemSet,
+    options?: MergeDecodedStemsOptions,
   ): void {
     const limits = this.getLimits();
     if (limits.maxEntries <= 0 || limits.maxBytes <= 0) return;
@@ -201,6 +208,7 @@ export class DecodedStemCache {
         jobId,
         separationToken,
         signatures: new Map(),
+        deferredStemIds: new Set(),
         buffers: {},
         waveforms: {},
         duration: 0,
@@ -210,6 +218,7 @@ export class DecodedStemCache {
       this.cachedTotalBytes = Math.max(0, this.cachedTotalBytes - entry.byteSize);
     }
 
+    const isDeferred = options?.deferred === true;
     for (const stem of stems) {
       const buffer = decoded.buffers[stem.id];
       const peaks = decoded.waveforms[stem.id];
@@ -220,6 +229,11 @@ export class DecodedStemCache {
         filename: stem.filename ?? '',
         sizeBytes: stem.size_bytes ?? 0,
       });
+      if (isDeferred) {
+        entry.deferredStemIds.add(stem.id);
+      } else {
+        entry.deferredStemIds.delete(stem.id);
+      }
     }
 
     recomputeEntryMetrics(entry);
@@ -234,6 +248,23 @@ export class DecodedStemCache {
     this.enforceLimits(limits);
   }
 
+  /** Updates which stems in a cached song are inactive (eligible for Stage-1 trim under memory pressure). */
+  setDeferredStemIds(
+    apiBaseUrl: string,
+    jobId: string,
+    separationToken: string,
+    deferredStemIds: readonly string[],
+  ): void {
+    const entry = this.entries.get(buildCacheKey(apiBaseUrl, jobId, separationToken));
+    if (!entry) return;
+    entry.deferredStemIds.clear();
+    for (const stemId of deferredStemIds) {
+      if (entry.buffers[stemId]) {
+        entry.deferredStemIds.add(stemId);
+      }
+    }
+  }
+
   /** Removes deleted stems from any cached entry for `jobId` while retaining surviving stems. */
   pruneJobStems(jobId: string, remainingStems: readonly StemMetadata[]): void {
     const keepIds = new Set(remainingStems.map((s) => s.id));
@@ -245,6 +276,7 @@ export class DecodedStemCache {
           delete entry.buffers[stemId];
           delete entry.waveforms[stemId];
           entry.signatures.delete(stemId);
+          entry.deferredStemIds.delete(stemId);
         }
       }
       recomputeEntryMetrics(entry);
@@ -298,8 +330,51 @@ export class DecodedStemCache {
     while (this.entries.size > limits.maxEntries) {
       this.evictOldest();
     }
+    if (this.cachedTotalBytes > limits.maxBytes) {
+      this.trimDeferredStemsFromOlderEntries(limits.maxBytes);
+    }
     while (this.cachedTotalBytes > limits.maxBytes && this.entries.size > minRetained) {
       this.evictOldest();
+    }
+  }
+
+  /**
+   * Stage-1 eviction: drops inactive guitar-mode stems from older cached songs (oldest first,
+   * preserving the most recently opened song) so more active songs stay warm within `maxBytes`.
+   */
+  private trimDeferredStemsFromOlderEntries(maxBytes: number): void {
+    const ordered = [...this.entries.values()];
+    const trimmableCount = Math.max(0, ordered.length - 1);
+    for (let i = 0; i < trimmableCount && this.cachedTotalBytes > maxBytes; i += 1) {
+      const entry = ordered[i]!;
+      if (entry.deferredStemIds.size === 0) continue;
+
+      for (const stemId of [...entry.deferredStemIds]) {
+        const buffer = entry.buffers[stemId];
+        if (!buffer) {
+          entry.deferredStemIds.delete(stemId);
+          continue;
+        }
+        const freed = estimateDecodedStemBytes(buffer, entry.waveforms[stemId]);
+        delete entry.buffers[stemId];
+        delete entry.waveforms[stemId];
+        entry.signatures.delete(stemId);
+        entry.deferredStemIds.delete(stemId);
+        entry.byteSize = Math.max(0, entry.byteSize - freed);
+        this.cachedTotalBytes = Math.max(0, this.cachedTotalBytes - freed);
+        if (this.cachedTotalBytes <= maxBytes) break;
+      }
+
+      if (Object.keys(entry.buffers).length === 0) {
+        this.cachedTotalBytes = Math.max(0, this.cachedTotalBytes - entry.byteSize);
+        this.entries.delete(entry.key);
+      } else {
+        let maxDuration = 0;
+        for (const buf of Object.values(entry.buffers)) {
+          if (buf.duration > maxDuration) maxDuration = buf.duration;
+        }
+        entry.duration = maxDuration;
+      }
     }
   }
 

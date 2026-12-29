@@ -2,27 +2,21 @@ import { isStemActiveForGuitarMode } from './guitarMix';
 import { readLocalTrackStem, stemAudioUrl } from './tracksApi';
 import type { GuitarMixMode, StemMetadata, TrackJobRecord, TrackMixState } from './types';
 import {
-  createAudioBufferFromChannels,
-  decodePcmWavDirectlyToAudioBuffer,
+  decodePcmWavDirectlyAsync,
   DEFAULT_WAV_PEAK_BARS,
-  parsePcmWavHeader,
   type DecodedAudioStem,
 } from './wavFastDecode';
-import {
-  getSharedWavDecodePool,
-  isWavDecodeWorkerSupported,
-} from './wavDecodeWorkerPool';
 
 /** High-resolution peak count per stem so up to 16x zoomed waveform sections stay crisp. */
 export const DEFAULT_PEAK_BARS = DEFAULT_WAV_PEAK_BARS;
 
-const MAX_DECODE_CONCURRENCY = 6;
+const MAX_DECODE_CONCURRENCY = 4;
 
 export interface LoadAndDecodeStemsOptions {
   readonly concurrency?: number;
   readonly cacheVersion?: string;
-  readonly useWorkers?: boolean;
   readonly preferNativeRead?: boolean;
+  readonly decodeCompressedNatively?: boolean;
 }
 
 export interface DecodedStemSet {
@@ -87,9 +81,12 @@ async function fetchStemArrayBuffer(
   signal: AbortSignal | undefined,
   cacheVersion: string | undefined,
   preferNativeRead: boolean,
+  decodeCompressedNatively: boolean,
 ): Promise<ArrayBuffer | null> {
   if (preferNativeRead) {
-    const nativeBytes = await readLocalTrackStem(apiBaseUrl, jobId, stem);
+    const nativeBytes = await readLocalTrackStem(apiBaseUrl, jobId, stem, {
+      decodeCompressed: decodeCompressedNatively,
+    });
     if (signal?.aborted) return null;
     if (nativeBytes) return nativeBytes;
   }
@@ -109,55 +106,24 @@ async function decodeStemBytes(
   ctx: AudioContext,
   arrayBuffer: ArrayBuffer,
   signal: AbortSignal | undefined,
-  useWorkers: boolean,
-  refetchBytes: () => Promise<ArrayBuffer | null>,
 ): Promise<DecodedAudioStem | null> {
-  const wavHeader = parsePcmWavHeader(arrayBuffer);
-  if (wavHeader) {
-    if (useWorkers && isWavDecodeWorkerSupported()) {
-      const workerDecoded = await getSharedWavDecodePool().decode(
-        arrayBuffer,
-        DEFAULT_PEAK_BARS,
-        signal,
-      );
-      if (signal?.aborted) return null;
-      if (workerDecoded) {
-        return {
-          buffer: createAudioBufferFromChannels(
-            ctx,
-            workerDecoded.channels,
-            workerDecoded.sampleRate,
-          ),
-          peaks: workerDecoded.peaks,
-        };
-      }
-      // Worker failed unexpectedly after taking ownership of `arrayBuffer`; re-read once for fallback.
-      const retryBytes = await refetchBytes();
-      if (!retryBytes || signal?.aborted) return null;
-      const directRetry = decodePcmWavDirectlyToAudioBuffer(ctx, retryBytes, DEFAULT_PEAK_BARS);
-      if (directRetry) return directRetry;
-      const fallbackBuf = await ctx.decodeAudioData(retryBytes);
-      if (signal?.aborted) return null;
-      return { buffer: fallbackBuf, peaks: computeWaveformPeaks(fallbackBuf) };
-    }
-
-    const direct = decodePcmWavDirectlyToAudioBuffer(ctx, arrayBuffer, DEFAULT_PEAK_BARS);
-    if (direct) return direct;
-  }
+  const direct = await decodePcmWavDirectlyAsync(ctx, arrayBuffer, DEFAULT_PEAK_BARS, signal);
+  if (signal?.aborted) return null;
+  if (direct) return direct;
 
   const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
   if (signal?.aborted) return null;
   return { buffer: audioBuffer, peaks: computeWaveformPeaks(audioBuffer) };
 }
 
-/** Fetches and decodes extracted audio stems with bounded concurrency, native IPC, and WAV fast-path. */
+/** Fetches and decodes extracted audio stems with bounded concurrency, native IPC, and zero-copy WAV fast-path. */
 export async function loadAndDecodeStems(
   ctx: AudioContext,
   apiBaseUrl: string,
   jobId: string,
   stems: readonly StemMetadata[],
   signal?: AbortSignal,
-  concurrencyOrOptions: number | LoadAndDecodeStemsOptions = 4,
+  concurrencyOrOptions: number | LoadAndDecodeStemsOptions = 3,
 ): Promise<DecodedStemSet> {
   const options: LoadAndDecodeStemsOptions =
     typeof concurrencyOrOptions === 'number'
@@ -171,22 +137,28 @@ export async function loadAndDecodeStems(
     return { buffers, waveforms, duration };
   }
 
-  const requestedConcurrency = options.concurrency ?? 4;
+  const requestedConcurrency = options.concurrency ?? 3;
   const safeConcurrency = Math.max(1, Math.min(MAX_DECODE_CONCURRENCY, Math.round(requestedConcurrency)));
   const cacheVersion = options.cacheVersion?.trim() ? options.cacheVersion : undefined;
-  const useWorkers = options.useWorkers === true;
   const preferNativeRead = options.preferNativeRead !== false;
+  const decodeCompressedNatively = options.decodeCompressedNatively !== false;
   let nextIdx = 0;
 
   const worker = async (): Promise<void> => {
     while (nextIdx < stems.length) {
       if (signal?.aborted) return;
       const stem = stems[nextIdx++]!;
-      const loadBytes = () =>
-        fetchStemArrayBuffer(apiBaseUrl, jobId, stem, signal, cacheVersion, preferNativeRead);
-      const arrayBuffer = await loadBytes();
+      const arrayBuffer = await fetchStemArrayBuffer(
+        apiBaseUrl,
+        jobId,
+        stem,
+        signal,
+        cacheVersion,
+        preferNativeRead,
+        decodeCompressedNatively,
+      );
       if (!arrayBuffer || signal?.aborted) return;
-      const decoded = await decodeStemBytes(ctx, arrayBuffer, signal, useWorkers, loadBytes);
+      const decoded = await decodeStemBytes(ctx, arrayBuffer, signal);
       if (!decoded || signal?.aborted) return;
       buffers[stem.id] = decoded.buffer;
       waveforms[stem.id] = decoded.peaks;

@@ -392,16 +392,28 @@ export function isLoopbackApiUrl(apiBaseUrl: string): boolean {
   }
 }
 
+/** Returns true when running inside Android WebView where Tauri IPC uses JSON postMessage. */
+function isAndroidWebView(): boolean {
+  return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent ?? '');
+}
+
+export interface ReadLocalTrackStemOptions {
+  /** Decode compressed stems (MP3/FLAC/OGG/M4A) to PCM16 WAV natively in Rust via symphonia. */
+  readonly decodeCompressed?: boolean;
+}
+
 /**
  * Attempts a zero-TCP native Tauri binary IPC read of a local stem file.
- * Returns `null` when unavailable or mismatched so callers seamlessly fall back to HTTP.
+ * Skips Android (where Tauri IPC falls back to JSON-array postMessage, making native Rust
+ * loopback HTTP faster) and returns `null` on mismatch/failure so callers fall back to HTTP.
  */
 export async function readLocalTrackStem(
   apiBaseUrl: string,
   jobId: string,
   stem: Pick<StemMetadata, 'id' | 'filename' | 'size_bytes'>,
+  options?: ReadLocalTrackStemOptions,
 ): Promise<ArrayBuffer | null> {
-  if (!isTauriRuntime() || !isLoopbackApiUrl(apiBaseUrl)) return null;
+  if (!isTauriRuntime() || isAndroidWebView() || !isLoopbackApiUrl(apiBaseUrl)) return null;
   if (!VALID_JOB_ID_PATTERN.test(jobId) || !VALID_STEM_ID_PATTERN.test(stem.id)) return null;
   try {
     const invoke = await getInvoke();
@@ -414,6 +426,7 @@ export async function readLocalTrackStem(
       stemId: stem.id,
       filename: stem.filename || undefined,
       expectedSizeBytes,
+      decodeCompressed: options?.decodeCompressed !== false,
     });
     if (raw instanceof ArrayBuffer && raw.byteLength > 0) {
       return raw;

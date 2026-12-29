@@ -257,6 +257,21 @@ test.describe('P0: Rig Builder — Functional & Visual Regression Suite', () => 
       // Tier 2 sits cleanly below Tier 1 header
       expect(trimBox!.y).toBeGreaterThan(playBox!.y + playBox!.height);
 
+      // Opening Audio reveals device settings immediately under the Audio button (above Trim/Gate/Volume)
+      await audioBtn.click();
+      const bufferSelect = page.getByRole('combobox', { name: 'Buffer', exact: true });
+      await expect(bufferSelect).toBeVisible();
+      const [openAudioBox, openBufferBox, openTrimBox] = await Promise.all([
+        audioBtn.boundingBox(),
+        bufferSelect.boundingBox(),
+        trimSlider.boundingBox(),
+      ]);
+      expect(openAudioBox && openBufferBox && openTrimBox).toBeTruthy();
+      expect(openBufferBox!.y).toBeGreaterThan(openAudioBox!.y + openAudioBox!.height);
+      expect(openBufferBox!.y + openBufferBox!.height).toBeLessThan(openTrimBox!.y);
+      await audioBtn.click();
+      await expect(bufferSelect).toBeHidden();
+
       // WCAG 2.1 AA audit on the LiveInputPanel card
       const axeResults = await new AxeBuilder({ page })
         .include('#main-content')

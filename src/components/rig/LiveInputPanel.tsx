@@ -293,6 +293,7 @@ export function LiveInputPanel({ board }: { board: PedalboardConfig }) {
 function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const { t } = useI18n();
   const endpointsLabelId = useId();
+  const audioDrawerId = useId();
   const trimId = useId();
   const gateId = useId();
   const volumeId = useId();
@@ -604,6 +605,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
               icon="tune"
               className={styles.audioBtn}
               aria-expanded={audioOpen}
+              aria-controls={audioOpen ? audioDrawerId : undefined}
               onClick={() => setAudioOpen((v) => !v)}
             >
               {t('rig.live.audio')}
@@ -611,129 +613,9 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
           </div>
         </div>
 
-        {/* Tier 2: Left-to-right audio signal-flow staging grid (Input → Trim → Gate → Volume) */}
-        <div className={styles.stagingGrid}>
-          <div className={`${styles.controlCell} ${styles.meterCell}`}>
-            <div className={styles.cellHeader}>
-              <span className={styles.cellLabel}>{t('rig.live.input')}</span>
-              <span className={styles.meterTargetNote} aria-hidden="true">
-                −12 dBFS
-              </span>
-            </div>
-            <div className={styles.meterTrackWrap}>
-              <div className={styles.meter} aria-hidden="true">
-                <div
-                  ref={meterFillRef}
-                  className={`${styles.meterFill} ${clipping ? styles.meterClip : ''}`}
-                  style={{ transform: `scaleX(${meter})` }}
-                />
-                {gateMeterPos !== null && (
-                  <div className={styles.meterGate} style={{ insetInlineStart: `${gateMeterPos * 100}%` }} />
-                )}
-                <div
-                  className={styles.meterTarget}
-                  style={{ insetInlineStart: `${EXPECTED_INPUT_METER_POS * 100}%` }}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className={`${styles.controlCell} ${styles.trim}`}>
-            <div className={styles.cellHeader}>
-              <label htmlFor={trimId} className={styles.cellLabel}>
-                {t('rig.live.trim')}
-              </label>
-              <span className={styles.trimValue} aria-hidden="true">
-                {trimReadout}
-              </span>
-            </div>
-            <input
-              id={trimId}
-              type="range"
-              className={styles.stageSlider}
-              min={MONITOR_TRIM_MIN_DB}
-              max={MONITOR_TRIM_MAX_DB}
-              step={0.5}
-              value={snap.trimDb}
-              style={{
-                ['--attr-min' as string]: MONITOR_TRIM_MIN_DB,
-                ['--attr-max' as string]: MONITOR_TRIM_MAX_DB,
-                ['--control-value' as string]: snap.trimDb,
-              }}
-              aria-valuetext={trimReadout}
-              onChange={(e) => rig.setTrimDb(Number(e.target.value))}
-            />
-          </div>
-
-          <div className={`${styles.controlCell} ${styles.gate}`} title={t('rig.live.gateHint')}>
-            <div className={styles.cellHeader}>
-              <label htmlFor={gateId} className={`${styles.cellLabel} ${styles.gateLabel}`}>
-                <span
-                  className={`${styles.gateLed} ${
-                    !gateEnabled
-                      ? styles.gateLedOff
-                      : gateClamping
-                        ? styles.gateLedClamping
-                        : styles.gateLedOpen
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>{t('rig.live.gate')}</span>
-              </label>
-              <span className={styles.gateValue} aria-hidden="true">
-                {gateReadout}
-              </span>
-            </div>
-            <input
-              id={gateId}
-              type="range"
-              className={styles.stageSlider}
-              min={INPUT_GATE_MIN_DB}
-              max={INPUT_GATE_MAX_DB}
-              step={1}
-              value={snap.inputGateDb}
-              style={{
-                ['--attr-min' as string]: INPUT_GATE_MIN_DB,
-                ['--attr-max' as string]: INPUT_GATE_MAX_DB,
-                ['--control-value' as string]: snap.inputGateDb,
-              }}
-              aria-valuetext={gateReadout}
-              onChange={(e) => rig.setInputGateDb(Number(e.target.value))}
-            />
-          </div>
-
-          <div className={`${styles.controlCell} ${styles.volume}`} title={t('rig.live.volumeHint')}>
-            <div className={styles.cellHeader}>
-              <label htmlFor={volumeId} className={styles.cellLabel}>
-                {t('rig.live.volume')}
-              </label>
-              <span className={styles.volumeValue} aria-hidden="true">
-                {snap.outputVolumePct}%
-              </span>
-            </div>
-            <input
-              id={volumeId}
-              type="range"
-              className={styles.stageSlider}
-              min={OUTPUT_VOLUME_MIN_PCT}
-              max={OUTPUT_VOLUME_MAX_PCT}
-              step={1}
-              value={snap.outputVolumePct}
-              style={{
-                ['--attr-min' as string]: OUTPUT_VOLUME_MIN_PCT,
-                ['--attr-max' as string]: OUTPUT_VOLUME_MAX_PCT,
-                ['--control-value' as string]: snap.outputVolumePct,
-              }}
-              aria-label={t('rig.live.volumeAria')}
-              aria-valuetext={`${snap.outputVolumePct}%`}
-              onChange={(e) => rig.setOutputVolumePct(Number(e.target.value))}
-            />
-          </div>
-        </div>
-
-        {/* Collapsible Audio Drawer — single-row CSS Grid on desktop, 2-column grid on mobile */}
+        {/* Collapsible Audio Drawer - appears immediately below the Audio button for fast access and logical Tab order */}
         {audioOpen && (
-          <div className={`${styles.drawer} ${drawerGridClass}`}>
+          <div id={audioDrawerId} className={`${styles.drawer} ${drawerGridClass}`}>
             {canPickDriverType && (
               <label className={`${styles.field} ${styles.fieldWide}`}>
                 <span>{t('rig.live.driver')}</span>
@@ -872,6 +754,126 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
             />
           </div>
         )}
+
+        {/* Tier 2: Left-to-right audio signal-flow staging grid (Input -> Trim -> Gate -> Volume) */}
+        <div className={styles.stagingGrid}>
+          <div className={`${styles.controlCell} ${styles.meterCell}`}>
+            <div className={styles.cellHeader}>
+              <span className={styles.cellLabel}>{t('rig.live.input')}</span>
+              <span className={styles.meterTargetNote} aria-hidden="true">
+                −12 dBFS
+              </span>
+            </div>
+            <div className={styles.meterTrackWrap}>
+              <div className={styles.meter} aria-hidden="true">
+                <div
+                  ref={meterFillRef}
+                  className={`${styles.meterFill} ${clipping ? styles.meterClip : ''}`}
+                  style={{ transform: `scaleX(${meter})` }}
+                />
+                {gateMeterPos !== null && (
+                  <div className={styles.meterGate} style={{ insetInlineStart: `${gateMeterPos * 100}%` }} />
+                )}
+                <div
+                  className={styles.meterTarget}
+                  style={{ insetInlineStart: `${EXPECTED_INPUT_METER_POS * 100}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className={`${styles.controlCell} ${styles.trim}`}>
+            <div className={styles.cellHeader}>
+              <label htmlFor={trimId} className={styles.cellLabel}>
+                {t('rig.live.trim')}
+              </label>
+              <span className={styles.trimValue} aria-hidden="true">
+                {trimReadout}
+              </span>
+            </div>
+            <input
+              id={trimId}
+              type="range"
+              className={styles.stageSlider}
+              min={MONITOR_TRIM_MIN_DB}
+              max={MONITOR_TRIM_MAX_DB}
+              step={0.5}
+              value={snap.trimDb}
+              style={{
+                ['--attr-min' as string]: MONITOR_TRIM_MIN_DB,
+                ['--attr-max' as string]: MONITOR_TRIM_MAX_DB,
+                ['--control-value' as string]: snap.trimDb,
+              }}
+              aria-valuetext={trimReadout}
+              onChange={(e) => rig.setTrimDb(Number(e.target.value))}
+            />
+          </div>
+
+          <div className={`${styles.controlCell} ${styles.gate}`} title={t('rig.live.gateHint')}>
+            <div className={styles.cellHeader}>
+              <label htmlFor={gateId} className={`${styles.cellLabel} ${styles.gateLabel}`}>
+                <span
+                  className={`${styles.gateLed} ${
+                    !gateEnabled
+                      ? styles.gateLedOff
+                      : gateClamping
+                        ? styles.gateLedClamping
+                        : styles.gateLedOpen
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{t('rig.live.gate')}</span>
+              </label>
+              <span className={styles.gateValue} aria-hidden="true">
+                {gateReadout}
+              </span>
+            </div>
+            <input
+              id={gateId}
+              type="range"
+              className={styles.stageSlider}
+              min={INPUT_GATE_MIN_DB}
+              max={INPUT_GATE_MAX_DB}
+              step={1}
+              value={snap.inputGateDb}
+              style={{
+                ['--attr-min' as string]: INPUT_GATE_MIN_DB,
+                ['--attr-max' as string]: INPUT_GATE_MAX_DB,
+                ['--control-value' as string]: snap.inputGateDb,
+              }}
+              aria-valuetext={gateReadout}
+              onChange={(e) => rig.setInputGateDb(Number(e.target.value))}
+            />
+          </div>
+
+          <div className={`${styles.controlCell} ${styles.volume}`} title={t('rig.live.volumeHint')}>
+            <div className={styles.cellHeader}>
+              <label htmlFor={volumeId} className={styles.cellLabel}>
+                {t('rig.live.volume')}
+              </label>
+              <span className={styles.volumeValue} aria-hidden="true">
+                {snap.outputVolumePct}%
+              </span>
+            </div>
+            <input
+              id={volumeId}
+              type="range"
+              className={styles.stageSlider}
+              min={OUTPUT_VOLUME_MIN_PCT}
+              max={OUTPUT_VOLUME_MAX_PCT}
+              step={1}
+              value={snap.outputVolumePct}
+              style={{
+                ['--attr-min' as string]: OUTPUT_VOLUME_MIN_PCT,
+                ['--attr-max' as string]: OUTPUT_VOLUME_MAX_PCT,
+                ['--control-value' as string]: snap.outputVolumePct,
+              }}
+              aria-label={t('rig.live.volumeAria')}
+              aria-valuetext={`${snap.outputVolumePct}%`}
+              onChange={(e) => rig.setOutputVolumePct(Number(e.target.value))}
+            />
+          </div>
+        </div>
 
         {tunerOpen && (
           <div className={styles.tunerDrawer}>

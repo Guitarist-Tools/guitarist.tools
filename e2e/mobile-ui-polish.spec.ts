@@ -71,12 +71,18 @@ test.describe('Mobile UI Polish regressions (393x852, hasTouch)', () => {
     await expect(bufferSel).toBeVisible();
 
     const boxes = {
+      audioBtn: (await audioBtn.boundingBox())!,
       inDev: (await inDev.boundingBox())!,
       outDev: (await outDev.boundingBox())!,
       inputCh: (await inputCh.boundingBox())!,
       outputCh: (await outputCh.boundingBox())!,
       bufferSel: (await bufferSel.boundingBox())!,
+      trimSlider: (await page.getByRole('slider', { name: /^Trim$/i }).boundingBox())!,
     };
+
+    // Audio settings drawer opens immediately beneath the Audio button and above the signal-flow sliders
+    expect(boxes.inDev.y).toBeGreaterThan(boxes.audioBtn.y + boxes.audioBtn.height);
+    expect(boxes.bufferSel.y + boxes.bufferSel.height).toBeLessThan(boxes.trimSlider.y);
 
     // Full-width selects (In Device, Out Device, Buffer) align flush left & right
     expect(Math.abs(boxes.inDev.x - boxes.outDev.x)).toBeLessThanOrEqual(2);

@@ -4,6 +4,7 @@ import {
 } from '../tracks/songMarkersMath';
 import type { OutputFormat, SeparationMode } from '../tracks/types';
 import { isSeparationMode } from '../tracks/separationModes';
+import { MAX_EXERCISE_NOTE_LENGTH } from './exerciseNotes';
 import {
   createDefaultPercentRampConfig,
   sanitizeSpeedRampConfig,
@@ -33,6 +34,12 @@ export interface TrackMixPreset {
   readonly pitchSemitones?: number;
   readonly guitarMode?: TrackGuitarMixPreference;
   readonly autoBalance?: boolean;
+  readonly countInEnabled?: boolean;
+  readonly smartMetronomeEnabled?: boolean;
+  readonly smartMetronomeSubdivision?: Subdivision;
+  readonly smartMetronomeAccentDownbeat?: boolean;
+  readonly songSpeedRamp?: SpeedRampConfig;
+  readonly notes?: string;
   readonly stemVolumes: Readonly<Record<string, number>>;
   readonly stemMuted?: Readonly<Record<string, boolean>>;
   readonly stemSolo?: Readonly<Record<string, boolean>>;
@@ -213,6 +220,58 @@ export function normalizeTrackMixPreset(raw: unknown): TrackMixPreset | null {
   }
   const autoBalance =
     typeof candidate.autoBalance === 'boolean' ? candidate.autoBalance : undefined;
+  const countInEnabled =
+    typeof candidate.countInEnabled === 'boolean' ? candidate.countInEnabled : undefined;
+  const smartMetronomeEnabled =
+    typeof candidate.smartMetronomeEnabled === 'boolean'
+      ? candidate.smartMetronomeEnabled
+      : undefined;
+  const rawSub = candidate.smartMetronomeSubdivision;
+  const smartMetronomeSubdivision: Subdivision | undefined =
+    rawSub === 1 || rawSub === 2 || rawSub === 3 || rawSub === 4 ? rawSub : undefined;
+  const smartMetronomeAccentDownbeat =
+    typeof candidate.smartMetronomeAccentDownbeat === 'boolean'
+      ? candidate.smartMetronomeAccentDownbeat
+      : undefined;
+  const songSpeedRamp =
+    candidate.songSpeedRamp && typeof candidate.songSpeedRamp === 'object'
+      ? sanitizeSpeedRampConfig(
+          {
+            enabled:
+              typeof candidate.songSpeedRamp.enabled === 'boolean'
+                ? candidate.songSpeedRamp.enabled
+                : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp.enabled,
+            startValue:
+              typeof candidate.songSpeedRamp.startValue === 'number'
+                ? candidate.songSpeedRamp.startValue
+                : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp.startValue,
+            targetValue:
+              typeof candidate.songSpeedRamp.targetValue === 'number'
+                ? candidate.songSpeedRamp.targetValue
+                : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp.targetValue,
+            stepValue:
+              typeof candidate.songSpeedRamp.stepValue === 'number'
+                ? candidate.songSpeedRamp.stepValue
+                : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp.stepValue,
+            passesPerStep:
+              typeof candidate.songSpeedRamp.passesPerStep === 'number'
+                ? candidate.songSpeedRamp.passesPerStep
+                : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp.passesPerStep,
+            minAccuracyPct:
+              typeof candidate.songSpeedRamp.minAccuracyPct === 'number'
+                ? candidate.songSpeedRamp.minAccuracyPct
+                : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp.minAccuracyPct,
+          },
+          SONG_SPEED_RAMP_BOUNDS,
+        )
+      : undefined;
+  const notes =
+    typeof candidate.notes === 'string' &&
+    candidate.notes.length > 0 &&
+    candidate.notes.length <= MAX_EXERCISE_NOTE_LENGTH &&
+    !/\p{Surrogate}/u.test(candidate.notes)
+      ? candidate.notes
+      : undefined;
   const updatedAt =
     typeof candidate.updatedAt === 'string' && candidate.updatedAt.trim().length > 0
       ? candidate.updatedAt
@@ -223,6 +282,12 @@ export function normalizeTrackMixPreset(raw: unknown): TrackMixPreset | null {
     ...(pitchSemitones !== undefined ? { pitchSemitones } : {}),
     ...(guitarMode ? { guitarMode } : {}),
     ...(autoBalance !== undefined ? { autoBalance } : {}),
+    ...(countInEnabled !== undefined ? { countInEnabled } : {}),
+    ...(smartMetronomeEnabled !== undefined ? { smartMetronomeEnabled } : {}),
+    ...(smartMetronomeSubdivision !== undefined ? { smartMetronomeSubdivision } : {}),
+    ...(smartMetronomeAccentDownbeat !== undefined ? { smartMetronomeAccentDownbeat } : {}),
+    ...(songSpeedRamp !== undefined ? { songSpeedRamp } : {}),
+    ...(notes !== undefined ? { notes } : {}),
     stemVolumes,
     ...(Object.keys(stemMuted).length > 0 ? { stemMuted } : {}),
     ...(Object.keys(stemSolo).length > 0 ? { stemSolo } : {}),

@@ -8,7 +8,7 @@ import { STUDIO_ACCENT_INTERVALS, STUDIO_NOTES, STUDIO_TICKS_PER_WHOLE } from '.
 import { MAX_TAB_ANNOTATION_LENGTH, TAB_BEAT_TYPES } from './tabModel';
 import { MAX_SONG_PLAYBACK_RATE, MIN_SONG_PLAYBACK_RATE } from './trackStudioPrefs';
 import { METRONOME_SOUNDS } from './types';
-import { WHOLE, type Fraction, type Material, type Meter, type MetronomeMaterial, type Study, type TabMaterial } from './studyTypes';
+import { WHOLE, type Fraction, type Material, type Meter, type MetronomeMaterial, type Study, type StudyTempoRamp, type TabMaterial } from './studyTypes';
 
 function int(value: unknown, low: number, high: number): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= low && value <= high;
@@ -85,16 +85,23 @@ function tab(v: TabMaterial) {
           && (note.technique === undefined || ['h','p','s','b','v','pm'].includes(note.technique)))));
 }
 
+export function validStudyTempoRamp(raw: unknown): raw is StudyTempoRamp {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const ramp = raw as Partial<StudyTempoRamp>;
+  return int(ramp.startBpm, 20, 399)
+    && int(ramp.targetBpm, ramp.startBpm + 1, 400)
+    && int(ramp.stepBpm, 1, 380)
+    && int(ramp.every, 1, 32)
+    && (ramp.unit === 'bars' || ramp.unit === 'loops');
+}
+
 export function validateMaterial(raw: unknown): raw is Material {
   const v = raw as Material;
   if (!header(v) || (v.basedOnRevision !== undefined && typeof v.basedOnRevision !== 'string')) return false;
   switch (v.kind) {
     case 'tab': return tab(v);
     case 'metronome': {
-      const ramp = v.ramp;
-      if (ramp !== undefined && (!ramp || !int(ramp.startBpm, 20, 399)
-        || !int(ramp.targetBpm, ramp.startBpm + 1, 400) || !int(ramp.stepBpm, 1, 380)
-        || !int(ramp.every, 1, 32) || (ramp.unit !== 'bars' && ramp.unit !== 'loops'))) return false;
+      if (v.ramp !== undefined && !validStudyTempoRamp(v.ramp)) return false;
       return validStudyClickPattern(v) && (v.groupsByMeter === undefined ||
         (!!v.groupsByMeter && typeof v.groupsByMeter === 'object' && !Array.isArray(v.groupsByMeter)
           && Object.entries(v.groupsByMeter).every(([key, groups]) => validMeterGroups(key, groups))));

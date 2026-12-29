@@ -162,6 +162,7 @@ export function MobileTabPlaybackPanel(
           <div className={styles.mobileAssistSlot}>
             <MetronomePopoverControl
               value={props.metronome}
+              loopEnabled={props.loopEnabled}
               countInStatus={null}
               onChange={props.onChangeMetronome}
             />

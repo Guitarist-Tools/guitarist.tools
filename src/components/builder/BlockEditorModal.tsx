@@ -47,6 +47,7 @@ import { TabTuningControl } from '../tabs/TabTuningControl';
 import { TabBuilderEditor } from '../tabBuilder/TabBuilderEditor';
 import { NumericDraftInput } from './NumericDraftInput';
 import { commitNumericDraft } from './numericDraftUtils';
+import { filterBoilerplateSessionBlock } from '../session/sessionBlockText';
 import { WidgetConfigFields } from './WidgetConfigFields';
 import { useI18n } from '../../i18n/useI18n';
 import styles from './BlockEditorModal.module.css';
@@ -166,7 +167,10 @@ export function BlockEditorModal({
   const [widget, setWidget] = useState<ExerciseWidgetConfig>(() =>
     block ? resolveBlockWidget(block) : { type: 'timer' },
   );
-  const [cuesText, setCuesText] = useState((block?.cues ?? []).join('\n'));
+  const [cuesText, setCuesText] = useState(
+    () => (block ? filterBoilerplateSessionBlock(block, t('builder.defaultCue')).cues.join('\n') : ''),
+  );
+  const [useBlockTempo, setUseBlockTempo] = useState(Boolean(block?.useBlockTempo));
 
   const [tabTuning, setTabTuning] = useState<GuitarTuningConfig>(() =>
     resolveBlockTabTuning(block, data.guitarTuning, effectiveInstrument),
@@ -279,6 +283,13 @@ export function BlockEditorModal({
       };
     }
 
+    const defaultCueText = t('builder.defaultCue');
+    const savedSubtitle = linked
+      ? block.subtitle
+      : normalizedWidget.type === 'exercise' || normalizedWidget.type === 'study'
+        ? cues.join('\n')
+        : (filterBoilerplateSessionBlock(block, defaultCueText).subtitle ?? '');
+
     onSave({
       ...block,
       libraryExerciseId: linked ? block.libraryExerciseId : undefined,
@@ -288,10 +299,14 @@ export function BlockEditorModal({
         ? `widget-${normalizedWidget.type}-${block.id}`
         : block.exerciseId,
       title: savedTitle,
-      subtitle: normalizedWidget.type === 'exercise' || normalizedWidget.type === 'study' ? cues.join('\n') : block.subtitle,
+      subtitle: savedSubtitle,
       category: WIDGET_META_MAP[normalizedWidget.type].defaultCategory,
       durationMin: clampedDuration,
       defaultBpm: clampedBpm,
+      useBlockTempo:
+        normalizedWidget.type === 'tab' || normalizedWidget.type === 'song'
+          ? useBlockTempo
+          : block.useBlockTempo,
       subdivision,
       mode: normalizedWidget.type === 'caged' ? 'caged-stepper' : 'timer',
       widget: normalizedWidget,
@@ -299,7 +314,7 @@ export function BlockEditorModal({
         normalizedWidget.type === 'caged'
           ? widgetToCagedConfig(normalizedWidget, block.caged)
           : undefined,
-      cues: cues.length > 0 || block.libraryExerciseId || snapshot || widget.type === 'study' ? cues : [t('builder.defaultCue')],
+      cues,
       tabBars: hasTab ? tabBars : undefined,
       tabTuning: hasTab ? tabTuning : undefined,
       tabSourceBpm: hasTab ? tabSourceBpm : undefined,
@@ -450,11 +465,30 @@ export function BlockEditorModal({
             onChange={setWidget}
           />
 
+          {(widget.type === 'tab' || widget.type === 'song') && (
+            <div className={styles.sharedSettingsRow}>
+              <label className={styles.checkboxLabel}>
+                <input
+                  type="checkbox"
+                  checked={useBlockTempo}
+                  onChange={(e) => setUseBlockTempo(e.target.checked)}
+                />
+                <span>
+                  {t(widget.type === 'tab' ? 'builder.overrideTabTempo' : 'builder.overrideSongSpeed')}
+                </span>
+              </label>
+              <p className={styles.sectionSub}>
+                {t(widget.type === 'tab' ? 'builder.sharedTabSettingsHint' : 'builder.sharedSongSettingsHint')}
+              </p>
+            </div>
+          )}
+
           <label className={styles.field}>
             <span>{t('builder.cues')}</span>
             <textarea
               className={styles.cuesTextarea}
               rows={Math.max(3, Math.min(6, cuesText.split('\n').length))}
+              placeholder={t('builder.cuesPlaceholder')}
               value={cuesText}
               onChange={(e) => setCuesText(e.target.value)}
             />

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import { formatTuningSummary, normalizeGuitarTuning } from '../../domain/tuning';
 import type { TabTrack } from '../../domain/tabModel';
@@ -9,7 +9,7 @@ import { useSavedTunings } from '../../state/practiceContext';
 import { ExerciseNotes } from '../exercises/ExerciseNotes';
 import { TabPlayer } from '../tabs/TabPlayer';
 import { Button, Card } from '../ui/Primitives';
-import { sessionBlockText } from './sessionBlockText';
+import { filterBoilerplateSessionBlock, sessionBlockText } from './sessionBlockText';
 import styles from './SessionReferenceCard.module.css';
 
 interface SessionReferenceCardProps {
@@ -38,14 +38,17 @@ function CueList({ cues }: { readonly cues: readonly string[] }) {
   );
 }
 
-function ReferenceLinks({ links }: { readonly links?: WorkoutBlock['links'] }) {
-  if (!Array.isArray(links) || links.length === 0) return null;
-  const safeLinks = links.flatMap((link) => {
+function getSafeReferenceLinks(links?: WorkoutBlock['links']) {
+  if (!Array.isArray(links) || links.length === 0) return [];
+  return links.flatMap((link) => {
     if (!link || typeof link !== 'object') return [];
     const href = sanitizeReferenceUrl(link.url);
     const label = typeof link.label === 'string' ? link.label.trim() : '';
     return href && label ? [{ href, label }] : [];
   });
+}
+
+function ReferenceLinks({ safeLinks }: { readonly safeLinks: readonly { href: string; label: string }[] }) {
   if (safeLinks.length === 0) return null;
   return (
     <div className={styles.linksRow}>
@@ -79,23 +82,57 @@ export function SessionReferenceCard({
 }: SessionReferenceCardProps) {
   const { t } = useI18n();
   const savedTunings = useSavedTunings();
+  const cuesBodyId = useId();
   const [isEditingTab, setIsEditingTab] = useState(false);
   const [tabDraft, setTabDraft] = useState(block.tab ?? '');
+  const [cuesOpen, setCuesOpen] = useState(() => {
+    try {
+      const saved = localStorage.getItem(`gt:session-cues:${block.id}`);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleCuesOpen = useCallback(() => {
+    setCuesOpen((prev) => {
+      const next = !prev;
+      try {
+        if (next) localStorage.removeItem(`gt:session-cues:${block.id}`);
+        else localStorage.setItem(`gt:session-cues:${block.id}`, 'false');
+      } catch {
+        // Disclosures still work when storage is disabled.
+      }
+      return next;
+    });
+  }, [block.id]);
 
   const showInteractivePlayer = !preferStaticTab && playableBlockTrack !== null;
   const hasReferenceTab = Boolean(showInteractivePlayer || block.tab || block.songId);
-  const { description, subtitle } = sessionBlockText(block);
-  // StudySessionWidget owns linked study notes even while the score is loading.
+  const safeLinks = useMemo(() => getSafeReferenceLinks(block.links), [block.links]);
   const linked = block.libraryExerciseId;
+  const defaultCueText = t('builder.defaultCue');
+  const linkedText = sessionBlockText(block);
+  const filteredText = useMemo(
+    () => filterBoilerplateSessionBlock(block, defaultCueText),
+    [block, defaultCueText],
+  );
+  const description = linked ? linkedText.description : '';
+  const subtitle = linked ? linkedText.subtitle : filteredText.subtitle;
+  const displayedCues = useMemo(
+    () => (linked ? [] : filteredText.cues),
+    [filteredText.cues, linked],
+  );
+  const isDirectTabBlock = block.widget?.type === 'tab';
+
+  // StudySessionWidget owns linked study notes even while the score is loading.
   const notes = linked && block.widget?.type !== 'study' && (
     <ExerciseNotes key={linked} exerciseId={linked} description={description} />
   );
-  const hasAnyContent = Boolean(
-    (!linked && block.cues.length > 0) ||
-      subtitle ||
-      hasReferenceTab ||
-      (block.links && block.links.length > 0),
-  );
+  const hasCollapsibleCues = Boolean(!linked && (displayedCues.length > 0 || subtitle));
+  const hasAnyContent = isDirectTabBlock
+    ? Boolean(hasReferenceTab || safeLinks.length > 0)
+    : Boolean(hasCollapsibleCues || subtitle || hasReferenceTab || safeLinks.length > 0);
 
   const handleExportPdf = useCallback(async () => {
     const { exportTabDocumentToPdf } = await import('../../domain/pdf/exportTabPdf');
@@ -106,10 +143,10 @@ export function SessionReferenceCard({
       tuning: formatTuningSummary(tuning, savedTunings),
       guitarTuning: tuning,
       bpm,
-      notes: block.cues,
+      notes: displayedCues,
       tracks: [{ name: block.title, bpm, bars: [], rawAscii: block.tab }],
     });
-  }, [block.cues, block.tab, block.tabTuning, block.title, bpm, defaultGuitarTuning, savedTunings, subtitle]);
+  }, [block.tab, block.tabTuning, block.title, bpm, defaultGuitarTuning, displayedCues, savedTunings, subtitle]);
 
   if (!hasAnyContent) return notes || null;
 
@@ -119,10 +156,25 @@ export function SessionReferenceCard({
     <Card className={`${styles.refCard} ${hasReferenceTab ? '' : styles.refCardCompact}`}>
       <div className={styles.refHead}>
         <div>
-          <h2 className={styles.refTitle}>
-            {hasReferenceTab ? t('session.cuesTitle') : t('session.cuesOnlyTitle')}
-          </h2>
-          {subtitle && <p className={styles.refSub}>{subtitle}</p>}
+          {hasCollapsibleCues && !hasReferenceTab ? (
+            <button
+              type="button"
+              className={styles.cuesToggle}
+              aria-expanded={cuesOpen}
+              aria-controls={cuesBodyId}
+              onClick={toggleCuesOpen}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">
+                {cuesOpen ? 'expand_more' : 'chevron_right'}
+              </span>
+              <span className={styles.refTitle}>{t('session.cuesOnlyTitle')}</span>
+            </button>
+          ) : (
+            <h2 className={styles.refTitle}>
+              {hasReferenceTab ? t('session.cuesTitle') : t('session.cuesOnlyTitle')}
+            </h2>
+          )}
+          {subtitle && (linked || hasReferenceTab || cuesOpen) && <p className={styles.refSub}>{subtitle}</p>}
         </div>
 
         {(canExportStaticPdf || block.songId) && (
@@ -152,7 +204,15 @@ export function SessionReferenceCard({
       </div>
 
       {notes}
-      {!linked && <CueList cues={block.cues} />}
+      {!linked && !isDirectTabBlock && (
+        hasCollapsibleCues && !hasReferenceTab ? (
+          <div id={cuesBodyId} hidden={!cuesOpen} className={styles.cuesBody}>
+            <CueList cues={displayedCues} />
+          </div>
+        ) : (
+          <CueList cues={displayedCues} />
+        )
+      )}
 
       {isEditingTab ? (
         <div className={styles.tabEditor}>
@@ -183,8 +243,8 @@ export function SessionReferenceCard({
           key={playableBlockTrack.id}
           track={playableBlockTrack}
           songTitle={block.title}
-          songSubtitle={block.subtitle}
-          notes={block.cues}
+          songSubtitle={subtitle}
+          notes={displayedCues}
           disableActivityTracking
           capo={block.tabCapo}
           practiceSpeed={
@@ -207,7 +267,7 @@ export function SessionReferenceCard({
         <div className={styles.emptyTabHint}>{t('ui.emptyTab')}</div>
       ) : null}
 
-      <ReferenceLinks links={block.links} />
+      <ReferenceLinks safeLinks={safeLinks} />
     </Card>
   );
 }

@@ -1,9 +1,22 @@
+import type { TabLoopRange } from '../audio/guitarSynth';
 import { revisionTime } from './exerciseLibrary';
-import { validMeterGroups, validStudyClickPattern, type StudyClickPattern } from './studyValidation';
+import { MAX_EXERCISE_NOTE_LENGTH } from './exerciseNotes';
+import type { StudyTempoRamp } from './studyTypes';
+import {
+  validMeterGroups,
+  validStudyClickPattern,
+  validStudyTempoRamp,
+  type StudyClickPattern,
+} from './studyValidation';
 import { isTabScoreView, type TabScoreView } from './tabScoreView';
 import type { PracticeData } from './types';
 
 export type TabPlaybackRig = 'global' | 'clean' | `preset:${string}`;
+
+const MAX_LOOP_RANGE_TRACKS = 64;
+const MAX_LOOP_BAR = 10_000;
+const MAX_LOOP_STEP = 4096;
+const FORBIDDEN_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /** Per-tab settings shared by all parts without revising the saved score. */
 export interface TabPracticeSettings {
@@ -13,11 +26,15 @@ export interface TabPracticeSettings {
   /** Older tabs follow the global rig unless a playback choice is saved. */
   playbackRig?: TabPlaybackRig;
   countIn?: number;
+  countInOnLoop?: boolean;
   loop?: boolean;
+  loopRangeByTrack?: Readonly<Record<string, TabLoopRange>>;
   bpm?: number;
   speed?: number;
+  ramp?: StudyTempoRamp;
   metronome?: StudyClickPattern;
   groupsByMeter?: Readonly<Record<string, number[]>>;
+  notes?: string;
 }
 
 interface TabPracticeRecord {
@@ -39,18 +56,55 @@ function isPlaybackRig(value: unknown): value is TabPlaybackRig {
   return /\P{White_Space}/u.test(value.slice('preset:'.length));
 }
 
+function readLoopRange(raw: unknown): TabLoopRange | undefined {
+  if (!isRecord(raw)) return undefined;
+  const { startBar, startStep, endBar, endStep } = raw;
+  if (
+    typeof startBar !== 'number' || !Number.isInteger(startBar) || startBar < 0 || startBar > MAX_LOOP_BAR ||
+    typeof endBar !== 'number' || !Number.isInteger(endBar) || endBar < startBar || endBar > MAX_LOOP_BAR ||
+    typeof startStep !== 'number' || !Number.isInteger(startStep) || startStep < 0 || startStep > MAX_LOOP_STEP ||
+    typeof endStep !== 'number' || !Number.isInteger(endStep) || endStep < 0 || endStep > MAX_LOOP_STEP ||
+    (endBar === startBar && endStep < startStep)
+  ) {
+    return undefined;
+  }
+  return { startBar, startStep, endBar, endStep };
+}
+
 function readSettings(raw: unknown, prior?: TabPracticeSettings | null): TabPracticeSettings | null | undefined {
   if (raw === null) return null;
   if (!isRecord(raw)) return undefined;
   const result: TabPracticeSettings = {};
   if (isTabScoreView(raw.scoreView)) result.scoreView = raw.scoreView;
-  for (const key of ['click', 'backing', 'loop'] as const) {
+  for (const key of ['click', 'backing', 'loop', 'countInOnLoop'] as const) {
     if (typeof raw[key] === 'boolean') result[key] = raw[key];
   }
   if (isPlaybackRig(raw.playbackRig)) result.playbackRig = raw.playbackRig;
   for (const [key, min, max] of [['countIn', 0, 8], ['bpm', 20, 400], ['speed', 25, 150]] as const) {
     const value = raw[key];
     if (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max) result[key] = value;
+  }
+  if (prior?.loopRangeByTrack && raw.loopRangeByTrack === prior.loopRangeByTrack) {
+    result.loopRangeByTrack = prior.loopRangeByTrack;
+  } else if (isRecord(raw.loopRangeByTrack)) {
+    const valid: Record<string, TabLoopRange> = {};
+    let count = 0;
+    for (const [trackId, range] of Object.entries(raw.loopRangeByTrack)) {
+      if (count >= MAX_LOOP_RANGE_TRACKS) break;
+      if (!trackId.trim() || FORBIDDEN_RECORD_KEYS.has(trackId)) continue;
+      const clean = readLoopRange(range);
+      if (clean) {
+        valid[trackId] = clean;
+        count += 1;
+      }
+    }
+    if (count > 0) result.loopRangeByTrack = valid;
+  }
+  if (prior?.ramp && raw.ramp === prior.ramp) {
+    result.ramp = prior.ramp;
+  } else if (validStudyTempoRamp(raw.ramp)) {
+    const { startBpm, targetBpm, stepBpm, every, unit } = raw.ramp;
+    result.ramp = { startBpm, targetBpm, stepBpm, every, unit };
   }
   // Keep the reader's pulse cache intact when changing only speed or mix.
   if (prior?.groupsByMeter && raw.groupsByMeter === prior.groupsByMeter) {
@@ -68,6 +122,14 @@ function readSettings(raw: unknown, prior?: TabPracticeSettings | null): TabPrac
     const { sound, accentSound, note, accent, overrides } = raw.metronome;
     result.metronome = { sound, note, accent, overrides };
     if (accentSound) result.metronome.accentSound = accentSound;
+  }
+  if (
+    typeof raw.notes === 'string' &&
+    raw.notes.length > 0 &&
+    raw.notes.length <= MAX_EXERCISE_NOTE_LENGTH &&
+    !/\p{Surrogate}/u.test(raw.notes)
+  ) {
+    result.notes = raw.notes;
   }
   return Object.keys(result).length ? result : undefined;
 }

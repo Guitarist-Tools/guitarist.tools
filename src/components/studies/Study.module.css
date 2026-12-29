@@ -8,9 +8,22 @@
   }
 
   .patternPanel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
     min-block-size: calc(var(--touch-target) + 0.5rem + 1px);
     overflow-y: auto;
     padding: var(--space-2) var(--space-1) var(--space-1);
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
+  .practiceFooterRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    padding-block-start: var(--space-2);
     border-block-start: 1px solid var(--border-subtle);
   }
 

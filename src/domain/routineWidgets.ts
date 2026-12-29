@@ -281,6 +281,10 @@ export const WIDGET_META_MAP: Readonly<Record<ExerciseWidgetType, WidgetTypeMeta
   WIDGET_TYPE_LIST.map((meta) => [meta.type, meta]),
 ) as Readonly<Record<ExerciseWidgetType, WidgetTypeMeta>>;
 
+export const WIDGET_BOILERPLATE_DESCRIPTIONS: ReadonlySet<string> = new Set(
+  WIDGET_TYPE_LIST.map((meta) => meta.description),
+);
+
 export interface HighLevelExercisePreset {
   readonly id: string;
   readonly label: string;
@@ -645,7 +649,7 @@ export function createWidgetBlock(
         : widget.type === 'tab' && widget.tabTitle
           ? widget.tabTitle
           : meta.defaultTitle),
-    subtitle: overrides.subtitle ?? meta.description,
+    subtitle: overrides.subtitle ?? '',
     category: overrides.category ?? meta.defaultCategory,
     mode: widget.type === 'caged' ? 'caged-stepper' : 'timer',
     durationMin: overrides.durationMin ?? meta.defaultDurationMin,
@@ -655,7 +659,7 @@ export function createWidgetBlock(
     beatsPerBar: overrides.beatsPerBar ?? 4,
     caged,
     widget,
-    cues: overrides.cues ?? [meta.description],
+    cues: overrides.cues ?? [],
     tab: overrides.tab,
     tabBars: overrides.tabBars,
     tabTuning: overrides.tabTuning,

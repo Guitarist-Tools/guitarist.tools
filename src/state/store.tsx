@@ -3,7 +3,7 @@ import { refreshStudyWorkouts } from '../domain/studyWorkouts';
 import { withoutProviderKeys } from '../domain/practiceNormalization';
 import { loadWebStudies, saveWebStudies } from './studyLibraryDb';
 import { organizeExercises, type OrganizationChange } from '../domain/exerciseOrganization';
-import { applyExerciseNote } from '../domain/exerciseNotes';
+import { applyExerciseNote, sanitizeExerciseNoteInput } from '../domain/exerciseNotes';
 import type { ExerciseDefinition } from '../domain/exerciseLibrary';
 import type { ChordSequence } from '../domain/chordSequence';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -43,6 +43,7 @@ import {
   normalizeSongPracticeMap,
   type SongPracticeMap,
 } from '../tracks/songMarkersMath';
+import { sanitizeSpeedRampConfig, SONG_SPEED_RAMP_BOUNDS } from '../domain/speedRamp';
 import {
   clampSongPitchSemitones,
   clampSongPlaybackRate,
@@ -800,6 +801,28 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
           : existing.pitchSemitones;
       const resolvedAutoBalance =
         patch.autoBalance !== undefined ? patch.autoBalance : existing.autoBalance;
+      const resolvedCountInEnabled =
+        patch.countInEnabled !== undefined ? patch.countInEnabled : existing.countInEnabled;
+      const resolvedSmartMetronomeEnabled =
+        patch.smartMetronomeEnabled !== undefined
+          ? patch.smartMetronomeEnabled
+          : existing.smartMetronomeEnabled;
+      const resolvedSmartMetronomeSubdivision =
+        patch.smartMetronomeSubdivision !== undefined
+          ? patch.smartMetronomeSubdivision
+          : existing.smartMetronomeSubdivision;
+      const resolvedSmartMetronomeAccentDownbeat =
+        patch.smartMetronomeAccentDownbeat !== undefined
+          ? patch.smartMetronomeAccentDownbeat
+          : existing.smartMetronomeAccentDownbeat;
+      const resolvedSongSpeedRamp =
+        patch.songSpeedRamp !== undefined
+          ? sanitizeSpeedRampConfig(patch.songSpeedRamp, SONG_SPEED_RAMP_BOUNDS)
+          : existing.songSpeedRamp;
+      const resolvedNotes =
+        patch.notes !== undefined
+          ? sanitizeExerciseNoteInput(patch.notes) || undefined
+          : existing.notes;
       const nextPreset = {
         masterVolume:
           patch.masterVolume !== undefined
@@ -811,6 +834,20 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
           ? { guitarMode: patch.guitarMode ?? existing.guitarMode }
           : {}),
         ...(resolvedAutoBalance !== undefined ? { autoBalance: resolvedAutoBalance } : {}),
+        ...(resolvedCountInEnabled !== undefined
+          ? { countInEnabled: resolvedCountInEnabled }
+          : {}),
+        ...(resolvedSmartMetronomeEnabled !== undefined
+          ? { smartMetronomeEnabled: resolvedSmartMetronomeEnabled }
+          : {}),
+        ...(resolvedSmartMetronomeSubdivision !== undefined
+          ? { smartMetronomeSubdivision: resolvedSmartMetronomeSubdivision }
+          : {}),
+        ...(resolvedSmartMetronomeAccentDownbeat !== undefined
+          ? { smartMetronomeAccentDownbeat: resolvedSmartMetronomeAccentDownbeat }
+          : {}),
+        ...(resolvedSongSpeedRamp !== undefined ? { songSpeedRamp: resolvedSongSpeedRamp } : {}),
+        ...(resolvedNotes !== undefined ? { notes: resolvedNotes } : {}),
         stemVolumes: mergedStemVolumes,
         ...(mergedStemMuted && Object.keys(mergedStemMuted).length > 0
           ? { stemMuted: mergedStemMuted }
@@ -922,6 +959,24 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         [entryId]: deletedAtIso,
       },
     }));
+  }, []);
+
+  const discardPracticeActivities = useCallback((entryIds: readonly string[]) => {
+    if (entryIds.length === 0) return;
+    flushImmediatelyRef.current = true;
+    const idSet = new Set(entryIds);
+    const deletedAtIso = new Date().toISOString();
+    setData((prev) => {
+      const nextDeleted: Record<string, string> = { ...(prev.deletedPracticeActivityIds ?? {}) };
+      for (const id of idSet) {
+        nextDeleted[id] = deletedAtIso;
+      }
+      return {
+        ...prev,
+        practiceActivities: prev.practiceActivities.filter((entry) => !idSet.has(entry.id)),
+        deletedPracticeActivityIds: nextDeleted,
+      };
+    });
   }, []);
 
   const updateSongProgress = useCallback((songId: string, patch: Partial<SongProgressState>) => {
@@ -1381,6 +1436,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       recordSession,
       upsertPracticeActivity,
       deletePracticeActivity,
+      discardPracticeActivities,
       updateSongProgress,
       upsertCustomWorkout,
       deleteCustomWorkout,
@@ -1439,6 +1495,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       recordSession,
       upsertPracticeActivity,
       deletePracticeActivity,
+      discardPracticeActivities,
       updateSongProgress,
       upsertCustomWorkout,
       deleteCustomWorkout,

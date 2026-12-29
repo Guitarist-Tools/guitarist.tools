@@ -31,6 +31,7 @@ import { revealDesktopDataDir } from '../../state/desktopStorage';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { formatRigButtonLabel } from '../../domain/rigSearch';
 import { useNavigationGuard } from '../../state/navigationGuard';
+import type { TrackMixPresetPatch } from '../../state/practiceContext';
 import { usePractice } from '../../state/store';
 import { useTabLibrary } from '../../state/tabLibraryDb';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
@@ -222,15 +223,14 @@ export function StemMixer({
   const [crossoverHintDismissed, setCrossoverHintDismissed] = useState(false);
   const {
     data: practiceData,
-    setCountInEnabled,
     setMetronomeSound,
-    setMetronomeSubdivision,
     updateTrackStudioPrefs,
     saveTrackMixPreset,
     saveSongPracticeMap,
   } = usePractice();
   const workspaceMode = useWorkspaceMode();
   const trackPrefs = practiceData.trackStudio;
+  const rawMixPreset = trackPrefs.trackMixByJobId[job.id];
   const songPracticeMap = trackPrefs.songPracticeByJobId[job.id] ?? EMPTY_SONG_PRACTICE_MAP;
   const numberedMarkers = useMemo(
     () => numberSongMarkers(songPracticeMap.markers),
@@ -240,29 +240,29 @@ export function StemMixer({
     const base = trackPrefs.trackMixByJobId[job.id];
     if (initialPlaybackRate === undefined) return base;
     return {
+      ...base,
       masterVolume: base?.masterVolume ?? 1.0,
       stemVolumes: base?.stemVolumes ?? {},
-      ...(base?.stemMuted ? { stemMuted: base.stemMuted } : {}),
-      ...(base?.stemSolo ? { stemSolo: base.stemSolo } : {}),
-      ...(base?.autoBalance !== undefined ? { autoBalance: base.autoBalance } : {}),
-      ...(base?.guitarMode ? { guitarMode: base.guitarMode } : {}),
-      ...(base?.pitchSemitones !== undefined ? { pitchSemitones: base.pitchSemitones } : {}),
       playbackRate: clampSongPlaybackRate(initialPlaybackRate),
     };
   }, [initialPlaybackRate, job.id, trackPrefs.trackMixByJobId]);
 
   const metronomeSettings = useMemo<SmartMetronomeSettings>(
     () => ({
-      enabled: trackPrefs.smartMetronomeEnabled,
+      enabled: rawMixPreset?.smartMetronomeEnabled ?? trackPrefs.smartMetronomeEnabled,
       volume: trackPrefs.smartMetronomeVolume,
       soundType: practiceData.metronomeSound,
       accentSound: practiceData.metronomeAccentSound,
-      subdivision: trackPrefs.smartMetronomeSubdivision,
-      accentDownbeat: trackPrefs.smartMetronomeAccentDownbeat,
+      subdivision: rawMixPreset?.smartMetronomeSubdivision ?? trackPrefs.smartMetronomeSubdivision,
+      accentDownbeat:
+        rawMixPreset?.smartMetronomeAccentDownbeat ?? trackPrefs.smartMetronomeAccentDownbeat,
     }),
     [
       practiceData.metronomeSound,
       practiceData.metronomeAccentSound,
+      rawMixPreset?.smartMetronomeAccentDownbeat,
+      rawMixPreset?.smartMetronomeEnabled,
+      rawMixPreset?.smartMetronomeSubdivision,
       trackPrefs.smartMetronomeAccentDownbeat,
       trackPrefs.smartMetronomeEnabled,
       trackPrefs.smartMetronomeSubdivision,
@@ -272,9 +272,12 @@ export function StemMixer({
   const [loopEnabled, setLoopEnabled] = useState(false);
   const [loopRange, setLoopRange] = useState<TrackLoopRange | null>(null);
   const [draftLoop, setDraftLoop] = useState<TrackLoopRange | null>(null);
-  const speedRampConfig = trackPrefs.songSpeedRamp;
+  const speedRampConfig = rawMixPreset?.songSpeedRamp ?? trackPrefs.songSpeedRamp;
   const [speedRampState, setSpeedRampState] = useState<SpeedRampState>(() =>
-    createInitialSpeedRampState(trackPrefs.songSpeedRamp, SONG_SPEED_RAMP_BOUNDS),
+    createInitialSpeedRampState(
+      rawMixPreset?.songSpeedRamp ?? trackPrefs.songSpeedRamp,
+      SONG_SPEED_RAMP_BOUNDS,
+    ),
   );
   const speedRampConfigRef = useRef(speedRampConfig);
   const speedRampStateRef = useRef(speedRampState);
@@ -307,7 +310,7 @@ export function StemMixer({
   const { library: tabLibrary } = useTabLibrary();
 
   const snapToBars = trackPrefs.snapToBars;
-  const countInBars = trackPrefs.countInEnabled ? 1 : 0;
+  const countInBars = (rawMixPreset?.countInEnabled ?? trackPrefs.countInEnabled) ? 1 : 0;
   const showMarkerMilliseconds = !isPhone;
   const [isRecorderOpen, setIsRecorderOpen] = useState(false);
   const [resolvedSection, setResolvedSection] = useState<ResolvedSongSection | null>(null);
@@ -733,21 +736,22 @@ export function StemMixer({
 
   // Automatically enable count-in when launched from a section exercise (e.g. "Play the solo of ...")
   useEffect(() => {
-    if (initialAutoCountIn || (initialSectionQuery && initialAutoLoop !== false)) {
-      setCountInEnabled(true);
+    if (
+      (initialAutoCountIn || (initialSectionQuery && initialAutoLoop !== false)) &&
+      rawMixPreset?.countInEnabled === undefined
+    ) {
+      saveTrackMixPreset(job.id, { countInEnabled: true });
     }
-  }, [initialAutoCountIn, initialAutoLoop, initialSectionQuery, setCountInEnabled]);
+  }, [
+    initialAutoCountIn,
+    initialAutoLoop,
+    initialSectionQuery,
+    job.id,
+    rawMixPreset?.countInEnabled,
+    saveTrackMixPreset,
+  ]);
 
-  const pendingMixPatchRef = useRef<{
-    masterVolume?: number;
-    playbackRate?: number;
-    pitchSemitones?: number;
-    guitarMode?: GuitarMixMode;
-    autoBalance?: boolean;
-    stemVolumes?: Record<string, number>;
-    stemMuted?: Record<string, boolean>;
-    stemSolo?: Record<string, boolean>;
-  } | null>(null);
+  const pendingMixPatchRef = useRef<TrackMixPresetPatch | null>(null);
   const mixSaveTimerRef = useRef<number | null>(null);
 
   const flushPendingMixSave = useCallback(() => {
@@ -762,19 +766,7 @@ export function StemMixer({
   }, [job.id, saveTrackMixPreset]);
 
   const scheduleMixPresetSave = useCallback(
-    (
-      patch: {
-        masterVolume?: number;
-        playbackRate?: number;
-        pitchSemitones?: number;
-        guitarMode?: GuitarMixMode;
-        autoBalance?: boolean;
-        stemVolumes?: Record<string, number>;
-        stemMuted?: Record<string, boolean>;
-        stemSolo?: Record<string, boolean>;
-      },
-      immediate = false,
-    ) => {
+    (patch: TrackMixPresetPatch, immediate = false) => {
       const prev = pendingMixPatchRef.current ?? {};
       pendingMixPatchRef.current = {
         ...prev,
@@ -887,7 +879,7 @@ export function StemMixer({
       const wasEnabled = speedRampConfigRef.current.enabled;
       const startChanged = next.startValue !== speedRampConfigRef.current.startValue;
       speedRampConfigRef.current = next;
-      updateTrackStudioPrefs({ songSpeedRamp: next });
+      scheduleMixPresetSave({ songSpeedRamp: next }, true);
 
       if (next.enabled && (!wasEnabled || startChanged)) {
         const fresh = createInitialSpeedRampState(next, SONG_SPEED_RAMP_BOUNDS);
@@ -901,7 +893,7 @@ export function StemMixer({
         }
       }
     },
-    [loopEnabled, scheduleMixPresetSave, setAudioPlaybackRate, updateTrackStudioPrefs],
+    [loopEnabled, scheduleMixPresetSave, setAudioPlaybackRate],
   );
 
   const handleResetSpeedRamp = useCallback(() => {
@@ -2097,24 +2089,21 @@ export function StemMixer({
       if (patch.soundType) {
         setMetronomeSound(patch.soundType, patch.accentSound);
       }
-      if (patch.subdivision !== undefined) {
-        setMetronomeSubdivision(patch.subdivision);
+      if (typeof patch.volume === 'number' && Number.isFinite(patch.volume)) {
+        updateTrackStudioPrefs({ smartMetronomeVolume: patch.volume });
       }
-      const studioPatch = {
-        ...(typeof patch.volume === 'number' && Number.isFinite(patch.volume)
-          ? { smartMetronomeVolume: patch.volume }
-          : {}),
+      const perSongPatch: TrackMixPresetPatch = {
         ...(typeof patch.enabled === 'boolean' ? { smartMetronomeEnabled: patch.enabled } : {}),
         ...(patch.subdivision !== undefined ? { smartMetronomeSubdivision: patch.subdivision } : {}),
         ...(typeof patch.accentDownbeat === 'boolean'
           ? { smartMetronomeAccentDownbeat: patch.accentDownbeat }
           : {}),
       };
-      if (Object.keys(studioPatch).length > 0) {
-        updateTrackStudioPrefs(studioPatch);
+      if (Object.keys(perSongPatch).length > 0) {
+        scheduleMixPresetSave(perSongPatch, true);
       }
     },
-    [setMetronomeSound, setMetronomeSubdivision, updateTrackStudioPrefs],
+    [scheduleMixPresetSave, setMetronomeSound, updateTrackStudioPrefs],
   );
 
   const { analyzeNow: analyzeBeatMapNow } = beatState;
@@ -2123,10 +2112,10 @@ export function StemMixer({
     async (force = false) => {
       const detected = await analyzeBeatMapNow(force);
       if (detected && detected.beats.length > 0) {
-        updateTrackStudioPrefs({ smartMetronomeEnabled: true });
+        scheduleMixPresetSave({ smartMetronomeEnabled: true }, true);
       }
     },
-    [analyzeBeatMapNow, updateTrackStudioPrefs],
+    [analyzeBeatMapNow, scheduleMixPresetSave],
   );
 
   const handleWaveformSeek = useCallback(
@@ -2641,7 +2630,7 @@ export function StemMixer({
               icon="timer"
               disabled={audio.isLoading || audio.duration <= 0}
               aria-pressed={countInBars > 0}
-              onClick={() => setCountInEnabled(countInBars === 0)}
+              onClick={() => scheduleMixPresetSave({ countInEnabled: countInBars === 0 }, true)}
             >
               {countInBars > 0 ? t('songs.countInOn') : t('songs.countInOff')}
             </Button>
@@ -2804,7 +2793,7 @@ export function StemMixer({
               disabled={audio.isLoading || audio.duration <= 0}
               aria-pressed={countInBars > 0}
               title={t('songs.countInGlobalTitle')}
-              onClick={() => setCountInEnabled(countInBars === 0)}
+              onClick={() => scheduleMixPresetSave({ countInEnabled: countInBars === 0 }, true)}
             >
               {t('songs.countIn')}
             </Button>

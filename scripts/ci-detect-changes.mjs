@@ -88,7 +88,7 @@ export const RUST_MATRIX_LEGS = [
   },
   {
     label: 'macOS (ARM64)',
-    platform: 'macos-15',
+    platform: 'macos-latest',
     os: 'macos',
     jobName: 'Rust Checks (macOS (ARM64))',
   },

@@ -169,7 +169,7 @@ export const bg: TranslationDictionary = {
   'study.bars': 'Тактове',
   'study.clearRange': "Изчистване на избора",
   'study.countInOnLoop': "Отброяване при луп",
-  'study.countInOnLoopHint': "Активирайте Луп и Отброяване, за да настроите отброяването при повторение.",
+  'study.countInOnLoopHint': "Прилага се, когато Луп и Отброяване са активирани.",
   'study.rangeSelected': 'Избрани тактове от {from} до {to}',
   'study.rangeSingleSelected': 'Избран такт {n}',
   'study.rangeAnchorArmed': 'Началото на диапазона е такт {n}. Докоснете друг такт за край.',

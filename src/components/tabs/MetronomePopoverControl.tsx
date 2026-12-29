@@ -211,18 +211,14 @@ export function MetronomePopoverControl({
                 </button>
               ))}
             </div>
-            <div style={{ marginBlockStart: 'var(--space-2)' }}>
-              <span title={!loopEnabled || value.countInBeats <= 0 ? t('study.countInOnLoopHint') : undefined}>
-                <Switch
-                  checked={value.countInOnLoop !== false}
-                  disabled={!loopEnabled || value.countInBeats <= 0}
-                  ariaLabel={t('study.countInOnLoop')}
-                  onLabel={t('study.countInOnLoop')}
-                  offLabel={t('study.countInOnLoop')}
-                  onChange={(checked) => onChange({ ...value, countInOnLoop: checked })}
-                />
-              </span>
-            </div>
+            <Switch
+              checked={value.countInOnLoop !== false}
+              title={!loopEnabled || value.countInBeats <= 0 ? t('study.countInOnLoopHint') : undefined}
+              ariaLabel={t('study.countInOnLoop')}
+              onLabel={t('study.countInOnLoop')}
+              offLabel={t('study.countInOnLoop')}
+              onChange={(checked) => onChange({ ...value, countInOnLoop: checked })}
+            />
           </div>
         </div>
       </div>

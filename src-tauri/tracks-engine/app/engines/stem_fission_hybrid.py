@@ -393,12 +393,11 @@ def _separate_waveform_with_progress(
     on_chunk: Callable[[int, int, float | None], None],
 ) -> dict[str, object]:
     import torch.nn.functional as F
-    import torchaudio
-    from app.engines.stem_fission import CHANNELS, SAMPLE_RATE
+    from app.engines.stem_fission.separator import CHANNELS, SAMPLE_RATE
 
     chunk_length = 8 * SAMPLE_RATE
     waveform = waveform.to("cpu", torch_module.float32).expand(CHANNELS, -1)
-    mixture = _resample_if_needed(waveform, sample_rate, SAMPLE_RATE, device, torchaudio)
+    mixture = _resample_if_needed(waveform, sample_rate, SAMPLE_RATE, device, torch_module)
 
     samples = mixture.shape[-1]
     hop = chunk_length // STEM_FISSION_OVERLAP
@@ -432,7 +431,7 @@ def _separate_waveform_with_progress(
     separated = (total_acc / weight_acc)[..., padding : padding + samples]
     result: dict[str, object] = {}
     for name, est in zip(names, separated):
-        resampled = _resample_if_needed(est, SAMPLE_RATE, sample_rate, device, torchaudio)
+        resampled = _resample_if_needed(est, SAMPLE_RATE, sample_rate, device, torch_module)
         result[name] = F.pad(resampled, (0, waveform.shape[1] - resampled.shape[1]))
     return result
 
@@ -457,9 +456,21 @@ def _chunk_window(torch_module, length: int, chunk_length: int, device, is_first
     return window
 
 
-def _resample_if_needed(waveform, source_rate: int, target_rate: int, device, torchaudio):
+def _resample_if_needed(waveform, source_rate: int, target_rate: int, device, torch_module):
     if source_rate == target_rate:
         return waveform
+    try:
+        import torchaudio
+    except ImportError:
+        import librosa
+
+        resampled = librosa.resample(
+            waveform.detach().float().cpu().numpy(),
+            orig_sr=source_rate,
+            target_sr=target_rate,
+            axis=-1,
+        )
+        return torch_module.from_numpy(np.ascontiguousarray(resampled, dtype=np.float32))
     return torchaudio.functional.resample(
         waveform.to(device),
         source_rate,

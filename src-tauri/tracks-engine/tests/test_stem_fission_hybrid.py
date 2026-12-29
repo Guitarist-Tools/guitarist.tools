@@ -191,7 +191,9 @@ def test_verified_checkpoint_redownloads_when_cached_file_is_corrupted(
     assert len(download_calls) == 1
 
 
-def test_separate_waveform_with_progress_overlap_add_and_cancellation() -> None:
+def test_separate_waveform_with_progress_overlap_add_and_cancellation(monkeypatch) -> None:
+    # Ensure overlap-add and resampling work even in lean environments without torchaudio
+    monkeypatch.setitem(sys.modules, "torchaudio", None)
     sr = 44100
     # 10 seconds -> spans multiple 8-second chunks with overlap=2 (hop=4s)
     t = torch.arange(sr * 10, dtype=torch.float32) / sr
@@ -223,6 +225,16 @@ def test_separate_waveform_with_progress_overlap_add_and_cancellation() -> None:
     assert progress_ticks[-1][1] >= 3
     reconstructed = sum(out.values())
     assert torch.allclose(reconstructed, wave, atol=1e-4)
+
+    # Also verify non-44.1kHz resampling fallback when torchaudio is absent
+    resampled_48k = sf_hybrid._resample_if_needed(
+        torch.zeros(2, 4800, dtype=torch.float32),
+        48000,
+        44100,
+        torch.device("cpu"),
+        torch,
+    )
+    assert resampled_48k.shape == (2, 4410)
 
     # Verify cancellation raises mid-chunk
     cancel_event = threading.Event()

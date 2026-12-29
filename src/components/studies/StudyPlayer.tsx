@@ -405,14 +405,30 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const looping = practiceSettings?.loop ?? loop ?? study.loop;
   const countInBars = practiceSettings?.countIn ??
     (countInOverride?.base === source.countIn ? countInOverride.bars : source.countIn);
-  const countInOnLoop = practiceSettings?.countInOnLoop ?? countInOnLoopOverride ?? Boolean(tab);
-  const canToggleCountInOnLoop = looping && countInBars > 0 && !ramp;
+  const persistedCountInOnLoop = practiceTabId
+    ? practiceSettings?.countInOnLoop
+    : scoreViewSettings?.countInOnLoop;
+  const countInOnLoop = persistedCountInOnLoop ?? countInOnLoopOverride ?? Boolean(tab);
+  const loopCountInActive = looping && countInBars > 0 && !ramp;
 
   const handleToggleCountInOnLoop = useCallback((next: boolean) => {
-    if (!canToggleCountInOnLoop) return;
-    if (practiceTabId) patchTabPractice({ countInOnLoop: next });
-    else setCountInOnLoopOverride(next);
-  }, [canToggleCountInOnLoop, patchTabPractice, practiceTabId]);
+    if (ramp) return;
+    if (practiceTabId) {
+      patchTabPractice({ countInOnLoop: next });
+    } else if (scoreViewKey && !editing) {
+      setTabPractice(scoreViewKey, { ...(scoreViewSettings ?? {}), countInOnLoop: next });
+    } else {
+      setCountInOnLoopOverride(next);
+    }
+  }, [
+    editing,
+    patchTabPractice,
+    practiceTabId,
+    ramp,
+    scoreViewKey,
+    scoreViewSettings,
+    setTabPractice,
+  ]);
 
   const changeRamp = useCallback((next: MetronomeMaterial['ramp']) => {
     setRampStep(0);
@@ -1301,31 +1317,38 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
             onClick={handleResetMetronome}>{t('common.reset')}</Button>
         )}
       </StudyMetronome>
-      {!onMetronomeChange && <StudyRampControls ramp={ramp} bpm={clampedTempo}
-        playing={isPlaying} completed={progress?.completed} secondsToTarget={secondsToTarget}
-        onSeek={setRampStep} onChange={changeRamp} />}
-      {!onMetronomeChange && (Boolean(tab) || Boolean(practiceTabId)) && (
-        <div className={styles.practiceFooterRow}>
-          {Boolean(tab) && (
-            <span title={!canToggleCountInOnLoop ? t('study.countInOnLoopHint') : undefined}>
-              <Switch
-                checked={countInOnLoop}
-                disabled={!canToggleCountInOnLoop}
-                ariaLabel={t('study.countInOnLoop')}
-                onLabel={t('study.countInOnLoop')}
-                offLabel={t('study.countInOnLoop')}
-                onChange={handleToggleCountInOnLoop}
-              />
-            </span>
+      {!onMetronomeChange && (
+        <StudyRampControls
+          ramp={ramp}
+          bpm={clampedTempo}
+          playing={isPlaying}
+          completed={progress?.completed}
+          secondsToTarget={secondsToTarget}
+          onSeek={setRampStep}
+          onChange={changeRamp}
+          extraControls={Boolean(tab) && (
+            <Switch
+              checked={countInOnLoop}
+              disabled={Boolean(ramp)}
+              title={!loopCountInActive ? t('study.countInOnLoopHint') : undefined}
+              ariaLabel={t('study.countInOnLoop')}
+              onLabel={t('study.countInOnLoop')}
+              offLabel={t('study.countInOnLoop')}
+              onChange={handleToggleCountInOnLoop}
+            />
           )}
-          {practiceTabId && (
-            <Button variant="ghost" size="sm" icon="restart_alt"
+          trailingActions={practiceTabId && (
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="restart_alt"
               disabled={!practiceSettings || !Object.keys(practiceSettings).some(key => key !== 'scoreView' && key !== 'notes')}
-              onClick={handleResetTabPractice}>
+              onClick={handleResetTabPractice}
+            >
               {t('tabs.resetPractice')}
             </Button>
           )}
-        </div>
+        />
       )}
     </div>
   ) : null;

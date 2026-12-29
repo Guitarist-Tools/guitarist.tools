@@ -168,7 +168,7 @@ export const ko: TranslationDictionary = {
   'study.bars': '마디',
   'study.clearRange': "선택 해제",
   'study.countInOnLoop': "루프 시 카운트인",
-  'study.countInOnLoopHint': "루프 반복 카운트인을 설정하려면 루프와 카운트인을 켜세요.",
+  'study.countInOnLoopHint': "루프와 카운트인이 모두 켜져 있을 때 적용됩니다.",
   'study.rangeSelected': '{from}번부터 {to}번 마디까지 선택됨',
   'study.rangeSingleSelected': '{n}번 마디 선택됨',
   'study.rangeAnchorArmed': '구간 시작을 {n}번 마디로 설정했습니다. 끝 마디를 탭하세요.',

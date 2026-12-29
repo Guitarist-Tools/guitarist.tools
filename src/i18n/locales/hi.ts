@@ -168,7 +168,7 @@ export const hi: TranslationDictionary = {
   'study.bars': 'बार',
   'study.clearRange': "चयन हटाएँ",
   'study.countInOnLoop': "लूप पर काउंट-इन",
-  'study.countInOnLoopHint': "लूप रैप काउंट-इन सेट करने के लिए लूप और काउंट-इन चालू करें।",
+  'study.countInOnLoopHint': "लूप और काउंट-इन दोनों चालू होने पर लागू होता है।",
   'study.rangeSelected': 'बार {from} से {to} चुने गए',
   'study.rangeSingleSelected': 'बार {n} चुना गया',
   'study.rangeAnchorArmed': 'रेंज की शुरुआत बार {n} पर सेट है। अंत चुनने के लिए दूसरा बार टैप करें।',

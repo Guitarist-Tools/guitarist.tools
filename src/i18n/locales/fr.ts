@@ -168,7 +168,7 @@ export const fr: TranslationDictionary = {
   'study.bars': 'Mesures',
   'study.clearRange': "Effacer la sélection",
   'study.countInOnLoop': "Décompte à chaque boucle",
-  'study.countInOnLoopHint': "Activez Boucle et Décompte pour configurer le décompte à la reprise de boucle.",
+  'study.countInOnLoopHint': "S’applique lorsque Boucle et Décompte sont activés.",
   'study.rangeSelected': 'Mesures {from} à {to} sélectionnées',
   'study.rangeSingleSelected': 'Mesure {n} sélectionnée',
   'study.rangeAnchorArmed': 'Début de plage fixé à la mesure {n}. Touchez une autre mesure pour définir la fin.',

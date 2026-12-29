@@ -168,7 +168,7 @@ export const pt: TranslationDictionary = {
   'study.bars': 'Compassos',
   'study.clearRange': "Limpar seleção",
   'study.countInOnLoop': "Contagem no loop",
-  'study.countInOnLoopHint': "Ative Loop e Contagem para configurar a contagem ao reiniciar o loop.",
+  'study.countInOnLoopHint': "Aplica-se quando Loop e Contagem estão ativados.",
   'study.rangeSelected': 'Compassos {from} a {to} selecionados',
   'study.rangeSingleSelected': 'Compasso {n} selecionado',
   'study.rangeAnchorArmed': 'Início do trecho definido no compasso {n}. Toque em outro compasso para definir o fim.',

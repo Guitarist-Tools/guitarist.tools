@@ -168,7 +168,7 @@ export const ja: TranslationDictionary = {
   'study.bars': '小節',
   'study.clearRange': "選択を解除",
   'study.countInOnLoop': "ループ時にカウントイン",
-  'study.countInOnLoopHint': "ループ折り返し時のカウントインを設定するには、ループとカウントインを有効にしてください。",
+  'study.countInOnLoopHint': "ループとカウントインの両方が有効なときに適用されます。",
   'study.rangeSelected': '{from}〜{to}小節を選択しました',
   'study.rangeSingleSelected': '{n}小節を選択しました',
   'study.rangeAnchorArmed': '範囲の開始を{n}小節に設定しました。終了する小節をタップしてください。',

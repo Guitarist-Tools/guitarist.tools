@@ -16,7 +16,7 @@ export interface LiveRigEngineAdapter {
   subscribe(listener: () => void): () => void;
   start(board: PedalboardConfig): Promise<void>;
   syncBoard(board: PedalboardConfig): Promise<void>;
-  confirmHeadphones(): void;
+  confirmHeadphones(options?: { readonly dontShowAgain?: boolean }): void;
   setOutputVolumePct?(pct: number): void;
   stop(): Promise<void>;
 }
@@ -127,9 +127,9 @@ export class SongLiveRigController {
     return 'live';
   }
 
-  /** Confirms headphones when using a built-in microphone input so output can safely unmute. */
-  public confirmHeadphones(): void {
-    this.engine.confirmHeadphones();
+  /** Confirms speaker-feedback safety on a non-interface input so output can safely unmute. */
+  public confirmHeadphones(options?: { readonly dontShowAgain?: boolean }): void {
+    this.engine.confirmHeadphones(options);
   }
 
   /** Adjusts the global live play-through output volume (`0..100%`) without altering amp gain. */
@@ -235,7 +235,7 @@ export interface UseLiveSongRigResult {
   readonly isNativeAvailable: boolean;
   readonly selectBypass: () => Promise<void>;
   readonly selectRig: (preset: SavedRigPreset) => Promise<SelectRigOutcome>;
-  readonly confirmHeadphones: () => void;
+  readonly confirmHeadphones: (options?: { readonly dontShowAgain?: boolean }) => void;
   readonly setOutputVolumePct: (pct: number) => void;
 }
 
@@ -264,7 +264,7 @@ export function useLiveSongRig(savedRigs: readonly SavedRigPreset[]): UseLiveSon
     isNativeAvailable: isTauriRuntime(),
     selectBypass: () => sharedSongLiveRig.selectBypass(),
     selectRig: (preset) => sharedSongLiveRig.selectRig(preset),
-    confirmHeadphones: () => sharedSongLiveRig.confirmHeadphones(),
+    confirmHeadphones: (options) => sharedSongLiveRig.confirmHeadphones(options),
     setOutputVolumePct: (pct) => sharedSongLiveRig.setOutputVolumePct(pct),
   };
 }

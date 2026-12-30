@@ -348,6 +348,11 @@
     background: var(--status-danger);
   }
 
+  .globalRigDotBypassed {
+    background: var(--text-muted);
+    opacity: 0.65;
+  }
+
   .globalRigInfoText {
     display: contents;
   }
@@ -421,7 +426,8 @@
   .globalRigConfirmBtn,
   .globalRigTunerBtn,
   .globalRigVolumeToggle,
-  .globalRigBypassBtn {
+  .globalRigBypassBtn,
+  .globalRigCloseBtn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -436,6 +442,16 @@
       border-color var(--duration-fast) ease;
   }
 
+  .globalRigCloseBtn {
+    inline-size: max(1.75rem, var(--target-size));
+    padding: 0;
+    flex-shrink: 0;
+  }
+
+  .globalRigCloseBtn :global(.material-symbols-outlined) {
+    --icon-size: 1rem;
+  }
+
   .globalRigConfirmBtn {
     border: 1px solid transparent;
     background: var(--btn-primary-bg);
@@ -448,7 +464,8 @@
 
   .globalRigTunerBtn,
   .globalRigVolumeToggle,
-  .globalRigBypassBtn {
+  .globalRigBypassBtn,
+  .globalRigCloseBtn {
     border: 1px solid color-mix(in oklab, var(--text-muted) 75%, var(--surface-panel));
     background: var(--surface-panel);
     color: var(--text-primary);
@@ -490,9 +507,21 @@
     box-shadow: var(--shadow-lg);
   }
 
-  .globalRigBypassBtn:hover {
+  .globalRigBypassBtn:hover,
+  .globalRigCloseBtn:hover {
     border-color: var(--accent-primary);
     background: var(--surface-elevated);
+  }
+
+  .globalRigBypassBtnActive {
+    border-color: var(--status-warning);
+    background: color-mix(in oklab, var(--status-warning) 14%, var(--surface-panel));
+    color: var(--text-primary);
+  }
+
+  .globalRigBypassBtnActive:hover {
+    border-color: var(--status-warning);
+    background: color-mix(in oklab, var(--status-warning) 22%, var(--surface-panel));
   }
 
   @media (max-width: 900px) {
@@ -572,8 +601,13 @@
     .globalRigConfirmBtn,
     .globalRigTunerBtn,
     .globalRigVolumeToggle,
-    .globalRigBypassBtn {
+    .globalRigBypassBtn,
+    .globalRigCloseBtn {
       min-block-size: max(2.75rem, var(--target-size));
+    }
+
+    .globalRigCloseBtn {
+      inline-size: max(2.75rem, var(--target-size));
     }
   }
 
@@ -610,8 +644,13 @@
     .globalRigVolumeSlider,
     .globalRigConfirmBtn,
     .globalRigTunerBtn,
-    .globalRigBypassBtn {
+    .globalRigBypassBtn,
+    .globalRigCloseBtn {
       min-block-size: max(2rem, var(--target-size));
+    }
+
+    .globalRigCloseBtn {
+      inline-size: max(2rem, var(--target-size));
     }
 
     .globalRigBar:has(.globalRigAlert) .globalRigMeta {

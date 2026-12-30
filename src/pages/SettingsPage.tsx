@@ -1,4 +1,9 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  hasDismissedWarnings,
+  resetAllDismissedWarnings,
+  subscribeDismissedWarnings,
+} from '../audio/dismissedWarnings';
 import type { PracticeData } from '../domain/types';
 import type { TabLibraryState } from '../domain/tabBuilder';
 import { createDefaultTabLibrary } from '../domain/tabBuilder';
@@ -44,6 +49,11 @@ export default function SettingsPage() {
   const exerciseNotes = useExerciseNotesSnapshot();
   const { locale, isLoadingLocale, setLocale, t } = useI18n();
   const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
+  const hasDismissed = useSyncExternalStore(
+    subscribeDismissedWarnings,
+    hasDismissedWarnings,
+    () => false,
+  );
   const languageSelectId = useId();
   const countInOnLoopTitleId = useId();
   const countInOnLoopSubId = useId();
@@ -208,6 +218,28 @@ export default function SettingsPage() {
                 />
               </div>
             </Card>
+            <Card className={styles.section}>
+              <div className={styles.rowBetween}>
+                <div>
+                  <h3 className={styles.sectionTitle}>{t('settings.warnings.title')}</h3>
+                  <p className={styles.sectionSub}>{t('settings.warnings.sub')}</p>
+                </div>
+                <Button
+                  variant="secondary"
+                  icon="restart_alt"
+                  disabled={!hasDismissed}
+                  onClick={() => {
+                    resetAllDismissedWarnings();
+                    showAppToast({
+                      tone: 'success',
+                      message: t('settings.warnings.resetToast'),
+                    });
+                  }}
+                >
+                  {t('settings.warnings.resetBtn')}
+                </Button>
+              </div>
+            </Card>
             {!isMobileNativeApp && <AppUpdatesSettingsCard />}
           </>
         }
@@ -330,6 +362,7 @@ export default function SettingsPage() {
               variant="danger"
               onClick={() => {
                 tabImport.reset();
+                resetAllDismissedWarnings();
                 resetAllData();
                 void import('../audio/tabImport/stripCheckpoint').then(m => m.clearAllStripCheckpoints())
                   .catch(() => showAppToast({ tone: 'danger', message: t('transcription.storageError') }));

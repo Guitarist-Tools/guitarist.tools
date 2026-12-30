@@ -1274,9 +1274,18 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
 
   const setGlobalRigEnabled = useCallback((enabled: boolean) => {
     setData((prev) => {
-      if (prev.globalRigEnabled === enabled) return prev;
+      const wasBypassed = prev.globalRigBypassed === true;
+      if (prev.globalRigEnabled === enabled && !wasBypassed) return prev;
       flushImmediatelyRef.current = true;
-      return { ...prev, globalRigEnabled: enabled };
+      return { ...prev, globalRigEnabled: enabled, globalRigBypassed: false };
+    });
+  }, []);
+
+  const setGlobalRigBypassed = useCallback((bypassed: boolean) => {
+    setData((prev) => {
+      if ((prev.globalRigBypassed === true) === bypassed) return prev;
+      flushImmediatelyRef.current = true;
+      return { ...prev, globalRigBypassed: bypassed };
     });
   }, []);
 
@@ -1533,6 +1542,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setPedalboard,
       selectRigPreset,
       setGlobalRigEnabled,
+      setGlobalRigBypassed,
       saveRigPreset,
       deleteRigPreset,
       setLanguage,
@@ -1597,6 +1607,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setPedalboard,
       selectRigPreset,
       setGlobalRigEnabled,
+      setGlobalRigBypassed,
       saveRigPreset,
       deleteRigPreset,
       setLanguage,

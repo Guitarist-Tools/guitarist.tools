@@ -56,13 +56,20 @@ test.describe('P0: Rig Builder — Functional & Visual Regression Suite', () => 
     await globalRigSwitch.click();
     await expect(globalRigSwitch).toHaveAttribute('aria-checked', 'true');
 
-    // Global rig persists across routes and reload, and can be bypassed from the global bar
+    // Global rig persists across routes and reload, supports temporary bypass, and removes via Stop using globally
     await gotoAppRoute(page, '#/');
     const globalBar = page.getByRole('region', { name: 'Active global rig' });
     await expect(globalBar).toBeVisible();
     await page.reload();
-    await expect(page.getByRole('region', { name: 'Active global rig' })).toBeVisible();
-    await page.getByRole('region', { name: 'Active global rig' }).getByRole('button', { name: 'Bypass' }).click();
+    const reloadedBar = page.getByRole('region', { name: 'Active global rig' });
+    await expect(reloadedBar).toBeVisible();
+    await reloadedBar.getByRole('button', { name: 'Bypass', exact: true }).click();
+    await expect(reloadedBar).toBeVisible();
+    await expect(reloadedBar.getByRole('button', { name: 'Bypassed', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await reloadedBar.getByRole('button', { name: 'Stop using globally' }).click();
     await expect(page.getByRole('region', { name: 'Active global rig' })).toHaveCount(0);
     await gotoAppRoute(page, '#/rig-builder');
     await expect(page.getByRole('switch', { name: /Use globally/i })).toHaveAttribute('aria-checked', 'false');
@@ -207,7 +214,7 @@ test.describe('P0: Rig Builder — Functional & Visual Regression Suite', () => 
       await gotoAppRoute(page, '#/rig-builder');
       await assertLayoutAndControlGeometry(page, `Rig Builder Desktop Live (${theme})`);
 
-      const playLive = page.getByRole('switch', { name: /Play Live/i });
+      const playLive = page.getByRole('switch', { name: /^(Enabled|Disabled)$/i });
       const dspBtn = page.getByRole('button', { name: /^DSP/i });
       const tunerBtn = page.getByRole('button', { name: /^Tuner$/i });
       const audioBtn = page.getByRole('button', { name: /^Audio$/i });

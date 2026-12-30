@@ -153,7 +153,7 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
           <p className={styles.statusCopy}>
             {t('songs.micFeedbackWarning')}
           </p>
-          <Button variant="primary" size="sm" onClick={liveRig.confirmHeadphones}>
+          <Button variant="primary" size="sm" onClick={() => liveRig.confirmHeadphones()}>
             {t('songs.wearingHeadphones')}
           </Button>
         </div>

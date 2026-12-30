@@ -272,8 +272,10 @@ export interface PracticeData {
   savedRigs: SavedRigPreset[];
   dismissedFactoryRigIds?: string[];
   activeRigId?: string;
-  /** Whether the active rig preset plays live globally across all pages and app restarts (false = Bypass). */
+  /** Whether the active rig preset is pinned globally across all pages and app restarts. */
   globalRigEnabled?: boolean;
+  /** Whether the globally pinned rig is temporarily bypassed (audio stopped while keeping banner & global state). */
+  globalRigBypassed?: boolean;
   /** User-selected interface language persisted across sessions; defaults to `'en'`. */
   language?: LocaleCode;
   /** Whether to automatically check GitHub Releases for newer versions on launch & every 2 hours; defaults to `true`. */

@@ -80,6 +80,7 @@ vi.mock('react', async () => {
 });
 
 const activateGlobalLiveRigMock = vi.fn();
+const bypassGlobalLiveRigMock = vi.fn();
 const subscribeExternalGlobalRigStopMock = vi.fn((_listener: () => void) => () => {});
 let mockLiveRigState = {
   selectedRigId: 'british-ac10' as string | null,
@@ -101,6 +102,7 @@ let mockLiveRigState = {
 
 vi.mock('../../audio/liveSongRigController', () => ({
   activateGlobalLiveRig: (...args: unknown[]) => activateGlobalLiveRigMock(...args),
+  bypassGlobalLiveRig: (...args: unknown[]) => bypassGlobalLiveRigMock(...args),
   subscribeExternalGlobalRigStop: (listener: () => void) =>
     subscribeExternalGlobalRigStopMock(listener),
   useLiveSongRig: () => mockLiveRigState,
@@ -167,6 +169,7 @@ describe('GlobalRigBridge', () => {
       },
     });
     activateGlobalLiveRigMock.mockReset();
+    bypassGlobalLiveRigMock.mockReset();
     subscribeExternalGlobalRigStopMock.mockClear();
     mockLiveRigState = {
       selectedRigId: british.id,
@@ -199,7 +202,8 @@ describe('GlobalRigBridge', () => {
       savedRigs,
       showStatusBar: false,
       skipBoardSync: true,
-      onBypass: vi.fn(),
+      onToggleBypass: vi.fn(),
+      onRemove: vi.fn(),
       onExternalStop: vi.fn(),
       onOpenRigBuilder: vi.fn(),
     };
@@ -224,7 +228,8 @@ describe('GlobalRigBridge', () => {
   });
 
   it('keeps the global rig bar with a Retry action when startup hits an audio error', () => {
-    const onBypass = vi.fn();
+    const onToggleBypass = vi.fn();
+    const onRemove = vi.fn();
     mockLiveRigState = {
       ...mockLiveRigState,
       isLive: false,
@@ -238,7 +243,8 @@ describe('GlobalRigBridge', () => {
       savedRigs,
       showStatusBar: true,
       skipBoardSync: false,
-      onBypass,
+      onToggleBypass,
+      onRemove,
       onExternalStop: vi.fn(),
       onOpenRigBuilder: vi.fn(),
     });
@@ -248,7 +254,8 @@ describe('GlobalRigBridge', () => {
     expect((alertEl?.props as { children?: ReactNode } | undefined)?.children).toBe(
       'Audio interface disconnected',
     );
-    expect(onBypass).not.toHaveBeenCalled();
+    expect(onToggleBypass).not.toHaveBeenCalled();
+    expect(onRemove).not.toHaveBeenCalled();
 
     const retryBtn = elements.find(
       (el) => el.type === 'button' && (el.props as { children?: ReactNode }).children === 'common.retry',
@@ -269,7 +276,8 @@ describe('GlobalRigBridge', () => {
       savedRigs,
       showStatusBar: false,
       skipBoardSync: true,
-      onBypass: vi.fn(),
+      onToggleBypass: vi.fn(),
+      onRemove: vi.fn(),
       onExternalStop: vi.fn(),
       onOpenRigBuilder: vi.fn(),
     });
@@ -296,7 +304,8 @@ describe('GlobalRigBridge', () => {
       savedRigs,
       showStatusBar: true,
       skipBoardSync: false,
-      onBypass: vi.fn(),
+      onToggleBypass: vi.fn(),
+      onRemove: vi.fn(),
       onExternalStop: vi.fn(),
       onOpenRigBuilder: vi.fn(),
     });
@@ -326,5 +335,47 @@ describe('GlobalRigBridge', () => {
     );
     expect(toggle).toBeDefined();
     expect((toggle!.props as { 'aria-expanded'?: boolean })['aria-expanded']).toBe(false);
+  });
+
+  it('keeps the banner visible in Bypassed state with separate toggle-bypass and remove actions', () => {
+    const onToggleBypass = vi.fn();
+    const onRemove = vi.fn();
+
+    const tree = renderBridge({
+      activeRigId: british.id,
+      pedalboard: british.board,
+      savedRigs,
+      bypassed: true,
+      showStatusBar: true,
+      skipBoardSync: false,
+      onToggleBypass,
+      onRemove,
+      onExternalStop: vi.fn(),
+      onOpenRigBuilder: vi.fn(),
+    });
+
+    expect(bypassGlobalLiveRigMock).toHaveBeenCalledTimes(1);
+    expect(activateGlobalLiveRigMock).not.toHaveBeenCalled();
+
+    const elements = collectElements(tree);
+    const bypassBtn = elements.find(
+      (el) =>
+        el.type === 'button' &&
+        (el.props as { 'aria-pressed'?: boolean; children?: ReactNode })['aria-pressed'] === true &&
+        (el.props as { children?: ReactNode }).children === 'ui.bypassed',
+    );
+    expect(bypassBtn).toBeDefined();
+    (bypassBtn!.props as { onClick: () => void }).onClick();
+    expect(onToggleBypass).toHaveBeenCalledTimes(1);
+    expect(onRemove).not.toHaveBeenCalled();
+
+    const removeBtn = elements.find(
+      (el) =>
+        el.type === 'button' &&
+        (el.props as { 'aria-label'?: string })['aria-label'] === 'rig.globalOff',
+    );
+    expect(removeBtn).toBeDefined();
+    (removeBtn!.props as { onClick: () => void }).onClick();
+    expect(onRemove).toHaveBeenCalledTimes(1);
   });
 });

@@ -119,6 +119,7 @@ export interface PracticeContextValue {
   setPedalboard: (board: PedalboardConfig) => void;
   selectRigPreset: (rigId: string) => void;
   setGlobalRigEnabled: (enabled: boolean) => void;
+  setGlobalRigBypassed: (bypassed: boolean) => void;
   saveRigPreset: (rig: SavedRigPreset) => void;
   deleteRigPreset: (rigId: string) => void;
   setLanguage: (locale: LocaleCode) => void;

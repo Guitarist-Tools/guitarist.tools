@@ -39,7 +39,7 @@ use super::macos_coreaudio_hal::{
     get_nominal_sample_rate, get_u32_prop, resolve_meter_only_buffer_frames,
     resolve_split_output_buffer_frames, set_buffer_frame_size, verify_f32_virtual_format,
 };
-use crate::devices::{DEFAULT_BUFFER_FRAMES, is_guitar_interface_or_modeler, select_device};
+use crate::devices::{DEFAULT_BUFFER_FRAMES, is_cpal_input_audio_interface, select_device};
 use crate::hal::query_hal_latency;
 
 struct CallbackState {
@@ -518,7 +518,7 @@ fn build_coreaudio_status(
     LiveRigStatus {
         running: true,
         driver_id: "coreaudio-hal".into(),
-        input_is_interface: is_guitar_interface_or_modeler(in_name),
+        input_is_interface: is_cpal_input_audio_interface(input, in_name),
         input_device: Some(in_selection),
         output_device: Some(out_selection),
         sample_rate,
@@ -770,7 +770,7 @@ fn try_open_macos_meter_only_stream(
     let live_status = LiveRigStatus {
         running: true,
         driver_id: "coreaudio-hal".into(),
-        input_is_interface: is_guitar_interface_or_modeler(&resolved.in_name),
+        input_is_interface: is_cpal_input_audio_interface(&resolved.input, &resolved.in_name),
         input_device: Some(in_selection),
         output_device: None,
         sample_rate,

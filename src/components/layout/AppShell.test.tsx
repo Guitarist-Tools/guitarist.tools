@@ -53,6 +53,7 @@ function makePracticeCtx(): PracticeContextValue {
     data,
     webAutosavePaused: false,
     setGlobalRigEnabled: vi.fn(),
+    setGlobalRigBypassed: vi.fn(),
   } as unknown as PracticeContextValue;
 }
 

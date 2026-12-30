@@ -73,6 +73,7 @@ export function createInitialPracticeData(): PracticeData {
     savedRigs: createDefaultSavedRigs(),
     activeRigId: 'metal-5153',
     globalRigEnabled: false,
+    globalRigBypassed: false,
     metronomeSound: 'woodblock',
     metronomeSubdivision: 1,
     lastSubdivisionByExercise: {},

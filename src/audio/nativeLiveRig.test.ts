@@ -363,6 +363,59 @@ describe('NativeLiveRig hot-swap headphone safety gate (AUD-003)', () => {
 
     await rig.stop();
   });
+
+  it('persists dontShowAgain across stop/start cycles until resetAllDismissedWarnings() is called', async () => {
+    stubBrowserStorageWindow();
+    const {
+      hasDismissedWarnings,
+      resetAllDismissedWarnings,
+    } = await import('./dismissedWarnings');
+
+    invokeMock.mockImplementation(async (cmd: string, args?: { config?: { inputDevice?: string | null } }) => {
+      if (cmd === 'live_rig_start') {
+        return makeMockRigStatus({
+          inputDevice: args?.config?.inputDevice ?? 'MacBook Pro Microphone',
+          outputDevice: 'MacBook Pro Speakers',
+          inputIsInterface: false,
+        });
+      }
+      return undefined;
+    });
+
+    const rig = new NativeLiveRig();
+    const baseBoard = createDefaultPedalboard();
+    const dryBoard = {
+      ...baseBoard,
+      nam: { ...baseBoard.nam, enabled: false, cabEnabled: false },
+    };
+
+    expect(hasDismissedWarnings()).toBe(false);
+    await rig.start(dryBoard);
+    expect(rig.getSnapshot().awaitingHeadphones).toBe(true);
+
+    rig.confirmHeadphones({ dontShowAgain: true });
+    expect(hasDismissedWarnings()).toBe(true);
+    expect(rig.getSnapshot().awaitingHeadphones).toBe(false);
+
+    await rig.stop();
+    invokeMock.mockClear();
+
+    // Subsequent start skips awaitingHeadphones and opens output immediately
+    await rig.start(dryBoard);
+    expect(rig.getSnapshot().awaitingHeadphones).toBe(false);
+    expect(invokeMock).toHaveBeenCalledWith('live_rig_set_output_open', { open: true });
+    await rig.stop();
+
+    // Resetting warnings in Settings restores the safety guard
+    resetAllDismissedWarnings();
+    expect(hasDismissedWarnings()).toBe(false);
+    invokeMock.mockClear();
+
+    await rig.start(dryBoard);
+    expect(rig.getSnapshot().awaitingHeadphones).toBe(true);
+    expect(invokeMock).not.toHaveBeenCalledWith('live_rig_set_output_open', { open: true });
+    await rig.stop();
+  });
 });
 
 describe('NativeLiveRig hidden-tab polling pause & meter/snapshot decoupling (AUD-020)', () => {

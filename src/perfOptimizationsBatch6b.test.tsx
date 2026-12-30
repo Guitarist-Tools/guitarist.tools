@@ -514,6 +514,7 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
       setPedalboard: vi.fn(),
       selectRigPreset: vi.fn(),
       setGlobalRigEnabled: vi.fn(),
+      setGlobalRigBypassed: vi.fn(),
       saveRigPreset: vi.fn(),
       deleteRigPreset: vi.fn(),
       setLanguage: vi.fn(),

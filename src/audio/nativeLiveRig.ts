@@ -7,6 +7,10 @@ import {
   type NativeAudioRouteChangeEvent,
 } from './audioRouteSync';
 import {
+  isLiveFeedbackWarningDismissed,
+  setLiveFeedbackWarningDismissed,
+} from './dismissedWarnings';
+import {
   assessInputLevel,
   clampInputGateDb,
   clampOutputVolumePct,
@@ -686,7 +690,8 @@ export class NativeLiveRig {
           }
           return;
         }
-        const safe = rig.inputIsInterface || this.micOutputAllowed;
+        const safe =
+          rig.inputIsInterface || this.micOutputAllowed || isLiveFeedbackWarningDismissed();
         if (safe) await invoke('live_rig_set_output_open', { open: true });
         if (this.snapshot.dspMetersEnabled) {
           await invoke('live_rig_set_dsp_block_meters', { enabled: true }).catch(() => {});
@@ -860,7 +865,8 @@ export class NativeLiveRig {
           }
           return false;
         }
-        const safe = rig.inputIsInterface || this.micOutputAllowed;
+        const safe =
+          rig.inputIsInterface || this.micOutputAllowed || isLiveFeedbackWarningDismissed();
         await invoke('live_rig_set_output_open', { open: safe });
         const iosSyncedOutput = this.syncIosActiveOutput(rig);
         this.liveInputPeak = rig.inputPeak;
@@ -903,7 +909,10 @@ export class NativeLiveRig {
     });
   }
 
-  public confirmHeadphones(): void {
+  public confirmHeadphones(options?: { readonly dontShowAgain?: boolean }): void {
+    if (options?.dontShowAgain === true) {
+      setLiveFeedbackWarningDismissed(true);
+    }
     this.micOutputAllowed = true;
     this.update({ awaitingHeadphones: false });
     void invoke('live_rig_set_output_open', { open: true });
@@ -1247,7 +1256,11 @@ export class NativeLiveRig {
     // slice (e.g. iOS screen-dim or WKWebView mixing): keep the user's low-latency target
     // intact while `rig.bufferFrames` reflects the live running frame count.
     const iosSyncedOutput = this.syncIosActiveOutput(rig);
-    const safe = rig.inputIsInterface || this.micOutputAllowed || rig.outputOpen;
+    const dismissed = isLiveFeedbackWarningDismissed();
+    if (!rig.outputOpen && dismissed) {
+      void invoke('live_rig_set_output_open', { open: true });
+    }
+    const safe = rig.inputIsInterface || this.micOutputAllowed || dismissed || rig.outputOpen;
 
     const patch: Partial<NativeLiveRigSnapshot> = {};
     if (haveNonPeakRigFieldsChanged(prevRig, rig)) {

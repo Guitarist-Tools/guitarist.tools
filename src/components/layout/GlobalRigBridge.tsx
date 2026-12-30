@@ -17,7 +17,7 @@ import { useNavigationGuard } from '../../state/navigationGuard';
 import { SYNC_RIG_ASSETS_UPDATED_EVENT } from '../../sync/rigAssetSync';
 import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
 import { ChromaticTuner } from '../tuner/ChromaticTuner';
-import styles from './AppShell.module.css';
+import styles from './GlobalRigBridge.module.css';
 
 function GlobalRigTunerPopover() {
   const { t } = useI18n();
@@ -281,6 +281,7 @@ export default function GlobalRigBridge({
 
   return (
     <div
+      data-global-rig-bar="true"
       className={`${styles.globalRigBar} ${barToneClass}`}
       role="region"
       aria-label={t('ui.globalRig')}

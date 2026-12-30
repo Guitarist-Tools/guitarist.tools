@@ -592,6 +592,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               fallback={
                 showGlobalRigBar ? (
                   <div
+                    data-global-rig-bar="true"
                     className={`${styles.globalRigBar} ${styles.globalRigBarNeutral} ${styles.globalRigBarPlaceholder}`}
                     aria-hidden="true"
                   />

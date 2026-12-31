@@ -863,7 +863,7 @@ export function usePlayAlongRecorder(
                   );
                 } else {
                   setRecordingError(
-                    'Turn on Play Live to record processed Live Rig audio, or select a direct Guitar Audio Input.',
+                    'Enable the Live Rig to record processed rig audio, or select a direct Guitar Audio Input.',
                   );
                 }
                 return false;
@@ -971,7 +971,7 @@ export function usePlayAlongRecorder(
                 setRecordingError(
                   formatRecordingError(
                     err,
-                    'Turn on Play Live to record processed Live Rig audio, or select a direct Guitar Audio Input.',
+                    'Enable the Live Rig to record processed rig audio, or select a direct Guitar Audio Input.',
                   ),
                 );
                 return false;

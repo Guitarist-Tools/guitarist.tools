@@ -26,7 +26,8 @@ test.describe('Global Rig Persistence across Sessions & Reloads', () => {
     await expect(globalSwitch).toHaveAttribute('aria-checked', 'false');
     await globalSwitch.click();
     await expect(globalSwitch).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('switch', { name: /Play Live/i })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('switch', { name: /^(Enabled|Disabled)$/i })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('switch', { name: /^Enabled$/i })).toBeVisible();
     await expect(page.getByText('4.2 ms')).toBeVisible();
 
     // Verify immediate disk write without waiting for debounce
@@ -50,7 +51,7 @@ test.describe('Global Rig Persistence across Sessions & Reloads', () => {
       'british-ac10',
     );
     await expect(page.getByRole('switch', { name: /Use globally/i })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('switch', { name: /Play Live/i })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('switch', { name: /^Enabled$/i })).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByText('4.2 ms')).toBeVisible();
     await expect
       .poll(async () => (await getTauriInvocations(page)).some((c) => c.cmd === 'live_rig_start'))
@@ -99,11 +100,38 @@ test.describe('Global Rig Persistence across Sessions & Reloads', () => {
       'Pure Clean (Deluxe NAM)',
     );
 
-    // 5. Explicitly bypass global rig -> reload stays off and does not invoke live_rig_start on startup
-    await page
-      .getByRole('region', { name: 'Active global rig' })
-      .getByRole('button', { name: 'Bypass' })
-      .click();
+    // 5. Clicking Bypass in the Global Rig bar pauses live DSP while keeping the bar & globalRigEnabled
+    const activeGlobalBar = page.getByRole('region', { name: 'Active global rig' });
+    await activeGlobalBar.getByRole('button', { name: 'Bypass', exact: true }).click();
+    await expect(activeGlobalBar).toBeVisible();
+    await expect(activeGlobalBar.getByRole('button', { name: 'Bypassed', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect
+      .poll(async () => {
+        const calls = await getTauriInvocations(page);
+        return calls.some((c) => {
+          if (c.cmd !== 'write_desktop_document' || c.args?.docKey !== 'practice') return false;
+          const payload = JSON.parse(String(c.args.jsonContent ?? '{}')) as {
+            globalRigEnabled?: boolean;
+            globalRigBypassed?: boolean;
+          };
+          return payload.globalRigEnabled === true && payload.globalRigBypassed === true;
+        });
+      })
+      .toBe(true);
+
+    // 1-click resume from the banner without returning to Rig Builder
+    await activeGlobalBar.getByRole('button', { name: 'Bypassed', exact: true }).click();
+    await expect(activeGlobalBar.getByRole('button', { name: 'Bypass', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await expect(activeGlobalBar).toContainText('4.2 ms');
+
+    // 6. Clicking the close ("Stop using globally") button removes the global rig completely
+    await activeGlobalBar.getByRole('button', { name: 'Stop using globally' }).click();
     await expect(page.getByRole('region', { name: 'Active global rig' })).toHaveCount(0);
     await expect
       .poll(async () => {
@@ -133,7 +161,7 @@ test.describe('Global Rig Persistence across Sessions & Reloads', () => {
 
     await gotoAppRoute(page, '#/rig-builder');
     await expect(page.getByRole('switch', { name: /Use globally/i })).toHaveAttribute('aria-checked', 'false');
-    await expect(page.getByRole('switch', { name: /Play Live/i })).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('switch', { name: /^Disabled$/i })).toHaveAttribute('aria-checked', 'false');
 
     errors.assertClean();
   });
@@ -268,10 +296,10 @@ test.describe('Global Rig Persistence across Sessions & Reloads', () => {
     expect(parsed.data?.globalRigEnabled).toBe(true);
     expect(parsed.data?.activeRigId).toBe('british-ac10');
 
-    // Explicitly bypass & switch away before importing the backup
+    // Explicitly remove global rig before importing the backup
     await page
       .getByRole('region', { name: 'Active global rig' })
-      .getByRole('button', { name: 'Bypass' })
+      .getByRole('button', { name: 'Stop using globally' })
       .click();
     await expect(page.getByRole('region', { name: 'Active global rig' })).toHaveCount(0);
 

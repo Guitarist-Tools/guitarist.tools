@@ -408,6 +408,10 @@ export function normalizePracticeDataWithDefaults(
       typeof parsed.globalRigEnabled === 'boolean'
         ? parsed.globalRigEnabled
         : (defaults.globalRigEnabled ?? false),
+    globalRigBypassed:
+      typeof parsed.globalRigBypassed === 'boolean'
+        ? parsed.globalRigBypassed
+        : (defaults.globalRigBypassed ?? false),
     language,
     checkForUpdates:
       typeof parsed.checkForUpdates === 'boolean'

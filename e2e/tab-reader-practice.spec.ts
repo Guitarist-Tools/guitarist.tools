@@ -283,7 +283,9 @@ test('overrides the playback rig per tab without switching live input', async ({
   await rig.selectOption({ label: 'British Crunch (AC10 NAM)' });
   await expect(backing).not.toBeChecked();
   await expect(live).toContainText('Modern Metal');
-  await live.getByRole('button', { name: 'Bypass' }).click();
+  await live.getByRole('button', { name: 'Bypass', exact: true }).click();
+  await expect(live.getByRole('button', { name: 'Bypassed', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await live.getByRole('button', { name: 'Stop using globally' }).click();
   await expect(live).toHaveCount(0);
   await backing.click();
   await page.getByLabel('Part', { exact: true }).selectOption('rhythm');

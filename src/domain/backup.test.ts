@@ -291,6 +291,15 @@ describe('backup (portable v2/v3 serialization)', () => {
     if (!restoredOff.ok) return;
     expect(restoredOff.data.globalRigEnabled).toBe(false);
     expect(restoredOff.data.activeRigId).toBe('british-ac10');
+
+    const restoredBypassed = parseBackup(
+      serializeBackup({ ...withGlobalRig, globalRigBypassed: true }),
+      createInitialPracticeData(),
+    );
+    expect(restoredBypassed.ok).toBe(true);
+    if (!restoredBypassed.ok) return;
+    expect(restoredBypassed.data.globalRigEnabled).toBe(true);
+    expect(restoredBypassed.data.globalRigBypassed).toBe(true);
   });
 
   it('falls back cleanly when persisted activeRigId is deleted or empty while keeping globalRigEnabled', () => {

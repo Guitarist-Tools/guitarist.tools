@@ -12,6 +12,7 @@ describe('Reading view playback rig', () => {
       voicing: 'guitar', pedals: [], nam: { enabled: false, cabEnabled: false, doubleTrack: false },
     });
     expect(resolveTabPlaybackRig({ ...live, globalRigEnabled: false }, 'guitar', 'global')).toBe(clean);
+    expect(resolveTabPlaybackRig({ ...live, globalRigBypassed: true }, 'guitar', 'global')).toBe(clean);
     expect(resolveTabPlaybackRig(live, 'guitar')).toBe(data.pedalboard);
     expect(resolveTabPlaybackRig(live, 'guitar', 'clean')).toBe(clean);
   });

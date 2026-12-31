@@ -13,7 +13,9 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use crate::devices::{is_fractal_device, is_guitar_interface_or_modeler};
+use crate::devices::{
+    is_audio_interface_metadata, is_fractal_device, is_guitar_interface_or_modeler,
+};
 #[cfg(not(target_os = "linux"))]
 use crate::hal::native_driver_name;
 
@@ -618,7 +620,11 @@ fn make_physical_linux_entry(
     );
     let is_fractal = is_fractal_device(&base_label) || is_fractal_device(&candidate.desc_name);
     let is_audio_interface = is_guitar_interface_or_modeler(&base_label)
-        || is_guitar_interface_or_modeler(&candidate.desc_name);
+        || is_guitar_interface_or_modeler(&candidate.desc_name)
+        || candidate
+            .manufacturer
+            .as_deref()
+            .is_some_and(is_guitar_interface_or_modeler);
     let sort_bucket = if is_audio_interface {
         0
     } else if is_usb_audio_card(card_info) && !is_digital {
@@ -922,7 +928,8 @@ fn normalize_standard_side(
         };
         let is_fractal = is_fractal_device(&name);
         let is_usb_interface = cand.extended.iter().any(|e| e == "usb-audio");
-        let is_audio_interface = is_usb_interface || is_guitar_interface_or_modeler(&name);
+        let is_audio_interface =
+            is_audio_interface_metadata(&name, cand.manufacturer.as_deref(), is_usb_interface);
         list.push(CatalogAudioDevice {
             display_name: name.clone(),
             name,

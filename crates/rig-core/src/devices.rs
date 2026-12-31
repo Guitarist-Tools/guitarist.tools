@@ -52,7 +52,12 @@ const AUDIO_INTERFACE_KEYWORDS: &[&str] = &[
     "EVO 8",
     "EVO 16",
     "SSL 2",
+    "SSL 12",
+    "SSL 18",
+    "BIG SIX",
     "SOLID STATE LOGIC",
+    "DARKGLASS",
+    "ANAGRAM",
     "PRESONUS",
     "AUDIOBOX",
     "QUANTUM",
@@ -94,17 +99,101 @@ const AUDIO_INTERFACE_KEYWORDS: &[&str] = &[
     "TC-HELICON",
     "GO GUITAR",
     "SONIC PORT",
+    "STRYMON",
+    "IRIDIUM",
+    "EVENTIDE",
+    "BLACKSTAR",
+    "LEWITT",
+    "ALLEN & HEATH",
+    "SOUNDCRAFT",
+    "MACKIE",
+    "METRIC HALO",
+    "PRISM SOUND",
+    "MERGING",
+    "ANUBIS",
 ];
+
+const AUDIO_INTERFACE_WORD_TOKENS: &[&str] = &["SSL", "ID4", "ID14", "ID24", "ID44"];
+
+const OPEN_MICROPHONE_KEYWORDS: &[&str] = &[
+    "MICROPHONE",
+    "WEBCAM",
+    "CAMERA",
+    "FACETIME",
+    "HEADSET",
+    "AIRPODS",
+    "EARPODS",
+    "YETI",
+    "SNOWBALL",
+    "PODMIC",
+    "WIRELESS CONTROLLER",
+    "DUALSENSE",
+    "DUALSHOCK",
+];
+
+fn has_ascii_word_token(upper: &str, token: &str) -> bool {
+    upper
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|part| part == token)
+}
 
 pub fn is_fractal_device(name: &str) -> bool {
     let upper = name.to_uppercase();
     FRACTAL_KEYWORDS.iter().any(|kw| upper.contains(kw))
 }
 
-/// Returns true for known guitar amp modelers and dedicated USB/Thunderbolt audio interfaces.
+/// Returns true for known guitar amp modelers, mixers, and dedicated USB/Thunderbolt audio interfaces.
 pub fn is_guitar_interface_or_modeler(name: &str) -> bool {
     let upper = name.to_uppercase();
     AUDIO_INTERFACE_KEYWORDS.iter().any(|kw| upper.contains(kw))
+        || AUDIO_INTERFACE_WORD_TOKENS
+            .iter()
+            .any(|tok| has_ascii_word_token(&upper, tok))
+}
+
+/// Returns true when a device name clearly identifies an open room/headset/webcam microphone or game controller.
+pub fn is_likely_open_microphone_name(name: &str) -> bool {
+    let upper = name.to_uppercase();
+    OPEN_MICROPHONE_KEYWORDS.iter().any(|kw| upper.contains(kw))
+        || has_ascii_word_token(&upper, "MIC")
+}
+
+/// Classifies an input device using its display name, manufacturer metadata, and bus transport.
+pub fn is_audio_interface_metadata(
+    name: &str,
+    manufacturer: Option<&str>,
+    is_external_bus: bool,
+) -> bool {
+    if is_guitar_interface_or_modeler(name)
+        || manufacturer.is_some_and(is_guitar_interface_or_modeler)
+    {
+        return true;
+    }
+    is_external_bus && !is_likely_open_microphone_name(name)
+}
+
+/// Classifies a `cpal::Device` as a direct audio interface/mixer/modeler rather than an open mic.
+pub fn is_cpal_input_audio_interface(device: &cpal::Device, fallback_name: &str) -> bool {
+    if is_guitar_interface_or_modeler(fallback_name) {
+        return true;
+    }
+    let Ok(desc) = device.description() else {
+        return false;
+    };
+    if is_guitar_interface_or_modeler(desc.name())
+        || desc
+            .manufacturer()
+            .is_some_and(is_guitar_interface_or_modeler)
+    {
+        return true;
+    }
+    let is_external_bus = matches!(
+        desc.interface_type(),
+        cpal::InterfaceType::Usb | cpal::InterfaceType::FireWire | cpal::InterfaceType::Pci
+    );
+    is_external_bus
+        && !is_likely_open_microphone_name(desc.name())
+        && !is_likely_open_microphone_name(fallback_name)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -448,6 +537,12 @@ mod tests {
             "Neural DSP Quad Cortex",
             "Universal Audio Volt 2",
             "Audient iD14",
+            "iD14",
+            "BiG SiX",
+            "SSL BiG SiX",
+            "SSL 12",
+            "Darkglass Anagram",
+            "Anagram",
             "BOSS KATANA",
             "IK Multimedia TONEX Pedal",
             "Kemper Profiler",
@@ -463,8 +558,46 @@ mod tests {
         assert!(is_fractal_device("Fractal Audio Systems AM4"));
         assert!(!is_fractal_device("Focusrite Scarlett 2i2 USB"));
         assert!(!is_guitar_interface_or_modeler("MacBook Pro Microphone"));
+        assert!(!is_guitar_interface_or_modeler("Lossless Audio Output"));
         assert!(!is_guitar_interface_or_modeler(
             "Realtek High Definition Audio"
+        ));
+
+        // Manufacturer + external USB bus metadata classification
+        assert!(is_audio_interface_metadata(
+            "SiX",
+            Some("Solid State Logic"),
+            false
+        ));
+        assert!(is_audio_interface_metadata(
+            "Custom Bass Processor",
+            Some("Darkglass Electronics"),
+            false
+        ));
+        assert!(is_audio_interface_metadata(
+            "Class-Compliant USB Audio 4x4",
+            None,
+            true
+        ));
+        assert!(!is_audio_interface_metadata(
+            "Blue Yeti USB Microphone",
+            None,
+            true
+        ));
+        assert!(!is_audio_interface_metadata(
+            "FaceTime HD Camera",
+            None,
+            true
+        ));
+        assert!(!is_audio_interface_metadata(
+            "Wireless Controller",
+            Some("Sony Interactive Entertainment"),
+            true
+        ));
+        assert!(!is_audio_interface_metadata(
+            "MacBook Pro Microphone",
+            Some("Apple Inc."),
+            false
         ));
     }
 

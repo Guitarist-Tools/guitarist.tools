@@ -22,11 +22,11 @@ export function isPlayableTabPreset({ name, board }: SavedRigPreset): boolean {
 
 /** Resolve the reader's sound without changing the live rig or starting input monitoring. */
 export function resolveTabPlaybackRig(
-  data: Pick<PracticeData, 'globalRigEnabled' | 'pedalboard' | 'savedRigs'>,
+  data: Pick<PracticeData, 'globalRigEnabled' | 'globalRigBypassed' | 'pedalboard' | 'savedRigs'>,
   instrument: InstrumentFamily,
   choice: TabPlaybackRig = 'global',
 ): PedalboardConfig {
-  if (choice === 'global' && data.globalRigEnabled) return data.pedalboard;
+  if (choice === 'global' && data.globalRigEnabled && !data.globalRigBypassed) return data.pedalboard;
   if (choice.startsWith('preset:')) {
     // A paired device may receive the choice before it has the preset.
     const id = choice.slice('preset:'.length);

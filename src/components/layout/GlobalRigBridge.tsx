@@ -7,6 +7,7 @@ import {
 } from '../../audio/liveMonitorMath';
 import {
   activateGlobalLiveRig,
+  bypassGlobalLiveRig,
   subscribeExternalGlobalRigStop,
   useLiveSongRig,
 } from '../../audio/liveSongRigController';
@@ -16,7 +17,7 @@ import { useNavigationGuard } from '../../state/navigationGuard';
 import { SYNC_RIG_ASSETS_UPDATED_EVENT } from '../../sync/rigAssetSync';
 import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
 import { ChromaticTuner } from '../tuner/ChromaticTuner';
-import styles from './AppShell.module.css';
+import styles from './GlobalRigBridge.module.css';
 
 function GlobalRigTunerPopover() {
   const { t } = useI18n();
@@ -128,9 +129,11 @@ interface GlobalRigBridgeProps {
   readonly activeRigId: string | null;
   readonly pedalboard: PedalboardConfig;
   readonly savedRigs: readonly SavedRigPreset[];
+  readonly bypassed?: boolean;
   readonly showStatusBar: boolean;
   readonly skipBoardSync: boolean;
-  readonly onBypass: () => void;
+  readonly onToggleBypass: () => void;
+  readonly onRemove: () => void;
   readonly onExternalStop: () => void;
   readonly onOpenRigBuilder: (e: ReactMouseEvent<HTMLAnchorElement>) => void;
 }
@@ -144,9 +147,11 @@ export default function GlobalRigBridge({
   activeRigId,
   pedalboard,
   savedRigs,
+  bypassed = false,
   showStatusBar,
   skipBoardSync,
-  onBypass,
+  onToggleBypass,
+  onRemove,
   onExternalStop,
   onOpenRigBuilder,
 }: GlobalRigBridgeProps) {
@@ -161,37 +166,46 @@ export default function GlobalRigBridge({
     pedalboardRef.current = pedalboard;
   }, [pedalboard]);
 
-  // Always activate on mount and whenever the chosen rig changes — including on Rig Builder —
-  // so reloading/restarting or switching presets keeps the persisted global rig live.
+  // Activate on mount / preset switch when not bypassed; stop live DSP while keeping the bar
+  // mounted when temporarily bypassed.
   useEffect(() => {
+    if (bypassed) {
+      void bypassGlobalLiveRig();
+      return;
+    }
     if (!activeRigId) return;
     void activateGlobalLiveRig(activeRigId, pedalboardRef.current, { retryIfError: true });
-  }, [activeRigId]);
+  }, [activeRigId, bypassed]);
 
   // Sync live pedalboard edits outside Rig Builder (LiveInputPanel handles knob edits inside it).
   useEffect(() => {
-    if (!activeRigId || skipBoardSync) return;
+    if (!activeRigId || skipBoardSync || bypassed) return;
     void activateGlobalLiveRig(activeRigId, pedalboard, { retryIfError: false });
-  }, [activeRigId, pedalboard, skipBoardSync]);
+  }, [activeRigId, bypassed, pedalboard, skipBoardSync]);
 
   // Re-sync after disk-mirrored custom NAM/IR assets finish hydrating into IndexedDB at startup.
   useEffect(() => {
     const onAssetsUpdated = () => {
-      if (!activeRigId) return;
+      if (!activeRigId || bypassed) return;
       void activateGlobalLiveRig(activeRigId, pedalboardRef.current, { retryIfError: false });
     };
     window.addEventListener(SYNC_RIG_ASSETS_UPDATED_EVENT, onAssetsUpdated);
     return () => window.removeEventListener(SYNC_RIG_ASSETS_UPDATED_EVENT, onAssetsUpdated);
-  }, [activeRigId]);
+  }, [activeRigId, bypassed]);
 
   useEffect(() => {
     return subscribeExternalGlobalRigStop(onExternalStop);
   }, [onExternalStop]);
 
+  const isLive = !bypassed && globalRig.isLive;
+  const isConnecting = !bypassed && globalRig.isConnecting;
+  const awaitingHeadphones = !bypassed && globalRig.awaitingHeadphones;
+  const errorText = bypassed ? null : (globalRig.error ?? globalRig.loadError);
+
   const canControlVolume =
     showStatusBar &&
-    globalRig.isLive &&
-    !globalRig.awaitingHeadphones &&
+    isLive &&
+    !awaitingHeadphones &&
     typeof globalRig.setOutputVolumePct === 'function';
   const isVolumeOpen = volumeOpen && canControlVolume;
 
@@ -243,29 +257,31 @@ export default function GlobalRigBridge({
     savedRigs.find((r) => r.id === activeRigId)?.name ??
     t('tabs.rig');
 
-  const errorText = globalRig.error ?? globalRig.loadError;
   const barToneClass = errorText
     ? styles.globalRigBarDanger
-    : globalRig.awaitingHeadphones
+    : awaitingHeadphones
       ? styles.globalRigBarWarn
-      : globalRig.isLive
+      : isLive
         ? styles.globalRigBarLive
         : styles.globalRigBarNeutral;
 
-  const statusLabel = errorText
-    ? t('ui.error')
-    : globalRig.awaitingHeadphones
-      ? t('ui.headphones')
-      : globalRig.isLive
-        ? globalRig.latencyMs !== null
-          ? `${t('rhythm.live')} · ${globalRig.latencyMs.toFixed(1)} ms`
-          : t('rhythm.live')
-        : globalRig.isConnecting
-          ? t('ui.starting')
-          : t('ui.activePreset');
+  const statusLabel = bypassed
+    ? t('ui.bypassed')
+    : errorText
+      ? t('ui.error')
+      : awaitingHeadphones
+        ? t('ui.headphones')
+        : isLive
+          ? globalRig.latencyMs !== null
+            ? `${t('rhythm.live')} · ${globalRig.latencyMs.toFixed(1)} ms`
+            : t('rhythm.live')
+          : isConnecting
+            ? t('ui.starting')
+            : t('ui.activePreset');
 
   return (
     <div
+      data-global-rig-bar="true"
       className={`${styles.globalRigBar} ${barToneClass}`}
       role="region"
       aria-label={t('ui.globalRig')}
@@ -278,13 +294,15 @@ export default function GlobalRigBridge({
       >
         <span
           className={`${styles.globalRigDot} ${
-            errorText
-              ? styles.globalRigDotDanger
-              : globalRig.awaitingHeadphones
-                ? styles.globalRigDotWarn
-                : globalRig.isLive
-                  ? styles.globalRigDotLive
-                  : ''
+            bypassed
+              ? styles.globalRigDotBypassed
+              : errorText
+                ? styles.globalRigDotDanger
+                : awaitingHeadphones
+                  ? styles.globalRigDotWarn
+                  : isLive
+                    ? styles.globalRigDotLive
+                    : ''
           }`}
           aria-hidden="true"
         />
@@ -295,14 +313,14 @@ export default function GlobalRigBridge({
         <span className="sr-only">. {t('palette.goRig')}</span>
       </NavLink>
 
-      {(globalRig.awaitingHeadphones || errorText) && (
+      {(awaitingHeadphones || errorText) && (
         <span className={styles.globalRigAlert} role="alert">
           {errorText ?? t('ui.micNotice')}
         </span>
       )}
 
       <div className={styles.globalRigActions}>
-        {globalRig.isLive && !globalRig.awaitingHeadphones && typeof globalRig.setOutputVolumePct === 'function' && (() => {
+        {isLive && !awaitingHeadphones && typeof globalRig.setOutputVolumePct === 'function' && (() => {
           const volumePct = globalRig.outputVolumePct ?? DEFAULT_OUTPUT_VOLUME_PCT;
           const volumeIcon = volumePct === 0 ? 'volume_off' : 'volume_up';
           return (
@@ -346,11 +364,11 @@ export default function GlobalRigBridge({
             </div>
           );
         })()}
-        {globalRig.awaitingHeadphones && (
+        {awaitingHeadphones && (
           <button
             type="button"
             className={styles.globalRigConfirmBtn}
-            onClick={globalRig.confirmHeadphones}
+            onClick={() => globalRig.confirmHeadphones()}
           >
             {t('rig.live.headphonesConfirm')}
           </button>
@@ -369,10 +387,24 @@ export default function GlobalRigBridge({
         <GlobalRigTunerPopover />
         <button
           type="button"
-          className={styles.globalRigBypassBtn}
-          onClick={onBypass}
+          aria-pressed={bypassed}
+          className={`${styles.globalRigBypassBtn} ${
+            bypassed ? styles.globalRigBypassBtnActive : ''
+          }`}
+          onClick={onToggleBypass}
         >
-          {t('ui.bypass')}
+          {t(bypassed ? 'ui.bypassed' : 'ui.bypass')}
+        </button>
+        <button
+          type="button"
+          className={styles.globalRigCloseBtn}
+          aria-label={t('rig.globalOff')}
+          title={t('rig.globalOff')}
+          onClick={onRemove}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            close
+          </span>
         </button>
       </div>
     </div>

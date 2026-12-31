@@ -25,6 +25,8 @@
 
   .playLiveBtn {
     font-weight: var(--weight-semibold);
+    min-inline-size: 6.75rem;
+    justify-content: center;
   }
 
   .headerDivider {
@@ -720,6 +722,32 @@
       block-size: auto;
       min-block-size: max(2rem, var(--target-size));
     }
+  }
+
+  .feedbackModalBody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .feedbackDismissRow {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: var(--target-size);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .feedbackDismissRow input[type='checkbox'] {
+    inline-size: 1rem;
+    block-size: 1rem;
+    margin: 0;
+    accent-color: var(--accent-primary);
+    cursor: pointer;
+    flex-shrink: 0;
   }
 
   @media (forced-colors: active) {

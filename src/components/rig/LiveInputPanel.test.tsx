@@ -123,15 +123,21 @@ vi.mock('../../audio/nativeRhythmBridge', async () => {
   };
 });
 
+let practiceStateMock = {
+  globalRigEnabled: false,
+  globalRigBypassed: false,
+  activeRigId: null as string | null,
+  savedRigs: [] as readonly { id: string; name: string; board: ReturnType<typeof createDefaultPedalboard> }[],
+  workspaceMode: undefined,
+};
+const setGlobalRigEnabledMock = vi.fn();
+const setGlobalRigBypassedMock = vi.fn();
+
 vi.mock('../../state/store', () => ({
   usePractice: () => ({
-    data: {
-      globalRigEnabled: false,
-      activeRigId: null,
-      savedRigs: [],
-      workspaceMode: undefined,
-    },
-    setGlobalRigEnabled: vi.fn(),
+    data: practiceStateMock,
+    setGlobalRigEnabled: setGlobalRigEnabledMock,
+    setGlobalRigBypassed: setGlobalRigBypassedMock,
   }),
 }));
 
@@ -282,6 +288,15 @@ describe('LiveInputPanel iOS audio output route synchronization', () => {
 
   beforeEach(() => {
     resetHookRuntime();
+    practiceStateMock = {
+      globalRigEnabled: false,
+      globalRigBypassed: false,
+      activeRigId: null,
+      savedRigs: [],
+      workspaceMode: undefined,
+    };
+    setGlobalRigEnabledMock.mockReset();
+    setGlobalRigBypassedMock.mockReset();
     listNativeAudioDevicesMock.mockReset();
     listLiveRigDriversMock.mockReset();
     listenMock.mockReset();
@@ -593,5 +608,95 @@ describe('LiveInputPanel iOS audio output route synchronization', () => {
     expect(fakeMeterDom.style.transform).toMatch(/^scaleX\(/);
     expect(fakeMeterDom.classList.toggle).toHaveBeenCalledWith(expect.any(String), true);
     expect(renderCount).toBe(rendersBeforeMeter);
+  });
+
+  it('renders Enabled/Disabled switch labels, preserves globalRigEnabled via setGlobalRigBypassed when turned off, and forwards dontShowAgain from feedback modal', async () => {
+    listenMock.mockResolvedValue(vi.fn());
+    listNativeAudioDevicesMock.mockResolvedValue(iosCatalog('iRig USB'));
+
+    const nativeLiveRigMod = await import('../../audio/nativeLiveRig');
+    vi.spyOn(nativeLiveRigMod, 'listLiveRigDrivers').mockResolvedValue([
+      { id: 'native', label: 'CoreAudio (iOS)' },
+    ]);
+    const rig = nativeLiveRigMod.getSharedNativeLiveRig();
+    const confirmSpy = vi.spyOn(rig, 'confirmHeadphones').mockImplementation(() => {});
+    const stopSpy = vi.spyOn(rig, 'stop').mockResolvedValue();
+    const syncSpy = vi.spyOn(rig, 'syncBoard').mockResolvedValue();
+
+    const board = createDefaultPedalboard();
+    practiceStateMock = {
+      globalRigEnabled: true,
+      globalRigBypassed: false,
+      activeRigId: 'british-ac10',
+      savedRigs: [{ id: 'british-ac10', name: 'British Crunch', board }],
+      workspaceMode: undefined,
+    };
+
+    const { LiveInputPanel } = await import('./LiveInputPanel');
+    const renderPanel = () => {
+      hookRuntime.index = 0;
+      hookRuntime.effectIndex = 0;
+      const outer = LiveInputPanel({ board }) as TreeElement;
+      const NativeComp = outer.type as (props: { board: typeof board }) => ReactNode;
+      const inner = NativeComp(outer.props as { board: typeof board });
+      flushEffects();
+      return inner;
+    };
+
+    // Idle state shows Disabled
+    let tree = renderPanel();
+    const offSwitch = findElements(
+      tree,
+      (el) => el.props.role === 'switch' && el.props.children === 'rig.live.disabled',
+    )[0];
+    expect(offSwitch).toBeDefined();
+    expect(offSwitch!.props['aria-checked']).toBe(false);
+
+    // Simulate live + awaiting feedback confirmation
+    const internalRig = rig as unknown as {
+      update: (patch: Record<string, unknown>) => void;
+    };
+    internalRig.update({ status: 'live', awaitingHeadphones: true });
+    tree = renderPanel();
+
+    const onSwitch = findElements(
+      tree,
+      (el) => el.props.role === 'switch' && el.props.children === 'rig.live.enabled',
+    )[0];
+    expect(onSwitch).toBeDefined();
+    expect(onSwitch!.props['aria-checked']).toBe(true);
+
+    // Check "Understood, do not show again" and confirm output
+    const checkbox = findElements(
+      tree,
+      (el) => el.type === 'input' && el.props.type === 'checkbox',
+    )[0];
+    expect(checkbox).toBeDefined();
+    (checkbox!.props.onChange as (e: { target: { checked: boolean } }) => void)({
+      target: { checked: true },
+    });
+    tree = renderPanel();
+
+    const modal = findElements(tree, (el) => Boolean(el.props.footer))[0];
+    expect(modal).toBeDefined();
+    const footerBtns = findElements(
+      modal!.props.footer as ReactNode,
+      (el) => el.props.children === 'rig.live.headphonesConfirm',
+    );
+    expect(footerBtns).toHaveLength(1);
+    (footerBtns[0]!.props.onClick as () => void)();
+    expect(confirmSpy).toHaveBeenCalledWith({ dontShowAgain: true });
+
+    // Turning off the rig while Use globally is ON sets globalRigBypassed(true) without clearing globalRigEnabled
+    (onSwitch!.props.onClick as () => void)();
+    await vi.dynamicImportSettled();
+    await flushMicrotasks();
+    expect(setGlobalRigBypassedMock).toHaveBeenCalledWith(true);
+    expect(setGlobalRigEnabledMock).not.toHaveBeenCalledWith(false);
+
+    internalRig.update({ status: 'idle', awaitingHeadphones: false });
+    confirmSpy.mockRestore();
+    stopSpy.mockRestore();
+    syncSpy.mockRestore();
   });
 });

@@ -169,7 +169,7 @@ function TuningForkIcon() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
-  const { data, setGlobalRigEnabled, webAutosavePaused } = usePractice();
+  const { data, setGlobalRigEnabled, setGlobalRigBypassed, webAutosavePaused } = usePractice();
   const { isDesktopApp, isMobileNativeApp, isTrackExtractionAvailable } = getRuntimeCapabilities();
   const location = useLocation();
   const navigate = useNavigate();
@@ -185,6 +185,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   useAppUpdateScheduler();
 
   const globalRigEnabled = data.globalRigEnabled === true;
+  const globalRigBypassed = data.globalRigBypassed === true;
   const activeGlobalRigId =
     resolveActiveRigId(
       data.activeRigId,
@@ -203,13 +204,25 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [globalRigEnabled]);
 
   const handleExternalGlobalRigStop = useCallback(() => {
-    setGlobalRigEnabled(false);
-  }, [setGlobalRigEnabled]);
+    setGlobalRigBypassed?.(true);
+  }, [setGlobalRigBypassed]);
 
-  const handleBypassGlobalRig = () => {
+  const handleToggleBypassGlobalRig = () => {
+    const nextBypassed = !globalRigBypassed;
+    setGlobalRigBypassed?.(nextBypassed);
+    if (nextBypassed) {
+      void import('../../audio/liveSongRigController').then((m) => m.bypassGlobalLiveRig());
+    } else if (activeGlobalRigId) {
+      void import('../../audio/liveSongRigController').then((m) =>
+        m.activateGlobalLiveRig(activeGlobalRigId, data.pedalboard, { retryIfError: true }),
+      );
+    }
+  };
+
+  const handleRemoveGlobalRig = () => {
     setGlobalRigEnabled(false);
     void import('../../audio/liveSongRigController').then((m) => m.bypassGlobalLiveRig());
-    showAppToast({ tone: 'info', message: t('rig.globalBypassed') });
+    showAppToast({ tone: 'info', message: t('rig.globalRemoved') });
     window.requestAnimationFrame(() => {
       document.getElementById('main-content')?.focus();
     });
@@ -579,6 +592,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               fallback={
                 showGlobalRigBar ? (
                   <div
+                    data-global-rig-bar="true"
                     className={`${styles.globalRigBar} ${styles.globalRigBarNeutral} ${styles.globalRigBarPlaceholder}`}
                     aria-hidden="true"
                   />
@@ -589,9 +603,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                 activeRigId={activeGlobalRigId}
                 pedalboard={data.pedalboard}
                 savedRigs={data.savedRigs}
+                bypassed={globalRigBypassed}
                 showStatusBar={showGlobalRigBar}
                 skipBoardSync={location.pathname.startsWith('/rig-builder')}
-                onBypass={handleBypassGlobalRig}
+                onToggleBypass={handleToggleBypassGlobalRig}
+                onRemove={handleRemoveGlobalRig}
                 onExternalStop={handleExternalGlobalRigStop}
                 onOpenRigBuilder={(e) => handleGuardedNavClick(e, '/rig-builder')}
               />

@@ -1973,7 +1973,8 @@ impl LiveRigEngine {
         let st = self.inner.snapshot_status();
         if !st.running || st.sample_rate == 0 {
             return Err(
-                "Start Play Live in Rig Builder before recording from the Live Rig.".to_string(),
+                "Enable the live rig in Rig Builder before recording from the Live Rig."
+                    .to_string(),
             );
         }
         if self.inner.meters.meter_only.load(Ordering::Acquire) {
@@ -2452,7 +2453,8 @@ fn try_open_stream_pair(
     let status = LiveRigStatus {
         running: true,
         driver_id: "native".into(),
-        input_is_interface: mobile_safe_output || is_guitar_interface_or_modeler(in_name),
+        input_is_interface: mobile_safe_output
+            || crate::devices::is_cpal_input_audio_interface(input, in_name),
         input_device: Some(in_selection),
         output_device: Some(out_selection),
         sample_rate: sr,

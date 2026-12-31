@@ -297,7 +297,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const trimId = useId();
   const gateId = useId();
   const volumeId = useId();
-  const { data, setGlobalRigEnabled } = usePractice();
+  const { data, setGlobalRigBypassed } = usePractice();
   const globalRigEnabled = data.globalRigEnabled === true;
   const globalRigEnabledRef = useRef(globalRigEnabled);
   useLayoutEffect(() => {
@@ -309,6 +309,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const [tunerOpen, setTunerOpen] = useState(false);
   const [showAdvancedEndpoints, setShowAdvancedEndpoints] = useState(false);
   const [isLearningGate, setIsLearningGate] = useState(false);
+  const [dontShowFeedbackWarning, setDontShowFeedbackWarning] = useState(false);
   const learnTimerRef = useRef<number | null>(null);
   const [prefs, setPrefs] = useState<NativeAudioPreferences>(() => loadNativeAudioPrefs());
   const snap = useSyncExternalStore(rig.subscribe, rig.getSnapshot);
@@ -359,8 +360,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const toggle = () => {
     if (isOn) {
       if (globalRigEnabled) {
-        setGlobalRigEnabled(false);
-        showAppToast({ tone: 'info', message: t('rig.live.monitoringBypassed') });
+        setGlobalRigBypassed?.(true);
         void import('../../audio/liveSongRigController').then((m) => m.bypassGlobalLiveRig());
         return;
       }
@@ -368,6 +368,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
       return;
     }
     if (globalRigEnabled && activeRigId) {
+      setGlobalRigBypassed?.(false);
       void import('../../audio/liveSongRigController').then((m) =>
         m.activateGlobalLiveRig(activeRigId, board, { retryIfError: true }),
       );
@@ -542,7 +543,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
               aria-checked={isOn}
               onClick={toggle}
             >
-              {t('rig.live.toggle')}
+              {t(isOn ? 'rig.live.enabled' : 'rig.live.disabled')}
             </Button>
             <span className={styles.headerDivider} aria-hidden="true" />
             <div className={styles.telemetryGroup}>
@@ -919,26 +920,51 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
         open={snap.awaitingHeadphones}
         title={t('rig.live.headphonesTitle')}
         onClose={() => {
+          setDontShowFeedbackWarning(false);
           if (rig.getSnapshot().awaitingHeadphones) void rig.stop();
         }}
         footer={
           <>
-            <Button variant="secondary" autoFocus onClick={() => void rig.stop()}>
+            <Button
+              variant="secondary"
+              autoFocus
+              onClick={() => {
+                setDontShowFeedbackWarning(false);
+                void rig.stop();
+              }}
+            >
               {t('common.cancel')}
             </Button>
-            <Button variant="primary" onClick={() => rig.confirmHeadphones()}>
+            <Button
+              variant="primary"
+              onClick={() => {
+                const persist = dontShowFeedbackWarning;
+                setDontShowFeedbackWarning(false);
+                rig.confirmHeadphones({ dontShowAgain: persist });
+              }}
+            >
               {t('rig.live.headphonesConfirm')}
             </Button>
           </>
         }
       >
-        <p className={styles.alert}>
-          {t('rig.live.headphonesBody', {
-            device: osInObj
-              ? getAudioDeviceDisplayName(osInObj)
-              : snap.rig?.inputDevice ?? t('rig.live.headphonesUnknownDevice'),
-          })}
-        </p>
+        <div className={styles.feedbackModalBody}>
+          <p className={styles.alert}>
+            {t('rig.live.headphonesBody', {
+              device: osInObj
+                ? getAudioDeviceDisplayName(osInObj)
+                : snap.rig?.inputDevice ?? t('rig.live.headphonesUnknownDevice'),
+            })}
+          </p>
+          <label className={styles.feedbackDismissRow}>
+            <input
+              type="checkbox"
+              checked={dontShowFeedbackWarning}
+              onChange={(e) => setDontShowFeedbackWarning(e.target.checked)}
+            />
+            <span>{t('rig.live.dontShowAgain')}</span>
+          </label>
+        </div>
       </ModalDialog>
     </Card>
   );

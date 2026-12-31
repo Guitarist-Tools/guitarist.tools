@@ -9,7 +9,6 @@ use std::time::Duration;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, SampleFormat, Stream, StreamConfig};
 use crossbeam_channel::{Receiver, Sender, bounded};
-use rig_core::devices::is_guitar_interface_or_modeler;
 use rig_core::metronome::ClickSound;
 use rig_core::rig::chain::MAX_BLOCK;
 use rig_core::rig::engine::{
@@ -1298,7 +1297,8 @@ fn open_streams(
         ExternalHostInfo {
             input_device: Some(in_selection),
             output_device: Some(out_selection),
-            input_is_interface: mobile_safe_output || is_guitar_interface_or_modeler(&in_name),
+            input_is_interface: mobile_safe_output
+                || rig_core::devices::is_cpal_input_audio_interface(&input_device, &in_name),
             sample_rate: out_spec.config.sample_rate,
             buffer_frames,
             input_channels: in_channels,

@@ -103,6 +103,7 @@ export interface TabBuilderToolbarProps {
   onRedo: () => void;
   effectsMenuSlot?: ReactNode;
   toolsMenuSlot?: ReactNode;
+  revoiceMenuSlot?: ReactNode;
   validationSlot?: ReactNode;
   exerciseSlot?: ReactNode;
   mobileExerciseSlot?: ReactNode;
@@ -219,6 +220,7 @@ function DesktopTabBuilderToolbar({
   onRedo,
   effectsMenuSlot,
   toolsMenuSlot,
+  revoiceMenuSlot,
   validationSlot,
   exerciseSlot,
 }: TabBuilderToolbarProps) {
@@ -703,6 +705,7 @@ function DesktopTabBuilderToolbar({
             <div role="group" aria-label={t('tabs.tools')} className={styles.toolbarCluster}>
               {effectsMenuSlot}
               {toolsMenuSlot}
+              {revoiceMenuSlot}
               {validationSlot}
               <button
                 type="button"

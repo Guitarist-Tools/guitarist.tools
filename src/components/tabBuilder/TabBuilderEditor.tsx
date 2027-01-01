@@ -153,8 +153,12 @@ import { TabBuilderCanvas } from './TabBuilderCanvas';
 import { useOpenShortcutHelp, useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { hasOpenModalDialog, isMacKeyboard, isPlainSpace } from '../../utils/keyboardShortcuts';
 import { TabEffectsPopover } from './TabEffectsPopover';
+import { TabRevoicePopover } from './TabRevoicePopover';
 import { TabToolsPopover } from './TabToolsPopover';
 import { TabValidationPopover } from './TabValidationPopover';
+import { chordNeckFrets } from '../../domain/chordSequenceDraft';
+import { formatFretTab, type ChordSpec, type Fret } from '../../domain/chordCatalog';
+import { applyRevoicedGrip } from '../../domain/tabRevoice';
 import { TabCommandPalette, type TabPaletteCommand } from './TabCommandPalette';
 import styles from './TabBuilder.module.css';
 
@@ -370,6 +374,8 @@ function TrackEditor({
   }, [effectiveAutoLetRing, onChangeAutoLetRing, t]);
   const { data, setPedalboard, setCountInEnabled, updateExercisePrefs } = usePractice();
   const tabPrefs = data.exercisePrefs.tabPlayer;
+  const accidentalStyle = data.exercisePrefs.chords.accidentalStyle;
+  const revoiceFretCount = useMemo(() => chordNeckFrets(data, tuning), [data, tuning]);
   const savedTunings = data.savedTunings;
   const tabZoom = clampSyncedTabZoom(data.trackStudio?.syncedTabZoom ?? DEFAULT_SYNCED_TAB_ZOOM);
   const { inputShortLabel } = getRuntimeCapabilities();
@@ -386,6 +392,7 @@ function TrackEditor({
   );
   const [editingLabelBarIndex, setEditingLabelBarIndex] = useState<number | null>(null);
   const [editingTempoBarIndex, setEditingTempoBarIndex] = useState<number | null>(null);
+  const [revoiceOpenSignal, setRevoiceOpenSignal] = useState(0);
   const [annotationModalCursor, setAnnotationModalCursor] = useState<TabCursor | null>(null);
   const [annotationDraft, setAnnotationDraft] = useState('');
   const annotationInputRef = useRef<HTMLInputElement | null>(null);
@@ -1689,6 +1696,28 @@ function TrackEditor({
     showAppToast({ tone: 'success', message: t('tabs.toastChordDetected', { chord: detected }) });
   }, [bars, commitBars, safeCursor, t]);
 
+  const handleApplyRevoice = useCallback(
+    (nextSpec: ChordSpec, nextFrets: readonly Fret[], symbol: string) => {
+      const nextBars = applyRevoicedGrip(
+        bars,
+        safeCursor,
+        nextSpec,
+        nextFrets,
+        tuning,
+        accidentalStyle,
+      );
+      commitBars(
+        nextBars,
+        t('tabRevoice.appliedStatus', { symbol, tab: formatFretTab(nextFrets) }),
+      );
+    },
+    [accidentalStyle, bars, commitBars, safeCursor, t, tuning],
+  );
+
+  const handleAuditionChord = useCallback((pitches: readonly number[]) => {
+    engineRef.current?.previewChord(pitches);
+  }, []);
+
   const restoreCanvasFocus = useCallback(() => {
     if (annotationFocusRafRef.current !== null) {
       window.cancelAnimationFrame(annotationFocusRafRef.current);
@@ -2680,6 +2709,7 @@ function TrackEditor({
             onChangeCapo={handleCapoChange}
             onToggleAutoLetRing={handleAutoLetRingToggle}
             onAutoDetectChord={handleAutoDetectChord}
+            onOpenRevoice={() => setRevoiceOpenSignal((n) => n + 1)}
             onSetChordName={(chordName) =>
               commitBars(
                 setColumnMeta(bars, safeCursor, { chordName }),
@@ -2704,6 +2734,20 @@ function TrackEditor({
             onRippleDeleteBeat={handleRippleDeleteBeat}
             onPasteEffectsOnly={handlePasteEffectsOnly}
             onTranspose={handleSmartTranspose}
+          />
+        }
+        revoiceMenuSlot={
+          <TabRevoicePopover
+            bars={bars}
+            cursor={safeCursor}
+            tuning={tuning}
+            fretCount={revoiceFretCount}
+            handSpan={data.handSpan}
+            accidentalStyle={accidentalStyle}
+            leftHanded={data.leftHandedMode === true}
+            openSignal={revoiceOpenSignal}
+            onAuditionChord={handleAuditionChord}
+            onApplyRevoice={handleApplyRevoice}
           />
         }
         exerciseSlot={onCreateExercise && (

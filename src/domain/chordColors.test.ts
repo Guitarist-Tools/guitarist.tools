@@ -37,7 +37,7 @@ describe('sequence colors', () => {
     expect(colored.every(c => c.inversion === 3 && c.spacing === 'spread')).toBe(true);
     expect(colorVariants({ ...minor, quality: 'maj7#11', inversion: 4 }, 'include', true)[1])
       .toMatchObject({ quality: 'maj9#11', inversion: 5 });
-    expect(colorVariants({ ...minor, quality: '7' }, 'include', true).map(c => c.quality)).toEqual(['7', '9', '13']);
+    expect(colorVariants({ ...minor, quality: '7' }, 'include', true).map(c => c.quality)).toEqual(['7', '9', '13', '13#11']);
     for (const source of CHORD_QUALITIES) {
       for (const candidate of colorVariants({ ...DEFAULT_CHORD_SPEC, quality: source.id }, 'optional', true)) {
         const target = getChordQuality(candidate.quality);

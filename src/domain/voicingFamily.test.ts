@@ -27,4 +27,22 @@ describe('voicing families', () => {
     const bMaj7 = { ...DEFAULT_CHORD_SPEC, rootPc: 11, quality: 'maj7' } as const;
     expect(identifyVoicingFamilies(bMaj7, lowTuning, [0, 0, 0, 0])).toEqual([{ kind: 'drop2' }]);
   });
+
+  it('recognizes pure fourths and So What quartal voicings', () => {
+    // C quartal: C4-F4-Bb4-Eb5 => adjacent intervals [5, 5, 5]
+    const cQuartal = { ...DEFAULT_CHORD_SPEC, rootPc: 0, quality: 'quartal' } as const;
+    const quartalTuning: GuitarTuningConfig = { stringCount: 4, presetId: 'custom', midiNotes: [75, 70, 65, 60] };
+    expect(identifyVoicingFamilies(cQuartal, quartalTuning, [0, 0, 0, 0])).toContainEqual({ kind: 'quartal' });
+
+    // D minor 11 So What: D3-G3-C4-F4-A4 => [5, 5, 5, 4]
+    const dm11 = { ...DEFAULT_CHORD_SPEC, rootPc: 2, quality: 'm11' } as const;
+    expect(identifyVoicingFamilies(dm11, standard, [null, 10, 10, 10, 10, 10])).toContainEqual({ kind: 'quartal' });
+
+    // 4-note So What fragment: G3-C4-F4-A4 => [5, 5, 4]
+    expect(identifyVoicingFamilies(dm11, standard, [null, 10, 10, 10, 10, null])).toContainEqual({ kind: 'quartal' });
+
+    // Standard drop-2 maj7 is NOT quartal
+    expect(identifyVoicingFamilies({ ...DEFAULT_CHORD_SPEC, quality: 'maj7' }, standard, [null, 5, 4, 5, 3, null]))
+      .not.toContainEqual({ kind: 'quartal' });
+  });
 });

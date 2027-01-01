@@ -90,7 +90,8 @@ function SequenceWorkspace({ source, saved, begin, select, onSavedCopy }: Worksp
   const sequenceKey = sequence.key;
   const { accidentalStyle } = data.exercisePrefs.chords;
   const numFrets = chordNeckFrets(data, sequence.tuning);
-  const { transpose, status } = useSequenceTranspose(sequence, numFrets, accidentalStyle, setEdits);
+  const handSpan = data.handSpan;
+  const { transpose, status } = useSequenceTranspose(sequence, numFrets, accidentalStyle, setEdits, handSpan);
   const index = Math.max(0, sequence.chords.findIndex((item) => item.id === activeId));
   const step = sequence.chords[index];
   const pickerIndex = sequence.chords.findIndex(item => item.id === pickerId);
@@ -216,7 +217,7 @@ function SequenceWorkspace({ source, saved, begin, select, onSavedCopy }: Worksp
         onNameChange={(name) => setEdits({ ...sequence, name })}
         onTranspose={transpose}
         transposeStatus={status}
-        getAlternatives={(chord) => nearbyChordAlternatives(chord, sequence.tuning, numFrets)}
+        getAlternatives={(chord) => nearbyChordAlternatives(chord, sequence.tuning, numFrets, undefined, handSpan)}
         onChooseShape={chooseShape}
         onFindShape={setPickerId}
         onTuningChange={(tuning) => setEdits(retuneSequence(sequence, tuning, chordNeckFrets(data, tuning)))}
@@ -244,6 +245,7 @@ function SequenceWorkspace({ source, saved, begin, select, onSavedCopy }: Worksp
             chord={step.spec}
             frets={step.frets}
             numFrets={numFrets}
+            handSpan={handSpan}
             initialPalette={data.workspaceMode?.profile === 'advanced' ? 'jazz' : 'classic'}
             leftHanded={data.leftHandedMode}
             onChordChange={(spec, frets, sourceFrets) => updateStep({ spec, frets, sourceFrets })}

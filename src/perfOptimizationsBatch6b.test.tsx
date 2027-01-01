@@ -477,6 +477,7 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
       setGuitarTuning: vi.fn(),
       setSavedTunings: vi.fn(),
       setFretCountOverride: vi.fn(),
+      setHandSpan: vi.fn(),
       setCountInEnabled: vi.fn(),
       updateTrackStudioPrefs: vi.fn(),
       saveTrackMixPreset: vi.fn(),

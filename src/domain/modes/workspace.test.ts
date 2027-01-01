@@ -22,6 +22,7 @@ import {
 } from './specs';
 import {
   applyFretCountOverride,
+  applyHandSpan,
   applyPracticeProfile,
   scrubDeletedRigFromParked,
   scrubDeletedWorkoutFromParked,
@@ -195,6 +196,33 @@ describe('workspace mode specs & Park-on-Switch state', () => {
     const backToGuitar = switchInstrumentWorkspace(inBassWithDangling, 'guitar');
     expect(backToGuitar.exercisePrefs.exercisesNav.lastTab).toBe('bending');
     expect(backToGuitar.activeTodayWorkoutId).toBe(initial.customWorkouts[0]?.id);
+  });
+
+  it('parks, restores, applies, and normalizes per-instrument handSpan calibration', () => {
+    const initial = createInitialPracticeData();
+    const withSpan = applyHandSpan(initial, { lowMaxFret: 5, midMaxFret: 12 });
+    expect(withSpan.handSpan).toEqual({ lowMaxFret: 5, midMaxFret: 12 });
+    // Invalid update clears to undefined rather than storing malformed anchors
+    expect(applyHandSpan(withSpan, { lowMaxFret: 7, midMaxFret: 11 }).handSpan).toBeUndefined();
+
+    const inBass = switchInstrumentWorkspace(withSpan, 'bass');
+    expect(inBass.handSpan).toBeUndefined();
+    expect(inBass.parkedWorkspaces?.guitar?.handSpan).toEqual({ lowMaxFret: 5, midMaxFret: 12 });
+
+    const inBassCalibrated = applyHandSpan(inBass, { lowMaxFret: 4, midMaxFret: 11 });
+    const backToGuitar = switchInstrumentWorkspace(inBassCalibrated, 'guitar');
+    expect(backToGuitar.handSpan).toEqual({ lowMaxFret: 5, midMaxFret: 12 });
+    expect(backToGuitar.parkedWorkspaces?.bass?.handSpan).toEqual({ lowMaxFret: 4, midMaxFret: 11 });
+
+    // Normalization preserves valid calibration and strips invalid ones
+    const normalized = normalizePracticeData(backToGuitar);
+    expect(normalized.handSpan).toEqual({ lowMaxFret: 5, midMaxFret: 12 });
+    expect(normalized.parkedWorkspaces?.bass?.handSpan).toEqual({ lowMaxFret: 4, midMaxFret: 11 });
+    const stripped = normalizePracticeData({
+      ...backToGuitar,
+      handSpan: { lowMaxFret: 2, midMaxFret: 12 },
+    });
+    expect(stripped.handSpan).toBeUndefined();
   });
 });
 

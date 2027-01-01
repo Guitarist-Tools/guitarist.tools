@@ -27,6 +27,7 @@ import type {
   TrackStudioPreferences,
 } from '../domain/trackStudioPrefs';
 import type { GuitarTuningConfig } from '../domain/tuning';
+import type { HandSpanCalibration } from '../domain/handSpan';
 import type { SavedTuning } from '../domain/savedTunings';
 import type {
   FretCountOption,
@@ -77,6 +78,7 @@ export interface PracticeContextValue {
   setWorkspaceInstrument: (instrument: InstrumentFamily) => void;
   setPracticeProfile: (profile: PracticeProfileId) => void;
   setFretCountOverride: (override: FretCountOption | undefined) => void;
+  setHandSpan: (handSpan: HandSpanCalibration | undefined) => void;
   setCountInEnabled: (enabled: boolean) => void;
   updateTrackStudioPrefs: (
     patch: Partial<Omit<TrackStudioPreferences, 'trackMixByJobId' | 'songPracticeByJobId'>>,

@@ -3,6 +3,7 @@ import { colorVariants } from './chordColors';
 import type { ChordSequence, SequenceChord } from './chordSequence';
 import { withChordShape } from './chordTranspose';
 import { chordShapeDistance, findChordVoicings, handPosition, isChordShapeValid } from './chordVoicings';
+import type { HandSpanCalibration } from './handSpan';
 import type { FretCountOption } from './modes/types';
 import type { GuitarTuningConfig } from './tuning';
 import type { VoicingOptions } from './voicingOptions';
@@ -117,8 +118,9 @@ function scoreCandidates(
     const skipped = strings.at(-1)! - strings[0]! + 1 - strings.length;
     const position = handPosition(frets);
     const span = Math.max(0, Math.max(...frets.map(f => f ?? 0)) - position);
+    const stretchPenalty = Math.max(0, span - 3) * 1.4;
     const drift = originalPosition !== null ? Math.abs(position - originalPosition) : position;
-    const cost = 0.25 * drift + 0.85 * skipped + 0.18 * span
+    const cost = 0.25 * drift + 0.85 * skipped + 0.18 * span + stretchPenalty
       + 1.1 * Math.abs(pitches.length - targetVoices)
       + (bassPitchClass(next) === bassPitchClass(originalSpec) ? 0 : 0.6)
       + (next.quality === originalSpec.quality ? 0 : 0.5)
@@ -128,7 +130,7 @@ function scoreCandidates(
 }
 
 function choices(chord: SequenceChord, tuning: GuitarTuningConfig, options: VoicingOptions,
-  numFrets: FretCountOption, cache: Map<string, ChordShape[]>): Candidate[] {
+  numFrets: FretCountOption, cache: Map<string, ChordShape[]>, handSpan?: HandSpanCalibration): Candidate[] {
   const { frets: original, spec } = chord;
   const root = options.root ?? (spec.rootless ? 'rootless' : 'include');
   if (root === 'rootless' && options.bass === 'root') return [];
@@ -137,7 +139,7 @@ function choices(chord: SequenceChord, tuning: GuitarTuningConfig, options: Voic
     (fret >= from && fret <= to && (!options.strings || options.strings.includes(index + 1))));
   if (original && options.lockedGrips?.includes(chord.id)) {
     if (root !== 'optional' && (root === 'rootless') !== !!spec.rootless) return [];
-    return isChordShapeValid(spec, tuning, { frets: original }, numFrets)
+    return isChordShapeValid(spec, tuning, { frets: original }, numFrets, handSpan)
       ? [{ spec, frets: original, pitches: gripPitches(original, tuning), cost: 0 }] : [];
   }
   const seen = new Set<string>();
@@ -147,10 +149,10 @@ function choices(chord: SequenceChord, tuning: GuitarTuningConfig, options: Voic
     const key = JSON.stringify(next);
     let shapes = cache.get(key);
     if (!shapes) {
-      shapes = findChordVoicings(next, tuning, MAX_CHOICES, numFrets, null, undefined, accept);
+      shapes = findChordVoicings(next, tuning, MAX_CHOICES, numFrets, null, undefined, accept, handSpan);
       cache.set(key, shapes);
     }
-    const items = original && accept(original) && isChordShapeValid(next, tuning, { frets: original }, numFrets)
+    const items = original && accept(original) && isChordShapeValid(next, tuning, { frets: original }, numFrets, handSpan)
       ? [{ frets: original }, ...shapes] : shapes;
     const group = scoreCandidates(items, next, spec, originalPosition, tuning, seen);
     // A hand-picked voicing can sit outside the normal ranking window.
@@ -260,7 +262,12 @@ function penalizePath(path: Candidate[], layers: Candidate[][], weights: number[
 }
 
 /** Rank playable voice-led realizations across a chord progression and optional loop return. */
-export function solveVoicings(sequence: ChordSequence, options: VoicingOptions = {}, numFrets: FretCountOption = 24) {
+export function solveVoicings(
+  sequence: ChordSequence,
+  options: VoicingOptions = {},
+  numFrets: FretCountOption = 24,
+  handSpan?: HandSpanCalibration,
+) {
   const cache = new Map<string, ChordShape[]>();
   const repeated = new Map<string, Candidate[]>();
   const { chords, tuning } = sequence;
@@ -268,7 +275,7 @@ export function solveVoicings(sequence: ChordSequence, options: VoicingOptions =
     const key = JSON.stringify([c.spec, c.frets, options.lockedBass?.includes(c.id), options.lockedGrips?.includes(c.id)]);
     let layer = repeated.get(key);
     if (!layer) {
-      layer = choices(c, tuning, options, numFrets, cache);
+      layer = choices(c, tuning, options, numFrets, cache, handSpan);
       repeated.set(key, layer);
     }
     return layer;
@@ -304,6 +311,11 @@ export function solveVoicings(sequence: ChordSequence, options: VoicingOptions =
 }
 
 /** Return up to three distinct voice-led alternatives for a chord sequence. */
-export function proposeVoicings(sequence: ChordSequence, options?: VoicingOptions, numFrets?: FretCountOption) {
-  return solveVoicings(sequence, options, numFrets).proposals;
+export function proposeVoicings(
+  sequence: ChordSequence,
+  options?: VoicingOptions,
+  numFrets?: FretCountOption,
+  handSpan?: HandSpanCalibration,
+) {
+  return solveVoicings(sequence, options, numFrets, handSpan).proposals;
 }

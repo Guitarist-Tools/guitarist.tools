@@ -1,3 +1,4 @@
+import { maxReachableFret, type HandSpanCalibration } from './handSpan';
 import { NUM_FRETS } from './music';
 import type { FretCountOption } from './modes/types';
 import { OPEN_CHORDS } from './openChordCatalog';
@@ -87,7 +88,12 @@ const SHAPE_TEMPLATES: readonly ShapeTemplate[] = [
   { root: 0, quality: '7#9', frets: [null, 4, 3, 2, 3, null] },
 ];
 
-function preferredShapes(spec: ChordSpec, tuning: GuitarTuningConfig, fretCount: FretCountOption): ChordShape[] {
+function preferredShapes(
+  spec: ChordSpec,
+  tuning: GuitarTuningConfig,
+  fretCount: FretCountOption,
+  handSpan?: HandSpanCalibration,
+): ChordShape[] {
   if (spec.lower || tuning.stringCount < 6) return [];
   const standard = DEFAULT_GUITAR_TUNING_CONFIG.midiNotes;
   const detune = tuning.midiNotes[0]! - standard[0]!;
@@ -99,7 +105,7 @@ function preferredShapes(spec: ChordSpec, tuning: GuitarTuningConfig, fretCount:
     for (const offset of [shift - 12, shift]) {
       const frets = template.frets.map((f) => (f === null ? null : f + offset));
       while (frets.length < tuning.stringCount) frets.push(null);
-      if (isChordShapeValid(spec, tuning, { frets }, fretCount)) matches.push({ frets });
+      if (isChordShapeValid(spec, tuning, { frets }, fretCount, handSpan)) matches.push({ frets });
     }
   }
   return matches.sort((a, b) => Math.max(...a.frets.map((f) => f ?? 0)) - Math.max(...b.frets.map((f) => f ?? 0)));
@@ -151,7 +157,9 @@ function scoreShape(
   if ((Number.isFinite(minFret) ? minFret : 1) !== position) return null;
   if (!fitsSpacing(spec.spacing, highestPitch - lowestPitch)) return null;
   const skips = lastString - firstString + 1 - voices;
-  return position * 0.8 + skips * 2 + Math.max(0, maxFret - minFret)
+  const span = Math.max(0, maxFret - minFret);
+  const stretchPenalty = Math.max(0, span - 3) * 1.4;
+  return position * 0.8 + skips * 2 + span + stretchPenalty
     + Math.abs(voices - (spec.lower ? 6 : 4)) * 0.6;
 }
 
@@ -182,13 +190,17 @@ function minimumVoices(layer: LayerTones, bassBit = 0): number {
   return count;
 }
 
+const MAX_WIDE_SPAN_NODES_PER_POSITION = 50_000;
+
 function buildStringChoices(
   tuning: GuitarTuningConfig,
   reference: readonly Fret[],
   position: number,
   fretCount: FretCountOption,
   allowed: number,
+  handSpan?: HandSpanCalibration,
 ): StringChoice[][] {
+  const maxFret = maxReachableFret(position, fretCount, handSpan);
   return tuning.midiNotes.map((open, index) => {
     const previous = reference[index]!;
     const options: StringChoice[] = [{ fret: null, bit: 0, motion: stringMotion(previous, null) }];
@@ -197,7 +209,7 @@ function buildStringChoices(
       if (bit & allowed) options.push({ fret, bit, motion: stringMotion(previous, fret) });
     };
     add(0);
-    for (let fret = position; fret <= Math.min(position + 3, fretCount); fret++) add(fret);
+    for (let fret = position; fret <= maxFret; fret++) add(fret);
     return options.sort((a, b) => a.motion - b.motion);
   });
 }
@@ -219,6 +231,7 @@ function visitNearbyShapes(
   handPositions: readonly number[],
   offer: ShapeOffer,
   maxMotion: () => number,
+  handSpan?: HandSpanCalibration,
 ) {
   const upper = layerTones(spec);
   const lower = spec.lower ? layerTones(spec.lower) : upper;
@@ -236,15 +249,18 @@ function visitNearbyShapes(
   for (const position of positions) {
     const shift = Math.abs(position - referencePosition);
     if (shift > maxMotion()) break;
-    const choices = buildStringChoices(tuning, reference, position, fretCount, allowed);
+    const choices = buildStringChoices(tuning, reference, position, fretCount, allowed, handSpan);
     const remaining = buildRemainingMasks(choices);
+    const wideSpan = maxReachableFret(position, fretCount, handSpan) - position > 3;
+    let nodes = 0;
 
     const place = (string: number, mask: number, motion: number, voices: number) => {
+      if (wideSpan && ++nodes > MAX_WIDE_SPAN_NODES_PER_POSITION) return;
       // Future stops can only add movement. The pitch mask also prunes impossible extensions.
       if (voices + frets.length - string < voicesNeeded || (required & ~(mask | remaining[string]!)) !== 0) return;
       if (string === frets.length) {
         const score = scoreShape(frets, tuning, spec, position);
-        if (score !== null && isChordShapeValid(spec, tuning, { frets }, fretCount)) offer(frets, score, motion);
+        if (score !== null && isChordShapeValid(spec, tuning, { frets }, fretCount, handSpan)) offer(frets, score, motion);
         return;
       }
       for (const stop of choices[string]!) {
@@ -280,11 +296,13 @@ function searchAllPositions(
   tuning: GuitarTuningConfig,
   fretCount: FretCountOption,
   offer: ShapeOffer,
+  handSpan?: HandSpanCalibration,
 ) {
   const plans = buildVoicePlans(spec, tuning.stringCount);
   const frets: Fret[] = Array<Fret>(tuning.stringCount).fill(null);
 
   for (let start = 1; start <= fretCount; start++) {
+    const maxFret = maxReachableFret(start, fretCount, handSpan);
     const stops = Array.from({ length: 12 }, (): Stop[] => []);
     tuning.midiNotes.forEach((open, string) => {
       const add = (fret: number) => {
@@ -292,7 +310,7 @@ function searchAllPositions(
         stops[midi % 12]!.push({ string, fret, midi });
       };
       add(0);
-      for (let fret = start; fret <= Math.min(fretCount, start + 3); fret++) add(fret);
+      for (let fret = start; fret <= maxFret; fret++) add(fret);
     });
 
     for (const plan of plans) {
@@ -324,7 +342,7 @@ function searchAllPositions(
   }
 }
 
-/** Returns distinct, playable shapes across four-fret hand positions on the current neck. */
+/** Returns distinct, playable shapes across hand positions on the current neck. */
 export function findChordVoicings(
   spec: ChordSpec,
   tuning: GuitarTuningConfig,
@@ -333,6 +351,7 @@ export function findChordVoicings(
   referenceFrets?: readonly Fret[] | null,
   handPositions?: readonly number[],
   accept?: (frets: readonly Fret[]) => boolean,
+  handSpan?: HandSpanCalibration,
 ): ChordShape[] {
   if (limit <= 0 || !validRootPolicy(spec)) return [];
   const positions = handPositions ?? Array.from({ length: fretCount }, (_, i) => i + 1);
@@ -361,7 +380,7 @@ export function findChordVoicings(
     if (ranked.length > limit) ranked.pop();
   };
 
-  preferredShapes(spec, tuning, fretCount).forEach(({ frets }, index) => {
+  preferredShapes(spec, tuning, fretCount, handSpan).forEach(({ frets }, index) => {
     if (positions.includes(handPosition(frets))) {
       offer(frets, index - 1000, reference ? chordShapeDistance(reference, frets) : 0);
     }
@@ -369,9 +388,9 @@ export function findChordVoicings(
 
   if (reference) {
     visitNearbyShapes(spec, tuning, fretCount, reference, positions, offer,
-      () => (ranked.length < limit ? Infinity : ranked.at(-1)!.motion));
+      () => (ranked.length < limit ? Infinity : ranked.at(-1)!.motion), handSpan);
   } else {
-    searchAllPositions(spec, tuning, fretCount, offer);
+    searchAllPositions(spec, tuning, fretCount, offer, handSpan);
   }
   if (all) ranked.sort((a, b) => a.motion - b.motion || a.score - b.score);
   return ranked.map((entry) => entry.shape);

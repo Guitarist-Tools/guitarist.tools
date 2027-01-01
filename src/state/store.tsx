@@ -51,6 +51,7 @@ import {
   normalizeTrackStudioPreferences,
   type TrackStudioPreferences,
 } from '../domain/trackStudioPrefs';
+import type { HandSpanCalibration } from '../domain/handSpan';
 import { normalizeGuitarTuning, type GuitarTuningConfig } from '../domain/tuning';
 import { applySavedTunings, mergePendingSavedTunings, type SavedTuning } from '../domain/savedTunings';
 import {
@@ -64,6 +65,7 @@ import type {
 } from '../domain/modes/types';
 import {
   applyFretCountOverride,
+  applyHandSpan,
   applyPracticeProfile,
   scrubDeletedRigFromParked,
   switchInstrumentWorkspace,
@@ -723,6 +725,10 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
 
   const setFretCountOverride = useCallback((override: FretCountOption | undefined) => {
     editInstrument((prev) => applyFretCountOverride(prev, override), true);
+  }, [editInstrument]);
+
+  const setHandSpan = useCallback((handSpan: HandSpanCalibration | undefined) => {
+    editInstrument((prev) => applyHandSpan(prev, handSpan), true);
   }, [editInstrument]);
 
   const setCountInEnabled = useCallback((countInEnabled: boolean) => {
@@ -1505,6 +1511,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setWorkspaceInstrument,
       setPracticeProfile,
       setFretCountOverride,
+      setHandSpan,
       setCountInEnabled,
       updateTrackStudioPrefs,
       saveTrackMixPreset,
@@ -1570,6 +1577,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setWorkspaceInstrument,
       setPracticeProfile,
       setFretCountOverride,
+      setHandSpan,
       setCountInEnabled,
       updateTrackStudioPrefs,
       saveTrackMixPreset,

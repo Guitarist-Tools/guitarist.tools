@@ -54,6 +54,14 @@ fn preferences(doc: &Value) -> Option<Value> {
         }
         snapshot["fretCountOverride"] = frets.clone();
     }
+    if let Some(span) = doc.get("handSpan").filter(|v| !v.is_null()) {
+        let low = span["lowMaxFret"].as_u64()?;
+        let mid = span["midMaxFret"].as_u64()?;
+        if !(3..=7).contains(&low) || !(9..=15).contains(&mid) || mid - 7 < low - 1 {
+            return None;
+        }
+        snapshot["handSpan"] = json!({"lowMaxFret": low, "midMaxFret": mid});
+    }
     Some(snapshot)
 }
 
@@ -64,6 +72,7 @@ fn switch_workspace(doc: &mut Value, previous: &Value, from: &str, to: &str) {
     for (key, saved_key) in [
         ("guitarTuning", "tuning"),
         ("fretCountOverride", "fretCountOverride"),
+        ("handSpan", "handSpan"),
         ("activeRigId", "activeRigId"),
         ("pedalboard", "pedalboard"),
         ("activeTodayWorkoutId", "activeTodayWorkoutId"),
@@ -132,7 +141,7 @@ fn apply(doc: &mut Value, previous: &Value, incoming: &Value, base: &Value) -> b
     let family = &local["workspaceMode"]["instrument"];
     let switching = family != &base["workspaceMode"]["instrument"]
         || family != &incoming["workspaceMode"]["instrument"];
-    let keys = ["guitarTuning", "fretCountOverride"];
+    let keys = ["guitarTuning", "fretCountOverride", "handSpan"];
     let keep_setup = switching
         && (family != &base["workspaceMode"]["instrument"]
             || keys.iter().any(|key| local[*key] != base[*key]));
@@ -144,10 +153,12 @@ fn apply(doc: &mut Value, previous: &Value, incoming: &Value, base: &Value) -> b
             next[key] = local[key].clone();
         }
     }
-    if let Some(fields) = next.as_object_mut()
-        && fields.get("fretCountOverride").is_some_and(Value::is_null)
-    {
-        fields.remove("fretCountOverride");
+    if let Some(fields) = next.as_object_mut() {
+        for key in ["fretCountOverride", "handSpan"] {
+            if fields.get(key).is_some_and(Value::is_null) {
+                fields.remove(key);
+            }
+        }
     }
     if current.as_ref() == Some(&next) {
         return false;
@@ -164,6 +175,7 @@ fn apply(doc: &mut Value, previous: &Value, incoming: &Value, base: &Value) -> b
         return false;
     };
     fields.remove("fretCountOverride");
+    fields.remove("handSpan");
     fields.extend(snapshot);
     true
 }
@@ -379,5 +391,78 @@ mod tests {
         let mut wrong_family = computer();
         wrong_family["workspaceMode"]["instrument"] = json!("bass");
         assert!(preferences(&wrong_family).is_none());
+    }
+
+    #[test]
+    fn hand_span_validates_merges_parks_and_clears() {
+        let mut host = computer();
+        host["handSpan"] = json!({"lowMaxFret": 5, "midMaxFret": 12});
+        let mut client = tablet();
+        let (base, summary) = pull(&mut client, &tablet(), &host);
+        assert!(summary.changed_instrument_preferences);
+        assert_eq!(
+            client["handSpan"],
+            json!({"lowMaxFret": 5, "midMaxFret": 12})
+        );
+
+        // Client updates handSpan independently of host profile change.
+        host["workspaceMode"]["profile"] = json!("classic");
+        client["handSpan"] = json!({"lowMaxFret": 6, "midMaxFret": 13});
+        let prior = host.clone();
+        assert!(merge_on_host(
+            &mut host,
+            &prior,
+            &client,
+            Some(&base),
+            "session"
+        ));
+        assert_eq!(host["workspaceMode"]["profile"], "classic");
+        assert_eq!(host["handSpan"], json!({"lowMaxFret": 6, "midMaxFret": 13}));
+        let sent = client.clone();
+        let (base2, _) = pull(&mut client, &sent, &host);
+
+        // Clearing handSpan propagates to host and removes null cleanly.
+        client.as_object_mut().expect("practice").remove("handSpan");
+        let prior2 = host.clone();
+        assert!(merge_on_host(
+            &mut host,
+            &prior2,
+            &client,
+            Some(&base2),
+            "session"
+        ));
+        assert!(host.get("handSpan").is_none());
+
+        // Switching instrument parks handSpan with the outgoing workspace.
+        let mut local = tablet();
+        local["handSpan"] = json!({"lowMaxFret": 4, "midMaxFret": 11});
+        local["parkedWorkspaces"] = json!({"bass": {"activeRigId": "bass-rig"}});
+        let mut bass_host = computer();
+        bass_host["workspaceMode"]["instrument"] = json!("bass");
+        bass_host["guitarTuning"] = json!({
+            "instrument":"bass","stringCount":4,"presetId":"4-bass-standard","midiNotes":[43,38,33,28]
+        });
+        let sent_local = local.clone();
+        pull(&mut local, &sent_local, &bass_host);
+        assert_eq!(
+            local["parkedWorkspaces"]["guitar"]["handSpan"],
+            json!({"lowMaxFret": 4, "midMaxFret": 11})
+        );
+        assert!(local.get("handSpan").is_none());
+
+        // Invalid handSpan values are rejected by preferences().
+        for bad in [
+            json!({"lowMaxFret": 2, "midMaxFret": 11}),
+            json!({"lowMaxFret": 8, "midMaxFret": 15}),
+            json!({"lowMaxFret": 4, "midMaxFret": 8}),
+            json!({"lowMaxFret": 4, "midMaxFret": 16}),
+            json!({"lowMaxFret": 5, "midMaxFret": 10}),
+            json!({"lowMaxFret": 4.5, "midMaxFret": 11}),
+            json!({"lowMaxFret": "5", "midMaxFret": 12}),
+        ] {
+            let mut invalid = computer();
+            invalid["handSpan"] = bad;
+            assert!(preferences(&invalid).is_none());
+        }
     }
 }

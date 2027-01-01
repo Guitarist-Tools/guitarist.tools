@@ -8,6 +8,7 @@ import {
   type ChordSpec,
 } from './chordVoicings';
 import { bassPitchClass, type Fret } from './chordCatalog';
+import type { HandSpanCalibration } from './handSpan';
 import type { FretCountOption } from './modes/types';
 import { CHORD_TONE_CHIPS } from './scaleCatalog';
 import type { GuitarTuningConfig } from './tuning';
@@ -223,8 +224,9 @@ export function matchShapeChoices(
   numFrets: FretCountOption | undefined,
   reference: readonly Fret[] | null,
   previous: readonly ChordShape[],
+  handSpan?: HandSpanCalibration,
 ): { shapes: ChordShape[]; frets: readonly Fret[] | null } {
-  const nearby = findChordVoicings(spec, tuning, undefined, numFrets, reference);
+  const nearby = findChordVoicings(spec, tuning, undefined, numFrets, reference, undefined, undefined, handSpan);
   const closest = nearby[0];
   if (!reference || !closest) return { shapes: nearby, frets: closest?.frets ?? null };
 
@@ -235,14 +237,14 @@ export function matchShapeChoices(
 
   for (const [slot, shape] of previous.slice(0, slots.length).entries()) {
     const key = shape.frets.join(',');
-    if (!slots[slot] && !used.has(key) && isChordShapeValid(spec, tuning, shape, numFrets)) {
+    if (!slots[slot] && !used.has(key) && isChordShapeValid(spec, tuning, shape, numFrets, handSpan)) {
       slots[slot] = shape;
       used.add(key);
     }
   }
 
   // Alternate familiar and nearby shapes so players can still explore other neck positions.
-  const familiar = findChordVoicings(spec, tuning, undefined, numFrets);
+  const familiar = findChordVoicings(spec, tuning, undefined, numFrets, undefined, undefined, undefined, handSpan);
   for (let i = 0; i < nearby.length && used.size < slots.length; i++) {
     for (const shape of [familiar[i], nearby[i]]) {
       if (!shape || used.size >= slots.length) continue;

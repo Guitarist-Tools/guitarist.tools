@@ -1,3 +1,4 @@
+import { fitsHandSpan, type HandSpanCalibration } from './handSpan';
 import { NUM_FRETS } from './music';
 import type { AccidentalStyle } from './exercisePrefs';
 import type { FretCountOption } from './modes/types';
@@ -256,6 +257,7 @@ export function chordShapeError(
   tuning: GuitarTuningConfig,
   shape: ChordShape,
   fretCount: FretCountOption = NUM_FRETS,
+  handSpan?: HandSpanCalibration,
 ): ChordShapeError | null {
   if (!validRootPolicy(spec)) return 'tones';
   if (shape.frets.length !== tuning.midiNotes.length) return 'format';
@@ -270,7 +272,7 @@ export function chordShapeError(
     notes.push(tuning.midiNotes[i]! + fret);
   }
   if (!notes.length) return 'tones';
-  if (maxFret - minFret > 3 || fingerCount(shape.frets) > 4) return 'reach';
+  if (!fitsHandSpan(minFret, maxFret, handSpan) || fingerCount(shape.frets) > 4) return 'reach';
 
   notes.sort((a, b) => a - b);
   const bass = bassPitchClass(spec);
@@ -293,6 +295,7 @@ export function isChordShapeValid(
   tuning: GuitarTuningConfig,
   shape: ChordShape,
   fretCount: FretCountOption = NUM_FRETS,
+  handSpan?: HandSpanCalibration,
 ): boolean {
-  return chordShapeError(spec, tuning, shape, fretCount) === null;
+  return chordShapeError(spec, tuning, shape, fretCount, handSpan) === null;
 }

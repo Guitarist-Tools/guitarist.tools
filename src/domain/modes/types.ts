@@ -1,4 +1,5 @@
 import type { ExerciseTabId } from '../exercisesCatalog';
+import type { HandSpanCalibration } from '../handSpan';
 import type { PedalboardConfig } from '../pedalboard';
 import type { GuitarTuningConfig } from '../tuning';
 
@@ -37,6 +38,7 @@ export interface WorkspaceModeState {
 export interface ParkedInstrumentWorkspace {
   readonly tuning: GuitarTuningConfig;
   readonly fretCountOverride?: FretCountOption;
+  readonly handSpan?: HandSpanCalibration;
   readonly activeRigId?: string;
   readonly pedalboard: PedalboardConfig;
   readonly activeTodayWorkoutId?: string;

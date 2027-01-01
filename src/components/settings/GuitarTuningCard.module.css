@@ -185,4 +185,61 @@
   .stepBtn:disabled {
     opacity: 0.35;
   }
+
+  .handSpanSection {
+    container: hand-span / inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding-block-start: var(--space-4);
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
+  .handSpanHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .handSpanHeader > div:first-child {
+    flex: 1 1 18rem;
+    min-inline-size: 0;
+  }
+
+  .handSpanTitle {
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+  }
+
+  .handSpanGrid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--control-gap);
+    align-items: end;
+  }
+
+  @container hand-span (max-width: 640px) {
+    .handSpanGrid {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    }
+  }
+
+  .handSpanGrid .presetField {
+    align-items: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-inline-size: 0;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    color: var(--text-secondary);
+  }
+
+  .handSpanGrid .presetField select {
+    inline-size: 100%;
+    min-block-size: var(--control-height-md);
+    font-size: var(--text-xs);
+  }
 }

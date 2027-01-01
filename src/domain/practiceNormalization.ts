@@ -12,6 +12,7 @@ import { refreshLinkedWorkouts } from './workoutSnapshots';
 import { normalizePracticeActivities } from './practiceActivity';
 import { normalizePracticeRoadmaps, normalizeSongSectionPlans } from './roadmap';
 import { normalizeTrackStudioPreferences } from './trackStudioPrefs';
+import { normalizeHandSpan } from './handSpan';
 import { normalizeGuitarTuning } from './tuning';
 import { normalizeSavedTunings } from './savedTunings';
 import { normalizeFretCountOverride, normalizeInstrumentFamily, normalizeWorkspaceMode } from './modes/specs';
@@ -290,6 +291,7 @@ export function normalizePracticeDataWithDefaults(
     parsed.guitarTuning ??
     (workspaceMode.instrument === defaultInstrument ? defaults.guitarTuning : undefined);
   const fretCountOverride = normalizeFretCountOverride(parsed.fretCountOverride);
+  const handSpan = normalizeHandSpan(parsed.handSpan);
   const metronomeSubdivision = normalizeSubdivision(parsed.metronomeSubdivision, defaults.metronomeSubdivision);
   const exercisePrefs = normalizeExercisePreferences(parsed.exercisePrefs ?? defaults.exercisePrefs, metronomeSubdivision);
   const dismissedFactoryRigIds = Array.isArray(parsed.dismissedFactoryRigIds)
@@ -437,6 +439,7 @@ export function normalizePracticeDataWithDefaults(
     deletedSavedTuningIds: normalizeTombstoneMap(parsed.deletedSavedTuningIds),
     workspaceMode,
     ...(fretCountOverride ? { fretCountOverride } : { fretCountOverride: undefined }),
+    ...(handSpan ? { handSpan } : { handSpan: undefined }),
     ...(parkedWorkspaces ? { parkedWorkspaces } : { parkedWorkspaces: undefined }),
     trackStudio: normalizeTrackStudioPreferences(parsed.trackStudio ?? defaults.trackStudio),
     exercisePrefs: !parsed.exercisePrefs && parsed.metronomeSubdivision !== undefined

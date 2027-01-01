@@ -8,6 +8,7 @@ import {
   type ChordShape,
   type ChordSpec,
 } from './chordVoicings';
+import type { HandSpanCalibration } from './handSpan';
 import type { FretCountOption } from './modes/types';
 import type { GuitarTuningConfig } from './tuning';
 
@@ -64,10 +65,13 @@ function positionChoices(
   anchor: number | undefined,
   limit: number,
   exclude?: Frets | null,
+  handSpan?: HandSpanCalibration,
 ): ChordShape[] {
   const excluded = exclude?.join(',');
   function search(positions: readonly number[]) {
-    const shapes = findChordVoicings(spec, tuning, limit + Number(!!exclude), numFrets, reference, positions);
+    const shapes = findChordVoicings(
+      spec, tuning, limit + Number(!!exclude), numFrets, reference, positions, undefined, handSpan,
+    );
     return excluded === undefined ? shapes : shapes.filter(({ frets }) => frets.join(',') !== excluded).slice(0, limit);
   }
   // Search the two-fret neighborhood first. Widen one fret at a time only if it is empty.
@@ -89,8 +93,9 @@ export function nearbyChordAlternatives(
   tuning: GuitarTuningConfig,
   numFrets: FretCountOption,
   anchorPosition = chord.frets ? handPosition(chord.frets) : undefined,
+  handSpan?: HandSpanCalibration,
 ): ChordShape[] {
-  return positionChoices(chord.spec, tuning, numFrets, chord.frets, anchorPosition, NEARBY_CHOICES, chord.frets);
+  return positionChoices(chord.spec, tuning, numFrets, chord.frets, anchorPosition, NEARBY_CHOICES, chord.frets, handSpan);
 }
 
 function revoiceInPosition(
@@ -99,9 +104,10 @@ function revoiceInPosition(
   numFrets: FretCountOption,
   anchor: number | undefined,
   previous: Frets | null,
+  handSpan?: HandSpanCalibration,
 ): SequenceChord {
   const reference = chord.frets ?? previous;
-  const shapes = positionChoices(chord.spec, tuning, numFrets, reference, anchor, previous ? NEARBY_CHOICES : 1);
+  const shapes = positionChoices(chord.spec, tuning, numFrets, reference, anchor, previous ? NEARBY_CHOICES : 1, undefined, handSpan);
   let best = shapes[0];
   // Balance the original string assignment with the movement from the preceding block.
   if (best && previous && reference) {
@@ -136,6 +142,7 @@ function keepShapes(
   offsets: readonly number[],
   tuning: GuitarTuningConfig,
   numFrets: FretCountOption,
+  handSpan?: HandSpanCalibration,
 ): SequenceChord[] | null {
   // A shared octave preserves register changes between blocks at the ends of the neck.
   const shared = offsets.find((offset) =>
@@ -151,7 +158,7 @@ function keepShapes(
   let reference = chords.find((chord) => chord.frets)?.frets ?? null;
   return chords.map((chord) => {
     const next = chord.frets ? chord : revoiceInPosition(
-      chord, tuning, numFrets, reference ? handPosition(reference) : undefined, reference,
+      chord, tuning, numFrets, reference ? handPosition(reference) : undefined, reference, handSpan,
     );
     reference = next.frets ?? reference;
     return next;
@@ -163,13 +170,14 @@ function keepPosition(
   tuning: GuitarTuningConfig,
   numFrets: FretCountOption,
   anchor: number | undefined,
+  handSpan?: HandSpanCalibration,
 ): SequenceChord[] {
   const firstVoiced = steps.find(({ chord }) => chord.frets)?.chord.frets ?? null;
   let previous: Frets | null = null;
   return steps.map(({ chord, slides }) => {
     const slide = slides.find(({ frets }) => anchor === undefined || Math.abs(handPosition(frets) - anchor) <= POSITION_RADIUS);
     const neighbor = previous ?? (chord.frets ? null : firstVoiced);
-    const next = slide ? applySlide(chord, slide) : revoiceInPosition(chord, tuning, numFrets, anchor, neighbor);
+    const next = slide ? applySlide(chord, slide) : revoiceInPosition(chord, tuning, numFrets, anchor, neighbor, handSpan);
     if (next.frets) {
       anchor ??= handPosition(next.frets);
       previous = next.frets;
@@ -192,6 +200,7 @@ export function transposeSequence(
   mode: TransposeMode,
   numFrets: FretCountOption,
   anchorPosition = sequenceHandPosition(sequence),
+  handSpan?: HandSpanCalibration,
 ): ChordSequence | null {
   if (!Number.isSafeInteger(semitones)) return null;
   if (!semitones) return sequence;
@@ -201,12 +210,12 @@ export function transposeSequence(
     const chord = transposeHarmony(original, semitones);
     const frets = original.frets;
     const slides = frets ? offsets.map((offset) => ({ offset, frets: slideFrets(frets, offset) }))
-      .filter((shape) => isChordShapeValid(chord.spec, tuning, shape, numFrets)) : [];
+      .filter((shape) => isChordShapeValid(chord.spec, tuning, shape, numFrets, handSpan)) : [];
     return { chord, slides };
   });
   const chords = mode === 'shape'
-    ? keepShapes(steps, offsets, tuning, numFrets)
-    : keepPosition(steps, tuning, numFrets, anchorPosition);
+    ? keepShapes(steps, offsets, tuning, numFrets, handSpan)
+    : keepPosition(steps, tuning, numFrets, anchorPosition, handSpan);
   return chords && {
     ...sequence,
     key: sequence.key && { ...sequence.key, rootPc: transposePc(sequence.key.rootPc, semitones) },

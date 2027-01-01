@@ -3,6 +3,7 @@ import type { ChordSequence } from '../../domain/chordSequence';
 import { sequenceHandPosition, transposeSequence, type TransposeMode } from '../../domain/chordTranspose';
 import { formatChordSymbol } from '../../domain/chordVoicings';
 import type { AccidentalStyle } from '../../domain/exercisePrefs';
+import type { HandSpanCalibration } from '../../domain/handSpan';
 import type { FretCountOption } from '../../domain/modes/types';
 import { useI18n } from '../../i18n/useI18n';
 
@@ -19,6 +20,7 @@ export function useSequenceTranspose(
   numFrets: FretCountOption,
   accidentalStyle: AccidentalStyle,
   onChange: (sequence: ChordSequence) => void,
+  handSpan?: HandSpanCalibration,
 ) {
   const { t } = useI18n();
   const [last, setLast] = useState<Transposition | null>(null);
@@ -29,7 +31,7 @@ export function useSequenceTranspose(
     const keepAnchor = last && last.sequence.tuning === sequence.tuning
       && first?.id === priorFirst?.id && first?.frets === priorFirst?.frets;
     const anchor = (keepAnchor ? last.anchor : undefined) ?? sequenceHandPosition(sequence);
-    const result = transposeSequence(sequence, semitones, mode, numFrets, anchor);
+    const result = transposeSequence(sequence, semitones, mode, numFrets, anchor, handSpan);
     if (result) onChange(result);
     setLast({ sequence: result ?? sequence, anchor, semitones, applied: result !== null });
   }

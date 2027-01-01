@@ -107,13 +107,32 @@ describe('tabExporters (MusicXML for Guitar Pro & ASCII)', () => {
     const xml = exportTabDocumentToMusicXml({ ...doc, bars });
     const measure1Match = /<measure number="1"[^>]*>([\s\S]*?)<\/measure>/.exec(xml);
     expect(measure1Match).not.toBeNull();
-    const noteBlocks = measure1Match![1]!.match(/<note>[\s\S]*?<\/note>/g) ?? [];
-    const totalDuration = noteBlocks.reduce((sum, block) => {
-      if (/<chord\s*\/>/.test(block)) return sum;
+    const measure1 = measure1Match![1]!;
+    expect(measure1).toContain('<backup><duration>16</duration></backup>');
+    // Track MusicXML cursor across <note>/<backup>/<forward> and verify each voice totals 16.
+    const timelineRe = /<(note|backup|forward)(?=[\s/>])[\s\S]*?<\/\1>/gi;
+    let cursor = 0;
+    const voiceTotals = new Map<string, number>();
+    let entry: RegExpExecArray | null;
+    while ((entry = timelineRe.exec(measure1)) !== null) {
+      const tag = entry[1]!.toLowerCase();
+      const block = entry[0];
       const durMatch = /<duration>(\d+)<\/duration>/.exec(block);
-      return sum + (durMatch ? Number(durMatch[1]) : 0);
-    }, 0);
-    expect(totalDuration).toBe(16);
+      const dur = durMatch ? Number(durMatch[1]) : 0;
+      if (tag === 'backup') {
+        cursor -= dur;
+      } else if (tag === 'forward') {
+        cursor += dur;
+      } else if (!/<chord\s*\/>/.test(block)) {
+        cursor += dur;
+        const voiceMatch = /<voice>(\d+)<\/voice>/.exec(block);
+        const voiceKey = voiceMatch?.[1] ?? '1';
+        voiceTotals.set(voiceKey, (voiceTotals.get(voiceKey) ?? 0) + dur);
+      }
+    }
+    expect(cursor).toBe(16);
+    expect(voiceTotals.get('1')).toBe(16);
+    expect(voiceTotals.get('2')).toBe(16);
 
     const reparsed = parseMusicXmlTab(xml);
     const bar0 = reparsed.bars[0]!;
@@ -182,5 +201,47 @@ describe('tabExporters (MusicXML for Guitar Pro & ASCII)', () => {
       fret: 3,
       tied: true,
     });
+  });
+
+  it('exports 2-voice chord-melody bars with <voice>1</voice>, <backup>, <voice>2</voice> and round-trips cleanly', () => {
+    const doc = createBlankTabDocument('Chord Melody', 'Studio', 100);
+    // 4/4, 16 steps:
+    // Beat 1-2: half chord (8 steps)
+    // Beat 3-4: Voice 2 half chord (8 steps, NOT split into tied quarters) under Voice 1 quarter + quarter (4 + 4 steps)
+    let bars = setFretAtCursor(doc.bars, { barIndex: 0, stepInBar: 0, stringIndex: 4 }, 3, '1/2');
+    bars = setFretAtCursor(bars, { barIndex: 0, stepInBar: 0, stringIndex: 0 }, 0, '1/2');
+    bars = setFretAtCursor(bars, { barIndex: 0, stepInBar: 8, stringIndex: 3 }, 3, '1/2');
+    bars = setFretAtCursor(bars, { barIndex: 0, stepInBar: 8, stringIndex: 2 }, 2, '1/2');
+    bars = setFretAtCursor(bars, { barIndex: 0, stepInBar: 8, stringIndex: 0 }, 8, '1/4');
+    bars = setFretAtCursor(bars, { barIndex: 0, stepInBar: 12, stringIndex: 0 }, 7, '1/4');
+
+    const xml = exportTabDocumentToMusicXml({ ...doc, bars });
+    expect(xml).toContain('<voice>1</voice>');
+    expect(xml).toContain('<backup><duration>16</duration></backup>');
+    expect(xml).toContain('<voice>2</voice>');
+
+    // Verify Voice 2 emits an un-fractured half note (duration 8, type half)
+    const afterBackup = xml.split('<backup><duration>16</duration></backup>')[1]!;
+    expect(afterBackup).toMatch(/<duration>8<\/duration>[\s\S]*?<voice>2<\/voice>[\s\S]*?<type>half<\/type>/);
+
+    // Round-trip preserves all notes at their exact positions
+    const reparsed = parseMusicXmlTab(xml);
+    const notes = reparsed.bars[0]!.columns.flatMap(col =>
+      col.notes.map(n => ({ step: col.stepInBar, string: n.stringIndex, fret: n.fret })),
+    );
+    expect(notes).toContainEqual({ step: 0, string: 4, fret: 3 });
+    expect(notes).toContainEqual({ step: 0, string: 0, fret: 0 });
+    expect(notes).toContainEqual({ step: 4, string: 3, fret: 3 });
+    expect(notes).toContainEqual({ step: 4, string: 2, fret: 2 });
+    expect(notes).toContainEqual({ step: 4, string: 0, fret: 8 });
+    expect(notes).toContainEqual({ step: 6, string: 0, fret: 7 });
+  });
+
+  it('omits <backup> and <voice> tags on single-voice measures', () => {
+    const doc = createBlankTabDocument('Single Voice', 'Studio', 120);
+    const bars = setFretAtCursor(doc.bars, { barIndex: 0, stepInBar: 0, stringIndex: 5 }, 0, '1/4');
+    const xml = exportTabDocumentToMusicXml({ ...doc, bars });
+    expect(xml).not.toContain('<backup>');
+    expect(xml).not.toContain('<voice>');
   });
 });

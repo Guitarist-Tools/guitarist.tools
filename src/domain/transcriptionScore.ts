@@ -104,6 +104,168 @@ export function measureEvents(bar: TabBar): ScoreEvent[] {
   return result;
 }
 
+export interface VoiceScoreEvents {
+  voice: 1 | 2;
+  events: ScoreEvent[];
+}
+
+export interface PartitionedBarVoices {
+  voice1: TabBar;
+  voice2: TabBar;
+}
+
+interface NoteInterval {
+  step: number;
+  end: number;
+  note: TabNote;
+}
+
+function collectNoteIntervals(bar: TabBar): NoteInterval[] {
+  const maxStep = Number.isSafeInteger(bar.stepsPerBar) && bar.stepsPerBar > 0 ? bar.stepsPerBar : 1;
+  const intervals: NoteInterval[] = [];
+  for (const col of bar.columns) {
+    if (col.stepInBar < 0 || col.stepInBar >= maxStep) continue;
+    for (const note of col.notes) {
+      const end = Math.min(maxStep, col.stepInBar + durationSteps(note.durationSteps));
+      intervals.push({ step: col.stepInBar, end, note });
+    }
+  }
+  return intervals;
+}
+
+function intervalsOverlapDistinct(a: NoteInterval, b: NoteInterval): boolean {
+  return a.step < b.end && b.step < a.end && (a.step !== b.step || a.end !== b.end);
+}
+
+function noteOutranks(a: NoteInterval, b: NoteInterval): boolean {
+  if (a.note.midiNote !== b.note.midiNote) return a.note.midiNote > b.note.midiNote;
+  const durA = a.end - a.step;
+  const durB = b.end - b.step;
+  if (durA !== durB) return durA < durB;
+  return a.note.stringIndex < b.note.stringIndex;
+}
+
+/**
+ * Returns true when a measure explicitly assigns voice tags or contains overlapping
+ * notes with distinct `(startStep, endStep)` intervals that benefit from 2-voice engraving.
+ */
+export function hasIndependentVoices(bar: TabBar): boolean {
+  if (!Number.isSafeInteger(bar.stepsPerBar) || bar.stepsPerBar < 1) return false;
+  const intervals = collectNoteIntervals(bar);
+  if (intervals.length === 0) return false;
+  if (intervals.some(it => it.note.voice === 1 || it.note.voice === 2)) return true;
+  for (let i = 0; i < intervals.length; i++) {
+    const a = intervals[i]!;
+    for (let j = i + 1; j < intervals.length; j++) {
+      if (intervalsOverlapDistinct(a, intervals[j]!)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Partitions a polyphonic measure into independent Voice 1 (upper/melody) and
+ * Voice 2 (lower/harmony or walking bass) `TabBar` slices.
+ * Returns `null` for 1-voice measures so existing single-voice tabs remain unchanged.
+ */
+export function partitionBarVoices(bar: TabBar): PartitionedBarVoices | null {
+  if (!hasIndependentVoices(bar)) return null;
+  const intervals = collectNoteIntervals(bar);
+  if (intervals.length === 0) return null;
+
+  const hasExplicit1 = intervals.some(it => it.note.voice === 1);
+  const hasExplicit2 = intervals.some(it => it.note.voice === 2);
+  const voiceByNote = new Map<TabNote, 1 | 2>();
+
+  if (hasExplicit2) {
+    for (const it of intervals) {
+      voiceByNote.set(it.note, it.note.voice === 2 ? 2 : 1);
+    }
+  } else {
+    for (const it of intervals) {
+      if (it.note.voice === 1) {
+        voiceByNote.set(it.note, 1);
+        continue;
+      }
+      let above = 0;
+      let below = 0;
+      for (const other of intervals) {
+        if (other === it || !intervalsOverlapDistinct(it, other)) continue;
+        if (hasExplicit1 && other.note.voice === 1) {
+          above++;
+        } else if (noteOutranks(other, it)) {
+          above++;
+        } else {
+          below++;
+        }
+      }
+      if (above === 0 && below === 0) {
+        voiceByNote.set(it.note, 1);
+      } else {
+        voiceByNote.set(it.note, above >= below ? 2 : 1);
+      }
+    }
+
+    // Resolve accidental same-voice overlaps (e.g. a moving line crossing from above to below
+    // a held note) by shifting the shorter/later note into the other voice if that voice is clear.
+    const candidates = intervals
+      .filter(it => it.note.voice === undefined)
+      .sort((a, b) => (a.end - a.step) - (b.end - b.step) || b.step - a.step);
+    for (const it of candidates) {
+      const current = voiceByNote.get(it.note)!;
+      const other: 1 | 2 = current === 1 ? 2 : 1;
+      const conflictsCurrent = intervals.some(
+        o => o !== it && voiceByNote.get(o.note) === current && intervalsOverlapDistinct(it, o),
+      );
+      if (!conflictsCurrent) continue;
+      const conflictsOther = intervals.some(
+        o => o !== it && voiceByNote.get(o.note) === other && intervalsOverlapDistinct(it, o),
+      );
+      if (!conflictsOther) {
+        voiceByNote.set(it.note, other);
+      }
+    }
+  }
+
+  let v1Count = 0;
+  let v2Count = 0;
+  const voice1Cols = bar.columns.map(col => {
+    const notes = col.notes.filter(note => voiceByNote.get(note) === 1);
+    v1Count += notes.length;
+    return { ...col, notes };
+  });
+  const voice2Cols = bar.columns.map(col => {
+    const notes = col.notes.filter(note => voiceByNote.get(note) === 2);
+    v2Count += notes.length;
+    return { ...col, notes, restDurationSteps: undefined };
+  });
+
+  if (v1Count === 0 || v2Count === 0) return null;
+
+  return {
+    voice1: { ...bar, columns: voice1Cols },
+    voice2: { ...bar, columns: voice2Cols },
+  };
+}
+
+/**
+ * Slices a polyphonic bar's two voices independently so held harmony notes are
+ * never fractured by a moving melody (and vice versa). Alignment rests in the
+ * secondary voice are suppressed because TAB columns already anchor X positions.
+ * Returns `null` for 1-voice measures so callers preserve the exact 1-voice path.
+ */
+export function measureVoiceEvents(bar: TabBar): VoiceScoreEvents[] | null {
+  const partitioned = partitionBarVoices(bar);
+  if (!partitioned) return null;
+  const v1Events = measureEvents(partitioned.voice1);
+  const v2Events = measureEvents(partitioned.voice2).filter(event => event.notes.length > 0);
+  if (v1Events.length === 0 || v2Events.length === 0) return null;
+  return [
+    { voice: 1, events: v1Events },
+    { voice: 2, events: v2Events },
+  ];
+}
+
 export function pitchWriter(key: typeof KEY_SIGNATURES[number], capo: number) {
   const flats = key.id.includes('b') || key.id === 'F';
   const spell = (midi: number) => formatPitchClassName(midi, flats ? 'flats' : 'sharps');

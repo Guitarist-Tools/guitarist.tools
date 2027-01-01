@@ -1,3 +1,4 @@
+import { handSpanSummary, type HandSpanCalibration } from '../domain/handSpan';
 import { visibleTabLibrary } from '../domain/studyTab';
 import type { ResolvedWorkspaceMode } from '../domain/modes/types';
 import { getVisibleExercisePresets, WIDGET_META_MAP } from '../domain/routineWidgets';
@@ -56,7 +57,11 @@ function describeTuning(tuning: GuitarTuningConfig) {
   return { ...tuning, stringLabels: getTuningStringLabels(tuning) };
 }
 
-export function getBuilderCatalog(mode: ResolvedWorkspaceMode, tuning: GuitarTuningConfig) {
+export function getBuilderCatalog(
+  mode: ResolvedWorkspaceMode,
+  tuning: GuitarTuningConfig,
+  handSpan?: HandSpanCalibration,
+) {
   const presets = mode.profile.id === 'advanced' ? [] : getVisibleExercisePresets(mode).filter((preset) => preset.id !== 'song');
   const exercises = presets.map((preset) => {
     const defaults = preset.buildWidget();
@@ -82,6 +87,8 @@ export function getBuilderCatalog(mode: ResolvedWorkspaceMode, tuning: GuitarTun
     instrument: mode.instrument.id,
     profile: mode.state.profile,
     fretCount: mode.effectiveFretCount,
+    handSpan: handSpan ?? null,
+    handSpanReach: handSpanSummary(handSpan, mode.effectiveFretCount),
     tuning: describeTuning(tuning),
     stringIndexOrder: '0 is the highest string',
     exercises,

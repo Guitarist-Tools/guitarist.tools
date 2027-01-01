@@ -32,6 +32,7 @@ const columnOptions = {
 };
 const noteOptions = {
   tuplet: oneOf(3, 5, 6, 7),
+  voice: oneOf(1, 2),
   bendSemitones: (v: unknown) => typeof v === 'number' && v >= 0 && v <= 24,
   dotted: flag, doubleDotted: flag, dead: flag, ghost: flag, accent: flag, heavyAccent: flag,
   staccato: flag, tapped: flag, grace: flag, letRing: flag, tied: flag,

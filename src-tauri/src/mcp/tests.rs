@@ -265,6 +265,7 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
     assert_tab_tools(tools);
     assert_metronome_tools(tools);
     assert_organization_tools(tools);
+    assert_theory_tools(tools);
     assert_extra_tools(tools);
     let create = tools
         .iter()
@@ -332,6 +333,7 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
             "list_practice_history",
             "lookup_scales",
             "lookup_chords",
+            "solve_chord_voicings",
             "get_metronome",
             "set_metronome",
         ]
@@ -394,6 +396,66 @@ fn assert_tab_tools(tools: &[Value]) {
     assert_eq!(edit["properties"]["startBar"]["minimum"], 1);
     assert_eq!(edit["properties"]["allowResize"]["default"], false);
     assert!(edit["properties"].get("midiNotes").is_none());
+    let create_voice = &bars["items"]["properties"]["columns"]["items"]["properties"]["notes"]["items"]
+        ["properties"]["voice"];
+    let edit_voice = &edit["properties"]["bars"]["items"]["properties"]["columns"]["items"]["properties"]
+        ["notes"]["items"]["properties"]["voice"];
+    assert_eq!(create_voice["type"], "integer");
+    assert_eq!(create_voice["enum"], json!([1, 2]));
+    assert_eq!(edit_voice, create_voice);
+}
+
+fn assert_theory_tools(tools: &[Value]) {
+    let find = |name: &str| tools.iter().find(|tool| tool["name"] == name).unwrap();
+    let lookup = find("lookup_chords");
+    assert_eq!(lookup["annotations"]["readOnlyHint"], true);
+    let lp = &lookup["inputSchema"]["properties"];
+    assert_eq!(lp["rootless"]["type"], "boolean");
+    assert_eq!(lp["autoExtend"]["type"], "boolean");
+    assert_eq!(lp["lower"]["required"], json!(["root", "quality"]));
+    assert_eq!(lp["lower"]["additionalProperties"], false);
+    assert_eq!(lp["topNote"]["type"], "string");
+    assert_eq!(lp["topMidi"]["maximum"], 127);
+    assert_eq!(lp["followNotes"]["maxItems"], 32);
+    assert_eq!(lp["fretRange"]["minItems"], 2);
+    assert_eq!(lp["fretRange"]["maxItems"], 2);
+    assert_eq!(lp["strings"]["minItems"], 1);
+    assert_eq!(lp["strings"]["maxItems"], 8);
+    assert_eq!(
+        lp["voicingFamily"]["enum"],
+        json!(["drop2", "drop3", "shell", "quartal"])
+    );
+    assert_eq!(lp["voicingLimit"]["maximum"], 24);
+
+    let solve = find("solve_chord_voicings");
+    assert_eq!(solve["annotations"]["readOnlyHint"], true);
+    assert_eq!(solve["annotations"]["destructiveHint"], false);
+    assert_eq!(solve["inputSchema"]["required"], json!(["chords"]));
+    let sp = &solve["inputSchema"]["properties"];
+    assert_eq!(sp["chords"]["minItems"], 1);
+    assert_eq!(sp["chords"]["maxItems"], 128);
+    let item = &sp["chords"]["items"]["properties"];
+    assert_eq!(item["chord"]["type"], "string");
+    assert_eq!(
+        item["spec"]["required"],
+        json!(["rootPc", "quality", "inversion", "spacing"])
+    );
+    assert_eq!(item["lockGrip"]["minItems"], 4);
+    assert_eq!(item["lockGrip"]["maxItems"], 8);
+    let opts = &sp["options"]["properties"];
+    assert_eq!(
+        opts["bassMotion"]["enum"],
+        json!(["smooth", "walking", "free"])
+    );
+    assert_eq!(
+        opts["voicingFamily"]["enum"],
+        json!(["drop2", "drop3", "shell", "quartal"])
+    );
+    assert_eq!(opts["maxProposals"]["minimum"], 1);
+    assert_eq!(opts["maxProposals"]["maximum"], 6);
+    assert_eq!(opts["maxProposals"]["default"], 3);
+    assert_eq!(sp["midiNotes"]["minItems"], 4);
+    assert_eq!(sp["midiNotes"]["maxItems"], 8);
 }
 
 fn assert_organization_tools(tools: &[Value]) {

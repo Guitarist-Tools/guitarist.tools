@@ -15,7 +15,7 @@ import { organizationTool } from './organization';
 import { getMcpRoutineId, prepareMcpRoutine, prepareMcpRoutineEdit } from './routine';
 import { statsTool } from './stats';
 import { tabTool } from './tabs';
-import { lookupChords, lookupScales } from './theory';
+import { lookupChords, lookupScales, solveChordVoicings } from './theory';
 
 type Arguments = Record<string, unknown>;
 
@@ -200,12 +200,13 @@ async function runTool({ tool, arguments: args }: ToolRequest, context: ToolCont
   }
   switch (tool) {
     case 'get_builder_catalog': return {
-      ...getBuilderCatalog(mode, data.guitarTuning),
+      ...getBuilderCatalog(mode, data.guitarTuning, data.handSpan),
       libraryExercises: visibleStudies(context).map(({ id, revision, title, bpm }) =>
         ({ libraryExerciseId: id, revision, title, defaultBpm: bpm })),
     };
     case 'lookup_scales': return lookupScales(mode, data, args);
     case 'lookup_chords': return lookupChords(mode, data, args);
+    case 'solve_chord_voicings': return solveChordVoicings(mode, data, args);
     case 'get_metronome': return getMetronome(data);
     case 'set_metronome': return getMetronome(await persistPracticeChange((state) => setMetronome(state, args)));
     case 'list_tab_folders':

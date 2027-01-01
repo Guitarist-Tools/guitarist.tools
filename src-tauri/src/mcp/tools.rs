@@ -52,6 +52,7 @@ impl<R: Runtime> ServerHandler for Handler<R> {
                 "Use list_exercises and list_materials to find reusable definitions. ",
                 "Use list_exercise_organization, organize_exercises, edit_exercise_organization, set_exercise_visibility, get_exercise_note and set_exercise_note to organize exercises and notes. ",
                 "Use list_chord_sequences, read_chord_sequence, create_chord_sequence, edit_chord_sequence and delete_chord_sequence for Chord Explorer progressions. ",
+                "Use lookup_chords and solve_chord_voicings to verify melody-pinned, handspan-checked chord grips before saving chord-melody tabs. ",
                 "Use get_practice_stats and list_practice_history to inspect recent sessions, tempos and weak spots before designing new drills. ",
                 "To start from scratch call validate_exercise with definition.title, add musical ",
                 "fields to the returned draft and call create_exercise with a new requestId. ",
@@ -294,7 +295,8 @@ fn tab_write_schema(for_edit: bool) -> Value {
             "fret": {"type": "integer", "minimum": 0, "maximum": 24},
             "durationSteps": {"type": "integer", "minimum": 1},
             "finger": {"enum": ["1", "2", "3", "4", "T"]},
-            "technique": {"enum": ["h", "p", "s", "b", "v", "pm"]}
+            "technique": {"enum": ["h", "p", "s", "b", "v", "pm"]},
+            "voice": {"type": "integer", "enum": [1, 2], "description": "Optional staff voice (1 = upper/melody stems up, 2 = lower/accompaniment stems down)."}
         }
     });
     let bar = json!({
@@ -942,7 +944,124 @@ fn stats_tools() -> [Tool; 2] {
     ]
 }
 
-fn theory_tools() -> [Tool; 2] {
+fn solve_chord_voicings_tool(
+    follow_notes_schema: &Value,
+    fret_range_schema: &Value,
+    strings_schema: &Value,
+    voicing_family_schema: &Value,
+) -> Tool {
+    let chord_spec_schema = json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rootPc", "quality", "inversion", "spacing"],
+        "properties": {
+            "rootPc": {"type": "integer", "minimum": 0, "maximum": 11},
+            "quality": {"type": "string"},
+            "inversion": {"type": "integer", "minimum": 0, "maximum": 6},
+            "spacing": {"type": "string", "enum": ["any", "close", "spread"]},
+            "rootless": {"type": "boolean"},
+            "bassPc": {"type": "integer", "minimum": 0, "maximum": 11},
+            "lower": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["rootPc", "quality"],
+                "properties": {
+                    "rootPc": {"type": "integer", "minimum": 0, "maximum": 11},
+                    "quality": {"type": "string"}
+                }
+            }
+        }
+    });
+    tool(
+        "solve_chord_voicings",
+        "Solve voice-led, handspan-checked chord-melody voicings across a progression with optional pinned top melody notes, followNotes reachability, locked bass/grips, voicing families, and bass motion policies.",
+        json!({
+            "type": "object",
+            "required": ["chords"],
+            "additionalProperties": false,
+            "properties": {
+                "chords": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 128,
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "chord": {"type": "string", "description": "Chord symbol such as Bbmaj7, Dm/F, or D over Cshell7."},
+                            "spec": chord_spec_schema,
+                            "topNote": {"type": "string", "description": "Exact melody note with octave, e.g. F#5 or Bb4."},
+                            "topMidi": {"type": "integer", "minimum": 0, "maximum": 127},
+                            "followNotes": follow_notes_schema,
+                            "autoExtend": {"type": "boolean"},
+                            "lockBass": {"type": "boolean"},
+                            "lockGrip": {
+                                "type": "array",
+                                "minItems": 4,
+                                "maxItems": 8,
+                                "items": {"type": ["integer", "null"], "minimum": 0, "maximum": 24}
+                            }
+                        }
+                    }
+                },
+                "options": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "spacing": {"type": "string", "enum": ["written", "any", "close", "spread"]},
+                        "bass": {"type": "string", "enum": ["free", "keep", "root"]},
+                        "bassMotion": {"type": "string", "enum": ["smooth", "walking", "free"]},
+                        "voicingFamily": voicing_family_schema,
+                        "root": {"type": "string", "enum": ["include", "optional", "rootless"]},
+                        "extensions": {"type": "boolean"},
+                        "priority": {"type": "string", "enum": ["voices", "hand"]},
+                        "loop": {"type": "boolean"},
+                        "range": fret_range_schema,
+                        "strings": strings_schema,
+                        "maxProposals": {"type": "integer", "minimum": 1, "maximum": 6, "default": 3}
+                    }
+                },
+                "midiNotes": {
+                    "type": "array",
+                    "minItems": 4,
+                    "maxItems": 8,
+                    "description": "Open-string MIDI pitches from highest string to lowest. Defaults to the active tuning.",
+                    "items": {"type": "integer", "minimum": 21, "maximum": 76}
+                }
+            }
+        }),
+        true,
+    )
+}
+
+fn theory_tools() -> [Tool; 3] {
+    let note_or_midi = json!({
+        "anyOf": [
+            {"type": "string"},
+            {"type": "integer", "minimum": 0, "maximum": 127}
+        ]
+    });
+    let follow_notes_schema = json!({
+        "type": "array",
+        "maxItems": 32,
+        "items": note_or_midi
+    });
+    let fret_range_schema = json!({
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {"type": "integer", "minimum": 0, "maximum": 24}
+    });
+    let strings_schema = json!({
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 8,
+        "items": {"type": "integer", "minimum": 1, "maximum": 8}
+    });
+    let voicing_family_schema = json!({
+        "type": "string",
+        "enum": ["drop2", "drop3", "shell", "quartal"]
+    });
     [
         tool(
             "lookup_scales",
@@ -961,21 +1080,44 @@ fn theory_tools() -> [Tool; 2] {
         ),
         tool(
             "lookup_chords",
-            "Look up chords by symbol or by root and quality. Exact matches include chord tones and voicings for the active tuning. Omit the query to browse chord qualities.",
+            "Look up chords by symbol (including polychords such as 'D over E(♭5)'), or by root and quality. Exact matches include chord tones and handspan-checked voicings for the active tuning. Omit the query to browse chord qualities.",
             json!({
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "Chord symbol such as Bbmaj7 or Dm/F, or quality name or ID."},
+                    "query": {"type": "string", "description": "Chord symbol such as Bbmaj7, Dm/F, or D over E(♭5), or quality name or ID."},
                     "root": {"type": "string", "description": "Explicit root such as C# or Bb."},
                     "quality": {"type": "string", "description": "Quality name or ID."},
                     "inversion": {"type": "integer", "minimum": 0, "maximum": 6, "description": "Zero is root position. Specify bass or inversion."},
                     "bass": {"type": "string", "description": "Explicit bass note. Specify bass or inversion."},
                     "spacing": {"type": "string", "enum": ["any", "close", "spread"]},
-                    "voicingLimit": {"type": "integer", "minimum": 0, "maximum": 12}
+                    "rootless": {"type": "boolean"},
+                    "lower": {
+                        "type": "object",
+                        "required": ["root", "quality"],
+                        "additionalProperties": false,
+                        "properties": {
+                            "root": {"type": "string"},
+                            "quality": {"type": "string"}
+                        }
+                    },
+                    "topNote": {"type": "string", "description": "Exact melody note with octave, e.g. F#5 or Bb4."},
+                    "topMidi": {"type": "integer", "minimum": 0, "maximum": 127},
+                    "followNotes": follow_notes_schema,
+                    "fretRange": fret_range_schema,
+                    "strings": strings_schema,
+                    "voicingFamily": voicing_family_schema,
+                    "autoExtend": {"type": "boolean"},
+                    "voicingLimit": {"type": "integer", "minimum": 0, "maximum": 24}
                 },
                 "additionalProperties": false
             }),
             true,
+        ),
+        solve_chord_voicings_tool(
+            &follow_notes_schema,
+            &fret_range_schema,
+            &strings_schema,
+            &voicing_family_schema,
         ),
     ]
 }

@@ -12,6 +12,7 @@ import { Button } from '../ui/Primitives';
 import { SpellingSelect } from '../ui/SpellingSelect';
 import { ChordSequenceStep } from './ChordSequenceStep';
 import { ChordTransposeControls } from './ChordTransposeControls';
+import type { TransposePreview } from './useSequenceTranspose';
 import styles from './ChordSequenceBar.module.css';
 
 interface ChordSequenceBarProps {
@@ -23,8 +24,9 @@ interface ChordSequenceBarProps {
   readonly activeIndex: number;
   readonly activeStepId: string | undefined;
   readonly onNameChange: (name: string) => void;
-  readonly onTranspose: (offset: number, mode: TransposeMode) => void;
-  readonly transposeStatus?: string;
+  readonly onPreviewTranspose: (offset: number, mode: TransposeMode) => TransposePreview | null;
+  readonly onConfirmTranspose: (pending: TransposePreview) => void;
+  readonly transposeError?: string;
   readonly getAlternatives: (chord: SequenceChord) => ChordShape[];
   readonly onChooseShape: (id: string, shape: ChordShape) => void;
   readonly onFindShape: (id: string) => void;
@@ -44,8 +46,9 @@ export function ChordSequenceBar({
   activeIndex,
   activeStepId,
   onNameChange,
-  onTranspose,
-  transposeStatus,
+  onPreviewTranspose,
+  onConfirmTranspose,
+  transposeError,
   getAlternatives,
   onChooseShape,
   onFindShape,
@@ -94,8 +97,10 @@ export function ChordSequenceBar({
 
       <ChordTransposeControls
         disabled={!sequence.chords.length}
-        status={transposeStatus}
-        onTranspose={onTranspose}
+        transposition={sequence.transposition}
+        error={transposeError}
+        onPreviewTranspose={onPreviewTranspose}
+        onConfirmTranspose={onConfirmTranspose}
       />
 
       <ol className={styles.steps} role="list" aria-label={t('chords.sequence')}>

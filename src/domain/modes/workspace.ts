@@ -7,6 +7,7 @@ import {
   type PedalboardConfig,
   type SavedRigPreset,
 } from '../pedalboard';
+import { normalizeHandSpan, type HandSpanCalibration } from '../handSpan';
 import { getDefaultTuningForInstrument, normalizeGuitarTuning } from '../tuning';
 import type { PracticeData, Workout } from '../types';
 import {
@@ -143,9 +144,11 @@ export function normalizeParkedWorkspaces(
         ? (entry.lastExerciseTab as ExerciseTabId)
         : undefined;
     const fretCountOverride = normalizeFretCountOverride(entry.fretCountOverride);
+    const handSpan = normalizeHandSpan(entry.handSpan);
     out[family] = {
       tuning: normalizeGuitarTuning(entry.tuning, family),
       ...(fretCountOverride ? { fretCountOverride } : {}),
+      ...(handSpan ? { handSpan } : {}),
       ...(typeof entry.activeRigId === 'string' ? { activeRigId: entry.activeRigId } : {}),
       pedalboard: normalizePedalboardConfig(entry.pedalboard, {
         ...fallbackBoard,
@@ -177,6 +180,7 @@ export function switchInstrumentWorkspace(
   const parkedPrev: ParkedInstrumentWorkspace = {
     tuning: data.guitarTuning,
     ...(data.fretCountOverride ? { fretCountOverride: data.fretCountOverride } : {}),
+    ...(data.handSpan ? { handSpan: data.handSpan } : {}),
     ...(data.activeRigId ? { activeRigId: data.activeRigId } : {}),
     pedalboard: clonePedalboardConfig(data.pedalboard),
     ...(data.activeTodayWorkoutId ? { activeTodayWorkoutId: data.activeTodayWorkoutId } : {}),
@@ -232,6 +236,7 @@ export function switchInstrumentWorkspace(
     },
     guitarTuning: nextTuning,
     fretCountOverride: restored?.fretCountOverride,
+    handSpan: restored?.handSpan,
     activeRigId: nextRigId,
     pedalboard: nextBoard,
     customWorkouts,
@@ -270,6 +275,21 @@ export function applyFretCountOverride(
 ): PracticeData {
   if (data.fretCountOverride === override) return data;
   return { ...data, fretCountOverride: override };
+}
+
+/** Updates optional two-point logarithmic handspan calibration (or `undefined` for Default). */
+export function applyHandSpan(
+  data: PracticeData,
+  handSpan: HandSpanCalibration | undefined,
+): PracticeData {
+  const next = handSpan ? normalizeHandSpan(handSpan) : undefined;
+  if (
+    data.handSpan?.lowMaxFret === next?.lowMaxFret &&
+    data.handSpan?.midMaxFret === next?.midMaxFret
+  ) {
+    return data;
+  }
+  return { ...data, handSpan: next };
 }
 
 /** Removes a deleted rig ID from any parked instrument workspace snapshots. */

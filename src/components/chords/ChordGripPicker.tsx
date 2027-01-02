@@ -37,6 +37,7 @@ export function ChordGripPicker({ sequence, index, accidentalStyle = 'auto', onC
   const { chords, tuning } = sequence;
   const { spec, frets } = chords[index]!;
   const max = chordNeckFrets(data, tuning);
+  const handSpan = data.handSpan;
   const leftHanded = !!data.leftHandedMode;
   const symbol = formatChordSymbol(spec, accidentalStyle);
   const name = useId();
@@ -47,17 +48,20 @@ export function ChordGripPicker({ sequence, index, accidentalStyle = 'auto', onC
   const [input, setInput] = useState<string>();
   const [sourceId, setSourceId] = useState<string>();
 
-  const catalog = useMemo(() => gripCatalog(spec, tuning, max, frets ? [{ frets }] : []), [spec, tuning, max, frets]);
+  const catalog = useMemo(
+    () => gripCatalog(spec, tuning, max, frets ? [{ frets }] : [], handSpan),
+    [spec, tuning, max, frets, handSpan],
+  );
   const matches = useMemo(() => filterGrips(catalog, filters), [catalog, filters]);
   const sources = useMemo(() => chords.flatMap((chord, i) => {
     if (i === index || !chord.frets) return [];
-    const shape = copyGrip(chord, spec, tuning, max);
+    const shape = copyGrip(chord, spec, tuning, max, handSpan);
     if (!shape) return [];
     const shift = shape.frets.find(f => f !== null)! - chord.frets.find(f => f !== null)!;
     return [{ ...chord, frets: chord.frets, shape, number: i + 1, shift }];
-  }), [chords, index, spec, tuning, max]);
+  }), [chords, index, spec, tuning, max, handSpan]);
   const source = sources.find(s => s.id === sourceId) ?? sources[0];
-  const manual = parseGrip(input ?? '', spec, tuning, max);
+  const manual = parseGrip(input ?? '', spec, tuning, max, handSpan);
   const visible = matches.slice(0, limit);
   const choice = mode === 'copy' ? source?.shape : mode === 'manual' ? manual.shape
     : matches.length === 1 ? matches[0] : visible.find(s => s.frets.join(',') === selection);

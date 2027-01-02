@@ -14,6 +14,14 @@ function stepDiagram(step: Locator) {
   return step.locator('..').getByRole('img');
 }
 
+async function confirmTranspose(page: Page, transpose: Locator, direction: 'Up' | 'Down') {
+  await transpose.getByRole('button', { name: direction, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Transpose sequence?' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Transpose', exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
+
 async function diagramFrets(step: Locator) {
   const diagram = stepDiagram(step);
   await expect(diagram).toBeVisible();
@@ -100,7 +108,7 @@ test('transposes a cadence in position, chooses another voicing and reopens the 
   await expect(transpose.getByRole('radio', { name: 'Position' })).toBeChecked();
   await transpose.getByRole('radio', { name: '3', exact: true }).click();
   await expect(steps.first()).toContainText('G♯ Locrian ♮2');
-  await transpose.getByRole('button', { name: 'Up', exact: true }).click();
+  await confirmTranspose(page, transpose, 'Up');
   await expect(steps.first()).toContainText('B Locrian ♮2');
   await expect(steps.last()).toContainText('E Altered');
   const firstChord = await steps.first().textContent() ?? '';
@@ -142,14 +150,14 @@ test('shape mode moves a grip across the nut and position mode returns to the or
   await expect(step).toContainText('1 x x 2 3 x');
   await transpose.getByRole('radio', { name: 'Shape', exact: true }).click();
   await transpose.getByRole('radio', { name: '3', exact: true }).click();
-  await transpose.getByRole('button', { name: 'Down', exact: true }).click();
+  await confirmTranspose(page, transpose, 'Down');
   await expect(step).toContainText('Bm/D');
   await expect(step).toContainText('10 x x 11 12 x');
   expect(await diagramFrets(step)).toBe('10 x x 11 12 x');
   await expect(stepDiagram(step)).toHaveAccessibleName('Bm/D chord shape');
   await expect(stepDiagram(step)).toHaveAttribute('data-start-fret', '10');
   await transpose.getByRole('radio', { name: 'Position', exact: true }).click();
-  await transpose.getByRole('button', { name: 'Up', exact: true }).click();
+  await confirmTranspose(page, transpose, 'Up');
   await expect(step).toContainText('Dm/F');
   const tab = (await step.textContent())?.match(/(?:\d+|x)(?: (?:\d+|x)){5}/)?.[0];
   expect(tab).toBeDefined();

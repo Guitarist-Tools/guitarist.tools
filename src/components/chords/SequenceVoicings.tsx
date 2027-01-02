@@ -189,7 +189,7 @@ export function SequenceVoicings({ sequence, onApply, study, onOptionsChange, on
   }
 
   function solve(multiple: boolean) {
-    const { best, proposals, blocked } = solveVoicings(sequence, effectiveOptions, numFrets);
+    const { best, proposals, blocked } = solveVoicings(sequence, effectiveOptions, numFrets, data.handSpan);
     setSelected(0);
     const rows = multiple ? proposals : best && best === proposals[0] ? [best] : [];
     setResults(rows);

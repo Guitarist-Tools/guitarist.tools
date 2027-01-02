@@ -134,4 +134,16 @@ describe('saved chord sequences', () => {
     const [cleaned] = normalizeChordSequences([{ ...cadence, updatedAt: 'not-a-valid-date' }]);
     expect(cleaned?.updatedAt).toBeUndefined();
   });
+
+  it('persists non-zero integer transposition offsets and drops zero or out-of-range values', () => {
+    const transposed: ChordSequence = { ...cadence, transposition: -2 };
+    const defaults = createInitialPracticeData();
+    const restored = parseBackup(serializeBackup({ ...defaults, chordSequences: [transposed] }), defaults);
+    expect(restored.ok && restored.data.chordSequences).toEqual([transposed]);
+
+    for (const bad of [0, 49, -49, 1.5, '2', null]) {
+      const [cleaned] = normalizeChordSequences([{ ...cadence, transposition: bad }]);
+      expect(cleaned?.transposition).toBeUndefined();
+    }
+  });
 });

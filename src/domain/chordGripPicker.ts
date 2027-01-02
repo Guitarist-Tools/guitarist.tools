@@ -4,6 +4,7 @@ import {
 import type { SequenceChord } from './chordSequence';
 import { shapeOffsets } from './chordTranspose';
 import { findChordVoicings } from './chordVoicings';
+import type { HandSpanCalibration } from './handSpan';
 import type { FretCountOption } from './modes/types';
 import type { GuitarTuningConfig } from './tuning';
 
@@ -21,12 +22,13 @@ export function gripCatalog(
   tuning: GuitarTuningConfig,
   fretCount: FretCountOption,
   extras: readonly ChordShape[] = [],
+  handSpan?: HandSpanCalibration,
 ): ChordShape[] {
-  const generated = findChordVoicings(spec, tuning, Infinity, fretCount);
+  const generated = findChordVoicings(spec, tuning, Infinity, fretCount, undefined, undefined, undefined, handSpan);
   if (!extras.length) return generated;
   const pinned = new Map<string, ChordShape>();
   for (const shape of extras) {
-    if (isChordShapeValid(spec, tuning, shape, fretCount)) pinned.set(shape.frets.join(','), shape);
+    if (isChordShapeValid(spec, tuning, shape, fretCount, handSpan)) pinned.set(shape.frets.join(','), shape);
   }
   return [...pinned.values(), ...generated.filter(shape => !pinned.has(shape.frets.join(',')))];
 }
@@ -63,14 +65,15 @@ export function copyGrip(
   target: ChordSpec,
   tuning: GuitarTuningConfig,
   fretCount: FretCountOption,
+  handSpan?: HandSpanCalibration,
 ): ChordShape | null {
   const { frets } = source;
-  if (!frets || !isChordShapeValid(source.spec, tuning, { frets }, 24)) return null;
+  if (!frets || !isChordShapeValid(source.spec, tuning, { frets }, 24, handSpan)) return null;
   const offsets = shapeOffsets(target.rootPc - source.spec.rootPc, fretCount).sort((a, b) => Math.abs(a) - Math.abs(b));
   for (const offset of offsets) {
     const shape = { frets: frets.map(f => f === null ? null : f + offset) };
     if (!frets.includes(0) && shape.frets.includes(0)) continue;
-    if (isChordShapeValid(target, tuning, shape, fretCount)) return shape;
+    if (isChordShapeValid(target, tuning, shape, fretCount, handSpan)) return shape;
   }
   return null;
 }
@@ -83,11 +86,12 @@ export function parseGrip(
   spec: ChordSpec,
   tuning: GuitarTuningConfig,
   fretCount: FretCountOption,
+  handSpan?: HandSpanCalibration,
 ): GripResult {
   const input = normalizeGrip(text).replace(/\s+/g, ' ');
   const tokens = /^[\dx]+$/.test(input) ? [...input] : input.replace(/ ?, ?/g, ',').split(/[, ]/);
   if (tokens.length !== tuning.stringCount || !tokens.every(t => /^(x|\d+)$/.test(t))) return { error: 'format' };
   const shape = { frets: tokens.reverse().map(t => t === 'x' ? null : Number(t)) };
-  const error = chordShapeError(spec, tuning, shape, fretCount);
+  const error = chordShapeError(spec, tuning, shape, fretCount, handSpan);
   return error ? { error } : { shape };
 }

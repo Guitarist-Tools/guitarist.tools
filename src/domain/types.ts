@@ -12,6 +12,7 @@ import type { ExercisePreferences } from './exercisePrefs';
 import type { ExerciseWidgetConfig } from './routineWidgets';
 import type { TrackStudioPreferences } from './trackStudioPrefs';
 import type { GuitarTuningConfig } from './tuning';
+import type { HandSpanCalibration } from './handSpan';
 import type { SavedTuning } from './savedTunings';
 import type {
   FretCountOption,
@@ -299,6 +300,8 @@ export interface PracticeData {
   workspaceMode?: WorkspaceModeState;
   /** Optional explicit neck fret count override (`22 | 24`); omitted uses automatic mode/tuning default. */
   fretCountOverride?: FretCountOption;
+  /** Optional two-point logarithmic handspan calibration; omitted uses legacy 4-fret reach. */
+  handSpan?: HandSpanCalibration;
   /** Parked workspace snapshots for inactive instruments only (Park-on-Switch). */
   parkedWorkspaces?: Partial<Record<InstrumentFamily, ParkedInstrumentWorkspace>>;
   trackStudio: TrackStudioPreferences;

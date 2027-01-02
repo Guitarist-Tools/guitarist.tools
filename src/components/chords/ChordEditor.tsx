@@ -13,6 +13,7 @@ import {
 import { canOmitRoot, chordInversionOptions } from '../../domain/chordCatalog';
 import { setRootless } from '../../domain/chordColors';
 import type { AccidentalStyle } from '../../domain/exercisePrefs';
+import type { HandSpanCalibration } from '../../domain/handSpan';
 import type { FretCountOption } from '../../domain/modes/types';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
@@ -39,12 +40,14 @@ interface ChordEditorProps {
   readonly initialPalette?: Palette;
   readonly leftHanded?: boolean;
   readonly numFrets?: FretCountOption;
+  readonly handSpan?: HandSpanCalibration;
 }
 
 interface PreviewState {
   readonly chord: ChordSpec;
   readonly tuning: GuitarTuningConfig;
   readonly numFrets?: FretCountOption;
+  readonly handSpan?: HandSpanCalibration;
   readonly frets: Frets | null;
   readonly sourceFrets?: Frets;
   readonly choices: ChordShape[];
@@ -274,6 +277,7 @@ export function ChordEditor({
   initialPalette = 'classic',
   leftHanded = false,
   numFrets,
+  handSpan,
 }: ChordEditorProps) {
   const { t } = useI18n();
   const [palette, setPalette] = useState<{ value: Palette; chord: ChordSpec } | null>(null);
@@ -287,18 +291,19 @@ export function ChordEditor({
       preview?.chord === chord
       && preview.tuning === tuning
       && preview.numFrets === numFrets
+      && preview.handSpan === handSpan
       && preview.frets === frets
       && preview.sourceFrets === sourceFrets
     ) {
       return preview;
     }
-    const shapes = findChordVoicings(chord, tuning, undefined, numFrets);
+    const shapes = findChordVoicings(chord, tuning, undefined, numFrets, undefined, undefined, undefined, handSpan);
     const mergedChoices = frets && !shapes.some((shape) => shape.frets.join(',') === frets.join(','))
       ? [{ frets }, ...shapes]
       : shapes;
     const source = sourceFrets ? { frets: sourceFrets } : null;
     return { choices: mergedChoices, groups: groupChordShapes(chord, tuning, mergedChoices, { source }) };
-  }, [preview, chord, tuning, numFrets, frets, sourceFrets]);
+  }, [preview, chord, tuning, numFrets, handSpan, frets, sourceFrets]);
 
   const selected = locateChordShape(groups, frets);
   const construction: Construction = chord.lower ? 'poly' : chord.bassPc !== undefined ? 'slash' : 'chord';
@@ -307,7 +312,7 @@ export function ChordEditor({
   const changeChord = (next: ChordSpec) => {
     const intervals = getChordQuality((next.lower ?? next).quality).intervals;
     const resolved = next.inversion < intervals.length ? next : { ...next, inversion: next.rootless ? 1 : 0 };
-    const matched = matchShapeChoices(resolved, tuning, numFrets, frets, choices);
+    const matched = matchShapeChoices(resolved, tuning, numFrets, frets, choices, handSpan);
     const context = chord.rootPc === resolved.rootPc && !chord.lower && !resolved.lower
       ? { source: selected?.parent, previousGroups: groups }
       : undefined;
@@ -318,6 +323,7 @@ export function ChordEditor({
       chord: resolved,
       tuning,
       numFrets,
+      handSpan,
       frets: matched.frets,
       sourceFrets: nextSourceFrets,
       choices: matched.shapes,
@@ -421,7 +427,7 @@ export function ChordEditor({
           </MobileDisclosure>
         )}
         onChange={(shape, parentFrets) => {
-          setPreview({ chord, tuning, numFrets, frets: shape, sourceFrets: parentFrets, choices, groups });
+          setPreview({ chord, tuning, numFrets, handSpan, frets: shape, sourceFrets: parentFrets, choices, groups });
           onShapeChange(shape, parentFrets);
         }}
       />

@@ -1,5 +1,15 @@
 import { useId, useRef, useState } from 'react';
 import {
+  HAND_SPAN_LOW_MAX,
+  HAND_SPAN_LOW_MIN,
+  HAND_SPAN_MID_MAX,
+  HAND_SPAN_MID_MIN,
+  HAND_SPAN_PRESETS,
+  handSpanPresetId,
+  handSpanSummary,
+  type HandSpanPresetId,
+} from '../../domain/handSpan';
+import {
   MAX_SAVED_TUNING_NAME_LENGTH,
   resizeDraftTuning,
   savedTuningNameTaken,
@@ -62,7 +72,114 @@ export function GuitarTuningCard() {
         resetLabel={t('settings.tuning.resetDefault')}
         description={t('settings.tuning.sub')}
       />
+      <HandSpanSection />
     </Card>
+  );
+}
+
+const LOW_FRET_OPTIONS = Array.from(
+  { length: HAND_SPAN_LOW_MAX - HAND_SPAN_LOW_MIN + 1 },
+  (_, i) => HAND_SPAN_LOW_MIN + i,
+);
+
+const MID_FRET_OPTIONS = Array.from(
+  { length: HAND_SPAN_MID_MAX - HAND_SPAN_MID_MIN + 1 },
+  (_, i) => HAND_SPAN_MID_MIN + i,
+);
+
+function HandSpanSection() {
+  const { t } = useI18n();
+  const { data, setHandSpan } = usePractice();
+  const { effectiveFretCount } = useWorkspaceMode();
+  const handSpan = data.handSpan;
+  const preset = handSpanPresetId(handSpan);
+  const summary = handSpanSummary(handSpan, effectiveFretCount);
+
+  const handlePresetChange = (value: HandSpanPresetId) => {
+    if (value === 'default') {
+      setHandSpan(undefined);
+    } else if (value !== 'custom') {
+      setHandSpan(HAND_SPAN_PRESETS[value]);
+    }
+  };
+
+  const handleLowChange = (lowMaxFret: number) => {
+    if (!handSpan) return;
+    const midMaxFret = Math.max(handSpan.midMaxFret, lowMaxFret + 6);
+    setHandSpan({ lowMaxFret, midMaxFret });
+  };
+
+  const handleMidChange = (midMaxFret: number) => {
+    if (!handSpan) return;
+    setHandSpan({ lowMaxFret: handSpan.lowMaxFret, midMaxFret });
+  };
+
+  return (
+    <div className={styles.handSpanSection}>
+      <div className={styles.handSpanHeader}>
+        <div>
+          <h4 className={styles.handSpanTitle}>{t('settings.handSpan.title')}</h4>
+          <p className={styles.subtitle}>{t('settings.handSpan.sub')}</p>
+        </div>
+        <div className={styles.summaryPill}>
+          <span>{t('settings.handSpan.reachLabel')}:</span>
+          <strong className="mono-tabular">{summary}</strong>
+        </div>
+      </div>
+
+      <div className={styles.handSpanGrid}>
+        <label className={styles.presetField}>
+          <span>{t('settings.handSpan.preset')}</span>
+          <select
+            value={preset}
+            aria-label={t('settings.handSpan.preset')}
+            onChange={(event) => handlePresetChange(event.target.value as HandSpanPresetId)}
+          >
+            <option value="default">{t('settings.handSpan.presetDefault')}</option>
+            <option value="standard">{t('settings.handSpan.presetStandard')}</option>
+            <option value="wide">{t('settings.handSpan.presetWide')}</option>
+            <option value="extended">{t('settings.handSpan.presetExtended')}</option>
+            <option value="custom" disabled={preset !== 'custom'}>
+              {t('settings.handSpan.presetCustom')}
+            </option>
+          </select>
+        </label>
+
+        {handSpan && (
+          <>
+            <label className={styles.presetField}>
+              <span>{t('settings.handSpan.lowAnchor')}</span>
+              <select
+                value={handSpan.lowMaxFret}
+                aria-label={t('settings.handSpan.lowAnchor')}
+                onChange={(event) => handleLowChange(Number(event.target.value))}
+              >
+                {LOW_FRET_OPTIONS.map((fret) => (
+                  <option key={fret} value={fret}>
+                    {t('settings.handSpan.fretOption', { fret, span: fret })}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className={styles.presetField}>
+              <span>{t('settings.handSpan.midAnchor')}</span>
+              <select
+                value={handSpan.midMaxFret}
+                aria-label={t('settings.handSpan.midAnchor')}
+                onChange={(event) => handleMidChange(Number(event.target.value))}
+              >
+                {MID_FRET_OPTIONS.filter((fret) => fret - 7 >= handSpan.lowMaxFret - 1).map((fret) => (
+                  <option key={fret} value={fret}>
+                    {t('settings.handSpan.fretOption', { fret, span: fret - 6 })}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 

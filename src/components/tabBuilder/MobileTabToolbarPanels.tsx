@@ -478,6 +478,11 @@ export function MobileTabToolsPanel(props: TabBuilderToolbarProps) {
         {props.effectsMenuSlot}
         {props.toolsMenuSlot}
 
+        {/* Revoice chord action (full-width row when available) */}
+        {props.revoiceMenuSlot && (
+          <div className={styles.mobileRevoiceRow}>{props.revoiceMenuSlot}</div>
+        )}
+
         {/* Row 2 (full-width): Tab Zoom [ − | 100% | + ] */}
         <div
           className={styles.mobileZoomRow}

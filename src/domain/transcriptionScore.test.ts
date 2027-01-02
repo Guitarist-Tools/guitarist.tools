@@ -23,6 +23,33 @@ function render(bars: TabBar[], capo = 0, instrument: 'guitar' | 'bass' = 'guita
 }
 
 describe('transcription notation', () => {
+  it('honors written roots, octave boundaries and changes back to key spelling for N.C.', () => {
+    const bar = createEmptyBar(0, 4, 4);
+    bar.columns[0]!.chordName = 'Gbmaj7';
+    bar.columns[0]!.chordSpec = { rootPc: 6, quality: 'maj7', inversion: 0, spacing: 'any' };
+    bar.columns[1]!.chordName = 'Abm';
+    bar.columns[2]!.chordName = 'C#m(maj7)';
+    bar.columns[3]!.chordName = 'N.C.';
+    [54, 47, 48, 54].forEach((midi, step) => bar.columns[step]!.notes.push(note(midi)));
+    expect(render([bar]).notes.map(n => n.pitches![0]!.name)).toEqual(['_G', '_C', '^B,', '^F']);
+  });
+
+  it('separates the flat and sharp ninth of an altered dominant on the staff', () => {
+    const bar = createEmptyBar(0, 4, 4);
+    bar.columns[0]!.chordName = 'C7alt';
+    bar.columns[0]!.notes = [note(63, 4), note(61, 4, 1)];
+    expect(render([bar]).notes[0]!.pitches!.map(p => p.name)).toEqual(["^C'", "^D'"]);
+  });
+
+  it('retains the original spelling of sustained notes when the backing changes', () => {
+    const bar = createEmptyBar(0, 4, 4);
+    bar.columns[0]!.chordName = 'Cm';
+    bar.columns[0]!.notes = [note(51, 4, 3)];
+    bar.columns[2]!.chordName = 'B';
+    bar.columns[2]!.notes = [note(63, 2)];
+    expect(render([bar]).notes.map(n => n.pitches!.map(p => p.name))).toEqual([['_E'], ['E', "^D'"]]);
+  });
+
   it('uses written octaves and capo, cancels accidentals within a bar and resets them at the barline', () => {
     const a = createEmptyBar(0, 4, 4);
     const b = createEmptyBar(1, 4, 4);

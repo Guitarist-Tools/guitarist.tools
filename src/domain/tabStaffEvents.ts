@@ -144,7 +144,7 @@ export function tabStaffEvents(
     const cached = unzoomedStaffEventsCache.get(bar)?.get(cacheKey);
     if (cached) return cached as StaffEvent[];
   }
-  const pitch = pitchWriter(staff.key, staff.capo);
+  const pitch = pitchWriter(staff.key, staff.capo, bar);
   const beats = bar.beats ?? 4;
   const group = (bar.beatType ?? 4) < 8 || beats <= 3 ? 1 : beats % 3 === 0 ? 3 : 2;
   const width = geometry ? geometry.widths.reduce((sum, w) => sum + w, 0) / staff.zoom : 160;

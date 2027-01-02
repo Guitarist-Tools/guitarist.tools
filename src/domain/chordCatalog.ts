@@ -172,6 +172,22 @@ export function formatChordRoot(pc: number, style: AccidentalStyle = 'auto'): st
   return style === 'auto' ? CHORD_NOTE_NAMES[((pc % 12) + 12) % 12]! : formatPitchClassName(pc, style);
 }
 
+/** A written chord symbol may choose a different root spelling from the picker. */
+export function formatChordMember(
+  pc: number,
+  chord: Pick<ChordSpec, 'rootPc' | 'quality' | 'lower'>,
+  rootName = formatChordRoot(chord.rootPc),
+): string | undefined {
+  const pitchClass = ((pc % 12) + 12) % 12;
+  for (const layer of [chord, chord.lower]) {
+    if (!layer) continue;
+    const member = getChordQuality(layer.quality)?.intervals.find(n => (layer.rootPc + n) % 12 === pitchClass);
+    if (member === undefined) continue;
+    const degree = getChordIntervalLabel(member, layer.quality);
+    if (degree) return formatDegreeNote(pitchClass, layer === chord ? rootName : formatChordRoot(layer.rootPc), degree);
+  }
+}
+
 /** Spell sounding notes and inversions by their chord degree in Auto. */
 export function formatChordNote(
   pc: number,
@@ -179,19 +195,13 @@ export function formatChordNote(
   chord?: Pick<ChordSpec, 'rootPc' | 'quality' | 'lower'>,
 ): string {
   if (!chord || style !== 'auto') return formatChordRoot(pc, style);
-  const pitchClass = ((pc % 12) + 12) % 12;
-  for (const layer of [chord, chord.lower]) {
-    if (!layer) continue;
-    const member = getChordQuality(layer.quality).intervals.find(n => (layer.rootPc + n) % 12 === pitchClass);
-    if (member === undefined) continue;
-    const degree = getChordIntervalLabel(member, layer.quality);
-    if (degree) return formatDegreeNote(pitchClass, formatChordRoot(layer.rootPc), degree);
-  }
+  const member = formatChordMember(pc, chord);
+  if (member) return member;
   // Independent basses have no chord degree. Match the root's accidental when it has one.
   const root = formatChordRoot(chord.rootPc);
-  if (root.includes('♭')) return formatPitchClassName(pitchClass, 'flats');
-  if (root.includes('♯')) return formatPitchClassName(pitchClass, 'sharps');
-  return formatChordRoot(pitchClass);
+  if (root.includes('♭')) return formatPitchClassName(pc, 'flats');
+  if (root.includes('♯')) return formatPitchClassName(pc, 'sharps');
+  return formatChordRoot(pc);
 }
 
 /** Keep inversion indices stable when the root is omitted and spell the bass by its own layer. */

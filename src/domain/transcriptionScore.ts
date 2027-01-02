@@ -1,4 +1,6 @@
 import type { TuneObject } from 'abcjs';
+import { formatChordMember, formatChordRoot, type ChordSpec } from './chordCatalog';
+import { parseChordNameToSpec, writtenChordRoot } from './chordName';
 import { formatPitchClassName } from './scaleCatalog';
 import type { TabMaterial } from './studyTypes';
 import { KEY_SIGNATURES } from './tabGp8Ops';
@@ -305,29 +307,61 @@ export function measureVoiceEvents(bar: TabBar): VoiceScoreEvents[] | null {
   ];
 }
 
-export function pitchWriter(key: typeof KEY_SIGNATURES[number], capo: number) {
+/** Spell at the attack so a held note keeps its staff position across a change of harmony. */
+function chordNoteNames(bar: TabBar, capo: number) {
+  const names = new Map<TabNote, string>();
+  let harmony: ChordSpec | null = null;
+  let root = '';
+  for (const col of bar.columns) {
+    if (col.chordSpec || col.chordName) {
+      harmony = col.chordSpec ?? parseChordNameToSpec(col.chordName!);
+      if (harmony) {
+        root = writtenChordRoot(col.chordName ?? '', harmony.rootPc) ?? formatChordRoot(harmony.rootPc);
+      }
+    }
+    if (!harmony) continue;
+    for (const note of col.notes) {
+      if (note.dead) continue;
+      const midi = note.midiNote + capo;
+      const member = formatChordMember(midi, harmony, root);
+      if (member) names.set(note, member);
+      // Anticipations and passing notes follow an explicit flat or sharp root.
+      else if (root.length > 1) names.set(note, formatPitchClassName(midi, root[1] === '♭' ? 'flats' : 'sharps'));
+    }
+  }
+  return names;
+}
+
+export function pitchWriter(key: typeof KEY_SIGNATURES[number], capo: number, bar: TabBar) {
   const flats = key.id.includes('b') || key.id === 'F';
   const spell = (midi: number) => formatPitchClassName(midi, flats ? 'flats' : 'sharps');
   const keySigns = new Map(key.pcs.map(pc => [spell(pc)[0], spell(pc).slice(1)]));
   const accidentals = new Map<string, string>();
+  const names = chordNoteNames(bar, capo);
   return (note: TabNote, chord?: readonly TabNote[]) => {
     // Both clefs sound an octave below the written pitch.
     const midi = note.midiNote + capo + 12;
-    const octave = Math.floor(midi / 12) - 1;
-    const name = spell(midi);
+    const name = names.get(note) ?? spell(midi);
+    // Keep a natural and its altered neighbor on separate lines. For a split
+    // ninth (D♭ and D♯), respell the lower note so the melody keeps its name.
+    const flat = name[1] === '♭';
+    const collision = !note.dead && name.length > 1 && chord?.some(other => {
+      if (other.dead || other.midiNote === note.midiNote) return false;
+      const distance = other.midiNote - note.midiNote;
+      if (distance !== (flat ? 1 : -1) && !(flat && distance === 2)) return false;
+      const neighbor = names.get(other) ?? spell(other.midiNote + capo);
+      return neighbor[0] === name[0];
+    });
+    const [letter, sign = ''] = collision ? formatPitchClassName(midi, flat ? 'sharps' : 'flats') : name;
+    // B♯ and C♭ use the written octave of their natural letter.
+    const natural = midi - (sign === '♯' ? 1 : sign === '♭' ? -1 : 0);
+    const octave = Math.floor(natural / 12) - 1;
+    const pitch = letter + (octave < 4 ? ','.repeat(4 - octave) : "'".repeat(octave - 4));
     // Dead notes are unpitched percussive strokes: keep their staff position
     // without printing accidentals or mutating the bar's accidental memory.
     if (note.dead) {
-      const letter = name[0]!;
-      const pitch = letter + (octave < 4 ? ','.repeat(4 - octave) : "'".repeat(octave - 4));
-      return { letter, octave, accidental: '', abc: '!style=x!' + pitch };
+      return { letter: letter!, octave, accidental: '', abc: '!style=x!' + pitch };
     }
-    // A chromatic neighbor and its natural need distinct staff positions.
-    // Keep the key's spelling unless the chord would put both heads on one line.
-    const collision =
-      name.length > 1 && chord?.some(n => !n.dead && n.midiNote === note.midiNote + (flats ? 1 : -1));
-    const [letter, sign = ''] = collision ? formatPitchClassName(midi, flats ? 'sharps' : 'flats') : name;
-    const pitch = letter + (octave < 4 ? ','.repeat(4 - octave) : "'".repeat(octave - 4));
     const previous = accidentals.get(pitch) ?? keySigns.get(letter) ?? '';
     accidentals.set(pitch, sign);
     const accidental = sign === previous ? '' : sign === '♯' ? '^' : sign === '♭' ? '_' : '=';
@@ -381,7 +415,7 @@ export function transcriptionScore({ bars, instrument, capo }: Pick<TabMaterial,
     }
     key = nextKey;
     meter = nextMeter;
-    const pitch = pitchWriter(key, capo);
+    const pitch = pitchWriter(key, capo, bar);
     const groupSize = unit < 8 || beats <= 3 ? 1 : beats % 3 === 0 ? 3 : 2;
     let group = -1;
     for (const event of measureEvents(bar)) {

@@ -14,7 +14,7 @@ const DEGREE_BY_INTERVAL = new Map<number, string>([
   [2, '2'], [5, '4'], [9, '6'],
 ]);
 
-export type QualityGroup = 'Triads' | 'Sevenths' | 'Extensions' | 'Altered';
+export type QualityGroup = 'Triads' | 'Sevenths' | 'Extensions' | 'Altered' | 'Shells';
 
 function quality<Id extends string>(
   id: Id,
@@ -37,17 +37,24 @@ export const CHORD_QUALITIES = [
   quality('aug', 'Augmented', '+', 'Triads', [0, 4, 8], undefined, true),
   quality('sus2', 'Suspended 2', 'sus2', 'Triads', [0, 2, 7], undefined, true),
   quality('sus4', 'Suspended 4', 'sus4', 'Triads', [0, 5, 7], undefined, true),
+  quality('5', 'Power (5th)', '5', 'Triads', [0, 7], undefined, true),
   quality('7', 'Dominant 7', '7', 'Sevenths', [0, 4, 7, 10], [0, 4, 10], true),
   quality('maj7', 'Major 7', 'maj7', 'Sevenths', [0, 4, 7, 11], [0, 4, 11], true),
   quality('m7', 'Minor 7', 'm7', 'Sevenths', [0, 3, 7, 10], [0, 3, 10], true),
   quality('m7b5', 'Half-diminished', 'ø7', 'Sevenths', [0, 3, 6, 10]),
   quality('dim7', 'Diminished 7', 'dim7', 'Sevenths', [0, 3, 6, 9]),
   quality('mMaj7', 'Minor–major 7', 'm(maj7)', 'Sevenths', [0, 3, 7, 11], [0, 3, 11]),
+  quality('maj7#5', 'Major 7 sharp 5', 'maj7(♯5)', 'Sevenths', [0, 4, 8, 11], [0, 4, 8, 11]),
+  quality('maj7b5', 'Major 7 flat 5', 'maj7(♭5)', 'Sevenths', [0, 4, 6, 11], [0, 4, 6, 11]),
+  quality('dimMaj7', 'Diminished major 7', 'dim(maj7)', 'Sevenths', [0, 3, 6, 11], [0, 3, 6, 11]),
   quality('7sus4', 'Dominant 7 sus4', '7sus4', 'Sevenths', [0, 5, 7, 10], [0, 5, 10]),
   quality('6', 'Major 6', '6', 'Extensions', [0, 4, 7, 9], [0, 4, 9]),
   quality('m6', 'Minor 6', 'm6', 'Extensions', [0, 3, 7, 9], [0, 3, 9]),
   quality('add9', 'Add 9', 'add9', 'Extensions', [0, 4, 7, 14], [0, 4, 14], true),
+  quality('madd9', 'Minor add 9', 'm(add9)', 'Extensions', [0, 3, 7, 14], [0, 3, 14]),
   quality('69', 'Six-nine', '6/9', 'Extensions', [0, 4, 7, 9, 14], [0, 4, 9, 14]),
+  quality('m69', 'Minor six-nine', 'm6/9', 'Extensions', [0, 3, 7, 9, 14], [0, 3, 9, 14]),
+  quality('quartal', 'Quartal (4ths)', '4ths', 'Extensions', [0, 5, 10, 15], [0, 5, 10]),
   quality('9', 'Dominant 9', '9', 'Extensions', [0, 4, 7, 10, 14], [0, 4, 10, 14]),
   quality('maj9', 'Major 9', 'maj9', 'Extensions', [0, 4, 7, 11, 14], [0, 4, 11, 14]),
   quality('m9', 'Minor 9', 'm9', 'Extensions', [0, 3, 7, 10, 14], [0, 3, 10, 14]),
@@ -55,6 +62,8 @@ export const CHORD_QUALITIES = [
   quality('9sus4', 'Dominant 9 sus4', '9sus4', 'Extensions', [0, 5, 7, 10, 14], [0, 5, 10, 14]),
   quality('11', 'Dominant 11', '11', 'Extensions', [0, 4, 7, 10, 14, 17], [0, 10, 17]),
   quality('m11', 'Minor 11', 'm11', 'Extensions', [0, 3, 7, 10, 14, 17], [0, 3, 10, 17]),
+  quality('m11b5', 'Minor 11 flat 5', 'm11(♭5)', 'Extensions', [0, 3, 6, 10, 14, 17], [0, 3, 6, 10, 17]),
+  quality('69#11', 'Six-nine sharp 11', '6/9(♯11)', 'Extensions', [0, 4, 7, 9, 14, 18], [0, 4, 9, 18]),
   quality('maj7#11', 'Major 7 sharp 11', 'maj7(♯11)', 'Extensions', [0, 4, 7, 11, 18], [0, 4, 11, 18]),
   quality('maj9#11', 'Major 9 sharp 11', 'maj9(♯11)', 'Extensions', [0, 4, 7, 11, 14, 18], [0, 4, 11, 14, 18]),
   quality('13', 'Dominant 13', '13', 'Extensions', [0, 4, 7, 10, 14, 17, 21], [0, 4, 10, 21]),
@@ -66,10 +75,19 @@ export const CHORD_QUALITIES = [
   quality('7#5', 'Dominant 7 sharp 5', '7(♯5)', 'Altered', [0, 4, 8, 10]),
   quality('7b9', 'Dominant 7 flat 9', '7(♭9)', 'Altered', [0, 4, 7, 10, 13], [0, 4, 10, 13]),
   quality('7#9', 'Dominant 7 sharp 9', '7(♯9)', 'Altered', [0, 4, 7, 10, 15], [0, 4, 10, 15]),
+  quality('7#9b13', 'Dominant 7 sharp 9 flat 13', '7(♯9♭13)', 'Altered', [0, 4, 7, 10, 15, 20], [0, 4, 10, 15, 20]),
   quality('7#11', 'Dominant 7 sharp 11', '7(♯11)', 'Altered', [0, 4, 7, 10, 18], [0, 4, 10, 18]),
+  quality('7b9#11', 'Dominant 7 flat 9 sharp 11', '7(♭9♯11)', 'Altered', [0, 4, 7, 10, 13, 18], [0, 4, 10, 13, 18]),
   quality('7b13', 'Dominant 7 flat 13', '7(♭13)', 'Altered', [0, 4, 7, 10, 20], [0, 4, 10, 20]),
   quality('7b9b13', 'Dominant 7 flat 9 flat 13', '7(♭9♭13)', 'Altered', [0, 4, 7, 10, 13, 20], [0, 4, 10, 13, 20]),
   quality('13b9', 'Dominant 13 flat 9', '13(♭9)', 'Altered', [0, 4, 7, 10, 13, 21], [0, 4, 10, 13, 21]),
+  quality('13#11', 'Dominant 13 sharp 11', '13(♯11)', 'Altered', [0, 4, 7, 10, 14, 18, 21], [0, 4, 10, 18, 21]),
+  quality('13b9#11', 'Dominant 13 flat 9 sharp 11', '13(♭9♯11)', 'Altered', [0, 4, 7, 10, 13, 18, 21], [0, 4, 10, 13, 18, 21]),
+  quality('shell3', 'Major 3rd shell', '(3)', 'Shells', [0, 4]),
+  quality('shellm3', 'Minor 3rd shell', '(♭3)', 'Shells', [0, 3]),
+  quality('shell7', 'Flat 7th shell', '(♭7)', 'Shells', [0, 10]),
+  quality('shellMaj7', 'Major 7th shell', '(7)', 'Shells', [0, 11]),
+  quality('tritone', 'Tritone shell', '(♭5)', 'Shells', [0, 6]),
 ] as const;
 
 export type ChordQualityId = (typeof CHORD_QUALITIES)[number]['id'];
@@ -114,11 +132,13 @@ export function getChordQuality(id: ChordQualityId) {
 
 /** Returns the named degree of a chord tone while preserving compound tensions. */
 export function getChordIntervalLabel(interval: number, quality: ChordQualityId): string | undefined {
-  return interval === 9 && quality === 'dim7' ? '♭♭7' : DEGREE_BY_INTERVAL.get(interval);
+  if (interval === 9 && quality === 'dim7') return '♭♭7';
+  if (interval === 15 && quality === 'quartal') return '♭3';
+  return DEGREE_BY_INTERVAL.get(interval);
 }
 
 export function canOmitRoot(spec: ChordSpec): boolean {
-  return spec.bassPc === undefined && !spec.lower;
+  return spec.bassPc === undefined && !spec.lower && getChordQuality(spec.quality).intervals.length >= 3;
 }
 
 export function validRootPolicy(spec: ChordSpec): boolean {

@@ -246,7 +246,8 @@ describe('sequence voicings', () => {
     const qualities = new Set(rows.map(row => row.chords[2]!.spec.quality));
     expect(qualities.size).toBeGreaterThan(1);
     for (const row of rows) {
-      expect(row.chords.slice(0, 2).map(c => c.spec.quality)).toEqual(['m7b5', '7alt']);
+      expect(['m7b5', 'm11b5']).toContain(row.chords[0]!.spec.quality);
+      expect(row.chords[1]!.spec.quality).toBe('7alt');
       expect(['m7', 'm9', 'm11', 'm13']).toContain(row.chords[2]!.spec.quality);
       expect(row.chords.every(c => isChordShapeValid(c.spec, tuning, { frets: c.frets! }))).toBe(true);
     }

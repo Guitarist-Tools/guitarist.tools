@@ -1,11 +1,13 @@
-import { getChordQuality, type ChordShape, type ChordSpec } from './chordVoicings';
+import { getChordQuality, type ChordShape, type ChordSpec } from './chordCatalog';
 import { CHORD_TONE_CHIPS } from './scaleCatalog';
 import type { GuitarTuningConfig } from './tuning';
 import { getVoicingGroup } from './vSystem';
 
-type VoicingFamily =
+export type VoicingFamilyKind = 'drop2' | 'drop3' | 'shell' | 'quartal';
+
+export type VoicingFamily =
   | { kind: 'shell'; extensions: string[] }
-  | { kind: 'drop2' | 'drop3' };
+  | { kind: 'drop2' | 'drop3' | 'quartal' };
 
 export function identifyVoicingFamilies(
   chord: ChordSpec, tuning: GuitarTuningConfig, frets: ChordShape['frets'],
@@ -36,5 +38,12 @@ export function identifyVoicingFamilies(
   const group = getVoicingGroup(pitches);
   if (group === 2) families.push({ kind: 'drop2' });
   if (group === 4) families.push({ kind: 'drop3' });
+
+  const adjacent = pitches.slice(1).map((midi, i) => midi - pitches[i]!);
+  const isAllFourths = pitches.length >= 3 && adjacent.every((gap) => gap === 5);
+  const isSoWhat = (adjacent.length === 4 && adjacent[0] === 5 && adjacent[1] === 5 && adjacent[2] === 5 && adjacent[3] === 4)
+    || (adjacent.length === 3 && adjacent[0] === 5 && adjacent[1] === 5 && adjacent[2] === 4);
+  if (isAllFourths || isSoWhat) families.push({ kind: 'quartal' });
+
   return families;
 }

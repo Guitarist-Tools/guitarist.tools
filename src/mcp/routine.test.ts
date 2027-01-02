@@ -3,6 +3,7 @@ import { DEFAULT_ADVANCED_HEATMAP } from '../domain/advancedHeatmap';
 import { createLinkedBlock } from '../domain/linkedWorkouts';
 import { resolveWorkspaceMode } from '../domain/modes/specs';
 import { getWorkoutExactDurationMin } from '../domain/routineStats';
+import { newStudy } from '../domain/studies';
 import { createEmptyBar } from '../domain/tabBuilder';
 import type { TabBar } from '../domain/tabModel';
 import { DEFAULT_BASS_TUNING_CONFIG, DEFAULT_GUITAR_TUNING_CONFIG } from '../domain/tuning';
@@ -137,6 +138,32 @@ describe('MCP routine creation', () => {
 });
 
 describe('MCP routine edits', () => {
+  it('pins explicit study tempos even when they equal the current exercise BPM', () => {
+    const study = { ...newStudy('guitar'), title: 'Warmup' };
+    const linked = { type: 'exercise', libraryExerciseId: study.id, durationMin: 3 };
+    const current = prepareMcpRoutine({
+      ...request, blocks: [linked, { ...linked, bpm: study.bpm }, linked],
+    }, { ...context, studies: [study] });
+    expect(current.blocks).toMatchObject([
+      { widget: { tempoMode: 'exercise' } },
+      { widget: { tempoMode: 'custom' } },
+      { widget: { tempoMode: 'exercise' } },
+    ]);
+    const edited = prepareMcpRoutineEdit({
+      routineId: current.id, expectedUpdatedAt: current.updatedAt,
+      blocks: [
+        { blockId: current.blocks[0]!.id, bpm: study.bpm },
+        { blockId: current.blocks[1]!.id, bpm: 94 },
+        { blockId: current.blocks[2]!.id, durationMin: 4 },
+      ],
+    }, current, context);
+    expect(edited.blocks).toMatchObject([
+      { defaultBpm: study.bpm, useBlockTempo: true, widget: { tempoMode: 'custom' } },
+      { defaultBpm: 94, useBlockTempo: true, widget: { tempoMode: 'custom' } },
+      { durationMin: 4, useBlockTempo: false, widget: { tempoMode: 'exercise' } },
+    ]);
+  });
+
   it('updates and reorders existing blocks by ID without reading their original source again', () => {
     const current = prepareMcpRoutine(request, context);
     const [legato, excerpt, song] = current.blocks;

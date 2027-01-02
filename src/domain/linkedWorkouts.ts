@@ -53,9 +53,11 @@ export function createLinkedBlock(
 }
 
 export function createStudyBlock(study: Study, overrides: Partial<WorkoutBlock> = {}): WorkoutBlock {
+  const defaultBpm = overrides.defaultBpm ?? study.bpm;
+  const customTempo = overrides.useBlockTempo ?? (defaultBpm !== study.bpm);
   return applyStudy(createWidgetBlock(studyWidget(study), {
-    ...overrides, defaultBpm: overrides.defaultBpm ?? study.bpm,
-  }), study);
+    ...overrides, defaultBpm,
+  }), study, customTempo ? 'custom' : 'exercise');
 }
 
 export type BuilderPreset = Pick<HighLevelExercisePreset, 'id' | 'label' | 'subtitle' | 'defaultDurationMin'> & {

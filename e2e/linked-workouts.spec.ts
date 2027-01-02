@@ -84,8 +84,10 @@ test('Builder offers Advanced studies, keeps independent timing and can unlink a
   await libDialog.getByRole('button', { name: 'Add Selected (1)', exact: true }).click();
   const block = page.getByRole('listitem').filter({ hasText: 'Harmonic Heatmap' });
   await expect(block.getByText('Linked', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Configure' }).click();
+  await block.getByRole('button', { name: /Override exercise tempo/ }).click();
   const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('checkbox', { name: 'Override exercise tempo' })).not.toBeChecked();
+  await expect(dialog.getByLabel('Default tempo (BPM)')).toBeDisabled();
   await dialog.getByRole('button', { name: 'Unlink' }).click();
   await dialog.getByLabel('Duration (min)').fill('2');
   await dialog.getByLabel('Default tempo (BPM)').fill('94');

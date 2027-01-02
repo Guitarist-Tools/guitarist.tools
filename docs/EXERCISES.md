@@ -40,7 +40,7 @@ A blank exercise starts with no modules, click or count-in. You can save just a 
 - **Tempo ramp** starts at the exercise BPM. Set the increase, the number of bars or loops between increases, and the target BPM. Playback counts in once if enabled, then holds the target when reached. Turn on **Loop** if the exercise ends too soon.
 - In the player, select a step on the ramp before pressing **Play** to start partway through. **Stop** returns to the start. TAB loops use whole bars while ramping.
 - **Normal** sets the sound for regular beats and subdivisions. **Accent** follows it by default. To hear a different sound on accented pulses, choose **Clave Low** for Normal and **African** for Accent. Choose **Same as normal** to link them again.
-- **Click** turns the metronome on or off. The arrow beside it shows or hides the pattern. Changes last for this run. **Reset** restores the original pattern.
+- **Click** turns the metronome on or off. The arrow beside it shows or hides the pattern. **Reset** restores the pattern you started with.
 
 Use **Settings → General → Tempo nudge** to set the ± buttons in BPM or percent on this device. The default is 5 BPM. Nudges, **÷2** and **×2** change the base tempo and keep **Speed** at its current percentage.
 
@@ -116,11 +116,17 @@ Open **Guide Tones Through Changes** for a working example. To build it from scr
 
 Enable **Harmonic Heatmap** before playing to estimate single-note pitch from an input. Review the whole progression or each chord after stopping. A held note contributes time to every chord it crosses. Statistics saves the per-chord summary without audio. Regular practice requires no input.
 
+## Practice in a routine
+
+Linked modular exercises follow the library’s starting BPM. For a slower warm-up, choose **Builder → Configure → Override exercise tempo**. Clear the checkbox to follow the exercise again. Each step keeps its own duration.
+
+Adjust the tempo, click pattern, ramp, count-in, backing or loop during practice. Choose **Save to exercise** to keep those changes in the library. On phones, open **Controls**. The save uses the ramp’s starting BPM and leaves custom step tempos alone. **Log BPM** records practice history separately.
+
 ## Reuse and revisions
 
 - Open **Saved modules → Save As New** inside a module. Select it from **Saved modules** in another exercise.
 - Saving an exercise preserves its arrangement. Saving a new revision of the source leaves existing exercises unchanged. Use **Update from source**, preview, **Apply update**, then save the exercise.
-- Linked workouts follow exercise edits while keeping their own duration and tempo. A running session keeps its starting revision. Deleting an exercise leaves the linked workout playable and keeps its history.
+- A running step keeps its starting revision. Revisit the step to use settings saved during this routine. Deleting an exercise leaves the linked workout playable and keeps its history.
 - **Duplicate** creates an independent exercise and practice history. **Reset** restores a built-in study.
 
 ## TAB passages

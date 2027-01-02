@@ -7,6 +7,7 @@ export interface NumericDraftInputProps {
   readonly max: number;
   readonly fallback: number;
   readonly ariaLabel: string;
+  readonly disabled?: boolean;
   readonly allowDecimal?: boolean;
   readonly className?: string;
   readonly onCommit: (nextValue: number) => void;
@@ -23,6 +24,7 @@ export function NumericDraftInput({
   max,
   fallback,
   ariaLabel,
+  disabled,
   allowDecimal = false,
   className,
   onCommit,
@@ -64,6 +66,7 @@ export function NumericDraftInput({
       autoComplete="off"
       spellCheck={false}
       className={className}
+      disabled={disabled}
       aria-label={ariaLabel}
       value={displayValue}
       onFocus={() => getHandlers().handleFocus()}

@@ -212,6 +212,7 @@ function CountInToggleButton({
 }
 
 export interface MobileStudyControlsPanelProps {
+  readonly exerciseSave?: ReactNode;
   readonly isPlaying: boolean;
   readonly countInBars: number;
   readonly tempoInput?: ReactNode;
@@ -239,6 +240,7 @@ export interface MobileStudyControlsPanelProps {
  * Tabs screen's card-based layout (MobileSpeedCard, tempo strip, Metronome card).
  */
 export const MobileStudyControlsPanel = memo(function MobileStudyControlsPanel({
+  exerciseSave,
   isPlaying,
   countInBars,
   tempoInput,
@@ -303,6 +305,7 @@ export const MobileStudyControlsPanel = memo(function MobileStudyControlsPanel({
           <span>{bpmLog.logged ? t('metronome.logged') : t('metronome.logBpm', { bpm: bpmLog.bpm })}</span>
         </button>
       )}
+      {exerciseSave}
       <CountInToggleButton countInBars={countInBars} onToggleCountIn={onToggleCountIn} fullWidth />
 
       {(mix || metronomePanel) && (

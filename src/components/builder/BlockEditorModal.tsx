@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from 'react';
 import { exerciseTab } from '../../domain/exerciseLibrary';
 import { EXERCISE_LABEL_KEYS } from '../../domain/exercisesCatalog';
 import { formatBlockSummary } from '../../domain/linkedWorkouts';
+import { resolveWorkoutStudy, studyTempoMode } from '../../domain/studyWorkouts';
 import type { InstrumentFamily } from '../../domain/modes/types';
 import type { Subdivision, WorkoutBlock } from '../../domain/types';
 import {
@@ -170,7 +171,11 @@ export function BlockEditorModal({
   const [cuesText, setCuesText] = useState(
     () => (block ? filterBoilerplateSessionBlock(block, t('builder.defaultCue')).cues.join('\n') : ''),
   );
-  const [useBlockTempo, setUseBlockTempo] = useState(Boolean(block?.useBlockTempo));
+  const linkedStudy = useMemo(
+    () => linked && widget.type === 'study' ? resolveWorkoutStudy(widget, data.studies ?? [], t) : undefined,
+    [linked, widget, data.studies, t],
+  );
+  const [tempoOverride, setTempoOverride] = useState<boolean>();
 
   const [tabTuning, setTabTuning] = useState<GuitarTuningConfig>(() =>
     resolveBlockTabTuning(block, data.guitarTuning, effectiveInstrument),
@@ -187,6 +192,12 @@ export function BlockEditorModal({
 
   if (!block) return null;
 
+  const useBlockTempo = tempoOverride ?? (linkedStudy
+    ? studyTempoMode(block, linkedStudy) === 'custom'
+    : Boolean(block.useBlockTempo));
+  const followsStudy = linked && widget.type === 'study' &&
+    (linkedStudy ? !useBlockTempo : widget.tempoMode === 'exercise');
+  const displayedBpm = followsStudy ? linkedStudy?.bpm ?? block.defaultBpm : defaultBpm;
   const snapshot = block.widget?.type === 'exercise' ? block.widget : undefined;
   const handleWidgetTypeChange = (nextType: ExerciseWidgetType) => {
     if (nextType === 'study') {
@@ -275,6 +286,12 @@ export function BlockEditorModal({
     );
     const savedTitle = title.trim() || block.title;
     let normalizedWidget = widget;
+    let savedUseBlockTempo = block.useBlockTempo;
+    if (widget.type === 'tab' || widget.type === 'song') savedUseBlockTempo = useBlockTempo;
+    if (widget.type === 'study' && (linkedStudy || !linked || clampedBpm !== block.defaultBpm)) {
+      savedUseBlockTempo = !followsStudy;
+      normalizedWidget = { ...widget, tempoMode: followsStudy ? 'exercise' : 'custom' };
+    }
     if (widget.type === 'gallop') normalizedWidget = { ...widget, bpm: clampedBpm };
     if (widget.type === 'exercise' && !linked) {
       normalizedWidget = {
@@ -302,11 +319,8 @@ export function BlockEditorModal({
       subtitle: savedSubtitle,
       category: WIDGET_META_MAP[normalizedWidget.type].defaultCategory,
       durationMin: clampedDuration,
-      defaultBpm: clampedBpm,
-      useBlockTempo:
-        normalizedWidget.type === 'tab' || normalizedWidget.type === 'song'
-          ? useBlockTempo
-          : block.useBlockTempo,
+      defaultBpm: followsStudy ? displayedBpm : clampedBpm,
+      useBlockTempo: savedUseBlockTempo,
       subdivision,
       mode: normalizedWidget.type === 'caged' ? 'caged-stepper' : 'timer',
       widget: normalizedWidget,
@@ -364,19 +378,24 @@ export function BlockEditorModal({
       {linked ? (
         <div className={styles.cagedBox}>
           <div className={styles.cagedHeaderRow}>
-            <strong>{formatBlockSummary(block, t)}</strong>
+            <strong>{formatBlockSummary({ ...block, defaultBpm: displayedBpm }, t)}</strong>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
               {onEditLinkedExercise && (
                 <Button size="sm" variant="secondary" icon="edit" onClick={() => onEditLinkedExercise(block)}>
                   {t('builder.editExercise')}
                 </Button>
               )}
-              <Button size="sm" icon="link_off" onClick={() => setLinked(false)}>
+              <Button size="sm" icon="link_off" onClick={() => {
+                if (followsStudy) setDefaultBpm(displayedBpm);
+                setLinked(false);
+              }}>
                 {t('builder.unlink')}
               </Button>
             </div>
           </div>
-          <p className={styles.sectionSub}>{t('builder.linkedHint')}</p>
+          <p className={styles.sectionSub}>
+            {t(widget.type === 'study' ? 'builder.linkedStudyHint' : 'builder.linkedHint')}
+          </p>
         </div>
       ) : (
         <div className={styles.gridTwo}>
@@ -428,7 +447,8 @@ export function BlockEditorModal({
         <label className={styles.field}>
           <span>{t('builder.tempo')}</span>
           <NumericDraftInput
-            value={defaultBpm}
+            value={displayedBpm}
+            disabled={followsStudy}
             min={minBpm}
             max={maxBpm}
             fallback={120}
@@ -453,6 +473,13 @@ export function BlockEditorModal({
         )}
       </div>
 
+      {linkedStudy && (
+        <label className={styles.checkboxLabel}>
+          <input type="checkbox" checked={useBlockTempo} onChange={(event) => setTempoOverride(event.target.checked)} />
+          <span>{t('builder.overrideExerciseTempo')}</span>
+        </label>
+      )}
+
       {!linked && (
         <>
           <WidgetConfigFields
@@ -471,7 +498,7 @@ export function BlockEditorModal({
                 <input
                   type="checkbox"
                   checked={useBlockTempo}
-                  onChange={(e) => setUseBlockTempo(e.target.checked)}
+                  onChange={(e) => setTempoOverride(e.target.checked)}
                 />
                 <span>
                   {t(widget.type === 'tab' ? 'builder.overrideTabTempo' : 'builder.overrideSongSpeed')}

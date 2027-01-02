@@ -43,6 +43,7 @@ import styles from './Study.module.css';
 import { StudyMetronome } from './StudyMetronome';
 import { StudyRampControls } from './StudyRampControls';
 import { StudyTabScoreCard } from './StudyTabScoreCard';
+import { useRoutineStudySave } from './useRoutineStudySave';
 import { StudyTempo, StudyTempoReadout } from './StudyTempo';
 import type { StudyTempoPresetConfig } from './StudySpeedControl';
 import { MobileStudyControlsPanel, StudyContextActions, StudyReaderActions, StudyTempoTray, StudyToolbar } from './StudyToolbar';
@@ -102,6 +103,8 @@ interface Props {
   showNotes?: boolean;
   shortcutScope?: 'study' | 'player';
   onEdit?: () => void;
+  /** Only linked exercises in a routine can publish their practice settings. */
+  onExerciseSaved?: (study: Study) => void;
   onPlayingChange?: (study?: Study) => void;
   onRunningChange?: (running: boolean) => void;
   onCreateExercise?: (range: StudyRange) => void;
@@ -185,7 +188,7 @@ function SongPreviewCard({ song }: { song: NonNullable<Study['song']> }) {
   );
 }
 
-function StudyTransport({ controlsRef, study: source, bpm, workoutContext, preview, editing, showNotes, shortcutScope, onEdit, onPlayingChange, onRunningChange, onMetronomeChange, onCreateExercise, readerTabId, tabPracticeId, tabPracticeTrackId, useBlockTempo, scoreViewTabId, activitySource }: Props) {
+function StudyTransport({ controlsRef, study: source, bpm, workoutContext, preview, editing, showNotes, shortcutScope, onEdit, onExerciseSaved, onPlayingChange, onRunningChange, onMetronomeChange, onCreateExercise, readerTabId, tabPracticeId, tabPracticeTrackId, useBlockTempo, scoreViewTabId, activitySource }: Props) {
   const { t } = useI18n();
   const { data, logBpm, setTabPractice, updateExercisePrefs } = usePractice();
   const { chartView } = data.exercisePrefs.chords;
@@ -405,6 +408,12 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const looping = practiceSettings?.loop ?? loop ?? study.loop;
   const countInBars = practiceSettings?.countIn ??
     (countInOverride?.base === source.countIn ? countInOverride.bars : source.countIn);
+  const exerciseSettings = useMemo(() => ({
+    bpm: ramp?.startBpm ?? override ?? referenceBpm,
+    metronome: ramp === metronome.ramp ? metronome : { ...metronome, ramp },
+    click, backing, loop: looping, countIn: countInBars,
+  }), [ramp, override, referenceBpm, metronome, click, backing, looping, countInBars]);
+  const exerciseSave = useRoutineStudySave(source, defaultPattern, bpm, exerciseSettings, onExerciseSaved);
   const globalCountInOnLoopDefault = data.exercisePrefs?.tabPlayer?.countInOnLoopDefault ?? true;
   const persistedCountInOnLoop = practiceTabId
     ? practiceSettings?.countInOnLoop
@@ -1483,6 +1492,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
                     >
                       <MobileStudyControlsPanel
                         isPlaying={isPlaying}
+                        exerciseSave={exerciseSave}
                         countInBars={countInBars}
                         tempoInput={tempoInput}
                         tempoPresets={tempoPresets}
@@ -1525,10 +1535,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
                   {toolbarElement}
                   <div className={toolbarStyles.inlineStatus}>{statusStripContent}</div>
                 </div>
-                {(tempoTrayElement || desktopReaderSecondary) && (
+                {(tempoTrayElement || desktopReaderSecondary || exerciseSave) && (
                   <div className={toolbarStyles.secondaryRow}>
                     {tempoTrayElement}
                     {desktopReaderSecondary}
+                    {exerciseSave}
                   </div>
                 )}
                 {(Boolean(study.harmony && !editing) ||

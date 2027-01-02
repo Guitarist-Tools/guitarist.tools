@@ -762,12 +762,16 @@ export default function WorkoutsPage() {
                               <span className={styles.blkTitle}>{blk.title}</span>
                               <Badge tone="accent">{getWidgetBadgeLabel(widget, blk, t)}</Badge>
                               {blk.libraryExerciseId && (
-                                <Badge title={t('builder.linkedHint')}>{t('builder.linked')}</Badge>
+                                <Badge title={t(widget.type === 'study' ? 'builder.linkedStudyHint' : 'builder.linkedHint')}>
+                                  {t('builder.linked')}
+                                </Badge>
                               )}
                             </div>
-                            <div className={`${styles.paletteMeta} mono-tabular`}>
-                              {formatBlockSummary(blk, t)}
-                            </div>
+                            {widget.type !== 'study' && (
+                              <div className={`${styles.paletteMeta} mono-tabular`}>
+                                {formatBlockSummary(blk, t)}
+                              </div>
+                            )}
                             <div className={styles.blkQuickRow}>
                               <label className={styles.miniInput}>
                                 <span>{t('common.min')}</span>
@@ -972,6 +976,16 @@ export default function WorkoutsPage() {
                                     </>
                                   );
                                 })()
+                              ) : widget.type === 'study' && blk.libraryExerciseId && widget.tempoMode === 'exercise' ? (
+                                <Button
+                                  size="sm"
+                                  icon="tune"
+                                  title={t('builder.linkedStudyHint')}
+                                  aria-label={`${blk.defaultBpm} BPM · ${t('builder.linked')} · ${t('builder.overrideExerciseTempo')} · ${blk.title}`}
+                                  onClick={() => setEditingBlock(blk)}
+                                >
+                                  {blk.defaultBpm} BPM · {t('builder.linked')}
+                                </Button>
                               ) : (
                                 <label className={styles.miniInput}>
                                   <span>BPM</span>
@@ -989,16 +1003,16 @@ export default function WorkoutsPage() {
                                     }
                                     fallback={120}
                                     ariaLabel={`BPM · ${blk.title}`}
-                                    onCommit={(nextBpm) =>
-                                      updateBlock({
-                                        ...blk,
-                                        defaultBpm: nextBpm,
-                                        widget:
-                                          widget.type === 'gallop'
-                                            ? { ...widget, bpm: nextBpm }
-                                            : blk.widget,
-                                      })
-                                    }
+                                    onCommit={(defaultBpm) => {
+                                      const updated = { ...blk, defaultBpm };
+                                      if (widget.type === 'study') {
+                                        updated.widget = { ...widget, tempoMode: 'custom' };
+                                        updated.useBlockTempo = true;
+                                      } else if (widget.type === 'gallop') {
+                                        updated.widget = { ...widget, bpm: defaultBpm };
+                                      }
+                                      updateBlock(updated);
+                                    }}
                                   />
                                 </label>
                               )}

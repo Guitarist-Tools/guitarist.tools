@@ -308,6 +308,8 @@ function editBlock(
       throw new Error(`${exerciseId} does not use a tempo setting.`);
     } else if (widget.type === 'gallop') {
       widget = { ...widget, bpm };
+    } else if (widget.type === 'study') {
+      widget = { ...widget, tempoMode: 'custom' };
     }
   }
 

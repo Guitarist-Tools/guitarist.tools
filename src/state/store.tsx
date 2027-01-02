@@ -1063,11 +1063,14 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         delete rest[stamped.id];
         nextDeleted = Object.keys(rest).length > 0 ? rest : undefined;
       }
-      return {
+      const next = {
         ...prev,
         customWorkouts,
         ...(nextDeleted !== prev.deletedWorkoutIds ? { deletedWorkoutIds: nextDeleted } : {}),
       };
+      // A library revision may have arrived while the Builder dialog was open.
+      return stamped.blocks.some(block => block.libraryExerciseId && block.widget?.type === 'study')
+        ? refreshStudyWorkouts(next) : next;
     });
   }, []);
 
@@ -1156,11 +1159,18 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Only acknowledge an explicit save once its immutable revisions are durable.
-  const saveStudies = useCallback(async (records: StudyLibrary, organization?: OrganizationChange) => {
+  const saveStudies = useCallback(async (
+    records: StudyLibrary, organization?: OrganizationChange, expectedHead?: string | null,
+  ) => {
     const incoming = normalizeStudies(records);
     if (!desktopReadyRef.current || !incoming.length || incoming.length !== records.length) return false;
     const now = Date.now();
     const apply = (prev: PracticeData) => {
+      // A session can outlive a library edit. Check again inside the serialized write.
+      if (expectedHead !== undefined && (incoming.length !== 1 ||
+        (prev.studies?.find(row => row.id === incoming[0]!.id)?.revision ?? null) !== expectedHead)) {
+        throw new Error('Exercise revision changed.');
+      }
       const next = mergePracticeStudies(prev, incoming);
       if (organization?.action === 'purge' && next.studies?.find(row => row.id === organization.id)?.value !== null) {
         throw new Error('Study deletion was superseded.');

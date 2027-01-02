@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createStudyBlock } from '../../domain/linkedWorkouts';
 import { resolveWorkspaceMode } from '../../domain/modes/specs';
+import { studyCollection } from '../../domain/studies';
 import { createBlankTabDocument, setFretAtCursor, type CustomTabDocument } from '../../domain/tabBuilder';
 import { addTrackToDocument, selectActiveTrack, updateActiveTrackBars } from '../../domain/tabTracks';
 import { DEFAULT_BASS_TUNING_CONFIG, DEFAULT_GUITAR_TUNING_CONFIG, GUITAR_TUNING_PRESETS } from '../../domain/tuning';
@@ -51,12 +53,14 @@ const tabLibMocks = {
 const toastMocks = {
   showAppToast: vi.fn(),
 };
+const upsertCustomWorkout = vi.fn();
 
 vi.mock('react', async () => {
   const actual = await vi.importActual<typeof import('react')>('react');
   return {
     ...actual,
     memo: <T,>(c: T) => c,
+    useId: () => 'add-to-workout',
     useRef: <T,>(init: T) => {
       const idx = rt.index++;
       if (!(idx in rt.slots)) rt.slots[idx] = { current: init };
@@ -94,8 +98,10 @@ vi.mock('../../i18n/useI18n', () => ({
 }));
 
 vi.mock('../../state/store', () => ({
-  usePractice: () => ({ data: createInitialPracticeData() }),
+  usePractice: () => ({ data: createInitialPracticeData(), upsertCustomWorkout }),
 }));
+
+vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
 
 vi.mock('../../state/useWorkspaceMode', () => ({
   useWorkspaceMode: () => resolveWorkspaceMode({ instrument: 'guitar', profile: 'classic' }),
@@ -137,6 +143,7 @@ vi.mock('../ui/Primitives', () => ({
   }),
 }));
 
+import { AddToWorkoutDialog } from './AddToWorkoutDialog';
 import { BlockEditorModal } from './BlockEditorModal';
 import { TabBuilderEditor } from '../tabBuilder/TabBuilderEditor';
 import { TabTuningControl } from '../tabs/TabTuningControl';
@@ -193,6 +200,60 @@ function makeTimerBlock(): WorkoutBlock {
     widget: { type: 'timer' },
   };
 }
+
+describe('Linked exercise tempo', () => {
+  const study = studyCollection('guitar', key => en[key])[0]!;
+
+  beforeEach(() => {
+    resetRuntime();
+    upsertCustomWorkout.mockReset();
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([false, true])('adds a step with tempo override set to %s', (override) => {
+    const props = { study, onClose: vi.fn() };
+    const render = () => collectElements(renderComponent(AddToWorkoutDialog, props));
+    const checkbox = render().find(el => el.props.type === 'checkbox')!;
+    expect(checkbox.props.checked).toBe(false);
+    if (override) (checkbox.props.onChange as (event: unknown) => void)({ target: { checked: true } });
+    const elements = render();
+    expect(elements.find(el => el.props.name === 'tempo')?.props.disabled).toBe(!override);
+    const form = elements.find(el => el.type === 'form')!;
+    vi.stubGlobal('FormData', Map);
+    (form.props.onSubmit as (event: unknown) => void)({
+      preventDefault: vi.fn(),
+      currentTarget: [['duration', '7'], ...(override ? [['tempo', '123']] : [])],
+    });
+    expect(upsertCustomWorkout.mock.lastCall?.[0].blocks.at(-1)).toMatchObject({
+      defaultBpm: override ? 123 : study.bpm,
+      durationMin: 7,
+      useBlockTempo: override,
+      widget: { tempoMode: override ? 'custom' : 'exercise' },
+    });
+  });
+
+  it.each([false, true])('toggles a configured override from %s without changing the link', (override) => {
+    const block = createStudyBlock(study, { useBlockTempo: override, defaultBpm: override ? 132 : study.bpm });
+    const props = { block, onClose: vi.fn(), onSave: vi.fn() };
+    const render = () => collectElements(renderComponent(BlockEditorModal, props));
+    const checkbox = render().find(el => el.props.type === 'checkbox')!;
+    expect(checkbox.props.checked).toBe(override);
+    (checkbox.props.onChange as (event: unknown) => void)({ target: { checked: !override } });
+    const tempo = render().find(el => el.props.ariaLabel === en['builder.tempo'])!;
+    expect(tempo.props.disabled).toBe(override);
+    expect(tempo.props.value).toBe(study.bpm);
+    if (!override) (tempo.props.onCommit as (bpm: number) => void)(123);
+    const save = render().find(el => el.props.children === en['common.save'])!;
+    (save.props.onClick as () => void)();
+    expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({
+      libraryExerciseId: study.id,
+      defaultBpm: override ? study.bpm : 123,
+      useBlockTempo: !override,
+      widget: expect.objectContaining({ tempoMode: override ? 'exercise' : 'custom' }),
+    }));
+  });
+});
 
 describe('BlockEditorModal Save to Library (AUD-034)', () => {
   beforeEach(() => {

@@ -38,6 +38,12 @@
     font-weight: var(--weight-medium);
   }
 
+  .field input:disabled {
+    background-color: var(--surface-sunken);
+    color: var(--text-secondary);
+    cursor: not-allowed;
+  }
+
   .cuesTextarea {
     field-sizing: content;
     min-block-size: 5.25rem;

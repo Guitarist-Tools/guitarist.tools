@@ -20,7 +20,7 @@ import { resolveWorkspaceMode } from './modes/specs';
 import { createWidgetBlock, getHeatmapSettings } from './routineWidgets';
 import { legacyScaleToHarmonicSelection, type HarmonicSelection } from './scaleCatalog';
 import { deleteStudy, getStudies, newStudy, reviseStudy } from './studies';
-import { resolveWorkoutStudy } from './studyWorkouts';
+import { refreshStudyWorkouts, resolveWorkoutStudy, studyWidget } from './studyWorkouts';
 import { filterWorkoutsByInstrument, resolveActiveTodayWorkout } from './todayWorkout';
 import type { ScaleType } from './types';
 
@@ -213,6 +213,92 @@ describe('workout links to the exercise library', () => {
     });
     if (block.widget?.type !== 'study') throw new Error('Expected a pinned study');
     expect(resolveWorkoutStudy(block.widget, copy.data.studies!, t)?.scale?.settings).toEqual(settings);
+  });
+
+  it('follows exercise BPM across edits and resets unless the step has its own tempo', () => {
+    const mode = resolveWorkspaceMode({ instrument: 'guitar', profile: 'advanced' });
+    const original = getStudies([], mode, t).find((s) => s.id === 'study-guitar-guide')!;
+    const blocks = [
+      createStudyBlock(original),
+      createStudyBlock(original, { defaultBpm: original.bpm }),
+      createStudyBlock(original, { defaultBpm: 53, useBlockTempo: false }),
+      createStudyBlock(original, { defaultBpm: original.bpm, useBlockTempo: true }),
+      createStudyBlock(original, { defaultBpm: 54 }),
+    ].map(block => ({ ...block, durationMin: 3, updatedAt: updatedAtIso }));
+    expect(blocks[2]?.defaultBpm).toBe(original.bpm);
+    const data = { ...createInitialPracticeData(),
+      customWorkouts: [{ ...createBlankRoutine('guitar', 'Set'), blocks }] };
+    const edit = reviseStudy({ ...original, bpm: 121 });
+    const edited = mergePracticeStudies(data, [edit]);
+    const linked = edited.customWorkouts[0]!.blocks;
+    expect(linked.map(b => b.defaultBpm)).toEqual([121, 121, 121, original.bpm, 54]);
+    linked.forEach((block, index) => expect(block).toMatchObject({
+      durationMin: 3, updatedAt: updatedAtIso, useBlockTempo: index >= 3,
+      widget: { revision: edit.revision, tempoMode: index >= 3 ? 'custom' : 'exercise' },
+    }));
+    expect(refreshStudyWorkouts(edited)).toBe(edited);
+    const reset = mergePracticeStudies(edited, [deleteStudy(original.id, [edit])]);
+    expect(reset.customWorkouts[0]!.blocks).toEqual(blocks);
+  });
+
+  it('infers legacy overrides from the pinned revision before applying a newer synced study', () => {
+    const first = reviseStudy({ ...newStudy('guitar'), title: 'Pulse', bpm: 75 });
+    const original = first.value;
+    if (original?.kind !== 'study') throw new Error('Missing study');
+    const legacy = (bpm: number) => ({
+      ...createStudyBlock(original), widget: studyWidget(original), defaultBpm: bpm, useBlockTempo: true,
+    });
+    const blocks = [
+      legacy(75),
+      legacy(95),
+      { ...legacy(75), widget: { ...studyWidget(original), revision: 'missing' } },
+      { ...legacy(75), libraryExerciseId: undefined },
+    ];
+    const data = { ...createInitialPracticeData(), studies: [first],
+      customWorkouts: [{ ...createBlankRoutine('guitar', 'Set'), blocks }] };
+    const edit = reviseStudy({ ...original, bpm: 95 }, [first]);
+    const edited = mergePracticeStudies(data, [edit]);
+    const restored = parseBackup(serializeBackup(edited), createInitialPracticeData());
+    if (!restored.ok) throw new Error(restored.error);
+    const next = reviseStudy({ ...original, bpm: 110 }, [edit, first]);
+    const linked = mergePracticeStudies(restored.data, [next]).customWorkouts[0]!.blocks;
+    expect(linked.map(b => b.defaultBpm)).toEqual([110, 95, 75, 75]);
+    expect(linked[3]).toEqual(blocks[3]);
+  });
+
+  it('migrates legacy tempo modes even when the revision has not changed', () => {
+    const mode = resolveWorkspaceMode({ instrument: 'guitar', profile: 'advanced' });
+    const study = getStudies([], mode, t)[0]!;
+    const blocks = [study.bpm, study.bpm + 1].map(defaultBpm => ({
+      ...createStudyBlock(study), defaultBpm, widget: studyWidget(study), useBlockTempo: true,
+    }));
+    const data = { ...createInitialPracticeData(),
+      customWorkouts: [{ ...createBlankRoutine('guitar', 'Set'), blocks }] };
+    const migrated = refreshStudyWorkouts(data);
+    expect(migrated.customWorkouts[0]!.blocks).toMatchObject([
+      { useBlockTempo: false, widget: { tempoMode: 'exercise' } },
+      { useBlockTempo: true, widget: { tempoMode: 'custom' } },
+    ]);
+    expect(refreshStudyWorkouts(migrated)).toBe(migrated);
+  });
+
+  it('repairs stale inherited BPM and freezes the last playable tempo when deleted', () => {
+    const first = reviseStudy({ ...newStudy('guitar'), title: 'Pulse', bpm: 75 });
+    if (first.value?.kind !== 'study') throw new Error('Missing study');
+    const block = { ...createStudyBlock(first.value), defaultBpm: 60 };
+    const data = { ...createInitialPracticeData(), studies: [first],
+      customWorkouts: [{ ...createBlankRoutine('guitar', 'Set'), blocks: [block] }] };
+    expect(refreshStudyWorkouts(data).customWorkouts[0]!.blocks[0]?.defaultBpm).toBe(75);
+    const edited = reviseStudy({ ...first.value, bpm: 90 }, [first]);
+    const removed = deleteStudy(first.id, [edited, first]);
+    const deleted = mergePracticeStudies(data, [edited, removed]);
+    const detached = deleted.customWorkouts[0]!.blocks[0]!;
+    expect(detached.libraryExerciseId).toBeUndefined();
+    expect(detached).toMatchObject({
+      defaultBpm: 90, useBlockTempo: true, widget: { revision: edited.revision, tempoMode: 'custom' },
+    });
+    const restored = reviseStudy({ ...first.value, bpm: 120 }, [removed, edited, first]);
+    expect(mergePracticeStudies(deleted, [restored]).customWorkouts[0]!.blocks[0]).toBe(detached);
   });
 
   it('pins the active revision while later sessions follow edits and resets with local timing', () => {

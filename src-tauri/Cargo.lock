@@ -1615,7 +1615,7 @@ dependencies = [
 
 [[package]]
 name = "guitarist-tools-desktop"
-version = "2.49.3"
+version = "2.50.0"
 dependencies = [
  "apple-native-keyring-store",
  "axum",

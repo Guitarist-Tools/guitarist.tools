@@ -988,9 +988,9 @@ fn solve_chord_voicings_tool(
                         "type": "object",
                         "additionalProperties": false,
                         "properties": {
-                            "chord": {"type": "string", "description": "Chord symbol such as Bbmaj7, Dm/F, or D over Cshell7."},
+                            "chord": {"type": "string", "maxLength": 128, "description": "Chord symbol such as Bbmaj7, Dm/F, or D over Cshell7."},
                             "spec": chord_spec_schema,
-                            "topNote": {"type": "string", "description": "Exact melody note with octave, e.g. F#5 or Bb4."},
+                            "topNote": {"type": "string", "maxLength": 32, "description": "Exact melody note with octave, e.g. F#5 or Bb4."},
                             "topMidi": {"type": "integer", "minimum": 0, "maximum": 127},
                             "followNotes": follow_notes_schema,
                             "autoExtend": {"type": "boolean"},
@@ -1037,7 +1037,7 @@ fn solve_chord_voicings_tool(
 fn theory_tools() -> [Tool; 3] {
     let note_or_midi = json!({
         "anyOf": [
-            {"type": "string"},
+            {"type": "string", "maxLength": 32},
             {"type": "integer", "minimum": 0, "maximum": 127}
         ]
     });
@@ -1084,11 +1084,11 @@ fn theory_tools() -> [Tool; 3] {
             json!({
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "Chord symbol such as Bbmaj7, Dm/F, or D over E(♭5), or quality name or ID."},
-                    "root": {"type": "string", "description": "Explicit root such as C# or Bb."},
-                    "quality": {"type": "string", "description": "Quality name or ID."},
+                    "query": {"type": "string", "maxLength": 128, "description": "Chord symbol such as Bbmaj7, Dm/F, or D over E(♭5), or quality name or ID."},
+                    "root": {"type": "string", "maxLength": 32, "description": "Explicit root such as C# or Bb."},
+                    "quality": {"type": "string", "maxLength": 128, "description": "Quality name or ID."},
                     "inversion": {"type": "integer", "minimum": 0, "maximum": 6, "description": "Zero is root position. Specify bass or inversion."},
-                    "bass": {"type": "string", "description": "Explicit bass note. Specify bass or inversion."},
+                    "bass": {"type": "string", "maxLength": 32, "description": "Explicit bass note. Specify bass or inversion."},
                     "spacing": {"type": "string", "enum": ["any", "close", "spread"]},
                     "rootless": {"type": "boolean"},
                     "lower": {
@@ -1096,11 +1096,11 @@ fn theory_tools() -> [Tool; 3] {
                         "required": ["root", "quality"],
                         "additionalProperties": false,
                         "properties": {
-                            "root": {"type": "string"},
-                            "quality": {"type": "string"}
+                            "root": {"type": "string", "maxLength": 32},
+                            "quality": {"type": "string", "maxLength": 128}
                         }
                     },
-                    "topNote": {"type": "string", "description": "Exact melody note with octave, e.g. F#5 or Bb4."},
+                    "topNote": {"type": "string", "maxLength": 32, "description": "Exact melody note with octave, e.g. F#5 or Bb4."},
                     "topMidi": {"type": "integer", "minimum": 0, "maximum": 127},
                     "followNotes": follow_notes_schema,
                     "fretRange": fret_range_schema,

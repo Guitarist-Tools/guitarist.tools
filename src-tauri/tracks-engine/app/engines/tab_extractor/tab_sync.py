@@ -9,7 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
+import math
+import os
 from pathlib import Path
+import tempfile
 from typing import Any
 
 import numpy as np
@@ -164,13 +167,62 @@ def extract_audio_sync_features(
     return np.vstack([chroma_norm * 0.90, activity[None, :] * 0.45]).astype(np.float32)
 
 
+def _safe_bpm(value: Any, fallback: float = 120.0) -> float:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return fallback
+    if not math.isfinite(parsed):
+        return fallback
+    return max(35.0, min(320.0, parsed))
+
+
+def _safe_repeat_end(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(parsed) or parsed < 2:
+        return None
+    return min(99, int(parsed))
+
+
+def _safe_steps_per_bar(value: Any) -> int:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return 8
+    if not math.isfinite(parsed):
+        return 8
+    return max(1, min(4096, int(parsed)))
+
+
+def _write_cache_atomic(cache_path: Path, payload: dict[str, Any], max_entries: int = 32) -> None:
+    if len(payload) > max_entries:
+        keys = list(payload.keys())[-max_entries:]
+        payload = {k: payload[k] for k in keys}
+    fd, tmp_name = tempfile.mkstemp(prefix=".tab_sync_cache_", suffix=".tmp", dir=str(cache_path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2)
+        os.replace(tmp_name, cache_path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 def synthesize_tab_sync_features(
     bars: list[dict[str, Any]],
     default_bpm: float = 120.0,
     fps: float = SYNC_FPS,
 ) -> tuple[np.ndarray, list[tuple[int, int]]]:
     """Render TabBar[] into a frame-level (13, T_tab) matrix for beat-free fallback DTW."""
-    current_bpm = max(35.0, min(320.0, float(default_bpm or 120.0)))
+    current_bpm = _safe_bpm(default_bpm, 120.0)
     bar_spans: list[tuple[int, int]] = []
     chroma_blocks: list[np.ndarray] = []
     activity_blocks: list[np.ndarray] = []
@@ -178,9 +230,11 @@ def synthesize_tab_sync_features(
 
     for bar in bars:
         raw_bpm = bar.get("bpm")
-        if raw_bpm is not None and float(raw_bpm) >= 35.0:
-            current_bpm = max(35.0, min(320.0, float(raw_bpm)))
-        steps_per_bar = max(1, int(bar.get("stepsPerBar") or 8))
+        if raw_bpm is not None:
+            cand_bpm = _safe_bpm(raw_bpm, 0.0)
+            if cand_bpm >= 35.0:
+                current_bpm = cand_bpm
+        steps_per_bar = _safe_steps_per_bar(bar.get("stepsPerBar") or 8)
         n_frames = max(2, int(round(bar_duration_sec(bar, current_bpm) * fps)))
         bar_chroma = np.zeros((12, n_frames), dtype=np.float32)
         bar_act = np.zeros(n_frames, dtype=np.float32)
@@ -261,13 +315,23 @@ def align_features_with_dtw(
     cost = (both_act * (1.0 - np.clip(t_u.T @ a_u, 0.0, 1.0))) + (both_sil * 0.08) + ((1.0 - both_act - both_sil) * 1.15)
 
     use_subseq = n_audio >= int(n_tab * 1.02)
-    _, wp = librosa.sequence.dtw(
-        C=cost.astype(np.float64),
-        step_sizes_sigma=np.array([[1, 1], [1, 2], [2, 1]], dtype=np.int32),
-        weights_mul=np.array([1.0, 2.25, 2.25], dtype=np.float64),
-        subseq=use_subseq,
-        backtrack=True,
-    )
+    if n_tab - 1 > 2 * max(0, n_audio - 1):
+        step_sizes = np.array([[1, 1], [1, 0], [0, 1]], dtype=np.int32)
+        weights = np.array([1.0, 1.5, 1.5], dtype=np.float64)
+        use_subseq = False
+    else:
+        step_sizes = np.array([[1, 1], [1, 2], [2, 1]], dtype=np.int32)
+        weights = np.array([1.0, 2.25, 2.25], dtype=np.float64)
+    try:
+        _, wp = librosa.sequence.dtw(
+            C=cost.astype(np.float64),
+            step_sizes_sigma=step_sizes,
+            weights_mul=weights,
+            subseq=use_subseq,
+            backtrack=True,
+        )
+    except Exception:
+        return (), 0.0
     path = wp[::-1]
     tab_idx, aud_idx = path[:, 0], path[:, 1]
     tab_to_aud = np.zeros(n_tab, dtype=np.float64)
@@ -361,8 +425,8 @@ def expand_tab_playback_order(bars: list[dict[str, Any]], max_bars: int = 4096) 
         for k in range(i, n_written):
             if k > i and bars[k].get("repeatStart"):
                 break
-            rep_end = bars[k].get("repeatEnd")
-            if rep_end is not None and int(rep_end) >= 2:
+            rep_end = _safe_repeat_end(bars[k].get("repeatEnd"))
+            if rep_end is not None:
                 upcoming_end = k
                 break
 
@@ -384,11 +448,11 @@ def expand_tab_playback_order(bars: list[dict[str, Any]], max_bars: int = 4096) 
                 i = coda
                 continue
 
-        rep_end = bar.get("repeatEnd")
-        if rep_end is not None and int(rep_end) >= 2:
+        rep_end = _safe_repeat_end(bar.get("repeatEnd"))
+        if rep_end is not None:
             completed = pass_count_by_end.get(i, 0) + 1
             pass_count_by_end[i] = completed
-            if completed < int(rep_end):
+            if completed < rep_end:
                 i = repeat_anchor
                 continue
             repeat_anchor = i + 1
@@ -411,11 +475,14 @@ def _bars_in_playback_order(
     bars: list[dict[str, Any]], order: list[int], default_bpm: float,
 ) -> list[dict[str, Any]]:
     """Resolve inherited tempos before a repeat can carry a later tempo back to its start."""
-    bpm = max(35.0, min(320.0, float(default_bpm or 120.0)))
+    bpm = _safe_bpm(default_bpm, 120.0)
     written = []
     for bar in bars:
-        if float(bar.get("bpm") or 0) >= 35.0:
-            bpm = min(320.0, float(bar["bpm"]))
+        raw_bpm = bar.get("bpm")
+        if raw_bpm is not None:
+            cand_bpm = _safe_bpm(raw_bpm, 0.0)
+            if cand_bpm >= 35.0:
+                bpm = cand_bpm
         written.append({**bar, "bpm": bpm})
     return [written[i] for i in order]
 
@@ -551,6 +618,18 @@ def sync_tab_to_track_dir(
 
     y_primary, _ = librosa.load(str(primary_path), sr=HSMM_SR, mono=True)
     audio_dur = float(len(y_primary)) / HSMM_SR
+    if not math.isfinite(audio_dur) or audio_dur <= 0.0:
+        return TabSyncResult(
+            strategy="empty_audio",
+            stem_used=stem_used,
+            confidence=0.0,
+            offset_sec=0.0,
+            audio_duration_sec=0.0,
+            bars=(),
+            tuning_cents=0.0,
+            tab_bars_count=len(expanded_order),
+            alignment_warnings=("Audio track is empty; skipped tab synchronization.",),
+        )
 
     if resolved_instrument == "bass":
         if stem_used in ("normalized", "source"):
@@ -708,7 +787,7 @@ def sync_tab_to_track_dir(
         bars=tuple(
             SyncedBarTiming(index, timing.start_sec, timing.end_sec)
             for index, timing in zip(expanded_order, timings, strict=True)
-        ),
+        ) if len(timings) == len(expanded_order) else (),
         tuning_cents=float(feats.get("tuning_cents", 0.0)),
         semitone_shift=semitone_shift,
         beat_grid_scale=beat_grid_scale,
@@ -720,8 +799,10 @@ def sync_tab_to_track_dir(
 
     try:
         existing_cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.is_file() else {}
+        if not isinstance(existing_cache, dict):
+            existing_cache = {}
         existing_cache[fingerprint] = result.to_dict()
-        cache_path.write_text(json.dumps(existing_cache, indent=2), encoding="utf-8")
+        _write_cache_atomic(cache_path, existing_cache)
     except Exception:
         pass
     return result

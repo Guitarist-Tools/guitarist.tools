@@ -171,4 +171,21 @@ describe('MCP theory lookups', () => {
     expect(dropD.blockedIndex).toBe(-1);
     expect(dropD.proposals[0]!.steps[0]!.frets).toHaveLength(6);
   });
+
+  it('rejects oversized chord queries quickly without ReDoS and bounds wide 8-string solves', () => {
+    const start = performance.now();
+    expect(() => lookupChords(guitar, guitarData, {
+      query: `A${' '.repeat(10_000)}X`,
+    })).toThrow(/at most 128 characters/i);
+    expect(performance.now() - start).toBeLessThan(100);
+
+    const solveStart = performance.now();
+    const res = solveChordVoicings(guitar, wideGuitarData, {
+      chords: Array.from({ length: 16 }, () => ({ chord: 'G7' })),
+      midiNotes: [64, 59, 55, 50, 45, 40, 35, 30],
+      options: { extensions: true, root: 'optional', bass: 'free', voicingFamily: 'quartal', maxProposals: 3 },
+    });
+    expect(res.proposals.length).toBeLessThanOrEqual(3);
+    expect(performance.now() - solveStart).toBeLessThan(4000);
+  });
 });

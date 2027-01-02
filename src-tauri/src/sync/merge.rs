@@ -1747,6 +1747,30 @@ fn merge_song_progress(local: Option<&Value>, remote: Option<&Value>) -> Map<Str
     out
 }
 
+fn merge_synced_tab_pins(out: &mut Map<String, Value>, rem: &Map<String, Value>) {
+    let mut combined_pins = Map::new();
+    for source in [out.get("syncedTabPins"), rem.get("syncedTabPins")] {
+        if let Some(map) = source.and_then(Value::as_object) {
+            for (k, v) in map {
+                if !k.starts_with('[') || k == "__proto__" {
+                    continue;
+                }
+                if let Some(arr) = v.as_array()
+                    && arr.iter().all(Value::is_object)
+                {
+                    combined_pins.entry(k.clone()).or_insert_with(|| v.clone());
+                }
+            }
+        }
+    }
+    if !combined_pins.is_empty()
+        || out.contains_key("syncedTabPins")
+        || rem.contains_key("syncedTabPins")
+    {
+        out.insert("syncedTabPins".to_string(), Value::Object(combined_pins));
+    }
+}
+
 fn merge_track_studio(local: Option<&Value>, remote: Option<&Value>) -> Option<Value> {
     let mut out = local
         .and_then(Value::as_object)
@@ -1774,6 +1798,8 @@ fn merge_track_studio(local: Option<&Value>, remote: Option<&Value>) -> Option<V
         }
         out.insert(map_key.to_string(), Value::Object(combined));
     }
+
+    merge_synced_tab_pins(&mut out, rem);
 
     // Validate syncedTabScoreViewByJobId so corrupted local values cannot shadow valid remote values.
     let mut combined_views = Map::new();
@@ -2946,6 +2972,46 @@ mod tests {
         assert!(!views.contains_key("song-3"));
         assert!(!views.contains_key("__proto__"));
         assert!(!views.contains_key("   "));
+    }
+
+    #[test]
+    fn merge_track_studio_unions_and_validates_synced_tab_pins() {
+        let local = json!({
+            "version": 2,
+            "trackStudio": {
+                "syncedTabPins": {
+                    "[\"song-1\",\"tab-a\"]": [{"occurrence": 0, "barIndex": 0, "barNumber": 1, "pass": 1, "time": 1.2}],
+                    "__proto__": [{"occurrence": 0}],
+                    "bad-key": [{"occurrence": 0}]
+                }
+            }
+        });
+        let remote = json!({
+            "version": 2,
+            "trackStudio": {
+                "syncedTabPins": {
+                    "[\"song-1\",\"tab-a\"]": [{"occurrence": 0, "barIndex": 0, "barNumber": 1, "pass": 1, "time": 9.9}],
+                    "[\"song-2\",\"tab-b\"]": [{"occurrence": 1, "barIndex": 1, "barNumber": 2, "pass": 1, "time": 3.4}],
+                    "[\"song-3\",\"tab-c\"]": "not-an-array"
+                }
+            }
+        });
+
+        let (merged, _) = merge_practice_documents(&local, &remote);
+        let pins = merged["trackStudio"]["syncedTabPins"]
+            .as_object()
+            .expect("syncedTabPins object");
+        assert_eq!(pins.len(), 2);
+        assert_eq!(
+            pins["[\"song-1\",\"tab-a\"]"][0]["time"].as_f64(),
+            Some(1.2)
+        );
+        assert_eq!(
+            pins["[\"song-2\",\"tab-b\"]"][0]["time"].as_f64(),
+            Some(3.4)
+        );
+        assert!(!pins.contains_key("__proto__"));
+        assert!(!pins.contains_key("bad-key"));
     }
 
     #[test]

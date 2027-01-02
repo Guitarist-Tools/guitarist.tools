@@ -132,7 +132,7 @@
 
   .miniToggleActive {
     border-color: var(--accent-primary);
-    background: var(--accent-soft);
+    background: color-mix(in srgb, var(--accent-primary) 10%, var(--surface-panel));
     color: var(--accent-primary);
   }
 
@@ -546,13 +546,19 @@
     }
 
     .editorRow {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: auto minmax(0, 1fr);
     }
 
-    .editorRow > :is(.colorSwatches, .nudgeGroup) {
+    .editorRow > .colorSwatches {
       grid-column: 1 / -1;
       justify-content: center;
       gap: 0;
+    }
+
+    .editorRow > .nudgeGroup {
+      grid-column: 1 / -1;
+      justify-content: center;
+      gap: var(--space-1);
     }
 
     .details {

@@ -147,4 +147,26 @@ describe('tabSheetVirtualization', () => {
     const afterBelow = buildVirtualSystemLayout(systems, 6, 1, new Map([[8, prevRow8 + 30]]));
     expect(computeVirtualScrollDeltaPx(before, afterBelow, 5)).toBe(0);
   });
+
+  it('re-tightens an oversized collapsed full-score window once scrolled', () => {
+    const systems = packBarsIntoFixedSystems(makeBars(160), 760, 1);
+    const layout = buildVirtualSystemLayout(systems, 6, 1);
+    const total = layout.offsets.length;
+    expect(total).toBeGreaterThan(25);
+
+    const collapsed = {
+      startIdx: 0,
+      endIdx: total - 1,
+      topSpacerPx: 0,
+      bottomSpacerPx: 0,
+    };
+    const keep = shouldKeepVirtualWindow({
+      current: collapsed,
+      layout,
+      scrollTop: layout.offsets[Math.floor(total / 2)]!,
+      viewportHeight: 600,
+      minMarginSystems: 2,
+    });
+    expect(keep).toBe(false);
+  });
 });

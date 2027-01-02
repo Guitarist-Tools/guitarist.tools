@@ -29,6 +29,7 @@ export interface TabToolsPopoverProps {
   onChangeCapo: (capo: number) => void;
   onToggleAutoLetRing: () => void;
   onAutoDetectChord: () => void;
+  canRevoice?: boolean;
   onOpenRevoice?: () => void;
   onSetChordName: (name: string | undefined) => void;
   onSetAnnotation: (text: string | undefined) => void;
@@ -70,6 +71,7 @@ export function TabToolsPopover({
   onChangeCapo,
   onToggleAutoLetRing,
   onAutoDetectChord,
+  canRevoice,
   onOpenRevoice,
   onSetChordName,
   onSetAnnotation,
@@ -328,12 +330,13 @@ export function TabToolsPopover({
               <button
                 type="button"
                 className={styles.gpChip}
+                disabled={canRevoice === false}
                 onClick={() => {
                   const pop = popRef.current as (HTMLDivElement & { hidePopover?: () => void }) | null;
                   pop?.hidePopover?.();
                   onOpenRevoice();
                 }}
-                title={t('tabRevoice.openFromToolsTitle')}
+                title={canRevoice === false ? t('tabRevoice.buttonDisabledTitle') : t('tabRevoice.openFromToolsTitle')}
               >
                 {t('tabRevoice.openFromTools')}
               </button>

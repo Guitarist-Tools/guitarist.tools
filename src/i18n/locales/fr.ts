@@ -3635,6 +3635,7 @@ export const fr: TranslationDictionary = {
   'tabMeasure.fermataTitle': "Point d’orgue (tenir)",
   'tabMeasure.roadmapTitle': "Repère de navigation : {label}",
   'tabMeasure.voltaTitle': "Fin alternative {volta}",
+  'tabMeasure.repeatStartTitle': "Début de répétition",
   'tabMeasure.repeatTitle': "Répéter la section {count}×",
   'tabMeasure.exceedsCapacity': "La mesure dépasse la capacité rythmique",
   'tabMeasure.cellFretAria': "Mesure {bar}, temps {step}, corde {string}, case {fret}",

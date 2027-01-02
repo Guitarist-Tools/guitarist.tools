@@ -3635,6 +3635,7 @@ export const ru: TranslationDictionary = {
   "tabMeasure.fermataTitle": "Фермата (выдержка)",
   "tabMeasure.roadmapTitle": "Навигационный знак: {label}",
   "tabMeasure.voltaTitle": "Вольта {volta}",
+  "tabMeasure.repeatStartTitle": "Начало повтора",
   "tabMeasure.repeatTitle": "Повторить секцию {count}×",
   "tabMeasure.exceedsCapacity": "Такт превышает допустимую длительность",
   "tabMeasure.cellFretAria": "Такт {bar}, шаг {step}, струна {string}, лад {fret}",

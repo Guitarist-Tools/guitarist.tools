@@ -33,12 +33,25 @@ type TheoryPreferences = Pick<PracticeData, 'guitarTuning' | 'exercisePrefs' | '
 
 const PITCH_CLASSES: Readonly<Record<string, number>> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const NOTE_TEXT = '[A-G](?:[#♯b♭]{1,2}|(?:[ -](?:flat|sharp)){1,2})?';
+const NOTE_FULL_PATTERN = new RegExp(`^(${NOTE_TEXT})$`, 'i');
 const NOTE_PATTERN = /^([A-G])([#♯b♭]{0,2})$/i;
 const NOTE_WITH_OCTAVE_PATTERN = /^([A-G])([#♯b♭]{0,2})(-?\d+)$/i;
 const SCALE_WITH_ROOT = new RegExp(`^(${NOTE_TEXT})\\s+(.+)$`, 'i');
 const CHORD_WITH_ROOT = new RegExp(`^(${NOTE_TEXT})\\s*(.*)$`, 'i');
-const CHORD_WITH_BASS = new RegExp(`\\s*/\\s*(${NOTE_TEXT})$`, 'i');
-const POLYCHORD_OVER = /\s+over\s+/i;
+const MAX_CHORD_TEXT_LEN = 128;
+const MAX_NOTE_TEXT_LEN = 32;
+
+function optionalBoundedString(value: unknown, fieldName: string, maxLen: number): string | undefined {
+  const str = optionalString(value, fieldName);
+  if (str !== undefined && str.length > maxLen) {
+    throw new McpToolError(`${fieldName} must be at most ${maxLen} characters.`);
+  }
+  return str;
+}
+
+function truncateEcho(text: string): string {
+  return text.length > 64 ? `${text.slice(0, 64)}…` : text;
+}
 const VALID_VOICING_FAMILIES = new Set<string>(['drop2', 'drop3', 'shell', 'quartal']);
 const CHORD_SPEC_KEYS = ['rootPc', 'quality', 'inversion', 'spacing', 'rootless', 'bassPc', 'lower'] as const;
 const CHORD_LAYER_KEYS = ['rootPc', 'quality'] as const;
@@ -64,6 +77,9 @@ export function parseNoteMidi(value: unknown, fieldName: string): number {
   }
   if (typeof value !== 'string') {
     throw new McpToolError(`${fieldName} must be a MIDI integer (0–127) or a scientific pitch string such as F#5 or Bb3.`);
+  }
+  if (value.length > MAX_NOTE_TEXT_LEN) {
+    throw new McpToolError(`${fieldName} must be at most ${MAX_NOTE_TEXT_LEN} characters.`);
   }
   const symbol = value.trim().replace(/[ -]flat/gi, 'b').replace(/[ -]sharp/gi, '#');
   const match = NOTE_WITH_OCTAVE_PATTERN.exec(symbol);
@@ -347,32 +363,42 @@ function parseSingleLayerText(text: string): { root: string; quality: string } |
   return { root: match[1]!, quality };
 }
 
+function splitTrailingBass(text: string): { head: string; bass?: string } {
+  const slashIdx = text.lastIndexOf('/');
+  if (slashIdx < 0) return { head: text };
+  const suffix = text.slice(slashIdx + 1).trim();
+  const match = NOTE_FULL_PATTERN.exec(suffix);
+  if (!match) return { head: text };
+  return { head: text.slice(0, slashIdx).trim(), bass: match[1]! };
+}
+
 function parseChordQuery(query: string): ParsedChordQuery | undefined {
-  const parts = query.split(POLYCHORD_OVER);
-  if (parts.length === 2) {
-    const upper = parseSingleLayerText(parts[0]!);
-    const slash = CHORD_WITH_BASS.exec(parts[1]!);
-    const lowerText = slash ? parts[1]!.slice(0, slash.index) : parts[1]!;
+  const normalized = query.trim().replace(/\s+/g, ' ');
+  if (!normalized || normalized.length > MAX_CHORD_TEXT_LEN) return undefined;
+  const lowerNormalized = normalized.toLowerCase();
+  const overIdx = lowerNormalized.indexOf(' over ');
+  if (overIdx >= 0) {
+    if (lowerNormalized.indexOf(' over ', overIdx + 6) >= 0) return undefined;
+    const upper = parseSingleLayerText(normalized.slice(0, overIdx));
+    const { head: lowerText, bass } = splitTrailingBass(normalized.slice(overIdx + 6));
     const lower = parseSingleLayerText(lowerText);
     if (!upper || !lower) return undefined;
-    return { root: upper.root, quality: upper.quality, lower, bass: slash?.[1] };
+    return { root: upper.root, quality: upper.quality, lower, bass };
   }
-  if (parts.length > 2) return undefined;
   // A trailing slash note is an explicit bass. The slash in 6/9 is part of its quality.
-  const slash = CHORD_WITH_BASS.exec(query);
-  const head = slash ? query.slice(0, slash.index) : query;
+  const { head, bass } = splitTrailingBass(normalized);
   const match = CHORD_WITH_ROOT.exec(head);
   if (!match) return undefined;
   const quality = match[2]?.trim() || 'major';
   if (exactChordQualities(quality).length === 0) return undefined;
-  return { root: match[1]!, quality, bass: slash?.[1] };
+  return { root: match[1]!, quality, bass };
 }
 
 function resolveLowerLayer(raw: unknown, fieldName: string): ChordLayer {
   const input = objectField(raw, fieldName);
   assertArgumentKeys(input, ['root', 'quality']);
-  const root = optionalString(input.root, `${fieldName}.root`);
-  const qualityQuery = optionalString(input.quality, `${fieldName}.quality`);
+  const root = optionalBoundedString(input.root, `${fieldName}.root`, MAX_NOTE_TEXT_LEN);
+  const qualityQuery = optionalBoundedString(input.quality, `${fieldName}.quality`, MAX_CHORD_TEXT_LEN);
   if (!root || !qualityQuery) {
     throw new McpToolError(`${fieldName} requires both root and quality strings.`);
   }
@@ -476,10 +502,10 @@ export function lookupChords(
     'rootless', 'lower', 'topNote', 'topMidi', 'followNotes', 'fretRange', 'strings',
     'voicingFamily', 'autoExtend',
   ]);
-  const query = optionalString(args.query, 'query')?.trim() ?? '';
-  const inputRoot = optionalString(args.root, 'root');
-  const inputQuality = optionalString(args.quality, 'quality');
-  const inputBass = optionalString(args.bass, 'bass');
+  const query = optionalBoundedString(args.query, 'query', MAX_CHORD_TEXT_LEN)?.trim() ?? '';
+  const inputRoot = optionalBoundedString(args.root, 'root', MAX_NOTE_TEXT_LEN);
+  const inputQuality = optionalBoundedString(args.quality, 'quality', MAX_CHORD_TEXT_LEN);
+  const inputBass = optionalBoundedString(args.bass, 'bass', MAX_NOTE_TEXT_LEN);
   const inputInversion = optionalInteger(args.inversion, 'inversion');
   const inputRootless = optionalBoolean(args.rootless, 'rootless');
   const autoExtend = optionalBoolean(args.autoExtend, 'autoExtend') ?? false;
@@ -635,15 +661,15 @@ function parseChordEntrySpec(rawItem: Record<string, unknown>, idx: number): Cho
     if (!spec) throw new McpToolError(`Invalid chords[${idx}].spec.`);
     return spec;
   }
-  const text = optionalString(rawItem.chord, `chords[${idx}].chord`)?.trim();
+  const text = optionalBoundedString(rawItem.chord, `chords[${idx}].chord`, MAX_CHORD_TEXT_LEN)?.trim();
   if (!text) throw new McpToolError(`chords[${idx}].chord must be a non-empty chord symbol.`);
   const parsed = parseChordQuery(text);
   if (!parsed) {
-    throw new McpToolError(`Could not parse chord symbol "${text}" at chords[${idx}].chord.`);
+    throw new McpToolError(`Could not parse chord symbol "${truncateEcho(text)}" at chords[${idx}].chord.`);
   }
   const qualities = exactChordQualities(parsed.quality);
   if (qualities.length !== 1) {
-    throw new McpToolError(`Ambiguous or unknown chord quality in "${text}" at chords[${idx}].chord.`);
+    throw new McpToolError(`Ambiguous or unknown chord quality in "${truncateEcho(text)}" at chords[${idx}].chord.`);
   }
   const rootPc = parsePitchClass(parsed.root, `chords[${idx}].chord`);
   const bassPc = parsed.bass ? parsePitchClass(parsed.bass, `chords[${idx}].chord bass`) : undefined;

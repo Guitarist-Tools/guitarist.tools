@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import numpy as np
@@ -350,9 +351,18 @@ def extract_multistem_sync_features(
 
 def bar_duration_sec(bar: dict[str, Any], bpm: float) -> float:
     """The written BPM counts quarter notes, including in eighth-note meters."""
-    beats = max(0.5, float(bar.get("beats") or 4.0))
+    try:
+        raw_beats = float(bar.get("beats") or 4.0)
+    except (TypeError, ValueError):
+        raw_beats = 4.0
+    beats = 4.0 if not math.isfinite(raw_beats) else max(0.5, min(128.0, raw_beats))
+    try:
+        raw_bpm = float(bpm)
+    except (TypeError, ValueError):
+        raw_bpm = 120.0
+    safe_bpm = 120.0 if not math.isfinite(raw_bpm) else max(20.0, min(400.0, raw_bpm))
     unit = bar.get("beatType")
-    return beats * (4 / unit if unit in (1, 2, 4, 8, 16, 32) else 1) * 60 / bpm
+    return beats * (4 / unit if unit in (1, 2, 4, 8, 16, 32) else 1) * 60 / safe_bpm
 
 
 def align_written_tempo(
@@ -367,8 +377,11 @@ def align_written_tempo(
     """
     if len(bars) < 8 or len(feats["onset_env"]) < 4:
         return None
+    onset_env = np.asarray(feats["onset_env"], dtype=np.float64)
+    if not np.all(np.isfinite(onset_env)):
+        return None
     boundaries = np.cumsum([0.0] + [bar_duration_sec(b, b["bpm"]) for b in bars])
-    if not 0.8 * feats["duration_sec"] <= boundaries[-1] <= 1.2 * feats["duration_sec"]:
+    if not np.all(np.isfinite(boundaries)) or not 0.8 * feats["duration_sec"] <= boundaries[-1] <= 1.2 * feats["duration_sec"]:
         return None
 
     attacks = []
@@ -387,12 +400,17 @@ def align_written_tempo(
         return None
 
     fps = float(feats["fps"])
-    envelope = gaussian_filter1d(feats["onset_env"], sigma=0.85)
+    if not math.isfinite(fps) or fps <= 0.0:
+        return None
+    envelope = gaussian_filter1d(onset_env, sigma=0.85)
     # onset_strength centers its spectrogram and measures change over ONSET_LAG frames.
     delay = ONSET_FFT // (2 * HSMM_HOP) + ONSET_LAG // 2
     first = min(attacks)
-    frames = np.rint((np.array(attacks) - first) * fps).astype(int)
-    if frames.max() >= len(envelope):
+    raw_frames = (np.array(attacks, dtype=np.float64) - first) * fps
+    if raw_frames.size == 0 or not np.all(np.isfinite(raw_frames)):
+        return None
+    frames = np.rint(raw_frames).astype(int)
+    if frames.size == 0 or frames.min() < 0 or frames.max() >= len(envelope):
         return None
     scores = correlate(envelope, np.bincount(frames), mode="valid") / len(frames)
     peak = int(scores.argmax())
@@ -428,9 +446,17 @@ def build_tab_bar_templates(
     """Pre-renders each tab bar into distortion-aware guitar, bass-root, onset, and activity templates."""
     templates: list[dict[str, Any]] = []
     for bar in bars:
-        beats = max(1, int(round(float(bar.get("beats") or 4.0))))
+        try:
+            raw_beats = float(bar.get("beats") or 4.0)
+        except (TypeError, ValueError):
+            raw_beats = 4.0
+        beats = 4 if not math.isfinite(raw_beats) else max(1, min(128, int(round(raw_beats))))
         n_sub = beats * sub_per_beat
-        steps = max(1, int(bar.get("stepsPerBar") or 8))
+        try:
+            raw_steps = float(bar.get("stepsPerBar") or 8)
+        except (TypeError, ValueError):
+            raw_steps = 8.0
+        steps = 8 if not math.isfinite(raw_steps) else max(1, min(4096, int(raw_steps)))
 
         gc = np.zeros((12, n_sub), dtype=np.float32)
         bc = np.zeros((12, n_sub), dtype=np.float32)

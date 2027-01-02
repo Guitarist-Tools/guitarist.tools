@@ -3635,6 +3635,7 @@ export const hi: TranslationDictionary = {
   "tabMeasure.fermataTitle": "फ़रमाटा (रोकें)",
   "tabMeasure.roadmapTitle": "नेविगेशन चिह्न: {label}",
   "tabMeasure.voltaTitle": "वैकल्पिक अंत {volta}",
+  "tabMeasure.repeatStartTitle": "दोहराव प्रारंभ",
   "tabMeasure.repeatTitle": "खंड {count}× दोहराएँ",
   "tabMeasure.exceedsCapacity": "बार बीट क्षमता से अधिक है",
   "tabMeasure.cellFretAria": "बार {bar}, चरण {step}, तार {string}, फ़्रेट {fret}",

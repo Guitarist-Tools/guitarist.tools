@@ -3651,6 +3651,7 @@ export const bg: TranslationDictionary = {
   "tabMeasure.fermataTitle": "Фермата (задържане)",
   "tabMeasure.roadmapTitle": "Навигационен знак: {label}",
   "tabMeasure.voltaTitle": "Волта {volta}",
+  "tabMeasure.repeatStartTitle": "Начало на повторение",
   "tabMeasure.repeatTitle": "Повторение {count}×",
   "tabMeasure.exceedsCapacity": "Тактът надвишава капацитета си",
   "tabMeasure.cellFretAria": "Такт {bar}, стъпка {step}, струна {string}, прагче {fret}",

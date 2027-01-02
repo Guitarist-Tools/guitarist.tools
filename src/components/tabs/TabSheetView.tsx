@@ -1243,6 +1243,9 @@ export const TabSheetView = memo(function TabSheetView({
       : 0;
 
   const virtualRangeRef = useRef({ startIdx: renderStart, endIdx: renderEnd });
+  const measureElsByBarRef = useRef<Map<number, HTMLElement[]>>(new Map());
+  const systemElByIdxRef = useRef<Map<number, HTMLElement>>(new Map());
+  const lastSysIdxRef = useRef(-1);
   // A stopped cursor normally allows free scrolling. An explicit transport command
   // should reveal its destination even when that system is no longer mounted.
   useImperativeHandle(revealBarRef, () => (barIndex) => {
@@ -1360,28 +1363,36 @@ export const TabSheetView = memo(function TabSheetView({
     };
   }, [shouldVirtualize, virtualLayout, resolveSystemIdxForPos, followBars]);
 
+  // Index mounted DOM rows whenever the virtual window shifts without tearing down `subscribeCursor`.
+  useLayoutEffect(() => {
+    if (!subscribeCursor) return;
+    const root = sheetRef.current;
+    if (!root) return;
+    const nextMeasures = new Map<number, HTMLElement[]>();
+    const measureNodes = root.querySelectorAll<HTMLElement>('[data-measure-bar]');
+    for (let i = 0; i < measureNodes.length; i += 1) {
+      const node = measureNodes[i]!;
+      const barIdx = Number(node.dataset.measureBar);
+      const list = nextMeasures.get(barIdx);
+      if (list) list.push(node);
+      else nextMeasures.set(barIdx, [node]);
+    }
+    const nextSystems = new Map<number, HTMLElement>();
+    const systemNodes = root.querySelectorAll<HTMLElement>('[data-system-idx]');
+    for (let i = 0; i < systemNodes.length; i += 1) {
+      const node = systemNodes[i]!;
+      nextSystems.set(Number(node.dataset.systemIdx), node);
+    }
+    measureElsByBarRef.current = nextMeasures;
+    systemElByIdxRef.current = nextSystems;
+    applyCursorHighlightRef.current?.(lastCursorPosRef.current, true);
+  }, [subscribeCursor, systems, renderStart, renderEnd]);
+
   // Imperative zero-React-render cursor highlighting when `subscribeCursor` is provided
   useEffect(() => {
     if (!subscribeCursor) return;
     const root = sheetRef.current;
     if (!root) return;
-
-    const measureElsByBar = new Map<number, HTMLElement[]>();
-    const measureNodes = root.querySelectorAll<HTMLElement>('[data-measure-bar]');
-    for (let i = 0; i < measureNodes.length; i += 1) {
-      const node = measureNodes[i]!;
-      const barIdx = Number(node.dataset.measureBar);
-      const list = measureElsByBar.get(barIdx);
-      if (list) list.push(node);
-      else measureElsByBar.set(barIdx, [node]);
-    }
-
-    const systemElByIdx = new Map<number, HTMLElement>();
-    const systemNodes = root.querySelectorAll<HTMLElement>('[data-system-idx]');
-    for (let i = 0; i < systemNodes.length; i += 1) {
-      const node = systemNodes[i]!;
-      systemElByIdx.set(Number(node.dataset.systemIdx), node);
-    }
 
     const scroller = findEffectiveVerticalScroller(root);
     let activeLanes: HTMLElement[] = [];
@@ -1389,7 +1400,7 @@ export const TabSheetView = memo(function TabSheetView({
     let activeStaffs: HTMLElement[] = [];
     let activeMeasureBtn: HTMLElement | null = null;
     let lastHighlightedPos: { bar: number; step: number } | null = null;
-    let lastSysIdx = -1;
+    let hasReceivedFirstTick = false;
     const justPaused = prevIsPlayingRef.current && !isPlaying;
     prevIsPlayingRef.current = isPlaying;
     let suppressNextScroll = justPaused;
@@ -1441,7 +1452,15 @@ export const TabSheetView = memo(function TabSheetView({
     };
 
     const applyHighlightOnly = (pos: TabPos | null, forceResync = false) => {
-      if (followBars && pos && pos.bar === lastHighlightedPos?.bar && activeStaffs[0]?.isConnected) {
+      if (
+        !forceResync &&
+        followBars &&
+        pos &&
+        pos.bar === lastHighlightedPos?.bar &&
+        activeStaffs[0]?.isConnected &&
+        activeStaffs[0].hasAttribute('data-bar-playhead') &&
+        activeStaffs[0].hasAttribute('data-playhead')
+      ) {
         return;
       }
       if (
@@ -1466,7 +1485,7 @@ export const TabSheetView = memo(function TabSheetView({
       clearHighlight();
       if (!pos) return;
       lastHighlightedPos = { bar: pos.bar, step: pos.step };
-      const candidates = measureElsByBar.get(pos.bar);
+      const candidates = measureElsByBarRef.current.get(pos.bar);
       if (!candidates || candidates.length === 0) return;
       let measureEl = candidates[0]!;
       let lane: HTMLElement | null = null;
@@ -1533,23 +1552,31 @@ export const TabSheetView = memo(function TabSheetView({
     }
 
     const unsub = subscribeCursor((pos) => {
+      const prevCursorPos = lastCursorPosRef.current;
+      const isInitialTick = !hasReceivedFirstTick;
+      hasReceivedFirstTick = true;
       lastCursorPosRef.current = pos;
       if (!pos) {
         clearHighlight();
-        lastSysIdx = -1;
+        lastSysIdxRef.current = -1;
         return;
       }
 
       const activePlaying = isPlaying || isPlayingRef.current;
+      const cursorMoved =
+        !isInitialTick &&
+        (prevCursorPos?.bar !== pos.bar || prevCursorPos?.step !== pos.step);
       const skipScrollThisTick = suppressNextScroll;
       suppressNextScroll = false;
       const nextSysIdx = resolveSystemIdxForPos(pos.bar, followBars ? undefined : pos.step);
+      const curRange = virtualRangeRef.current;
       if (
         !skipScrollThisTick &&
         shouldVirtualize &&
         virtualLayout &&
         nextSysIdx >= 0 &&
-        (nextSysIdx < renderStart || nextSysIdx > renderEnd)
+        (nextSysIdx < curRange.startIdx || nextSysIdx > curRange.endIdx) &&
+        (activePlaying || cursorMoved)
       ) {
         clearHighlight();
         const targetTop = Math.max(0, (virtualLayout.offsets[nextSysIdx] ?? 0) - 8);
@@ -1589,7 +1616,7 @@ export const TabSheetView = memo(function TabSheetView({
             ? prev
             : { startIdx: nextWin.startIdx, endIdx: nextWin.endIdx },
         );
-        lastSysIdx = nextSysIdx;
+        lastSysIdxRef.current = nextSysIdx;
         return;
       }
 
@@ -1597,11 +1624,11 @@ export const TabSheetView = memo(function TabSheetView({
       let pendingScrollTarget: number | null = null;
       let pendingLookaheadEl: { el: HTMLElement; nextEl: HTMLElement | null; hasNext: boolean } | null = null;
       if (skipScrollThisTick && nextSysIdx >= 0) {
-        lastSysIdx = nextSysIdx;
-      } else if (autoScrollMode !== 'none' && nextSysIdx >= 0 && nextSysIdx !== lastSysIdx) {
-        lastSysIdx = nextSysIdx;
-        const sysEl = systemElByIdx.get(nextSysIdx);
-        const nextSysEl = systemElByIdx.get(nextSysIdx + 1) ?? null;
+        lastSysIdxRef.current = nextSysIdx;
+      } else if (autoScrollMode !== 'none' && nextSysIdx >= 0 && nextSysIdx !== lastSysIdxRef.current) {
+        lastSysIdxRef.current = nextSysIdx;
+        const sysEl = systemElByIdxRef.current.get(nextSysIdx);
+        const nextSysEl = systemElByIdxRef.current.get(nextSysIdx + 1) ?? null;
         const hasNextSystem = nextSysIdx < systems.length - 1;
         if (sysEl) {
           if (
@@ -1658,8 +1685,6 @@ export const TabSheetView = memo(function TabSheetView({
     autoScrollMode,
     shouldVirtualize,
     virtualLayout,
-    renderStart,
-    renderEnd,
     isPlaying,
     followBars,
   ]);

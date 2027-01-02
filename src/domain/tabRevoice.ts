@@ -272,7 +272,32 @@ function findColumnAtStep(bar: TabBar | undefined, stepInBar: number): TabColumn
   return bar.columns.find((col) => col.stepInBar === stepInBar);
 }
 
+/**
+ * Lightweight O(1) eligibility check matching `extractRevoiceContext` without
+ * scanning neighboring bars or allocating chord contexts while the popover is closed.
+ */
+export function hasRevoiceTarget(bar: TabBar | null | undefined, stepInBar: number): boolean {
+  const safeBar = bar ?? undefined;
+  const col = findColumnAtStep(safeBar, stepInBar);
+  if (!safeBar || !col) return false;
+  if (col.chordSpec) return true;
+  if (col.chordName && parseChordNameToSpec(col.chordName)) return true;
+  const detected = detectChordNameFromNotes(col.notes);
+  return Boolean(detected && parseChordNameToSpec(detected));
+}
+
 function sortedColumns(bar: TabBar): TabColumn[] {
+  let monotonic = true;
+  let prevStep = -Infinity;
+  for (let i = 0; i < bar.columns.length; i += 1) {
+    const col = bar.columns[i];
+    if (!col || col.stepInBar < prevStep) {
+      monotonic = false;
+      break;
+    }
+    prevStep = col.stepInBar;
+  }
+  if (monotonic) return bar.columns;
   return bar.columns.filter((col): col is TabColumn => Boolean(col)).sort((a, b) => a.stepInBar - b.stepInBar);
 }
 
@@ -402,6 +427,7 @@ function expandCandidateSpecs(
   pinMelody: boolean,
   rootless: boolean,
   allowExtensions: boolean,
+  voicingFamily?: VoicingFamilyKind,
 ): ChordSpec[] {
   const rootMode = rootless ? 'rootless' : 'include';
   const baseSpec: ChordSpec = !rootless && spec.rootless
@@ -410,8 +436,11 @@ function expandCandidateSpecs(
 
   // Polychords and explicit slash-bass chords preserve their harmonic structure.
   if (baseSpec.lower || baseSpec.bassPc !== undefined) {
+    if (voicingFamily && baseSpec.lower) return [];
     return rootless ? [] : [baseSpec];
   }
+
+  if (voicingFamily === 'shell' && rootless) return [];
 
   let colorSpecs: ChordSpec[];
   if (allowExtensions) {
@@ -427,8 +456,10 @@ function expandCandidateSpecs(
   const out: ChordSpec[] = [];
   const seen = new Set<string>();
   for (const variant of colorSpecs) {
+    if (voicingFamily === 'shell' && variant.rootless) continue;
     const intervals = getChordQuality(variant.quality).intervals;
-    for (let inversion = 0; inversion < intervals.length; inversion += 1) {
+    const maxInversion = voicingFamily === 'shell' ? 1 : intervals.length;
+    for (let inversion = 0; inversion < maxInversion; inversion += 1) {
       if (variant.rootless && inversion === 0) continue;
       const inverted: ChordSpec = { ...variant, inversion };
       const sig = `${inverted.rootPc}:${inverted.quality}:${inverted.rootless ? 1 : 0}:${inverted.inversion}:${inverted.spacing}`;
@@ -460,7 +491,14 @@ export function rankRevoiceCandidates(
 
   const targetTopMidi = pinMelody && ctx.topMidi !== null ? ctx.topMidi : undefined;
   const followNotes = ctx.followNotes.length > 0 ? ctx.followNotes : undefined;
-  const specs = expandCandidateSpecs(ctx.spec, ctx.topMidi, pinMelody, rootless, allowExtensions);
+  const specs = expandCandidateSpecs(
+    ctx.spec,
+    ctx.topMidi,
+    pinMelody,
+    rootless,
+    allowExtensions,
+    opts.voicingFamily,
+  );
 
   const prevPitches = ctx.prevChordFrets ? gripPitches(ctx.prevChordFrets, tuning) : null;
   const nextPitches = ctx.nextChordFrets ? gripPitches(ctx.nextChordFrets, tuning) : null;
@@ -592,6 +630,11 @@ function buildRevoicedMelodyNote(
     durationSteps,
   };
   delete note.dead;
+  delete note.tied;
+  delete note.finger;
+  if (template && (stringIndex !== template.stringIndex || fret !== template.fret)) {
+    delete note.trillFret;
+  }
   if (wasTwoVoice) {
     note.voice = 1;
   } else if (template?.voice !== undefined) {
@@ -670,12 +713,22 @@ export function applyRevoicedGrip(
   }
   if (placed.length === 0) return [...bars];
 
-  // Match the melody string by exact pinned pitch (preferring highest string on unison).
-  const melodyPlacement = originalTopMidi !== null
+  // Match the melody string by exact pinned pitch (preferring highest string on unison),
+  // falling back to the highest sounding pitch in 2-voice textures so Voice 1 is never dropped or inverted.
+  const highestPlaced = placed.reduce((best, entry) => {
+    if (entry.midiNote > best.midiNote) return entry;
+    if (entry.midiNote === best.midiNote && entry.stringIndex < best.stringIndex) return entry;
+    return best;
+  });
+  const useExactTopMatch =
+    originalTopMidi !== null && (!wasTwoVoice || originalTopMidi === highestPlaced.midiNote);
+  const melodyPlacement = useExactTopMatch
     ? placed
       .filter((p) => p.midiNote === originalTopMidi)
       .sort((a, b) => a.stringIndex - b.stringIndex)[0]
-    : undefined;
+    : wasTwoVoice
+      ? highestPlaced
+      : undefined;
 
   const maxStepEnd = Math.max(cursor.stepInBar + 1, targetBar.stepsPerBar);
   const nextEventOnString = new Map<number, number>();

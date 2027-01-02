@@ -173,6 +173,7 @@ function choices(
   cache: Map<string, ChordShape[]>,
   handSpan?: HandSpanCalibration,
   melodyTarget: MelodyTarget | null = null,
+  deadlineMs?: number,
 ): Candidate[] {
   const { frets: original, spec } = chord;
   const root = options.root ?? (spec.rootless ? 'rootless' : 'include');
@@ -208,7 +209,7 @@ function choices(
         undefined,
         accept,
         handSpan,
-        { handSpan, topMidi, followNotes, voicingFamily },
+        { handSpan, topMidi, followNotes, voicingFamily, deadlineMs },
       );
       cache.set(key, shapes);
     }
@@ -339,21 +340,30 @@ export function solveVoicings(
   const cache = new Map<string, ChordShape[]>();
   const repeated = new Map<string, Candidate[]>();
   const { chords, tuning } = sequence;
-  const layers = chords.map((c, index) => {
+  const deadlineMs = Date.now() + 2500;
+  const layers: Candidate[][] = [];
+  for (let index = 0; index < chords.length; index++) {
+    const c = chords[index]!;
     const melodyTarget = options.melodyTargets?.[index] ?? null;
     const key = JSON.stringify([
       c.spec, c.frets, options.lockedBass?.includes(c.id), options.lockedGrips?.includes(c.id), melodyTarget,
     ]);
     let layer = repeated.get(key);
     if (!layer) {
-      layer = choices(c, tuning, options, numFrets, cache, handSpan, melodyTarget);
+      if (Date.now() > deadlineMs) {
+        return { blocked: index, proposals: [], best: undefined };
+      }
+      layer = choices(c, tuning, options, numFrets, cache, handSpan, melodyTarget, deadlineMs);
       repeated.set(key, layer);
     }
-    return layer;
-  });
-  const blocked = layers.findIndex(layer => !layer.length);
+    if (!layer.length) {
+      return { blocked: index, proposals: [], best: undefined };
+    }
+    layers.push(layer);
+  }
+  const blocked = -1;
   const proposals: ChordSequence[] = [];
-  if (!layers.length || blocked !== -1) return { blocked, proposals, best: undefined };
+  if (!layers.length) return { blocked, proposals, best: undefined };
   const loop = options.loop !== false && layers.length > 1;
   const edges = buildTransitionEdges(layers, loop, options.priority === 'hand', options.bassMotion ?? 'smooth');
   const weights = layers.map(layer => layer.map(c => c.cost));

@@ -1,5 +1,6 @@
 import { CHORD_QUALITIES, type ChordShape, type ChordSpec } from './chordVoicings';
 import { isChordShapeValid, validRootPolicy, type ChordLayer } from './chordCatalog';
+import { HAND_SPAN_LOW_MAX, HAND_SPAN_MID_MAX, type HandSpanCalibration } from './handSpan';
 import { SCALE_FAMILIES, type HarmonicSelection } from './scaleCatalog';
 import {
   MAX_OPEN_STRING_MIDI,
@@ -92,6 +93,11 @@ function parseOverlay(value: unknown): ChordScaleSelection | null {
   };
 }
 
+const MAX_PERSISTED_HAND_SPAN: HandSpanCalibration = {
+  lowMaxFret: HAND_SPAN_LOW_MAX,
+  midMaxFret: HAND_SPAN_MID_MAX,
+};
+
 function parseChord(value: unknown, tuning: GuitarTuningConfig): SequenceChord | null {
   const { stringCount } = tuning;
   if (!isObject(value) || typeof value.id !== 'string' || !value.id) return null;
@@ -102,7 +108,7 @@ function parseChord(value: unknown, tuning: GuitarTuningConfig): SequenceChord |
     && rawFrets.length === stringCount
     && rawFrets.some((fret) => fret !== null)
     && rawFrets.every((fret) => fret === null || isIntegerIn(fret, 0, 24));
-  const frets = usable && (!spec.rootless || isChordShapeValid(spec, tuning, { frets: rawFrets }, 24))
+  const frets = usable && (!spec.rootless || isChordShapeValid(spec, tuning, { frets: rawFrets }, 24, MAX_PERSISTED_HAND_SPAN))
     ? (rawFrets.slice() as ChordShape['frets']) : null;
   const rawSource = value.sourceFrets;
   const hasSource = frets !== null

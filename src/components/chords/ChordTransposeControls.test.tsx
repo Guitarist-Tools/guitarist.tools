@@ -47,6 +47,7 @@ describe('ChordTransposeControls', () => {
 
     const pos = renderControls({ transposition: 3 });
     expect(pos).toContain('(+3)');
+    expect(pos).not.toMatch(/<span[^>]*aria-label=[^>]*>\(\+3\)<\/span>/);
   });
 
   it('renders an inline alert only when an error is present', () => {

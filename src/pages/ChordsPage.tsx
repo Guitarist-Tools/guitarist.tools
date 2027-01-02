@@ -222,7 +222,7 @@ function SequenceWorkspace({ source, saved, begin, select, onSavedCopy }: Worksp
         getAlternatives={(chord) => nearbyChordAlternatives(chord, sequence.tuning, numFrets, undefined, handSpan)}
         onChooseShape={chooseShape}
         onFindShape={setPickerId}
-        onTuningChange={(tuning) => setEdits(retuneSequence(sequence, tuning, chordNeckFrets(data, tuning)))}
+        onTuningChange={(tuning) => setEdits(retuneSequence(sequence, tuning, chordNeckFrets(data, tuning), handSpan))}
         onAccidentalStyleChange={(style) => updateExercisePrefs('chords', { accidentalStyle: style })}
         onSelectStep={setActiveId}
         onAddStep={addStep}

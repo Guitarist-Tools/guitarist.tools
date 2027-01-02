@@ -351,9 +351,15 @@
   }
 
   @media (hover: hover) {
-    .exerciseSave .saveButton:hover:not(:disabled) {
+    .exerciseSave .saveButton:hover:not(:disabled):not([aria-disabled='true']) {
       background: var(--accent-hover);
       color: var(--accent-contrast);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .exerciseSave .saveButton {
+      border-color: ButtonBorder;
     }
   }
 

@@ -244,4 +244,54 @@ describe('tabExporters (MusicXML for Guitar Pro & ASCII)', () => {
     expect(xml).not.toContain('<backup>');
     expect(xml).not.toContain('<voice>');
   });
+
+  it('sanitizes dynamic/tempoRamp/control chars and prevents false Voice 2 cross-barline ties', () => {
+    const doc = createBlankTabDocument('Title\x00\x07Test', 'Artist', 120);
+    const bar0 = {
+      ...doc.bars[0]!,
+      stepsPerBar: 16,
+      tempoRamp: 'rit/></words><injected/>' as unknown as 'rit',
+      columns: doc.bars[0]!.columns.map((col, idx) => {
+        if (idx === 0) {
+          return {
+            ...col,
+            dynamic: 'f/></dynamics><words>hack</words><dynamics><f' as unknown as 'f',
+            notes: [
+              { stringIndex: 4, fret: 3, midiNote: 48, durationSteps: 4, voice: 2 as const },
+              { stringIndex: 0, fret: 5, midiNote: 69, durationSteps: 16, voice: 1 as const },
+            ],
+          };
+        }
+        return col;
+      }),
+    };
+    const bar1 = {
+      ...doc.bars[1]!,
+      stepsPerBar: 16,
+      columns: doc.bars[1]!.columns.map((col, idx) => {
+        if (idx === 0) {
+          return {
+            ...col,
+            notes: [
+              { stringIndex: 4, fret: 3, midiNote: 48, durationSteps: 4, tied: true, voice: 1 as const },
+            ],
+          };
+        }
+        return col;
+      }),
+    };
+    const xml = exportTabDocumentToMusicXml({ ...doc, bars: [bar0, bar1] });
+    expect(xml).not.toContain('\x00');
+    expect(xml).not.toContain('\x07');
+    expect(xml).not.toContain('<injected/>');
+    expect(xml).not.toContain('<words>hack</words>');
+    const afterBackup = xml.split('<backup><duration>16</duration></backup>')[1]!.split('</measure>')[0]!;
+    expect(afterBackup).not.toContain('<tie type="start"/>');
+
+    // Escaped entity round-trip must not double-decode &amp;lt;
+    const entityDoc = createBlankTabDocument('A &lt; B', 'Studio', 120);
+    const entityXml = exportTabDocumentToMusicXml(entityDoc);
+    expect(entityXml).toContain('<work-title>A &amp;lt; B</work-title>');
+    expect(parseMusicXmlTab(entityXml).title).toBe('A &lt; B');
+  });
 });

@@ -3,7 +3,6 @@ import { tabTimeSignatureLabel } from './tabBars';
 import type { TabScoreView } from './tabScoreView';
 import { KEY_SIGNATURES } from './tabGp8Ops';
 import { computeTupletLabelY, tabStaffEvents } from './tabStaffEvents';
-import { pitchWriter } from './transcriptionScore';
 
 export interface TabStaffOptions {
   scoreView: TabScoreView;
@@ -125,19 +124,15 @@ export function layoutStaff(bars: readonly TabBar[], key: TabStaffLayout['key'],
   // Share one baseline across the system, leaving room for ledger lines, stems, beams, and tuplets.
   let top = 41;
   let bottom = 41;
-  const spell = pitchWriter(key, options.capo);
   const config = { key, capo: options.capo, instrument: options.instrument, zoom };
   for (const bar of bars) {
-    for (const col of bar.columns) {
-      for (const note of col.notes) {
-        const y = staffPitchY(spell(note, col.notes), options.instrument);
-        top = Math.max(top, 17 - y);
-        bottom = Math.max(bottom, 17 + y);
-      }
-    }
     const events = tabStaffEvents(bar, config);
     for (let i = 0; i < events.length; i++) {
       const event = events[i]!;
+      for (const head of event.heads) {
+        top = Math.max(top, 17 - head.y);
+        bottom = Math.max(bottom, 17 + head.y);
+      }
       if (event.heads.length > 0 && event.base < 128) {
         if (event.stemUp) {
           top = Math.max(top, 8 - event.stemEnd);

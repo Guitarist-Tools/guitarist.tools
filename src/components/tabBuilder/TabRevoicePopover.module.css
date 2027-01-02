@@ -76,12 +76,14 @@
   @media (max-width: 900px) {
     .panel {
       --revoice-nav-clearance: var(--nav-mobile-height);
+      --gp-popover-nav-clearance: var(--nav-mobile-height);
     }
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .panel {
       --revoice-nav-clearance: 0px;
+      --gp-popover-nav-clearance: 0px;
     }
   }
 
@@ -409,7 +411,7 @@
   .metaPillAccent {
     color: var(--accent-primary);
     border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--border-subtle));
-    background: var(--accent-soft);
+    background: color-mix(in srgb, var(--accent-primary) 10%, var(--surface-panel));
   }
 
   .auditionBtn {

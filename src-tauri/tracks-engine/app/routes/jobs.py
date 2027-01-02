@@ -207,7 +207,7 @@ def build_jobs_router(
         """Stream or download an individual extracted audio stem with Range support."""
         stem, stem_path = store.resolve_stem_path(job_id, stem_id)
         job = store.get_job(job_id)
-        download_name = f"{Path(job.original_filename).stem}_{stem.filename}"
+        download_name = f"{sanitize_download_stem(job.original_filename)}_{stem.filename}"
         version_token = v.strip() if v else ""
         cache_control = (
             "private, max-age=86400, immutable"
@@ -344,11 +344,11 @@ class TabSyncRequest(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    bpm: float = 120.0
+    bpm: float = Field(default=120.0, ge=20.0, le=400.0, allow_inf_nan=False)
     role: str = "rhythm"
     instrument: Literal["guitar", "bass"] = "guitar"
     force: bool = False
-    bars: list[dict[str, object]]
+    bars: list[dict[str, object]] = Field(max_length=1024)
 
 
 class TabExtractionRequest(BaseModel):

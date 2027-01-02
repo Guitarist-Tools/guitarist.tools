@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { resolveSeekWithLoop, type TabLoopRange, type TabPos } from '../../audio/guitarSynth';
+import { resolvePlayStartPos, type TabLoopRange, type TabPos } from '../../audio/guitarSynth';
 import { playStudy, type Cursor } from '../../audio/studyPlayer';
 import { chordNeckFrets } from '../../domain/chordSequenceDraft';
 import { getExerciseStats } from '../../domain/progress';
@@ -49,10 +49,10 @@ import type { StudyTempoPresetConfig } from './StudySpeedControl';
 import { MobileStudyControlsPanel, StudyContextActions, StudyReaderActions, StudyTempoTray, StudyToolbar } from './StudyToolbar';
 import toolbarStyles from './StudyToolbar.module.css';
 import mobilePrimitives from '../tabs/MobilePlaybackPrimitives.module.css';
+import { clampTabLoopRange, createWholeTabLoopRange, isWholeTabLoopRange } from '../tabs/tabLoopKeyboard';
 import { tabReaderPulses } from './tabReaderPulses';
 import {
   canUseDirectTabEngine,
-  clampTabLoopRange,
   formatTabLoopSpan,
   toStudyBarRange,
   useStudyTabPlayback,
@@ -246,7 +246,6 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const [cursor, setCursor] = useState<Cursor>();
   const [directCursor, setDirectCursor] = useState<DirectTabPlaybackCursor | null>(null);
   const [hybridSeekPos, setHybridSeekPos] = useState<TabPos | null>(null);
-  const hybridBarRef = useRef<number | undefined>(undefined);
   const [selection, setSelection] = useState(0);
   const [paused, setPaused] = useState(false);
   const [metronomeExpanded, setMetronomeExpanded] = useState(Boolean(source.metronome && !onMetronomeChange));
@@ -485,6 +484,11 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     () => (looping && tab ? clampTabLoopRange(tab.bars, activeLoopRange, !useDirectEngine) : null),
     [activeLoopRange, looping, tab, useDirectEngine],
   );
+  // Whole-score handles are for resizing. Leave playback and exercise creation unbounded.
+  const visibleLoopRange = useMemo(
+    () => looping && tab ? effectiveLoopRange ?? createWholeTabLoopRange(tab.bars) : null,
+    [effectiveLoopRange, looping, tab],
+  );
   const bounded = useMemo<StudyRange | undefined>(
     () => (tab ? toStudyBarRange(tab.bars, effectiveLoopRange) : undefined),
     [effectiveLoopRange, tab],
@@ -502,15 +506,6 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const handleDirectPassIncrement = useCallback((delta: number) => {
     cycles.current += delta;
   }, []);
-
-  const handleLoopStateSync = useCallback((nextEnabled: boolean, nextRange: TabLoopRange | null) => {
-    setLoop(nextEnabled);
-    if (practiceTabId && !nextEnabled && nextRange === null) {
-      setSessionLoopRange(null);
-      return;
-    }
-    setSessionLoopRange(nextRange);
-  }, [practiceTabId, setLoop]);
 
   // Direct playback needs written bar indices for every pulse, including a lead-in to a loop.
   const timelineRange = useDirectEngine ? undefined : bounded;
@@ -549,7 +544,6 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     onCursorUpdate: setDirectCursor,
     onEnded: handleDirectEnded,
     onError: handleDirectError,
-    onLoopStateSync: handleLoopStateSync,
   });
 
   const isPlaying = useDirectEngine ? directTab.isPlaying : Boolean(studyPlaying);
@@ -798,35 +792,35 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     tempoToggleBtnRef.current?.focus({ preventScroll: true });
   }, []);
 
-  useEffect(() => {
-    hybridBarRef.current = cursor?.bar ?? hybridSeekPos?.bar;
-  }, [cursor?.bar, hybridSeekPos?.bar]);
-
   const handleToggleLoop = useCallback(() => {
-    if (looping) {
-      setLoop(false);
-      setSessionLoopRange(null);
-      if (useDirectEngine) directTab.applyLoopChange(false, null);
-      else if (studyPlaying) finishStudyPlayback();
-      return;
-    }
-    if (savedLoopRange && tab && tab.bars.length > 0) {
-      const restored = clampTabLoopRange(tab.bars, savedLoopRange, !useDirectEngine);
-      setLoop(true);
-      setSessionLoopRange(null);
-      if (useDirectEngine) directTab.applyLoopChange(true, restored);
-      else if (studyPlaying) finishStudyPlayback();
-      return;
-    }
-    const preferredBar = useDirectEngine ? undefined : hybridBarRef.current;
-    const nextRange = tab && tab.bars.length > 0 ? directTab.createDefaultLoop(preferredBar) : null;
-    setLoop(true);
-    setSessionLoopRange(nextRange);
-    if (useDirectEngine) directTab.applyLoopChange(true, nextRange);
+    const restored = !looping && tab ? clampTabLoopRange(tab.bars, savedLoopRange, !useDirectEngine) : null;
+    setLoop(!looping);
+    setSessionLoopRange(null);
+    if (useDirectEngine) directTab.applyLoopChange(!looping, restored);
     else if (studyPlaying) finishStudyPlayback();
   }, [directTab, finishStudyPlayback, looping, savedLoopRange, setLoop, studyPlaying, tab, useDirectEngine]);
 
+  const handleClearLoopRange = useCallback(() => {
+    setSessionLoopRange(null);
+    if (practiceTabId && practiceSettings?.loopRangeByTrack?.[trackLoopKey]) {
+      const remaining = { ...practiceSettings.loopRangeByTrack };
+      delete remaining[trackLoopKey];
+      patchTabPractice({
+        loopRangeByTrack: Object.keys(remaining).length > 0 ? remaining : undefined,
+      });
+    }
+    if (useDirectEngine) {
+      directTab.applyLoopChange(looping, null);
+    } else if (studyPlaying) {
+      finishStudyPlayback();
+    }
+  }, [directTab, finishStudyPlayback, looping, patchTabPractice, practiceSettings, practiceTabId, studyPlaying, trackLoopKey, useDirectEngine]);
+
   const handleLoopRangeChange = useCallback((next: TabLoopRange) => {
+    if (tab && isWholeTabLoopRange(tab.bars, next)) {
+      handleClearLoopRange();
+      return;
+    }
     if (practiceTabId) {
       setSessionLoopRange(null);
       patchTabPractice({
@@ -845,43 +839,16 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
     } else if (studyPlaying) {
       finishStudyPlayback();
     }
-  }, [directTab, finishStudyPlayback, patchTabPractice, practiceSettings, practiceTabId, setLoop, studyPlaying, trackLoopKey, useDirectEngine]);
-
-  const handleClearLoopRange = useCallback(() => {
-    setSessionLoopRange(null);
-    if (practiceTabId && practiceSettings?.loopRangeByTrack?.[trackLoopKey]) {
-      const remaining = { ...practiceSettings.loopRangeByTrack };
-      delete remaining[trackLoopKey];
-      patchTabPractice({
-        loopRangeByTrack: Object.keys(remaining).length > 0 ? remaining : undefined,
-      });
-    }
-    if (useDirectEngine) {
-      directTab.applyLoopChange(looping, null);
-    } else if (studyPlaying) {
-      finishStudyPlayback();
-    }
-  }, [directTab, finishStudyPlayback, looping, patchTabPractice, practiceSettings, practiceTabId, studyPlaying, trackLoopKey, useDirectEngine]);
+  }, [directTab, finishStudyPlayback, handleClearLoopRange, patchTabPractice, practiceSettings, practiceTabId, setLoop, studyPlaying, tab, trackLoopKey, useDirectEngine]);
 
   const handleJumpToPos = useCallback((pos: TabPos) => {
     if (useDirectEngine) {
       directTab.jumpToPos(pos);
       return;
     }
-    const { startPos, nextLoopEnabled, nextLoopRange } = resolveSeekWithLoop(
-      pos,
-      looping,
-      effectiveLoopRange,
-    );
     if (studyPlaying) finishStudyPlayback();
-    if (nextLoopEnabled !== looping) setLoop(nextLoopEnabled);
-    if (practiceTabId && !nextLoopEnabled && nextLoopRange === null) {
-      setSessionLoopRange(null);
-    } else if (nextLoopRange !== effectiveLoopRange) {
-      setSessionLoopRange(nextLoopRange);
-    }
-    setHybridSeekPos(startPos);
-  }, [directTab, effectiveLoopRange, finishStudyPlayback, looping, practiceTabId, setLoop, studyPlaying, useDirectEngine]);
+    setHybridSeekPos(resolvePlayStartPos(pos, looping, effectiveLoopRange));
+  }, [directTab, effectiveLoopRange, finishStudyPlayback, looping, studyPlaying, useDirectEngine]);
 
   const handleResetMetronome = useCallback(() => {
     restoreMetronomeFocus.current = true;
@@ -1657,7 +1624,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           activeCursor={hybridActiveCursor}
           subscribeCursor={useDirectEngine ? directTab.subscribeCursor : undefined}
           loopEnabled={looping}
-          loopRange={effectiveLoopRange}
+          loopRange={visibleLoopRange}
           isPlaying={running}
           readerScrollRef={practiceTabId ? readerScrollRef : undefined}
           headerTools={notes}

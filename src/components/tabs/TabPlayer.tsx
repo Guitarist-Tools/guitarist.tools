@@ -24,7 +24,6 @@ import { useGlobalTabZoom } from '../../hooks/useGlobalTabZoom';
 import {
   isPosInLoopRange,
   resolvePlayStartPos,
-  resolveSeekWithLoop,
   TabPlaybackEngine,
   type TabLoopRange,
   type TabMetronomeConfig,
@@ -45,7 +44,7 @@ import { MetronomePopoverControl } from './MetronomePopoverControl';
 import { MobileTabPlayerBar } from './MobileTabPlayerBar';
 import { createTabLoopMetronomeConfig, preserveTabLoopMetronomeFlags } from './tabMetronomeConfig';
 import { PedalboardModal } from './PedalboardModal';
-import { createDefaultTabLoopRange } from './tabLoopKeyboard';
+import { clampTabLoopRange, createWholeTabLoopRange, isWholeTabLoopRange } from './tabLoopKeyboard';
 import { TabSheetView } from './TabSheetView';
 import { TabTuningControl } from './TabTuningControl';
 import { TabZoomControl } from './TabZoomControl';
@@ -107,37 +106,16 @@ export function TabPlayer({
   });
 
   const [loopEnabled, setLoopEnabled] = useState<boolean>(tabPrefs.loopEnabled);
-  const [loopRange, setLoopRange] = useState<TabLoopRange | null>(() =>
-    tabPrefs.loopEnabled ? createDefaultTabLoopRange(track.bars, 0) : null,
+  const [loopRange, setLoopRange] = useState<TabLoopRange | null>(null);
+  // A null engine range follows written repeats. Only the score needs explicit handles.
+  const effectiveLoopRange = useMemo(
+    () => loopEnabled ? clampTabLoopRange(track.bars, loopRange) : null,
+    [loopEnabled, loopRange, track.bars],
   );
-
-  // Keep loopRange valid & in-bounds across track switches, bar deletions, and ASCII re-parses
-  const effectiveLoopRange = useMemo<TabLoopRange | null>(() => {
-    if (!loopEnabled || track.bars.length === 0) return null;
-    if (!loopRange) return createDefaultTabLoopRange(track.bars, 0);
-    const minBarIdx = track.bars[0]!.index;
-    const maxBarIdx = track.bars[track.bars.length - 1]!.index;
-    const startBar = Math.max(minBarIdx, Math.min(maxBarIdx, loopRange.startBar));
-    const endBar = Math.max(startBar, Math.min(maxBarIdx, loopRange.endBar));
-    const startBarObj = track.bars.find((b) => b.index === startBar) ?? track.bars[0]!;
-    const endBarObj = track.bars.find((b) => b.index === endBar) ?? track.bars[track.bars.length - 1]!;
-    const startMinStep = startBarObj.columns[0]?.stepInBar ?? 0;
-    const startMaxStep =
-      startBarObj.columns.length > 0
-        ? startBarObj.columns[startBarObj.columns.length - 1]!.stepInBar
-        : Math.max(0, startBarObj.stepsPerBar - 1);
-    const endMinStep = endBarObj.columns[0]?.stepInBar ?? 0;
-    const endMaxStep =
-      endBarObj.columns.length > 0
-        ? endBarObj.columns[endBarObj.columns.length - 1]!.stepInBar
-        : Math.max(0, endBarObj.stepsPerBar - 1);
-    const startStep = Math.max(startMinStep, Math.min(startMaxStep, loopRange.startStep));
-    const endStep =
-      startBar === endBar
-        ? Math.max(startStep, Math.min(endMaxStep, loopRange.endStep))
-        : Math.max(endMinStep, Math.min(endMaxStep, loopRange.endStep));
-    return { startBar, startStep, endBar, endStep };
-  }, [loopEnabled, loopRange, track.bars]);
+  const visibleLoopRange = useMemo(
+    () => loopEnabled ? effectiveLoopRange ?? createWholeTabLoopRange(track.bars) : null,
+    [effectiveLoopRange, loopEnabled, track.bars],
+  );
   const [metronome, setMetronome] = useState<TabMetronomeConfig>(() =>
     createTabLoopMetronomeConfig({
       enabled: tabPrefs.metronomeEnabled,
@@ -323,33 +301,22 @@ export function TabPlayer({
   }, [publishCursor, resetMatchingState]);
 
   const handleToggleLoop = () => {
-    if (loopEnabled) {
-      setLoopEnabled(false);
-      setLoopRange(null);
-      updateExercisePrefs('tabPlayer', { loopEnabled: false });
-      engineRef.current?.setLoop(false, null);
-    } else {
-      const nextRange =
-        loopRange ?? createDefaultTabLoopRange(track.bars, cursorPosRef.current?.bar ?? 0);
-      setLoopEnabled(true);
-      setLoopRange(nextRange);
-      updateExercisePrefs('tabPlayer', { loopEnabled: true });
-      engineRef.current?.setLoop(true, nextRange);
-      if (nextRange && !isPlaying) {
-        publishCursor({ bar: nextRange.startBar, step: nextRange.startStep });
-      }
-    }
+    setLoopEnabled(!loopEnabled);
+    setLoopRange(null);
+    updateExercisePrefs('tabPlayer', { loopEnabled: !loopEnabled });
+    engineRef.current?.setLoop(!loopEnabled, null);
   };
 
   const handleLoopRangeChange = useCallback(
     (next: TabLoopRange) => {
-      setLoopRange(next);
+      const range = isWholeTabLoopRange(track.bars, next) ? null : next;
+      setLoopRange(range);
       resetMatchingState();
       const loopStart: TabPos = { bar: next.startBar, step: next.startStep };
       const engine = engineRef.current;
       const curPos = cursorPosRef.current;
       if (engine) {
-        engine.setLoop(true, next);
+        engine.setLoop(true, range);
         if (isPlaying && (!curPos || !isPosInLoopRange(curPos, next))) {
           publishCursor(loopStart);
           engine.start(loopStart);
@@ -359,7 +326,7 @@ export function TabPlayer({
         publishCursor(loopStart);
       }
     },
-    [isPlaying, publishCursor, resetMatchingState],
+    [isPlaying, publishCursor, resetMatchingState, track.bars],
   );
 
   useScreenShortcuts('player', togglePlay);
@@ -368,16 +335,10 @@ export function TabPlayer({
     (pos: TabPos) => {
       const engine = engineRef.current;
       if (!engine) return;
-      const { startPos, nextLoopEnabled, nextLoopRange } = resolveSeekWithLoop(
-        pos,
-        loopEnabled,
-        effectiveLoopRange,
-      );
-      if (nextLoopEnabled !== loopEnabled) setLoopEnabled(nextLoopEnabled);
-      if (nextLoopRange !== effectiveLoopRange) setLoopRange(nextLoopRange);
+      const startPos = resolvePlayStartPos(pos, loopEnabled, effectiveLoopRange);
       resetMatchingState();
       publishCursor(startPos);
-      engine.setLoop(nextLoopEnabled, nextLoopRange);
+      engine.setLoop(loopEnabled, effectiveLoopRange);
       if (isPlaying) {
         engine.start(startPos);
       }
@@ -651,8 +612,8 @@ export function TabPlayer({
           title={loopEnabled && effectiveLoopRange ? t('ui.loopLeadIn') : undefined}
         >
           {loopEnabled
-            ? effectiveLoopRange
-              ? t('ui.loopRange', formatTabLoopSpan(track.bars, effectiveLoopRange))
+            ? visibleLoopRange
+              ? t('ui.loopRange', formatTabLoopSpan(track.bars, visibleLoopRange))
               : t('ui.dragLoop')
             : t('ui.seek')}
         </p>
@@ -767,7 +728,7 @@ export function TabPlayer({
             subscribeCursor={subscribeCursor}
             matchMap={matchMap}
             loopEnabled={loopEnabled}
-            loopRange={effectiveLoopRange}
+            loopRange={visibleLoopRange}
             isPlaying={isPlaying}
             zoom={safeTabZoom}
             showTopMeta={false}

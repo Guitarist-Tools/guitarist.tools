@@ -190,6 +190,7 @@ const SyncedTabSheetContent = memo(function SyncedTabSheetContent({
           matchMap={EMPTY_MATCH_MAP}
           loopEnabled={loopEnabled}
           loopRange={tabLoopRange}
+          highlightWholeTabLoop
           isPlaying={isPlaying}
           zoom={safeZoom}
           showTopMeta={false}

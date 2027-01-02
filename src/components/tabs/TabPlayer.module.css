@@ -1010,6 +1010,15 @@
     }
   }
 
+  /* Keep the first and last notes clickable under whole-score loop handles. */
+  .colLane:not(.colLaneLooped) > .loopHandleStart::before {
+    inset-inline-end: 0;
+  }
+
+  .colLane:not(.colLaneLooped) > .loopHandleEnd::before {
+    inset-inline-start: 0;
+  }
+
   /* The grip stays wide at each end without covering two-digit frets. */
   .loopHandle::after {
     content: '';

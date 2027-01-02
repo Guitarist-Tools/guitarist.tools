@@ -227,35 +227,6 @@ export function isPosInLoopRange(pos: TabPos, range: TabLoopRange): boolean {
   );
 }
 
-export interface SeekLoopDecision {
-  startPos: TabPos;
-  nextLoopEnabled: boolean;
-  nextLoopRange: TabLoopRange | null;
-}
-
-/**
- * Resolves how clicking/seeking to `pos` interacts with loop mode:
- * - Loop off or no range yet: plays from `pos`, keeping loop state unchanged.
- * - Inside loop range: plays from `pos` and wraps within `loopRange`.
- * - Before loop start: plays from `pos` as a lead-in into `loopRange`, then loops it.
- * - After loop end: exits loop mode cleanly so playback continues forward from `pos`
- *   instead of snapping back to an earlier loop.
- */
-export function resolveSeekWithLoop(
-  pos: TabPos,
-  loopEnabled: boolean,
-  loopRange: TabLoopRange | null,
-): SeekLoopDecision {
-  if (!loopEnabled || !loopRange) {
-    return { startPos: pos, nextLoopEnabled: loopEnabled, nextLoopRange: loopRange };
-  }
-  const endPos: TabPos = { bar: loopRange.endBar, step: loopRange.endStep };
-  if (compareTabPos(pos, endPos) > 0) {
-    return { startPos: pos, nextLoopEnabled: false, nextLoopRange: null };
-  }
-  return { startPos: pos, nextLoopEnabled: true, nextLoopRange: loopRange };
-}
-
 /**
  * Keeps `curOrderIdx` aligned with `targetBar` in an expanded `playbackOrder`, preferring
  * the current or next forward occurrence so clearing a multi-bar loop never jumps backward.
@@ -281,7 +252,7 @@ export function resolvePlaybackOrderIndex(
 }
 
 /**
- * Resolves where Play/Space begins from stopped state:
+ * Resolves a playback start or seek without changing the active loop:
  * - Active loop range: starts from `activeCursor` if placed inside or before the loop
  *   (so clicking a spot while stopped plays from there), otherwise starts at `loopRange.start`.
  * - Otherwise: starts from `activeCursor` if set, or from `{ bar: 0, step: 0 }`.

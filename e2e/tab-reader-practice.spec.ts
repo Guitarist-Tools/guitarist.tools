@@ -538,6 +538,36 @@ test('reader remembers the mix and tempo across parts without editing the tab', 
   errors.assertClean();
 });
 
+test('loop covers the whole TAB and a seek past a resized range returns to its start', async ({ page }) => {
+  await openReader(page);
+  const loop = page.getByRole('button', { name: /^Loop/ });
+  const start = page.locator('[data-loop-handle="start"]');
+  const end = page.locator('[data-loop-handle="end"]');
+  await expect(loop).toHaveAttribute('aria-pressed', 'true');
+  await loop.click();
+  await expect(start).toHaveCount(0);
+  await lane(page, 3, 2).click();
+  await loop.click();
+  await expect(start).toHaveAttribute('aria-valuetext', 'Bar 1, step 1');
+  await expect(end).toHaveAttribute('aria-valuetext', 'Bar 6, step 8');
+  await expect(page.locator('[class*="colLaneLooped"]')).toHaveCount(0);
+  await expect(lane(page, 3, 2)).toHaveAttribute('data-playhead', 'true');
+  await lane(page, 1, 2).dragTo(lane(page, 2, 6));
+  await expect(page.locator('[class*="colLaneLooped"]')).toHaveCount(13);
+  await lane(page, 2, 2).click();
+  await expect(lane(page, 2, 2)).toHaveAttribute('data-playhead', 'true');
+  await lane(page, 0, 3).click();
+  await expect(lane(page, 0, 3)).toHaveAttribute('data-playhead', 'true');
+  await lane(page, 4, 2).click();
+  await expect(lane(page, 1, 2)).toHaveAttribute('data-playhead', 'true');
+  await expect(loop).toHaveAttribute('aria-pressed', 'true');
+  await expect(start).toHaveAttribute('aria-valuetext', 'Bar 2, step 3');
+  await expect(end).toHaveAttribute('aria-valuetext', 'Bar 3, step 7');
+  await page.reload();
+  await expect(start).toHaveAttribute('aria-valuetext', 'Bar 2, step 3');
+  await expect(end).toHaveAttribute('aria-valuetext', 'Bar 3, step 7');
+});
+
 test('a selected column survives the disclosure and plays after a custom pulse edit', async ({ page }) => {
   await openReader(page);
   const panel = button(page, 'Metronome');
@@ -582,7 +612,9 @@ test('a selected column survives the disclosure and plays after a custom pulse e
   await button(page, 'Clear selection').click();
   await page.reload();
   await expect(page.getByText('Bar 1 / 6')).toBeVisible();
-  await expect(page.locator('[data-loop-handle]')).toHaveCount(0);
+  await expect(page.locator('[data-loop-handle="start"]')).toHaveAttribute('aria-valuetext', 'Bar 1, step 1');
+  await expect(page.locator('[data-loop-handle="end"]')).toHaveAttribute('aria-valuetext', 'Bar 6, step 8');
+  await expect(page.locator('[class*="colLaneLooped"]')).toHaveCount(0);
 });
 
 async function expectResetReachable(page: Page) {

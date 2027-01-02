@@ -9,7 +9,6 @@ import {
   tiedDurationSec,
   resolvePlaybackOrderIndex,
   resolvePlayStartPos,
-  resolveSeekWithLoop,
   resolveTrackSynthInstrument,
   shouldUseBassPluckSynth,
   type TabLoopRange,
@@ -22,45 +21,6 @@ const LOOP_BARS_2_TO_4: TabLoopRange = {
   endStep: 7,
 };
 
-describe('resolveSeekWithLoop', () => {
-  it('seeks freely when loop mode is off or no loop range is selected', () => {
-    expect(resolveSeekWithLoop({ bar: 5, step: 3 }, false, null)).toEqual({
-      startPos: { bar: 5, step: 3 },
-      nextLoopEnabled: false,
-      nextLoopRange: null,
-    });
-    expect(resolveSeekWithLoop({ bar: 5, step: 3 }, true, null)).toEqual({
-      startPos: { bar: 5, step: 3 },
-      nextLoopEnabled: true,
-      nextLoopRange: null,
-    });
-  });
-
-  it('keeps loop active when clicking inside the loop range', () => {
-    expect(resolveSeekWithLoop({ bar: 2, step: 4 }, true, LOOP_BARS_2_TO_4)).toEqual({
-      startPos: { bar: 2, step: 4 },
-      nextLoopEnabled: true,
-      nextLoopRange: LOOP_BARS_2_TO_4,
-    });
-  });
-
-  it('keeps loop active as a lead-in when clicking before the loop start', () => {
-    expect(resolveSeekWithLoop({ bar: 0, step: 4 }, true, LOOP_BARS_2_TO_4)).toEqual({
-      startPos: { bar: 0, step: 4 },
-      nextLoopEnabled: true,
-      nextLoopRange: LOOP_BARS_2_TO_4,
-    });
-  });
-
-  it('exits loop mode cleanly when clicking after the loop end so playback does not snap back', () => {
-    expect(resolveSeekWithLoop({ bar: 4, step: 0 }, true, LOOP_BARS_2_TO_4)).toEqual({
-      startPos: { bar: 4, step: 0 },
-      nextLoopEnabled: false,
-      nextLoopRange: null,
-    });
-  });
-});
-
 describe('resolvePlayStartPos', () => {
   it('starts from activeCursor when placed inside or before an active loop range', () => {
     expect(resolvePlayStartPos({ bar: 2, step: 5 }, true, LOOP_BARS_2_TO_4)).toEqual({
@@ -71,6 +31,11 @@ describe('resolvePlayStartPos', () => {
       bar: 0,
       step: 4,
     });
+  });
+
+  it('keeps the final step and wraps the very next step to the start', () => {
+    expect(resolvePlayStartPos({ bar: 3, step: 7 }, true, LOOP_BARS_2_TO_4)).toEqual({ bar: 3, step: 7 });
+    expect(resolvePlayStartPos({ bar: 3, step: 8 }, true, LOOP_BARS_2_TO_4)).toEqual({ bar: 1, step: 0 });
   });
 
   it('falls back to loop start when cursor is unset or past the loop end', () => {

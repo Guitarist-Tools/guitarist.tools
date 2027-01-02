@@ -15,12 +15,12 @@ async function initPreset(page: Page, preset: AppearancePreset): Promise<void> {
   }, preset);
 }
 
-/** Seeds a deterministic 40-bar tab (with "Verse 2" at bar 25) in both Tab Library and Session Reference Card. */
-async function seedFortyBarTabAndWorkout(page: Page): Promise<void> {
+/** Seeds a deterministic tab (with "Verse 2" at bar 25) in both Tab Library and Session Reference Card. */
+async function seedTabAndWorkout(page: Page, barCount = 40): Promise<void> {
   await page.addInitScript(
-    ({ tabId, workoutId }) => {
+    ({ tabId, workoutId, barCount }) => {
       const now = new Date().toISOString();
-      const bars = Array.from({ length: 40 }, (_, i) => ({
+      const bars = Array.from({ length: barCount }, (_, i) => ({
         index: i,
         barNumber: i + 1,
         stepsPerBar: 8,
@@ -68,7 +68,7 @@ async function seedFortyBarTabAndWorkout(page: Page): Promise<void> {
         'A|-14--14-|-14--14-|-14--14-|-14--14-|',
         'E|-12--12-|-12--12-|-12--12-|-12--12-|',
       ].join('\n');
-      const ascii40 = Array.from({ length: 10 }, () => stanza).join('\n\n');
+      const ascii = Array.from({ length: barCount / 4 }, () => stanza).join('\n\n');
 
       window.localStorage.setItem(
         'guitarist_tools_v2_data',
@@ -95,7 +95,7 @@ async function seedFortyBarTabAndWorkout(page: Page): Promise<void> {
                   subdivision: 1,
                   beatsPerBar: 4,
                   cues: ['Keep palm mute tight across bars 23–27'],
-                  tab: ascii40,
+                  tab: ascii,
                 },
               ],
             },
@@ -103,7 +103,7 @@ async function seedFortyBarTabAndWorkout(page: Page): Promise<void> {
         }),
       );
     },
-    { tabId: TAB_ID, workoutId: WORKOUT_ID },
+    { tabId: TAB_ID, workoutId: WORKOUT_ID, barCount },
   );
 }
 
@@ -185,7 +185,7 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
     }) => {
       await stubExternalNetwork(page);
       await initPreset(page, preset);
-      await seedFortyBarTabAndWorkout(page);
+      await seedTabAndWorkout(page);
       const errors = attachErrorWatchers(page);
 
       await gotoAppRoute(page, `#/tabs?tab=${TAB_ID}`);
@@ -232,7 +232,7 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
   }) => {
     await stubExternalNetwork(page);
     await initPreset(page, 'studio');
-    await seedFortyBarTabAndWorkout(page);
+    await seedTabAndWorkout(page);
     const errors = attachErrorWatchers(page);
 
     await gotoAppRoute(page, `#/session/${WORKOUT_ID}`);
@@ -309,7 +309,8 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
   }) => {
     await stubExternalNetwork(page);
     await initPreset(page, 'studio');
-    await seedFortyBarTabAndWorkout(page);
+    // Keep both boundaries mounted during the cross-measure touch drag.
+    await seedTabAndWorkout(page, 4);
     const errors = attachErrorWatchers(page);
 
     await gotoAppRoute(page, `#/tabs?tab=${TAB_ID}`);
@@ -322,7 +323,7 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
     await expect(page.locator('[data-loop-handle]')).toHaveCount(0);
     await expect(page.locator('[class*="colSelected"]')).toHaveCount(0);
 
-    // Enable Loop -> immediately seeds a highlighted 1-bar range with Start & End handles
+    // Full-score loop shows handles without painting the score as a selection.
     await loopBtn.click();
     await expect(loopBtn).toHaveAttribute('aria-pressed', 'true');
 
@@ -333,10 +334,9 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
     await expect(startHandle).toHaveAttribute('role', 'slider');
     await expect(endHandle).toHaveAttribute('role', 'slider');
     await expect(startHandle).toHaveAttribute('aria-valuetext', 'Bar 1, step 1');
-    await expect(endHandle).toHaveAttribute('aria-valuetext', 'Bar 1, step 8');
+    await expect(endHandle).toHaveAttribute('aria-valuetext', 'Bar 4, step 8');
 
-    const initialSelectedCount = await page.locator('[class*="colSelected"]').count();
-    expect(initialSelectedCount).toBe(8);
+    await expect(page.locator('[class*="colSelected"], [class*="colLooped"]')).toHaveCount(0);
 
     // Zero horizontal overflow with handles rendered
     const overflowX = await page.evaluate(
@@ -367,7 +367,7 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
     // WCAG 2.1 AA check with active loop handles mounted
     await assertAxeClean(page, 'Portrait Tabs Loop Handles Active (studio)');
 
-    // Multi-step incremental touch-drag on End handle from Bar 1 across to Bar 2,
+    // Multi-step incremental touch-drag on End handle from Bar 4 back to Bar 2,
     // verifying non-passive touchmove cancellation stays active on the original handle even after unmount across bars
     const bar2Box = await page.locator('[data-bar-staff="true"][data-bar-idx="1"]').boundingBox();
     expect(bar2Box).not.toBeNull();
@@ -428,8 +428,8 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
     expect(detachedTouchPrevented).toBe(true);
 
     await expect(endHandle).toHaveAttribute('aria-valuetext', /^Bar 2,/);
-    const expandedSelectedCount = await page.locator('[class*="colSelected"]').count();
-    expect(expandedSelectedCount).toBeGreaterThan(initialSelectedCount);
+    expect(await page.locator('[class*="colLooped"]').count()).toBeGreaterThan(8);
+    await expect(page.locator('[class*="colSelected"]')).toHaveCount(0);
 
     // Touch-drag Start handle rightward within Bar 1
     const bar1Box = await page.locator('[data-bar-staff="true"][data-bar-idx="0"]').boundingBox();
@@ -498,7 +498,8 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
   }) => {
     await stubExternalNetwork(page);
     await initPreset(page, 'studio');
-    await seedFortyBarTabAndWorkout(page);
+    // Keep both boundaries mounted during the cross-measure touch drag.
+    await seedTabAndWorkout(page, 4);
     const errors = attachErrorWatchers(page);
 
     await gotoAppRoute(page, `#/session/${WORKOUT_ID}`);
@@ -519,6 +520,8 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
     await expect(startHandle).toBeVisible();
     await expect(endHandle).toBeVisible();
 
+    await expect(endHandle).toHaveAttribute('aria-valuetext', /^Bar 4,/);
+    await expect(scoreViewport.locator('[class*="colLaneLooped"]')).toHaveCount(0);
     const endBefore = Number(await endHandle.getAttribute('aria-valuenow'));
     const bar2Box = await scoreViewport.locator('[data-measure-bar="1"]').boundingBox();
     expect(bar2Box).not.toBeNull();
@@ -567,7 +570,7 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
     );
 
     const endAfter = Number(await endHandle.getAttribute('aria-valuenow'));
-    expect(endAfter).toBeGreaterThan(endBefore);
+    expect(endAfter).toBeLessThan(endBefore);
 
     // Sheet keeps vertical touch scrolling enabled (pan-y) even while Loop is active
     const sheetTouchAction = await scoreViewport.evaluate((vp) => {
@@ -600,8 +603,11 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
     });
     expect(maxPlayerStemDeltaPx, 'TabPlayer rhythm stems must align under their note columns').toBeLessThanOrEqual(1.5);
 
-    // Tapping a bar past the loop range on touch still seeks and exits Loop cleanly
+    // A touch seek past the phrase keeps the loop set.
     await scoreViewport.locator('[data-measure-bar="3"] [data-col-step="0"]').first().click();
+    await expect(loopBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(endHandle).toHaveAttribute('aria-valuenow', String(endAfter));
+    await loopBtn.click();
     await expect(loopBtn).toHaveAttribute('aria-pressed', 'false');
     await expect(scoreViewport.locator('[data-loop-handle]')).toHaveCount(0);
 
@@ -613,7 +619,7 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
   }) => {
     await stubExternalNetwork(page);
     await initPreset(page, 'studio');
-    await seedFortyBarTabAndWorkout(page);
+    await seedTabAndWorkout(page);
     await page.addInitScript(() => {
       const raw = window.localStorage.getItem('guitarist_tools_v2_data');
       const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : { version: 2 };
@@ -670,7 +676,7 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
   }) => {
     await stubExternalNetwork(page);
     await initPreset(page, 'studio');
-    await seedFortyBarTabAndWorkout(page);
+    await seedTabAndWorkout(page);
     await page.addInitScript(() => {
       const raw = window.localStorage.getItem('guitarist_tools_v2_data');
       const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : { version: 2 };
@@ -793,7 +799,7 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
   }) => {
     await stubExternalNetwork(page);
     await initPreset(page, 'studio');
-    await seedFortyBarTabAndWorkout(page);
+    await seedTabAndWorkout(page);
     await page.addInitScript(() => {
       const raw = window.localStorage.getItem('guitarist_tools_v2_data');
       const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : { version: 2 };
@@ -901,7 +907,7 @@ test.describe('Mobile Landscape (844x390, hasTouch)', () => {
   }) => {
     await stubExternalNetwork(page);
     await initPreset(page, 'studio');
-    await seedFortyBarTabAndWorkout(page);
+    await seedTabAndWorkout(page);
     const errors = attachErrorWatchers(page);
 
     await gotoAppRoute(page, `#/tabs?tab=${TAB_ID}`);
@@ -938,7 +944,7 @@ test.describe('Mobile Landscape (844x390, hasTouch)', () => {
   }) => {
     await stubExternalNetwork(page);
     await initPreset(page, 'manuscript');
-    await seedFortyBarTabAndWorkout(page);
+    await seedTabAndWorkout(page);
     const errors = attachErrorWatchers(page);
 
     await gotoAppRoute(page, `#/session/${WORKOUT_ID}`);
@@ -971,7 +977,7 @@ test.describe('Mobile Landscape (844x390, hasTouch)', () => {
   }) => {
     await stubExternalNetwork(page);
     await initPreset(page, 'studio');
-    await seedFortyBarTabAndWorkout(page);
+    await seedTabAndWorkout(page);
     await page.addInitScript(() => {
       const raw = window.localStorage.getItem('guitarist_tools_v2_data');
       const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : { version: 2 };

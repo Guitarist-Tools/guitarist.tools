@@ -178,8 +178,9 @@ export interface TabBuilderMeasureProps extends TabTieNeighbors {
   isPlayingBar?: boolean;
   selectionStartStep: number;
   selectionEndStep: number;
-  hasLoopStartHandle?: boolean;
-  hasLoopEndHandle?: boolean;
+  loopOnly?: boolean;
+  loopStartStep?: number;
+  loopEndStep?: number;
   loopSliderMax?: number;
   loopStartValue?: number;
   loopEndValue?: number;
@@ -237,8 +238,9 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   isPlayingBar = false,
   selectionStartStep,
   selectionEndStep,
-  hasLoopStartHandle = false,
-  hasLoopEndHandle = false,
+  loopOnly,
+  loopStartStep,
+  loopEndStep,
   loopSliderMax = 0,
   loopStartValue = 0,
   loopEndValue = 0,
@@ -320,6 +322,8 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
     handleTabContextMenu(event, (x, y) => onBarContextMenu(bar.index, x, y), 24);
   };
 
+  const hasLoopStartHandle = loopStartStep !== undefined;
+  const hasLoopEndHandle = loopEndStep !== undefined;
   const hasInterStaffGap = Boolean(staff?.scoreView === 'both' && hasTabArticulations);
   const interStaffGapPx = hasInterStaffGap ? (studyRowHeight ? 48 : 37.6) * zoom : 0;
 
@@ -617,7 +621,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
                 className={[
                   styles.colLane,
                   isBeatStart ? styles.colBeatGuide : '',
-                  isInRange ? styles.colSelected : '',
+                  isInRange ? (loopOnly ? styles.colLooped : styles.colSelected) : '',
                   isPlayingCol ? styles.colPlaying : '',
                   matchStatus === 'hit' ? styles.colHit : '',
                   matchStatus === 'miss' ? styles.colMiss : '',
@@ -745,24 +749,12 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
                 )}
               </div>
             ) : (() => {
-              let firstLoopColIdx = -1;
-              let lastLoopColIdx = -1;
-              if (selectionStartStep >= 0) {
-                for (let i = 0; i < bar.columns.length; i += 1) {
-                  const s = bar.columns[i]!.stepInBar;
-                  if (s >= selectionStartStep && s <= selectionEndStep) {
-                    if (firstLoopColIdx < 0) firstLoopColIdx = i;
-                    lastLoopColIdx = i;
-                  }
-                }
-              }
-              if (bar.columns.length > 0) {
-                if (hasLoopStartHandle && firstLoopColIdx < 0) firstLoopColIdx = 0;
-                if (hasLoopEndHandle && lastLoopColIdx < 0) lastLoopColIdx = bar.columns.length - 1;
-              }
-              return bar.columns.map((col, idx) => {
-                const isLoopStart = hasLoopStartHandle && idx === firstLoopColIdx;
-                const isLoopEnd = hasLoopEndHandle && idx === lastLoopColIdx;
+              // Sparse imported bars can begin or end with an unprinted rest.
+              return bar.columns.map((col, i) => {
+                const isLoopStart = hasLoopStartHandle && col.stepInBar >= loopStartStep &&
+                  (bar.columns[i - 1]?.stepInBar ?? -1) < loopStartStep;
+                const isLoopEnd = hasLoopEndHandle && col.stepInBar <= loopEndStep &&
+                  (bar.columns[i + 1]?.stepInBar ?? Infinity) > loopEndStep;
                 return (
                   <div key={`lh-${col.id}`} className={styles.loopHandleSlot}>
                     {isLoopStart && (

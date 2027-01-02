@@ -1430,6 +1430,11 @@
     border-inline-start: 1px dotted color-mix(in oklab, var(--tab-line) 42%, transparent);
   }
 
+  .colLooped {
+    background: color-mix(in oklab, var(--tab-selection) 65%, transparent);
+    box-shadow: var(--tab-range-edges);
+  }
+
   .measureStaffSelected,
   .colSelected {
     background: var(--tab-selection);
@@ -1489,7 +1494,7 @@
     border-radius: 3px;
     background: transparent;
     cursor: ew-resize;
-    pointer-events: auto;
+    pointer-events: none;
     touch-action: none;
     -webkit-user-select: none;
     user-select: none;
@@ -1501,12 +1506,19 @@
     }
   }
 
-  /* Generous invisible grab target so touch & mouse resizing never misses */
+  /* Wide caps for dragging, narrow stem so adjacent fret cells remain editable. */
   .loopHandle::before {
     content: '';
     position: absolute;
     inset-block: -12px;
     inset-inline: -10px;
+    pointer-events: auto;
+    clip-path: polygon(
+      0 0, 100% 0, 100% 18px, calc(50% + 3px) 18px,
+      calc(50% + 3px) calc(100% - 18px), 100% calc(100% - 18px),
+      100% 100%, 0 100%, 0 calc(100% - 18px), calc(50% - 3px) calc(100% - 18px),
+      calc(50% - 3px) 18px, 0 18px
+    );
   }
 
   .loopHandle::after {

@@ -88,6 +88,7 @@ describe('offset barNumber consistency across tab sheet, loop handles, player, a
       ),
     );
 
+    expect(html).toContain('colLaneLooped');
     expect(html).toContain('aria-label="Bar 57"');
     expect(html).toContain('aria-label="Bar 72"');
     expect(html).toContain('Bar 57.1 — click to move cursor, drag to set loop');
@@ -110,8 +111,8 @@ describe('offset barNumber consistency across tab sheet, loop handles, player, a
           baseBpm: 163,
           tuning: DEFAULT_GUITAR_TUNING_CONFIG,
           cursor: { barIndex: 0, stepInBar: 0, stringIndex: 0 },
-          selection: { startBar: 0, startStep: 0, endBar: 3, endStep: 15 },
-          loopEnabled: true,
+          selection: null,
+          loopBounds: { startBar: 0, startStep: 0, endBar: 3, endStep: 15 },
           playCursor: null,
           isPlaying: false,
           barValidations: [],
@@ -161,8 +162,31 @@ describe('offset barNumber consistency across tab sheet, loop handles, player, a
       ),
     );
 
-    expect(html).toContain('Loop 57.1–57.16.');
+    expect(html).toContain('Loop 57.1–60.16.');
+    expect(html).toContain('aria-valuetext="Bar 57, step 1"');
+    expect(html).toContain('aria-valuetext="Bar 60, step 16"');
+    expect(html).not.toContain('colLaneLooped');
+    expect(html).not.toContain('measureStaffLooped');
     expect(html).not.toContain('Loop 1.1–1.16.');
+  });
+
+  it('keeps a whole synced TAB excerpt highlighted when selected on a longer timeline', () => {
+    const bars = makeOffsetBars(57, 2);
+    bars[1]!.columns = [];
+    const render = (highlightWholeTabLoop: boolean) => renderToStaticMarkup(wrapEn(createElement(TabSheetView, {
+      bars, bpm: 120, activeCursor: null, matchMap: {}, loopEnabled: true, isPlaying: false,
+      loopRange: { startBar: 0, startStep: 0, endBar: 1, endStep: 15 },
+      highlightWholeTabLoop,
+      onLoopRangeChange: vi.fn(),
+      onJumpToPos: vi.fn(),
+    })));
+    const synced = render(true);
+    expect(synced).toContain('measureStaffLooped');
+    expect(synced).toContain('colLaneLooped');
+    const standalone = render(false);
+    expect(standalone).not.toContain('measureStaffLooped');
+    expect(standalone).not.toContain('colLaneLooped');
+    expect(standalone).toContain('aria-valuetext="Bar 58, step 16"');
   });
 
   it('renders printed bar headings in CompactTab for offset excerpts', () => {

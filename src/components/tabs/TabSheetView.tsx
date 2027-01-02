@@ -44,7 +44,7 @@ import {
   measureWindowTabReadingBand,
   scrollTabSystemWithLookahead,
 } from '../../utils/tabScrollFollow';
-import { adjustTabLoopRangeByKey, getLoopSliderMetrics } from './tabLoopKeyboard';
+import { adjustTabLoopRangeByKey, getLoopSliderMetrics, isWholeTabLoopRange } from './tabLoopKeyboard';
 import { TabArticulationOverlay } from './TabArticulationOverlay';
 import { TabEndingRow, TabRepeatBarlines } from './TabRepeats';
 import { TabRhythmSvg } from './TabRhythmSvg';
@@ -90,6 +90,8 @@ interface TabSheetViewProps {
   matchMap: Record<string, 'hit' | 'miss'>;
   loopEnabled: boolean;
   loopRange: TabLoopRange | null;
+  /** A full TAB excerpt can still be a selection within a longer song. */
+  highlightWholeTabLoop?: boolean;
   isPlaying: boolean;
   /** Optional scale factor (e.g. 0.75–1.8) for crisp non-stretching tab zooming. */
   zoom?: number;
@@ -776,6 +778,7 @@ interface TabSystemRowProps {
   readonly followBars: boolean;
   readonly loopEnabled: boolean;
   readonly systemLoop: TabLoopRange | null;
+  readonly highlightLoop: boolean;
   readonly loopSliderMax: number;
   readonly loopStartValue: number;
   readonly loopEndValue: number;
@@ -817,6 +820,7 @@ const TabSystemRow = memo(function TabSystemRow({
   followBars,
   loopEnabled,
   systemLoop,
+  highlightLoop,
   loopSliderMax,
   loopStartValue,
   loopEndValue,
@@ -832,6 +836,8 @@ const TabSystemRow = memo(function TabSystemRow({
   onTapJumpToPos,
   activeRef,
 }: TabSystemRowProps) {
+  // The handles remain draggable even when no individual passage is highlighted.
+  const highlightedLoop = highlightLoop ? systemLoop : null;
   const effectiveZoom = sys.systemZoom ?? zoom;
   const hasEndingRow = needsEndingRow(sys.bars);
   const measuresGridStyle = useMemo(
@@ -908,7 +914,7 @@ const TabSystemRow = memo(function TabSystemRow({
             sliceMeta?.originalStepsPerBar ?? bar.stepsPerBar ?? 0,
             bar.columns.length > 0 ? bar.columns[bar.columns.length - 1]!.stepInBar + 1 : 0,
           );
-          const [loopStartStep, loopEndStep] = getBarLoopSlice(bar.index, maxStepSpan, systemLoop);
+          const [loopStartStep, loopEndStep] = getBarLoopSlice(bar.index, maxStepSpan, highlightedLoop);
           const barMatchStates = hasMatchEntries
             ? bar.columns
                 .map((c) => {
@@ -1017,6 +1023,7 @@ export const TabSheetView = memo(function TabSheetView({
   matchMap,
   loopEnabled,
   loopRange,
+  highlightWholeTabLoop = false,
   isPlaying,
   zoom = 1,
   showTopMeta = true,
@@ -1122,6 +1129,7 @@ export const TabSheetView = memo(function TabSheetView({
   }, []);
 
   const visibleLoop = loopEnabled ? (isDraggingLoop ? draftLoop : loopRange) : null;
+  const highlightLoop = highlightWholeTabLoop || !isWholeTabLoopRange(bars, visibleLoop);
   const activeBarIdx = activeCursor?.bar ?? -1;
   const followBars = useTabPlaybackCursor() === 'bar' && isPlaying;
 
@@ -2135,6 +2143,7 @@ export const TabSheetView = memo(function TabSheetView({
             followBars={followBars}
             loopEnabled={loopEnabled}
             systemLoop={systemLoop}
+            highlightLoop={highlightLoop}
             loopSliderMax={systemLoop ? loopSliderMax : 0}
             loopStartValue={systemLoop ? loopStartValue : 0}
             loopEndValue={systemLoop ? loopEndValue : 0}

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { TabBar } from '../../domain/tabModel';
 import {
   adjustTabLoopRangeByKey,
-  createDefaultTabLoopRange,
+  createWholeTabLoopRange,
+  isWholeTabLoopRange,
   getLoopSliderMetrics,
 } from './tabLoopKeyboard';
 
@@ -62,7 +63,7 @@ describe('tabLoopKeyboard', () => {
       startBar: 0,
       startStep: 1,
       endBar: 1,
-      endStep: 1,
+      endStep: 3,
     });
     expect(adjustTabLoopRangeByKey(bars, initial, 'start', 'Home')).toEqual({
       startBar: 0,
@@ -72,57 +73,30 @@ describe('tabLoopKeyboard', () => {
     });
 
     const metrics = getLoopSliderMetrics(bars, initial);
-    expect(metrics.positions).toHaveLength(6);
+    expect(metrics.positions).toHaveLength(7);
     expect(metrics.startIdx).toBe(1);
     expect(metrics.endIdx).toBe(3);
   });
 
-  it('creates a default 1-bar loop range anchored at the preferred bar and handles edge cases', () => {
+  it('covers sparse and empty bars through the final beat, including keyboard edits', () => {
+    expect(createWholeTabLoopRange([])).toBeNull();
+    expect(isWholeTabLoopRange([], null)).toBe(false);
     const bars = makeBars();
-    expect(createDefaultTabLoopRange([], 0)).toBeNull();
+    bars[0]!.columns = bars[0]!.columns.slice(1);
+    const whole = { startBar: 0, startStep: 0, endBar: 1, endStep: 3 };
+    expect(createWholeTabLoopRange(bars)).toEqual(whole);
+    expect(isWholeTabLoopRange(bars, whole)).toBe(true);
+    expect(isWholeTabLoopRange(bars, null)).toBe(false);
+    expect(isWholeTabLoopRange(bars, { ...whole, startStep: 1 })).toBe(false);
+    const shorter = { ...whole, endStep: 1 };
+    expect(isWholeTabLoopRange(bars, shorter)).toBe(false);
+    expect(adjustTabLoopRangeByKey(bars, whole, 'end', 'ArrowLeft')).toEqual(shorter);
+    expect(adjustTabLoopRangeByKey(bars, shorter, 'end', 'End')).toEqual(whole);
+    expect(adjustTabLoopRangeByKey(bars, whole, 'start', 'ArrowRight')).toEqual({ ...whole, startStep: 1 });
 
-    expect(createDefaultTabLoopRange(bars, 0)).toEqual({
-      startBar: 0,
-      startStep: 0,
-      endBar: 0,
-      endStep: 3,
-    });
-
-    // Respects sparse columns on bar 1
-    expect(createDefaultTabLoopRange(bars, 1)).toEqual({
-      startBar: 1,
-      startStep: 0,
-      endBar: 1,
-      endStep: 1,
-    });
-
-    // Clamps out-of-range preferred index safely
-    expect(createDefaultTabLoopRange(bars, 99)).toEqual({
-      startBar: 1,
-      startStep: 0,
-      endBar: 1,
-      endStep: 1,
-    });
-    expect(createDefaultTabLoopRange(bars, -5)).toEqual({
-      startBar: 0,
-      startStep: 0,
-      endBar: 0,
-      endStep: 3,
-    });
-
-    // Empty columns bar falls back to stepsPerBar - 1
-    const emptyBar: TabBar = {
-      index: 0,
-      beats: 4,
-      beatType: 4,
-      stepsPerBar: 8,
-      columns: [],
-    };
-    expect(createDefaultTabLoopRange([emptyBar], 0)).toEqual({
-      startBar: 0,
-      startStep: 0,
-      endBar: 0,
-      endStep: 7,
+    const emptyBar: TabBar = { index: 3, beats: 3, beatType: 4, stepsPerBar: 12, columns: [] };
+    expect(createWholeTabLoopRange([emptyBar])).toEqual({
+      startBar: 3, startStep: 0, endBar: 3, endStep: 11,
     });
   });
 });

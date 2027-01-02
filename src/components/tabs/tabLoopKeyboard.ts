@@ -1,4 +1,5 @@
 import type { TabLoopRange, TabPos } from '../../audio/guitarSynth';
+import { findTabBarByIndex } from '../../domain/tabBars';
 import type { TabBar } from '../../domain/tabModel';
 
 export interface LoopSliderMetrics {
@@ -14,6 +15,10 @@ function comparePos(a: TabPos, b: TabPos): number {
 /** Flattens playable column positions across bars in score order for keyboard loop stepping. */
 export function buildLoopHandlePositions(bars: readonly TabBar[]): TabPos[] {
   const positions: TabPos[] = [];
+  const first = bars[0];
+  if (first && (first.columns[0]?.stepInBar ?? 0) > 0) {
+    positions.push({ bar: first.index, step: 0 });
+  }
   for (const bar of bars) {
     if (bar.columns.length === 0) {
       positions.push({ bar: bar.index, step: 0 });
@@ -23,29 +28,51 @@ export function buildLoopHandlePositions(bars: readonly TabBar[]): TabPos[] {
       positions.push({ bar: bar.index, step: col.stepInBar });
     }
   }
+  const last = bars.at(-1);
+  if (last && (positions.at(-1)?.step ?? 0) < last.stepsPerBar - 1) {
+    positions.push({ bar: last.index, step: last.stepsPerBar - 1 });
+  }
   return positions;
 }
 
-/** Creates a default 1-bar loop range anchored at `preferredBarIndex` (clamped to available bars). */
-export function createDefaultTabLoopRange(
-  bars: readonly TabBar[],
-  preferredBarIndex: number,
-): TabLoopRange | null {
-  if (bars.length === 0) return null;
-  const clampedIdx = Math.max(0, Math.min(bars.length - 1, preferredBarIndex));
-  const bar = bars.find((b) => b.index === preferredBarIndex) ?? bars[clampedIdx];
-  if (!bar) return null;
-  const firstStep = bar.columns[0]?.stepInBar ?? 0;
-  const lastStep =
-    bar.columns.length > 0
-      ? bar.columns[bar.columns.length - 1]!.stepInBar
-      : Math.max(0, bar.stepsPerBar - 1);
+/** Include leading rests and the full final beat, even when the TAB has sparse columns. */
+export function createWholeTabLoopRange(bars: readonly TabBar[]): TabLoopRange | null {
+  const first = bars[0];
+  const last = bars.at(-1);
+  if (!first || !last) return null;
   return {
-    startBar: bar.index,
-    startStep: firstStep,
-    endBar: bar.index,
-    endStep: Math.max(firstStep, lastStep),
+    startBar: first.index,
+    startStep: 0,
+    endBar: last.index,
+    endStep: Math.max(0, last.stepsPerBar - 1),
   };
+}
+
+export function isWholeTabLoopRange(bars: readonly TabBar[], range: TabLoopRange | null): boolean {
+  if (!range || range.startStep !== 0 || range.startBar !== bars[0]?.index) return false;
+  const last = bars.at(-1);
+  return last !== undefined && range.endBar === last.index && range.endStep === Math.max(0, last.stepsPerBar - 1);
+}
+
+/** Constrain saved A–B bounds to the current score after edits or a track switch. */
+export function clampTabLoopRange(
+  bars: readonly TabBar[],
+  range: TabLoopRange | null,
+  wholeBars = false,
+): TabLoopRange | null {
+  if (!range || bars.length === 0) return null;
+  const first = bars[0]!;
+  const last = bars[bars.length - 1]!;
+  const startBar = Math.max(first.index, Math.min(last.index, range.startBar));
+  const endBar = Math.max(startBar, Math.min(last.index, range.endBar));
+  const start = findTabBarByIndex(bars, startBar) ?? first;
+  const end = findTabBarByIndex(bars, endBar) ?? last;
+  const startStep = wholeBars ? 0 : Math.max(0, Math.min(start.stepsPerBar - 1, range.startStep));
+  const endStep = Math.max(
+    startBar === endBar ? startStep : 0,
+    wholeBars ? end.stepsPerBar - 1 : Math.min(end.stepsPerBar - 1, range.endStep),
+  );
+  return { startBar, startStep, endBar, endStep };
 }
 
 function resolveNearestIndex(positions: readonly TabPos[], target: TabPos): number {

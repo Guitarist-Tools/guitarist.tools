@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   isPosInLoopRange,
   resolvePlayStartPos,
-  resolveSeekWithLoop,
   TabPlaybackEngine,
   type TabLoopRange,
   type TabMetronomeConfig,
@@ -15,7 +14,6 @@ import type { TabBar } from '../../domain/tabModel';
 import { findTabBarByIndex, formatTabLoopSpan } from '../../domain/tabBars';
 import type { PedalboardConfig } from '../../domain/pedalboard';
 import type { MetronomeSound } from '../../domain/types';
-import { createDefaultTabLoopRange } from '../tabs/tabLoopKeyboard';
 
 export interface DirectTabPlaybackCursor {
   readonly bar: number;
@@ -23,38 +21,6 @@ export interface DirectTabPlaybackCursor {
   readonly beat: number;
   readonly pass: number;
   readonly count?: number;
-}
-
-/** Clamps a loop range against the current bar list so edits/switches never leave stale bounds. */
-export function clampTabLoopRange(
-  bars: readonly TabBar[],
-  range: TabLoopRange | null,
-  wholeBars = false,
-): TabLoopRange | null {
-  if (!range || bars.length === 0) return null;
-  const minBarIdx = bars[0]!.index;
-  const maxBarIdx = bars[bars.length - 1]!.index;
-  const startBar = Math.max(minBarIdx, Math.min(maxBarIdx, range.startBar));
-  const endBar = Math.max(startBar, Math.min(maxBarIdx, range.endBar));
-  const startBarObj = bars.find((b) => b.index === startBar) ?? bars[0]!;
-  const endBarObj = bars.find((b) => b.index === endBar) ?? bars[bars.length - 1]!;
-  const startMinStep = startBarObj.columns[0]?.stepInBar ?? 0;
-  const startMaxStep =
-    startBarObj.columns.length > 0
-      ? startBarObj.columns[startBarObj.columns.length - 1]!.stepInBar
-      : Math.max(0, startBarObj.stepsPerBar - 1);
-  const endMinStep = endBarObj.columns[0]?.stepInBar ?? 0;
-  const endMaxStep =
-    endBarObj.columns.length > 0
-      ? endBarObj.columns[endBarObj.columns.length - 1]!.stepInBar
-      : Math.max(0, endBarObj.stepsPerBar - 1);
-  if (wholeBars) return { startBar, startStep: startMinStep, endBar, endStep: endMaxStep };
-  const startStep = Math.max(startMinStep, Math.min(startMaxStep, range.startStep));
-  const endStep =
-    startBar === endBar
-      ? Math.max(startStep, Math.min(endMaxStep, range.endStep))
-      : Math.max(endMinStep, Math.min(endMaxStep, range.endStep));
-  return { startBar, startStep, endBar, endStep };
 }
 
 /** Converts a step-level tab loop range into a bar-level `StudyRange` for hybrid studies or excerpts. */
@@ -118,7 +84,6 @@ export interface UseStudyTabPlaybackOptions {
   readonly onCursorUpdate: (cursor: DirectTabPlaybackCursor | null) => void;
   readonly onEnded: () => void;
   readonly onError: (message: string) => void;
-  readonly onLoopStateSync: (nextEnabled: boolean, nextRange: TabLoopRange | null) => void;
 }
 
 export function useStudyTabPlayback({
@@ -144,7 +109,6 @@ export function useStudyTabPlayback({
   onCursorUpdate,
   onEnded,
   onError,
-  onLoopStateSync,
 }: UseStudyTabPlaybackOptions) {
   const engineRef = useRef<TabPlaybackEngine | null>(null);
   const cursorPosRef = useRef<TabPos | null>(null);
@@ -158,7 +122,6 @@ export function useStudyTabPlayback({
     onPracticeTick,
     onEnded,
     onError,
-    onLoopStateSync,
   });
 
   useEffect(() => {
@@ -172,9 +135,8 @@ export function useStudyTabPlayback({
       onPracticeTick,
       onEnded,
       onError,
-      onLoopStateSync,
     };
-  }, [onCursorUpdate, onEnded, onError, onLoopStateSync, onPassIncrement, onPracticeTick]);
+  }, [onCursorUpdate, onEnded, onError, onPassIncrement, onPracticeTick]);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [hasCursor, setHasCursor] = useState(false);
@@ -383,17 +345,10 @@ export function useStudyTabPlayback({
     (pos: TabPos) => {
       const engine = engineRef.current;
       if (!engine) return;
-      const { startPos, nextLoopEnabled, nextLoopRange } = resolveSeekWithLoop(
-        pos,
-        loopEnabled,
-        loopRange,
-      );
-      if (nextLoopEnabled !== loopEnabled || nextLoopRange !== loopRange) {
-        callbacksRef.current.onLoopStateSync(nextLoopEnabled, nextLoopRange);
-      }
+      const startPos = resolvePlayStartPos(pos, loopEnabled, loopRange);
       lastIterationRef.current = 0;
       publishCursor(startPos);
-      engine.setLoop(nextLoopEnabled, nextLoopRange);
+      engine.setLoop(loopEnabled, loopRange);
       emitCursorAt(startPos);
       if (isPlaying) {
         if (skipCountInOnSeek) engine.start(startPos, { skipCountIn: true });
@@ -403,17 +358,11 @@ export function useStudyTabPlayback({
     [emitCursorAt, isPlaying, loopEnabled, loopRange, publishCursor, skipCountInOnSeek],
   );
 
-  const createDefaultLoop = useCallback(
-    (preferredBar?: number) =>
-      createDefaultTabLoopRange(bars, preferredBar ?? cursorPosRef.current?.bar ?? 0),
-    [bars],
-  );
-
   return useMemo(
     () => ({
       isPlaying, hasCursor, publishCursor, subscribeCursor, startOrResume,
-      pause, stop, applyLoopChange, jumpToPos, createDefaultLoop,
+      pause, stop, applyLoopChange, jumpToPos,
     }),
-    [applyLoopChange, createDefaultLoop, hasCursor, isPlaying, jumpToPos, pause, publishCursor, startOrResume, stop, subscribeCursor],
+    [applyLoopChange, hasCursor, isPlaying, jumpToPos, pause, publishCursor, startOrResume, stop, subscribeCursor],
   );
 }

@@ -4298,7 +4298,7 @@ export const ja: TranslationDictionary = {
   'tabRevoice.buttonDisabledTitle': "リボイスするにはコード上にカーソルを置いてください",
   'tabRevoice.dialogAria': "コードをリボイス",
   'tabRevoice.pinnedTop': "トップ {note}",
-  'tabRevoice.dice': "サイコロ",
+  'tabRevoice.dice': "シャッフル",
   'tabRevoice.diceTitle': "別の演奏可能なボイシングを選択",
   'tabRevoice.pinMelody': "メロディ固定",
   'tabRevoice.rootless': "ルートレス",

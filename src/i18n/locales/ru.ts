@@ -4298,7 +4298,7 @@ export const ru: TranslationDictionary = {
   "tabRevoice.buttonDisabledTitle": "Поместите курсор на аккорд для ревойсинга",
   "tabRevoice.dialogAria": "Ревойсинг аккорда",
   "tabRevoice.pinnedTop": "Верх {note}",
-  "tabRevoice.dice": "Кубик",
+  "tabRevoice.dice": "Перемешать",
   "tabRevoice.diceTitle": "Выбрать другой удобный войсинг",
   "tabRevoice.pinMelody": "Фикс. мелодии",
   "tabRevoice.rootless": "Без тоники",

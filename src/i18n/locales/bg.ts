@@ -4314,7 +4314,7 @@ export const bg: TranslationDictionary = {
   "tabRevoice.buttonDisabledTitle": "Преместете курсора върху акорд за превойсинг",
   "tabRevoice.dialogAria": "Превойсинг на акорд",
   "tabRevoice.pinnedTop": "Връх {note}",
-  "tabRevoice.dice": "Зар",
+  "tabRevoice.dice": "Разбъркай",
   "tabRevoice.diceTitle": "Избери различен удобен войсинг",
   "tabRevoice.pinMelody": "Фиксирай мелодията",
   "tabRevoice.rootless": "Без тоника",

@@ -4298,7 +4298,7 @@ export const ko: TranslationDictionary = {
   "tabRevoice.buttonDisabledTitle": "보이싱을 변경하려면 코드 위에 커서를 두세요",
   "tabRevoice.dialogAria": "코드 리보이스",
   "tabRevoice.pinnedTop": "탑 {note}",
-  "tabRevoice.dice": "주사위",
+  "tabRevoice.dice": "셔플",
   "tabRevoice.diceTitle": "다른 연주 가능한 보이싱 선택",
   "tabRevoice.pinMelody": "멜로디 고정",
   "tabRevoice.rootless": "루트리스",

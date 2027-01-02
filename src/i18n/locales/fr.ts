@@ -4298,7 +4298,7 @@ export const fr: TranslationDictionary = {
   'tabRevoice.buttonDisabledTitle': "Placez le curseur sur un accord pour changer son voicing",
   'tabRevoice.dialogAria': "Changer le voicing",
   'tabRevoice.pinnedTop': "Sommet {note}",
-  'tabRevoice.dice': "Dé",
+  'tabRevoice.dice': "Mélanger",
   'tabRevoice.diceTitle': "Sélectionner un autre voicing jouable",
   'tabRevoice.pinMelody': "Fixer mélodie",
   'tabRevoice.rootless': "Sans fondamentale",

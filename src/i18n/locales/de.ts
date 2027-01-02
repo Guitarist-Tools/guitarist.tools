@@ -4298,7 +4298,7 @@ export const de: TranslationDictionary = {
   'tabRevoice.buttonDisabledTitle': "Cursor auf einen Akkord setzen, um ihn neu zu voicen",
   'tabRevoice.dialogAria': "Akkord neu voicen",
   'tabRevoice.pinnedTop': "Oben {note}",
-  'tabRevoice.dice': "Würfel",
+  'tabRevoice.dice': "Mischen",
   'tabRevoice.diceTitle': "Anderes spielbares Voicing auswählen",
   'tabRevoice.pinMelody': "Melodie halten",
   'tabRevoice.rootless': "Ohne Grundton",

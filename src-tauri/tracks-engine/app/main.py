@@ -34,24 +34,34 @@ class _LoopbackOriginMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
-            headers = {
-                k.decode("latin-1").lower(): v.decode("latin-1")
-                for k, v in scope.get("headers", ())
-            }
-            host_header = headers.get("host", "").strip()
-            if host_header:
-                if host_header.startswith("["):
-                    hostname = host_header[1:].split("]", 1)[0]
-                else:
-                    hostname = host_header.rsplit(":", 1)[0]
-                if hostname not in ALLOWED_LOOPBACK_HOSTS:
-                    response = JSONResponse(
-                        status_code=403,
-                        content={"detail": "Non-loopback Host header is not permitted."},
-                    )
-                    await response(scope, receive, send)
-                    return
-            origin = headers.get("origin")
+            raw_headers = scope.get("headers", ())
+            host_headers: list[str] = []
+            origin: str | None = None
+            for k, v in raw_headers:
+                key = k.decode("latin-1").lower()
+                if key == "host":
+                    host_headers.append(v.decode("latin-1").strip())
+                elif key == "origin":
+                    origin = v.decode("latin-1")
+            if len(host_headers) != 1 or not host_headers[0]:
+                response = JSONResponse(
+                    status_code=403,
+                    content={"detail": "A single loopback Host header is required."},
+                )
+                await response(scope, receive, send)
+                return
+            host_header = host_headers[0]
+            if host_header.startswith("["):
+                hostname = host_header[1:].split("]", 1)[0].lower()
+            else:
+                hostname = host_header.rsplit(":", 1)[0].lower()
+            if hostname not in ALLOWED_LOOPBACK_HOSTS:
+                response = JSONResponse(
+                    status_code=403,
+                    content={"detail": "Non-loopback Host header is not permitted."},
+                )
+                await response(scope, receive, send)
+                return
             if origin and origin not in self._allowed_origins:
                 response = JSONResponse(
                     status_code=403,

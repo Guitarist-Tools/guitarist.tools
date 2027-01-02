@@ -285,4 +285,49 @@ describe('applyRevoicedGrip', () => {
     expect(inner.voice).toBe(2);
     expect(inner.durationSteps).toBe(8);
   });
+
+  it('preserves Voice 1 on unpinned 2-voice revoice and strips stale tied/finger/trillFret', () => {
+    const bar = createEmptyBar(0, 4, 16);
+    bar.columns[4] = {
+      ...bar.columns[4]!,
+      chordName: 'Fmaj7',
+      chordSpec: { rootPc: 5, quality: 'maj7', inversion: 0, spacing: 'any' },
+      notes: [
+        makeNote(4, 8, { durationSteps: 8, voice: 2 }),
+        makeNote(1, 10, { durationSteps: 4, voice: 1, tied: true, finger: '4', trillFret: 12 }),
+      ],
+    };
+    // New grip places highest note E4 (s0 f0 = 64) lower than original top A4 (69)
+    const nextSpec = { rootPc: 5, quality: 'maj7' as const, inversion: 0, spacing: 'any' as const };
+    const nextFrets = [0, null, 2, 3, null, null]; // F3(s3 f3=53), A3(s2 f2=57), E4(s0 f0=64)
+    const updated = applyRevoicedGrip(
+      [bar],
+      { barIndex: 0, stepInBar: 4, stringIndex: 0 },
+      nextSpec,
+      nextFrets,
+      tuning,
+      'flats',
+    );
+    const notes = updated[0]!.columns[4]!.notes;
+    const top = notes.find((n) => n.stringIndex === 0)!;
+    expect(top.voice).toBe(1);
+    expect(top.tied).toBeUndefined();
+    expect(top.finger).toBeUndefined();
+    expect(top.trillFret).toBeUndefined();
+    expect(notes.filter((n) => n.stringIndex !== 0).every((n) => n.voice === 2)).toBe(true);
+  });
+});
+
+describe('hasRevoiceTarget', () => {
+  it('returns true only for chord columns or columns with chordSpec/chordName', async () => {
+    const { hasRevoiceTarget } = await import('./tabRevoice');
+    const bar = createEmptyBar(0, 4, 8);
+    expect(hasRevoiceTarget(bar, 0)).toBe(false);
+    bar.columns[0]!.notes = [makeNote(0, 5)];
+    expect(hasRevoiceTarget(bar, 0)).toBe(false);
+    bar.columns[2]!.chordName = 'Cmaj7';
+    expect(hasRevoiceTarget(bar, 2)).toBe(true);
+    bar.columns[4]!.chordSpec = { rootPc: 0, quality: 'major', inversion: 0, spacing: 'any' };
+    expect(hasRevoiceTarget(bar, 4)).toBe(true);
+  });
 });

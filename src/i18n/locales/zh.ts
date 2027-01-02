@@ -3635,6 +3635,7 @@ export const zh: TranslationDictionary = {
   'tabMeasure.fermataTitle': "延长记号（保持）",
   'tabMeasure.roadmapTitle': "反复导航标记：{label}",
   'tabMeasure.voltaTitle': "反复跳房子 {volta}",
+  'tabMeasure.repeatStartTitle': "反复开始",
   'tabMeasure.repeatTitle': "段落反复 {count}×",
   'tabMeasure.exceedsCapacity': "小节超出节拍容量",
   'tabMeasure.cellFretAria': "第 {bar} 小节，第 {step} 步，{string} 弦，{fret} 品",

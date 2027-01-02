@@ -10,6 +10,7 @@ export interface ScoreEvent {
   notes: TabNote[];
   units: number;
   tuplet?: string;
+  beamBreakBefore?: boolean;
 }
 
 // ABC's default length is set to the shortest glyph the engraver supports.
@@ -145,13 +146,7 @@ function noteOutranks(a: NoteInterval, b: NoteInterval): boolean {
   return a.note.stringIndex < b.note.stringIndex;
 }
 
-/**
- * Returns true when a measure explicitly assigns voice tags or contains overlapping
- * notes with distinct `(startStep, endStep)` intervals that benefit from 2-voice engraving.
- */
-export function hasIndependentVoices(bar: TabBar): boolean {
-  if (!Number.isSafeInteger(bar.stepsPerBar) || bar.stepsPerBar < 1) return false;
-  const intervals = collectNoteIntervals(bar);
+function intervalsHaveIndependentVoices(intervals: readonly NoteInterval[]): boolean {
   if (intervals.length === 0) return false;
   if (intervals.some(it => it.note.voice === 1 || it.note.voice === 2)) return true;
   for (let i = 0; i < intervals.length; i++) {
@@ -164,14 +159,23 @@ export function hasIndependentVoices(bar: TabBar): boolean {
 }
 
 /**
+ * Returns true when a measure explicitly assigns voice tags or contains overlapping
+ * notes with distinct `(startStep, endStep)` intervals that benefit from 2-voice engraving.
+ */
+export function hasIndependentVoices(bar: TabBar): boolean {
+  if (!Number.isSafeInteger(bar.stepsPerBar) || bar.stepsPerBar < 1) return false;
+  return intervalsHaveIndependentVoices(collectNoteIntervals(bar));
+}
+
+/**
  * Partitions a polyphonic measure into independent Voice 1 (upper/melody) and
  * Voice 2 (lower/harmony or walking bass) `TabBar` slices.
  * Returns `null` for 1-voice measures so existing single-voice tabs remain unchanged.
  */
 export function partitionBarVoices(bar: TabBar): PartitionedBarVoices | null {
-  if (!hasIndependentVoices(bar)) return null;
+  if (!Number.isSafeInteger(bar.stepsPerBar) || bar.stepsPerBar < 1) return null;
   const intervals = collectNoteIntervals(bar);
-  if (intervals.length === 0) return null;
+  if (!intervalsHaveIndependentVoices(intervals)) return null;
 
   const hasExplicit1 = intervals.some(it => it.note.voice === 1);
   const hasExplicit2 = intervals.some(it => it.note.voice === 2);
@@ -258,7 +262,42 @@ export function measureVoiceEvents(bar: TabBar): VoiceScoreEvents[] | null {
   const partitioned = partitionBarVoices(bar);
   if (!partitioned) return null;
   const v1Events = measureEvents(partitioned.voice1);
-  const v2Events = measureEvents(partitioned.voice2).filter(event => event.notes.length > 0);
+  const rawV2 = measureEvents(partitioned.voice2);
+  // Remap tuplet spans before dropping suppressed Voice 2 rests, and mark beam
+  // breaks so notes separated by a rest are never beamed together.
+  const tupletStarts = new Map<ScoreEvent, string>();
+  for (let i = 0; i < rawV2.length; i++) {
+    const tag = rawV2[i]!.tuplet;
+    if (!tag) continue;
+    const parts = tag.slice(1).split(':').map(Number);
+    const groupNum = parts[0];
+    const normalNum = parts[1];
+    const spanCount = parts[2];
+    if (!groupNum || !normalNum || !spanCount) continue;
+    const surviving = rawV2.slice(i, i + spanCount).filter(ev => ev.notes.length > 0);
+    if (surviving.length >= 2) {
+      tupletStarts.set(surviving[0]!, `(${groupNum}:${normalNum}:${surviving.length}`);
+    }
+  }
+  const v2Events: ScoreEvent[] = [];
+  let sawRest = false;
+  for (const event of rawV2) {
+    if (event.notes.length === 0) {
+      sawRest = true;
+      continue;
+    }
+    const remappedTuplet = tupletStarts.get(event);
+    const nextEvent: ScoreEvent = {
+      bar: event.bar,
+      step: event.step,
+      notes: event.notes,
+      units: event.units,
+      ...(remappedTuplet ? { tuplet: remappedTuplet } : {}),
+      ...(sawRest && v2Events.length > 0 ? { beamBreakBefore: true } : {}),
+    };
+    v2Events.push(nextEvent);
+    sawRest = false;
+  }
   if (v1Events.length === 0 || v2Events.length === 0) return null;
   return [
     { voice: 1, events: v1Events },

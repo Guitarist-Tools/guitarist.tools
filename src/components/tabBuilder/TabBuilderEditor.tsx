@@ -158,7 +158,7 @@ import { TabToolsPopover } from './TabToolsPopover';
 import { TabValidationPopover } from './TabValidationPopover';
 import { chordNeckFrets } from '../../domain/chordSequenceDraft';
 import { formatFretTab, type ChordSpec, type Fret } from '../../domain/chordCatalog';
-import { applyRevoicedGrip } from '../../domain/tabRevoice';
+import { applyRevoicedGrip, hasRevoiceTarget } from '../../domain/tabRevoice';
 import { TabCommandPalette, type TabPaletteCommand } from './TabCommandPalette';
 import styles from './TabBuilder.module.css';
 
@@ -1718,6 +1718,15 @@ function TrackEditor({
     engineRef.current?.previewChord(pitches);
   }, []);
 
+  const handleStopAudition = useCallback(() => {
+    engineRef.current?.stopPreview();
+  }, []);
+
+  const canRevoice = useMemo(
+    () => hasRevoiceTarget(safeBar, safeCursor.stepInBar),
+    [safeBar, safeCursor.stepInBar],
+  );
+
   const restoreCanvasFocus = useCallback(() => {
     if (annotationFocusRafRef.current !== null) {
       window.cancelAnimationFrame(annotationFocusRafRef.current);
@@ -2709,6 +2718,7 @@ function TrackEditor({
             onChangeCapo={handleCapoChange}
             onToggleAutoLetRing={handleAutoLetRingToggle}
             onAutoDetectChord={handleAutoDetectChord}
+            canRevoice={canRevoice}
             onOpenRevoice={() => setRevoiceOpenSignal((n) => n + 1)}
             onSetChordName={(chordName) =>
               commitBars(
@@ -2747,6 +2757,7 @@ function TrackEditor({
             leftHanded={data.leftHandedMode === true}
             openSignal={revoiceOpenSignal}
             onAuditionChord={handleAuditionChord}
+            onStopAudition={handleStopAudition}
             onApplyRevoice={handleApplyRevoice}
           />
         }

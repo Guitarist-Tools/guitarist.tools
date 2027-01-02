@@ -358,9 +358,10 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   const harmonySequence = harmony?.sequence;
   const harmonyVoicingOptions = harmony?.voicingOptions;
   const neck = harmonySequence && chordNeckFrets(data, harmonySequence.tuning);
+  const handSpan = data.handSpan;
   const variationRows = useMemo(
-    () => (variationsEnabled && harmonySequence ? buildVariationRows(harmonySequence, harmonyVoicingOptions, neck) : undefined),
-    [variationsEnabled, harmonySequence, harmonyVoicingOptions, neck],
+    () => (variationsEnabled && harmonySequence ? buildVariationRows(harmonySequence, harmonyVoicingOptions, neck, handSpan) : undefined),
+    [variationsEnabled, harmonySequence, harmonyVoicingOptions, neck, handSpan],
   );
   const prepared = useMemo(
     () => createVariationPlan(variationRows, cyclesPerRow),

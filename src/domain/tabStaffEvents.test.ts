@@ -276,4 +276,22 @@ describe('staff rows aligned to TAB', () => {
     const labelY = computeTupletLabelY(events, v2StartIdx, 3);
     expect(labelY).toBeGreaterThanOrEqual(maxStemEnd + 11);
   });
+
+  it('breaks Voice 2 beams across suppressed rests and keeps tuplet counts bounded', () => {
+    const bar = createEmptyBar(0, 4, 16);
+    bar.columns[0]!.notes = [
+      { stringIndex: 0, fret: 5, midiNote: 69, durationSteps: 16, voice: 1 },
+      { stringIndex: 5, fret: 0, midiNote: 40, durationSteps: 1, voice: 2 },
+    ];
+    // Step 1 is a Voice 2 rest; step 2 is another 16th in the same beat -> must NOT beam across rest.
+    bar.columns[2]!.notes = [
+      { stringIndex: 5, fret: 3, midiNote: 43, durationSteps: 1, voice: 2 },
+    ];
+    const events = tabStaffEvents(bar, score([bar])[0]!.staff!, computeBarColumnGeometry(bar.columns, 320));
+    const v2 = events.filter(e => e.voice === 2);
+    expect(v2).toHaveLength(2);
+    expect(v2[0]!.beamRight).toBe(0);
+    expect(v2[1]!.beamLeft).toBe(0);
+    expect(v2[1]!.beamBreakBefore).toBe(true);
+  });
 });

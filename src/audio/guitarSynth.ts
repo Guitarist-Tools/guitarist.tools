@@ -474,6 +474,8 @@ export class TabPlaybackEngine {
   private studyBarSeconds?: ReadonlyMap<number, number>;
   private attackAtStart = false;
   private startSessionId = 0;
+  private previewSessionId = 0;
+  private previewGateTimer: number | null = null;
   private stalled?: () => boolean;
   private retried = false;
   private healthyClockAfter = Infinity;
@@ -706,8 +708,27 @@ export class TabPlaybackEngine {
     this.clearPlayback(false);
   }
 
+  private clearPreviewTimer(): void {
+    if (this.previewGateTimer !== null) {
+      window.clearTimeout(this.previewGateTimer);
+      this.previewGateTimer = null;
+    }
+  }
+
+  /** Stops any in-flight chord preview audition and closes the gate if transport is idle. */
+  public stopPreview(): void {
+    this.previewSessionId++;
+    this.clearPreviewTimer();
+    if (!this.isPlaying) {
+      this.chokeAllStrings();
+      this.chain?.setOutputGate(false, 0.02);
+    }
+  }
+
   private clearPlayback(stalled: boolean): void {
     this.startSessionId++;
+    this.previewSessionId++;
+    this.clearPreviewTimer();
     this.stalled = undefined;
     this.healthyClockAfter = Infinity;
     this.restartAt = undefined;
@@ -925,10 +946,16 @@ export class TabPlaybackEngine {
   }
 
   public previewChord(midiNotes: readonly number[]): void {
-    const pitches = [...midiNotes].filter(Number.isFinite).sort((a, b) => a - b);
+    const pitches = [...midiNotes]
+      .filter(Number.isFinite)
+      .map((midi) => Math.max(0, Math.min(127, midi + this.capo)))
+      .sort((a, b) => a - b);
     if (pitches.length === 0) return;
     this.ensureAudioGraph();
     if (!this.ctx || !this.chain) return;
+    const sessionId = ++this.previewSessionId;
+    this.clearPreviewTimer();
+    if (!this.isPlaying) this.chokeAllStrings();
     unlockAudioContextSynchronously(this.ctx);
     void (async () => {
       try {
@@ -939,7 +966,7 @@ export class TabPlaybackEngine {
           this.awaitWithCap(this.chain?.waitUntilReady(), 3000),
           this.awaitWithCap(this.sampleBank?.preload(), 700),
         ]);
-        if (!this.ctx || !this.chain) return;
+        if (sessionId !== this.previewSessionId || !this.ctx || !this.chain || this.isPlaying) return;
         this.chain.setOutputGate(true, 0.006);
         const t0 = this.ctx.currentTime + 0.015;
         pitches.forEach((midi, idx) => {
@@ -948,13 +975,20 @@ export class TabPlaybackEngine {
             t0 + idx * 0.018,
             1.35,
             undefined,
-            undefined,
+            idx,
             0.9,
             undefined,
             false,
             this.activeTrackInstrument,
           );
         });
+        const gateCloseMs = pitches.length * 18 + 1450;
+        this.previewGateTimer = window.setTimeout(() => {
+          this.previewGateTimer = null;
+          if (sessionId === this.previewSessionId && !this.isPlaying) {
+            this.chain?.setOutputGate(false, 0.03);
+          }
+        }, gateCloseMs);
       } catch {
         // Chord preview failures are non-fatal during tab authoring.
       }

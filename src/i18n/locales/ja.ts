@@ -3635,6 +3635,7 @@ export const ja: TranslationDictionary = {
   'tabMeasure.fermataTitle': "フェルマータ（伸ばす）",
   'tabMeasure.roadmapTitle': "進行記号: {label}",
   'tabMeasure.voltaTitle': "カッコ {volta}",
+  'tabMeasure.repeatStartTitle': "反復開始",
   'tabMeasure.repeatTitle': "セクションを {count}× 反復",
   'tabMeasure.exceedsCapacity': "小節の拍数が上限を超えています",
   'tabMeasure.cellFretAria': "小節 {bar}、ステップ {step}、{string}弦、{fret}フレット",

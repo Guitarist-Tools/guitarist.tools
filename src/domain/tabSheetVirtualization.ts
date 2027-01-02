@@ -231,5 +231,8 @@ export function shouldKeepVirtualWindow(params: {
 
   const aboveOk = current.startIdx === 0 || firstVisible - current.startIdx >= minMarginSystems;
   const belowOk = current.endIdx === count - 1 || current.endIdx - lastVisible >= minMarginSystems;
-  return aboveOk && belowOk;
+  // Never keep a collapsed full-score mount once the viewport only spans a few systems.
+  const maxReasonableSpan = lastVisible - firstVisible + 14;
+  const notOversized = current.endIdx - current.startIdx <= maxReasonableSpan;
+  return aboveOk && belowOk && notOversized;
 }

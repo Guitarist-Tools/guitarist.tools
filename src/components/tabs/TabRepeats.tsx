@@ -65,7 +65,7 @@ export function TabRepeatBarlines({ bar, strings, zoom }: { bar: TabBar; strings
     );
   }
   return <>
-    {bar.repeatStart && mark('start', '|:')}
+    {bar.repeatStart && mark('start', t('tabMeasure.repeatStartTitle'))}
     {bar.repeatEnd && mark('end', t('tabMeasure.repeatTitle', { count: bar.repeatEnd }))}
   </>;
 }

@@ -619,3 +619,38 @@ def test_bass_tab_sync_anchors_on_bass_stem_and_aligns_low_register_riff(tmp_pat
     assert TabSyncRequest(instrument="bass", bars=[]).instrument == "bass"
 
 
+def test_sync_handles_empty_audio_and_malformed_bar_fields(tmp_path: Path) -> None:
+    import math
+    import pytest
+    from pydantic import ValidationError
+    from app.engines.tab_extractor.tab_sync import expand_tab_playback_order
+    from app.engines.tab_extractor.tab_sync_features import bar_duration_sec
+
+    empty_dir = tmp_path / "empty_audio"
+    (empty_dir / "stems").mkdir(parents=True)
+    sf.write(str(empty_dir / "stems" / "guitar.wav"), np.zeros(0, dtype=np.float32), HSMM_SR)
+    res = sync_tab_to_track_dir(
+        track_dir=empty_dir,
+        bars=[{"index": 0, "stepsPerBar": 8, "beats": 4, "columns": []}],
+        default_bpm=120.0,
+    )
+    assert res.strategy == "empty_audio"
+    assert res.bars == ()
+
+    # Malformed repeatEnd and huge/non-finite beats must never crash or OOM
+    order = expand_tab_playback_order([
+        {"index": 0, "repeatEnd": "invalid"},
+        {"index": 1, "repeatEnd": float("nan")},
+        {"index": 2, "repeatEnd": float("inf")},
+    ])
+    assert order == [0, 1, 2]
+    assert math.isfinite(bar_duration_sec({"beats": 100_000_000, "beatType": 4}, 120.0))
+    assert math.isfinite(bar_duration_sec({"beats": float("nan"), "beatType": 4}, float("inf")))
+
+    with pytest.raises(ValidationError):
+        TabSyncRequest(bpm=float("nan"), bars=[])
+    with pytest.raises(ValidationError):
+        TabSyncRequest(bars=[{} for _ in range(1025)])
+
+
+

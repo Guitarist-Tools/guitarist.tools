@@ -3635,6 +3635,7 @@ export const de: TranslationDictionary = {
   'tabMeasure.fermataTitle': "Fermate (halten)",
   'tabMeasure.roadmapTitle': "Navigationsmarke: {label}",
   'tabMeasure.voltaTitle': "Wiederholungsklammer {volta}",
+  'tabMeasure.repeatStartTitle': "Wiederholungsanfang",
   'tabMeasure.repeatTitle': "Abschnitt {count}× wiederholen",
   'tabMeasure.exceedsCapacity': "Takt überschreitet Zählzeit-Kapazität",
   'tabMeasure.cellFretAria': "Takt {bar}, Schritt {step}, Saite {string}, Bund {fret}",

@@ -1036,6 +1036,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     const hadTracked = staff !== null || lanes.length > 0 || cells.length > 0;
     let hadDetached = false;
     if (staff) {
+      if (!staff.isConnected) hadDetached = true;
       staff.removeAttribute('data-bar-playhead');
       staff.removeAttribute('data-playhead');
       activePlayElsRef.current.staff = null;
@@ -1073,7 +1074,17 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       const cellPlayingClass = styles.cellPlaying ?? '';
       const { staff, lanes, cells } = activePlayElsRef.current;
       const prevPos = activePlayPosRef.current;
-      if (followBars && pos && staff?.isConnected && measureElByBarRef.current.get(pos.bar) === staff) return;
+      if (
+        !forceResync &&
+        followBars &&
+        pos &&
+        staff?.isConnected &&
+        staff.hasAttribute('data-bar-playhead') &&
+        staff.hasAttribute('data-playhead') &&
+        measureElByBarRef.current.get(pos.bar) === staff
+      ) {
+        return;
+      }
       if (
         !forceResync &&
         pos &&

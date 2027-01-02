@@ -61,7 +61,7 @@ export function ChordTransposeControls({
           <div className={styles.transposeTitle}>
             <strong id={titleId}>{t('chords.transpose.title')}</strong>
             {transposition !== 0 && (
-              <span className="mono-tabular" aria-label={t('chords.transpose.title')}>
+              <span className="mono-tabular">
                 ({formatSigned(transposition)})
               </span>
             )}

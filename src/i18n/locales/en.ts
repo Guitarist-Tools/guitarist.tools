@@ -3679,6 +3679,7 @@ export const en = {
   'tabMeasure.fermataTitle': 'Fermata (hold)',
   'tabMeasure.roadmapTitle': 'Navigation marker: {label}',
   'tabMeasure.voltaTitle': 'Alternate ending {volta}',
+  'tabMeasure.repeatStartTitle': 'Repeat start',
   'tabMeasure.repeatTitle': 'Repeat section {count}×',
   'tabMeasure.exceedsCapacity': 'Measure exceeds beat capacity',
   'tabMeasure.cellFretAria': 'Bar {bar}, step {step}, string {string}, fret {fret}',

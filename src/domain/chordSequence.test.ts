@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialPracticeData, normalizePracticeData } from '../state/storage';
 import { parseBackup, serializeBackup } from './backup';
 import { normalizeChordSequences, scaleForMode, type ChordSequence } from './chordSequence';
+import type { ChordSpec } from './chordVoicings';
 import { retuneSequence } from './chordSequenceDraft';
 import { resolveHarmonicCollection } from './scaleCatalog';
 import { DEFAULT_GUITAR_TUNING_CONFIG, getTuningConfigByPresetId } from './tuning';
@@ -145,5 +146,21 @@ describe('saved chord sequences', () => {
       const [cleaned] = normalizeChordSequences([{ ...cadence, transposition: bad }]);
       expect(cleaned?.transposition).toBeUndefined();
     }
+  });
+
+  it('preserves wide-stretch rootless chord grips across normalization', () => {
+    const standard = getTuningConfigByPresetId('6-standard')!;
+    // Rootless Cmaj7: A+7=E3(52), D+9=B3(59), G+12=G4(67) -> frets [null, null, 12, 9, 7, null] (6-fret span 7..12).
+    const rootlessSpec: ChordSpec = { rootPc: 0, quality: 'maj7', inversion: 1, spacing: 'any', rootless: true };
+    const wideRootless = {
+      id: 'c-wide-rootless',
+      spec: rootlessSpec,
+      frets: [null, null, 12, 9, 7, null] as const,
+      overlay: null,
+    };
+    const [normalized] = normalizeChordSequences([
+      { ...cadence, tuning: standard, chords: [wideRootless] },
+    ]);
+    expect(normalized?.chords[0]?.frets).toEqual([null, null, 12, 9, 7, null]);
   });
 });

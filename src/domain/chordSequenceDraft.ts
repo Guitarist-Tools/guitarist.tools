@@ -1,5 +1,6 @@
 import { scaleForMode, type ChordSequence, type SequenceChord } from './chordSequence';
 import { DEFAULT_CHORD_SPEC, findChordVoicings, isChordShapeValid, type ChordSpec } from './chordVoicings';
+import type { HandSpanCalibration } from './handSpan';
 import { normalizeWorkspaceMode, resolveEffectiveFretCount } from './modes/specs';
 import type { FretCountOption } from './modes/types';
 import { inferTuningInstrument, type GuitarTuningConfig } from './tuning';
@@ -16,16 +17,21 @@ export function chordNeckFrets(data: PracticeData, tuning: GuitarTuningConfig): 
   return resolveEffectiveFretCount({ ...mode, instrument }, tuning, override);
 }
 
-export function retuneSequence(sequence: ChordSequence, tuning: GuitarTuningConfig, numFrets: FretCountOption): ChordSequence {
+export function retuneSequence(
+  sequence: ChordSequence,
+  tuning: GuitarTuningConfig,
+  numFrets: FretCountOption,
+  handSpan?: HandSpanCalibration,
+): ChordSequence {
   const sameStrings = tuning.stringCount === sequence.tuning.stringCount
     && tuning.midiNotes.every((midi, i) => midi === sequence.tuning.midiNotes[i]);
   return {
     ...sequence,
     tuning,
     chords: sequence.chords.map((chord) => {
-      const frets = chord.frets && isChordShapeValid(chord.spec, tuning, { frets: chord.frets }, numFrets)
+      const frets = chord.frets && isChordShapeValid(chord.spec, tuning, { frets: chord.frets }, numFrets, handSpan)
         ? chord.frets
-        : findChordVoicings(chord.spec, tuning, 1, numFrets)[0]?.frets ?? null;
+        : findChordVoicings(chord.spec, tuning, 1, numFrets, undefined, undefined, undefined, handSpan)[0]?.frets ?? null;
       return { ...chord, frets, sourceFrets: sameStrings && frets === chord.frets ? chord.sourceFrets : undefined };
     }),
   };

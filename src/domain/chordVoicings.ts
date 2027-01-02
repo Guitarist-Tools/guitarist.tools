@@ -23,6 +23,7 @@ export interface VoicingSearchOptions {
   readonly topMidi?: number;
   readonly followNotes?: readonly number[];
   readonly voicingFamily?: VoicingFamilyKind;
+  readonly deadlineMs?: number;
 }
 
 export {
@@ -403,15 +404,28 @@ function searchAllPositions(
   handSpan?: HandSpanCalibration,
   topMidi?: number,
   followNotes?: readonly number[],
+  voicingFamily?: VoicingFamilyKind,
+  accept?: (frets: readonly Fret[]) => boolean,
+  deadlineMs?: number,
 ) {
+  if (voicingFamily && spec.lower) return;
+  if (voicingFamily === 'shell' && (spec.rootless || bassPitchClass(spec) !== spec.rootPc)) return;
   const topPc = topMidi === undefined ? -1 : ((topMidi % 12) + 12) % 12;
   const plans = buildVoicePlans(spec, tuning.stringCount)
-    .filter((plan) => topMidi === undefined || plan.some((voice) => voice.pc === topPc));
+    .filter((plan) => {
+      if (topMidi !== undefined && !plan.some((voice) => voice.pc === topPc)) return false;
+      if (voicingFamily === 'drop2' || voicingFamily === 'drop3') return plan.length === 4;
+      if (voicingFamily === 'shell' || voicingFamily === 'quartal') return plan.length >= 3;
+      return true;
+    });
   if (!plans.length) return;
   const frets: Fret[] = Array<Fret>(tuning.stringCount).fill(null);
 
   for (let start = 1; start <= fretCount; start++) {
+    if (deadlineMs !== undefined && Date.now() > deadlineMs) return;
     const maxFret = maxReachableFret(start, fretCount, handSpan);
+    const wideSpan = maxFret - start > 3;
+    let nodes = 0;
     const stops = Array.from({ length: 12 }, (): Stop[] => []);
     const topStops: Stop[] | null = topMidi === undefined ? null : [];
     tuning.midiNotes.forEach((open, string) => {
@@ -428,6 +442,8 @@ function searchAllPositions(
     if (topStops && !topStops.length) continue;
 
     for (const plan of plans) {
+      if (wideSpan && nodes > MAX_WIDE_SPAN_NODES_PER_POSITION) break;
+      if (deadlineMs !== undefined && Date.now() > deadlineMs) return;
       if (plan.some((voice) => !stops[voice.pc]!.length)) continue;
       const topCount = topMidi === undefined ? 0 : plan.filter((voice) => voice.pc === topPc).length;
       const pinnedTop = topCount === 1;
@@ -440,8 +456,12 @@ function searchAllPositions(
       });
       const ordered = [plan[0]!, ...rest];
       const place = (i: number, bassMidi: number, lowerMax: number, upperMin: number, hasTop: boolean) => {
+        if (wideSpan && ++nodes > MAX_WIDE_SPAN_NODES_PER_POSITION) return;
+        if (deadlineMs !== undefined && (nodes & 1023) === 0 && Date.now() > deadlineMs) return;
         if (i === ordered.length) {
           if (topMidi !== undefined && !hasTop) return;
+          if (fingerCount(frets) > 4 || (accept && !accept(frets))) return;
+          if (voicingFamily && !identifyVoicingFamilies(spec, tuning, frets).some((f) => f.kind === voicingFamily)) return;
           const score = scoreShape(frets, tuning, spec, start, fretCount, handSpan, topMidi, followNotes);
           if (score !== null) offer(frets, score);
           return;
@@ -461,6 +481,7 @@ function searchAllPositions(
             hasTop || (topMidi !== undefined && stop.midi === topMidi),
           );
           frets[stop.string] = null;
+          if (wideSpan && nodes > MAX_WIDE_SPAN_NODES_PER_POSITION) return;
         }
       };
       place(0, 0, -Infinity, Infinity, false);
@@ -527,7 +548,18 @@ export function findChordVoicings(
       () => (ranked.length < limit ? Infinity : ranked.at(-1)!.motion),
       effectiveHandSpan, topMidi, followNotes);
   } else {
-    searchAllPositions(spec, tuning, fretCount, offer, effectiveHandSpan, topMidi, followNotes);
+    searchAllPositions(
+      spec,
+      tuning,
+      fretCount,
+      offer,
+      effectiveHandSpan,
+      topMidi,
+      followNotes,
+      voicingFamily,
+      accept,
+      searchOptions?.deadlineMs,
+    );
   }
   if (all) ranked.sort((a, b) => a.motion - b.motion || a.score - b.score);
   return ranked.map((entry) => entry.shape);

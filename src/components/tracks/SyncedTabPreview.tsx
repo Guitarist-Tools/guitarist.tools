@@ -29,6 +29,7 @@ import { SyncedTabPicker } from './SyncedTabPicker';
 import styles from './SyncedTabPreview.module.css';
 
 const EMPTY_MATCH_MAP: Record<string, 'hit' | 'miss'> = {};
+const EMPTY_PINS: readonly TabTimingPin[] = [];
 
 interface SyncedTabPreviewProps {
   readonly navigation?: ReactNode;
@@ -216,7 +217,7 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
   autoMatchedKey,
   activeSync,
   barTimings: effectiveBarTimings,
-  pins = [],
+  pins = EMPTY_PINS,
   onSavePins,
   onOpenTiming,
   isPendingSync,

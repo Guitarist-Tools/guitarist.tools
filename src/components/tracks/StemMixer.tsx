@@ -2429,6 +2429,11 @@ export function StemMixer({
     [navigation],
   );
 
+  const handleOpenTiming = useCallback(() => {
+    sectionAppliedSourceRef.current = 'manual';
+    if (audio.isPlaying) togglePlayAudio();
+  }, [audio.isPlaying, togglePlayAudio]);
+
   const syncedTabPreviewNode = isSyncedTabOpen ? (
     <SyncedTabPreview
       navigation={markerList}
@@ -2440,10 +2445,7 @@ export function StemMixer({
       barTimings={correctedBars}
       pins={timingPins}
       onSavePins={saveTimingPins}
-      onOpenTiming={() => {
-        sectionAppliedSourceRef.current = 'manual';
-        if (audio.isPlaying) togglePlayAudio();
-      }}
+      onOpenTiming={handleOpenTiming}
       isPendingSync={tabAlignment.isPendingSync}
       syncError={tabAlignment.syncError}
       getCurrentTime={getAudioCurrentTime}

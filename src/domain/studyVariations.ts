@@ -1,5 +1,6 @@
 import type { ChordSequence } from './chordSequence';
 import { transposeSequence } from './chordTranspose';
+import type { HandSpanCalibration } from './handSpan';
 import type { FretCountOption } from './modes/types';
 import { proposeVoicings } from './sequenceVoicings';
 import { studyChords, type StudyTimeline } from './studyTimeline';
@@ -29,8 +30,9 @@ export function buildVariationRows(
   sequence: ChordSequence,
   voicingOptions?: HarmonyMaterial['voicingOptions'],
   frets?: FretCountOption,
+  handSpan?: HandSpanCalibration,
 ): readonly ChordSequence[] | undefined {
-  const proposals = proposeVoicings(sequence, voicingOptions, frets);
+  const proposals = proposeVoicings(sequence, voicingOptions, frets, handSpan);
   if (!proposals.length) return;
   return [sequence, ...proposals];
 }
@@ -49,9 +51,13 @@ export function createVariationPlan(
 }
 
 /** Solve once per arrangement, outside the audio scheduler. */
-export function prepareVariations(harmony?: HarmonyMaterial, frets?: FretCountOption): VariationPlan | undefined {
+export function prepareVariations(
+  harmony?: HarmonyMaterial,
+  frets?: FretCountOption,
+  handSpan?: HandSpanCalibration,
+): VariationPlan | undefined {
   if (!harmony || !isValidVariationCycles(harmony.variationCycles)) return;
-  const rows = buildVariationRows(harmony.sequence, harmony.voicingOptions, frets);
+  const rows = buildVariationRows(harmony.sequence, harmony.voicingOptions, frets, handSpan);
   return createVariationPlan(rows, harmony.variationCycles);
 }
 

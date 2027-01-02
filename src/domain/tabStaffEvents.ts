@@ -20,9 +20,12 @@ export interface StaffEvent {
   beamRight: number;
   voice?: 1 | 2;
   xOffset?: number;
+  beamBreakBefore?: boolean;
 }
 
 type StaffEventConfig = Pick<TabStaffLayout, 'key' | 'capo' | 'instrument' | 'zoom'>;
+
+const unzoomedStaffEventsCache = new WeakMap<TabBar, Map<string, readonly StaffEvent[]>>();
 
 const VOICE_COLLISION_OFFSET = 9.4;
 
@@ -85,7 +88,7 @@ function beamVoiceRun(events: StaffEvent[], forcedStemUp?: boolean): void {
     const start = events[first]!;
     let end = first + 1;
     if (start.flags && start.heads.length) {
-      while (end < events.length && events[end]!.bucket === start.bucket &&
+      while (end < events.length && !events[end]!.beamBreakBefore && events[end]!.bucket === start.bucket &&
         events[end]!.flags && events[end]!.heads.length) end++;
     }
     const run = events.slice(first, end);
@@ -125,6 +128,7 @@ function buildStaffEventShell(
     x, heads, top, bottom, base, dots, flags, bucket, step: event.step, tuplet: event.tuplet,
     stemUp: false, stemEnd: 0, beamLeft: 0, beamRight: 0,
     ...(voice !== undefined ? { voice } : {}),
+    ...(event.beamBreakBefore ? { beamBreakBefore: true } : {}),
   };
 }
 
@@ -135,11 +139,28 @@ export function tabStaffEvents(
   staff: StaffEventConfig,
   geometry?: BarColumnGeometry,
 ): StaffEvent[] {
+  const cacheKey = geometry ? undefined : `${staff.key.id}:${staff.capo}:${staff.instrument}`;
+  if (cacheKey) {
+    const cached = unzoomedStaffEventsCache.get(bar)?.get(cacheKey);
+    if (cached) return cached as StaffEvent[];
+  }
   const pitch = pitchWriter(staff.key, staff.capo);
   const beats = bar.beats ?? 4;
   const group = (bar.beatType ?? 4) < 8 || beats <= 3 ? 1 : beats % 3 === 0 ? 3 : 2;
   const width = geometry ? geometry.widths.reduce((sum, w) => sum + w, 0) / staff.zoom : 160;
   const steps = geometry ? new Map(bar.columns.map((c, i) => [c.stepInBar, i])) : undefined;
+
+  const storeCached = (events: StaffEvent[]): StaffEvent[] => {
+    if (cacheKey) {
+      let byKey = unzoomedStaffEventsCache.get(bar);
+      if (!byKey) {
+        byKey = new Map();
+        unzoomedStaffEventsCache.set(bar, byKey);
+      }
+      byKey.set(cacheKey, events);
+    }
+    return events;
+  };
 
   const voiceStreams = measureVoiceEvents(bar);
   if (!voiceStreams) {
@@ -155,7 +176,7 @@ export function tabStaffEvents(
       return buildStaffEventShell(event, heads, x, bar, beats, group, fullRest);
     });
     beamVoiceRun(result);
-    return result;
+    return storeCached(result);
   }
 
   // Share one bar-level pitchWriter in chronological step order so accidentals
@@ -219,5 +240,5 @@ export function tabStaffEvents(
     }
   }
 
-  return [...v1Events, ...v2Events];
+  return storeCached([...v1Events, ...v2Events]);
 }

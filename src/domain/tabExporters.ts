@@ -9,13 +9,26 @@ import { downloadBlobFile } from '../utils/blobDownload';
 const PITCH_NAMES = ['C', 'C', 'D', 'D', 'E', 'F', 'F', 'G', 'G', 'A', 'A', 'B'] as const;
 const PITCH_ALTER = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0] as const;
 
+const VALID_XML_DYNAMICS = new Set(['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff']);
+
 function escapeXml(value: string): string {
   return value
+    // Strip illegal XML 1.0 control characters before entity escaping.
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+function safeXmlInt(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback;
+}
+
+function safeXmlNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
 function midiToXmlPitch(midi: number): { step: string; alter: number; octave: number } {
@@ -78,8 +91,11 @@ function hasFollowingTiedNote(
 
   const nextFirstCol = bars[barIdx + 1]?.columns[0];
   if (!nextFirstCol) return false;
+  if (stepInBar + Math.max(1, note.durationSteps ?? 1) < currentSteps) return false;
   return nextFirstCol.notes.some(
-    (n) => Boolean(n.tied && !n.dead && n.stringIndex === note.stringIndex && n.fret === note.fret),
+    (n) =>
+      Boolean(n.tied && !n.dead && n.stringIndex === note.stringIndex && n.fret === note.fret) &&
+      (!voiceBar || n.voice === undefined || note.voice === undefined || n.voice === note.voice),
   );
 }
 
@@ -103,13 +119,14 @@ function buildNoteXml(
   const p = midiToXmlPitch(note.midiNote);
   const type = sixteenthsToXmlType(sixteenths);
   const technical: string[] = [
-    `<string>${note.stringIndex + 1}</string>`,
-    `<fret>${note.dead ? 0 : note.fret}</fret>`,
+    `<string>${safeXmlInt(note.stringIndex, 0) + 1}</string>`,
+    `<fret>${note.dead ? 0 : safeXmlInt(note.fret, 0)}</fret>`,
   ];
   if (note.technique === 'h') technical.push('<hammer-on type="start">H</hammer-on>');
   if (note.technique === 'p') technical.push('<pull-off type="start">P</pull-off>');
   if (note.technique === 'b') {
-    const alter = note.bendSemitones && note.bendSemitones > 0 ? note.bendSemitones : 2;
+    const rawAlter = safeXmlNumber(note.bendSemitones, 0);
+    const alter = rawAlter > 0 ? rawAlter : 2;
     const release =
       note.bendStyle === 'bend-release'
         ? '<release/>'
@@ -170,10 +187,13 @@ function buildNoteXml(
     lines.push('        <dot/>');
   }
   if (note.tuplet) {
-    const normalNotes = note.tuplet === 3 ? 2 : note.tuplet === 5 ? 4 : note.tuplet === 6 ? 4 : 4;
-    lines.push(
-      `        <time-modification><actual-notes>${note.tuplet}</actual-notes><normal-notes>${normalNotes}</normal-notes></time-modification>`,
-    );
+    const tupletVal = safeXmlInt(note.tuplet, 0);
+    if (tupletVal > 0) {
+      const normalNotes = tupletVal === 3 ? 2 : 4;
+      lines.push(
+        `        <time-modification><actual-notes>${tupletVal}</actual-notes><normal-notes>${normalNotes}</normal-notes></time-modification>`,
+      );
+    }
   }
   if (note.dead) lines.push('        <notehead>x</notehead>');
   else if (note.ghost) lines.push('        <notehead parentheses="yes">normal</notehead>');
@@ -194,21 +214,22 @@ function buildMeasureXml(
 ): string {
   const bar = bars[barIdx]!;
   const prevBar = bars[barIdx - 1];
-  const beats = bar.beats ?? 4;
-  const beatType = bar.beatType ?? 4;
-  const steps = Math.max(1, bar.stepsPerBar || bar.columns.length || 16);
+  const beats = Math.max(1, safeXmlInt(bar.beats, 4));
+  const beatType = Math.max(1, safeXmlInt(bar.beatType, 4));
+  const steps = Math.max(1, safeXmlInt(bar.stepsPerBar || bar.columns.length, 16));
   const quartersPerBar = beats * (4 / beatType);
   const divisions = Math.max(1, Math.round(steps / Math.max(0.5, quartersPerBar)));
   const sixteenthsPerStep = (quartersPerBar * 4) / steps;
 
   const out: string[] = [
-    `    <measure number="${bar.barNumber ?? barIdx + 1}"${bar.anacrusis ? ' implicit="yes"' : ''}>`,
+    `    <measure number="${safeXmlInt(bar.barNumber, barIdx + 1)}"${bar.anacrusis ? ' implicit="yes"' : ''}>`,
   ];
 
   if (bar.repeatStart || bar.volta) {
     const parts: string[] = [];
     if (bar.repeatStart) parts.push('<bar-style>heavy-light</bar-style><repeat direction="forward"/>');
-    if (bar.volta) parts.push(`<ending number="${bar.volta}" type="start"/>`);
+    const voltaNum = safeXmlInt(bar.volta, 0);
+    if (voltaNum > 0) parts.push(`<ending number="${voltaNum}" type="start"/>`);
     out.push(`      <barline location="left">${parts.join('')}</barline>`);
   }
 
@@ -226,7 +247,8 @@ function buildMeasureXml(
     out.push('        <clef><sign>TAB</sign><line>5</line></clef>');
     out.push('        <staff-details>');
     out.push(buildStaffTuningXml(tuning));
-    if (capo > 0) out.push(`          <capo>${capo}</capo>`);
+    const safeCapo = safeXmlInt(capo, 0);
+    if (safeCapo > 0) out.push(`          <capo>${safeCapo}</capo>`);
     out.push('        </staff-details>');
     out.push('      </attributes>');
   } else if (timeChanged || divisionsChanged) {
@@ -238,15 +260,19 @@ function buildMeasureXml(
     out.push('      </attributes>');
   }
 
-  const measureBpm = bar.bpm ?? (barIdx === 0 ? baseBpm : undefined);
-  if (bar.section || measureBpm || bar.roadmap || bar.tempoRamp) {
+  const rawMeasureBpm = bar.bpm ?? (barIdx === 0 ? baseBpm : undefined);
+  const measureBpm = typeof rawMeasureBpm === 'number' && Number.isFinite(rawMeasureBpm) && rawMeasureBpm > 0
+    ? rawMeasureBpm
+    : undefined;
+  const validTempoRamp = bar.tempoRamp === 'rit' || bar.tempoRamp === 'accel' ? bar.tempoRamp : undefined;
+  if (bar.section || measureBpm || bar.roadmap || validTempoRamp) {
     out.push('      <direction placement="above">');
     out.push('        <direction-type>');
     if (bar.section) out.push(`          <rehearsal>${escapeXml(bar.section)}</rehearsal>`);
     if (bar.roadmap === 'segno') out.push('          <segno/>');
     else if (bar.roadmap === 'coda') out.push('          <coda/>');
     else if (bar.roadmap) out.push(`          <words>${escapeXml(bar.roadmap.toUpperCase())}</words>`);
-    if (bar.tempoRamp) out.push(`          <words font-style="italic">${bar.tempoRamp}.</words>`);
+    if (validTempoRamp) out.push(`          <words font-style="italic">${validTempoRamp}.</words>`);
     if (measureBpm) {
       out.push(`          <metronome><beat-unit>quarter</beat-unit><per-minute>${measureBpm}</per-minute></metronome>`);
     }
@@ -303,13 +329,14 @@ function buildMeasureXml(
         continue;
       }
 
-      if ((col.dynamic || col.annotation || col.chordName) && !emittedDirectionSteps.has(s)) {
+      const validDynamic = col.dynamic && VALID_XML_DYNAMICS.has(col.dynamic) ? col.dynamic : undefined;
+      if ((validDynamic || col.annotation || col.chordName) && !emittedDirectionSteps.has(s)) {
         emittedDirectionSteps.add(s);
         out.push('      <direction placement="above">');
         out.push('        <direction-type>');
         if (col.chordName) out.push(`          <words font-weight="bold">${escapeXml(col.chordName)}</words>`);
         if (col.annotation) out.push(`          <words font-style="italic">${escapeXml(col.annotation)}</words>`);
-        if (col.dynamic) out.push(`          <dynamics><${col.dynamic}/></dynamics>`);
+        if (validDynamic) out.push(`          <dynamics><${validDynamic}/></dynamics>`);
         out.push('        </direction-type>');
         out.push('      </direction>');
       }
@@ -356,15 +383,17 @@ function buildMeasureXml(
     appendVoiceTimeline(bar);
   }
 
-  if (bar.repeatEnd || bar.volta || bar.doubleBarline) {
+  const repeatEndNum = safeXmlInt(bar.repeatEnd, 0);
+  const voltaEndNum = safeXmlInt(bar.volta, 0);
+  if (repeatEndNum > 0 || voltaEndNum > 0 || bar.doubleBarline) {
     const parts: string[] = [];
-    if (bar.repeatEnd) {
-      parts.push(`<bar-style>light-heavy</bar-style><repeat direction="backward" times="${bar.repeatEnd}"/>`);
+    if (repeatEndNum > 0) {
+      parts.push(`<bar-style>light-heavy</bar-style><repeat direction="backward" times="${repeatEndNum}"/>`);
     } else if (bar.doubleBarline) {
       parts.push('<bar-style>light-light</bar-style>');
     }
-    if (bar.volta) {
-      parts.push(`<ending number="${bar.volta}" type="${bar.repeatEnd ? 'stop' : 'discontinue'}"/>`);
+    if (voltaEndNum > 0) {
+      parts.push(`<ending number="${voltaEndNum}" type="${repeatEndNum > 0 ? 'stop' : 'discontinue'}"/>`);
     }
     out.push(`      <barline location="right">${parts.join('')}</barline>`);
   }

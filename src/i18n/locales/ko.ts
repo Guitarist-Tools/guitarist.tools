@@ -3635,6 +3635,7 @@ export const ko: TranslationDictionary = {
   "tabMeasure.fermataTitle": "페르마타 (늘임표)",
   "tabMeasure.roadmapTitle": "진행 기호: {label}",
   "tabMeasure.voltaTitle": "반복 괄호 {volta}",
+  "tabMeasure.repeatStartTitle": "반복 시작",
   "tabMeasure.repeatTitle": "구간 {count}× 반복",
   "tabMeasure.exceedsCapacity": "마디가 박자 용량을 초과했습니다",
   "tabMeasure.cellFretAria": "{bar}마디, {step}스텝, {string}줄, {fret}프렛",

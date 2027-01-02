@@ -2,7 +2,8 @@ import glyphs from 'abcjs/src/write/creation/glyphs.js';
 import { memo, type ReactNode } from 'react';
 import { measureInsets, TAB_STAFF_PADDING_PX } from '../../domain/tabSheetLayout';
 import { signatureCount, STAFF_STEP as step, type TabStaffLayout } from '../../domain/tabStaffLayout';
-import { barHasIncomingStaffTie, computeTupletLabelY, tabStaffEvents } from '../../domain/tabStaffEvents';
+import { computeTupletLabelY, tabStaffEvents } from '../../domain/tabStaffEvents';
+import { measureEvents } from '../../domain/transcriptionScore';
 import type { StaffMeasureProps } from './TabStaff';
 
 const paths = new Map<string, string>();
@@ -77,6 +78,7 @@ function repeatMark(x: number, direction: number) {
 
 function measure({ bar, staff, geometry, prevBar, nextBarFirstCol }: StaffMeasureProps, start: number, end: number) {
   const events = tabStaffEvents(bar, staff, geometry);
+  const prevBarLastNotes = prevBar ? (measureEvents(prevBar).at(-1)?.notes ?? []) : null;
   // Pre-compute shared accidental X anchor and horizontal lanes per step so
   // Voice 1 and Voice 2 accidentals at the same column never overlap.
   const stepSignRows = new Map<number, number[]>();
@@ -180,7 +182,9 @@ function measure({ bar, staff, geometry, prevBar, nextBarFirstCol }: StaffMeasur
           isFirstInVoice &&
           event.step === 0 &&
           cx - tieInset > start &&
-          barHasIncomingStaffTie(prevBar, note);
+          (prevBar === undefined ||
+            (prevBarLastNotes !== null &&
+              prevBarLastNotes.some(n => !n.dead && n.midiNote === note.midiNote)));
         const glyph = note.dead ? 'indeterminate' : base >= 64 ? durations[base] : 'quarter';
         return <g key={note.stringIndex} data-staff-midi={pitch} data-staff-string={note.stringIndex}
           data-harmonic={note.harmonic} opacity={note.ghost ? 0.6 : 1}>

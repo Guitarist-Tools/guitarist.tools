@@ -3635,6 +3635,7 @@ export const pt: TranslationDictionary = {
   'tabMeasure.fermataTitle': "Fermata (sustentar)",
   'tabMeasure.roadmapTitle': "Marcador de navegação: {label}",
   'tabMeasure.voltaTitle': "Casa alternativa {volta}",
+  'tabMeasure.repeatStartTitle': "Início da repetição",
   'tabMeasure.repeatTitle': "Repetir seção {count}×",
   'tabMeasure.exceedsCapacity': "O compasso excede a capacidade de tempos",
   'tabMeasure.cellFretAria': "Compasso {bar}, passo {step}, corda {string}, casa {fret}",

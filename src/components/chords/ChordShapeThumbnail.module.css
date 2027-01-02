@@ -17,7 +17,7 @@
 
   .string {
     display: grid;
-    grid-template-rows: var(--mark-height) calc(var(--row-height) * var(--rows)) var(--label-height);
+    grid-template-rows: var(--mark-height) calc(var(--row-height) * var(--rows, 4)) var(--label-height);
     inline-size: var(--string-width);
     flex: none;
     text-align: center;
@@ -33,7 +33,7 @@
     position: relative;
     border-block-end: 1px solid var(--fretboard-wire);
     background-image: linear-gradient(to bottom, var(--fretboard-wire) 1px, transparent 1px);
-    background-size: 100% calc(100% / var(--rows));
+    background-size: 100% calc(100% / var(--rows, 4));
   }
   .grid::before {
     content: '';

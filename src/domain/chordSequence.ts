@@ -26,6 +26,8 @@ export interface ChordSequence {
   readonly key: { readonly rootPc: number; readonly mode: 'major' | 'minor' } | null;
   readonly tuning: GuitarTuningConfig;
   readonly chords: readonly SequenceChord[];
+  /** Cumulative net semitone transposition applied to this sequence (omitted when 0). */
+  readonly transposition?: number;
   readonly updatedAt?: string;
 }
 
@@ -143,6 +145,9 @@ function parseSequence(value: unknown): ChordSequence | null {
     const chord = parseChord(candidate, normalizedTuning);
     if (chord && !chords.has(chord.id)) chords.set(chord.id, chord);
   }
+  const transposition = isIntegerIn(value.transposition, -48, 48) && value.transposition !== 0
+    ? value.transposition
+    : undefined;
   const updatedAt =
     typeof value.updatedAt === 'string' && !Number.isNaN(Date.parse(value.updatedAt))
       ? value.updatedAt
@@ -153,6 +158,7 @@ function parseSequence(value: unknown): ChordSequence | null {
     key: parseKey(value.key),
     tuning: normalizedTuning,
     chords: [...chords.values()],
+    ...(transposition !== undefined ? { transposition } : {}),
     ...(updatedAt ? { updatedAt } : {}),
   };
 }

@@ -216,9 +216,16 @@ export function transposeSequence(
   const chords = mode === 'shape'
     ? keepShapes(steps, offsets, tuning, numFrets, handSpan)
     : keepPosition(steps, tuning, numFrets, anchorPosition, handSpan);
-  return chords && {
-    ...sequence,
+  if (!chords) return null;
+  const nextTransposition = (sequence.transposition ?? 0) + semitones;
+  const { transposition: _prev, ...rest } = sequence;
+  void _prev;
+  return {
+    ...rest,
     key: sequence.key && { ...sequence.key, rootPc: transposePc(sequence.key.rootPc, semitones) },
     chords,
+    ...(nextTransposition !== 0 && Math.abs(nextTransposition) <= 48
+      ? { transposition: nextTransposition }
+      : {}),
   };
 }

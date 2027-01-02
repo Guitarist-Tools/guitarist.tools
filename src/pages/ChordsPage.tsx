@@ -91,7 +91,8 @@ function SequenceWorkspace({ source, saved, begin, select, onSavedCopy }: Worksp
   const { accidentalStyle } = data.exercisePrefs.chords;
   const numFrets = chordNeckFrets(data, sequence.tuning);
   const handSpan = data.handSpan;
-  const { transpose, status } = useSequenceTranspose(sequence, numFrets, accidentalStyle, setEdits, handSpan);
+  const { preview: previewTranspose, commit: commitTranspose, error: transposeError } =
+    useSequenceTranspose(sequence, numFrets, accidentalStyle, setEdits, handSpan);
   const index = Math.max(0, sequence.chords.findIndex((item) => item.id === activeId));
   const step = sequence.chords[index];
   const pickerIndex = sequence.chords.findIndex(item => item.id === pickerId);
@@ -215,8 +216,9 @@ function SequenceWorkspace({ source, saved, begin, select, onSavedCopy }: Worksp
         activeIndex={index}
         activeStepId={step?.id}
         onNameChange={(name) => setEdits({ ...sequence, name })}
-        onTranspose={transpose}
-        transposeStatus={status}
+        onPreviewTranspose={previewTranspose}
+        onConfirmTranspose={commitTranspose}
+        transposeError={transposeError}
         getAlternatives={(chord) => nearbyChordAlternatives(chord, sequence.tuning, numFrets, undefined, handSpan)}
         onChooseShape={chooseShape}
         onFindShape={setPickerId}

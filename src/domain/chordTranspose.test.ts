@@ -161,4 +161,20 @@ describe('chord sequence transposition', () => {
     expect(choices.length).toBeGreaterThan(0);
     expect(choices.every(({ frets }) => handPosition(frets) > 4)).toBe(true);
   });
+
+  it('tracks cumulative transposition across multiple shifts and clears it when reset to 0', () => {
+    const down2 = transposeSequence(sequence, -2, 'position', 22)!;
+    expect(down2.transposition).toBe(-2);
+
+    const backToZero = transposeSequence(down2, 2, 'position', 22)!;
+    expect(backToZero.transposition).toBeUndefined();
+    expect('transposition' in backToZero).toBe(false);
+
+    const down3 = transposeSequence(down2, -3, 'position', 22)!;
+    expect(down3.transposition).toBe(-5);
+
+    const resetMulti = transposeSequence(down3, 5, 'position', 22)!;
+    expect(resetMulti.transposition).toBeUndefined();
+    expect('transposition' in resetMulti).toBe(false);
+  });
 });

@@ -7,11 +7,19 @@ import type { HandSpanCalibration } from '../../domain/handSpan';
 import type { FretCountOption } from '../../domain/modes/types';
 import { useI18n } from '../../i18n/useI18n';
 
-interface Transposition {
-  readonly sequence: ChordSequence;
+export interface TransposePreview {
+  readonly result: ChordSequence;
   readonly anchor: number | undefined;
   readonly semitones: number;
-  readonly applied: boolean;
+  readonly nextTransposition: number;
+  readonly mode: TransposeMode;
+  readonly firstChord: string;
+  readonly missingCount: number;
+}
+
+interface AnchorState {
+  readonly sequence: ChordSequence;
+  readonly anchor: number | undefined;
 }
 
 /** Keep repeated transpositions anchored until the player changes the starting grip or tuning. */
@@ -23,31 +31,44 @@ export function useSequenceTranspose(
   handSpan?: HandSpanCalibration,
 ) {
   const { t } = useI18n();
-  const [last, setLast] = useState<Transposition | null>(null);
+  const [anchorState, setAnchorState] = useState<AnchorState | null>(null);
+  const [failedFor, setFailedFor] = useState<ChordSequence | null>(null);
 
-  function transpose(semitones: number, mode: TransposeMode) {
-    const first = sequence.chords.find(chord => chord.frets);
-    const priorFirst = last?.sequence.chords.find(chord => chord.frets);
-    const keepAnchor = last && last.sequence.tuning === sequence.tuning
+  function preview(semitones: number, mode: TransposeMode): TransposePreview | null {
+    const first = sequence.chords.find((chord) => chord.frets);
+    const priorFirst = anchorState?.sequence.chords.find((chord) => chord.frets);
+    const keepAnchor = anchorState && anchorState.sequence.tuning === sequence.tuning
       && first?.id === priorFirst?.id && first?.frets === priorFirst?.frets;
-    const anchor = (keepAnchor ? last.anchor : undefined) ?? sequenceHandPosition(sequence);
+    const anchor = (keepAnchor ? anchorState.anchor : undefined) ?? sequenceHandPosition(sequence);
     const result = transposeSequence(sequence, semitones, mode, numFrets, anchor, handSpan);
-    if (result) onChange(result);
-    setLast({ sequence: result ?? sequence, anchor, semitones, applied: result !== null });
-  }
-
-  let status = '';
-  const first = sequence.chords[0];
-  if (first && last?.sequence.chords === sequence.chords) {
-    if (last.applied) {
-      const semitones = last.semitones > 0 ? `+${last.semitones}` : String(last.semitones);
-      status = t('chords.transposeApplied', { semitones, chord: formatChordSymbol(first.spec, accidentalStyle) });
-      const count = sequence.chords.filter(chord => !chord.frets).length;
-      if (count) status += ' ' + t('chords.transposeMissing', { count });
-    } else {
-      status = t('chords.transposeShapeUnavailable');
+    if (!result) {
+      setFailedFor(sequence);
+      return null;
     }
+    setFailedFor(null);
+    const firstChord = result.chords[0]
+      ? formatChordSymbol(result.chords[0].spec, accidentalStyle)
+      : '';
+    return {
+      result,
+      anchor,
+      semitones,
+      nextTransposition: result.transposition ?? 0,
+      mode,
+      firstChord,
+      missingCount: result.chords.filter((chord) => !chord.frets).length,
+    };
   }
 
-  return { transpose, status };
+  function commit(pending: TransposePreview) {
+    setFailedFor(null);
+    setAnchorState({ sequence: pending.result, anchor: pending.anchor });
+    onChange(pending.result);
+  }
+
+  const error = failedFor?.chords === sequence.chords
+    ? t('chords.transposeShapeUnavailable')
+    : '';
+
+  return { preview, commit, error };
 }

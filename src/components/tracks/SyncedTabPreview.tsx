@@ -1,5 +1,5 @@
 import { useI18n } from '../../i18n/useI18n';
-import { memo, useCallback, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { TabLoopRange, TabPos } from '../../audio/guitarSynth';
 import type { TabLibraryState } from '../../domain/tabBuilder';
 import { resolveTabBarCounter } from '../../domain/tabBars';
@@ -12,12 +12,15 @@ import {
   resolveSyncedTabPositionToSeconds,
   resolveTabLoopToTrackLoop,
   resolveTrackLoopToTabLoop,
-  type SyncedBarTiming,
   type SyncedTabCandidate,
   type TabSyncResult,
 } from '../../tracks/tabSyncMath';
 import type { TrackLoopRange } from '../../tracks/trackLoopMath';
 import type { PlaybackTimeListener } from '../../tracks/useMultiTrackAudio';
+import { formatTuningSummary } from '../../domain/tuning';
+import { useSavedTunings } from '../../state/practiceContext';
+import { findPlayedBar, type PlayedBar, type TabTimingPin } from '../../tracks/tabTimeline';
+import { TabTimingControl } from './TabTimingControl';
 import { TabScoreViewControl } from '../tabs/TabScoreViewControl';
 import { TabSheetView } from '../tabs/TabSheetView';
 import { TabZoomControl } from '../tabs/TabZoomControl';
@@ -28,12 +31,16 @@ import styles from './SyncedTabPreview.module.css';
 const EMPTY_MATCH_MAP: Record<string, 'hit' | 'miss'> = {};
 
 interface SyncedTabPreviewProps {
+  readonly navigation?: ReactNode;
   readonly library: TabLibraryState;
   readonly candidates: readonly SyncedTabCandidate[];
   readonly selectedKey: string;
   readonly autoMatchedKey: string | null;
   readonly activeSync: TabSyncResult | null;
-  readonly fallbackBarTimings?: readonly SyncedBarTiming[];
+  readonly barTimings: readonly PlayedBar[];
+  readonly pins?: readonly TabTimingPin[];
+  readonly onSavePins: (pins: readonly TabTimingPin[], settingStart: boolean) => void;
+  readonly onOpenTiming: () => void;
   readonly isPendingSync: boolean;
   readonly syncError: string | null;
   readonly getCurrentTime: () => number;
@@ -61,7 +68,7 @@ interface SyncedTabPreviewProps {
 
 interface SyncedTabSheetContentProps {
   readonly tab: SyncedTabCandidate;
-  readonly barTimings: readonly SyncedBarTiming[];
+  readonly barTimings: readonly PlayedBar[];
   readonly userOffsetSec: number;
   readonly getCurrentTime: () => number;
   readonly subscribeTime: (listener: PlaybackTimeListener) => () => void;
@@ -107,7 +114,7 @@ const SyncedTabSheetContent = memo(function SyncedTabSheetContent({
 
   const subscribeCursor = useCallback(
     (listener: (pos: TabPos | null) => void) => {
-      let lastBar = -1;
+      let lastIndex = -2;
       let lastStep = -1;
       const syncCursor = (timeSec: number) => {
         const next =
@@ -116,18 +123,23 @@ const SyncedTabSheetContent = memo(function SyncedTabSheetContent({
             : null;
         const nextBar = next?.bar ?? -1;
         const nextStep = next?.step ?? -1;
-        if (nextBar === lastBar && nextStep === lastStep) return;
-        const barChanged = nextBar !== lastBar;
-        lastBar = nextBar;
+        const index = next ? Math.max(0, findPlayedBar(barTimings, timeSec + userOffsetSec)) : -1;
+        if (index === lastIndex && nextStep === lastStep) return;
+        const barChanged = index !== lastIndex;
+        lastIndex = index;
         lastStep = nextStep;
         listener(nextBar >= 0 && nextStep >= 0 ? { bar: nextBar, step: nextStep } : null);
         if (barChanged && barCounterRef.current) {
           if (nextBar >= 0) {
             const { current, total } = resolveTabBarCounter(tab.bars, nextBar);
-            barCounterRef.current.textContent = t('syncedTab.barCounter', {
+            const timing = barTimings[index];
+            const counter = t('syncedTab.barCounter', {
               bar: current,
               total,
             });
+            barCounterRef.current.textContent = timing && timing.passes > 1
+              ? counter + ' · ' + t('syncedTab.pass', { pass: timing.pass, count: timing.passes })
+              : counter;
           } else {
             barCounterRef.current.textContent = '';
           }
@@ -197,12 +209,16 @@ const SyncedTabSheetContent = memo(function SyncedTabSheetContent({
 });
 
 export const SyncedTabPreview = memo(function SyncedTabPreview({
+  navigation,
   candidates,
   library,
   selectedKey,
   autoMatchedKey,
   activeSync,
-  fallbackBarTimings = [],
+  barTimings: effectiveBarTimings,
+  pins = [],
+  onSavePins,
+  onOpenTiming,
   isPendingSync,
   syncError,
   getCurrentTime,
@@ -238,25 +254,7 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
     [candidates, selectedKey],
   );
 
-  // Use audio-synced timings when ready; fall back to beat-map-estimated or BPM timings so
-  // clicking anywhere on the tab immediately moves the cursor and navigates the song.
-  const effectiveBarTimings = useMemo<readonly SyncedBarTiming[]>(() => {
-    if (activeSync && Array.isArray(activeSync.bars) && activeSync.bars.length > 0) return activeSync.bars;
-    if (fallbackBarTimings.length > 0) return fallbackBarTimings;
-    if (!selectedTab || selectedTab.bars.length === 0) return [];
-    let currentBpm = Math.max(35, Math.min(320, selectedTab.bpm || 120));
-    let cursorSec = 0;
-    return selectedTab.bars.map((bar, idx) => {
-      if (bar.bpm && bar.bpm >= 35) {
-        currentBpm = Math.max(35, Math.min(320, bar.bpm));
-      }
-      const beats = Math.max(0.5, bar.beats || 4);
-      const dur = beats * (60 / currentBpm);
-      const startSec = cursorSec;
-      cursorSec += dur;
-      return { bar_index: idx, start_sec: startSec, end_sec: cursorSec };
-    });
-  }, [activeSync, fallbackBarTimings, selectedTab]);
+  const savedTunings = useSavedTunings();
 
   const handleJumpToPos = useCallback(
     (pos: TabPos) => {
@@ -266,12 +264,14 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
         effectiveBarTimings,
         selectedTab.bars,
         userOffsetSec,
+        getCurrentTime(),
+        songDuration,
       );
       if (targetSec !== null) {
         onSeekSong(targetSec);
       }
     },
-    [selectedTab, effectiveBarTimings, userOffsetSec, onSeekSong],
+    [selectedTab, effectiveBarTimings, userOffsetSec, getCurrentTime, songDuration, onSeekSong],
   );
 
   const tabLoopRange = useMemo<TabLoopRange | null>(() => {
@@ -296,10 +296,11 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
         selectedTab.bars,
         songDuration,
         userOffsetSec,
+        getCurrentTime(),
       );
       onDraftLoopChange(nextTrackLoop);
     },
-    [selectedTab, effectiveBarTimings, songDuration, userOffsetSec, onDraftLoopChange],
+    [selectedTab, effectiveBarTimings, songDuration, userOffsetSec, getCurrentTime, onDraftLoopChange],
   );
 
   const handleCommitTabLoopChange = useCallback(
@@ -311,12 +312,13 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
         selectedTab.bars,
         songDuration,
         userOffsetSec,
+        getCurrentTime(),
       );
       if (nextTrackLoop) {
         onCommitLoopRange(nextTrackLoop);
       }
     },
-    [selectedTab, effectiveBarTimings, songDuration, userOffsetSec, onCommitLoopRange],
+    [selectedTab, effectiveBarTimings, songDuration, userOffsetSec, getCurrentTime, onCommitLoopRange],
   );
 
   const safeTabZoom = clampSyncedTabZoom(tabZoom);
@@ -326,7 +328,9 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
       ? t('syncedTab.alignMeasureLocked')
       : activeSync.alignment_mode === 'beat_hsmm'
         ? t('syncedTab.alignBeatAnchored')
-        : t('syncedTab.alignAudioDtw')
+        : activeSync.alignment_mode === 'tempo_onsets'
+          ? t('syncedTab.alignTempoOnsets')
+          : t('syncedTab.alignAudioDtw')
     : null;
   const warningsText = activeSync?.alignment_warnings?.length
     ? activeSync.alignment_warnings.join(' ')
@@ -334,7 +338,6 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
 
   const isBassSync = selectedTab?.instrument === 'bass' || selectedTab?.role === 'bass';
   const showControlsBar = !isPhone || mobileControlsOpen || !selectedTab;
-  const hasBeatSyncFallback = !activeSync && fallbackBarTimings.length > 0;
   const viewControls = (
     <>
       <TabScoreViewControl value={scoreView} onChange={onScoreViewChange} />
@@ -367,13 +370,13 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
             <Badge
               tone={confidencePct !== null && confidencePct < 45 ? 'danger' : 'success'}
             >
-              {isPhone
-                ? t('syncedTab.pctSynced', { pct: confidencePct ?? 0 })
+              {isPhone || activeSync.alignment_mode === 'tempo_onsets'
+                ? alignmentSummary
                 : `${alignmentSummary} · ${confidencePct}% (${activeSync.stem_used})`}
             </Badge>
           ) : selectedTab ? (
-            <Badge tone={hasBeatSyncFallback ? 'success' : 'neutral'}>
-              {hasBeatSyncFallback ? t('syncedTab.beatSynced') : t('syncedTab.ready')}
+            <Badge tone="neutral">
+              {effectiveBarTimings.length ? t('markers.reviewEstimated') : t('syncedTab.ready')}
             </Badge>
           ) : (
             <Badge tone="neutral">{t('syncedTab.selectTab')}</Badge>
@@ -483,6 +486,16 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
           <div className={styles.rightControls}>
             {!isPhone && viewControls}
 
+            <TabTimingControl
+              key={selectedKey}
+              bars={effectiveBarTimings}
+              pins={pins}
+              duration={songDuration}
+              offset={userOffsetSec}
+              getCurrentTime={getCurrentTime}
+              pause={onOpenTiming}
+              onSave={onSavePins}
+            />
             <div className={styles.offsetGroup} role="group" aria-label={t('syncedTab.nudgeControlsAria')}>
               <span className={styles.selectLabel}>{t('syncedTab.syncNudge')}</span>
               <div className={styles.stepperGroup}>
@@ -534,22 +547,33 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
               {viewControls}
             </div>
           )}
-          <SyncedTabSheetContent
-            tab={selectedTab}
-            barTimings={effectiveBarTimings}
-            userOffsetSec={userOffsetSec}
-            getCurrentTime={getCurrentTime}
-            subscribeTime={subscribeTime}
-            isPlaying={isPlaying}
-            loopEnabled={loopEnabled || tabLoopRange !== null}
-            tabLoopRange={tabLoopRange}
-            expanded={expanded}
-            tabZoom={safeTabZoom}
-            scoreView={scoreView}
-            onDraftTabLoopChange={handleDraftTabLoopChange}
-            onCommitTabLoopChange={handleCommitTabLoopChange}
-            onJumpToPos={handleJumpToPos}
-          />
+          {selectedTab.tuning && (
+            <div className={styles.tuning}>
+              {t('tabSheet.tuningPrefix')} <strong>{formatTuningSummary(selectedTab.tuning, savedTunings)}</strong>
+              {selectedTab.capo ? t('tabPlayer.capoSuffix', { capo: selectedTab.capo }) : null}
+            </div>
+          )}
+          <div className={navigation ? styles.scoreWithMarkers : styles.score}>
+            {navigation}
+            <div className={styles.sheet}>
+              <SyncedTabSheetContent
+                tab={selectedTab}
+                barTimings={effectiveBarTimings}
+                userOffsetSec={userOffsetSec}
+                getCurrentTime={getCurrentTime}
+                subscribeTime={subscribeTime}
+                isPlaying={isPlaying}
+                loopEnabled={loopEnabled || tabLoopRange !== null}
+                tabLoopRange={tabLoopRange}
+                expanded={expanded}
+                tabZoom={safeTabZoom}
+                scoreView={scoreView}
+                onDraftTabLoopChange={handleDraftTabLoopChange}
+                onCommitTabLoopChange={handleCommitTabLoopChange}
+                onJumpToPos={handleJumpToPos}
+              />
+            </div>
+          </div>
         </>
       ) : (
         <div className={styles.statusNote}>

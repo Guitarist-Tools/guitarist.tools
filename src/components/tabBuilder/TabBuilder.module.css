@@ -1441,6 +1441,7 @@
     background: var(--tab-selection);
   }
 
+  .measureStaff[data-bar-playhead]::before,
   .colPlaying::after {
     content: '';
     position: absolute;
@@ -1450,6 +1451,11 @@
     background: var(--tab-accent);
     pointer-events: none;
     z-index: 2;
+  }
+
+  .measureStaff[data-bar-playhead]::before {
+    /* Keep the cursor visible over the thick opening stroke of a repeat. */
+    z-index: 5;
   }
 
   .colPlaying.colSelected {

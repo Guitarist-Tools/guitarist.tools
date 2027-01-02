@@ -1,3 +1,4 @@
+import { normalizeTabTimingPins, type TabTimingPins } from '../tracks/tabTimeline';
 import {
   normalizeSongPracticeMap,
   type SongPracticeMap,
@@ -119,6 +120,7 @@ export interface TrackStudioPreferences {
   readonly fixedMetronomeByJobId: Readonly<Record<string, FixedMetronome>>;
   /** Per-song Synced Tab timing nudge offset in seconds. */
   readonly syncedTabOffsetByJobId: Readonly<Record<string, number>>;
+  readonly syncedTabPins: TabTimingPins;
   /** Per-song manually selected tab source key. */
   readonly syncedTabKeyByJobId: Readonly<Record<string, string>>;
   /** Independent of the selected tab's reader view. */
@@ -148,6 +150,7 @@ export const DEFAULT_TRACK_STUDIO_PREFS: TrackStudioPreferences = {
   songSpeedRamp: createDefaultPercentRampConfig(SONG_SPEED_RAMP_BOUNDS),
   fixedMetronomeByJobId: {},
   syncedTabOffsetByJobId: {},
+  syncedTabPins: {},
   syncedTabKeyByJobId: {},
   syncedTabScoreViewByJobId: {},
   songPracticeByJobId: {},
@@ -480,6 +483,7 @@ export function normalizeTrackStudioPreferences(raw: unknown): TrackStudioPrefer
         : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp,
     fixedMetronomeByJobId,
     syncedTabOffsetByJobId,
+    syncedTabPins: normalizeTabTimingPins(candidate.syncedTabPins),
     syncedTabKeyByJobId,
     syncedTabScoreViewByJobId,
     songPracticeByJobId,

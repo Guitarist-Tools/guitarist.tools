@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
+import { buildPlaybackBarOrder } from '../domain/tabAuthoringOps';
 import type { SyncedTabCandidate, TabSyncResult } from './tabSyncMath';
 import { syncTrackTab } from './tracksApi';
 
@@ -16,8 +17,6 @@ export interface UseSyncedTabAlignmentOptions {
   readonly beatGridSignature: string;
   /** Override whether server-side audio DTW tab alignment is available (defaults to desktop only). */
   readonly remoteSyncSupported?: boolean;
-  /** Invoked asynchronously when a tab finishes aligning to audio. */
-  readonly onSyncComplete?: (result: TabSyncResult, tab: SyncedTabCandidate) => void;
 }
 
 export interface SyncedTabAlignmentState {
@@ -39,7 +38,6 @@ export function useSyncedTabAlignment({
   selectedTab,
   beatGridSignature,
   remoteSyncSupported = !getRuntimeCapabilities().isMobileNativeApp,
-  onSyncComplete,
 }: UseSyncedTabAlignmentOptions): SyncedTabAlignmentState {
   const [syncResult, setSyncResult] = useState<TabSyncResult | null>(null);
   const [syncedForSignature, setSyncedForSignature] = useState<string | null>(null);
@@ -47,106 +45,64 @@ export function useSyncedTabAlignment({
   const [errorForSignature, setErrorForSignature] = useState<string | null>(null);
   const [forcingSignature, setForcingSignature] = useState<string | null>(null);
 
-  const onSyncCompleteRef = useRef(onSyncComplete);
-  useEffect(() => {
-    onSyncCompleteRef.current = onSyncComplete;
-  }, [onSyncComplete]);
-
   const tabInstrument =
     selectedTab?.instrument ?? (selectedTab?.role === 'bass' ? 'bass' : 'guitar');
-  const requestKey = selectedTab ? `${jobId}:${selectedTab.key}:${tabInstrument}` : null;
+  const requestKey = selectedTab
+    ? JSON.stringify([jobId, selectedTab.key, tabInstrument, selectedTab.updatedAt])
+    : null;
   const targetSignature = requestKey ? `${requestKey}:${beatGridSignature}` : null;
-  const latestSignatureRef = useRef<string | null>(targetSignature);
-  useEffect(() => {
-    latestSignatureRef.current = targetSignature;
-  }, [targetSignature]);
-
-  useEffect(() => {
-    if (!remoteSyncSupported || !selectedTab || !targetSignature) {
-      return;
-    }
-    let cancelled = false;
-
-    const run = async () => {
-      try {
-        const result = await syncTrackTab(apiBaseUrl, jobId, {
-          bpm: selectedTab.bpm,
-          role: selectedTab.role,
-          instrument: tabInstrument,
-          bars: selectedTab.bars,
-          force: false,
-        });
-        if (cancelled) return;
-        const validResult = result && Array.isArray(result.bars) ? result : null;
-        setSyncResult(validResult);
-        setSyncedForSignature(targetSignature);
-        setSyncError(null);
-        setErrorForSignature(null);
-        if (validResult) {
-          onSyncCompleteRef.current?.(validResult, selectedTab);
-        }
-      } catch (err: unknown) {
-        if (cancelled) return;
-        if (isUnsupportedSyncEndpointError(err)) {
-          // Offline local synced tracks servers do not run Python audio-DTW alignment;
-          // silently settle so client-side beat-map timings drive the synced tab cleanly.
-          setSyncResult(null);
-          setSyncedForSignature(targetSignature);
-          setSyncError(null);
-          setErrorForSignature(null);
-          return;
-        }
-        setSyncError(
-          err instanceof Error ? err.message : 'Failed to synchronize tablature with audio.',
-        );
-        setErrorForSignature(targetSignature);
-      }
+  // A forced refresh can still be in flight after selecting another track and
+  // returning to this one. Signatures identify the source, not the latest request.
+  const requestId = useRef<symbol | null>(null);
+  const runSync = useCallback(async (force: boolean) => {
+    if (!remoteSyncSupported || !selectedTab || !targetSignature) return;
+    const id = Symbol();
+    requestId.current = id;
+    const settle = (result: TabSyncResult | null) => {
+      if (id !== requestId.current) return;
+      setForcingSignature(null);
+      setSyncResult(result);
+      setSyncedForSignature(targetSignature);
+      setSyncError(null);
+      setErrorForSignature(null);
     };
 
-    void run();
-    return () => {
-      cancelled = true;
-    };
+    await syncTrackTab(apiBaseUrl, jobId, {
+      bpm: selectedTab.bpm,
+      role: selectedTab.role,
+      instrument: tabInstrument,
+      bars: selectedTab.bars,
+      force,
+    }).then(result => {
+      if (id !== requestId.current) return;
+      const order = buildPlaybackBarOrder(selectedTab.bars);
+      const valid = result && Array.isArray(result.bars) && result.bars.length === order.length &&
+        result.bars.every((bar, i, bars) =>
+          bar?.bar_index === order[i] && Number.isFinite(bar.start_sec) && Number.isFinite(bar.end_sec) &&
+          bar.end_sec > bar.start_sec && (i === 0 || bar.start_sec > bars[i - 1]!.start_sec));
+      settle(valid ? result : null);
+    }).catch((err: unknown) => {
+      if (id !== requestId.current) return;
+      // Offline servers can omit the endpoint. Use the local estimate in that case.
+      if (isUnsupportedSyncEndpointError(err)) return settle(null);
+      setForcingSignature(null);
+      setSyncError(err instanceof Error ? err.message : 'Failed to synchronize tablature with audio.');
+      setErrorForSignature(targetSignature);
+    });
   }, [apiBaseUrl, jobId, remoteSyncSupported, selectedTab, tabInstrument, targetSignature]);
+
+  useEffect(() => {
+    void runSync(false);
+    return () => { requestId.current = null; };
+  }, [runSync]);
 
   const forceResync = useCallback(async () => {
-    if (!remoteSyncSupported || !selectedTab || !targetSignature) return;
-    const requestedSignature = targetSignature;
-    setForcingSignature(requestedSignature);
+    if (!remoteSyncSupported || !targetSignature) return;
+    setForcingSignature(targetSignature);
     setSyncError(null);
     setErrorForSignature(null);
-    try {
-      const result = await syncTrackTab(apiBaseUrl, jobId, {
-        bpm: selectedTab.bpm,
-        role: selectedTab.role,
-        instrument: tabInstrument,
-        bars: selectedTab.bars,
-        force: true,
-      });
-      if (latestSignatureRef.current !== requestedSignature) return;
-      const validResult = result && Array.isArray(result.bars) ? result : null;
-      setSyncResult(validResult);
-      setSyncedForSignature(requestedSignature);
-      if (validResult) {
-        onSyncCompleteRef.current?.(validResult, selectedTab);
-      }
-    } catch (err: unknown) {
-      if (latestSignatureRef.current !== requestedSignature) return;
-      if (isUnsupportedSyncEndpointError(err)) {
-        setSyncResult(null);
-        setSyncedForSignature(requestedSignature);
-        setSyncError(null);
-        setErrorForSignature(null);
-        return;
-      }
-      setSyncError(
-        err instanceof Error ? err.message : 'Failed to synchronize tablature with audio.',
-      );
-      setErrorForSignature(requestedSignature);
-    } finally {
-      setForcingSignature((prev) => (prev === requestedSignature ? null : prev));
-    }
-  }, [apiBaseUrl, jobId, remoteSyncSupported, selectedTab, tabInstrument, targetSignature]);
+    await runSync(true);
+  }, [remoteSyncSupported, runSync, targetSignature]);
 
   const clearError = useCallback(() => {
     setSyncError(null);

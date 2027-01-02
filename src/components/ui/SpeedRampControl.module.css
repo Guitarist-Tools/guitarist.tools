@@ -68,6 +68,28 @@
     font-weight: var(--weight-semibold);
   }
 
+  [data-practice-controls] .triggerBtn {
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  @container song-pane (max-width: 48rem) {
+    [data-practice-controls] .progressTag,
+    [data-practice-controls] .chevron {
+      display: none;
+    }
+    [data-practice-controls] .triggerBtn {
+      padding-inline: var(--space-1);
+    }
+    [data-practice-controls] .triggerBtn > :global(.mono-tabular) {
+      text-overflow: ellipsis;
+      overflow: hidden;
+    }
+    [data-practice-controls] .wrap {
+      min-inline-size: 0;
+    }
+  }
+
   /* Native tethered Popover menu */
   .popoverPanel {
     box-sizing: border-box;
@@ -75,9 +97,9 @@
       22rem,
       calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right))
     );
-    max-block-size: calc(
-      100dvb - 1rem - var(--safe-top) - var(--safe-bottom)
-    );
+    max-block-size: var(--mobile-drawer-max-block-size, calc(
+      100dvb - 1rem - var(--safe-top) - var(--nav-mobile-height) - var(--safe-bottom)
+    ));
     padding: var(--space-3);
     overflow-y: auto;
     overscroll-behavior: contain;

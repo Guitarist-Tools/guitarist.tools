@@ -45,15 +45,20 @@ import { buildEffectiveBeats, buildFixedBeats, findNearestDownbeatTime } from '.
 import {
   collectAvailableTabCandidates,
   findBestMatchingTabCandidate,
-  type SyncedTabCandidate,
-  type TabSyncResult,
 } from '../../tracks/tabSyncMath';
 import {
+  correctBarTimings,
+  describePlayedBars,
+  estimateTempoTimings,
+  type TabTimingPin,
+} from '../../tracks/tabTimeline';
+import {
   addSongMarkerAtTime,
-  buildPracticeMapFromChapters,
+  type SongPracticeMap,
   deleteSongMarker,
   deleteSongSection,
   EMPTY_SONG_PRACTICE_MAP,
+  MAX_MARKERS_PER_SONG,
   extendLoopStartOneBarEarlier,
   formatSavedSectionDisplay,
   moveSongMarker,
@@ -76,6 +81,7 @@ import {
   resolveSectionFromSyncedTab,
   resolveSelectedChapterRanges,
   toggleChapterSelection,
+  type ResolvedChapterSelection,
   type ResolvedSongSection,
 } from '../../tracks/songSectionMath';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
@@ -131,6 +137,11 @@ import type { RegisterMetronomeTransport } from '../metronome/MetronomeDeck';
 import { SongMarkersPanel } from './SongMarkersPanel';
 import { DeleteStemDialog } from './DeleteStemDialog';
 import { StemTrackRow } from './StemTrackRow';
+import {
+  SyncedTabMarkerList,
+  SyncedTabPracticeControls,
+} from './SyncedTabPracticeControls';
+import { usePracticeNavigation } from './usePracticeNavigation';
 import { SyncedTabPreview } from './SyncedTabPreview';
 import { TrackArtwork } from './TrackArtwork';
 import { SongLoopBar, TrackLoopTimeline } from './TrackLoopTimeline';
@@ -299,6 +310,7 @@ export function StemMixer({
     readonly contextKey: string;
     readonly ids: readonly string[];
     readonly anchorId: string | null;
+    readonly selection?: ResolvedChapterSelection;
   }>({ contextKey: '', ids: [], anchorId: null });
   const [markerSelectionState, setMarkerSelectionState] = useState<{
     readonly jobId: string;
@@ -324,7 +336,7 @@ export function StemMixer({
   const showMarkerMilliseconds = !isPhone;
   const [isRecorderOpen, setIsRecorderOpen] = useState(false);
   const [resolvedSection, setResolvedSection] = useState<ResolvedSongSection | null>(null);
-  const sectionAppliedSourceRef = useRef<'none' | 'fallback' | 'tab'>('none');
+  const sectionAppliedSourceRef = useRef<'none' | 'fallback' | 'tab' | 'manual'>('none');
   const sectionZoomKeyRef = useRef<string | null>(null);
   const lastNonZeroMasterVolRef = useRef(savedMixPreset?.masterVolume || 1.0);
   const [autoBalanceEnabled, setAutoBalanceEnabled] = useState(
@@ -409,71 +421,61 @@ export function StemMixer({
     return `${bm.revision ?? 0}:${bm.beats.length}:${ov.tempo_multiplier}:${ov.downbeat_shift}:${ov.offset_ms}`;
   }, [beatState.beatMap]);
 
-  const onSyncCompleteRef = useRef<(sync: TabSyncResult, tab: SyncedTabCandidate) => void>(() => {});
-  const handleSyncCompleteProxy = useCallback(
-    (sync: TabSyncResult, tab: SyncedTabCandidate) => {
-      onSyncCompleteRef.current(sync, tab);
-    },
-    [],
-  );
-
   const tabAlignment = useSyncedTabAlignment({
     apiBaseUrl,
     jobId: job.id,
     selectedTab,
     beatGridSignature,
-    onSyncComplete: handleSyncCompleteProxy,
   });
 
-  // Compute chapters and derived chapter loop range BEFORE useMultiTrackAudio so audio looping
-  // always reflects the latest refined synced timings without needing any setState-in-effect.
+  // The overview follows the latest alignment. A loop already chosen by the player
+  // keeps its original audio segments until the selection changes.
   const durationHint =
     tabAlignment.activeSync?.audio_duration_sec ??
     beatState.beatMap?.duration_seconds ??
     job.duration_seconds ??
     0;
 
-  const estimatedBarTimings = useMemo(() => {
-    if (!selectedTab || durationHint <= 0 || beatState.effectiveBeats.length < 4) return [];
-    return estimateBarTimingsFromBeatMap(
-      selectedTab.bars,
-      beatState.effectiveBeats,
-      durationHint,
-    );
-  }, [selectedTab, durationHint, beatState.effectiveBeats]);
+  const pinKey = JSON.stringify([job.id, selectedTabKey]);
+  const timingPins = trackPrefs.syncedTabPins[pinKey];
+  const saveTimingPins = useCallback((pins: readonly TabTimingPin[], settingStart: boolean) => {
+    updateTrackStudioPrefs({
+      syncedTabPins: { ...trackPrefs.syncedTabPins, [pinKey]: pins },
+      // A new pin captures an absolute playhead time, including any fine adjustment.
+      ...(settingStart && {
+        syncedTabOffsetByJobId: { ...trackPrefs.syncedTabOffsetByJobId, [job.id]: 0 },
+      }),
+    });
+  }, [job.id, pinKey, trackPrefs.syncedTabPins, trackPrefs.syncedTabOffsetByJobId, updateTrackStudioPrefs]);
 
+  const matchedTimings = tabAlignment.activeSync?.bars;
+  const playedBars = useMemo(() => {
+    if (!selectedTab) return [];
+    const { bars, bpm } = selectedTab;
+    const timings = matchedTimings?.length
+      ? matchedTimings
+      : beatState.effectiveBeats.length >= 4 && durationHint > 0
+        ? estimateBarTimingsFromBeatMap(bars, beatState.effectiveBeats, durationHint)
+        : estimateTempoTimings(bars, bpm);
+    return describePlayedBars(bars, timings);
+  }, [selectedTab, matchedTimings, beatState.effectiveBeats, durationHint]);
+  const correctedBars = useMemo(
+    () => correctBarTimings(playedBars, timingPins ?? [], durationHint),
+    [playedBars, timingPins, durationHint],
+  );
   const songChapters = useMemo(() => {
     if (!selectedTab || durationHint <= 0) return [];
-    if (tabAlignment.activeSync && Array.isArray(tabAlignment.activeSync.bars) && tabAlignment.activeSync.bars.length > 0) {
-      return extractSongChaptersFromTab(
-        selectedTab.bars,
-        tabAlignment.activeSync.bars,
-        durationHint,
-        'synced-tab',
-        savedTabOffsetSec,
-      );
-    }
-    if (estimatedBarTimings.length > 0) {
-      return extractSongChaptersFromTab(
-        selectedTab.bars,
-        estimatedBarTimings,
-        durationHint,
-        'beat-map-estimate',
-        savedTabOffsetSec,
-      );
-    }
-    return [];
-  }, [
-    selectedTab,
-    durationHint,
-    tabAlignment.activeSync,
-    estimatedBarTimings,
-    savedTabOffsetSec,
-  ]);
+    return extractSongChaptersFromTab(
+      selectedTab.bars, correctedBars, durationHint,
+      matchedTimings?.length ? 'synced-tab' : 'beat-map-estimate', savedTabOffsetSec,
+    );
+  }, [selectedTab, durationHint, correctedBars, matchedTimings, savedTabOffsetSec]);
 
   const chapterSelection = useMemo(
-    () => resolveSelectedChapterRanges(songChapters, selectedChapterIds, durationHint),
-    [songChapters, selectedChapterIds, durationHint],
+    () => chapterSelectState.contextKey === chapterContextKey && chapterSelectState.selection
+      ? chapterSelectState.selection
+      : resolveSelectedChapterRanges([], [], 0),
+    [chapterSelectState, chapterContextKey],
   );
 
   const chapterDrivenLoopRange =
@@ -625,6 +627,7 @@ export function StemMixer({
   }, [onPlayingChange]);
   useEffect(() => {
     songPlayingRef.current = audio.isPlaying;
+    if (audio.isPlaying) sectionAppliedSourceRef.current = 'manual';
     playAudioRef.current = playAudio;
     togglePlayAudioRef.current = togglePlayAudio;
   }, [audio.isPlaying, playAudio, togglePlayAudio]);
@@ -1337,6 +1340,7 @@ export function StemMixer({
   }, [job.id]);
 
   const handleClearLoopRange = useCallback(() => {
+    sectionAppliedSourceRef.current = 'manual';
     lastPointARef.current = null;
     setLoopRange(null);
     setDraftLoop(null);
@@ -1461,6 +1465,7 @@ export function StemMixer({
   );
 
   const handleToggleLoop = useCallback(() => {
+    sectionAppliedSourceRef.current = 'manual';
     setLoopEnabled((prev) => {
       if (prev) {
         setDraftLoop(null);
@@ -1476,6 +1481,7 @@ export function StemMixer({
 
   const handleCommitLoopRange = useCallback(
     (next: TrackLoopRange) => {
+      sectionAppliedSourceRef.current = 'manual';
       clearChapterSelection();
       clearMarkerSelection();
       setResolvedSection(null);
@@ -1494,6 +1500,7 @@ export function StemMixer({
 
   const handleChapterClick = useCallback(
     (chapterId: string, modifiers: { readonly multi: boolean; readonly range: boolean }) => {
+      sectionAppliedSourceRef.current = 'manual';
       if (effectiveTimelineDuration <= 0) return;
       const nextSelection = toggleChapterSelection(
         songChapters,
@@ -1502,20 +1509,20 @@ export function StemMixer({
         modifiers,
         chapterAnchorId,
       );
-      setChapterSelectState({
-        contextKey: chapterContextKey,
-        ids: nextSelection.selectedIds,
-        anchorId: nextSelection.anchorId,
-      });
-      clearMarkerSelection();
-      setDraftLoop(null);
-      setResolvedSection(null);
-
       const resolved = resolveSelectedChapterRanges(
         songChapters,
         nextSelection.selectedIds,
         effectiveTimelineDuration,
       );
+      setChapterSelectState({
+        contextKey: chapterContextKey,
+        ids: nextSelection.selectedIds,
+        anchorId: nextSelection.anchorId,
+        selection: resolved,
+      });
+      clearMarkerSelection();
+      setDraftLoop(null);
+      setResolvedSection(null);
 
       if (resolved.segments.length === 0) {
         setLoopEnabled(false);
@@ -1614,64 +1621,36 @@ export function StemMixer({
     setZoom(target.zoom);
   }, [resolvedSection, audio.duration, audio.isPlaying, getAudioCurrentTime, seekAudio]);
 
-  // Auto-resolve initialSectionQuery when background tab sync completes (even if Synced Tabs is closed)
+  // A delayed alignment may refine the initial estimate, but never take over
+  // after the player has started, sought or chosen a different practice loop.
   useEffect(() => {
-    onSyncCompleteRef.current = (sync: TabSyncResult, tab: SyncedTabCandidate) => {
-      if (initialSectionRange || !initialSectionQuery || initialAutoLoop === false) return;
-      if (sectionAppliedSourceRef.current === 'tab') return;
-      const effectiveDuration = audio.duration > 0 ? audio.duration : sync.audio_duration_sec;
-      const matched = resolveSectionFromSyncedTab(
-        initialSectionQuery,
-        tab.bars,
-        sync.bars,
-        effectiveDuration,
-        savedTabOffsetSec,
-      );
-      if (matched) {
-        sectionAppliedSourceRef.current = 'tab';
-        applyResolvedSection(matched);
-      }
-    };
-  }, [
-    savedTabOffsetSec,
-    applyResolvedSection,
-    audio.duration,
-    initialAutoLoop,
-    initialSectionQuery,
-    initialSectionRange,
-  ]);
-
-  // Fallback section locator when no matched tab provides a section marker (uses lead guitar stem energy)
-  useEffect(() => {
-    if (initialSectionRange || !initialSectionQuery || initialAutoLoop === false) return;
-    if (sectionAppliedSourceRef.current !== 'none') return;
-    if (audio.duration <= 0) return;
+    if (initialSectionRange || !initialSectionQuery || initialAutoLoop === false ||
+        audio.isPlaying || audio.duration <= 0 || sectionAppliedSourceRef.current === 'manual' ||
+        sectionAppliedSourceRef.current === 'tab') return;
+    const matched = selectedTab && correctedBars.length
+      ? resolveSectionFromSyncedTab(
+          initialSectionQuery, selectedTab.bars, correctedBars, audio.duration, savedTabOffsetSec,
+        )
+      : null;
     const leadPeaks =
       audio.waveforms['lead_guitar'] ?? audio.waveforms['guitar'] ?? audio.waveforms['rhythm_guitar'];
-    if (autoTabMatch && !leadPeaks) return;
-    const estimated = estimateSongSectionFallback(
-      initialSectionQuery,
-      audio.duration,
-      beatState.effectiveBeats,
-      leadPeaks,
+    if (!matched && autoTabMatch && !leadPeaks) return;
+    const section = matched ?? estimateSongSectionFallback(
+      initialSectionQuery, audio.duration, beatState.effectiveBeats, leadPeaks,
     );
-    if (!estimated) return;
-    const delayMs = autoTabMatch ? 350 : 0;
-    const timerId = window.setTimeout(() => {
-      if (sectionAppliedSourceRef.current !== 'none') return;
-      sectionAppliedSourceRef.current = 'fallback';
-      applyResolvedSection(estimated);
-    }, delayMs);
-    return () => window.clearTimeout(timerId);
+    if (!section) return;
+    const aligned = matched && matchedTimings?.length;
+    const timer = window.setTimeout(() => {
+      if (sectionAppliedSourceRef.current === 'manual' ||
+          (!aligned && sectionAppliedSourceRef.current === 'fallback')) return;
+      sectionAppliedSourceRef.current = aligned ? 'tab' : 'fallback';
+      applyResolvedSection(section);
+    }, !aligned && autoTabMatch ? 350 : 0);
+    return () => window.clearTimeout(timer);
   }, [
-    applyResolvedSection,
-    audio.duration,
-    audio.waveforms,
-    autoTabMatch,
-    beatState.effectiveBeats,
-    initialAutoLoop,
-    initialSectionQuery,
-    initialSectionRange,
+    initialSectionRange, initialSectionQuery, initialAutoLoop, selectedTab, matchedTimings,
+    audio.isPlaying, audio.duration, audio.waveforms, autoTabMatch, beatState.effectiveBeats,
+    correctedBars, savedTabOffsetSec, applyResolvedSection,
   ]);
 
   const { forceResync: forceResyncTab } = tabAlignment;
@@ -1681,6 +1660,7 @@ export function StemMixer({
 
   const handleSongSeek = useCallback(
     (targetTime: number) => {
+      sectionAppliedSourceRef.current = 'manual';
       if (chapterSelection.isDisjoint && loopEnabled) {
         const insideAny = chapterSelection.segments.some(
           (seg) => targetTime >= seg.startTime - 0.1 && targetTime <= seg.endTime + 0.1,
@@ -1730,7 +1710,7 @@ export function StemMixer({
     if (effectiveTimelineDuration <= 0) return;
     const nowTime = getAudioCurrentTime();
     const snapBeats = snapToBars ? playbackBeats : undefined;
-    saveSongPracticeMap(job.id, (prev) => ({
+    saveSongPracticeMap(job.id, (prev) => prev.markers.length >= MAX_MARKERS_PER_SONG ? prev : ({
       ...prev,
       markers: addSongMarkerAtTime(prev.markers, nowTime, effectiveTimelineDuration, {
         snapBeats,
@@ -1747,20 +1727,25 @@ export function StemMixer({
 
   const handleJumpToMarker = useCallback(
     (markerId: string) => {
+      sectionAppliedSourceRef.current = 'manual';
       const target = songPracticeMap.markers.find((m) => m.id === markerId);
       if (!target) return;
-      if (
-        loopEnabled &&
-        effectiveLoopRange &&
-        (target.time < effectiveLoopRange.startTime - 0.05 ||
-          target.time > effectiveLoopRange.endTime - 0.05)
-      ) {
-        setLoopEnabled(false);
-        setDraftLoop(null);
+      if (effectiveLoopRange) {
+        const ranges = chapterSelection.isDisjoint ? chapterSelection.segments : [effectiveLoopRange];
+        const inside = ranges.some(range =>
+          target.time >= range.startTime && target.time < range.endTime,
+        );
+        if (!inside) {
+          setLoopEnabled(false);
+          handleClearLoopRange();
+          // Release before seeking so a playing source cannot wrap back into the old loop.
+          seekAudio(target.time, null);
+          return;
+        }
       }
       seekAudio(target.time);
     },
-    [effectiveLoopRange, loopEnabled, seekAudio, songPracticeMap.markers],
+    [chapterSelection, effectiveLoopRange, handleClearLoopRange, seekAudio, songPracticeMap.markers],
   );
 
   const handleMoveMarker = useCallback(
@@ -1854,6 +1839,7 @@ export function StemMixer({
 
   const handleSelectMarkerRange = useCallback(
     (fromMarkerId: string | null, toMarkerId: string | null) => {
+      sectionAppliedSourceRef.current = 'manual';
       clearChapterSelection();
       setResolvedSection(null);
       setLoopRange(null);
@@ -1927,6 +1913,7 @@ export function StemMixer({
 
   const handleActivateSection = useCallback(
     (sectionId: string, options?: { readonly chain?: boolean }) => {
+      sectionAppliedSourceRef.current = 'manual';
       const target = songPracticeMap.sections.find((s) => s.id === sectionId);
       if (!target || effectiveTimelineDuration <= 0) return;
 
@@ -1963,8 +1950,8 @@ export function StemMixer({
       if (chained) {
         setLoopEnabled(true);
         const nowTime = getAudioCurrentTime();
-        if (nowTime < chained.range.startTime - 0.05 || nowTime > chained.range.endTime - 0.05) {
-          seekAudio(chained.range.startTime);
+        if (nowTime < chained.range.startTime || nowTime >= chained.range.endTime) {
+          seekAudio(chained.range.startTime, chained.range);
         }
       }
     },
@@ -2084,12 +2071,10 @@ export function StemMixer({
     setDraftLoop(null);
   }, []);
 
-  const handleImportMarkersFromTab = useCallback(() => {
-    if (songChapters.length === 0 || effectiveTimelineDuration <= 0) return;
-    const built = buildPracticeMapFromChapters(songChapters, effectiveTimelineDuration);
-    if (built.markers.length === 0) return;
-    saveSongPracticeMap(job.id, () => built);
-  }, [effectiveTimelineDuration, job.id, saveSongPracticeMap, songChapters]);
+  const handleImportMarkersFromTab = useCallback(
+    (updater: (previous: SongPracticeMap) => SongPracticeMap) => saveSongPracticeMap(job.id, updater),
+    [job.id, saveSongPracticeMap],
+  );
 
   const handleSetLoopStart = useCallback(() => {
     if (audio.duration <= 0) return;
@@ -2427,14 +2412,38 @@ export function StemMixer({
   );
   const masterVolumeControl = renderMasterVolume(masterVolumeId);
 
+  const practicingTab = isSyncedTabOpen && Boolean(selectedTab);
+  const navigation = usePracticeNavigation({
+    markers: numberedMarkers,
+    sections: songPracticeMap.sections,
+    selected: markerSelection.sectionIds,
+    currentTime: audio.currentTime,
+    duration: effectiveTimelineDuration,
+    disabled: audio.isLoading || audio.duration <= 0,
+    loopEnabled,
+    onJump: handleJumpToMarker,
+    onLoop: handleActivateSection,
+  });
+  const markerList = useMemo(
+    () => navigation.rows.length ? <SyncedTabMarkerList nav={navigation} /> : null,
+    [navigation],
+  );
+
   const syncedTabPreviewNode = isSyncedTabOpen ? (
     <SyncedTabPreview
+      navigation={markerList}
       candidates={tabCandidates}
       library={tabLibrary}
       selectedKey={selectedTabKey}
       autoMatchedKey={autoTabMatch?.candidate.key ?? null}
       activeSync={tabAlignment.activeSync}
-      fallbackBarTimings={estimatedBarTimings}
+      barTimings={correctedBars}
+      pins={timingPins}
+      onSavePins={saveTimingPins}
+      onOpenTiming={() => {
+        sectionAppliedSourceRef.current = 'manual';
+        if (audio.isPlaying) togglePlayAudio();
+      }}
       isPendingSync={tabAlignment.isPendingSync}
       syncError={tabAlignment.syncError}
       getCurrentTime={getAudioCurrentTime}
@@ -2581,84 +2590,129 @@ export function StemMixer({
     .filter(Boolean)
     .join(' · ') || undefined;
 
+  const playStopButtons = (
+    <>
+      <Button
+        variant="primary"
+        size="sm"
+        className={isPhone && !practicingTab ? styles.mobilePlayBtn : styles.playToggleBtn}
+        icon={audio.isLoading ? 'progress_activity' : audio.isPlaying ? 'pause' : 'play_arrow'}
+        disabled={audio.isLoading || Boolean(audio.loadError)}
+        onClick={audio.togglePlay}
+        title={
+          audio.isLoading
+            ? t(isPhone ? 'songs.loadingStemsAria' : 'songs.decodingStemsAria')
+            : audio.countInState
+              ? t(isPhone ? 'songs.countInBeatAria' : 'songs.countInCancelAria', {
+                  beat: audio.countInState.currentBeat,
+                  total: audio.countInState.beatsPerBar,
+                })
+              : audio.isPlaying
+                ? t('songs.pauseAllStemsAria')
+                : t('songs.playAllStemsAria')
+        }
+      >
+        {audio.isLoading
+          ? t(isPhone ? 'common.loading' : 'songs.decodingEllipsis')
+          : audio.countInState
+            ? isPhone
+              ? `${audio.countInState.currentBeat}/${audio.countInState.beatsPerBar}`
+              : t('songs.countInShort', {
+                  beat: audio.countInState.currentBeat,
+                  total: audio.countInState.beatsPerBar,
+                })
+            : audio.isPlaying
+              ? t('common.pause')
+              : t('common.play')}
+      </Button>
+
+      <Button
+        variant="secondary"
+        size="sm"
+        icon="stop"
+        disabled={
+          audio.isLoading ||
+          (!audio.isPlaying && !audio.countInState && audio.currentTime <= 0.01)
+        }
+        onClick={() => audio.stop()}
+        aria-label={isPhone ? t('songs.stopPlaybackAria') : undefined}
+        title={t('songs.stopPlaybackAria')}
+      >
+        {!isPhone && t('common.stop')}
+      </Button>
+    </>
+  );
+  const loopButton = (
+    <Button
+      variant={loopEnabled ? 'primary' : 'secondary'}
+      size="sm"
+      icon="repeat"
+      disabled={audio.isLoading || audio.duration <= 0}
+      aria-pressed={loopEnabled}
+      aria-label={isPhone ? t('songs.toggleLoop') : undefined}
+      onClick={handleToggleLoop}
+    >
+      {!isPhone && t('common.loop')}
+    </Button>
+  );
+  const rampControl = (
+    <SpeedRampControl
+      config={speedRampConfig}
+      state={speedRampState}
+      bounds={SONG_SPEED_RAMP_BOUNDS}
+      passNoun="loops"
+      disabled={audio.isLoading || audio.duration <= 0}
+      onChangeConfig={handleChangeSpeedRamp}
+      onResetRamp={handleResetSpeedRamp}
+    />
+  );
+  const practiceControls = practicingTab && (
+    <SyncedTabPracticeControls
+      nav={navigation}
+      playStop={playStopButtons}
+      loop={loopButton}
+      manualRange={Boolean(draftLoop || loopRange || chapterDrivenLoopRange ||
+        (markerDrivenLoopRange && markerSelection.sectionIds.length !== 1))}
+      speed={speedSliderControl}
+      speedPct={speedPct}
+      ramp={rampControl}
+      volume={masterVolumeControl}
+      volumePct={masterVolumePct}
+    />
+  );
+
   const songWorkspace = isPhone ? (
     <div className={styles.workspaceMainPane}>
-      {/* Primary mobile practice surface: Transport + Speed + Timeline */}
+      {practiceControls}
+      {practicingTab && syncedTabPreviewNode}
       <Card className={styles.controlsCard}>
-        <div className={styles.mobileTransportRow}>
-          <Button
-            variant="primary"
-            size="sm"
-            className={styles.mobilePlayBtn}
-            icon={audio.isLoading ? 'progress_activity' : audio.isPlaying ? 'pause' : 'play_arrow'}
-            disabled={audio.isLoading || Boolean(audio.loadError)}
-            onClick={audio.togglePlay}
-            title={
-              audio.isLoading
-                ? t('songs.loadingStemsAria')
-                : audio.countInState
-                  ? t('songs.countInBeatAria', {
-                      beat: audio.countInState.currentBeat,
-                      total: audio.countInState.beatsPerBar,
-                    })
-                  : audio.isPlaying
-                    ? t('songs.pauseAllStemsAria')
-                    : t('songs.playAllStemsAria')
-            }
-          >
-            {audio.isLoading
-              ? t('common.loading')
-              : audio.countInState
-                ? `${audio.countInState.currentBeat}/${audio.countInState.beatsPerBar}`
-                : audio.isPlaying
-                  ? t('common.pause')
-                  : t('common.play')}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            icon="stop"
-            disabled={
-              audio.isLoading ||
-              (!audio.isPlaying && !audio.countInState && audio.currentTime <= 0.01)
-            }
-            onClick={() => audio.stop()}
-            aria-label={t('songs.stopPlaybackAria')}
-          />
-          <Button
-            variant={loopEnabled ? 'primary' : 'secondary'}
-            size="sm"
-            icon="repeat"
-            disabled={audio.isLoading || audio.duration <= 0}
-            aria-pressed={loopEnabled}
-            aria-label={t('songs.toggleLoop')}
-            onClick={handleToggleLoop}
-          />
-          <Button
-            variant={isSyncedTabOpen ? 'primary' : 'secondary'}
-            size="sm"
-            icon="library_music"
-            disabled={audio.isLoading || audio.duration <= 0}
-            aria-pressed={isSyncedTabOpen}
-            title={t('songs.tabsToggleAria')}
-            onClick={() => updateTrackStudioPrefs({ syncedTabsOpen: !isSyncedTabOpen })}
-          >
-            {t('nav.tabs')}
-          </Button>
-        </div>
-
-        {speedSliderControl}
+        {!practicingTab && (
+          <div className={styles.mobileTransportRow}>
+            {playStopButtons}
+            {loopButton}
+            <Button
+              variant={isSyncedTabOpen ? 'primary' : 'secondary'}
+              size="sm"
+              icon="library_music"
+              disabled={audio.isLoading || audio.duration <= 0}
+              aria-pressed={isSyncedTabOpen}
+              title={t('songs.tabsToggleAria')}
+              onClick={() => updateTrackStudioPrefs({ syncedTabsOpen: !isSyncedTabOpen })}
+            >
+              {t('nav.tabs')}
+            </Button>
+          </div>
+        )}
+        {!practicingTab && speedSliderControl}
         {pitchControl}
         {timelineNode}
       </Card>
-
-      {/* Hero tab sheet immediately below transport when enabled */}
-      {syncedTabPreviewNode}
+      {!practicingTab && syncedTabPreviewNode}
 
       {/* Secondary controls cleanly grouped into disclosures */}
       <MobileDisclosure label={t('songs.stemsAndMix')} icon="tune" summaryHint={mobileStemsHint}>
         <div className={styles.mobileDisclosureStack}>
-          {masterVolumeControl}
+          {!practicingTab && masterVolumeControl}
           {audio.hasSplitGuitar && (
             <SegmentedControl<GuitarMixMode>
               ariaLabel={t('songs.guitarTrackModeAria')}
@@ -2688,15 +2742,7 @@ export function StemMixer({
             >
               {countInBars > 0 ? t('songs.countInOn') : t('songs.countInOff')}
             </Button>
-            <SpeedRampControl
-              config={speedRampConfig}
-              state={speedRampState}
-              bounds={SONG_SPEED_RAMP_BOUNDS}
-              passNoun="loops"
-              disabled={audio.isLoading || audio.duration <= 0}
-              onChangeConfig={handleChangeSpeedRamp}
-              onResetRamp={handleResetSpeedRamp}
-            />
+            {!practicingTab && rampControl}
           </div>
           {loopEnabled && (
             <SongLoopBar
@@ -2728,7 +2774,10 @@ export function StemMixer({
             activeToMarkerId={markerSelection.toMarkerId}
             selectedSectionIds={markerSelection.sectionIds}
             hasTempAdjustment={hasTempMarkerAdjustment}
-            canImportFromTab={songChapters.length >= 2}
+            chapters={songChapters}
+            tabSourceKey={selectedTabKey}
+            tabSource={selectedTab ? [selectedTab.title, selectedTab.trackName].filter(Boolean).join(' · ') : ''}
+            syncPending={tabAlignment.isPendingSync}
             disabled={audio.isLoading}
             onAddMarkerAtPlayhead={handleAddMarkerAtPlayhead}
             onJumpToMarker={handleJumpToMarker}
@@ -2784,63 +2833,8 @@ export function StemMixer({
       <Card className={styles.controlsCard}>
         <div className={styles.transportTopRow}>
           <div className={styles.transportBtns}>
-            <Button
-              variant="primary"
-              size="sm"
-              className={styles.playToggleBtn}
-              icon={audio.isLoading ? 'progress_activity' : audio.isPlaying ? 'pause' : 'play_arrow'}
-              disabled={audio.isLoading || Boolean(audio.loadError)}
-              onClick={audio.togglePlay}
-              title={
-                audio.isLoading
-                  ? t('songs.decodingStemsAria')
-                  : audio.countInState
-                    ? t('songs.countInCancelAria', {
-                        beat: audio.countInState.currentBeat,
-                        total: audio.countInState.beatsPerBar,
-                      })
-                    : audio.isPlaying
-                      ? t('songs.pauseAllStemsAria')
-                      : t('songs.playAllStemsAria')
-              }
-            >
-              {audio.isLoading
-                ? t('songs.decodingEllipsis')
-                : audio.countInState
-                  ? t('songs.countInShort', {
-                      beat: audio.countInState.currentBeat,
-                      total: audio.countInState.beatsPerBar,
-                    })
-                  : audio.isPlaying
-                    ? t('common.pause')
-                    : t('common.play')}
-            </Button>
-
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="stop"
-              disabled={
-                audio.isLoading ||
-                (!audio.isPlaying && !audio.countInState && audio.currentTime <= 0.01)
-              }
-              onClick={() => audio.stop()}
-              title={t('songs.stopPlaybackAria')}
-            >
-              {t('common.stop')}
-            </Button>
-
-            <Button
-              variant={loopEnabled ? 'primary' : 'secondary'}
-              size="sm"
-              icon="repeat"
-              disabled={audio.isLoading || audio.duration <= 0}
-              aria-pressed={loopEnabled}
-              onClick={handleToggleLoop}
-            >
-              {t('common.loop')}
-            </Button>
-
+            {!practicingTab && playStopButtons}
+            {!practicingTab && loopButton}
             <Button
               variant={countInBars > 0 ? 'primary' : 'secondary'}
               size="sm"
@@ -2917,26 +2911,16 @@ export function StemMixer({
         </div>
       </Card>
 
+      {practiceControls}
       {syncedTabPreviewNode}
 
       <Card className={styles.controlsCard}>
         <div className={styles.transportTopRow}>
           <div className={styles.transportRightGroup}>
-            {speedSliderControl}
-
-            <SpeedRampControl
-              config={speedRampConfig}
-              state={speedRampState}
-              bounds={SONG_SPEED_RAMP_BOUNDS}
-              passNoun="loops"
-              disabled={audio.isLoading || audio.duration <= 0}
-              onChangeConfig={handleChangeSpeedRamp}
-              onResetRamp={handleResetSpeedRamp}
-            />
-
+            {!practicingTab && speedSliderControl}
+            {!practicingTab && rampControl}
             {pitchControl}
-
-            {masterVolumeControl}
+            {!practicingTab && masterVolumeControl}
 
             {audio.hasSplitGuitar && (
               <SegmentedControl<GuitarMixMode>
@@ -2995,7 +2979,10 @@ export function StemMixer({
           activeToMarkerId={markerSelection.toMarkerId}
           selectedSectionIds={markerSelection.sectionIds}
           hasTempAdjustment={hasTempMarkerAdjustment}
-          canImportFromTab={songChapters.length >= 2}
+          chapters={songChapters}
+          tabSourceKey={selectedTabKey}
+          tabSource={selectedTab ? [selectedTab.title, selectedTab.trackName].filter(Boolean).join(' · ') : ''}
+          syncPending={tabAlignment.isPendingSync}
           disabled={audio.isLoading}
           onAddMarkerAtPlayhead={handleAddMarkerAtPlayhead}
           onJumpToMarker={handleJumpToMarker}

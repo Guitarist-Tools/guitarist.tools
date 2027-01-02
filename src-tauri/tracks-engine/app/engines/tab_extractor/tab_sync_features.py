@@ -5,12 +5,15 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
-from scipy.signal import butter, sosfilt
+from scipy.ndimage import gaussian_filter1d
+from scipy.signal import butter, correlate, sosfilt
 
 HSMM_SR = 22050
 HSMM_HOP = 512  # ~23.2 ms high-resolution frame hop (~43.07 fps)
 HSMM_FPS = HSMM_SR / HSMM_HOP
 MAX_QUARTER_NOTE_DT_FOLD_SEC = 0.255  # > ~235 BPM indicates double-time beat-tracker glitch
+ONSET_LAG = 2
+ONSET_FFT = 2048
 
 
 def split_mix_into_virtual_stems(
@@ -318,9 +321,9 @@ def extract_multistem_sync_features(
         fmax=2400 if is_bass else 6000,
     )
     mel_db = librosa.power_to_db(mel, ref=np.max)
-    on_env = librosa.onset.onset_strength(S=mel_db, sr=sr, hop_length=hop, lag=2, max_size=3).astype(
-        np.float32
-    )
+    on_env = librosa.onset.onset_strength(
+        S=mel_db, sr=sr, hop_length=hop, n_fft=ONSET_FFT, lag=ONSET_LAG, max_size=3,
+    ).astype(np.float32)
     on_p95 = float(np.percentile(on_env, 95)) if len(on_env) else 1e-5
     on_env = np.clip(on_env / max(on_p95, 1e-5), 0.0, 1.0)
 
@@ -343,6 +346,79 @@ def extract_multistem_sync_features(
         "fps": sr / hop,
         "duration_sec": len(y_guitar) / sr,
     }
+
+
+def bar_duration_sec(bar: dict[str, Any], bpm: float) -> float:
+    """The written BPM counts quarter notes, including in eighth-note meters."""
+    beats = max(0.5, float(bar.get("beats") or 4.0))
+    unit = bar.get("beatType")
+    return beats * (4 / unit if unit in (1, 2, 4, 8, 16, 32) else 1) * 60 / bpm
+
+
+def align_written_tempo(
+    bars: list[dict[str, Any]],
+    feats: dict[str, Any],
+    grid: list[tuple[float, float]],
+) -> tuple[list[tuple[float, float]], float] | None:
+    """Try the score's tempo only if recorded attacks support it across the song.
+
+    Align the first actual attack, so an unrecorded rest may start before zero.
+    A single offset preserves written tempo changes, repeats and real lead-ins.
+    """
+    if len(bars) < 8 or len(feats["onset_env"]) < 4:
+        return None
+    boundaries = np.cumsum([0.0] + [bar_duration_sec(b, b["bpm"]) for b in bars])
+    if not 0.8 * feats["duration_sec"] <= boundaries[-1] <= 1.2 * feats["duration_sec"]:
+        return None
+
+    attacks = []
+    grid_attacks = []
+    for i, bar in enumerate(bars):
+        steps = max(1, int(bar.get("stepsPerBar") or 8))
+        for col in bar.get("columns", []):
+            if not any(not n.get("tied") for n in col.get("notes") or []):
+                continue
+            fraction = max(0, min(steps - 1, int(col.get("stepInBar", 0)))) / steps
+            attacks.append(boundaries[i] + fraction * (boundaries[i + 1] - boundaries[i]))
+            if grid:
+                start, end = grid[i]
+                grid_attacks.append(start + fraction * (end - start))
+    if len(attacks) < 32:
+        return None
+
+    fps = float(feats["fps"])
+    envelope = gaussian_filter1d(feats["onset_env"], sigma=0.85)
+    # onset_strength centers its spectrogram and measures change over ONSET_LAG frames.
+    delay = ONSET_FFT // (2 * HSMM_HOP) + ONSET_LAG // 2
+    first = min(attacks)
+    frames = np.rint((np.array(attacks) - first) * fps).astype(int)
+    if frames.max() >= len(envelope):
+        return None
+    scores = correlate(envelope, np.bincount(frames), mode="valid") / len(frames)
+    peak = int(scores.argmax())
+    # A regular pulse alone may produce equally good matches a beat or a bar apart.
+    rivals = scores[np.abs(np.arange(len(scores)) - peak) > 0.12 * fps]
+    if rivals.size and scores[peak] < rivals.max() + 0.01:
+        return None
+
+    aligned = frames + peak
+    hits = envelope[aligned]
+    if grid:
+        previous = np.rint(np.asarray(grid_attacks) * fps).astype(int) + delay
+        grid_hits = envelope[np.clip(previous, 0, len(envelope) - 1)]
+    # Reject isolated coincidences and drift. Require a clear improvement in each
+    # quarter of the recording, including both the opening and the last section.
+    for quarter in np.array_split(np.arange(len(envelope)), 4):
+        here = (aligned >= quarter[0]) & (aligned <= quarter[-1])
+        if here.sum() < 8 or hits[here].mean() < envelope[quarter].mean() + 0.03:
+            return None
+        if grid and hits[here].mean() < grid_hits[here].mean() + 0.02:
+            return None
+
+    # Report the mean percentile of the matched attacks in the recorded envelope.
+    confidence = float(np.searchsorted(np.sort(envelope), hits).mean() / len(envelope))
+    boundaries += max(0, peak - delay) / fps - first
+    return [(float(a), float(b)) for a, b in zip(boundaries, boundaries[1:])], confidence
 
 
 def build_tab_bar_templates(

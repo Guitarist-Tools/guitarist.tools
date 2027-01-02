@@ -214,3 +214,123 @@ test.describe('Phone TAB picker', () => {
     await expect(source(page)).toContainText('Etude 24');
   });
 });
+
+test('a delayed Re-Sync cannot replace a newer result for the same TAB', async ({ page }) => {
+  await openSyncedTabSong(page);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const url = '**/jobs/*/sync-tab';
+  await page.route(url, async route => {
+    const { force } = route.request().postDataJSON();
+    if (force) await pending;
+    await route.fulfill({ json: {
+      alignment_mode: 'measure_locked', stem_used: 'guitar', confidence: force ? 0.45 : 0.92,
+      audio_duration_sec: 1.5,
+      bars: [0, 1, 2, 3].map(i => ({ bar_index: i, start_sec: i * 0.375, end_sec: (i + 1) * 0.375 })),
+    } });
+  });
+  const start = page.waitForRequest(url);
+  await page.getByRole('button', { name: 'Re-Sync', exact: true }).click();
+  expect((await start).postDataJSON().force).toBe(true);
+  for (const title of ['Demiurge', 'Neon Riff']) {
+    await source(page).click();
+    await search(page).fill(title);
+    await page.getByRole('listbox').getByRole('option').click();
+    await expect(source(page)).toContainText(title);
+    await expect(page.getByText(/Measure-locked · 92%/)).toBeVisible();
+  }
+  const finished = page.waitForResponse(url);
+  release();
+  await (await finished).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page.getByText(/Measure-locked · 92%/)).toBeVisible();
+});
+
+test('Bar mode follows the song by measure, then restores note-level seeking on pause', async ({ page }) => {
+  await openSyncedTabSong(page);
+  await gotoAppRoute(page, '#/settings');
+  const mode = page.getByRole('radiogroup', { name: 'TAB playback cursor' });
+  await expect(mode.getByRole('radio', { name: 'Note' })).toBeChecked();
+  await mode.getByRole('radio', { name: 'Bar' }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const docs = JSON.parse(sessionStorage.getItem('__gt_e2e_tauri_docs_v1') ?? '{}');
+    return JSON.parse(docs['/Users/test/GuitaristTools']?.practice ?? '{}').exercisePrefs?.tabPlayer?.playbackCursor;
+  })).toBe('bar');
+  await page.route('**/jobs/*/sync-tab', route => route.fulfill({ json: {
+    alignment_mode: 'measure_locked', confidence: 0.9, stem_used: 'guitar', audio_duration_sec: 1.5,
+    bars: [0.6, 1.2, 1.35, 1.5].map((end_sec, bar_index, ends) => ({
+      bar_index, start_sec: ends[bar_index - 1] ?? 0, end_sec,
+    })),
+  } }));
+  await gotoAppRoute(page, `#/track-extraction?song=${MOCK_SONG_JOB_ID}`);
+  await expect(page.getByText(/Measure-locked/)).toBeVisible();
+  const controls = page.locator('[data-practice-controls]');
+  const first = page.locator('[data-measure-bar="0"]');
+  const step = first.locator('[data-col-step="2"]');
+  const countIn = page.getByRole('button', { name: 'Count-In', exact: true });
+  if (await countIn.getAttribute('aria-pressed') === 'true') await countIn.click();
+  await controls.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(first).toHaveAttribute('data-bar-playhead', 'true');
+  await expect(page.locator('[data-col-step][data-playhead], [data-fret-step][data-playhead]')).toHaveCount(0);
+  await expect(page.locator('[data-measure-bar="1"]')).toHaveAttribute('data-bar-playhead', 'true');
+  await controls.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.locator('[data-bar-playhead]')).toHaveCount(0);
+  await expect(page.locator('[data-col-step][data-playhead]')).toHaveCount(1);
+  await step.click();
+  await expect(step).toHaveAttribute('data-playhead', 'true');
+});
+
+test('bar timing pins follow the selected repeat across re-sync and reload', async ({ page }) => {
+  const bars = structuredBarsToTabBars(Array.from({ length: 5 }, (_, i) => ({
+    barNumber: i + 1, steps: 8, repeatStart: i === 1, repeatEnd: i === 2 ? 2 : undefined,
+    notes: [0, 4].map(t => ({ s: 5, f: 3, t, d: 2 })),
+  })));
+  await openSyncedTabSong(page, bars);
+  const played = [0, 1, 2, 1, 2, 3, 4];
+  await page.route('**/jobs/*/sync-tab', route => route.fulfill({
+    json: {
+      alignment_mode: 'tempo_onsets', strategy: 'tempo_onsets', confidence: 0.8,
+      audio_duration_sec: 1.5, stem_used: 'guitar',
+      bars: played.map((bar_index, i) => ({ bar_index, start_sec: i * 0.2 - 0.05, end_sec: i * 0.2 + 0.15 })),
+    },
+  }));
+  const resync = page.getByRole('button', { name: 'Re-Sync', exact: true });
+  await resync.click();
+  await expect(page.getByText(/Tempo \+ onsets/)).toBeVisible();
+  const timing = page.getByRole('button', { name: /^Bar timing/ });
+  const editor = page.getByRole('dialog', { name: 'Bar timing' });
+  const choice = editor.getByRole('combobox', { name: 'Bar and pass' });
+  const time = editor.getByRole('spinbutton');
+  const setStart = editor.getByRole('button', { name: 'Set bar start at playhead' });
+  await timing.click();
+  await choice.selectOption({ label: 'Bar 2 · Pass 1' });
+  await time.fill('0');
+  await setStart.click();
+  await expect(page.getByText('Bar 2 / 5 · Pass 1 of 2')).toBeVisible();
+  await timing.click();
+  await choice.selectOption({ label: 'Bar 2 · Pass 2' });
+  await expect(setStart).toBeDisabled();
+  await time.fill('0.425');
+  await setStart.click();
+  await expect(timing).toContainText('(2)');
+  await resync.click();
+  await expect(resync).toBeEnabled();
+  const savedPins = () => page.evaluate(() => {
+    const docs = JSON.parse(sessionStorage.getItem('__gt_e2e_tauri_docs_v1') ?? '{}');
+    const data = JSON.parse(docs['/Users/test/GuitaristTools']?.practice ?? '{}');
+    return Object.values(data.trackStudio?.syncedTabPins ?? {}).flat();
+  });
+  await expect.poll(savedPins).toMatchObject([{ time: 0, pass: 1 }, { time: 0.425, pass: 2 }]);
+  await page.reload();
+  await expect(timing).toContainText('(2)');
+  await expect(page.getByText('Bar 2 / 5 · Pass 1 of 2')).toBeVisible();
+  await page.getByTitle('Shift tab cursor 50ms later').click();
+  await timing.click();
+  await expect(editor.getByText('0:00.425', { exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: /Remove Bar 2 · Pass 2/ }).click();
+  await expect.poll(savedPins).toMatchObject([{ time: 0, pass: 1 }]);
+  await expect(page.getByTitle('Reset sync offset to 0ms')).toHaveText('+50 ms');
+  await timing.click();
+  await editor.getByRole('button', { name: 'Reset timing for this TAB' }).click();
+  await expect.poll(savedPins).toEqual([]);
+});

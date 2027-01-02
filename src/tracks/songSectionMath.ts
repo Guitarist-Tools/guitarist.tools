@@ -178,33 +178,26 @@ export function resolveSectionFromSyncedTab(
     return null;
   }
 
-  const spans = extractTabSectionSpans(bars);
-  let bestSpan: TabSectionSpan | null = null;
+  const chapters = extractSongChaptersFromTab(bars, timings, durationSec, 'synced-tab', userOffsetSec);
+  let bestSpan: SongChapter | null = null;
   let bestScore = 0;
-  for (const span of spans) {
-    const score = scoreSectionLabelMatch(span.label, sectionQuery);
+  for (const chapter of chapters) {
+    const score = scoreSectionLabelMatch(chapter.label, sectionQuery);
     if (score > bestScore) {
       bestScore = score;
-      bestSpan = span;
+      bestSpan = chapter;
     }
   }
   if (!bestSpan || bestScore < 60) return null;
-
-  const startTiming = timings[bestSpan.startBarIdx];
-  const endTiming = timings[Math.min(timings.length - 1, bestSpan.endBarIdx)];
-  if (!startTiming || !endTiming) return null;
-
-  const startSec = Math.max(0, startTiming.start_sec - userOffsetSec);
-  const endSec = Math.min(durationSec, Math.max(startSec + 1, endTiming.end_sec - userOffsetSec));
-  const normalized = normalizeTrackLoopRange(startSec, endSec, durationSec);
+  const normalized = normalizeTrackLoopRange(bestSpan.startTime, bestSpan.endTime, durationSec);
   if (!normalized) return null;
 
   return {
     label: bestSpan.label,
     range: normalized,
     source: 'tab',
-    startBarIndex: bestSpan.startBarIdx,
-    endBarIndex: bestSpan.endBarIdx,
+    startBarIndex: bestSpan.startBarIndex,
+    endBarIndex: bestSpan.endBarIndex,
   };
 }
 
@@ -329,7 +322,8 @@ export function estimateBarTimingsFromBeatMap(
 
   const playbackOrder = buildPlaybackBarOrder(bars);
   const playedBars = playbackOrder.length > 0 ? playbackOrder.map((idx) => bars[idx]!) : bars;
-  const totalTabBeats = playedBars.reduce((acc, b) => acc + Math.max(1, Math.round(b.beats || 4)), 0);
+  const quarterNotes = (bar: TabBar) => Math.max(1, bar.beats || 4) * 4 / (bar.beatType || 4);
+  const totalTabBeats = playedBars.reduce((acc, bar) => acc + quarterNotes(bar), 0);
   if (totalTabBeats <= 0) return [];
 
   // Extract beat timestamps and rescale by 0.5x or 2x when beat tracker ran double/half time vs tab
@@ -338,14 +332,21 @@ export function estimateBarTimingsFromBeatMap(
     0,
     effectiveBeats.findIndex((b) => b.isDownbeat),
   );
-  const ratio = Math.max(1, beatTimes.length - 1) / totalTabBeats;
+  // Edited grids already contain each written pulse. Seven eighth notes in 7/8
+  // aren't a detector running double time.
+  const writtenUnits = effectiveBeats.some(beat => (beat.beatUnit ?? 4) !== 4);
+  const ratio = writtenUnits ? 1 : Math.max(1, beatTimes.length - 1) / totalTabBeats;
+  let pulse = firstDownbeatIdx;
   if (ratio >= 1.55) {
     const parity = firstDownbeatIdx % 2;
     const halved: number[] = [];
     for (let i = parity; i < beatTimes.length; i += 2) {
       halved.push(beatTimes[i]!);
     }
-    if (halved.length >= 4) beatTimes = halved;
+    if (halved.length >= 4) {
+      beatTimes = halved;
+      pulse = Math.floor(firstDownbeatIdx / 2);
+    }
   } else if (ratio <= 0.68) {
     const doubled: number[] = [];
     for (let i = 0; i < beatTimes.length; i += 1) {
@@ -355,53 +356,30 @@ export function estimateBarTimingsFromBeatMap(
       }
     }
     beatTimes = doubled;
+    pulse = firstDownbeatIdx * 2;
   }
 
-  const startBeatOffset = ratio >= 1.55 ? 0 : firstDownbeatIdx;
-  const avgBeatDur =
-    beatTimes.length >= 2
-      ? Math.max(0.15, (beatTimes[beatTimes.length - 1]! - beatTimes[0]!) / (beatTimes.length - 1))
-      : durationSec / Math.max(1, totalTabBeats);
+  const last = beatTimes.length - 1;
+  const tailStep = writtenUnits
+    ? beatTimes[last]! - beatTimes[last - 1]!
+    : Math.max(0.15, (beatTimes[last]! - beatTimes[0]!) / last);
+  const pulseLength = (index: number) => writtenUnits ? 4 / (effectiveBeats[index]?.beatUnit || 4) : 1;
 
-  const beatTimeAt = (beatIdx: number): number => {
-    if (beatIdx < 0) return 0;
-    if (beatIdx < beatTimes.length) return beatTimes[beatIdx]!;
-    const last = beatTimes[beatTimes.length - 1] ?? 0;
-    return Math.min(durationSec, last + (beatIdx - (beatTimes.length - 1)) * avgBeatDur);
-  };
-
-  // Walk expanded playback order so repeated bars consume the right number of song measures,
-  // then retain primary (first) timing per written bar index.
-  const primaryByWritten = new Map<number, { start: number; end: number }>();
-  let cursorBeat = startBeatOffset;
-  const order = playbackOrder.length > 0 ? playbackOrder : bars.map((_, i) => i);
-
-  for (const writtenIdx of order) {
-    const barBeats = Math.max(1, Math.round(bars[writtenIdx]?.beats || 4));
-    const startSec = Math.max(0, Math.min(durationSec, beatTimeAt(cursorBeat)));
-    const endSec = Math.max(
-      Math.min(durationSec, startSec + 0.1),
-      Math.min(durationSec, beatTimeAt(cursorBeat + barBeats)),
-    );
-    if (!primaryByWritten.has(writtenIdx)) {
-      primaryByWritten.set(writtenIdx, { start: startSec, end: endSec });
+  // Keep the full interval even if the last bar extends beyond the recording.
+  // Bounds are applied after the user’s timing corrections.
+  let end = beatTimes[pulse]!;
+  let remaining = 0;
+  return playbackOrder.map(index => {
+    const start = end;
+    remaining += quarterNotes(bars[index]!);
+    while (pulse < last && remaining >= pulseLength(pulse)) {
+      remaining -= pulseLength(pulse);
+      pulse++;
     }
-    cursorBeat += barBeats;
-  }
-
-  const timings: SyncedBarTiming[] = [];
-  for (let i = 0; i < bars.length; i += 1) {
-    const hit = primaryByWritten.get(i);
-    const prevEnd = timings[timings.length - 1]?.end_sec ?? 0;
-    const startSec = hit ? hit.start : Math.min(durationSec, prevEnd);
-    const endSec = hit ? Math.max(startSec + 0.08, hit.end) : Math.min(durationSec, startSec + 0.5);
-    timings.push({
-      bar_index: i,
-      start_sec: Math.min(durationSec, startSec),
-      end_sec: Math.min(durationSec, endSec),
-    });
-  }
-  return timings;
+    const step = pulse < last ? beatTimes[pulse + 1]! - beatTimes[pulse]! : tailStep;
+    end = beatTimes[pulse]! + step * remaining / pulseLength(pulse);
+    return { bar_index: index, start_sec: start, end_sec: end };
+  });
 }
 
 /**
@@ -419,11 +397,18 @@ export function extractSongChaptersFromTab(
   const spans = extractTabSectionSpans(bars);
   if (spans.length === 0) return [];
 
+  // One boundary per written label. A return to the same bar in a repeat
+  // stays inside the chapter until the next written section begins.
+  const firstVisit = new Map<number, number>();
+  timings.forEach(({ bar_index }, index) => {
+    if (!firstVisit.has(bar_index)) firstVisit.set(bar_index, index);
+  });
   const chapters: SongChapter[] = [];
   for (let i = 0; i < spans.length; i += 1) {
     const span = spans[i]!;
-    const startTiming = timings[span.startBarIdx];
-    const endTiming = timings[Math.min(timings.length - 1, span.endBarIdx)];
+    const startTiming = timings[firstVisit.get(span.startBarIdx) ?? -1];
+    const next = firstVisit.get(span.endBarIdx + 1) ?? timings.length;
+    const endTiming = timings[next - 1];
     if (!startTiming || !endTiming) continue;
 
     const rawStart = Math.max(0, Math.min(durationSec, startTiming.start_sec - userOffsetSec));

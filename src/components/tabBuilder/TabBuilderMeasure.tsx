@@ -175,6 +175,7 @@ export interface TabBuilderMeasureProps extends TabTieNeighbors {
   cursorStep: number;
   cursorString: number;
   playStep?: number;
+  isPlayingBar?: boolean;
   selectionStartStep: number;
   selectionEndStep: number;
   hasLoopStartHandle?: boolean;
@@ -233,6 +234,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   cursorStep,
   cursorString,
   playStep = -1,
+  isPlayingBar = false,
   selectionStartStep,
   selectionEndStep,
   hasLoopStartHandle = false,
@@ -504,6 +506,8 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           .filter(Boolean)
           .join(' ')}
         data-bar-staff="true"
+        data-playhead={isPlayingBar || undefined}
+        data-bar-playhead={isPlayingBar || undefined}
         data-bar-idx={bar.index}
         data-steps={bar.stepsPerBar}
         data-score-view={staff?.scoreView}

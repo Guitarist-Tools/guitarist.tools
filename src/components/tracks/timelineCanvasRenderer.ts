@@ -166,6 +166,7 @@ function paintMasterBackdrop(
   effectiveBeats: readonly EffectiveBeat[],
   downbeatRatios?: readonly number[],
   palette: TimelinePalette = DARK_TIMELINE_PALETTE,
+  markerRatios: readonly number[] = [],
 ): { readonly viewSpan: number; readonly waveTop: number; readonly waveHeight: number; readonly midY: number } {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
@@ -231,6 +232,8 @@ function paintMasterBackdrop(
       const barPxAvg = visibleDownbeats.length > 1 ? width / visibleDownbeats.length : width;
       if (barPxAvg >= 36) {
         const barStep = barPxAvg >= 60 ? 1 : 2;
+        const pinPositions = markerRatios.map(ratioToX);
+        let nextLabelX = 2;
         ctx.save();
         ctx.font = '500 9.5px "JetBrains Mono", ui-monospace, monospace';
         ctx.fillStyle = palette.accent;
@@ -240,10 +243,15 @@ function paintMasterBackdrop(
         for (const beat of visibleDownbeats) {
           if (beat.barIndex % barStep !== 0) continue;
           const x = ratioToX(beat.time / duration);
-          if (x >= 2 && x <= width - 36) {
-            labelSpace = 10;
-            ctx.fillText(`B${beat.barIndex + 1}`, x + 3, waveTop + 4);
-          }
+          if (x < nextLabelX || x > width - 36) continue;
+          // A pin can extend to either side of its line. Keep the downbeat line
+          // but omit the number when it would run into the pin or another label.
+          const label = `B${beat.barIndex + 1}`;
+          const right = x + 3 + ctx.measureText(label).width;
+          if (pinPositions.some(pin => pin >= x - 14 && pin <= right + 14)) continue;
+          labelSpace = 10;
+          ctx.fillText(label, x + 3, waveTop + 4);
+          nextLabelX = right + 6;
         }
         ctx.restore();
       }
@@ -269,6 +277,7 @@ export function buildMasterWaveformLayers(
   effectiveBeats: readonly EffectiveBeat[],
   downbeatRatios?: readonly number[],
   palette: TimelinePalette = DARK_TIMELINE_PALETTE,
+  markerRatios: readonly number[] = [],
 ): MasterWaveformCache | null {
   const pxW = Math.max(1, Math.round(width * dpr));
   const pxH = Math.max(1, Math.round(height * dpr));
@@ -293,6 +302,7 @@ export function buildMasterWaveformLayers(
     effectiveBeats,
     downbeatRatios,
     palette,
+    markerRatios,
   );
   paintMasterBackdrop(
     pCtx,
@@ -304,6 +314,7 @@ export function buildMasterWaveformLayers(
     effectiveBeats,
     downbeatRatios,
     palette,
+    markerRatios,
   );
 
   const source = peaks ?? new Float32Array(200).fill(0.14);

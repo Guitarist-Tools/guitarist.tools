@@ -12,6 +12,7 @@ interface Props {
   study: Study;
   timeline: StudyTimeline;
   playingBar?: number;
+  isPlaying?: boolean;
   occurrence?: number;
   countIn: boolean;
   selected: number;
@@ -20,7 +21,7 @@ interface Props {
 
 // Do not repaint a long score on unrelated beat, pulse or metronome ticks.
 export const ChordTab = memo(function ChordTab({
-  study, timeline, playingBar, occurrence, countIn, selected, tempo,
+  study, timeline, playingBar, isPlaying = playingBar !== undefined, occurrence, countIn, selected, tempo,
 }: Props) {
   const { t } = useI18n();
   const [copy, setCopy] = useState<Study>();
@@ -31,7 +32,7 @@ export const ChordTab = memo(function ChordTab({
   const step = countIn ? -1 : position?.bar === bar ? position.step : playingBar !== undefined ? 0 : -1;
 
   return <>
-    {score ? <CompactTab tab={score.tab} label={t('study.chordTab')} bar={bar} step={step} isPlaying={playingBar !== undefined} headerTools={<>
+    {score ? <CompactTab tab={score.tab} label={t('study.chordTab')} bar={bar} step={step} isPlaying={isPlaying} headerTools={<>
       <strong>{t('study.chordTab')}</strong>
       <Button size="sm" icon="content_copy" aria-haspopup="dialog" disabled={!!score.missing.length}
         onClick={event => {

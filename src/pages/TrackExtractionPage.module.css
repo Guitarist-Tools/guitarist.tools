@@ -1422,10 +1422,44 @@
   }
 
   .workspaceMainPane {
+    container: song-pane / inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
     min-inline-size: 0;
+  }
+
+  [data-practice-controls] .masterVolumeControl {
+    inline-size: 100%;
+    min-inline-size: 0;
+    flex-wrap: nowrap;
+    padding-block: 0;
+    gap: var(--space-1);
+  }
+
+  [data-practice-controls] .masterVolumeControl .transportSlider {
+    min-inline-size: 2.5rem;
+    flex: 1;
+  }
+
+  [data-practice-controls] [popover] .masterVolumeControl {
+    flex-wrap: wrap;
+  }
+
+  [data-practice-controls] .masterVolumeLabel {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  @container song-pane (max-width: 45rem) {
+    [data-practice-controls] .masterVolumeLabel {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
 
   .workspaceSplitter {

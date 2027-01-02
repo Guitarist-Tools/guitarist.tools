@@ -99,6 +99,18 @@ describe('exercisePrefs normalization', () => {
     expect(normalized.tabPlayer.countInOnLoopDefault).toBe(true);
   });
 
+  it('preserves the TAB playback cursor and defaults to note for missing or invalid values', () => {
+    expect(DEFAULT_EXERCISE_PREFS.tabPlayer.playbackCursor).toBe('note');
+    for (const playbackCursor of ['bar', 'note']) {
+      expect(normalizeExercisePreferences({ tabPlayer: { playbackCursor } }).tabPlayer.playbackCursor)
+        .toBe(playbackCursor);
+    }
+    for (const playbackCursor of [undefined, null, 'beat', true, 1]) {
+      expect(normalizeExercisePreferences({ tabPlayer: { playbackCursor } }).tabPlayer.playbackCursor)
+        .toBe('note');
+    }
+  });
+
   it('persists boolean countInOnLoopDefault and falls back to true for invalid inputs', () => {
     expect(DEFAULT_EXERCISE_PREFS.tabPlayer.countInOnLoopDefault).toBe(true);
     expect(

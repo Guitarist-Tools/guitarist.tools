@@ -19,6 +19,7 @@ import {
 } from '../../domain/tuning';
 import type { TabBar } from '../../domain/tabModel';
 import type { TabScoreView } from '../../domain/tabScoreView';
+import { useTabPlaybackCursor } from '../../state/practiceContext';
 import { resolveTabBarNumber, tabTimeSignatureLabel } from '../../domain/tabBars';
 import type { NoteMatchStatus } from '../../domain/tabMatcher';
 import type { BarValidationResult } from '../../domain/tabValidation';
@@ -374,6 +375,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   onKeyDown,
 }: TabBuilderCanvasProps) {
   const { t } = useI18n();
+  const followBars = useTabPlaybackCursor() === 'bar' && isPlaying;
   const tuningKey = `${tuning.stringCount}:${tuning.midiNotes.join(',')}`;
   const stringLabels = useMemo(() => getTuningStringLabels(tuning), [tuningKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -993,7 +995,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     offsets: readonly number[];
   } | null>(null);
   const measureElByBarRef = useRef<Map<number, HTMLElement>>(new Map());
-  const activePlayElsRef = useRef<{ lanes: HTMLElement[]; cells: HTMLElement[] }>({
+  const activePlayElsRef = useRef<{ staff: HTMLElement | null; lanes: HTMLElement[]; cells: HTMLElement[] }>({
+    staff: null,
     lanes: [],
     cells: [],
   });
@@ -1029,9 +1032,14 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   const clearPlayHighlight = useCallback(() => {
     const colPlayingClass = styles.colPlaying ?? '';
     const cellPlayingClass = styles.cellPlaying ?? '';
-    const { lanes, cells } = activePlayElsRef.current;
-    const hadTracked = lanes.length > 0 || cells.length > 0;
+    const { staff, lanes, cells } = activePlayElsRef.current;
+    const hadTracked = staff !== null || lanes.length > 0 || cells.length > 0;
     let hadDetached = false;
+    if (staff) {
+      staff.removeAttribute('data-bar-playhead');
+      staff.removeAttribute('data-playhead');
+      activePlayElsRef.current.staff = null;
+    }
     for (const el of lanes) {
       if (!el.isConnected) hadDetached = true;
       if (colPlayingClass) el.classList.remove(colPlayingClass);
@@ -1049,6 +1057,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
           const el = residual[i]!;
           if (colPlayingClass) el.classList.remove(colPlayingClass);
           if (cellPlayingClass) el.classList.remove(cellPlayingClass);
+          el.removeAttribute('data-bar-playhead');
           el.removeAttribute('data-playhead');
         }
       }
@@ -1062,8 +1071,9 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     (pos: { bar: number; step: number } | null, forceResync = false) => {
       const colPlayingClass = styles.colPlaying ?? '';
       const cellPlayingClass = styles.cellPlaying ?? '';
-      const { lanes, cells } = activePlayElsRef.current;
+      const { staff, lanes, cells } = activePlayElsRef.current;
       const prevPos = activePlayPosRef.current;
+      if (followBars && pos && staff?.isConnected && measureElByBarRef.current.get(pos.bar) === staff) return;
       if (
         !forceResync &&
         pos &&
@@ -1085,6 +1095,12 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       activePlayPosRef.current = { bar: pos.bar, step: pos.step };
       const measureEl = measureElByBarRef.current.get(pos.bar);
       if (!measureEl) return;
+      if (followBars) {
+        measureEl.setAttribute('data-playhead', 'true');
+        measureEl.setAttribute('data-bar-playhead', 'true');
+        activePlayElsRef.current.staff = measureEl;
+        return;
+      }
       if (colPlayingClass) {
         const lane = measureEl.querySelector<HTMLElement>(`[data-play-lane="${pos.step}"]`);
         if (lane) {
@@ -1103,7 +1119,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
         }
       }
     },
-    [clearPlayHighlight],
+    [clearPlayHighlight, followBars],
   );
 
   // Measure actual rendered system heights before paint and compensate scroll position
@@ -1645,7 +1661,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     staffTimeSignature={barPosInSys === 0 ? sys.staff?.timeSignature : undefined}
                     cursorStep={cursorStep}
                     cursorString={cursorString}
-                    playStep={playStep}
+                    playStep={followBars ? -1 : playStep}
+                    isPlayingBar={followBars && playStep >= 0}
                     selectionStartStep={selectionStartStep}
                     selectionEndStep={selectionEndStep}
                     hasLoopStartHandle={hasLoopStartHandle}

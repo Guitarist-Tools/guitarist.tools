@@ -1,4 +1,5 @@
 import { memo, startTransition, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { barRangeLabel } from '../../i18n/songSectionLabels';
 import { useI18n } from '../../i18n/useI18n';
 import { formatTrackTime } from '../../tracks/audioWaveforms';
 import type { EffectiveBeat } from '../../tracks/beatMapMath';
@@ -362,6 +363,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
       effectiveBeats,
       downbeatRatios,
       readTimelinePalette(canvas),
+      duration > 0 ? markers.map(marker => marker.time / duration) : [],
     );
     masterCacheRef.current = nextCache;
     paintLivePosition(getCurrentTime(), true);
@@ -376,7 +378,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
         nextCache.played.height = 0;
       }
     };
-  }, [masterPeaks, duration, viewWindow, effectiveBeats, downbeatRatios, viewportWidth, getCurrentTime, paintLivePosition, resolvedScheme, preference, accent]);
+  }, [masterPeaks, duration, viewWindow, effectiveBeats, downbeatRatios, markers, viewportWidth, getCurrentTime, paintLivePosition, resolvedScheme, preference, accent]);
 
   useEffect(() => {
     const canvas = minimapCanvasRef.current;
@@ -907,8 +909,10 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
                 const isDraggingThis = draggingMarkerPos?.markerId === marker.id;
                 const displayTime = isDraggingThis ? draggingMarkerPos.time : marker.time;
                 const leftPct = Math.max(0, Math.min(100, (displayTime / duration) * 100));
-                const flipLeft = leftPct > 86;
-                const fullLabel = formatNumberedMarkerLabel(marker);
+                const flipLeft = leftPct > 50;
+                const fullLabel = marker.number <= 9
+                  ? formatNumberedMarkerLabel(marker, t('markers.marker'))
+                  : marker.label.trim() || t('markers.marker');
                 const formattedTime = formatTrackTime(displayTime, {
                   showMilliseconds: showMarkerMilliseconds,
                 });
@@ -923,6 +927,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
                       type="button"
                       className={`${styles.markerPin} ${flipLeft ? styles.markerPinFlipLeft : ''}`}
                       disabled={disabled}
+                      aria-keyshortcuts={marker.number <= 9 ? String(marker.number) : undefined}
                       aria-label={t('timeline.markerAtTimeAria', { label: fullLabel, time: formattedTime })}
                       title={
                         markersLocked
@@ -996,12 +1001,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
                         }
                       }}
                     >
-                      <span className={styles.markerPinBadge}>
-                        <span className="mono-tabular">{marker.number}</span>
-                        {marker.label.trim() && (
-                          <span className={styles.markerPinLabel}>{marker.label.trim()}</span>
-                        )}
-                      </span>
+                      <span className={styles.markerPinBadge} aria-hidden="true" />
                     </button>
                   </div>
                 );
@@ -1059,7 +1059,9 @@ export const SongLoopBar = memo(function SongLoopBar({
 }: SongLoopBarProps) {
   const { t } = useI18n();
   const barLabel =
-    loopRange && selectedSegmentCount <= 1 ? formatLoopBarRange(loopRange, effectiveBeats) : null;
+    loopRange && selectedSegmentCount <= 1
+      ? formatLoopBarRange(loopRange, effectiveBeats, (from, to) => barRangeLabel(t, from, to))
+      : null;
   const hasBeats = effectiveBeats.length > 0;
 
   return (
@@ -1089,7 +1091,9 @@ export const SongLoopBar = memo(function SongLoopBar({
                 {formatTrackTime(loopRange.startTime)} – {formatTrackTime(loopRange.endTime)}
               </Badge>
             )}
-            {barLabel && <Badge className="mono-tabular" tone="neutral">{barLabel}</Badge>}
+            {barLabel && (
+              <Badge className="mono-tabular" tone="neutral">{t('markers.beatGrid')} · {barLabel}</Badge>
+            )}
             <Badge className="mono-tabular" tone={isPlaying ? 'success' : 'neutral'}>
               <span style={{ display: 'inline-block', minInlineSize: '3.6rem', textAlign: 'center' }}>
                 {t('timeline.passBadge', { pass: loopPass })}

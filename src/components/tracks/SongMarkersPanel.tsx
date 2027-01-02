@@ -5,16 +5,21 @@ import { useI18n } from '../../i18n/useI18n';
 import { formatTrackTime } from '../../tracks/audioWaveforms';
 import type { EffectiveBeat } from '../../tracks/beatMapMath';
 import {
+  MAX_MARKERS_PER_SONG,
+  MAX_SECTIONS_PER_SONG,
   SONG_MARKER_COLORS,
   formatNumberedMarkerLabel,
   formatSavedSectionDisplay,
+  groupSectionsByStart,
   resolveMarkerPairRange,
   resolveSavedSectionRange,
   type NumberedSongMarker,
   type SongMarkerColor,
+  type SongPracticeMap,
   type SongSavedSection,
 } from '../../tracks/songMarkersMath';
-import { formatLoopBarRange } from '../../tracks/trackLoopMath';
+import type { SongChapter } from '../../tracks/songSectionMath';
+import { MarkerReviewButton } from './MarkerReviewButton';
 import { Button } from '../ui/Primitives';
 import styles from './SongMarkersPanel.module.css';
 
@@ -38,7 +43,10 @@ export interface SongMarkersPanelProps {
   readonly activeToMarkerId: string | null;
   readonly selectedSectionIds: readonly string[];
   readonly hasTempAdjustment: boolean;
-  readonly canImportFromTab: boolean;
+  readonly chapters: readonly SongChapter[];
+  readonly tabSource: string;
+  readonly tabSourceKey: string;
+  readonly syncPending: boolean;
   readonly disabled?: boolean;
   readonly onAddMarkerAtPlayhead: () => void;
   readonly onJumpToMarker: (markerId: string) => void;
@@ -63,7 +71,7 @@ export interface SongMarkersPanelProps {
   readonly onExtendLeadInBar: () => void;
   readonly onScaleLoopLength: (factor: 0.5 | 2) => void;
   readonly onResetTempAdjustment: () => void;
-  readonly onImportFromTab: () => void;
+  readonly onImportFromTab: (updater: (prev: SongPracticeMap) => SongPracticeMap) => void;
 }
 
 const COLOR_LABELS: Record<SongMarkerColor, TranslationKey> = {
@@ -86,7 +94,10 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
   activeToMarkerId,
   selectedSectionIds,
   hasTempAdjustment,
-  canImportFromTab,
+  chapters,
+  tabSource,
+  tabSourceKey,
+  syncPending,
   disabled = false,
   onAddMarkerAtPlayhead,
   onJumpToMarker,
@@ -119,10 +130,23 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
   const step = effectiveBeats.length > 0
     ? t('callResp.oneBar')
     : new Intl.NumberFormat(locale, { style: 'unit', unit: 'second' }).format(0.5);
-  const markerName = (marker: NumberedSongMarker) =>
-    formatNumberedMarkerLabel(marker, t('markers.marker'));
+  const crowdedSeconds = useMemo(() => {
+    const seconds = new Set<number>();
+    markers.forEach((marker, index) => {
+      const previous = markers[index - 1];
+      if (previous && Math.floor(previous.time) === Math.floor(marker.time)) {
+        seconds.add(Math.floor(marker.time));
+      }
+    });
+    return seconds;
+  }, [markers]);
   const formatMarkerTime = (timeSec: number) =>
-    formatTrackTime(timeSec, { showMilliseconds: showMarkerMilliseconds });
+    formatTrackTime(timeSec, { showMilliseconds: showMarkerMilliseconds || crowdedSeconds.has(Math.floor(timeSec)) });
+  const markerName = (marker: NumberedSongMarker) => marker.number <= 9
+    ? formatNumberedMarkerLabel(marker, t('markers.marker'))
+    : marker.label.trim() || formatMarkerTime(marker.time);
+  const pickerName = (marker: NumberedSongMarker) =>
+    [marker.label.trim(), formatMarkerTime(marker.time)].filter(Boolean).join(' · ');
   const canPickSection = markers.length >= 2;
   const effectiveRangeDuration =
     duration > 0 ? duration : Math.max(0, ...markers.map((m) => m.time));
@@ -138,6 +162,11 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
       ),
     [activeFromMarkerId, activeToMarkerId, effectiveRangeDuration, markers],
   );
+
+  const rows = useMemo(() => {
+    const byStart = groupSectionsByStart(markers, sections);
+    return markers.map(marker => ({ marker, loops: byStart.get(marker.id) ?? [] }));
+  }, [markers, sections]);
 
   const editingMarker = useMemo(
     () => (editingMarkerId ? markers.find((m) => m.id === editingMarkerId) ?? null : null),
@@ -185,10 +214,214 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
     setEditingSectionName('');
   };
 
+  const markerEditor = editingMarker && (
+    <div className={styles.editorRow} role="region" aria-label={t('markers.edit', { name: markerName(editingMarker) })}>
+      <span className={`${styles.markerBadge} ${styles[`color_${editingMarker.color}`]}`}>
+        {formatMarkerTime(editingMarker.time)}
+      </span>
+      <input
+        type="text"
+        className={styles.inlineInput}
+        value={markerDraftLabel}
+        maxLength={64}
+        placeholder={t('markers.name')}
+        aria-label={t('markers.name')}
+        onChange={(e) => setMarkerDraftLabel(e.target.value)}
+        onBlur={commitMarkerLabel}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            commitMarkerLabel();
+            setEditingMarkerId(null);
+          } else if (e.key === 'Escape') {
+            setEditingMarkerId(null);
+          }
+        }}
+      />
+
+      <div className={styles.colorSwatches} role="group" aria-label={t('markers.color')}>
+        {SONG_MARKER_COLORS.map((color) => (
+          <button
+            key={color}
+            type="button"
+            className={`${styles.colorDot} ${styles[`color_${color}`]} ${editingMarker.color === color ? styles.colorDotActive : ''}`}
+            aria-label={t(COLOR_LABELS[color])}
+            aria-pressed={editingMarker.color === color}
+            onClick={() => onUpdateMarker(editingMarker.id, { color })}
+          />
+        ))}
+      </div>
+
+      <div className={styles.nudgeGroup}>
+        <button
+          type="button"
+          className={styles.miniToggle}
+          disabled={markersLocked}
+          title={t('markers.earlier', { step })}
+          onClick={() => onNudgeMarker(editingMarker.id, -1)}
+        >
+          −{step}
+        </button>
+        <button
+          type="button"
+          className={styles.miniToggle}
+          disabled={markersLocked}
+          title={t('markers.later', { step })}
+          onClick={() => onNudgeMarker(editingMarker.id, 1)}
+        >
+          +{step}
+        </button>
+      </div>
+
+      <button
+        type="button"
+        className={`${styles.miniToggle} ${styles.miniToggleDanger}`}
+        title={t('markers.deleteHint')}
+        onClick={() => {
+          onDeleteMarker(editingMarker.id);
+          setEditingMarkerId(null);
+        }}
+      >
+        <Icon name="delete" className={styles.miniIcon} />
+        <span>{t('common.delete')}</span>
+      </button>
+
+      <Button
+        variant="secondary"
+        size="sm"
+        onClick={() => {
+          commitMarkerLabel();
+          setEditingMarkerId(null);
+        }}
+      >
+        {t('markers.done')}
+      </Button>
+    </div>
+  );
+
+  const renderLoop = (section: SongSavedSection, marker: NumberedSongMarker) => {
+    const { title, markerSpan } = formatSavedSectionDisplay(markers, section, t('markers.section'));
+    const range = resolveSavedSectionRange(markers, section, effectiveRangeDuration);
+    // Only map exact chapter boundaries to written bars. The playback beat grid can
+    // have a different meter, a lead-in or extra bars for repeats.
+    const first = range && chapters.find(ch => Math.abs(range.startTime - ch.startTime) < 0.001);
+    const last = range && chapters.find((ch, i) =>
+      Math.abs(range.endTime - (chapters[i + 1]?.startTime ?? ch.endTime)) < 0.001);
+    const times = range && `${formatMarkerTime(range.startTime)}–${formatMarkerTime(range.endTime)}`;
+    const written = first && last && first.startBarIndex <= last.endBarIndex
+      ? `TAB · ${barRangeLabel(t, first.startBarNumber, last.endBarNumber)}` : null;
+    const rangeLabel = written ?? times;
+    const isSelected = selectedSectionSet.has(section.id);
+    const isRenaming = editingSectionId === section.id;
+
+    if (isRenaming) {
+      const isVerified = Boolean(section.verifiedTakeAtIso);
+      return (
+        <div key={section.id} className={styles.saveInlineForm}>
+          <input
+            type="text"
+            className={styles.inlineInput}
+            value={editingSectionName}
+            maxLength={64}
+            aria-label={t('markers.rename')}
+            onChange={(e) => setEditingSectionName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitSectionRename();
+              if (e.key === 'Escape') setEditingSectionId(null);
+            }}
+          />
+          {onUpdateSectionMastery && (
+            <>
+              <select
+                className={styles.inlineInput}
+                aria-label={t('sectionMatrix.speedAria', { section: title })}
+                value={section.bestCleanSpeedPct ?? 0}
+                onChange={(e) =>
+                  onUpdateSectionMastery(section.id, {
+                    bestCleanSpeedPct: Number(e.target.value),
+                  })
+                }
+              >
+                {[0, 60, 70, 80, 90, 95, 100].map((pct) => (
+                  <option key={pct} value={pct}>
+                    {pct === 0 ? t('sectionMatrix.notStarted') : `${pct}%`}
+                  </option>
+                ))}
+              </select>
+              <Button
+                variant={isVerified ? 'primary' : 'secondary'}
+                size="sm"
+                icon={isVerified ? 'verified' : 'radio_button_unchecked'}
+                aria-pressed={isVerified}
+                onClick={() =>
+                  onUpdateSectionMastery(section.id, {
+                    verifiedTakeAtIso: isVerified ? undefined : new Date().toISOString(),
+                    ...(isVerified
+                      ? {}
+                      : { bestCleanSpeedPct: Math.max(section.bestCleanSpeedPct ?? 0, 100) }),
+                  })
+                }
+              >
+                {t(isVerified ? 'sectionMatrix.verified' : 'sectionMatrix.markVerified')}
+              </Button>
+            </>
+          )}
+          <Button variant="primary" size="sm" onClick={commitSectionRename}>
+            {t('common.save')}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setEditingSectionId(null)}>
+            {t('common.cancel')}
+          </Button>
+        </div>
+      );
+    }
+
+    const tooltip = [title, times, written, t('markers.chain')].filter(Boolean).join(' · ');
+    return (
+      <div key={section.id} className={styles.loopRow}>
+        <button
+          type="button"
+          className={styles.sectionActivateBtn}
+          disabled={disabled || !range}
+          aria-pressed={isSelected}
+          aria-label={[t('common.loop'), `${title} ${rangeLabel ?? '—'}`, markerSpan].filter(Boolean).join(' · ')}
+          title={tooltip}
+          onClick={(event) => onActivateSection(section.id, { chain: event.shiftKey })}
+        >
+          <Icon name="repeat" className={styles.miniIcon} />
+          <span className="mono-tabular">
+            {title !== marker.label && <span className={styles.sectionTitle}>{title} </span>}
+            {rangeLabel ?? '—'}
+          </span>
+        </button>
+        <span className={`${styles.progress} mono-tabular`} title={t('sectionMatrix.colCleanSpeed')}>
+          {section.bestCleanSpeedPct ? `${section.bestCleanSpeedPct}%` : '—'}
+          {section.verifiedTakeAtIso && <span aria-label={t('sectionMatrix.verified')} role="img"> ✓</span>}
+        </span>
+        <button
+          type="button"
+          className={styles.chipIconBtn}
+          aria-label={`${t('markers.rename')} · ${title}`}
+          title={t('markers.rename')}
+          onClick={() => openSectionRename(section)}
+        >
+          <Icon name="edit" className={styles.chipIcon} />
+        </button>
+        <button
+          type="button"
+          className={`${styles.chipIconBtn} ${styles.chipIconBtnDanger}`}
+          aria-label={`${t('markers.delete')} · ${title}`}
+          title={t('markers.delete')}
+          onClick={() => onDeleteSection(section.id)}
+        >
+          <Icon name="close" className={styles.chipIcon} />
+        </button>
+      </div>
+    );
+  };
+
   return (
     <section className={styles.panel} aria-label={t('markers.panel')}>
-      {/* Row 1: Markers toolbar + interactive marker chips */}
-      <div className={styles.row}>
+      <div className={styles.toolbar}>
         <div className={styles.rowLabel}>
           <Icon name="flag" className={styles.rowIcon} />
           <span>{t('markers.list')}</span>
@@ -200,7 +433,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
             variant="secondary"
             size="sm"
             icon="add"
-            disabled={disabled || duration <= 0}
+            disabled={disabled || duration <= 0 || markers.length >= MAX_MARKERS_PER_SONG}
             title={`${t('shortcuts.markerAdd')} (M)`}
             onClick={onAddMarkerAtPlayhead}
           >
@@ -220,160 +453,59 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
             </button>
           )}
 
-          {markers.length === 0 && canImportFromTab && (
-            <Button
-              variant="ghost"
-              size="sm"
-              icon="auto_awesome"
-              disabled={disabled}
-              title={t('markers.importHint')}
-              onClick={onImportFromTab}
-            >
-              {t('markers.import')}
-            </Button>
-          )}
+          <MarkerReviewButton
+            chapters={chapters}
+            tabSource={tabSource}
+            tabSourceKey={tabSourceKey}
+            syncPending={syncPending}
+            markers={markers}
+            sections={sections}
+            markersLocked={markersLocked}
+            duration={duration}
+            disabled={disabled}
+            onImportFromTab={onImportFromTab}
+          />
         </div>
 
-        {markers.length > 0 ? (
-          <div className={styles.chipStrip} role="list" aria-label={t('markers.list')}>
-            {markers.map((marker) => {
-              const isEndpoint =
-                marker.id === activeFromMarkerId || marker.id === activeToMarkerId;
-              const isEditing = editingMarkerId === marker.id;
-              const name = markerName(marker);
-              const editLabel = t('markers.edit', { name });
-              return (
-                <div
-                  key={marker.id}
-                  role="listitem"
-                  className={`${styles.markerChip} ${isEndpoint ? styles.markerChipEndpoint : ''} ${isEditing ? styles.markerChipEditing : ''}`}
+        {sections.length > 0 && (
+          <div className={styles.sectionNav}>
+            <span className={styles.rowLabel}>
+              {t('markers.saved')}
+              <span className={`${styles.count} mono-tabular`}>{sections.length}</span>
+            </span>
+            {sections.length > 1 && (
+              <div className={styles.nudgeGroup}>
+                <button
+                  type="button"
+                  className={styles.miniToggle}
+                  disabled={disabled}
+                  aria-label={t('markers.previous')}
+                  title={`${t('markers.previous')} (Alt+←)`}
+                  onClick={() => onStepSection(-1)}
                 >
-                  <button
-                    type="button"
-                    className={styles.markerJumpBtn}
-                    disabled={disabled}
-                    title={`${t('markers.jump', { name })} (${formatMarkerTime(marker.time)})${marker.number <= 9 ? ` · ${marker.number}` : ''}`}
-                    onClick={() => onJumpToMarker(marker.id)}
-                  >
-                    <span className={`${styles.markerBadge} ${styles[`color_${marker.color}`]}`}>
-                      {marker.number}
-                    </span>
-                    <span className={`${styles.markerName}${marker.label.trim() ? '' : ' mono-tabular'}`}>
-                      {marker.label.trim() || formatMarkerTime(marker.time)}
-                    </span>
-                    {marker.label.trim() && (
-                      <span className={`${styles.markerTime} mono-tabular`}>
-                        {formatMarkerTime(marker.time)}
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.chipIconBtn}
-                    aria-label={editLabel}
-                    aria-expanded={isEditing}
-                    title={editLabel}
-                    onClick={() => openMarkerEditor(marker)}
-                  >
-                    <Icon name="edit" className={styles.chipIcon} />
-                  </button>
-                </div>
-              );
-            })}
+                  <Icon name="chevron_left" className={styles.miniIcon} />
+                </button>
+                <button
+                  type="button"
+                  className={styles.miniToggle}
+                  disabled={disabled}
+                  aria-label={t('markers.next')}
+                  title={`${t('markers.next')} (Alt+→)`}
+                  onClick={() => onStepSection(1)}
+                >
+                  <Icon name="chevron_right" className={styles.miniIcon} />
+                </button>
+              </div>
+            )}
           </div>
-        ) : (
+        )}
+        {!markers.length && (
           <span className={styles.hint}>
             <kbd className={styles.kbd}>M</kbd> {t('shortcuts.markerAdd')}
           </span>
         )}
       </div>
 
-      {/* Inline Marker Editor Drawer (only visible while editing a marker) */}
-      {editingMarker && (
-        <div className={styles.editorRow} role="region" aria-label={t('markers.edit', { name: markerName(editingMarker) })}>
-          <span className={`${styles.markerBadge} ${styles[`color_${editingMarker.color}`]}`}>
-            {editingMarker.number}
-          </span>
-          <input
-            type="text"
-            className={styles.inlineInput}
-            value={markerDraftLabel}
-            maxLength={64}
-            placeholder={t('markers.name')}
-            aria-label={t('markers.name')}
-            onChange={(e) => setMarkerDraftLabel(e.target.value)}
-            onBlur={commitMarkerLabel}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                commitMarkerLabel();
-                setEditingMarkerId(null);
-              } else if (e.key === 'Escape') {
-                setEditingMarkerId(null);
-              }
-            }}
-          />
-
-          <div className={styles.colorSwatches} role="group" aria-label={t('markers.color')}>
-            {SONG_MARKER_COLORS.map((color) => (
-              <button
-                key={color}
-                type="button"
-                className={`${styles.colorDot} ${styles[`color_${color}`]} ${editingMarker.color === color ? styles.colorDotActive : ''}`}
-                aria-label={t(COLOR_LABELS[color])}
-                aria-pressed={editingMarker.color === color}
-                onClick={() => onUpdateMarker(editingMarker.id, { color })}
-              />
-            ))}
-          </div>
-
-          <div className={styles.nudgeGroup}>
-            <button
-              type="button"
-              className={styles.miniToggle}
-              disabled={markersLocked}
-              title={t('markers.earlier', { step })}
-              onClick={() => onNudgeMarker(editingMarker.id, -1)}
-            >
-              −{step}
-            </button>
-            <button
-              type="button"
-              className={styles.miniToggle}
-              disabled={markersLocked}
-              title={t('markers.later', { step })}
-              onClick={() => onNudgeMarker(editingMarker.id, 1)}
-            >
-              +{step}
-            </button>
-          </div>
-
-          <button
-            type="button"
-            className={`${styles.miniToggle} ${styles.miniToggleDanger}`}
-            title={t('markers.deleteHint')}
-            onClick={() => {
-              onDeleteMarker(editingMarker.id);
-              setEditingMarkerId(null);
-            }}
-          >
-            <Icon name="delete" className={styles.miniIcon} />
-            <span>{t('common.delete')}</span>
-          </button>
-
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              commitMarkerLabel();
-              setEditingMarkerId(null);
-            }}
-          >
-            {t('markers.done')}
-          </Button>
-        </div>
-      )}
-
-      {/* Row 2: Active Section (From -> To marker pickers + Loop toggle + Save Section + temporary bar tweaks) */}
       {canPickSection && (
         <div className={styles.row}>
           <div className={styles.rowLabel}>
@@ -401,13 +533,11 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                 <option value="">{t('markers.select')}</option>
                 {markers.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {markerName(m)}
+                    {pickerName(m)}
                   </option>
                 ))}
               </select>
             </label>
-
-            <span className={styles.arrow} aria-hidden="true">→</span>
 
             <label className={styles.pickerField}>
               <span>{t('markers.to')}</span>
@@ -428,7 +558,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                 <option value="">{t('markers.select')}</option>
                 {markers.map((m) => (
                   <option key={m.id} value={m.id} disabled={m.id === activeFromMarkerId}>
-                    {markerName(m)}
+                    {pickerName(m)}
                   </option>
                 ))}
               </select>
@@ -516,7 +646,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                     variant="secondary"
                     size="sm"
                     icon="bookmark_add"
-                    disabled={disabled}
+                    disabled={disabled || sections.length >= MAX_SECTIONS_PER_SONG}
                     onClick={openSaveSectionForm}
                   >
                     {t('markers.saveSection')}
@@ -528,165 +658,55 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
         </div>
       )}
 
-      {/* Row 3: Saved Sections list (persisted per song) */}
-      {sections.length > 0 && (
-        <div className={styles.row}>
-          <div className={styles.rowLabel}>
-            <Icon name="bookmarks" className={styles.rowIcon} />
-            <span>{t('markers.saved')}</span>
-            <span className={`${styles.count} mono-tabular`}>{sections.length}</span>
+      {markers.length > 0 && (
+        <div className={styles.details}>
+          <div className={styles.headings} aria-hidden="true">
+            <span>{t('tabs.time')}</span>
+            <span>{t('markers.marker')}</span>
+            {sections.length > 0 && <>
+              <span>{t('common.loop')}</span>
+              <span>{t('ui.progress')}</span>
+            </>}
           </div>
-
-          {sections.length > 1 && (
-            <div className={styles.nudgeGroup}>
-              <button
-                type="button"
-                className={styles.miniToggle}
-                disabled={disabled}
-                aria-label={t('markers.previous')}
-                title={`${t('markers.previous')} (Alt+←)`}
-                onClick={() => onStepSection(-1)}
-              >
-                <Icon name="chevron_left" className={styles.miniIcon} />
-              </button>
-              <button
-                type="button"
-                className={styles.miniToggle}
-                disabled={disabled}
-                aria-label={t('markers.next')}
-                title={`${t('markers.next')} (Alt+→)`}
-                onClick={() => onStepSection(1)}
-              >
-                <Icon name="chevron_right" className={styles.miniIcon} />
-              </button>
-            </div>
-          )}
-
-          <div className={styles.chipStrip} role="list" aria-label={t('markers.saved')}>
-            {sections.map((section) => {
-              const { title, markerSpan } = formatSavedSectionDisplay(markers, section, t('markers.section'));
-              const range = resolveSavedSectionRange(markers, section, duration);
-              const barText = range
-                ? formatLoopBarRange(range, effectiveBeats, (from, to) => barRangeLabel(t, from, to))
-                : null;
-              const isSelected = selectedSectionSet.has(section.id);
-              const isRenaming = editingSectionId === section.id;
-
-              if (isRenaming) {
-                const isVerified = Boolean(section.verifiedTakeAtIso);
-                return (
-                  <div key={section.id} role="listitem" className={styles.saveInlineForm}>
-                    <input
-                      type="text"
-                      className={styles.inlineInput}
-                      value={editingSectionName}
-                      maxLength={64}
-                      aria-label={t('markers.rename')}
-                      onChange={(e) => setEditingSectionName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') commitSectionRename();
-                        if (e.key === 'Escape') setEditingSectionId(null);
-                      }}
-                    />
-                    {onUpdateSectionMastery && (
-                      <>
-                        <select
-                          className={styles.inlineInput}
-                          aria-label={t('sectionMatrix.speedAria', { section: title })}
-                          value={section.bestCleanSpeedPct ?? 0}
-                          onChange={(e) =>
-                            onUpdateSectionMastery(section.id, {
-                              bestCleanSpeedPct: Number(e.target.value),
-                            })
-                          }
-                        >
-                          {[0, 60, 70, 80, 90, 95, 100].map((pct) => (
-                            <option key={pct} value={pct}>
-                              {pct === 0 ? t('sectionMatrix.notStarted') : `${pct}%`}
-                            </option>
-                          ))}
-                        </select>
-                        <Button
-                          variant={isVerified ? 'primary' : 'secondary'}
-                          size="sm"
-                          icon={isVerified ? 'verified' : 'radio_button_unchecked'}
-                          aria-pressed={isVerified}
-                          onClick={() =>
-                            onUpdateSectionMastery(section.id, {
-                              verifiedTakeAtIso: isVerified ? undefined : new Date().toISOString(),
-                              ...(isVerified
-                                ? {}
-                                : { bestCleanSpeedPct: Math.max(section.bestCleanSpeedPct ?? 0, 100) }),
-                            })
-                          }
-                        >
-                          {t(isVerified ? 'sectionMatrix.verified' : 'sectionMatrix.markVerified')}
-                        </Button>
-                      </>
-                    )}
-                    <Button variant="primary" size="sm" onClick={commitSectionRename}>
-                      {t('common.save')}
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => setEditingSectionId(null)}>
-                      {t('common.cancel')}
-                    </Button>
-                  </div>
-                );
-              }
-
-              const tooltipParts = [
-                title,
-                markerSpan ? `${t('markers.list')} ${markerSpan}` : null,
-                range ? `${formatMarkerTime(range.startTime)}–${formatMarkerTime(range.endTime)}` : null,
-                barText,
-                t('markers.chain'),
-              ].filter(Boolean);
-
+          <div role="list" aria-label={t('markers.list')}>
+            {rows.map(({ marker, loops }) => {
+              const isEndpoint = marker.id === activeFromMarkerId || marker.id === activeToMarkerId;
+              const isEditing = editingMarkerId === marker.id;
+              const name = markerName(marker);
+              const editLabel = t('markers.edit', { name });
+              const shortcut = marker.number <= 9 ? String(marker.number) : undefined;
               return (
-                <div
-                  key={section.id}
-                  role="listitem"
-                  className={`${styles.sectionChip} ${isSelected ? styles.sectionChipActive : ''}`}
-                >
-                  <button
-                    type="button"
-                    className={styles.sectionActivateBtn}
-                    disabled={disabled || !range}
-                    aria-pressed={isSelected}
-                    title={tooltipParts.join(' · ')}
-                    onClick={(event) =>
-                      onActivateSection(section.id, { chain: event.shiftKey })
-                    }
-                  >
-                    <span className={styles.sectionTitle}>{title}</span>
-                    {markerSpan && (
-                      <span className={`${styles.sectionSpan} mono-tabular`}>· {markerSpan}</span>
-                    )}
-                    {barText && <span className={`${styles.sectionBars} mono-tabular`}>{barText}</span>}
-                    {(section.bestCleanSpeedPct ?? 0) > 0 && (
-                      <span className={`${styles.sectionBars} mono-tabular`}>
-                        {section.bestCleanSpeedPct}%{section.verifiedTakeAtIso ? ' ✓' : ''}
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.chipIconBtn}
-                    aria-label={`${t('markers.rename')} · ${title}`}
-                    title={t('markers.rename')}
-                    onClick={() => openSectionRename(section)}
-                  >
-                    <Icon name="edit" className={styles.chipIcon} />
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.chipIconBtn} ${styles.chipIconBtnDanger}`}
-                    aria-label={`${t('markers.delete')} · ${title}`}
-                    title={t('markers.delete')}
-                    onClick={() => onDeleteSection(section.id)}
-                  >
-                    <Icon name="close" className={styles.chipIcon} />
-                  </button>
+                <div key={marker.id} role="listitem" className={styles.markerRow}>
+                  <div className={styles.markerCell}>
+                    <button
+                      type="button"
+                      className={`${styles.markerJumpBtn} ${isEndpoint || isEditing ? styles.markerActive : ''}`}
+                      disabled={disabled}
+                      aria-keyshortcuts={shortcut}
+                      aria-description={t('markers.jump', { name })}
+                      title={`${t('markers.jump', { name })} (${formatMarkerTime(marker.time)})`}
+                      onClick={() => onJumpToMarker(marker.id)}
+                    >
+                      <span className={`${styles.markerTime} mono-tabular`}>{formatMarkerTime(marker.time)}</span>
+                      <span className={`${styles.flag} ${styles[`color_${marker.color}`]}`} />
+                      <span className={styles.markerName}>{marker.label.trim() || t('markers.marker')}</span>
+                      {shortcut && <kbd className={styles.kbd}>{shortcut}</kbd>}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.chipIconBtn}
+                      aria-label={editLabel}
+                      aria-expanded={isEditing}
+                      title={editLabel}
+                      onClick={() => openMarkerEditor(marker)}
+                    >
+                      <Icon name="edit" className={styles.chipIcon} />
+                    </button>
+                  </div>
+                  {loops.length > 0 && (
+                    <div className={styles.loops}>{loops.map(section => renderLoop(section, marker))}</div>
+                  )}
+                  {isEditing && markerEditor}
                 </div>
               );
             })}

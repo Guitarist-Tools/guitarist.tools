@@ -1628,6 +1628,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           study={study}
           timeline={timeline}
           playingBar={cursor?.bar}
+          isPlaying={running}
           occurrence={cursor?.occurrence}
           countIn={Boolean(countIn)}
           selected={selected}
@@ -1645,7 +1646,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           subscribeCursor={useDirectEngine ? directTab.subscribeCursor : undefined}
           loopEnabled={looping}
           loopRange={effectiveLoopRange}
-          isPlaying={isPlaying}
+          isPlaying={running}
           readerScrollRef={practiceTabId ? readerScrollRef : undefined}
           headerTools={notes}
           onLoopRangeChange={handleLoopRangeChange}

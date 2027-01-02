@@ -1,4 +1,4 @@
-import { useSavedTunings } from '../../state/practiceContext';
+import { useSavedTunings, useTabPlaybackCursor } from '../../state/practiceContext';
 import {
   memo,
   useCallback,
@@ -110,6 +110,7 @@ export interface CompactTabMeasureProps extends TabTieNeighbors {
   readonly zoom?: number;
   readonly fingering: boolean;
   readonly isActive: boolean;
+  readonly barPlayhead?: boolean;
   readonly activeStep: number;
   readonly isEnd: boolean;
   readonly isTouchAnchor: boolean;
@@ -128,6 +129,7 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
   zoom = 1,
   fingering,
   isActive,
+  barPlayhead,
   activeStep,
   isEnd,
   isTouchAnchor,
@@ -139,8 +141,8 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
 }: CompactTabMeasureProps) {
   const { t } = useI18n();
   const geo = useMemo(
-    () => (isActive ? computeBarColumnGeometry(measure.columns, width) : undefined),
-    [isActive, measure.columns, width],
+    () => (isActive && !barPlayhead ? computeBarColumnGeometry(measure.columns, width) : undefined),
+    [isActive, barPlayhead, measure.columns, width],
   );
   const center = isActive && activeStep >= 0 ? geo?.centers[activeStep] : undefined;
   const markWidth = center !== undefined && geo ? Math.max(15, geo.widths[activeStep]!) : undefined;
@@ -151,6 +153,7 @@ export const CompactTabMeasure = memo(function CompactTabMeasure({
       type="button"
       className={styles.measure}
       data-bar-index={index}
+      data-bar-playhead={barPlayhead || undefined}
       data-end={isEnd}
       data-touch-anchor={isTouchAnchor ? 'true' : undefined}
       ref={activeButtonRef}
@@ -198,6 +201,9 @@ export const CompactTab = memo(function CompactTab({
   onSelect,
 }: Props) {
   const savedTunings = useSavedTunings();
+  const playbackCursor = useTabPlaybackCursor();
+  const barPlayhead = isPlaying && playbackCursor === 'bar' && step >= 0;
+  const visibleStep = barPlayhead ? -1 : step;
   const { t } = useI18n();
   const { zoom: tabZoom } = useGlobalTabZoom();
   const rowHeight = Math.round(BASE_ROW * tabZoom);
@@ -423,7 +429,7 @@ export const CompactTab = memo(function CompactTab({
     if (isDraggingRef.current) return;
     if (!overflows && !domOverflowsRef.current) return;
     scrollHorizontalToActive();
-  }, [bar, step, width, showFingers, overflows, scrollHorizontalToActive]);
+  }, [bar, visibleStep, width, showFingers, overflows, scrollHorizontalToActive]);
 
   const showMeasureFingering = hasFingers && showFingers;
   const lastBarIndex = tab.bars.length - 1;
@@ -479,7 +485,8 @@ export const CompactTab = memo(function CompactTab({
                 zoom={tabZoom}
                 fingering={showMeasureFingering}
                 isActive={isActive}
-                activeStep={isActive ? step : -1}
+                barPlayhead={isActive && barPlayhead}
+                activeStep={isActive ? visibleStep : -1}
                 isEnd={index === lastBarIndex}
                 isTouchAnchor={touchAnchor === index}
                 isSelected={isBarSelected(index)}

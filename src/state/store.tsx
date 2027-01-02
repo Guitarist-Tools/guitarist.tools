@@ -102,6 +102,7 @@ import {
   PracticeContext,
   PracticeInstrumentContext,
   SavedTuningsContext,
+  TabPlaybackCursorContext,
   type ExerciseNotesStore,
   type ExercisePrefsSection,
   type PracticeActionsValue,
@@ -169,6 +170,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       !rawData.exercisePrefs.tools?.metronomePattern ||
       !rawData.exercisePrefs.tabPlayer ||
       typeof rawData.exercisePrefs.tabPlayer.countInOnLoopDefault !== 'boolean' ||
+      (rawData.exercisePrefs.tabPlayer.playbackCursor !== 'note' &&
+        rawData.exercisePrefs.tabPlayer.playbackCursor !== 'bar') ||
       !rawData.exercisePrefs.tabPlayer.speedRamp ||
       !rawData.workspaceMode ||
       !rawData.lastSubdivisionByExercise ||
@@ -1649,7 +1652,9 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       <PracticeInstrumentContext.Provider value={activeInstrument}>
         <ExerciseNotesStoreContext.Provider value={notesStore}>
           <SavedTuningsContext.Provider value={data.savedTunings}>
-            <PracticeContext.Provider value={value}>{children}</PracticeContext.Provider>
+            <TabPlaybackCursorContext.Provider value={data.exercisePrefs.tabPlayer.playbackCursor}>
+              <PracticeContext.Provider value={value}>{children}</PracticeContext.Provider>
+            </TabPlaybackCursorContext.Provider>
           </SavedTuningsContext.Provider>
         </ExerciseNotesStoreContext.Provider>
       </PracticeInstrumentContext.Provider>

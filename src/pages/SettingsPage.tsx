@@ -8,7 +8,7 @@ import type { PracticeData } from '../domain/types';
 import type { TabLibraryState } from '../domain/tabBuilder';
 import { createDefaultTabLibrary } from '../domain/tabBuilder';
 import { parseBackup, serializeBackup } from '../domain/backup';
-import { TEMPO_NUDGE_RANGE } from '../domain/exercisePrefs';
+import { TEMPO_NUDGE_RANGE, type TabPlaybackCursor } from '../domain/exercisePrefs';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import {
   getLanguageOption,
@@ -20,7 +20,7 @@ import { useI18n } from '../i18n/useI18n';
 import { createInitialPracticeData } from '../state/storage';
 import { loadTabLibrary, saveTabLibrary } from '../state/tabLibraryDb';
 import { useExerciseNotesSnapshot, usePractice } from '../state/store';
-import { Button, Card, ModalDialog, Switch } from '../components/ui/Primitives';
+import { Button, Card, ModalDialog, SegmentedControl, Switch } from '../components/ui/Primitives';
 import { NumericDraftInput } from '../components/builder/NumericDraftInput';
 import { AppearanceSettingsCard } from '../components/settings/AppearanceSettingsCard';
 import { SettingsSections } from '../components/settings/SettingsSections';
@@ -45,7 +45,7 @@ export default function SettingsPage() {
   const tabImport = useTabImport();
   const { data, replaceAllData, resetStatisticsOnly, resetAllData, updateExercisePrefs } = usePractice();
   const { tempoNudge } = data.exercisePrefs.tools;
-  const { countInOnLoopDefault } = data.exercisePrefs.tabPlayer;
+  const { countInOnLoopDefault, playbackCursor } = data.exercisePrefs.tabPlayer;
   const exerciseNotes = useExerciseNotesSnapshot();
   const { locale, isLoadingLocale, setLocale, t } = useI18n();
   const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
@@ -55,6 +55,7 @@ export default function SettingsPage() {
     () => false,
   );
   const languageSelectId = useId();
+  const playbackCursorSubId = useId();
   const countInOnLoopTitleId = useId();
   const countInOnLoopSubId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -196,6 +197,26 @@ export default function SettingsPage() {
                     <option value="percent">{t('settings.tempoNudge.percent')}</option>
                   </select>
                 </div>
+              </div>
+            </Card>
+            <Card className={styles.section}>
+              <div className={styles.rowBetween}>
+                <div>
+                  <h3 className={styles.sectionTitle}>{t('settings.tabPlaybackCursor.title')}</h3>
+                  <p id={playbackCursorSubId} className={styles.sectionSub}>
+                    {t('settings.tabPlaybackCursor.sub')}
+                  </p>
+                </div>
+                <SegmentedControl<TabPlaybackCursor>
+                  ariaLabel={t('settings.tabPlaybackCursor.title')}
+                  ariaDescribedBy={playbackCursorSubId}
+                  value={playbackCursor}
+                  options={[
+                    { value: 'note', label: t('settings.tabPlaybackCursor.note') },
+                    { value: 'bar', label: t('settings.tabPlaybackCursor.bar') },
+                  ]}
+                  onChange={value => updateExercisePrefs('tabPlayer', { playbackCursor: value })}
+                />
               </div>
             </Card>
             <Card className={styles.section}>

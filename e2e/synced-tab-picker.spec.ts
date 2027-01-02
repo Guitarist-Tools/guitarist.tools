@@ -246,6 +246,40 @@ test('a delayed Re-Sync cannot replace a newer result for the same TAB', async (
   await expect(page.getByText(/Measure-locked · 92%/)).toBeVisible();
 });
 
+test('Bar mode follows the song by measure, then restores note-level seeking on pause', async ({ page }) => {
+  await openSyncedTabSong(page);
+  await gotoAppRoute(page, '#/settings');
+  const mode = page.getByRole('radiogroup', { name: 'TAB playback cursor' });
+  await expect(mode.getByRole('radio', { name: 'Note' })).toBeChecked();
+  await mode.getByRole('radio', { name: 'Bar' }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const docs = JSON.parse(sessionStorage.getItem('__gt_e2e_tauri_docs_v1') ?? '{}');
+    return JSON.parse(docs['/Users/test/GuitaristTools']?.practice ?? '{}').exercisePrefs?.tabPlayer?.playbackCursor;
+  })).toBe('bar');
+  await page.route('**/jobs/*/sync-tab', route => route.fulfill({ json: {
+    alignment_mode: 'measure_locked', confidence: 0.9, stem_used: 'guitar', audio_duration_sec: 1.5,
+    bars: [0.6, 1.2, 1.35, 1.5].map((end_sec, bar_index, ends) => ({
+      bar_index, start_sec: ends[bar_index - 1] ?? 0, end_sec,
+    })),
+  } }));
+  await gotoAppRoute(page, `#/track-extraction?song=${MOCK_SONG_JOB_ID}`);
+  await expect(page.getByText(/Measure-locked/)).toBeVisible();
+  const controls = page.locator('[data-practice-controls]');
+  const first = page.locator('[data-measure-bar="0"]');
+  const step = first.locator('[data-col-step="2"]');
+  const countIn = page.getByRole('button', { name: 'Count-In', exact: true });
+  if (await countIn.getAttribute('aria-pressed') === 'true') await countIn.click();
+  await controls.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(first).toHaveAttribute('data-bar-playhead', 'true');
+  await expect(page.locator('[data-col-step][data-playhead], [data-fret-step][data-playhead]')).toHaveCount(0);
+  await expect(page.locator('[data-measure-bar="1"]')).toHaveAttribute('data-bar-playhead', 'true');
+  await controls.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.locator('[data-bar-playhead]')).toHaveCount(0);
+  await expect(page.locator('[data-col-step][data-playhead]')).toHaveCount(1);
+  await step.click();
+  await expect(step).toHaveAttribute('data-playhead', 'true');
+});
+
 test('bar timing pins follow the selected repeat across re-sync and reload', async ({ page }) => {
   const bars = structuredBarsToTabBars(Array.from({ length: 5 }, (_, i) => ({
     barNumber: i + 1, steps: 8, repeatStart: i === 1, repeatEnd: i === 2 ? 2 : undefined,

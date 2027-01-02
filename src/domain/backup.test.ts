@@ -163,13 +163,14 @@ describe('backup (portable v2/v3 serialization)', () => {
       exercisePrefs: {
         ...prefs,
         tools: { ...prefs.tools, metronomePattern, tempoNudge },
-        tabPlayer: { ...prefs.tabPlayer, countInOnLoopDefault: false },
+        tabPlayer: { ...prefs.tabPlayer, countInOnLoopDefault: false, playbackCursor: 'bar' as const },
       },
     };
     const restored = parseBackup(serializeBackup(edited), defaults);
     expect(restored.ok && restored.data.exercisePrefs.tools.metronomePattern).toEqual(metronomePattern);
     expect(restored.ok && restored.data.exercisePrefs.tools.tempoNudge).toEqual(tempoNudge);
     expect(restored.ok && restored.data.exercisePrefs.tabPlayer.countInOnLoopDefault).toBe(false);
+    expect(restored.ok && restored.data.exercisePrefs.tabPlayer.playbackCursor).toBe('bar');
   });
 
   it('normalizes missing or legacy pedalboard.nam fields when restoring backups', () => {

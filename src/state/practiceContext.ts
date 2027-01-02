@@ -17,7 +17,7 @@ import type { TabPracticeSettings } from '../domain/tabPractice';
 import type { StudyLibrary } from '../domain/studyTypes';
 import type { OrganizationChange } from '../domain/exerciseOrganization';
 import type { ExerciseDefinition } from '../domain/exerciseLibrary';
-import type { ExercisePreferences } from '../domain/exercisePrefs';
+import type { ExercisePreferences, TabPlaybackCursor } from '../domain/exercisePrefs';
 import type { PedalboardConfig, SavedRigPreset } from '../domain/pedalboard';
 import type { PracticeActivityEntry } from '../domain/practiceActivity';
 import type { PracticeRoadmap, SongSectionPlan } from '../domain/roadmap';
@@ -171,6 +171,11 @@ export const PracticeActionsContext = createContext<PracticeActionsValue | null>
 export const PracticeInstrumentContext = createContext<InstrumentFamily>('guitar');
 export const PracticeContext = createContext<PracticeContextValue | null>(null);
 export const SavedTuningsContext = createContext<readonly SavedTuning[] | undefined>(undefined);
+export const TabPlaybackCursorContext = createContext<TabPlaybackCursor>('note');
+
+export function useTabPlaybackCursor() {
+  return useContext(TabPlaybackCursorContext);
+}
 
 /** Keep score views independent of frequent practice log updates. */
 export function useSavedTunings() {

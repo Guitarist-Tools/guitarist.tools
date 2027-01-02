@@ -7,6 +7,7 @@ import { blankTab } from '../../domain/studyTab';
 import { resolveStudy } from '../../domain/studyTimeline';
 import { createEmptyBar } from '../../domain/tabBars';
 import { createInitialPracticeData } from '../../state/storage';
+import { TabPlaybackCursorContext } from '../../state/practiceContext';
 
 vi.mock('../../i18n/useI18n', () => ({
   useI18n: () => ({ t: (key: string, params?: Record<string, string | number>) => (params ? `${key}:${JSON.stringify(params)}` : key) }),
@@ -43,6 +44,26 @@ function makeHarmonyStudy(): Study {
 }
 
 describe('CompactTab & ChordTab accessibility and highlight behavior', () => {
+  it('holds the cursor at the barline during playback and restores the precise step on pause', () => {
+    const tab = blankTab(makeHarmonyStudy(), 'Two Bars');
+    tab.bars = [createEmptyBar(0), createEmptyBar(1)];
+    const render = (bar: number, step: number, isPlaying = true) => renderToStaticMarkup(
+      <TabPlaybackCursorContext value="bar">
+        <CompactTab tab={tab} bar={bar} step={step} isPlaying={isPlaying} />
+      </TabPlaybackCursorContext>,
+    );
+    const first = render(0, 0);
+    expect(first).toContain('data-bar-index="0" data-bar-playhead="true"');
+    expect(first).not.toContain('<mark');
+    expect(render(0, 4)).toEqual(first);
+    const next = render(1, 0);
+    expect(next).toContain('data-bar-index="1" data-bar-playhead="true"');
+    expect(next.match(/data-bar-playhead/g)).toHaveLength(1);
+    expect(render(1, 4, false)).toContain('<mark');
+    expect(render(1, 4, false)).not.toEqual(render(1, 0, false));
+    expect(render(1, -1)).not.toContain('data-bar-playhead');
+  });
+
   it('separates sr-only chord names, omits frets on unvoiced chords, and renders × for dead notes', () => {
     const study = makeHarmonyStudy();
     const tab = blankTab(study, 'Test Tab');

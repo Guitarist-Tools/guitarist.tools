@@ -1,4 +1,4 @@
-import { useSavedTunings } from '../../state/practiceContext';
+import { useSavedTunings, useTabPlaybackCursor } from '../../state/practiceContext';
 import { useI18n } from '../../i18n/useI18n';
 import { memo, startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { TabBar, TabColumn } from '../../domain/tabModel';
@@ -235,6 +235,7 @@ interface MemoMeasureProps extends TabTieNeighbors {
   systemHasArticulations: boolean;
   systemHasTabArticulations: boolean;
   activeStep: number;
+  isPlayingBar: boolean;
   loopEnabled: boolean;
   loopStartStep: number;
   loopEndStep: number;
@@ -344,6 +345,7 @@ const TabMeasureView = memo(function TabMeasureView({
   systemHasArticulations,
   systemHasTabArticulations,
   activeStep,
+  isPlayingBar,
   loopEnabled,
   loopStartStep,
   loopEndStep,
@@ -439,7 +441,7 @@ const TabMeasureView = memo(function TabMeasureView({
           data-measure-jump-btn="true"
           aria-label={barAriaLabel}
           aria-description={timeSignature}
-          aria-current={activeStep >= 0 ? 'true' : undefined}
+          aria-current={isPlayingBar || activeStep >= 0 ? 'true' : undefined}
           onClick={(e) => {
             e.stopPropagation();
             onJumpToPos({ bar: bar.index, step: bar.columns[0]?.stepInBar ?? 0 });
@@ -479,6 +481,8 @@ const TabMeasureView = memo(function TabMeasureView({
           .filter(Boolean)
           .join(' ')}
         data-measure-bar={bar.index}
+        data-playhead={isPlayingBar || undefined}
+        data-bar-playhead={isPlayingBar || undefined}
         data-bar-slice={sliceMeta ? sliceMeta.sliceIndex : undefined}
         data-score-view={staff?.scoreView}
         data-staff-lead={leadPadPx || undefined}
@@ -769,6 +773,7 @@ interface TabSystemRowProps {
   readonly isDeferred: boolean;
   readonly activeBarIdx: number;
   readonly activeStep: number;
+  readonly followBars: boolean;
   readonly loopEnabled: boolean;
   readonly systemLoop: TabLoopRange | null;
   readonly loopSliderMax: number;
@@ -809,6 +814,7 @@ const TabSystemRow = memo(function TabSystemRow({
   isDeferred,
   activeBarIdx,
   activeStep,
+  followBars,
   loopEnabled,
   systemLoop,
   loopSliderMax,
@@ -967,7 +973,8 @@ const TabSystemRow = memo(function TabSystemRow({
               isLastBarOfSong={globalPos === allBars.length - 1 && !sliceMeta?.continuesAfter}
               systemHasArticulations={sys.hasArticulations}
               systemHasTabArticulations={Boolean(sys.hasTabArticulations)}
-              activeStep={sliceContainsActive ? activeStep : -1}
+              activeStep={sliceContainsActive && !followBars ? activeStep : -1}
+              isPlayingBar={sliceContainsActive && followBars}
               loopEnabled={loopEnabled}
               loopStartStep={loopStartStep}
               loopEndStep={loopEndStep}
@@ -1116,9 +1123,11 @@ export const TabSheetView = memo(function TabSheetView({
 
   const visibleLoop = loopEnabled ? (isDraggingLoop ? draftLoop : loopRange) : null;
   const activeBarIdx = activeCursor?.bar ?? -1;
+  const followBars = useTabPlaybackCursor() === 'bar' && isPlaying;
 
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-  const activeStep = activeCursor?.step ?? -1;
+  // Hold the opening of a wrapped bar. Never quantize the transport or the seek position.
+  const activeStep = followBars && activeCursor ? 0 : activeCursor?.step ?? -1;
 
   const setActiveSystemNode = useCallback((el: HTMLDivElement | null) => {
     activeSystemRef.current = el;
@@ -1324,7 +1333,7 @@ export const TabSheetView = memo(function TabSheetView({
       }
       const pinnedPos = lastCursorPosRef.current;
       const pinnedSystemIdx =
-        pinnedPos !== null ? resolveSystemIdxForPos(pinnedPos.bar, pinnedPos.step) : -1;
+        pinnedPos !== null ? resolveSystemIdxForPos(pinnedPos.bar, followBars ? undefined : pinnedPos.step) : -1;
       const next = computeVirtualSystemWindow({
         layout: virtualLayout,
         scrollTop,
@@ -1349,7 +1358,7 @@ export const TabSheetView = memo(function TabSheetView({
       window.removeEventListener('resize', onResize);
       if (scrollRaf !== null) window.cancelAnimationFrame(scrollRaf);
     };
-  }, [shouldVirtualize, virtualLayout, resolveSystemIdxForPos]);
+  }, [shouldVirtualize, virtualLayout, resolveSystemIdxForPos, followBars]);
 
   // Imperative zero-React-render cursor highlighting when `subscribeCursor` is provided
   useEffect(() => {
@@ -1406,6 +1415,7 @@ export const TabSheetView = memo(function TabSheetView({
       for (const el of activeStaffs) {
         if (!el.isConnected) hadDetached = true;
         if (staffActiveClass) el.classList.remove(staffActiveClass);
+        el.removeAttribute('data-bar-playhead');
         el.removeAttribute('data-playhead');
       }
       // Sweep residual nodes only when a tracked bar detached/rebuilt mid-loop drag or tracking had no cached nodes.
@@ -1416,6 +1426,7 @@ export const TabSheetView = memo(function TabSheetView({
           if (laneActiveClass) el.classList.remove(laneActiveClass);
           if (fretActiveClass) el.classList.remove(fretActiveClass);
           if (staffActiveClass) el.classList.remove(staffActiveClass);
+          el.removeAttribute('data-bar-playhead');
           el.removeAttribute('data-playhead');
         }
       }
@@ -1430,6 +1441,9 @@ export const TabSheetView = memo(function TabSheetView({
     };
 
     const applyHighlightOnly = (pos: TabPos | null, forceResync = false) => {
+      if (followBars && pos && pos.bar === lastHighlightedPos?.bar && activeStaffs[0]?.isConnected) {
+        return;
+      }
       if (
         !forceResync &&
         pos &&
@@ -1457,7 +1471,7 @@ export const TabSheetView = memo(function TabSheetView({
       let measureEl = candidates[0]!;
       let lane: HTMLElement | null = null;
       let boundedMatch: HTMLElement | null = null;
-      for (let i = 0; i < candidates.length; i += 1) {
+      for (let i = 0; !followBars && i < candidates.length; i += 1) {
         const candidate = candidates[i]!;
         const found = candidate.querySelector<HTMLElement>(`[data-col-step="${pos.step}"]`);
         if (found) {
@@ -1486,6 +1500,12 @@ export const TabSheetView = memo(function TabSheetView({
       if (jumpBtn) {
         jumpBtn.setAttribute('aria-current', 'true');
         activeMeasureBtn = jumpBtn;
+      }
+      if (followBars) {
+        measureEl.setAttribute('data-bar-playhead', 'true');
+        measureEl.setAttribute('data-playhead', 'true');
+        activeStaffs.push(measureEl);
+        return;
       }
       if (lane && laneActiveClass) {
         lane.classList.add(laneActiveClass);
@@ -1523,7 +1543,7 @@ export const TabSheetView = memo(function TabSheetView({
       const activePlaying = isPlaying || isPlayingRef.current;
       const skipScrollThisTick = suppressNextScroll;
       suppressNextScroll = false;
-      const nextSysIdx = resolveSystemIdxForPos(pos.bar, pos.step);
+      const nextSysIdx = resolveSystemIdxForPos(pos.bar, followBars ? undefined : pos.step);
       if (
         !skipScrollThisTick &&
         shouldVirtualize &&
@@ -1641,6 +1661,7 @@ export const TabSheetView = memo(function TabSheetView({
     renderStart,
     renderEnd,
     isPlaying,
+    followBars,
   ]);
 
   // Re-sync imperative playhead after React updates loop/match/zoom classNames without scrolling or re-subscribing.
@@ -2086,6 +2107,7 @@ export const TabSheetView = memo(function TabSheetView({
             isDeferred={isDeferredBelowFold}
             activeBarIdx={isSystemActive ? activeBarIdx : -1}
             activeStep={isSystemActive ? activeStep : -1}
+            followBars={followBars}
             loopEnabled={loopEnabled}
             systemLoop={systemLoop}
             loopSliderMax={systemLoop ? loopSliderMax : 0}

@@ -156,12 +156,25 @@ export function stepsToDurationId(
   return best.id;
 }
 
-/** Sets or updates a fret note at `cursor`, preserving polyphonic notes on other strings. */
+/** In a mixed-voice chord, follow the closest string. Retyping a fret keeps its own rhythm. */
+export function chordEntryRhythm(col: TabColumn, stringIndex: number) {
+  let closest: TabNote | undefined;
+  for (const note of col.notes) {
+    if (!closest || Math.abs(note.stringIndex - stringIndex) < Math.abs(closest.stringIndex - stringIndex)) {
+      closest = note;
+    }
+  }
+  if (!closest) return null;
+  const { durationSteps, dotted, doubleDotted, tuplet, voice } = closest;
+  return { durationSteps: Math.max(1, durationSteps ?? 1), dotted, doubleDotted, tuplet, voice };
+}
+
+/** Use a fallback for editor entry. An explicit duration can write an independent voice. */
 export function setFretAtCursor(
   bars: readonly TabBar[],
   cursor: TabCursor,
   fret: number,
-  durationId: NoteDurationId = '1/8',
+  duration: NoteDurationId | { fallback: NoteDurationId } = { fallback: '1/8' },
   tuning: GuitarTuningConfig = DEFAULT_GUITAR_TUNING_CONFIG,
 ): TabBar[] {
   const clampedFret = Math.max(0, Math.min(24, Math.round(fret)));
@@ -173,7 +186,9 @@ export function setFretAtCursor(
   const maxStringIdx = Math.max(0, tuning.stringCount - 1);
   const strIdx = Math.max(0, Math.min(maxStringIdx, cursor.stringIndex));
   const midiNote = (tuning.midiNotes[strIdx] ?? 40) + clampedFret;
-  const durationSteps = durationIdToSteps(durationId, bar);
+  const rhythm = typeof duration === 'string'
+    ? { durationSteps: durationIdToSteps(duration, bar) }
+    : chordEntryRhythm(col, strIdx) ?? { durationSteps: durationIdToSteps(duration.fallback, bar) };
   const existing = col.notes.find((n) => n.stringIndex === strIdx);
 
   const nextNote: TabNote = {
@@ -181,7 +196,7 @@ export function setFretAtCursor(
     stringIndex: strIdx,
     fret: clampedFret,
     midiNote,
-    durationSteps,
+    ...rhythm,
     ...(existing?.technique ? { technique: existing.technique } : col.isPalmMuted ? { technique: 'pm' } : {}),
   };
 
@@ -193,7 +208,7 @@ export function setFretAtCursor(
   // A meter change can leave a long rest around the cursor. Keep the
   // unplayed portions on either side when writing into it.
   const start = cursor.stepInBar;
-  const end = Math.min(bar.stepsPerBar, start + durationSteps);
+  const end = Math.min(bar.stepsPerBar, start + rhythm.durationSteps);
   const columns = clearOverlappingRests(bar.columns, bar, start, end);
   columns[start] = {
     ...columns[start]!,

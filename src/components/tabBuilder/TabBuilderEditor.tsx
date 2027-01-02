@@ -44,6 +44,7 @@ import {
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import {
+  chordEntryRhythm,
   clearNoteAtCursor,
   clearRange,
   cloneMeasure,
@@ -598,11 +599,11 @@ function TrackEditor({
 
   const displayedDuration = useMemo<NoteDurationId>(() => {
     if (!safeBar) return activeDuration;
-    const refNote = activeNote ?? activeCol?.notes[0] ?? null;
-    if (refNote) return stepsToDurationId(refNote.durationSteps, safeBar);
+    const rhythm = activeCol && chordEntryRhythm(activeCol, safeCursor.stringIndex);
+    if (rhythm) return stepsToDurationId(rhythm.durationSteps, safeBar);
     if (activeCol?.restDurationSteps) return stepsToDurationId(activeCol.restDurationSteps, safeBar);
     return activeDuration;
-  }, [activeCol, activeDuration, activeNote, safeBar]);
+  }, [activeCol, activeDuration, safeBar, safeCursor.stringIndex]);
 
   const effectiveBpm = useMemo(
     () =>
@@ -1083,7 +1084,7 @@ function TrackEditor({
         window.clearTimeout(autoAdvanceTimerRef.current);
         autoAdvanceTimerRef.current = null;
       }
-      const next = setFretAtCursor(bars, safeCursor, fret, activeDuration, tuning);
+      const next = setFretAtCursor(bars, safeCursor, fret, { fallback: activeDuration }, tuning);
       const strLabel = getTuningStringLabels(tuning)[safeCursor.stringIndex] ?? String(safeCursor.stringIndex + 1);
       commitBars(
         next,
@@ -1094,9 +1095,8 @@ function TrackEditor({
       );
       if (placed) engineRef.current?.previewNote(placed);
 
-      if (autoAdvance) {
-        const curBar = next[safeCursor.barIndex];
-        const stepDelta = curBar ? durationIdToSteps(activeDuration, curBar) : 2;
+      const stepDelta = placed?.durationSteps;
+      if (autoAdvance && stepDelta) {
         const doAdvance = () => {
           setCursor((c) => advanceCursorSteps(next, c, stepDelta));
         };
@@ -1214,11 +1214,12 @@ function TrackEditor({
         stepInBar: curPos.stepInBar,
         stringIndex: mapped.stringIndex,
       };
-      const nextBars = setFretAtCursor(curBars, targetCursor, mapped.fret, dur, tun);
+      const nextBars = setFretAtCursor(curBars, targetCursor, mapped.fret, { fallback: dur }, tun);
       commit(nextBars, currentT('tabs.stampedFretStatus', { fret: mapped.fret }));
-      const curBar = nextBars[targetCursor.barIndex];
-      const delta = curBar ? durationIdToSteps(dur, curBar) : 2;
-      setCursor(advanceCursorSteps(nextBars, targetCursor, delta));
+      const placed = nextBars[targetCursor.barIndex]?.columns[targetCursor.stepInBar]?.notes.find(
+        (n) => n.stringIndex === mapped.stringIndex,
+      );
+      if (placed?.durationSteps) setCursor(advanceCursorSteps(nextBars, targetCursor, placed.durationSteps));
     },
   });
 
@@ -2417,7 +2418,7 @@ function TrackEditor({
       }
       if (key === '+' || key === '=' || key === '-') {
         e.preventDefault();
-        const idx = DURATION_OPTIONS.findIndex((d) => d.id === activeDuration);
+        const idx = DURATION_OPTIONS.findIndex((d) => d.id === displayedDuration);
         const nextIdx = Math.max(
           0,
           Math.min(DURATION_OPTIONS.length - 1, idx + (key === '-' ? -1 : 1)),
@@ -2426,7 +2427,7 @@ function TrackEditor({
       }
     },
     [
-      activeDuration,
+      displayedDuration,
       applyFret,
       bars,
       clearSelection,

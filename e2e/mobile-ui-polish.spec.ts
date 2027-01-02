@@ -258,6 +258,10 @@ test.describe('Mobile UI Polish regressions (393x852, hasTouch)', () => {
     await page.addInitScript(() => {
       const now = new Date().toISOString();
       window.localStorage.setItem(
+        'guitarist_tools_v2_data',
+        JSON.stringify({ version: 2, trackStudio: { syncedTabsOpen: false } }),
+      );
+      window.localStorage.setItem(
         'guitarist_tools_tab_library_fallback_v1',
         JSON.stringify({
           version: 1,
@@ -334,8 +338,10 @@ test.describe('Mobile UI Polish regressions (393x852, hasTouch)', () => {
 
     await expect(useTabSectionsBtn).toBeVisible();
     const importBox = (await useTabSectionsBtn.boundingBox())!;
-    expect(Math.abs(addMarkerBox.y - importBox.y)).toBeLessThanOrEqual(2);
-    expect(Math.abs(addMarkerBox.width - importBox.width)).toBeLessThanOrEqual(2);
+    // On narrow mobile, Use tab sections (dialog trigger) spans full width cleanly below Marker
+    expect(importBox.y).toBeGreaterThanOrEqual(addMarkerBox.y + addMarkerBox.height - 1);
+    expect(Math.abs(importBox.x - addMarkerBox.x)).toBeLessThanOrEqual(2);
+    expect(importBox.width).toBeGreaterThanOrEqual(addMarkerBox.width);
     expect(Math.abs(addMarkerBox.height - importBox.height)).toBeLessThanOrEqual(2);
 
     await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));

@@ -348,7 +348,8 @@ export function computeBarArticulationGeometry(
     const trailPad = layout?.trailingPaddingPx ?? 0;
     const adjacent = incoming ? layout?.tieSourceBar : layout?.tieTargetBar;
     const width = incoming ? layout?.tieSourceWidthPx : layout?.tieTargetWidthPx;
-    const neighbor = adjacent && measureInsets(adjacent, safeZoom);
+    const neighborLeadPad = incoming ? (layout?.tieSourceLeadPadPx ?? 0) : (layout?.tieTargetLeadPadPx ?? 0);
+    const neighbor = adjacent && measureInsets(adjacent, safeZoom, neighborLeadPad);
     const adjacentWidth = width === undefined ? staffInnerWidthPx
       : Math.max(40, width - 2 * padding - (neighbor?.leadPadPx ?? 0) - (neighbor?.trailPadPx ?? 0));
     const adjacentCenters = adjacent && computeBarColumnGeometry(adjacent.columns, adjacentWidth).centers;
@@ -400,10 +401,18 @@ export function computeBarArticulationGeometry(
 
     // Column-level chord symbol, annotation, dynamic, or hairpin badges in headroom
     if (col.chordName) {
+      const leadPad = layout?.leadingPaddingPx ?? 0;
+      const chordHalfW = Math.min(staffInnerWidthPx * 0.46, Math.max(10, col.chordName.length * 3.7) * safeZoom);
+      const minChordX = -leadPad * 0.5 + chordHalfW;
+      const maxChordX = staffInnerWidthPx - chordHalfW;
+      const chordX =
+        minChordX <= maxChordX
+          ? Math.max(minChordX, Math.min(maxChordX, colCenterX(step)))
+          : staffInnerWidthPx * 0.5;
       badges.push({
         key: `chord-${col.id}`,
         label: col.chordName,
-        x: cx,
+        x: chordX,
         y: HEADROOM_LANES.chordBadgeY * safeZoom,
         kind: 'chord',
       });
@@ -413,7 +422,7 @@ export function computeBarArticulationGeometry(
         key: `ann-${col.id}`,
         label: col.annotation.slice(0, 18),
         x: cx,
-        y: (col.chordName ? -30 : HEADROOM_LANES.chordBadgeY) * safeZoom,
+        y: (col.chordName ? -34 : HEADROOM_LANES.chordBadgeY) * safeZoom,
         kind: 'annotation',
       });
     }

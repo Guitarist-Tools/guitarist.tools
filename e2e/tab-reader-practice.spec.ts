@@ -1117,3 +1117,98 @@ test('Settings Count-in on loop default applies to tabs and TAB exercises while 
 
   errors.assertClean();
 });
+
+test('Both view draws smooth cross-barline staff ties, packs chord-melody bars adaptively, and renders >=12px chord labels', async ({ page }) => {
+  await page.setViewportSize({ width: 1960, height: 900 });
+  const errors = attachErrorWatchers(page);
+  await stubExternalNetwork(page);
+  await page.addInitScript(() => {
+    if (localStorage.getItem('guitarist_tools_v2_data')) return;
+    localStorage.setItem('guitarist_tools_v2_data', JSON.stringify({
+      version: 2, workspaceMode: { instrument: 'guitar', profile: 'advanced' }, globalRigEnabled: false,
+    }));
+    localStorage.setItem('color-scheme', 'manuscript');
+    const tuning = { stringCount: 6, presetId: '6-standard', midiNotes: [64, 59, 55, 50, 45, 40] };
+    const mkCol = (barIndex: number, stepInBar: number, notes: [number, number, number, boolean?][], chordName?: string) => ({
+      id: `${barIndex}-${stepInBar}`, barIndex, stepInBar, isPalmMuted: false,
+      ...(chordName ? { chordName } : {}),
+      notes: notes.map(([stringIndex, fret, durationSteps, tied]) => ({
+        stringIndex, fret, midiNote: tuning.midiNotes[stringIndex]! + fret, durationSteps,
+        ...(tied ? { tied: true } : {}),
+      })),
+    });
+    const busy = (i: number, c1: string, c2: string) => ({
+      index: i, barNumber: i + 1, beats: 4, beatType: 4, stepsPerBar: 8,
+      columns: [
+        mkCol(i, 0, [[2, 4, 4]], c1),
+        mkCol(i, 4, [[2, 3, 3]], c2),
+        mkCol(i, 7, [[0, 7, 1]]),
+      ],
+    });
+    const whole = (i: number, c1: string) => ({
+      index: i, barNumber: i + 1, beats: 4, beatType: 4, stepsPerBar: 8,
+      columns: [
+        mkCol(i, 0, [[0, 7, 8, true], [1, 8, 8], [2, 6, 8]], c1),
+      ],
+    });
+    const now = new Date().toISOString();
+    const bars = [
+      busy(0, 'Bmaj7', 'D13'),
+      busy(1, 'Gmaj7', 'Bb13'),
+      whole(2, 'Ebmaj7'),
+      busy(3, 'Am9', 'D9'),
+      busy(4, 'Gmaj9', 'Bb7'),
+      busy(5, 'Ebmaj9', 'F#13'),
+      whole(6, 'Bmaj9'),
+      busy(7, 'Fm9', 'Bb9'),
+    ];
+    localStorage.setItem('guitarist_tools_tab_library_fallback_v1', JSON.stringify({
+      version: 1, folders: [],
+      tabs: [{ id: 'giant-steps-tie-test', title: 'Giant Steps Tie Test', bpm: 160, artist: '', folderId: null, tuning, bars, createdAt: now, updatedAt: now }],
+    }));
+  });
+
+  await gotoAppRoute(page, '#/tabs?tab=giant-steps-tie-test&view=read');
+  await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
+  await scoreView(page, 'Both').click();
+  await expect(page.locator('svg[data-tab-staff="measure"]').first()).toBeVisible();
+
+  const report = await page.evaluate(() => {
+    const measures = Array.from(document.querySelectorAll<HTMLElement>('[data-measure-bar]'));
+    const rects = measures.map(m => ({ bar: Number(m.dataset.measureBar), rect: m.getBoundingClientRect() }));
+    const firstTop = rects[0]?.rect.top ?? 0;
+    const row0Bars = rects.filter(r => Math.abs(r.rect.top - firstTop) < 8);
+
+    const b1Svg = document.querySelector('[data-measure-bar="1"] svg[data-tab-staff="measure"]');
+    const b2Svg = document.querySelector('[data-measure-bar="2"] svg[data-tab-staff="measure"]');
+    const outPath = Array.from(b1Svg?.querySelectorAll('path') ?? []).find(p => /L[-\d.]+ [-\d.]+ Q.*Z$/.test(p.getAttribute('d') ?? ''))?.getAttribute('d') ?? '';
+    const inPath = Array.from(b2Svg?.querySelectorAll('path') ?? []).find(p => /Q.*Z$/.test(p.getAttribute('d') ?? '') && !/ L/.test(p.getAttribute('d') ?? ''))?.getAttribute('d') ?? '';
+
+    const chordText = Array.from(document.querySelectorAll('svg text')).find(el => el.textContent === 'Ebmaj7');
+    const chordFontSize = chordText ? parseFloat(getComputedStyle(chordText).fontSize) : 0;
+
+    return {
+      row0Count: row0Bars.length,
+      wBusy: rects.find(r => r.bar === 1)?.rect.width ?? 0,
+      wWhole: rects.find(r => r.bar === 2)?.rect.width ?? 0,
+      outPath,
+      inPath,
+      chordFontSize,
+    };
+  });
+
+  expect(report.row0Count).toBe(8);
+  expect(report.wWhole).toBeLessThan(report.wBusy * 0.8);
+  expect(report.chordFontSize).toBeGreaterThanOrEqual(12);
+
+  const outMatch = /M([-\d.]+) ([-\d.]+) Q([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+) L/.exec(report.outPath);
+  const inMatch = /M([-\d.]+) ([-\d.]+) Q([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+) Q/.exec(report.inPath);
+  expect(outMatch).not.toBeNull();
+  expect(inMatch).not.toBeNull();
+  const outSlope = (Number(outMatch![6]) - Number(outMatch![4])) / (Number(outMatch![5]) - Number(outMatch![3]));
+  const inSlope = (Number(inMatch![4]) - Number(inMatch![2])) / (Number(inMatch![3]) - Number(inMatch![1]));
+  expect(outSlope).toBeCloseTo(inSlope, 2);
+  expect(outSlope).toBeLessThan(0);
+
+  errors.assertClean();
+});

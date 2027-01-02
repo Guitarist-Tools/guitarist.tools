@@ -1,9 +1,9 @@
 import { lazy, memo, Suspense } from 'react';
 import type { TabBar, TabColumn } from '../../domain/tabModel';
-import type { BarColumnGeometry, TabStaffLayout } from '../../domain/tabSheetLayout';
+import type { BarColumnGeometry, TabStaffLayout, TabTieNeighbors } from '../../domain/tabSheetLayout';
 import { areStaffLayoutsEqual } from '../../domain/tabStaffLayout';
 
-export interface StaffMeasureProps {
+export interface StaffMeasureProps extends TabTieNeighbors {
   staff: TabStaffLayout;
   bar: TabBar;
   geometry: BarColumnGeometry;
@@ -23,7 +23,13 @@ function areStaffMeasurePropsEqual(prev: StaffMeasureProps, next: StaffMeasurePr
     prev.prevBar === next.prevBar &&
     prev.nextBarFirstCol === next.nextBarFirstCol &&
     prev.isLastBar === next.isLastBar &&
-    prev.leadPadPx === next.leadPadPx
+    prev.leadPadPx === next.leadPadPx &&
+    prev.tieSourceBar === next.tieSourceBar &&
+    prev.tieSourceWidthPx === next.tieSourceWidthPx &&
+    prev.tieSourceLeadPadPx === next.tieSourceLeadPadPx &&
+    prev.tieTargetBar === next.tieTargetBar &&
+    prev.tieTargetWidthPx === next.tieTargetWidthPx &&
+    prev.tieTargetLeadPadPx === next.tieTargetLeadPadPx
   );
 }
 

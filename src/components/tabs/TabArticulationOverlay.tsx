@@ -30,8 +30,10 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
   prevBar,
   tieSourceBar,
   tieSourceWidthPx,
+  tieSourceLeadPadPx,
   tieTargetBar,
   tieTargetWidthPx,
+  tieTargetLeadPadPx,
   nextBarFirstCol,
   measureWidthPx,
   horizontalPaddingPx,
@@ -57,11 +59,14 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
         prevBar,
         tieSourceBar,
         tieSourceWidthPx,
+        tieSourceLeadPadPx,
         tieTargetBar,
         tieTargetWidthPx,
+        tieTargetLeadPadPx,
       }),
     [bar, prevBar, nextBarFirstCol, rowHeightPx, safeZoom, staffInnerW, horizontalPaddingPx,
-      leadingPaddingPx, trailingPaddingPx, tieSourceBar, tieSourceWidthPx, tieTargetBar, tieTargetWidthPx],
+      leadingPaddingPx, trailingPaddingPx, tieSourceBar, tieSourceWidthPx, tieSourceLeadPadPx,
+      tieTargetBar, tieTargetWidthPx, tieTargetLeadPadPx],
   );
 
   const visibleBadges = labelsOnly
@@ -234,7 +239,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
         const shiftPx = isScoreBadge ? labelOffsetPx : 0;
         const staffNudge =
           isScoreBadge && (labelsOnly || labelOffsetPx > 0)
-            ? (b.kind === 'annotation' ? 7 : 10) * safeZoom
+            ? (b.kind === 'annotation' ? 7 : b.kind === 'chord' ? 8.5 : 10) * safeZoom
             : 0;
         return (
           <text
@@ -244,7 +249,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
             textAnchor="middle"
             fontSize={
               b.kind === 'chord'
-                ? labelFontSize * 0.98
+                ? 12.5 * safeZoom
                 : b.kind === 'dynamic'
                   ? labelFontSize * 0.92
                   : labelFontSize * 0.82

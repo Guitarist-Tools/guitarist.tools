@@ -7,11 +7,13 @@ import {
 import {
   barStaffLeadPaddingPx,
   layoutStaff,
+  STAFF_STEP,
   staffClefWidth,
   staffKey,
   type TabStaffLayout,
   type TabStaffOptions,
 } from './tabStaffLayout';
+import { tabStaffEvents } from './tabStaffEvents';
 export type { TabStaffLayout } from './tabStaffLayout';
 
 export const COMPACT_CLEF_WIDTH_PX = 46;
@@ -125,20 +127,27 @@ export interface PackedTabSystem {
 export interface TabTieNeighbors {
   readonly tieSourceBar?: TabBar;
   readonly tieSourceWidthPx?: number;
+  readonly tieSourceLeadPadPx?: number;
   readonly tieTargetBar?: TabBar;
   readonly tieTargetWidthPx?: number;
+  readonly tieTargetLeadPadPx?: number;
 }
 
 /** Spread these props across memo boundaries. Repacking a row must not
  * invalidate every measure when just one fret changes. */
-export function tabTieNeighbors({ bars, barWidths }: PackedTabSystem, index: number): TabTieNeighbors {
+export function tabTieNeighbors(
+  { bars, barWidths, barLeadPads }: PackedTabSystem,
+  index: number,
+): TabTieNeighbors {
   const source = bars[index - 1] && bars[index]?.columns[0]?.notes.some(n => n.tied);
   const target = bars[index + 1]?.columns[0]?.notes.some(n => n.tied);
   return {
     tieSourceBar: source ? bars[index - 1] : undefined,
     tieSourceWidthPx: source ? barWidths[index - 1] : undefined,
+    tieSourceLeadPadPx: source ? barLeadPads?.[index - 1] : undefined,
     tieTargetBar: target ? bars[index + 1] : undefined,
     tieTargetWidthPx: target ? barWidths[index + 1] : undefined,
+    tieTargetLeadPadPx: target ? barLeadPads?.[index + 1] : undefined,
   };
 }
 
@@ -391,6 +400,7 @@ function packAdaptiveTabRow(
   standardWidth: number,
   availableWidth: number,
   zoom: number,
+  globalBarCount = bars.length,
 ): { end: number; barWidths: number[] } {
   const compactFloor = Math.min(standardWidth, Math.round(ADAPTIVE_MIN_BAR_WIDTH_PX * zoom));
   const reqWidths: number[] = [];
@@ -409,7 +419,7 @@ function packAdaptiveTabRow(
     reqWidths,
     availableWidth,
     standardWidth,
-    end >= bars.length,
+    end >= globalBarCount,
   );
   return { end, barWidths };
 }
@@ -661,11 +671,80 @@ function packOversizedTabBar(
   });
 }
 
-function notationWidth(bar: TabBar, zoom: number, leadPadPx = 0) {
-  const weight = barWeight(bar);
-  const insets = measureInsets(bar, zoom, leadPadPx);
-  return Math.ceil(Math.max(bar.anacrusis ? 62 : UNIFORM_MEASURE_MIN_WIDTH_PX, weight * 20 + 8) * zoom
-    + insets.leadPadPx + insets.trailPadPx);
+/**
+ * Computes minimum legible pixel width for a staff/both measure using TAB column density
+ * plus interior (`step > 0`) staff-specific accidental lanes, displaced seconds, and dots.
+ * Step-0 accidentals and repeat-start dots are reserved separately via `leadPadPx`.
+ */
+function computeMinStaffBarWidthPx(
+  bar: TabBar,
+  staffConfig: Pick<TabStaffLayout, 'key' | 'capo' | 'instrument' | 'zoom'>,
+  zoom: number,
+  prevBar?: TabBar | null,
+): number {
+  const leadPad = barStaffLeadPaddingPx(bar, staffConfig, prevBar);
+  const insets = measureInsets(bar, zoom, leadPad);
+  const colWeights = computeBarColumnWeights(bar.columns);
+  const totalWeight = Number(colWeights.reduce((acc, w) => acc + w, 0).toFixed(6));
+
+  if (bar.anacrusis) {
+    const content = Math.max(62, Math.ceil(totalWeight * LEGIBLE_COLUMN_UNIT_PX + COMPACT_BAR_PADDING_PX));
+    return Math.ceil(content * zoom + insets.leadPadPx + insets.trailPadPx);
+  }
+
+  let extraStaffPx = 0;
+  const colIndexByStep = new Map(bar.columns.map((c, i) => [c.stepInBar, i]));
+  const events = tabStaffEvents(bar, { ...staffConfig, zoom: 1 }, undefined, prevBar);
+  const interiorByStep = new Map<number, typeof events>();
+  for (const ev of events) {
+    if (ev.step <= 0 || ev.heads.length === 0) continue;
+    const list = interiorByStep.get(ev.step);
+    if (list) list.push(ev);
+    else interiorByStep.set(ev.step, [ev]);
+  }
+  for (const [step, stepEvents] of interiorByStep) {
+    const orderedHeads = stepEvents.flatMap(ev => {
+      const ordered = ev.stemUp ? ev.heads : [...ev.heads].reverse();
+      return ordered.map(h => ({ y: h.y, accidental: h.accidental }));
+    });
+    const laneCandidates =
+      stepEvents.length > 1 ? [...orderedHeads].sort((a, b) => a.y - b.y) : orderedHeads;
+    const signRows: number[] = [];
+    let maxLane = -1;
+    for (const h of laneCandidates) {
+      if (!h.accidental) continue;
+      let lane = 0;
+      while (lane < signRows.length && Math.abs(h.y - signRows[lane]!) < 6 * STAFF_STEP) lane++;
+      signRows[lane] = h.y;
+      maxLane = Math.max(maxLane, lane);
+    }
+    const hasDisplacedOrOffset = stepEvents.some(ev => {
+      if (ev.xOffset) return true;
+      const ordered = ev.stemUp ? ev.heads : [...ev.heads].reverse();
+      return ordered.some((h, i) => i > 0 && Math.abs(h.y - ordered[i - 1]!.y) <= STAFF_STEP);
+    });
+    const maxDots = stepEvents.reduce((m, ev) => Math.max(m, ev.dots), 0);
+    const accLanes = maxLane + 1;
+    const reqColPx =
+      11 + (accLanes > 0 ? 5 + accLanes * 7 : 0) + (hasDisplacedOrOffset ? 9.4 : 0) + maxDots * 4;
+    const colIdx = colIndexByStep.get(Math.floor(step));
+    const existingColPx = (colIdx !== undefined ? (colWeights[colIdx] ?? 1) : 1) * LEGIBLE_COLUMN_UNIT_PX;
+    if (reqColPx > existingColPx) {
+      extraStaffPx += reqColPx - existingColPx;
+    }
+  }
+
+  const beats = bar.beats ?? 4;
+  const minWidth = Math.max(MIN_BAR_WIDTH_PX, Math.round((beats / 4) * MIN_BAR_WIDTH_4_4_PX));
+  let unzoomed = Math.max(
+    minWidth,
+    Math.ceil(totalWeight * LEGIBLE_COLUMN_UNIT_PX + COMPACT_BAR_PADDING_PX + extraStaffPx),
+  );
+  if (bar.section && bar.section.trim().length > 0) {
+    const labelMin = Math.min(168, 44 + Math.round(bar.section.trim().length * 6.5));
+    unzoomed = Math.max(unzoomed, labelMin);
+  }
+  return Math.ceil(unzoomed * zoom + insets.leadPadPx + insets.trailPadPx);
 }
 
 /**
@@ -709,7 +788,7 @@ export function packBarsIntoFixedSystems(
     const initial = bars[startOffset]!;
     const following = bars[startOffset + 1];
     const meter = initial.anacrusis ? following ?? initial : initial;
-    let end: number;
+    let end = startOffset + 1;
     let measureWidth = standard.measureWidthPx;
     let pickupWidth = 0;
     let customBarWidths: number[] | undefined;
@@ -717,43 +796,107 @@ export function packBarsIntoFixedSystems(
     if (staff) {
       key = staffKey(initial, key);
       const staffConfig = { key, capo: staff.capo, instrument: staff.instrument, zoom: safeZoom };
-      // Keep a shortened pickup with its full measure. A dense passage can
-      // reduce this row's capacity without widening every measure in the song.
-      if (initial.anacrusis) {
-        pickupWidth = Math.max(
-          notationWidth(
-            initial,
-            safeZoom,
-            barStaffLeadPaddingPx(initial, staffConfig, startOffset > 0 ? bars[startOffset - 1] : null),
-          ),
-          staff.pickupMinWidthPx ?? 0,
+      // Stop at the next key-signature or meter change so every staff system shares one signature.
+      let maxEnd = startOffset + 1;
+      while (maxEnd < bars.length) {
+        const bar = bars[maxEnd]!;
+        if (
+          staffKey(bar, key) !== key ||
+          (bar.beats ?? 4) !== (meter.beats ?? 4) ||
+          (bar.beatType ?? 4) !== (meter.beatType ?? 4)
+        ) {
+          break;
+        }
+        maxEnd += 1;
+      }
+
+      const maxLookahead = Math.min(maxEnd, startOffset + standard.barsPerSystem + (initial.anacrusis ? 1 : 0));
+      const segmentWidths: number[] = [];
+      for (let idx = startOffset; idx < maxLookahead; idx += 1) {
+        segmentWidths.push(
+          computeMinStaffBarWidthPx(bars[idx]!, staffConfig, safeZoom, idx > 0 ? bars[idx - 1] : null),
         );
       }
-      end = startOffset;
-      let minWidth = 0;
-      while (end < bars.length) {
-        const bar = bars[end]!;
-        const count = end - startOffset + 1 - (pickupWidth ? 1 : 0);
-        if (end !== startOffset && (staffKey(bar, key) !== key ||
-          (bar.beats ?? 4) !== (meter.beats ?? 4) || (bar.beatType ?? 4) !== (meter.beatType ?? 4))) break;
-        const leadPad = barStaffLeadPaddingPx(bar, staffConfig, end > 0 ? bars[end - 1] : null);
-        const nextWidth = count ? Math.max(minWidth, notationWidth(bar, safeZoom, leadPad)) : 0;
-        if (end > startOffset && pickupWidth + nextWidth * count > availableMeasuresWidth) break;
-        minWidth = nextWidth;
-        end++;
+
+      let bodyStart = startOffset;
+      let bodyWidths = segmentWidths;
+      let available = availableMeasuresWidth;
+      if (initial.anacrusis) {
+        pickupWidth = Math.max(segmentWidths[0]!, staff.pickupMinWidthPx ?? 0);
+        const nextMinReq =
+          maxLookahead > startOffset + 1
+            ? Math.min(
+                standard.measureWidthPx,
+                Math.max(Math.round(ADAPTIVE_MIN_BAR_WIDTH_PX * safeZoom), segmentWidths[1]!),
+              )
+            : Infinity;
+        if (maxLookahead === startOffset + 1 || pickupWidth + Math.max(120, nextMinReq) > availableMeasuresWidth) {
+          end = startOffset + 1;
+          if (fitToContainer && pickupWidth > availableMeasuresWidth) {
+            const fitScale = Math.max(MIN_UNSPLIT_FIT_SCALE, availableMeasuresWidth / pickupWidth);
+            const effectiveZoom = Number((safeZoom * fitScale).toFixed(3));
+            if (effectiveZoom < safeZoom - 0.002) systemZoom = effectiveZoom;
+            customBarWidths = [availableMeasuresWidth];
+          } else {
+            customBarWidths = [fitToContainer ? Math.min(availableMeasuresWidth, pickupWidth) : pickupWidth];
+          }
+          bodyStart = maxEnd;
+        } else {
+          bodyStart = startOffset + 1;
+          bodyWidths = segmentWidths.slice(1);
+          available = Math.max(120, availableMeasuresWidth - pickupWidth);
+        }
       }
-      const available = Math.max(120, availableMeasuresWidth - pickupWidth);
-      const capacity = end < bars.length
-        ? Math.max(1, end - startOffset - (pickupWidth ? 1 : 0))
-        : Math.max(1, Math.floor(available / Math.max(minWidth, 1)));
-      if (fitToContainer && minWidth > available && capacity === 1) {
-        const fitScale = Math.max(MIN_UNSPLIT_FIT_SCALE, available / minWidth);
-        const effectiveZoom = Number((safeZoom * fitScale).toFixed(3));
-        if (effectiveZoom < safeZoom - 0.002) systemZoom = effectiveZoom;
-        measureWidth = available;
-      } else {
-        const rawMeasureWidth = Math.max(minWidth, Math.floor(available / capacity));
-        measureWidth = fitToContainer ? Math.min(available, rawMeasureWidth) : rawMeasureWidth;
+
+      if (bodyStart < maxEnd) {
+        const bodyStandard = computeUniformSystemMeasureWidth(available, safeZoom);
+        const maxRowBars = bodyStandard.barsPerSystem;
+        const uniformWidth = fitToContainer
+          ? Math.min(available, bodyStandard.measureWidthPx)
+          : bodyStandard.measureWidthPx;
+        const firstLegible = bodyWidths[0]!;
+        let packedBodyWidths: number[];
+        if (firstLegible > available) {
+          end = bodyStart + 1;
+          if (fitToContainer) {
+            const fitScale = Math.max(MIN_UNSPLIT_FIT_SCALE, available / firstLegible);
+            const effectiveZoom = Number((safeZoom * fitScale).toFixed(3));
+            if (effectiveZoom < safeZoom - 0.002) systemZoom = effectiveZoom;
+            packedBodyWidths = [available];
+          } else {
+            packedBodyWidths = [firstLegible];
+          }
+        } else {
+          const candidateEnd = Math.min(maxEnd, bodyStart + maxRowBars);
+          const hasDenseBar = bodyWidths
+            .slice(0, candidateEnd - bodyStart)
+            .some(w => w > uniformWidth);
+          if (hasDenseBar) {
+            const packed = packAdaptiveTabRow(
+              bars.slice(bodyStart, maxLookahead),
+              bodyWidths,
+              0,
+              maxRowBars,
+              uniformWidth,
+              available,
+              safeZoom,
+              bars.length - bodyStart,
+            );
+            end = bodyStart + packed.end;
+            packedBodyWidths = packed.barWidths;
+          } else {
+            end = candidateEnd;
+            const count = end - bodyStart;
+            const justifyBreakRow = end < bars.length && count < maxRowBars;
+            const rowWidth = justifyBreakRow ? Math.floor(available / count) : uniformWidth;
+            packedBodyWidths = new Array<number>(count).fill(rowWidth);
+            if (justifyBreakRow) {
+              const rem = available - rowWidth * count;
+              for (let i = 0; i < rem; i += 1) packedBodyWidths[i] = packedBodyWidths[i]! + 1;
+            }
+          }
+        }
+        customBarWidths = pickupWidth ? [pickupWidth, ...packedBodyWidths] : packedBodyWidths;
       }
     } else {
       const firstLegible = tabLegibleWidths![startOffset]!;

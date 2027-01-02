@@ -77,7 +77,10 @@
     position: absolute;
     inset: 0;
     background:
-      linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--fretboard-string) 0 calc(50% + 0.5px), transparent 0) 0 0 / 100% 25%,
+      linear-gradient(var(--fretboard-string), var(--fretboard-string)) 0 12.5% / 100% 1px no-repeat,
+      linear-gradient(var(--fretboard-string), var(--fretboard-string)) 0 37.5% / 100% 1px no-repeat,
+      linear-gradient(var(--fretboard-string), var(--fretboard-string)) 0 62.5% / 100% 1px no-repeat,
+      linear-gradient(var(--fretboard-string), var(--fretboard-string)) 0 87.5% / 100% 1px no-repeat,
       linear-gradient(to right, var(--fretboard-wire) 1px, transparent 1px) 0 0 / 33.3333% 100%,
       var(--fretboard-wood);
   }
@@ -196,7 +199,11 @@
     content: '';
     position: absolute;
     inset: 0.5rem 0;
-    background: linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--fretboard-string) 0 calc(50% + 0.5px), transparent 0) 0 0 / 100% 25%;
+    background:
+      linear-gradient(var(--fretboard-string), var(--fretboard-string)) 0 12.5% / 100% 1px no-repeat,
+      linear-gradient(var(--fretboard-string), var(--fretboard-string)) 0 37.5% / 100% 1px no-repeat,
+      linear-gradient(var(--fretboard-string), var(--fretboard-string)) 0 62.5% / 100% 1px no-repeat,
+      linear-gradient(var(--fretboard-string), var(--fretboard-string)) 0 87.5% / 100% 1px no-repeat;
     opacity: 0.55;
   }
 

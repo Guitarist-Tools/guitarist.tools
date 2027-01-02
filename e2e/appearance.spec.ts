@@ -185,6 +185,47 @@ test('bar inlays leave a margin at both ends of the fret wires on drill diagrams
   }
 });
 
+test('fretboard marker previews keep all four strings visible at sub-100% zoom', async ({ page }) => {
+  await gotoAppRoute(page, '#/settings');
+  const sample = option(page, 'None').locator('..').locator('[class*="markerSample"]');
+  await expect(sample).toBeVisible();
+
+  for (const zoom of ['0.8', '0.95']) {
+    await page.evaluate((value) => {
+      document.documentElement.style.zoom = value;
+    }, zoom);
+    const png = await sample.screenshot();
+    const lineCount = await page.evaluate(async (b64) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const x = Math.floor(canvas.width * 0.35);
+      const px = (y: number) => {
+        const i = (y * canvas.width + x) * 4;
+        return [data[i]!, data[i + 1]!, data[i + 2]!];
+      };
+      const [bgR, bgG, bgB] = px(2);
+      let count = 0;
+      let inLine = false;
+      for (let y = 0; y < canvas.height; y++) {
+        const [r, g, b] = px(y);
+        const diff = Math.abs(r - bgR!) + Math.abs(g - bgG!) + Math.abs(b - bgB!);
+        const isString = diff > 20;
+        if (isString && !inLine) count++;
+        inLine = isString;
+      }
+      return count;
+    }, png.toString('base64'));
+    expect(lineCount, `zoom=${zoom}`).toBe(4);
+  }
+});
+
 test('invalid preferences fall back to System and the palette can switch themes in place', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('color-scheme', 'unknown');

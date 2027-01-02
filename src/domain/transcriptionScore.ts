@@ -1,6 +1,6 @@
 import type { TuneObject } from 'abcjs';
 import { formatChordMember, formatChordRoot, type ChordSpec } from './chordCatalog';
-import { parseChordNameToSpec, writtenChordRoot } from './chordName';
+import { parseChordNameToSpec, writtenChordSpellings } from './chordName';
 import { formatPitchClassName } from './scaleCatalog';
 import type { TabMaterial } from './studyTypes';
 import { KEY_SIGNATURES } from './tabGp8Ops';
@@ -308,36 +308,67 @@ export function measureVoiceEvents(bar: TabBar): VoiceScoreEvents[] | null {
 }
 
 /** Spell at the attack so a held note keeps its staff position across a change of harmony. */
-function chordNoteNames(bar: TabBar, capo: number) {
+function chordNoteNames(
+  bar: TabBar,
+  capo: number,
+  prevTiedSpellings?: ReadonlyMap<number, string>,
+) {
   const names = new Map<TabNote, string>();
   let harmony: ChordSpec | null = null;
   let root = '';
+  let lowerRoot: string | undefined;
+  let bass: string | undefined;
   for (const col of bar.columns) {
     if (col.chordSpec || col.chordName) {
       harmony = col.chordSpec ?? parseChordNameToSpec(col.chordName!);
       if (harmony) {
-        root = writtenChordRoot(col.chordName ?? '', harmony.rootPc) ?? formatChordRoot(harmony.rootPc);
+        const sp = writtenChordSpellings(col.chordName ?? '', harmony);
+        root = sp.root ?? formatChordRoot(harmony.rootPc);
+        lowerRoot = sp.lowerRoot;
+        bass = sp.bass;
       }
     }
-    if (!harmony) continue;
+    const isStepZero = col.stepInBar === 0;
     for (const note of col.notes) {
       if (note.dead) continue;
+      if (isStepZero && note.tied && prevTiedSpellings?.has(note.midiNote)) {
+        names.set(note, prevTiedSpellings.get(note.midiNote)!);
+        continue;
+      }
+      if (!harmony) continue;
       const midi = note.midiNote + capo;
-      const member = formatChordMember(midi, harmony, root);
+      const member = formatChordMember(midi, harmony, root, lowerRoot, bass);
       if (member) names.set(note, member);
-      // Anticipations and passing notes follow an explicit flat or sharp root.
-      else if (root.length > 1) names.set(note, formatPitchClassName(midi, root[1] === '♭' ? 'flats' : 'sharps'));
+      else {
+        // Anticipations and passing notes follow an explicit flat or sharp root, lower root, or bass.
+        const signedRef =
+          root.length > 1
+            ? root
+            : lowerRoot && lowerRoot.length > 1
+              ? lowerRoot
+              : bass && bass.length > 1
+                ? bass
+                : '';
+        if (signedRef) {
+          names.set(note, formatPitchClassName(midi, signedRef[1] === '♭' ? 'flats' : 'sharps'));
+        }
+      }
     }
   }
   return names;
 }
 
-export function pitchWriter(key: typeof KEY_SIGNATURES[number], capo: number, bar: TabBar) {
+export function pitchWriter(
+  key: typeof KEY_SIGNATURES[number],
+  capo: number,
+  bar: TabBar,
+  prevTiedSpellings?: ReadonlyMap<number, string>,
+) {
   const flats = key.id.includes('b') || key.id === 'F';
   const spell = (midi: number) => formatPitchClassName(midi, flats ? 'flats' : 'sharps');
   const keySigns = new Map(key.pcs.map(pc => [spell(pc)[0], spell(pc).slice(1)]));
   const accidentals = new Map<string, string>();
-  const names = chordNoteNames(bar, capo);
+  const names = chordNoteNames(bar, capo, prevTiedSpellings);
   return (note: TabNote, chord?: readonly TabNote[]) => {
     // Both clefs sound an octave below the written pitch.
     const midi = note.midiNote + capo + 12;
@@ -360,13 +391,68 @@ export function pitchWriter(key: typeof KEY_SIGNATURES[number], capo: number, ba
     // Dead notes are unpitched percussive strokes: keep their staff position
     // without printing accidentals or mutating the bar's accidental memory.
     if (note.dead) {
-      return { letter: letter!, octave, accidental: '', abc: '!style=x!' + pitch };
+      return { letter: letter!, octave, accidental: '', abc: '!style=x!' + pitch, name: letter! };
     }
     const previous = accidentals.get(pitch) ?? keySigns.get(letter) ?? '';
     accidentals.set(pitch, sign);
     const accidental = sign === previous ? '' : sign === '♯' ? '^' : sign === '♭' ? '_' : '=';
-    return { letter: letter!, octave, accidental, abc: accidental + pitch };
+    return { letter: letter!, octave, accidental, abc: accidental + pitch, name: letter! + sign };
   };
+}
+
+/** Capture written pitch-class names of a bar's final sounding notes for cross-barline tied continuations. */
+export function finalBarSoundingSpellings(
+  bar: TabBar,
+  key: typeof KEY_SIGNATURES[number],
+  capo: number,
+): ReadonlyMap<number, string> | undefined {
+  const voiceStreams = measureVoiceEvents(bar);
+  const lastNotes = new Set<TabNote>();
+  const chronological: { step: number; voice: number; event: ScoreEvent }[] = [];
+  if (voiceStreams) {
+    for (const stream of voiceStreams) {
+      const last = stream.events.at(-1);
+      if (last) {
+        for (const n of last.notes) {
+          if (!n.dead) lastNotes.add(n);
+        }
+      }
+      for (const event of stream.events) {
+        chronological.push({ step: event.step, voice: stream.voice, event });
+      }
+    }
+    chronological.sort((a, b) => a.step - b.step || a.voice - b.voice);
+  } else {
+    const events = measureEvents(bar);
+    const last = events.at(-1);
+    if (!last || last.notes.length === 0) return undefined;
+    for (const n of last.notes) {
+      if (!n.dead) lastNotes.add(n);
+    }
+    for (const event of events) {
+      chronological.push({ step: event.step, voice: 0, event });
+    }
+  }
+  if (lastNotes.size === 0) return undefined;
+
+  const barKey = KEY_SIGNATURES.find(k => k.id === bar.keySignature) ?? key;
+  const pw = pitchWriter(barKey, capo, bar);
+  const notesByStep = new Map<number, TabNote[]>();
+  for (const entry of chronological) {
+    if (entry.event.notes.length === 0) continue;
+    const list = notesByStep.get(entry.event.step);
+    if (list) list.push(...entry.event.notes);
+    else notesByStep.set(entry.event.step, [...entry.event.notes]);
+  }
+  const spellings = new Map<number, string>();
+  for (const entry of chronological) {
+    const chordContext = notesByStep.get(entry.event.step) ?? entry.event.notes;
+    for (const note of entry.event.notes) {
+      const written = pw(note, chordContext);
+      if (lastNotes.has(note)) spellings.set(note.midiNote, written.name);
+    }
+  }
+  return spellings.size > 0 ? spellings : undefined;
 }
 
 /** Keep full-measure rests undotted through meter changes. ABC chord ties are
@@ -399,6 +485,7 @@ function shapeScore(tune: TuneObject, events: ScoreEvent[]) {
 export function transcriptionScore({ bars, instrument, capo }: Pick<TabMaterial, 'bars' | 'instrument' | 'capo'>) {
   let key = KEY_SIGNATURES[0]!;
   let meter = '';
+  let prevTiedSpellings: ReadonlyMap<number, string> | undefined;
   const events: ScoreEvent[] = [];
   let abc = '';
   for (const bar of bars) {
@@ -415,15 +502,22 @@ export function transcriptionScore({ bars, instrument, capo }: Pick<TabMaterial,
     }
     key = nextKey;
     meter = nextMeter;
-    const pitch = pitchWriter(key, capo, bar);
+    const pitch = pitchWriter(key, capo, bar, prevTiedSpellings);
     const groupSize = unit < 8 || beats <= 3 ? 1 : beats % 3 === 0 ? 3 : 2;
     let group = -1;
-    for (const event of measureEvents(bar)) {
+    const barEvents = measureEvents(bar);
+    const lastEvent = barEvents.at(-1);
+    const nextTiedSpellings = new Map<number, string>();
+    for (const event of barEvents) {
       const bucket = Math.min(Math.floor(event.step / bar.stepsPerBar * beats / groupSize),
         Math.floor(beats / groupSize) - 1);
       if (bucket !== group) abc += ' ';
       group = bucket;
-      const notes = event.notes.map(note => pitch(note, event.notes).abc);
+      const notes = event.notes.map(note => {
+        const written = pitch(note, event.notes);
+        if (event === lastEvent && !note.dead) nextTiedSpellings.set(note.midiNote, written.name);
+        return written.abc;
+      });
       if (event.tuplet) abc += event.tuplet;
       if (bar.columns[event.step]?.notes.some(n => n.accent || n.heavyAccent)) abc += '!accent!';
       // ABC has no single 5/8 rest. Use the whole-rest symbol and restore
@@ -432,6 +526,7 @@ export function transcriptionScore({ bars, instrument, capo }: Pick<TabMaterial,
       abc += (notes.length > 1 ? '[' + notes.join('') + ']' : notes[0] ?? 'z') + (fullRest ? WHOLE : event.units);
       events.push(event);
     }
+    prevTiedSpellings = nextTiedSpellings.size > 0 ? nextTiedSpellings : undefined;
     abc += '|';
   }
   return { abc: abc + ']', events, afterParsing: (tune: TuneObject) => shapeScore(tune, events) };

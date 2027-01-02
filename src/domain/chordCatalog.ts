@@ -172,11 +172,13 @@ export function formatChordRoot(pc: number, style: AccidentalStyle = 'auto'): st
   return style === 'auto' ? CHORD_NOTE_NAMES[((pc % 12) + 12) % 12]! : formatPitchClassName(pc, style);
 }
 
-/** A written chord symbol may choose a different root spelling from the picker. */
+/** A written chord symbol may choose a different root, lower-layer, or bass spelling from the picker. */
 export function formatChordMember(
   pc: number,
-  chord: Pick<ChordSpec, 'rootPc' | 'quality' | 'lower'>,
+  chord: Pick<ChordSpec, 'rootPc' | 'quality' | 'lower' | 'bassPc'>,
   rootName = formatChordRoot(chord.rootPc),
+  lowerRootName?: string,
+  bassName?: string,
 ): string | undefined {
   const pitchClass = ((pc % 12) + 12) % 12;
   for (const layer of [chord, chord.lower]) {
@@ -184,7 +186,19 @@ export function formatChordMember(
     const member = getChordQuality(layer.quality)?.intervals.find(n => (layer.rootPc + n) % 12 === pitchClass);
     if (member === undefined) continue;
     const degree = getChordIntervalLabel(member, layer.quality);
-    if (degree) return formatDegreeNote(pitchClass, layer === chord ? rootName : formatChordRoot(layer.rootPc), degree);
+    if (degree) {
+      return formatDegreeNote(
+        pitchClass,
+        layer === chord ? rootName : (lowerRootName ?? formatChordRoot(layer.rootPc)),
+        degree,
+      );
+    }
+  }
+  if (chord.bassPc !== undefined && ((chord.bassPc % 12) + 12) % 12 === pitchClass) {
+    if (bassName) return bassName;
+    return rootName.length > 1
+      ? formatPitchClassName(pitchClass, rootName[1] === '♭' ? 'flats' : 'sharps')
+      : formatChordRoot(pitchClass);
   }
 }
 

@@ -135,6 +135,44 @@ describe('transcription notation', () => {
     expect(notes.map(n => n.duration)).toEqual([1, 5/8]);
     expect(notes.map(n => n.rest?.type)).toEqual(['whole','whole']);
   });
+
+  it('spells written slash basses, lower polychord roots, and cross-barline tied continuations accurately', () => {
+    const slashC = createEmptyBar(0, 4, 4);
+    slashC.columns[0]!.chordName = 'C/Bb';
+    slashC.columns[0]!.notes = [note(46, 4, 4), note(48, 4, 3), note(52, 4, 2), note(55, 4, 1)];
+    const { abc: slashCAbc } = transcriptionScore({ bars: [slashC], instrument: 'guitar', capo: 0 });
+    expect(slashCAbc).toContain('_B');
+    expect(slashCAbc).not.toContain('^A');
+
+    const slashF = { ...createEmptyBar(0, 4, 4), keySignature: 'F' };
+    slashF.columns[0]!.chordName = 'Dm/F#';
+    slashF.columns[0]!.notes = [note(42, 4, 5), note(50, 4, 3), note(53, 4, 2), note(57, 4, 1)];
+    const { abc: slashFAbc } = transcriptionScore({ bars: [slashF], instrument: 'guitar', capo: 0 });
+    expect(slashFAbc).toContain('^F');
+    expect(slashFAbc).not.toContain('_G');
+
+    const poly = createEmptyBar(0, 4, 4);
+    poly.columns[0]!.chordName = 'Fm over Gb';
+    poly.columns[0]!.notes = [note(42, 4, 5), note(46, 4, 4), note(49, 4, 3), note(53, 4, 2)];
+    const { abc: polyAbc } = transcriptionScore({ bars: [poly], instrument: 'guitar', capo: 0 });
+    expect(polyAbc).toContain('_G');
+    expect(polyAbc).toContain('_B');
+    expect(polyAbc).toContain('_D');
+    expect(polyAbc).not.toContain('^F');
+
+    const bar1 = createEmptyBar(0, 4, 8);
+    bar1.columns[0]!.chordName = 'Bmaj13';
+    bar1.columns[7]!.notes = [note(68, 1, 0)]; // G#4 anticipation
+    const bar2 = createEmptyBar(1, 4, 8);
+    bar2.columns[0]!.chordName = 'Fm9';
+    bar2.columns[0]!.notes = [{ ...note(68, 2, 0), tied: true }]; // tied across barline -> keeps G#
+    bar2.columns[2]!.notes = [note(68, 2, 0)]; // fresh attack under Fm9 -> Ab
+    const { abc: tieAbc } = transcriptionScore({ bars: [bar1, bar2], instrument: 'guitar', capo: 0 });
+    const [b1Abc, b2Abc] = tieAbc.split('|');
+    expect(b1Abc).toContain("^G'");
+    expect(b2Abc).toContain("^G'");
+    expect(b2Abc).toContain("_A'");
+  });
 });
 
 describe('2-voice partitioning and independent voice slicing', () => {

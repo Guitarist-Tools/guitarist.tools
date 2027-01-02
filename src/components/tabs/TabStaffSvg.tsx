@@ -77,7 +77,7 @@ function repeatMark(x: number, direction: number) {
 }
 
 function measure({ bar, staff, geometry, prevBar, nextBarFirstCol }: StaffMeasureProps, start: number, end: number) {
-  const events = tabStaffEvents(bar, staff, geometry);
+  const events = tabStaffEvents(bar, staff, geometry, prevBar);
   const prevBarLastNotes = prevBar ? (measureEvents(prevBar).at(-1)?.notes ?? []) : null;
   // Pre-compute shared accidental X anchor and horizontal lanes per step so
   // Voice 1 and Voice 2 accidentals at the same column never overlap.

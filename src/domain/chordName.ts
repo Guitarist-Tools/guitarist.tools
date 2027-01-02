@@ -112,6 +112,39 @@ export function writtenChordRoot(symbol: string, rootPc: number): string | undef
   return parsed?.pc === rootPc ? parsed.name : undefined;
 }
 
+/** Extract written root, lower polychord root, and slash-bass spellings verified against `spec`. */
+export function writtenChordSpellings(
+  symbol: string,
+  spec: Pick<ChordSpec, 'rootPc' | 'lower' | 'bassPc'>,
+): { root?: string; lowerRoot?: string; bass?: string } {
+  const trimmed = symbol.trim();
+  if (!trimmed || /^(n\.?c\.?|—|-)$/i.test(trimmed)) return {};
+
+  const parseVerifiedBass = (part: string): { body: string; bass?: string } => {
+    const slashIdx = part.lastIndexOf('/');
+    if (slashIdx <= 0) return { body: part };
+    const parsedBass = parsePitchClassPrefix(part.slice(slashIdx + 1));
+    if (!parsedBass || parsedBass.rest.trim() !== '') return { body: part };
+    return {
+      body: part.slice(0, slashIdx),
+      bass: spec.bassPc === parsedBass.pc ? parsedBass.name : undefined,
+    };
+  };
+
+  const overMatch = /^(.+?)\s+over\s+(.+)$/i.exec(trimmed);
+  if (overMatch) {
+    const upperText = overMatch[1]!;
+    const { body: lowerText, bass } = parseVerifiedBass(overMatch[2]!.trim());
+    const root = writtenChordRoot(upperText, spec.rootPc);
+    const lowerRoot = spec.lower ? writtenChordRoot(lowerText, spec.lower.rootPc) : undefined;
+    return { root, lowerRoot, bass };
+  }
+
+  const { body, bass } = parseVerifiedBass(trimmed);
+  const root = writtenChordRoot(body, spec.rootPc);
+  return { root, bass };
+}
+
 function parseExactPitchClass(text: string): number | null {
   const parsed = parsePitchClassPrefix(text);
   if (!parsed || parsed.rest.trim() !== '') return null;

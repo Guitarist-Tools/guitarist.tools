@@ -750,11 +750,15 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
               </div>
             ) : (() => {
               // Sparse imported bars can begin or end with an unprinted rest.
+              const firstColStep = bar.columns[0]!.stepInBar;
+              const lastColStep = bar.columns[bar.columns.length - 1]!.stepInBar;
+              const effectiveStart = loopStartStep !== undefined ? Math.min(loopStartStep, lastColStep) : -1;
+              const effectiveEnd = loopEndStep !== undefined ? Math.max(loopEndStep, firstColStep) : -1;
               return bar.columns.map((col, i) => {
-                const isLoopStart = hasLoopStartHandle && col.stepInBar >= loopStartStep &&
-                  (bar.columns[i - 1]?.stepInBar ?? -1) < loopStartStep;
-                const isLoopEnd = hasLoopEndHandle && col.stepInBar <= loopEndStep &&
-                  (bar.columns[i + 1]?.stepInBar ?? Infinity) > loopEndStep;
+                const isLoopStart = hasLoopStartHandle && loopStartStep !== undefined &&
+                  col.stepInBar >= effectiveStart && (bar.columns[i - 1]?.stepInBar ?? -1) < effectiveStart;
+                const isLoopEnd = hasLoopEndHandle && loopEndStep !== undefined &&
+                  col.stepInBar <= effectiveEnd && (bar.columns[i + 1]?.stepInBar ?? Infinity) > effectiveEnd;
                 return (
                   <div key={`lh-${col.id}`} className={styles.loopHandleSlot}>
                     {isLoopStart && (

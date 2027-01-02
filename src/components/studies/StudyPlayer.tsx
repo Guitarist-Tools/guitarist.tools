@@ -817,7 +817,8 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
   }, [directTab, finishStudyPlayback, looping, patchTabPractice, practiceSettings, practiceTabId, studyPlaying, trackLoopKey, useDirectEngine]);
 
   const handleLoopRangeChange = useCallback((next: TabLoopRange) => {
-    if (tab && isWholeTabLoopRange(tab.bars, next)) {
+    const clamped = tab ? clampTabLoopRange(tab.bars, next, !useDirectEngine) : next;
+    if (!clamped || (tab && isWholeTabLoopRange(tab.bars, clamped))) {
       handleClearLoopRange();
       return;
     }
@@ -827,12 +828,12 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
         loop: true,
         loopRangeByTrack: {
           ...(practiceSettings?.loopRangeByTrack ?? {}),
-          [trackLoopKey]: next,
+          [trackLoopKey]: clamped,
         },
       });
     } else {
       setLoop(true);
-      setSessionLoopRange(next);
+      setSessionLoopRange(clamped);
     }
     if (useDirectEngine) {
       directTab.applyLoopChange(true, next);
@@ -1625,6 +1626,7 @@ function StudyTransport({ controlsRef, study: source, bpm, workoutContext, previ
           subscribeCursor={useDirectEngine ? directTab.subscribeCursor : undefined}
           loopEnabled={looping}
           loopRange={visibleLoopRange}
+          wholeBarLoop={!useDirectEngine}
           isPlaying={running}
           readerScrollRef={practiceTabId ? readerScrollRef : undefined}
           headerTools={notes}

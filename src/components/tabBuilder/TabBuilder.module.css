@@ -1559,6 +1559,12 @@
     .loopHandle::before {
       inset-block: -14px;
       inset-inline: -16px;
+      clip-path: polygon(
+        0 0, 100% 0, 100% 24px, calc(50% + 5px) 24px,
+        calc(50% + 5px) calc(100% - 24px), 100% calc(100% - 24px),
+        100% 100%, 0 100%, 0 calc(100% - 24px), calc(50% - 5px) calc(100% - 24px),
+        calc(50% - 5px) 24px, 0 24px
+      );
     }
 
     .loopHandleStart {

@@ -77,6 +77,21 @@ describe('staff rows aligned to TAB', () => {
     expect(events.flatMap(e => e.heads.map(h => h.accidental))).toEqual(['_', '_', '_']);
     expect(events.find(e => e.step === 7)!.heads[0]!.y).toEqual(target.y);
     expect(target.accidental).toBe('_');
+
+    // Anticipation tied from Bmaj13 (G#) into Fm9 keeps G# staff position while a fresh attack spells Ab.
+    const bm = createEmptyBar(0, 4, 8);
+    bm.columns[0]!.chordName = 'Bmaj13';
+    bm.columns[7]!.notes = [{ stringIndex: 0, fret: 16, midiNote: 68, durationSteps: 1 }];
+    const fm = createEmptyBar(1, 4, 8);
+    fm.columns[0]!.chordName = 'Fm9';
+    fm.columns[0]!.notes = [{ stringIndex: 0, fret: 16, midiNote: 68, durationSteps: 2, tied: true }];
+    fm.columns[2]!.notes = [{ stringIndex: 0, fret: 16, midiNote: 68, durationSteps: 2 }];
+    const fmStaff = score([bm, fm])[0]!.staff!;
+    const fmEvents = tabStaffEvents(fm, fmStaff, undefined, bm);
+    expect(fmEvents[0]!.heads[0]!.y / STAFF_STEP).toBe(-5); // G5
+    expect(fmEvents[0]!.heads[0]!.accidental).toBe('^');
+    expect(fmEvents[1]!.heads[0]!.y / STAFF_STEP).toBe(-6); // A5
+    expect(fmEvents[1]!.heads[0]!.accidental).toBe('_');
   });
 
   it('separates chromatic neighbors within a chord and cancels a later accidental', () => {

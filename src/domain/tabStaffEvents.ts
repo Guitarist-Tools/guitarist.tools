@@ -1,7 +1,13 @@
 import type { TabBar, TabNote } from './tabModel';
 import type { BarColumnGeometry, TabStaffLayout } from './tabSheetLayout';
 import { STAFF_STEP, staffPitchY } from './tabStaffLayout';
-import { measureEvents, measureVoiceEvents, pitchWriter, type ScoreEvent } from './transcriptionScore';
+import {
+  finalBarSoundingSpellings,
+  measureEvents,
+  measureVoiceEvents,
+  pitchWriter,
+  type ScoreEvent,
+} from './transcriptionScore';
 
 export interface StaffEvent {
   x: number;
@@ -138,13 +144,21 @@ export function tabStaffEvents(
   bar: TabBar,
   staff: StaffEventConfig,
   geometry?: BarColumnGeometry,
+  prevBar?: TabBar | null,
 ): StaffEvent[] {
-  const cacheKey = geometry ? undefined : `${staff.key.id}:${staff.capo}:${staff.instrument}`;
+  const hasIncomingTie = Boolean(
+    prevBar &&
+      bar.columns[0]?.stepInBar === 0 &&
+      bar.columns[0].notes.some(n => n.tied && !n.dead),
+  );
+  const cacheKey = !geometry && !hasIncomingTie ? `${staff.key.id}:${staff.capo}:${staff.instrument}` : undefined;
   if (cacheKey) {
     const cached = unzoomedStaffEventsCache.get(bar)?.get(cacheKey);
     if (cached) return cached as StaffEvent[];
   }
-  const pitch = pitchWriter(staff.key, staff.capo, bar);
+  const prevTiedSpellings =
+    hasIncomingTie && prevBar ? finalBarSoundingSpellings(prevBar, staff.key, staff.capo) : undefined;
+  const pitch = pitchWriter(staff.key, staff.capo, bar, prevTiedSpellings);
   const beats = bar.beats ?? 4;
   const group = (bar.beatType ?? 4) < 8 || beats <= 3 ? 1 : beats % 3 === 0 ? 3 : 2;
   const width = geometry ? geometry.widths.reduce((sum, w) => sum + w, 0) / staff.zoom : 160;

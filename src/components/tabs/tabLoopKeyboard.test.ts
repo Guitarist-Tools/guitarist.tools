@@ -99,4 +99,30 @@ describe('tabLoopKeyboard', () => {
       startBar: 3, startStep: 0, endBar: 3, endStep: 11,
     });
   });
+
+  it('steps by whole bars in hybrid mode and keeps sparse intermediate end handles inside their bar', () => {
+    const bars: TabBar[] = [
+      { index: 0, beats: 4, beatType: 4, stepsPerBar: 8, columns: [{ id: 'a0', barIndex: 0, stepInBar: 0, notes: [] }] },
+      { index: 1, beats: 4, beatType: 4, stepsPerBar: 8, columns: [{ id: 'b0', barIndex: 1, stepInBar: 0, notes: [] }] },
+      { index: 2, beats: 4, beatType: 4, stepsPerBar: 8, columns: [{ id: 'c0', barIndex: 2, stepInBar: 0, notes: [] }] },
+    ];
+    const whole = createWholeTabLoopRange(bars)!;
+    // Hybrid whole-bar stepping moves start/end strictly by bar boundaries.
+    expect(adjustTabLoopRangeByKey(bars, whole, 'end', 'ArrowLeft', true)).toEqual({
+      startBar: 0, startStep: 0, endBar: 1, endStep: 7,
+    });
+    expect(adjustTabLoopRangeByKey(bars, whole, 'start', 'ArrowRight', true)).toEqual({
+      startBar: 1, startStep: 0, endBar: 2, endStep: 7,
+    });
+    const wholeMetrics = getLoopSliderMetrics(bars, whole, true);
+    expect(wholeMetrics.positions).toHaveLength(3);
+    expect(wholeMetrics.startIdx).toBe(0);
+    expect(wholeMetrics.endIdx).toBe(2);
+
+    // Sparse intermediate bar: full-bar range [bar 1, step 0..7] must not overshoot endIdx into bar 2.
+    const midBar = { startBar: 1, startStep: 0, endBar: 1, endStep: 7 };
+    const midMetrics = getLoopSliderMetrics(bars, midBar);
+    expect(midMetrics.startIdx).toBe(1);
+    expect(midMetrics.endIdx).toBe(1);
+  });
 });

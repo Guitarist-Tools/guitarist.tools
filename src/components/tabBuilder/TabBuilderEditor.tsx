@@ -572,11 +572,25 @@ function TrackEditor({
     [safeBarIdx, safeStep, safeString],
   );
 
+  const prevSyncedPhraseRef = useRef<TabLoopRange | null>(null);
   const safeSelection = useMemo(() => clampTabLoopRange(bars, selection), [bars, selection]);
   // The engine follows written repeats and alternate endings only with a null range.
-  const activeLoopRange = useMemo(
-    () => loopEnabled ? clampTabLoopRange(bars, loopPhrase) : null,
-    [bars, loopEnabled, loopPhrase],
+  const clampedActiveLoop = loopEnabled ? clampTabLoopRange(bars, loopPhrase) : null;
+  const activeStartBar = clampedActiveLoop?.startBar ?? -1;
+  const activeStartStep = clampedActiveLoop?.startStep ?? -1;
+  const activeEndBar = clampedActiveLoop?.endBar ?? -1;
+  const activeEndStep = clampedActiveLoop?.endStep ?? -1;
+  const activeLoopRange = useMemo<TabLoopRange | null>(
+    () =>
+      activeStartBar >= 0
+        ? {
+            startBar: activeStartBar,
+            startStep: activeStartStep,
+            endBar: activeEndBar,
+            endStep: activeEndStep,
+          }
+        : null,
+    [activeStartBar, activeStartStep, activeEndBar, activeEndStep],
   );
   const loopBounds = useMemo(
     () => loopEnabled ? activeLoopRange ?? createWholeTabLoopRange(bars) : null,
@@ -584,10 +598,30 @@ function TrackEditor({
   );
 
   const setPlaybackRange = useCallback((range: TabLoopRange | null, restart = false) => {
-    const phrase = isWholeTabLoopRange(barsRef.current, range) ? null : range;
+    const clamped = clampTabLoopRange(barsRef.current, range);
+    const phrase = isWholeTabLoopRange(barsRef.current, clamped) ? null : clamped;
+    prevSyncedPhraseRef.current = phrase;
     setLoopPhrase(phrase);
-    engineRef.current?.setLoop(true, phrase);
-    if (isPlayingRef.current) return;
+    const engine = engineRef.current;
+    engine?.setLoop(true, phrase);
+    if (isPlayingRef.current) {
+      if (engine && phrase) {
+        syncLiveLoopRangeChange({
+          engine,
+          currentCursor: playCursorRef.current,
+          nextRange: phrase,
+          onResetMatch: () => {
+            matchSessionRef.current.reset();
+            window.queueMicrotask(() => {
+              setMatchMap({});
+              setLoopPass(1);
+            });
+          },
+          onPublishCursor: publishPlayCursor,
+        });
+      }
+      return;
+    }
     if (restart || (phrase && !isPosInLoopRange(playCursorRef.current, phrase))) {
       publishPlayCursor({ bar: phrase?.startBar ?? 0, step: phrase?.startStep ?? 0 });
     }
@@ -802,10 +836,20 @@ function TrackEditor({
     volume,
   ]);
 
-  // When a loop region is updated while playing, jump cleanly into the loop if playhead is outside it
+  // Only re-sync live playback when structural edits (e.g. deleting bars) shrink an active phrase loop.
   useEffect(() => {
+    const prev = prevSyncedPhraseRef.current;
+    prevSyncedPhraseRef.current = activeLoopRange;
     const engine = engineRef.current;
-    if (!engine || !isPlaying || !loopEnabled || !activeLoopRange) return;
+    if (!engine || !isPlayingRef.current || !loopEnabled || !activeLoopRange || !prev) return;
+    if (
+      prev.startBar === activeLoopRange.startBar &&
+      prev.startStep === activeLoopRange.startStep &&
+      prev.endBar === activeLoopRange.endBar &&
+      prev.endStep === activeLoopRange.endStep
+    ) {
+      return;
+    }
     syncLiveLoopRangeChange({
       engine,
       currentCursor: playCursorRef.current,
@@ -819,7 +863,7 @@ function TrackEditor({
       },
       onPublishCursor: publishPlayCursor,
     });
-  }, [activeLoopRange, isPlaying, loopEnabled, publishPlayCursor]);
+  }, [activeLoopRange, loopEnabled, publishPlayCursor]);
 
   const snapshot = useCallback(
     (edit?: BarEdit): ScoreSnapshot => ({
@@ -967,11 +1011,15 @@ function TrackEditor({
     isPlayingRef.current = false;
     setIsPlaying(false);
     setPlayingEffectiveBpm(null);
-    publishPlayCursor({ bar: 0, step: 0 });
+    const stopPos =
+      loopEnabledRef.current && activeLoopRange
+        ? { bar: activeLoopRange.startBar, step: activeLoopRange.startStep }
+        : { bar: 0, step: 0 };
+    publishPlayCursor(stopPos);
     setCountInStatus(null);
     resetMatchingState();
-    setCursor((prev) => ({ ...prev, barIndex: 0, stepInBar: 0 }));
-  }, [publishPlayCursor, resetMatchingState]);
+    setCursor((prev) => ({ ...prev, barIndex: stopPos.bar, stepInBar: stopPos.step }));
+  }, [activeLoopRange, publishPlayCursor, resetMatchingState]);
 
   const handleDuplicateBarAt = useCallback(
     (barIndex: number) => {
@@ -2154,7 +2202,13 @@ function TrackEditor({
       if (key === 'Escape' && (safeSelection || loopEnabledRef.current)) {
         e.preventDefault();
         e.stopPropagation();
+        const fromLoopHandle = Boolean((e.target as HTMLElement | null)?.closest?.('[data-loop-handle]'));
         disableLoop();
+        if (fromLoopHandle && typeof window !== 'undefined') {
+          window.requestAnimationFrame(() => {
+            document.getElementById(canvasId)?.focus({ preventScroll: true });
+          });
+        }
         return;
       }
 
@@ -2414,6 +2468,7 @@ function TrackEditor({
       displayedDuration,
       applyFret,
       bars,
+      canvasId,
       clearSelection,
       disableLoop,
       handleSelectionChange,

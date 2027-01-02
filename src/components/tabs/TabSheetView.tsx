@@ -92,6 +92,8 @@ interface TabSheetViewProps {
   loopRange: TabLoopRange | null;
   /** A full TAB excerpt can still be a selection within a longer song. */
   highlightWholeTabLoop?: boolean;
+  /** When true (hybrid study clock), keyboard loop handles step by whole bars. */
+  wholeBarLoop?: boolean;
   isPlaying: boolean;
   /** Optional scale factor (e.g. 0.75–1.8) for crisp non-stretching tab zooming. */
   zoom?: number;
@@ -579,8 +581,14 @@ const TabMeasureView = memo(function TabMeasureView({
               }
             }
             if (bar.columns.length > 0) {
-              if (hasLoopStartHandle && firstLoopColIdx < 0) firstLoopColIdx = 0;
-              if (hasLoopEndHandle && lastLoopColIdx < 0) lastLoopColIdx = bar.columns.length - 1;
+              const lastColStep = bar.columns[bar.columns.length - 1]!.stepInBar;
+              const firstColStep = bar.columns[0]!.stepInBar;
+              if (hasLoopStartHandle && firstLoopColIdx < 0) {
+                firstLoopColIdx = loopStartStep > lastColStep ? bar.columns.length - 1 : 0;
+              }
+              if (hasLoopEndHandle && lastLoopColIdx < 0) {
+                lastLoopColIdx = loopEndStep >= 0 && loopEndStep < firstColStep ? 0 : bar.columns.length - 1;
+              }
             }
             return bar.columns.map((col, idx) => {
               const isActiveCol = activeStep === col.stepInBar;
@@ -1024,6 +1032,7 @@ export const TabSheetView = memo(function TabSheetView({
   loopEnabled,
   loopRange,
   highlightWholeTabLoop = false,
+  wholeBarLoop = false,
   isPlaying,
   zoom = 1,
   showTopMeta = true,
@@ -2001,7 +2010,7 @@ export const TabSheetView = memo(function TabSheetView({
     (edge: 'start' | 'end', key: string) => {
       const current = loopRangeRef.current;
       if (!loopEnabled || !current) return;
-      const next = adjustTabLoopRangeByKey(barsRef.current, current, edge, key);
+      const next = adjustTabLoopRangeByKey(barsRef.current, current, edge, key, wholeBarLoop);
       if (!next) return;
       pendingHandleFocusRef.current = edge;
       const targetBar = edge === 'start' ? next.startBar : next.endBar;
@@ -2043,12 +2052,12 @@ export const TabSheetView = memo(function TabSheetView({
       }
       onLoopRangeChangeRef.current(next);
     },
-    [loopEnabled, resolveSystemIdxForPos, shouldVirtualize, virtualLayout],
+    [loopEnabled, resolveSystemIdxForPos, shouldVirtualize, virtualLayout, wholeBarLoop],
   );
 
   const loopMetrics = useMemo(
-    () => (visibleLoop ? getLoopSliderMetrics(bars, visibleLoop) : null),
-    [bars, visibleLoop],
+    () => (visibleLoop ? getLoopSliderMetrics(bars, visibleLoop, wholeBarLoop) : null),
+    [bars, visibleLoop, wholeBarLoop],
   );
   const loopSliderMax = loopMetrics ? Math.max(0, loopMetrics.positions.length - 1) : 0;
   const loopStartValue = loopMetrics?.startIdx ?? 0;

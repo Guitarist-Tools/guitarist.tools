@@ -57,8 +57,9 @@ export function staffClefWidth(bars: readonly TabBar[], zoom: number) {
 export function barStaffLeadPaddingPx(
   bar: TabBar,
   staff: Pick<TabStaffLayout, 'key' | 'capo' | 'instrument' | 'zoom'>,
+  prevBar?: TabBar | null,
 ): number {
-  const events = tabStaffEvents(bar, staff);
+  const events = tabStaffEvents(bar, staff, undefined, prevBar);
   const atZero = events.filter(e => e.step === 0 && e.heads.length > 0);
   let leftExtent = 0;
   if (atZero.length > 0) {
@@ -125,8 +126,9 @@ export function layoutStaff(bars: readonly TabBar[], key: TabStaffLayout['key'],
   let top = 41;
   let bottom = 41;
   const config = { key, capo: options.capo, instrument: options.instrument, zoom };
-  for (const bar of bars) {
-    const events = tabStaffEvents(bar, config);
+  for (let barIdx = 0; barIdx < bars.length; barIdx++) {
+    const bar = bars[barIdx]!;
+    const events = tabStaffEvents(bar, config, undefined, barIdx > 0 ? bars[barIdx - 1] : null);
     for (let i = 0; i < events.length; i++) {
       const event = events[i]!;
       for (const head of event.heads) {

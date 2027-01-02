@@ -4342,7 +4342,7 @@ export const en = {
   'tabRevoice.buttonDisabledTitle': "Move cursor onto a chord to revoice it",
   'tabRevoice.dialogAria': "Revoice chord",
   'tabRevoice.pinnedTop': "Top {note}",
-  'tabRevoice.dice': "Dice",
+  'tabRevoice.dice': "Shuffle",
   'tabRevoice.diceTitle': "Select a different playable voicing",
   'tabRevoice.pinMelody': "Pin melody",
   'tabRevoice.rootless': "Rootless",

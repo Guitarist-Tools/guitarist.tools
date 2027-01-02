@@ -4298,7 +4298,7 @@ export const hi: TranslationDictionary = {
   "tabRevoice.buttonDisabledTitle": "रीवॉयस करने के लिए कर्सर को किसी कॉर्ड पर रखें",
   "tabRevoice.dialogAria": "कॉर्ड रीवॉयस करें",
   "tabRevoice.pinnedTop": "शीर्ष {note}",
-  "tabRevoice.dice": "पासा",
+  "tabRevoice.dice": "शफ़ल",
   "tabRevoice.diceTitle": "एक अलग बजाने योग्य वॉयसिंग चुनें",
   "tabRevoice.pinMelody": "मेलोडी पिन करें",
   "tabRevoice.rootless": "रूटलेस",

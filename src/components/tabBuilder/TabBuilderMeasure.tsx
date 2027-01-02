@@ -542,6 +542,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
               staff={staff}
               geometry={barColGeom}
               prevBar={prevBar}
+              {...tieNeighbors}
               nextBarFirstCol={nextBarFirstCol}
               isLastBar={isLastBar}
               leadPadPx={leadPadPx}

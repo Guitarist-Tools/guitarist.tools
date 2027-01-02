@@ -298,4 +298,29 @@ describe('tabArticulationGeometry', () => {
     expect(inGeom.ties).toHaveLength(1);
     expect(inGeom.ties[0]!.key).toContain('tie-in-');
   });
+
+  it('clamps wide chord badge centers within measure bounds including leading staff pad', () => {
+    const [bar] = structuredBarsToTabBars([
+      {
+        barNumber: 1,
+        steps: 8,
+        notes: [
+          { s: 2, f: 5, t: 0, d: 4 },
+          { s: 2, f: 7, t: 7, d: 1 },
+        ],
+      },
+    ]);
+    bar!.columns[0]!.chordName = 'Ebmaj13';
+    bar!.columns[7]!.chordName = 'Gmaj13';
+
+    const geom = computeBarArticulationGeometry(bar!, 180, 15.2, 1, undefined, {
+      horizontalPaddingPx: 4,
+      leadingPaddingPx: 12,
+    });
+    expect(geom.badges).toHaveLength(2);
+    const leftChord = geom.badges[0]!;
+    const rightChord = geom.badges[1]!;
+    expect(leftChord.x).toBeGreaterThanOrEqual(-6 + 10);
+    expect(rightChord.x).toBeLessThanOrEqual(180 - 20);
+  });
 });

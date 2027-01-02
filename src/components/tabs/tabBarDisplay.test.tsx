@@ -13,6 +13,7 @@ import { PracticeContext, type PracticeContextValue } from '../../state/practice
 import { createInitialPracticeData } from '../../state/storage';
 import { CompactTab } from '../studies/CompactTab';
 import { TabBuilderCanvas } from '../tabBuilder/TabBuilderCanvas';
+import { TabArticulationOverlay } from './TabArticulationOverlay';
 import { TabPlayer } from './TabPlayer';
 import { TabSheetView } from './TabSheetView';
 
@@ -247,5 +248,72 @@ describe('offset barNumber consistency across tab sheet, loop handles, player, a
     expect(html).toContain('· ♩=112');
     expect(html).toContain('aria-label="Bar 60" aria-description="3/8"');
     expect(html).toContain('aria-label="Bar 62" aria-description="4/4"');
+  });
+
+  it('renders engraved chord symbols at 12.5px scaled cleanly by zoom', () => {
+    const bar = createEmptyBar(0, 4, 8);
+    bar.columns[0]!.chordName = 'Ebmaj7';
+    bar.columns[0]!.notes = [{ stringIndex: 0, fret: 7, midiNote: 71, durationSteps: 8 }];
+
+    const html1 = renderToStaticMarkup(
+      createElement(TabArticulationOverlay, {
+        bar,
+        measureWidthPx: 200,
+        horizontalPaddingPx: 4,
+        rowHeightPx: 15.2,
+        stringCount: 6,
+        zoom: 1,
+      }),
+    );
+    const html15 = renderToStaticMarkup(
+      createElement(TabArticulationOverlay, {
+        bar,
+        measureWidthPx: 300,
+        horizontalPaddingPx: 4,
+        rowHeightPx: 15.2 * 1.5,
+        stringCount: 6,
+        zoom: 1.5,
+      }),
+    );
+
+    expect(html1).toContain('font-size="12.5"');
+    expect(html1).toContain('Ebmaj7');
+    expect(html15).toContain('font-size="18.75"');
+  });
+
+  it('forwards neighbor lead padding props through TabArticulationOverlay for cross-barline TAB ties', () => {
+    const bar0 = createEmptyBar(0, 4, 8);
+    bar0.columns[7]!.notes = [{ stringIndex: 0, fret: 7, midiNote: 71, durationSteps: 1 }];
+    const bar1 = createEmptyBar(1, 4, 8);
+    bar1.columns[0]!.notes = [{ stringIndex: 0, fret: 7, midiNote: 71, durationSteps: 8, tied: true }];
+
+    const withoutPad = renderToStaticMarkup(
+      createElement(TabArticulationOverlay, {
+        bar: bar0,
+        nextBarFirstCol: bar1.columns[0],
+        tieTargetBar: bar1,
+        tieTargetWidthPx: 200,
+        measureWidthPx: 200,
+        horizontalPaddingPx: 4,
+        rowHeightPx: 15.2,
+        stringCount: 6,
+        zoom: 1,
+      }),
+    );
+    const withPad = renderToStaticMarkup(
+      createElement(TabArticulationOverlay, {
+        bar: bar0,
+        nextBarFirstCol: bar1.columns[0],
+        tieTargetBar: bar1,
+        tieTargetWidthPx: 200,
+        tieTargetLeadPadPx: 20,
+        measureWidthPx: 200,
+        horizontalPaddingPx: 4,
+        rowHeightPx: 15.2,
+        stringCount: 6,
+        zoom: 1,
+      }),
+    );
+    expect(withPad).not.toBe(withoutPad);
   });
 });

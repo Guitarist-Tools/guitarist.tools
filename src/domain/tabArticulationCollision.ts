@@ -162,14 +162,14 @@ export function resolveBadgeCollisions(
     return { left: bend.tipX - hw, right: bend.tipX + hw };
   });
 
-  const overlapsBend = (x: number, label: string): boolean => {
-    const hw = estimateTextHalfWidth(label, zoom);
+  const overlapsBend = (x: number, label: string, factor = 3.2): boolean => {
+    const hw = estimateTextHalfWidth(label, zoom, factor);
     const range = { left: x - hw, right: x + hw };
     return bendRanges.some((br) => rangesOverlap(range, br));
   };
 
   const resolvedBadges = badges.map((badge) => {
-    if (badge.kind === 'chord' && overlapsBend(badge.x, badge.label)) {
+    if (badge.kind === 'chord' && overlapsBend(badge.x, badge.label, 3.85)) {
       return { ...badge, y: HEADROOM_LANES.chordElevatedY * zoom };
     }
     if (

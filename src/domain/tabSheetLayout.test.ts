@@ -315,4 +315,103 @@ describe('tabSheetLayout', () => {
     expect(systems[0]!.systemZoom!).toBeGreaterThanOrEqual(0.78);
     expect(systems[0]!.systemZoom!).toBeLessThan(1);
   });
+
+  it('packs Giant Steps-style chord-melody bars adaptively in Both view matching TAB density', () => {
+    const busyBar = (index: number, c1: string, c2: string): TabBar => {
+      const b = makeBar(index, 8, [0, 4, 7], 7, { durationSteps: 3 });
+      b.columns[0]!.chordName = c1;
+      b.columns[4]!.chordName = c2;
+      b.columns[7]!.notes = [{ stringIndex: 0, fret: 7, midiNote: 71, durationSteps: 1 }];
+      return b;
+    };
+    const wholeBar = (index: number, c1: string): TabBar => {
+      const b = makeBar(index, 8, [0], 7, { durationSteps: 8, tied: true });
+      b.columns[0]!.chordName = c1;
+      b.columns[0]!.notes = [
+        { stringIndex: 0, fret: 7, midiNote: 71, durationSteps: 8, tied: true },
+        { stringIndex: 1, fret: 8, midiNote: 67, durationSteps: 8 },
+        { stringIndex: 2, fret: 6, midiNote: 61, durationSteps: 8 },
+      ];
+      return b;
+    };
+
+    const chart = [
+      busyBar(0, 'Bmaj7', 'D13'),
+      busyBar(1, 'Gmaj7', 'Bb13'),
+      wholeBar(2, 'Ebmaj7'),
+      busyBar(3, 'Am9', 'D9'),
+      busyBar(4, 'Gmaj9', 'Bb7'),
+      busyBar(5, 'Ebmaj9', 'F#13'),
+      wholeBar(6, 'Bmaj9'),
+      busyBar(7, 'Fm9', 'Bb9'),
+      wholeBar(8, 'Ebmaj13'),
+      busyBar(9, 'Am11', 'D7'),
+      wholeBar(10, 'Gmaj13'),
+      busyBar(11, 'C#m11', 'F#7'),
+      wholeBar(12, 'Bmaj13'),
+      busyBar(13, 'Fm9', 'Bb9'),
+      wholeBar(14, 'Ebmaj7'),
+      busyBar(15, 'C#m11', 'F#7'),
+    ];
+
+    const bothSystems = packBarsIntoFixedSystems(
+      chart,
+      1640,
+      1,
+      undefined,
+      { scoreView: 'both', capo: 0, instrument: 'guitar' },
+      { fitToContainer: true },
+    );
+
+    expect(bothSystems[0]!.bars).toHaveLength(8);
+    expect(bothSystems[0]!.staff!.clefWidthPx + bothSystems[0]!.barWidths.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(1640);
+    // Whole-note bars stay significantly narrower than 2-chord + beat-4& pickup bars on the same row.
+    const wWhole = bothSystems[0]!.barWidths[2]!;
+    const wBusy = bothSystems[0]!.barWidths[1]!;
+    expect(wWhole).toBeLessThan(wBusy * 0.78);
+  });
+
+  it('expands Staff bars with dense interior chromatic accidentals wider than diatonic bars', () => {
+    const diatonic = makeBar(0, 16, Array.from({ length: 16 }, (_, i) => i), 5);
+    diatonic.columns.forEach((col, i) => {
+      const pcs = [60, 62, 64, 65, 67, 69, 71, 72];
+      col.notes = [{ stringIndex: 0, fret: i % 8, midiNote: pcs[i % pcs.length]!, durationSteps: 1 }];
+    });
+
+    const chromatic = makeBar(1, 16, Array.from({ length: 16 }, (_, i) => i), 6);
+    chromatic.columns.forEach((col, i) => {
+      // Alternate F#4, C#4, G#4 (multiple interior accidental lanes on every step > 0)
+      col.notes = [
+        { stringIndex: 0, fret: 2, midiNote: i % 2 === 0 ? 66 : 65, durationSteps: 1 },
+        { stringIndex: 1, fret: 2, midiNote: i % 2 === 0 ? 61 : 60, durationSteps: 1 },
+        { stringIndex: 2, fret: 1, midiNote: i % 2 === 0 ? 56 : 55, durationSteps: 1 },
+      ];
+    });
+
+    const systems = packBarsIntoFixedSystems(
+      [diatonic, chromatic],
+      900,
+      1,
+      undefined,
+      { scoreView: 'staff', capo: 0, instrument: 'guitar' },
+      { fitToContainer: true },
+    );
+    expect(systems[0]!.barWidths[1]!).toBeGreaterThan(systems[0]!.barWidths[0]!);
+  });
+
+  it('never overflows availableMeasuresWidth on zoomed-out anacrusis rows under fitToContainer', () => {
+    const pickup: TabBar = { ...makeBar(0, 4, [0], 5), anacrusis: true };
+    const body = makeBar(1, 4, [0], 5);
+    const systems = packBarsIntoFixedSystems(
+      [pickup, body],
+      340,
+      0.75,
+      undefined,
+      { scoreView: 'both', capo: 0, instrument: 'guitar', pickupMinWidthPx: 205 },
+      { fitToContainer: true },
+    );
+    for (const sys of systems) {
+      expect(sys.staff!.clefWidthPx + sys.barWidths.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(340);
+    }
+  });
 });

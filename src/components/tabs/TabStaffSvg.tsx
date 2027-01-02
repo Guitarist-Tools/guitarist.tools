@@ -1,8 +1,13 @@
 import glyphs from 'abcjs/src/write/creation/glyphs.js';
 import { memo, type ReactNode } from 'react';
-import { measureInsets, TAB_STAFF_PADDING_PX } from '../../domain/tabSheetLayout';
+import {
+  computeBarColumnGeometry,
+  measureInsets,
+  measureNoteBounds,
+  TAB_STAFF_PADDING_PX,
+} from '../../domain/tabSheetLayout';
 import { signatureCount, STAFF_STEP as step, type TabStaffLayout } from '../../domain/tabStaffLayout';
-import { computeTupletLabelY, tabStaffEvents } from '../../domain/tabStaffEvents';
+import { computeTupletLabelY, tabStaffEvents, type StaffEvent } from '../../domain/tabStaffEvents';
 import { measureEvents } from '../../domain/transcriptionScore';
 import type { StaffMeasureProps } from './TabStaff';
 
@@ -57,15 +62,105 @@ function tie(x1: number, x2: number, y: number, direction: number) {
   return <path d={`M${x1} ${edge} Q${mid} ${arch} ${x2} ${edge} Q${mid} ${arch + 2.6 * direction} ${x1} ${edge}`} />;
 }
 
-// Meet the adjoining half horizontally, even if the stems change direction
-// or the measures have different column widths. Leave the end open on a wrap.
-function barlineTie(head: number, barline: number, y: number, forcedDirection?: number) {
-  const direction = forcedDirection ?? (y > 0 ? 1 : -1);
-  const mid = (head + barline) / 2;
+function placeEventHeads(event: StaffEvent) {
+  const drawX = event.x + (event.xOffset ?? 0);
+  const direction = event.stemUp ? 1 : -1;
+  const dispStep = event.base === 128 ? 14.5 : 9.4;
+  const tieInset = event.base === 128 ? 8 : 5;
+  let displaced = false;
+  const ordered = event.stemUp ? event.heads : [...event.heads].reverse();
+  const placed = ordered.map((head, j) => {
+    displaced = !displaced && j > 0 && Math.abs(head.y - ordered[j - 1]!.y) <= step;
+    return { ...head, cx: displaced ? drawX + direction * dispStep : drawX };
+  });
+  return { drawX, direction, tieInset, placed };
+}
+
+function crossBarTieDirection(y: number, srcEvent?: StaffEvent, dstEvent?: StaffEvent): number {
+  if (srcEvent?.voice === 1 || dstEvent?.voice === 1) return -1;
+  if (srcEvent?.voice === 2 || dstEvent?.voice === 2) return 1;
+  const chordEvent =
+    dstEvent && dstEvent.heads.length > 1
+      ? dstEvent
+      : srcEvent && srcEvent.heads.length > 1
+        ? srcEvent
+        : undefined;
+  if (chordEvent) {
+    return y <= (chordEvent.top + chordEvent.bottom) / 2 ? -1 : 1;
+  }
+  return y > 0 ? 1 : -1;
+}
+
+// Split a single proportional quadratic crescent across the barline so tangent
+// slope and thickness match on both measures. On system wraps, leave an open
+// half-arch with a horizontal tangent at the margin.
+function crossBarTie(
+  head: number,
+  barline: number,
+  y: number,
+  direction: number,
+  side: 'in' | 'out',
+  localSpan: number,
+  otherSpan?: number,
+) {
   const edge = y + 3 * direction;
-  const inner = edge + 4 * direction;
-  const outer = inner + 1.3 * direction;
-  return <path d={`M${head} ${edge} Q${mid} ${inner} ${barline} ${inner} V${outer} Q${mid} ${outer} ${head} ${edge}`} />;
+  const midX = (head + barline) / 2;
+  if (otherSpan === undefined) {
+    const lift = Math.min(6, Math.max(3.2, localSpan * 0.22)) * direction;
+    const inner = edge + lift;
+    const outer = inner + 1.3 * direction;
+    return <path d={`M${head} ${edge} Q${midX} ${inner} ${barline} ${inner} L${barline} ${outer} Q${midX} ${outer} ${head} ${edge} Z`} />;
+  }
+  const left = side === 'out' ? localSpan : otherSpan;
+  const right = side === 'in' ? localSpan : otherSpan;
+  const span = left + right;
+  const t = left / span;
+  const liftMag = Math.min(9.5, Math.max(3.6, span * 0.18));
+  const innerLift = liftMag * direction;
+  const outerLift = (liftMag + 2.6) * direction;
+  const innerJoin = edge + 2 * t * (1 - t) * innerLift;
+  const outerJoin = edge + 2 * t * (1 - t) * outerLift;
+  if (side === 'out') {
+    const innerCtrl = edge + t * innerLift;
+    const outerCtrl = edge + t * outerLift;
+    return <path d={`M${head} ${edge} Q${midX} ${innerCtrl} ${barline} ${innerJoin} L${barline} ${outerJoin} Q${midX} ${outerCtrl} ${head} ${edge} Z`} />;
+  }
+  const overlap = 0.25;
+  const innerSlope = (2 * (1 - 2 * t) * innerLift) / span;
+  const outerSlope = (2 * (1 - 2 * t) * outerLift) / span;
+  const joinX = barline - overlap;
+  const innerJoinAdj = innerJoin - overlap * innerSlope;
+  const outerJoinAdj = outerJoin - overlap * outerSlope;
+  const innerCtrl = edge + (1 - t) * innerLift;
+  const outerCtrl = edge + (1 - t) * outerLift;
+  return <path d={`M${joinX} ${innerJoinAdj} Q${midX} ${innerCtrl} ${head} ${edge} Q${midX} ${outerCtrl} ${joinX} ${outerJoinAdj} Z`} />;
+}
+
+function findMatchingNeighborHead(
+  events: readonly StaffEvent[] | undefined,
+  predicate: (event: StaffEvent, idx: number) => boolean,
+  midiNote: number,
+  stringIndex: number,
+  voice: 1 | 2 | undefined,
+  requireTied: boolean,
+): { event: StaffEvent; cx: number; tieInset: number } | undefined {
+  if (!events) return undefined;
+  let fallback: { event: StaffEvent; cx: number; tieInset: number } | undefined;
+  for (let i = 0; i < events.length; i += 1) {
+    const ev = events[i]!;
+    if (!predicate(ev, i)) continue;
+    if (voice !== undefined && ev.voice !== undefined && ev.voice !== voice) continue;
+    const { placed, tieInset } = placeEventHeads(ev);
+    for (const h of placed) {
+      if (h.note.dead || h.note.midiNote !== midiNote) continue;
+      if (requireTied && !h.note.tied) continue;
+      if (h.note.stringIndex === stringIndex) {
+        return { event: ev, cx: h.cx, tieInset };
+      }
+      fallback ??= { event: ev, cx: h.cx, tieInset };
+    }
+  }
+  return fallback;
 }
 
 function repeatMark(x: number, direction: number) {
@@ -76,9 +171,51 @@ function repeatMark(x: number, direction: number) {
   </g>;
 }
 
-function measure({ bar, staff, geometry, prevBar, nextBarFirstCol }: StaffMeasureProps, start: number, end: number) {
+function measure(
+  {
+    bar,
+    staff,
+    geometry,
+    prevBar,
+    nextBarFirstCol,
+    tieSourceBar,
+    tieSourceWidthPx,
+    tieSourceLeadPadPx,
+    tieTargetBar,
+    tieTargetWidthPx,
+    tieTargetLeadPadPx,
+  }: StaffMeasureProps,
+  start: number,
+  end: number,
+) {
   const events = tabStaffEvents(bar, staff, geometry, prevBar);
   const prevBarLastNotes = prevBar ? (measureEvents(prevBar).at(-1)?.notes ?? []) : null;
+  let sourceEvents: readonly StaffEvent[] | undefined;
+  let sourceEnd = 0;
+  if (tieSourceBar && tieSourceWidthPx !== undefined) {
+    const sourceInsets = measureInsets(tieSourceBar, staff.zoom, tieSourceLeadPadPx ?? 0);
+    const sourceNoteWidthPx = measureNoteBounds(
+      { left: 0, width: tieSourceWidthPx },
+      sourceInsets.leadPadPx,
+      sourceInsets.trailPadPx,
+    ).width;
+    const sourceGeom = computeBarColumnGeometry(tieSourceBar.columns, sourceNoteWidthPx);
+    sourceEvents = tabStaffEvents(tieSourceBar, staff, sourceGeom);
+    sourceEnd = (sourceNoteWidthPx + sourceInsets.trailPadPx + TAB_STAFF_PADDING_PX) / staff.zoom;
+  }
+  let targetEvents: readonly StaffEvent[] | undefined;
+  let targetStart = 0;
+  if (tieTargetBar && tieTargetWidthPx !== undefined) {
+    const targetInsets = measureInsets(tieTargetBar, staff.zoom, tieTargetLeadPadPx ?? 0);
+    const targetNoteWidthPx = measureNoteBounds(
+      { left: 0, width: tieTargetWidthPx },
+      targetInsets.leadPadPx,
+      targetInsets.trailPadPx,
+    ).width;
+    const targetGeom = computeBarColumnGeometry(tieTargetBar.columns, targetNoteWidthPx);
+    targetEvents = tabStaffEvents(tieTargetBar, staff, targetGeom, bar);
+    targetStart = -(targetInsets.leadPadPx + TAB_STAFF_PADDING_PX) / staff.zoom;
+  }
   // Pre-compute shared accidental X anchor and horizontal lanes per step so
   // Voice 1 and Voice 2 accidentals at the same column never overlap.
   const stepSignRows = new Map<number, number[]>();
@@ -120,17 +257,8 @@ function measure({ bar, staff, geometry, prevBar, nextBarFirstCol }: StaffMeasur
     const lastDrawX = last ? last.x + (last.xOffset ?? 0) : 0;
     const level = Math.max(beamLeft, beamRight);
     const signRows = stepSignRows.get(event.step)!;
-    // Seconds use opposite sides of the stem. Work in stem order, so the
-    // outer note stays in its column regardless of the chord's direction.
-    const dispStep = base === 128 ? 14.5 : 9.4;
-    const tieInset = base === 128 ? 8 : 5;
+    const { tieInset, placed } = placeEventHeads(event);
     const nextTieInset = nextInVoice?.base === 128 ? 8 : 5;
-    let displaced = false;
-    const ordered = stemUp ? heads : [...heads].reverse();
-    const placed = ordered.map((head, j) => {
-      displaced = !displaced && j > 0 && Math.abs(head.y - ordered[j - 1]!.y) <= step;
-      return { ...head, cx: displaced ? drawX + direction * dispStep : drawX };
-    });
     const anyRightDisplaced = placed.some(p => p.cx > drawX);
     const accidentalX = stepAccidentalX.get(event.step)!;
     const dotX = drawX + (anyRightDisplaced ? (base === 128 ? 22.5 : 17.4) : base === 128 ? 11 : 8);
@@ -196,8 +324,48 @@ function measure({ bar, staff, geometry, prevBar, nextBarFirstCol }: StaffMeasur
           {dots(event.dots, dotX, y)}
           {held && (nextInVoice
             ? tie(cx + tieInset, nextDrawX - nextTieInset, y, tieDirection)
-            : barlineTie(cx + tieInset, end, y, event.voice ? tieDirection : undefined))}
-          {incomingTie && barlineTie(cx - tieInset, start, y, event.voice ? tieDirection : undefined)}
+            : (() => {
+                const leftSpan = Math.max(2, end - (cx + tieInset));
+                const dst = findMatchingNeighborHead(
+                  targetEvents,
+                  ev => ev.step === 0,
+                  note.midiNote,
+                  note.stringIndex,
+                  event.voice,
+                  true,
+                );
+                const rightSpan = dst ? Math.max(2, (dst.cx - dst.tieInset) - targetStart) : undefined;
+                return crossBarTie(
+                  cx + tieInset,
+                  end,
+                  y,
+                  crossBarTieDirection(y, event, dst?.event),
+                  'out',
+                  leftSpan,
+                  rightSpan,
+                );
+              })())}
+          {incomingTie && (() => {
+            const rightSpan = Math.max(2, (cx - tieInset) - start);
+            const src = findMatchingNeighborHead(
+              sourceEvents,
+              (ev, idx) => idx === sourceEvents!.length - 1 || sourceEvents![idx + 1]?.voice !== ev.voice,
+              note.midiNote,
+              note.stringIndex,
+              event.voice,
+              false,
+            );
+            const leftSpan = src ? Math.max(2, sourceEnd - (src.cx + src.tieInset)) : undefined;
+            return crossBarTie(
+              cx - tieInset,
+              start,
+              y,
+              crossBarTieDirection(y, src?.event, event),
+              'in',
+              rightSpan,
+              leftSpan,
+            );
+          })()}
         </g>;
       })}
       {heads.length > 0 && base < 128 && <>

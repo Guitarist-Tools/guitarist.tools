@@ -523,6 +523,7 @@ const TabMeasureView = memo(function TabMeasureView({
             staff={staff}
             geometry={barGeom}
             prevBar={prevBar}
+            {...tieNeighbors}
             nextBarFirstCol={nextBarFirstCol}
             isLastBar={isLastBarOfSong}
             leadPadPx={leadPadPx}

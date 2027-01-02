@@ -1,4 +1,5 @@
-import { resolveColumnIndexFromRatio } from '../../domain/tabSheetLayout';
+import { needsEndingRow, resolveColumnIndexFromRatio } from '../../domain/tabSheetLayout';
+import type { TabBar } from '../../domain/tabModel';
 import type { VirtualSystemRowMetrics } from '../../domain/tabSheetVirtualization';
 
 export const EDITOR_STUDY_ROW_PX = 28;
@@ -78,7 +79,7 @@ export function getEditorVirtualRowMetrics(
  */
 export function buildVirtualLayoutCacheKey(
   systems: readonly {
-    readonly bars: readonly { readonly index: number }[];
+    readonly bars: readonly Pick<TabBar, 'index' | 'volta' | 'repeatEnd'>[];
     readonly staff?: { readonly heightPx: number };
   }[],
   studyLayout: boolean,
@@ -91,6 +92,7 @@ export function buildVirtualLayoutCacheKey(
   for (let i = 0; i < systems.length; i += 1) {
     const rowBars = systems[i]!.bars;
     key += `|${rowBars[0]?.index ?? -1}:${rowBars.length}`;
+    if (needsEndingRow(rowBars)) key += 'v';
   }
   return key;
 }

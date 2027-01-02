@@ -1323,14 +1323,15 @@
   }
 
   .measureStaff {
+    --tab-string-row: var(--ed-row);
     box-sizing: border-box;
     flex-shrink: 0;
     position: relative;
     display: flex;
     flex-direction: column;
     block-size: calc(var(--string-count, 6) * var(--ed-row));
-    padding-inline-start: calc(0.12rem + var(--staff-lead, 0px));
-    padding-inline-end: 0.12rem;
+    padding-inline-start: calc(4px + var(--staff-lead, 0px));
+    padding-inline-end: calc(4px + var(--staff-trail, 0px));
   }
 
   .interStaffArtGap {
@@ -1340,19 +1341,19 @@
   }
 
   .measureStaff[data-score-view='staff'] {
-    block-size: var(--notation-height);
+    block-size: var(--notation-height, 0px);
   }
 
   .measureStaff[data-score-view='both'] {
-    block-size: calc(var(--notation-height) + var(--tab-art-gap, 0px) + var(--string-count, 6) * var(--ed-row));
+    block-size: calc(var(--notation-height, 0px) + var(--tab-art-gap, 0px) + var(--string-count, 6) * var(--ed-row));
   }
 
   .staffCells {
     position: absolute;
-    inset-inline-start: calc(0.12rem + var(--staff-lead, 0px));
-    inset-inline-end: 0.12rem;
+    inset-inline-start: calc(4px + var(--staff-lead, 0px));
+    inset-inline-end: calc(4px + var(--staff-trail, 0px));
     inset-block-start: 0;
-    block-size: var(--notation-height);
+    block-size: var(--notation-height, 0px);
     display: grid;
     z-index: 3;
   }
@@ -1381,14 +1382,12 @@
   }
 
   /* The staff draws its own barlines. Keep these over the strings. */
-  .measureRepeatStart .measureStaff[data-score-view='staff']::before,
   .measureStaff[data-score-view='staff']::after {
     display: none;
   }
 
-  .measureRepeatStart .measureStaff[data-score-view='both']::before,
   .measureStaff[data-score-view='both']::after {
-    inset-block-start: calc(var(--notation-height) + var(--tab-art-gap, 0px) + var(--ed-inset));
+    inset-block-start: calc(var(--notation-height, 0px) + var(--tab-art-gap, 0px) + var(--ed-inset));
   }
 
   .measureStaff::after {
@@ -1409,44 +1408,15 @@
     border-inline-end: 2.5px solid var(--tab-ink);
   }
 
-  .measureRepeatStart .measureStaff::before {
-    content: '';
-    position: absolute;
-    inset-inline-start: 0;
-    inset-block: var(--ed-inset);
-    inline-size: 5px;
-    background: transparent;
-    border-inline-start: 2.5px solid var(--tab-ink);
-    border-inline-end: 1.25px solid var(--tab-line);
-    box-shadow: 4px 0 0 -1px transparent;
-    pointer-events: none;
-    z-index: 3;
-  }
-
   .measureRepeatEnd .measureStaff::after {
-    inline-size: 5px;
-    background: transparent;
-    border-inline-start: 1.25px solid var(--tab-line);
-    border-inline-end: 2.5px solid var(--tab-ink);
-  }
-
-  .measureRepeatBadge {
-    margin-inline-start: auto;
-    padding: 0.05rem 0.26rem;
-    border-radius: 3px;
-    background: color-mix(in oklab, var(--tab-ink) 12%, transparent);
-    color: var(--tab-ink);
-    font-size: 0.6rem;
-    font-weight: var(--weight-bold);
-    line-height: 1;
-    flex-shrink: 0;
+    display: none;
   }
 
   .colOverlayGrid {
     position: absolute;
     inset-block: var(--ed-inset);
-    inset-inline-start: calc(0.12rem + var(--staff-lead, 0px));
-    inset-inline-end: 0.12rem;
+    inset-inline-start: calc(4px + var(--staff-lead, 0px));
+    inset-inline-end: calc(4px + var(--staff-trail, 0px));
     display: grid;
     pointer-events: none;
     z-index: 1;
@@ -1489,8 +1459,8 @@
   .loopHandlesOverlay {
     position: absolute;
     inset-block: var(--ed-inset);
-    inset-inline-start: calc(0.12rem + var(--staff-lead, 0px));
-    inset-inline-end: 0.12rem;
+    inset-inline-start: calc(4px + var(--staff-lead, 0px));
+    inset-inline-end: calc(4px + var(--staff-trail, 0px));
     display: grid;
     pointer-events: none;
     z-index: 6;
@@ -1614,8 +1584,8 @@
   .stringRow::before {
     content: '';
     position: absolute;
-    inset-inline-start: calc(-0.12rem - var(--staff-lead, 0px));
-    inset-inline-end: -0.12rem;
+    inset-inline-start: calc(-4px - var(--staff-lead, 0px));
+    inset-inline-end: calc(-4px - var(--staff-trail, 0px));
     inset-block-start: 50%;
     block-size: 0;
     border-block-start: 1px solid var(--tab-line);
@@ -1715,8 +1685,8 @@
     display: flex;
     flex-direction: column;
     gap: 0.06rem;
-    padding-inline-start: calc(0.12rem + var(--staff-lead, 0px));
-    padding-inline-end: 0.12rem;
+    padding-inline-start: calc(4px + var(--staff-lead, 0px));
+    padding-inline-end: calc(4px + var(--staff-trail, 0px));
     min-block-size: calc(22px * var(--tab-zoom, 1));
   }
 
@@ -1875,19 +1845,6 @@
     margin: 0.2rem 0.25rem;
   }
 
-  .measureVoltaBracket {
-    display: inline-flex;
-    align-items: center;
-    padding: 0 0.28rem;
-    margin-inline-start: 0.2rem;
-    border-inline-start: 1.5px solid var(--tab-accent);
-    border-block-start: 1.5px solid var(--tab-accent);
-    color: var(--tab-accent);
-    font-size: 0.6rem;
-    font-weight: var(--weight-bold);
-    line-height: 1.1;
-  }
-
   .letRingRail {
     display: flex;
     align-items: center;
@@ -1974,7 +1931,7 @@
     padding-inline: 12px;
     gap: var(--space-4);
 
-    .systemClef { inline-size: var(--ed-clef); }
+    .systemClef { inline-size: var(--ed-clef, 46px); }
     .tabWordClef, .clefStringLabel, .measureNum { font-size: calc(13px * var(--tab-zoom, 1)); }
     .timeSigStack { font-size: calc(17px * var(--tab-zoom, 1)); }
     .measureSectionBtn, .addBarLabelBtn, .measureTempoBtn { font-size: calc(12px * var(--tab-zoom, 1)); }
@@ -1983,7 +1940,7 @@
 
     .pickGrid {
       display: grid;
-      padding-inline: 2px;
+      padding-inline: calc(4px + var(--staff-lead, 0px)) calc(4px + var(--staff-trail, 0px));
       text-align: center;
       color: var(--tab-ink);
       font-family: var(--font-mono);

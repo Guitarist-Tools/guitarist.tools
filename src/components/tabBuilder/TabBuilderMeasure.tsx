@@ -4,21 +4,24 @@ import type { TabBar, TabColumn, TabNote } from '../../domain/tabModel';
 import type { NoteMatchStatus } from '../../domain/tabMatcher';
 import {
   computeBarColumnGeometry,
+  measureInsets,
+  measureNoteBounds,
+  TAB_STAFF_PADDING_PX,
   resolveColumnIndexFromRatio,
   type TabStaffLayout,
   type TabTieNeighbors,
 } from '../../domain/tabSheetLayout';
 import type { TabCursor } from '../../domain/tabBuilder';
-import { formatNoteFretGlyph } from '../../domain/tabArticulationGeometry';
+import { formatNoteFretGlyph, tabTechniqueSpans } from '../../domain/tabArticulationGeometry';
 import { areStaffLayoutsEqual } from '../../domain/tabStaffLayout';
 import { TabArticulationOverlay } from '../tabs/TabArticulationOverlay';
+import { TabEndingRow, TabRepeatBarlines } from '../tabs/TabRepeats';
 import { TabRhythmSvg } from '../tabs/TabRhythmSvg';
 import { TabStaffMeasure } from '../tabs/TabStaff';
 import { handleTabContextMenu } from './tabContextMenu';
 import styles from './TabBuilder.module.css';
 
 const EDITOR_STAFF_ROW_HEIGHT_PX = 15.2; // matches --ed-row: 0.95rem
-const EDITOR_STAFF_PADDING_X_PX = 2; // matches padding-inline: 0.12rem
 
 interface InlineBarLabelInputProps {
   barNumber: number;
@@ -152,6 +155,8 @@ export interface TabBuilderMeasureProps extends TabTieNeighbors {
   canvasId: string;
   bar: TabBar;
   prevBar: TabBar | null;
+  nextVolta?: number;
+  hasEndingRow: boolean;
   staff?: TabStaffLayout;
   nextBarFirstCol: TabColumn | undefined;
   baseBpm: number;
@@ -208,13 +213,15 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   canvasId,
   bar,
   prevBar,
+  nextVolta,
+  hasEndingRow,
   staff,
   nextBarFirstCol,
   baseBpm,
   stringLabels,
   stringCount,
   barWidthPx,
-  leadPadPx = 0,
+  leadPadPx: staffLead,
   zoom = 1,
   studyRowHeight,
   hasArticulations,
@@ -257,13 +264,11 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   ...tieNeighbors
 }: TabBuilderMeasureProps) {
   const { t } = useI18n();
+  const { leadPadPx, trailPadPx } = measureInsets(bar, zoom, staffLead);
+  const { width: noteWidth } = measureNoteBounds({ left: 0, width: barWidthPx }, leadPadPx, trailPadPx);
   const barColGeom = useMemo(
-    () =>
-      computeBarColumnGeometry(
-        bar.columns,
-        Math.max(1, barWidthPx - EDITOR_STAFF_PADDING_X_PX * 2 - leadPadPx),
-      ),
-    [bar.columns, barWidthPx, leadPadPx],
+    () => computeBarColumnGeometry(bar.columns, noteWidth),
+    [bar.columns, noteWidth],
   );
   const colGrid = useMemo(
     () => ({ gridTemplateColumns: barColGeom.gridTemplateColumns }),
@@ -274,11 +279,8 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
 
   const handleScrubPlayCursor = (e: ReactMouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const innerWidth = Math.max(1, rect.width - EDITOR_STAFF_PADDING_X_PX * 2 - leadPadPx);
-    const ratio = Math.max(
-      0,
-      Math.min(0.9999, (e.clientX - rect.left - EDITOR_STAFF_PADDING_X_PX - leadPadPx) / innerWidth),
-    );
+    const { left, width } = measureNoteBounds(rect, leadPadPx, trailPadPx);
+    const ratio = Math.max(0, Math.min(0.9999, (e.clientX - left) / width));
     const stepInBar =
       colEdges.length > 0
         ? resolveColumnIndexFromRatio(colEdges, ratio)
@@ -286,26 +288,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
     onSeekPlayCursor({ bar: bar.index, step: stepInBar });
   };
 
-  const { pmSpans, letRingSpans } = useMemo(() => {
-    const pm: Array<{ start: number; end: number }> = [];
-    const lr: Array<{ start: number; end: number }> = [];
-    bar.columns.forEach((col, idx) => {
-      const isPm = col.isPalmMuted || col.notes.some((n) => n.technique === 'pm');
-      if (isPm) {
-        const last = pm[pm.length - 1];
-        if (last && idx === last.end + 1) last.end = idx;
-        else pm.push({ start: idx, end: idx });
-      }
-      const isLetRing = col.notes.some((n) => n.letRing);
-      if (isLetRing) {
-        const last = lr[lr.length - 1];
-        if (last && idx === last.end + 1) last.end = idx;
-        else lr.push({ start: idx, end: idx });
-      }
-    });
-    return { pmSpans: pm, letRingSpans: lr };
-  }, [bar.columns]);
-
+  const { pmSpans, letRingSpans } = useMemo(() => tabTechniqueSpans(bar.columns), [bar.columns]);
   const barNum = bar.barNumber ?? bar.index + 1;
   const showTab = staff?.scoreView !== 'staff';
   const cellLabel = (col: TabColumn, stringIndex: number, note?: TabNote) => {
@@ -340,7 +323,10 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
 
   return (
     <div
-      style={leadPadPx > 0 ? ({ '--staff-lead': `${leadPadPx}px` } as CSSProperties) : undefined}
+      style={leadPadPx || trailPadPx ? ({
+        '--staff-lead': `${leadPadPx}px`,
+        '--staff-trail': `${trailPadPx}px`,
+      } as CSSProperties) : undefined}
       className={[
         styles.measure,
         hasLoopStartHandle || hasLoopEndHandle ? styles.measureHasLoopHandle : '',
@@ -348,7 +334,6 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
         bar.doubleBarline ? styles.measureDoubleBarline : '',
         isSelectedBar ? styles.measureSelected : '',
         isInvalidBar ? styles.measureInvalid : '',
-        bar.repeatStart ? styles.measureRepeatStart : '',
         bar.repeatEnd ? styles.measureRepeatEnd : '',
       ]
         .filter(Boolean)
@@ -474,18 +459,6 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           </span>
         )}
 
-        {bar.volta && (
-          <span className={`${styles.measureVoltaBracket} mono-tabular`} title={t('tabMeasure.voltaTitle', { volta: bar.volta })}>
-            {bar.volta}.
-          </span>
-        )}
-
-        {bar.repeatEnd && (
-          <span className={`${styles.measureRepeatBadge} mono-tabular`} title={t('tabMeasure.repeatTitle', { count: bar.repeatEnd })}>
-            {bar.repeatEnd}×
-          </span>
-        )}
-
         {isInvalidBar && (validationBadge || validationMessage) && (
           <button
             type="button"
@@ -506,6 +479,9 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
         )}
       </div>
 
+      {hasEndingRow && (
+        <TabEndingRow bar={bar} previous={prevBar?.volta} next={nextVolta} zoom={zoom} />
+      )}
       {hasArticulations && (
         <div
           className={`${styles.measureArtBand} ${styles.playScrubZone}`}
@@ -531,7 +507,8 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
         data-bar-idx={bar.index}
         data-steps={bar.stepsPerBar}
         data-score-view={staff?.scoreView}
-        data-staff-lead={leadPadPx > 0 ? leadPadPx : undefined}
+        data-staff-lead={leadPadPx || undefined}
+        data-staff-trail={trailPadPx || undefined}
         style={
           staff
             ? ({
@@ -547,6 +524,9 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
             : undefined
         }
       >
+        {showTab && (bar.repeatStart || bar.repeatEnd) && (
+          <TabRepeatBarlines bar={bar} strings={stringLabels.length} zoom={zoom} />
+        )}
         {staff && (
           <>
             <TabStaffMeasure
@@ -608,8 +588,9 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           {...tieNeighbors}
           nextBarFirstCol={nextBarFirstCol}
           measureWidthPx={barWidthPx}
-          horizontalPaddingPx={EDITOR_STAFF_PADDING_X_PX}
+          horizontalPaddingPx={TAB_STAFF_PADDING_PX}
           leadingPaddingPx={leadPadPx}
+          trailingPaddingPx={trailPadPx}
           rowHeightPx={(studyRowHeight ?? EDITOR_STAFF_ROW_HEIGHT_PX) * zoom}
           zoom={(studyRowHeight ? 1.3 : 1) * zoom}
           stringCount={stringCount}
@@ -847,8 +828,9 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           beats={bar.beats}
           beatType={bar.beatType}
           measureWidthPx={barWidthPx}
-          horizontalPaddingPx={EDITOR_STAFF_PADDING_X_PX}
+          horizontalPaddingPx={TAB_STAFF_PADDING_PX}
           leadingPaddingPx={leadPadPx}
+          trailingPaddingPx={trailPadPx}
           zoom={(studyRowHeight ? 1.2 : 1) * zoom}
           showPickStrokes={!studyRowHeight}
           className={styles.rhythmSvg}

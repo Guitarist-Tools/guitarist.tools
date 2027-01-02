@@ -1,0 +1,53 @@
+@layer components {
+  .barline {
+    position: absolute;
+    inset-block-end: calc(var(--tab-string-row, 0.95rem) / 2);
+    block-size: calc((var(--string-count, 6) - 1) * var(--tab-string-row, 0.95rem));
+    inset-inline-start: 0;
+    pointer-events: none;
+    color: var(--tab-ink);
+    z-index: 4;
+  }
+
+  .barline[data-repeat-barline='end'] {
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+    transform: scaleX(-1);
+  }
+
+  .endingRow {
+    flex-shrink: 0;
+    position: relative;
+    color: var(--tab-ink);
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: calc(14px * var(--tab-zoom, 1));
+    font-weight: var(--weight-bold);
+    line-height: 1;
+  }
+
+  .volta {
+    position: absolute;
+    inset: 0;
+    border-block-start: 1px solid currentColor;
+    padding: 0.06em 0.3em 0;
+  }
+
+  .volta[data-volta-start] {
+    border-inline-start: 1px solid currentColor;
+  }
+
+  .volta[data-volta-end] {
+    inset-inline-end: 0.25em;
+  }
+
+  .volta[data-closed] {
+    border-inline-end: 1px solid currentColor;
+  }
+
+  .count {
+    position: absolute;
+    inset-inline-end: 0.75em;
+    inset-block-end: 0.1em;
+    font-size: 0.9em;
+  }
+}

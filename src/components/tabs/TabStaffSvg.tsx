@@ -1,5 +1,6 @@
 import glyphs from 'abcjs/src/write/creation/glyphs.js';
 import { memo, type ReactNode } from 'react';
+import { measureInsets, TAB_STAFF_PADDING_PX } from '../../domain/tabSheetLayout';
 import { signatureCount, STAFF_STEP as step, type TabStaffLayout } from '../../domain/tabStaffLayout';
 import { barHasIncomingStaffTie, computeTupletLabelY, tabStaffEvents } from '../../domain/tabStaffEvents';
 import type { StaffMeasureProps } from './TabStaff';
@@ -68,8 +69,9 @@ function barlineTie(head: number, barline: number, y: number) {
 
 function repeatMark(x: number, direction: number) {
   return <g>
-    <path stroke="currentColor" strokeWidth="2" d={`M${x} ${-4 * step} v${8 * step}`} />
-    {[-step, step].map(y => <circle key={y} cx={x + direction * 6} cy={y} r={1.4} />)}
+    <path stroke="currentColor" strokeWidth="2.4" d={`M${x + direction * 1.2} ${-4 * step} v${8 * step}`} />
+    <path stroke="currentColor" d={`M${x + direction * 4} ${-4 * step} v${8 * step}`} />
+    {[-step, step].map(y => <circle key={y} cx={x + direction * 7.5} cy={y} r={1.4} />)}
   </g>;
 }
 
@@ -182,24 +184,26 @@ export default memo(function TabStaffSvg(props: StaffMeasureProps | { staff: Tab
   const { staff } = props;
   const isBar = 'bar' in props;
   const leadPx = isBar ? (props.leadPadPx ?? 0) : 0;
+  const trailPx = isBar ? measureInsets(props.bar, staff.zoom).trailPadPx : 0;
   const lead = leadPx / staff.zoom;
+  const trail = trailPx / staff.zoom;
   const width = (isBar ? props.geometry.widths.reduce((sum, w) => sum + w, 0) : staff.clefWidthPx) / staff.zoom;
-  const edge = isBar ? 2 / staff.zoom : 0;
+  const edge = isBar ? TAB_STAFF_PADDING_PX / staff.zoom : 0;
   const start = -lead - edge;
-  const end = width + edge;
+  const end = width + trail + edge;
   const isFinal = isBar && Boolean(props.isLastBar) && !props.bar.repeatEnd;
   return <svg data-tab-staff={isBar ? 'measure' : 'clef'} aria-hidden="true"
-    width={leadPx > 0 ? undefined : '100%'} height={staff.heightPx} fill="currentColor"
-    viewBox={`${-lead} ${-staff.centerY} ${width + lead} ${staff.heightPx / staff.zoom}`} preserveAspectRatio="none"
+    height={staff.heightPx} fill="currentColor"
+    viewBox={`${-lead} ${-staff.centerY} ${width + lead + trail} ${staff.heightPx / staff.zoom}`} preserveAspectRatio="none"
     style={{
       flexShrink: 0, overflow: 'visible', pointerEvents: 'none', color: 'var(--tab-ink)', position: 'relative', zIndex: 2,
       blockSize: staff.heightPx, maxInlineSize: 'none',
-      ...(leadPx > 0 ? { marginInlineStart: -leadPx, inlineSize: `calc(100% + ${leadPx}px)` } : { inlineSize: '100%' }),
+      marginInlineStart: -leadPx, inlineSize: `calc(100% + ${leadPx + trailPx}px)`,
     }}>
     <g fill="none" stroke="currentColor" strokeWidth="0.85" opacity="0.62">
       {[-4,-2,0,2,4].map(i => <path key={i} d={`M${start} ${i * step} H${end}`} />)}
-      {!isFinal && <path d={`M${isBar ? end : 0} ${-4 * step} v${8 * step}`} />}
-      {isBar && (props.bar.doubleBarline || props.bar.repeatEnd || isFinal) &&
+      {!isFinal && !(isBar && props.bar.repeatEnd) && <path d={`M${isBar ? end : 0} ${-4 * step} v${8 * step}`} />}
+      {isBar && !props.bar.repeatEnd && (props.bar.doubleBarline || isFinal) &&
         <path d={`M${end - 3.2} ${-4 * step} v${8 * step}`} />}
     </g>
     {isFinal && <path stroke="currentColor" strokeWidth="2.4" d={`M${end - 0.8} ${-4 * step} v${8 * step}`} />}

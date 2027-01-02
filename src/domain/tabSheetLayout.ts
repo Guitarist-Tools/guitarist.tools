@@ -20,13 +20,14 @@ export const UNIFORM_MEASURE_MIN_WIDTH_PX = 165;
 
 const COMPACT_BAR_PADDING_PX = 8;
 const BASE_COLUMN_UNIT_PX = 13.5;
-const LEGIBLE_COLUMN_UNIT_PX = 14.5;
+const LEGIBLE_COLUMN_UNIT_PX = 17;
 const ADAPTIVE_MIN_BAR_WIDTH_PX = 122;
 const ADAPTIVE_EQUAL_WIDTH_RATIO = 1.25;
 const LAST_ROW_JUSTIFY_THRESHOLD = 0.65;
-const EMPTY_COLUMN_WEIGHT = 0.48;
-const TRAILING_EMPTY_COLUMN_WEIGHT = 0.24;
-const TRAILING_EMPTY_FULL_BAR_WEIGHT = 0.14;
+// A bar's time budget is independent of the number of editable grid subdivisions.
+const BASE_SPACING_UNITS = 16;
+const TIME_WEIGHT = 0.36;
+const FINAL_TIME_WEIGHT = 0.14;
 const SINGLE_DIGIT_COLUMN_WEIGHT = 1.0;
 const DOUBLE_DIGIT_COLUMN_WEIGHT = 1.28;
 const WIDE_GLYPH_COLUMN_WEIGHT = 1.58;
@@ -41,6 +42,34 @@ const MIN_BAR_WIDTH_PX = 76;
 const MIN_SYSTEM_FIT_SCALE = 0.78;
 const MIN_UNSPLIT_FIT_SCALE = 0.52;
 const SLICE_TARGET_FILL = 0.9;
+
+export const REPEAT_BARLINE_PX = 12;
+const REPEAT_CLEARANCE_PX = REPEAT_BARLINE_PX + 4;
+export const ENDING_ROW_PX = 18;
+export const TAB_STAFF_PADDING_PX = 4;
+
+export function needsEndingRow(bars: readonly Pick<TabBar, 'volta' | 'repeatEnd'>[]): boolean {
+  return bars.some(bar => bar.volta || (bar.repeatEnd ?? 0) > 2);
+}
+
+/** Keep the same note area for TAB, staff, rhythm and pointer coordinates. */
+export function measureInsets(bar: TabBar, zoom: number, staffLead = 0) {
+  const repeatWidth = REPEAT_CLEARANCE_PX * zoom;
+  return {
+    leadPadPx: bar.repeatStart ? Math.max(staffLead, repeatWidth) : staffLead,
+    trailPadPx: bar.repeatEnd ? repeatWidth : 0,
+  };
+}
+
+export function measureNoteBounds(
+  rect: { left: number; width: number },
+  leadPadPx: number,
+  trailPadPx: number,
+) {
+  const left = rect.left + TAB_STAFF_PADDING_PX + leadPadPx;
+  const width = Math.max(1, rect.width - 2 * TAB_STAFF_PADDING_PX - leadPadPx - trailPadPx);
+  return { left, width, right: left + width };
+}
 
 export interface TabBarSliceMeta {
   /** Zero-based slice index within the split measure (`0`, `1`, ...). */
@@ -114,10 +143,6 @@ export function tabTieNeighbors({ bars, barWidths }: PackedTabSystem, index: num
 }
 
 function getColumnWeight(col: TabColumn, nextCol?: TabColumn): number {
-  if (col.notes.length === 0) {
-    return (col.restDurationSteps ?? 0) > 0 ? 0.85 : EMPTY_COLUMN_WEIGHT;
-  }
-
   let weight = SINGLE_DIGIT_COLUMN_WEIGHT;
   let hasBend = false;
   let hasBendRelease = false;
@@ -164,48 +189,45 @@ function getColumnWeight(col: TabColumn, nextCol?: TabColumn): number {
   return weight;
 }
 
-/** Computes proportional width weights for every step column in a measure. */
+/**
+ * Reserve space for printed events, then distribute time across every selectable step.
+ * A finer grid divides the same gaps. Dense passages still get a full unit per attack.
+ */
 export function computeBarColumnWeights(columns: readonly TabColumn[]): number[] {
   if (columns.length === 0) return [1];
 
-  let lastEventIdx = -1;
-  let usedDurSteps = 0;
-  for (let i = 0; i < columns.length; i += 1) {
+  const weights = new Array<number>(columns.length).fill(0);
+  let events = 0;
+  let lastEvent = -1;
+  let next: TabColumn | undefined;
+  for (let i = columns.length - 1; i >= 0; i--) {
     const col = columns[i]!;
-    const notes = col.notes;
-    if (notes.length === 0) {
-      if ((col.restDurationSteps ?? 0) > 0) {
-        lastEventIdx = i;
-        usedDurSteps += Math.max(1, col.restDurationSteps ?? 1);
-      }
-      continue;
-    }
-    lastEventIdx = i;
-    let minDur = Infinity;
-    for (let j = 0; j < notes.length; j += 1) {
-      const d = Math.max(1, notes[j]!.durationSteps ?? 1);
-      if (d < minDur) minDur = d;
-    }
-    usedDurSteps += Number.isFinite(minDur) ? minDur : 1;
+    if (!col.notes.length && !col.restDurationSteps && !col.chordName && !col.annotation &&
+        !col.dynamic && !col.hairpin && !col.lyric && !col.pickStroke) continue;
+    const glyph = getColumnWeight(col, next);
+    weights[i] = col.chordName
+      ? Math.max(glyph, (col.chordName.length * 9 + 10) / BASE_COLUMN_UNIT_PX)
+      : glyph;
+    if (lastEvent < 0) lastEvent = i;
+    next = col;
+    events++;
   }
 
-  const trailingEmptyWeight =
-    usedDurSteps >= columns.length ? TRAILING_EMPTY_FULL_BAR_WEIGHT : TRAILING_EMPTY_COLUMN_WEIGHT;
-
-  const weights = new Array<number>(columns.length);
-  for (let i = 0; i < columns.length; i += 1) {
-    if (lastEventIdx >= 0 && i > lastEventIdx && !columns[i]!.chordName) {
-      weights[i] = trailingEmptyWeight;
-    } else {
-      const col = columns[i]!;
-      const weight = getColumnWeight(col, columns[i + 1]);
-      // The chord label is centered over the same column as its fret numbers.
-      weights[i] = col.chordName
-        ? Math.max(weight, (col.chordName.length * 9 + 10) / BASE_COLUMN_UNIT_PX)
-        : weight;
-    }
+  const unitsPerStep = Math.max(BASE_SPACING_UNITS, events) / columns.length;
+  // Keep a regular last pulse evenly spaced. Only condense a long final sustain.
+  const longTail = lastEvent >= 0 && (columns.length - lastEvent) * 8 > columns.length;
+  for (let i = 0; i < columns.length; i++) {
+    const time = longTail && i >= lastEvent ? FINAL_TIME_WEIGHT : TIME_WEIGHT;
+    const ink = weights[i]!;
+    weights[i] = (ink ? ink - time : 0) + unitsPerStep * time;
   }
   return weights;
+}
+
+// Keep fractional subdivisions from tipping an otherwise identical bar over a pixel boundary.
+function barWeight(bar: TabBar) {
+  const total = computeBarColumnWeights(bar.columns).reduce((sum, w) => sum + w, 0);
+  return Number(total.toFixed(6));
 }
 
 /**
@@ -240,7 +262,7 @@ export function computeBarColumnGeometry(
     centers,
     widths,
     normalizedEdges,
-    gridTemplateColumns: weights.map((w) => `minmax(0, ${Number(w.toFixed(2))}fr)`).join(' '),
+    gridTemplateColumns: weights.map((w) => `minmax(0, ${Number(w.toFixed(6))}fr)`).join(' '),
   };
 }
 
@@ -264,8 +286,7 @@ export function resolveColumnIndexFromRatio(
 export function computeCompactMeasureWidthPx(bar: TabBar, zoom = 1): number {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const beats = bar.beats ?? 4;
-  const weights = computeBarColumnWeights(bar.columns);
-  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+  const totalWeight = barWeight(bar);
 
   const minWidth = Math.max(MIN_BAR_WIDTH_PX, Math.round((beats / 4) * MIN_BAR_WIDTH_4_4_PX));
   let baseWidth = Math.max(minWidth, Math.round(totalWeight * BASE_COLUMN_UNIT_PX + COMPACT_BAR_PADDING_PX));
@@ -283,7 +304,7 @@ export function minimumChordMeasureWidth(bars: readonly TabBar[]): number {
   let widest = 0;
   for (const bar of bars) {
     if (!bar.columns.some(col => col.chordName)) continue;
-    const weight = computeBarColumnWeights(bar.columns).reduce((a, b) => a + b, 0);
+    const weight = barWeight(bar);
     widest = Math.max(widest, Math.ceil(weight * BASE_COLUMN_UNIT_PX) + COMPACT_BAR_PADDING_PX);
   }
   return widest;
@@ -319,10 +340,11 @@ export function computeUniformSystemMeasureWidth(
  * Computes the minimum pixel width needed to engrave every fret digit, bend curve,
  * release arrow, and legato slur in a TAB measure without horizontal overlap.
  */
-export function computeMinLegibleBarWidthPx(bar: TabBar, zoom = 1): number {
+export function computeMinLegibleBarWidthPx(bar: TabBar, zoom = 1, unitPx = LEGIBLE_COLUMN_UNIT_PX): number {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-  const totalWeight = computeBarColumnWeights(bar.columns).reduce((acc, w) => acc + w, 0);
-  return Math.ceil((totalWeight * LEGIBLE_COLUMN_UNIT_PX + COMPACT_BAR_PADDING_PX) * safeZoom);
+  const totalWeight = barWeight(bar);
+  const { leadPadPx, trailPadPx } = measureInsets(bar, safeZoom);
+  return Math.ceil((totalWeight * unitPx + COMPACT_BAR_PADDING_PX) * safeZoom + leadPadPx + trailPadPx);
 }
 
 function distributeAdaptiveRowWidths(
@@ -404,7 +426,6 @@ function buildSliceBar(
     section: sliceIndex === 0 ? bar.section : undefined,
     bpm: sliceIndex === 0 ? bar.bpm : undefined,
     repeatStart: sliceIndex === 0 ? bar.repeatStart : undefined,
-    volta: sliceIndex === 0 ? bar.volta : undefined,
     repeatEnd: sliceIndex === sliceCount - 1 ? bar.repeatEnd : undefined,
   };
 }
@@ -586,9 +607,10 @@ function packOversizedTabBar(
   }
 
   const colWeights = computeBarColumnWeights(bar.columns);
+  const { leadPadPx, trailPadPx } = measureInsets(bar, 1);
   const maxWeightPerSlice = Math.max(
     4,
-    (availableMeasuresWidth / MIN_SYSTEM_FIT_SCALE / safeZoom - COMPACT_BAR_PADDING_PX) /
+    (availableMeasuresWidth / MIN_SYSTEM_FIT_SCALE / safeZoom - COMPACT_BAR_PADDING_PX - leadPadPx - trailPadPx) /
       LEGIBLE_COLUMN_UNIT_PX,
   );
   const chunks = partitionBarIntoBeatChunks(bar, colWeights, maxWeightPerSlice);
@@ -640,8 +662,10 @@ function packOversizedTabBar(
 }
 
 function notationWidth(bar: TabBar, zoom: number, leadPadPx = 0) {
-  const weight = computeBarColumnWeights(bar.columns).reduce((sum, w) => sum + w, 0);
-  return Math.ceil(Math.max(bar.anacrusis ? 62 : UNIFORM_MEASURE_MIN_WIDTH_PX, weight * 20 + 8) * zoom) + leadPadPx;
+  const weight = barWeight(bar);
+  const insets = measureInsets(bar, zoom, leadPadPx);
+  return Math.ceil(Math.max(bar.anacrusis ? 62 : UNIFORM_MEASURE_MIN_WIDTH_PX, weight * 20 + 8) * zoom
+    + insets.leadPadPx + insets.trailPadPx);
 }
 
 /**

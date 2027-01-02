@@ -4,6 +4,7 @@ import { computeBarColumnGeometry, packBarsIntoFixedSystems, tabTieNeighbors } f
 import {
   computeBarArticulationGeometry,
   formatBendPitchLabel,
+  tabTechniqueSpans,
 } from './tabArticulationGeometry';
 
 function arc(path: string) {
@@ -13,6 +14,19 @@ function arc(path: string) {
 }
 
 describe('tabArticulationGeometry', () => {
+  it('groups technique markings across blank grid steps until a rest or unmarked attack', () => {
+    const [bar] = structuredBarsToTabBars([{
+      steps: 12,
+      notes: [
+        ...[0, 3, 6, 10].map(t => ({ s: 4, f: 5, t, d: 1, k: 'pm' as const, letRing: true })),
+        { s: 4, f: 7, t: 8, d: 1 },
+      ],
+      rests: [{ t: 4, d: 2 }],
+    }]);
+    const spans = [{ start: 0, end: 3 }, { start: 6, end: 6 }, { start: 10, end: 10 }];
+    expect(tabTechniqueSpans(bar!.columns)).toEqual({ pmSpans: spans, letRingSpans: spans });
+  });
+
   it('formats standard guitar bend pitch intervals concisely', () => {
     expect(formatBendPitchLabel(1)).toBe('½');
     expect(formatBendPitchLabel(2)).toBe('1');

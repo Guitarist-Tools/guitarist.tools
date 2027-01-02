@@ -1,4 +1,4 @@
-import type { PackedTabSystem } from './tabSheetLayout';
+import { ENDING_ROW_PX, needsEndingRow, type PackedTabSystem } from './tabSheetLayout';
 
 const ROOT_REM_PX = 16;
 const META_ROW_REM = 1.0;
@@ -77,6 +77,7 @@ export function estimateSystemRowHeightPx(
   const railCount = (hasPm ? 1 : 0) + (hasLetRing ? 1 : 0);
 
   const metaPx = metrics?.metaRowPx ?? META_ROW_REM * safeZoom * ROOT_REM_PX;
+  const endingPx = needsEndingRow(sys.bars) ? ENDING_ROW_PX * (sys.systemZoom ?? safeZoom) : 0;
   const artBandPx = metrics?.artBandPx ?? ART_BAND_REM * safeZoom * ROOT_REM_PX;
   const artPx = sys.hasArticulations ? artBandPx : 0;
   const tabArtGapPx =
@@ -88,7 +89,7 @@ export function estimateSystemRowHeightPx(
   const railPx = railCount * (metrics?.footerRailExtraPx ?? FOOTER_RAIL_EXTRA_REM * ROOT_REM_PX);
   const lyricPx = hasLyrics ? (metrics?.lyricExtraPx ?? LYRIC_RAIL_EXTRA_REM * ROOT_REM_PX) : 0;
 
-  return Math.round(metaPx + artPx + staffPx + footerBasePx + railPx + lyricPx);
+  return Math.round(metaPx + endingPx + artPx + staffPx + footerBasePx + railPx + lyricPx);
 }
 
 /** Builds prefix-sum vertical offsets for all packed systems using measured overrides when known. */

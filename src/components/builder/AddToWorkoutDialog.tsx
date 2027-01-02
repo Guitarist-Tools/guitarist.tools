@@ -40,6 +40,8 @@ export function AddToWorkoutDialog({ definition, study, items, onClose }: AddToW
     : (single.study ?? single.definition)!.title;
   const singleId = !isBatch ? (single.study?.id ?? single.definition?.id) : undefined;
   const [name, setName] = useState(isBatch ? t('builder.newRoutineName') : title);
+  const [overrideTempo, setOverrideTempo] = useState(false);
+  const followsStudy = Boolean(single.study) && !overrideTempo;
   const defaults = single.study
     ? { ...WIDGET_META_MAP.study, defaultBpm: single.study.bpm }
     : single.definition
@@ -76,11 +78,11 @@ export function AddToWorkoutDialog({ definition, study, items, onClose }: AddToW
             const timing = isBatch
               ? undefined
               : {
-                  defaultBpm: Number(fields.get('tempo')),
+                  defaultBpm: item.study && !overrideTempo ? item.study.bpm : Number(fields.get('tempo')),
                   durationMin: Number(fields.get('duration')),
                 };
             const block = item.study
-              ? createStudyBlock(item.study, timing)
+              ? createStudyBlock(item.study, { ...timing, useBlockTempo: overrideTempo })
               : createLinkedBlock(item.definition!, timing);
             return { ...block, updatedAt: now };
           });
@@ -129,11 +131,28 @@ export function AddToWorkoutDialog({ definition, study, items, onClose }: AddToW
             </label>
             <label className={styles.field}>
               <span>{t('builder.tempo')}</span>
-              <input name="tempo" type="number" min={single.study ? 20 : 30} max={single.study ? 400 : 300} defaultValue={defaults.defaultBpm} required />
+              <input
+                key={followsStudy ? 'exercise' : 'custom'}
+                name="tempo"
+                type="number"
+                min={single.study ? 20 : 30}
+                max={single.study ? 400 : 300}
+                defaultValue={defaults.defaultBpm}
+                disabled={followsStudy}
+                required={!followsStudy}
+              />
             </label>
           </div>
         )}
-        <p className={styles.sectionSub}>{t('builder.linkedHint')}</p>
+        {!isBatch && single.study && (
+          <label className={styles.checkboxLabel}>
+            <input type="checkbox" checked={overrideTempo} onChange={(event) => setOverrideTempo(event.target.checked)} />
+            <span>{t('builder.overrideExerciseTempo')}</span>
+          </label>
+        )}
+        <p className={styles.sectionSub}>
+          {t(list.some(item => item.study) ? 'builder.linkedStudyHint' : 'builder.linkedHint')}
+        </p>
       </form>
     </ModalDialog>
   );

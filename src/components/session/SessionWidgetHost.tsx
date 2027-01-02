@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { formatBendStringFilterKey } from '../../domain/bending';
 import { getExerciseStats } from '../../domain/progress';
@@ -11,7 +11,7 @@ import {
   type TabWidgetConfig,
 } from '../../domain/routineWidgets';
 import { tabFromDocument, tabReaderStudy } from '../../domain/studyTab';
-import { resolveWorkoutStudy } from '../../domain/studyWorkouts';
+import { resolveWorkoutStudy, studyTempoMode } from '../../domain/studyWorkouts';
 import { getDocumentTracks } from '../../domain/tabTracks';
 import type { Subdivision, WorkoutBlock } from '../../domain/types';
 import { ExerciseIdentity, type ExerciseActivityIdentity, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
@@ -33,6 +33,7 @@ import { Card } from '../ui/Primitives';
 import { SessionBpmTrendCard } from './SessionBpmTrendCard';
 import { filterBoilerplateSessionBlock, sessionBlockText } from './sessionBlockText';
 import { SessionSongWidget } from './SessionSongWidget';
+import { SessionStudies } from './sessionStudies';
 
 interface SessionWidgetHostProps {
   readonly block: WorkoutBlock;
@@ -153,8 +154,12 @@ function StudySessionWidget({
 }: SessionWidgetHostProps) {
   const { data } = usePractice();
   const { t } = useI18n();
-  const study = useMemo(() => block.widget?.type === 'study'
+  const session = useContext(SessionStudies);
+  // The running player keeps its original revision and clock even after a save.
+  const [savedOnEntry] = useState(() => block.libraryExerciseId ? session?.saved[block.libraryExerciseId] : undefined);
+  const pinned = useMemo(() => block.widget?.type === 'study'
     ? resolveWorkoutStudy(block.widget, data.studies ?? [], t) : undefined, [block.widget, data.studies, t]);
+  const study = savedOnEntry ?? pinned;
   const controlsRef = useRef<StudyPlayerControls>(null);
   const runningRef = useRef(false);
   const onPlayingChangeRef = useRef(onPlayingChange);
@@ -185,13 +190,16 @@ function StudySessionWidget({
       description={sessionBlockText(block).description} />}
     <Card>{t(data.studies ? 'exercises.library.none' : 'common.loading')}</Card>
   </>;
+  const linked = block.libraryExerciseId === study.id;
+  const customTempo = !linked || studyTempoMode(block, pinned ?? study) === 'custom';
   return (
     <StudyPlayer
       controlsRef={controlsRef}
       study={study}
-      bpm={block.defaultBpm}
+      bpm={customTempo ? block.defaultBpm : undefined}
+      onExerciseSaved={linked ? session?.remember : undefined}
       workoutContext={workoutContext}
-      showNotes={block.libraryExerciseId === study.id}
+      showNotes={linked}
       onRunningChange={handleRunningChange}
     />
   );

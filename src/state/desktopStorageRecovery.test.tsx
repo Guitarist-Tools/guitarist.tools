@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChordSequence } from '../domain/chordSequence';
+import { createBlankRoutine, createStudyBlock } from '../domain/linkedWorkouts';
 import { deleteStudy, newStudy, reviseStudy } from '../domain/studies';
 import { DEFAULT_GUITAR_TUNING_CONFIG } from '../domain/tuning';
 import { createInitialPracticeData, loadPracticeData } from './storage';
@@ -642,6 +643,33 @@ describe('Batch 7 Desktop storage reload, corruption recovery & sync guards', ()
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('rejects a stale session save and refreshes a Builder draft after an exercise edit', async () => {
+    const base = { ...newStudy('guitar'), title: 'Warmup' };
+    const initial = reviseStudy(base);
+    if (initial.value?.kind !== 'study') throw new Error('Missing exercise');
+    const workout = { ...createBlankRoutine('guitar', 'Morning'), blocks: [createStudyBlock(initial.value)] };
+    const newer = reviseStudy({ ...initial.value, bpm: 106 }, [initial]);
+    desktopStorageMocks.readDesktopDocument.mockResolvedValueOnce(JSON.stringify({
+      ...createInitialPracticeData(), studies: [newer, initial], customWorkouts: [workout],
+    }));
+    renderComponent(PracticeProvider, { children: null });
+    await flushMicrotasks();
+    const { upsertCustomWorkout, saveStudies } = currentPractice();
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const stale = reviseStudy({ ...initial.value, click: false }, [newer, initial]);
+      expect(await saveStudies([stale], undefined, initial.revision)).toBe(false);
+      expect(desktopStorageMocks.writeDesktopDocument).not.toHaveBeenCalled();
+      expect(currentPractice().data.studies?.[0]?.revision).toBe(newer.revision);
+    } finally {
+      warning.mockRestore();
+    }
+    upsertCustomWorkout({ ...workout, blocks: [{ ...workout.blocks[0]!, durationMin: 9 }] });
+    expect(currentPractice().data.customWorkouts[0]?.blocks[0]).toMatchObject({
+      durationMin: 9, defaultBpm: 106, widget: { revision: newer.revision, tempoMode: 'exercise' },
+    });
   });
 
   it('clears a personal note only when a custom study deletion succeeds, and retains it for built-in resets', async () => {

@@ -1,6 +1,7 @@
 import { CLAVE_SOUNDS, type MetronomeSound } from '../../domain/types';
 import { useI18n } from '../../i18n/useI18n';
 import { metronomeFrame, metronomeWeight } from './metronomeIcon';
+import { metronomeSoundLabel } from './metronomeSoundLabel';
 import styles from './MetronomeDeck.module.css';
 
 export function MetronomeIcon() {
@@ -22,16 +23,7 @@ interface SoundPickerProps {
 
 export function MetronomeSoundPicker({ value, accentSound, onChange, disabled }: SoundPickerProps) {
   const { t } = useI18n();
-  const labels: Record<MetronomeSound, string> = {
-    woodblock: t('metronome.wood'),
-    synth: t('metronome.click'),
-    cowbell: t('metronome.bell'),
-    'clave-warm': t('metronome.claveWarm'),
-    'clave-low': t('metronome.claveLow'),
-    'clave-african': t('metronome.claveAfrican'),
-    'clave-meinl': 'Meinl',
-  };
-  const option = (sound: MetronomeSound) => <option key={sound} value={sound}>{labels[sound]}</option>;
+  const option = (sound: MetronomeSound) => <option key={sound} value={sound}>{metronomeSoundLabel(sound, t)}</option>;
   const choices = <>
     {option('woodblock')}
     {option('synth')}

@@ -30,6 +30,7 @@ import { MetronomeDeck, type MetronomeTransportSetter } from '../components/metr
 import { SessionBpmTrendCard } from '../components/session/SessionBpmTrendCard';
 import { SessionReferenceCard } from '../components/session/SessionReferenceCard';
 import { SessionWidgetHost } from '../components/session/SessionWidgetHost';
+import { SessionStudies, useSessionStudies } from '../components/session/sessionStudies';
 import { parseAsciiTabToBars, type TabTrack } from '../domain/tabModel';
 import { resolveBlockTabTuning } from '../domain/tuning';
 import { releasePointerFocus } from '../utils/keyboardShortcuts';
@@ -434,6 +435,7 @@ function SessionRunner({
   const { data, recordSession, discardPracticeActivities } = usePractice();
   const { setGuard, guardAction } = useNavigationGuard();
   const wakeLock = useWakeLock({ defaultActive: true });
+  const sessionStudies = useSessionStudies();
 
   const [stepIndex, setStepIndex] = useState(initialStep);
   const [completedIds, setCompletedIds] = useState<Set<string>>(() => new Set());
@@ -808,15 +810,17 @@ function SessionRunner({
         )}
       </header>
 
-      <ActiveBlockRunner
-        key={`${safeStepIndex}:${activeBlock.id}`}
-        block={activeBlock}
-        workoutContext={workoutContext}
-        workoutInstrument={workoutInstrument}
-        isLastStep={safeStepIndex >= workout.blocks.length - 1}
-        onActivityStarted={() => markBlockPracticed(activeBlock.id)}
-        onComplete={handleCompleteAndNext}
-      />
+      <SessionStudies.Provider value={sessionStudies}>
+        <ActiveBlockRunner
+          key={`${safeStepIndex}:${activeBlock.id}`}
+          block={activeBlock}
+          workoutContext={workoutContext}
+          workoutInstrument={workoutInstrument}
+          isLastStep={safeStepIndex >= workout.blocks.length - 1}
+          onActivityStarted={() => markBlockPracticed(activeBlock.id)}
+          onComplete={handleCompleteAndNext}
+        />
+      </SessionStudies.Provider>
       </div>
     </SessionDiscardContext.Provider>
   );

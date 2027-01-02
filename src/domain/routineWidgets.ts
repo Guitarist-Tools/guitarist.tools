@@ -129,6 +129,8 @@ export interface StudyWidgetConfig {
   readonly studyId: string;
   readonly revision: string;
   readonly instrument: InstrumentFamily;
+  /** Older blocks recorded only the BPM of their pinned revision or a local override. */
+  readonly tempoMode?: 'exercise' | 'custom';
 }
 
 export type ExerciseWidgetConfig =

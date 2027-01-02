@@ -44,6 +44,8 @@ test.describe('Advanced displacement', () => {
     await button('Add to workout').click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Saved Routines').selectOption({ label: 'New Routine' });
+    await expect(dialog.getByLabel('Default tempo (BPM)')).toBeDisabled();
+    await dialog.getByRole('checkbox', { name: 'Override exercise tempo' }).check();
     await dialog.getByLabel('Default tempo (BPM)').fill('165');
     await dialog.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(dialog).toHaveCount(0);

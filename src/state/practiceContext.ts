@@ -111,7 +111,7 @@ export interface PracticeContextValue {
   deleteTabSong: (songId: string) => void;
   setTabPractice: (tabId: string, settings: TabPracticeSettings | null, deferSave?: boolean) => void;
   organize: (change: OrganizationChange) => void;
-  saveStudies: (records: StudyLibrary, organization?: OrganizationChange) => Promise<boolean>;
+  saveStudies: (records: StudyLibrary, organization?: OrganizationChange, expectedHead?: string | null) => Promise<boolean>;
   saveExerciseDefinition: (definition: ExerciseDefinition) => void;
   removeExerciseDefinition: (id: string) => void;
   setExerciseNote: (id: string, text: string) => void;

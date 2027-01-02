@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import { HAND_SPAN_PRESETS } from '../domain/handSpan';
+import { resolveWorkspaceMode } from '../domain/modes/specs';
 import type { TabBar } from '../domain/tabModel';
 import { DEFAULT_GUITAR_TUNING_CONFIG } from '../domain/tuning';
 import type { TrackJobRecord } from '../tracks/types';
 import { listCompletedTrackJobs } from '../tracks/tracksApi';
-import { readTabExcerpt, resolveStudioSong, searchLibrary, type McpLibrary } from './library';
+import { getBuilderCatalog, readTabExcerpt, resolveStudioSong, searchLibrary, type McpLibrary } from './library';
 
 const bars: TabBar[] = Array.from({ length: 6 }, (_, index) => ({
   index,
@@ -68,6 +70,17 @@ describe('MCP library', () => {
       job: { id: job.id }, sectionRange: { startTime: 20, endTime: 25 },
     });
     expect(() => searchLibrary(library, { limit: null })).toThrow('limit must be an integer');
+  });
+
+  it('includes handSpan and handSpanReach in getBuilderCatalog', () => {
+    const mode = resolveWorkspaceMode({ instrument: 'guitar', profile: 'advanced' }, DEFAULT_GUITAR_TUNING_CONFIG);
+    const defaultCatalog = getBuilderCatalog(mode, DEFAULT_GUITAR_TUNING_CONFIG);
+    expect(defaultCatalog.handSpan).toBeNull();
+    expect(defaultCatalog.handSpanReach).toBe('1–4 · 5–8 · 7–10 · 12–15');
+
+    const wideCatalog = getBuilderCatalog(mode, DEFAULT_GUITAR_TUNING_CONFIG, HAND_SPAN_PRESETS.wide);
+    expect(wideCatalog.handSpan).toEqual(HAND_SPAN_PRESETS.wide);
+    expect(wideCatalog.handSpanReach).toBe('1–5 · 5–10 · 7–12 · 12–18');
   });
 });
 

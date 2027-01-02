@@ -260,4 +260,31 @@ describe('MCP My Tabs', () => {
     expect('finger' in savedBar.columns[0]!.notes[0]!).toBe(false);
     expect('technique' in savedBar.columns[0]!.notes[0]!).toBe(false);
   });
+
+  it('preserves explicit staff voice (1 | 2) on notes and rejects invalid voice values', async () => {
+    const { tabId } = await run('create_tab', {
+      ...create,
+      requestId: 'two-voice',
+      bars: [{
+        beats: 4,
+        beatType: 4,
+        columns: [{
+          notes: [
+            { stringIndex: 0, fret: 3, durationSteps: 1, voice: 1 },
+            { stringIndex: 4, fret: 3, durationSteps: 2, voice: 2 },
+          ],
+        }, {}],
+      }],
+    });
+    const saved = await run('read_tab', { tabId });
+    expect(saved.bars[0]!.columns[0]!.notes).toMatchObject([
+      { stringIndex: 0, fret: 3, voice: 1 },
+      { stringIndex: 4, fret: 3, voice: 2 },
+    ]);
+    expect(await call('create_tab', {
+      ...create,
+      requestId: 'bad-voice',
+      bars: [{ columns: [{ notes: [{ stringIndex: 0, fret: 3, voice: 3 }] }] }],
+    })).toMatchObject({ ok: false });
+  });
 });

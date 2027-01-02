@@ -563,11 +563,11 @@
     color: var(--text-secondary);
   }
 
-  /* User-placed numbered song markers on the waveform timeline */
+  /* Keep marker controls below the canvas time ruler. */
   .markerAnchor {
     --marker-color: var(--accent-primary);
     position: absolute;
-    inset-block: 0;
+    inset-block: 22px 0;
     inline-size: 0;
     z-index: 3;
     pointer-events: none;
@@ -608,34 +608,27 @@
 
   .markerPin {
     position: absolute;
-    inset-block-start: 2px;
+    inset-block-start: 0;
     inset-inline-start: 0;
     display: inline-flex;
     align-items: flex-start;
+    inline-size: var(--target-size);
+    block-size: var(--target-size);
     padding: 0;
     border: 0;
     background: transparent;
-    color: var(--text-primary);
     cursor: grab;
+    touch-action: none;
     pointer-events: auto;
   }
 
   .markerPinBadge {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    min-block-size: 1.15rem;
-    max-inline-size: 7.5rem;
-    padding: 0 0.35rem;
-    border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
-    border: 1px solid var(--marker-color);
-    background: color-mix(in oklab, var(--marker-color) 20%, var(--surface-panel));
-    color: var(--text-primary);
-    font-size: 0.65rem;
-    font-weight: var(--weight-semibold);
-    line-height: 1.1;
-    white-space: nowrap;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+    display: block;
+    inline-size: 0.75rem;
+    block-size: 1rem;
+    border: 1px solid var(--surface-panel);
+    border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+    background: var(--marker-color);
   }
 
   .markerPinFlipLeft {
@@ -643,29 +636,22 @@
     justify-content: flex-end;
   }
 
-  .markerPinFlipLeft .markerPinBadge {
-    border-radius: var(--radius-xs) 0 0 var(--radius-xs);
-  }
-
   .markerAnchorDragging .markerPin {
     cursor: grabbing;
   }
 
-  .markerAnchorDragging .markerPinBadge {
-    filter: brightness(1.12);
+  .markerAnchor:focus-within {
+    z-index: 6;
   }
 
-  .markerPin:hover:not(:disabled) .markerPinBadge {
-    background: color-mix(in oklab, var(--marker-color) 32%, var(--surface-panel));
+  .markerPin:is(:hover, :focus-visible) .markerPinBadge,
+  .markerAnchorDragging .markerPinBadge {
+    box-shadow: 0 0 0 2px var(--text-primary);
   }
 
   .markerPin:focus-visible {
-    outline: none;
-  }
-
-  .markerPin:focus-visible .markerPinBadge {
-    outline: 2px solid var(--marker-color);
-    outline-offset: 1px;
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
   }
 
   @media (pointer: coarse) {
@@ -675,11 +661,9 @@
     }
   }
 
-  .markerPinLabel {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: var(--weight-medium);
-    color: var(--text-secondary);
+  @media (forced-colors: active) {
+    .markerPinBadge {
+      border-color: ButtonText;
+    }
   }
 }

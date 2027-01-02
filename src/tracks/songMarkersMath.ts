@@ -53,8 +53,8 @@ export const EMPTY_SONG_PRACTICE_MAP: SongPracticeMap = {
   markersLocked: false,
 };
 
-const MAX_MARKERS_PER_SONG = 100;
-const MAX_SECTIONS_PER_SONG = 100;
+export const MAX_MARKERS_PER_SONG = 100;
+export const MAX_SECTIONS_PER_SONG = 100;
 const MAX_LABEL_LEN = 64;
 
 function isValidColor(value: unknown): value is SongMarkerColor {
@@ -226,6 +226,28 @@ export function resolveMarkerPairRange(
   return normalizeTrackLoopRange(lo, hi, duration);
 }
 
+/**
+ * Index loops by their audible start. Dragging one boundary past the other
+ * swaps the start without changing either saved marker ID.
+ */
+export function groupSectionsByStart(
+  markers: readonly SongMarker[], sections: readonly SongSavedSection[],
+): Map<string, SongSavedSection[]> {
+  const times = new Map(markers.map(m => [m.id, m.time]));
+  const groups = new Map<string, SongSavedSection[]>();
+  for (const section of sections) {
+    const { startMarkerId: a, endMarkerId: b } = section;
+    const start = times.get(a);
+    const end = times.get(b);
+    if (start == null || end == null) continue;
+    const first = start <= end ? a : b;
+    const group = groups.get(first) ?? [];
+    group.push(section);
+    groups.set(first, group);
+  }
+  return groups;
+}
+
 /** Resolves a saved section's live loop range from the current marker positions. */
 export function resolveSavedSectionRange(
   markers: readonly SongMarker[],
@@ -291,7 +313,7 @@ export function resolveChainedSectionsRange(
   );
 }
 
-/** Formats a saved section chip label like `Verse · 1 → 2`. */
+/** Include the keyboard range only when both markers have shortcuts. */
 export function formatSavedSectionDisplay(
   numberedMarkers: readonly NumberedSongMarker[],
   section: SongSavedSection,
@@ -300,7 +322,7 @@ export function formatSavedSectionDisplay(
   const startM = numberedMarkers.find((m) => m.id === section.startMarkerId);
   const endM = numberedMarkers.find((m) => m.id === section.endMarkerId);
   const markerSpan =
-    startM && endM
+    startM && endM && startM.number <= 9 && endM.number <= 9
       ? `${Math.min(startM.number, endM.number)} → ${Math.max(startM.number, endM.number)}`
       : null;
   const title = section.name.trim() || (markerSpan ? `${fallback} ${markerSpan}` : fallback);

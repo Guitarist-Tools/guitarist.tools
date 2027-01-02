@@ -1,4 +1,5 @@
 import { useId, useRef } from 'react';
+import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
 import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import {
   formatSpeedRampSummary,
@@ -49,6 +50,7 @@ export function SpeedRampControl({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const isOpen = usePopoverDisclosure({ popoverRef, triggerRef, kind: 'dialog' });
+  useViewportClearanceMaxHeight({ active: isOpen, scrollContainerRef: popoverRef });
   const stepPresets = bounds.unit === 'percent' ? STEP_PRESETS_PERCENT : STEP_PRESETS_BPM;
   const unitSuffix = bounds.unit === 'percent' ? '%' : ' BPM';
   const singularNoun = passNoun === 'loops' ? t('ramp.loop') : t('ramp.bar');
@@ -96,6 +98,7 @@ export function SpeedRampControl({
         <span className="material-symbols-outlined" aria-hidden="true">
           trending_up
         </span>
+        {config.enabled && <span className="sr-only">{t('ramp.label')} </span>}
         <span className="mono-tabular">{buttonSummary}</span>
         {stepProgressTag && (
           <span className={`${styles.progressTag} mono-tabular`}>{stepProgressTag}</span>

@@ -87,6 +87,7 @@ export function createInitialPracticeData(): PracticeData {
       ...DEFAULT_TRACK_STUDIO_PREFS,
       fixedMetronomeByJobId: {},
       syncedTabOffsetByJobId: {},
+      syncedTabPins: {},
       syncedTabKeyByJobId: {},
       syncedTabScoreViewByJobId: {},
       songPracticeByJobId: {},

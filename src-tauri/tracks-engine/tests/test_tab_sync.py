@@ -10,6 +10,8 @@ import soundfile as sf
 
 from app.engines.tab_extractor.tab_sync import (
     SYNC_SR,
+    _bars_in_playback_order,
+    _compute_tab_fingerprint,
     align_beat_synchronous_dtw,
     align_features_with_dtw,
     expand_tab_playback_order,
@@ -21,6 +23,7 @@ from app.engines.tab_extractor.tab_sync import (
 from app.routes.jobs import TabExtractionRequest, TabSyncRequest
 from app.engines.tab_extractor.tab_sync_features import (
     HSMM_SR,
+    align_written_tempo,
     apply_beat_map_overrides,
     extract_multistem_sync_features,
     rescale_beat_grid,
@@ -342,6 +345,123 @@ def test_expand_tab_playback_order_handles_repeats_and_voltas() -> None:
         {"index": 3},
     ]
     assert expand_tab_playback_order(bars) == [0, 1, 0, 2, 3]
+
+
+def test_playback_order_preserves_multi_bar_endings_and_repeated_tempos() -> None:
+    bars = [
+        {"repeatStart": True}, {"bpm": 95}, {"volta": 1}, {"volta": 1, "repeatEnd": 2},
+        {"volta": 2}, {"volta": 2}, {"repeatStart": True}, {"repeatEnd": 2},
+    ]
+    order = expand_tab_playback_order(bars)
+    assert order == [0, 1, 2, 3, 0, 1, 4, 5, 6, 7, 6, 7]
+    played = _bars_in_playback_order(bars, order, 110)
+    assert [b["bpm"] for b in played[:6]] == [110, 95, 95, 95, 110, 95]
+    assert "bpm" not in bars[0]
+    assert expand_tab_playback_order([
+        {}, {"roadmap": "segno"}, {"roadmap": "to-coda"}, {"roadmap": "ds-al-coda"},
+        {}, {"roadmap": "coda"}, {},
+    ]) == [0, 1, 2, 3, 1, 2, 5, 6]
+
+
+@pytest.mark.parametrize("use_grid", [True, False])
+def test_each_played_bar_keeps_a_timing_through_cache_reload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, use_grid: bool,
+) -> None:
+    import librosa
+
+    bars = [
+        {"stepsPerBar": 4, "columns": [{"stepInBar": 0, "notes": [{"midiNote": m, "durationSteps": 4}]}]}
+        for m in (42, 48, 47, 53, 50)
+    ]
+    bars[1]["repeatStart"] = True
+    bars[2].update(volta=1, repeatEnd=2)
+    bars[3]["volta"] = 2
+    order = [0, 1, 2, 1, 3, 4]
+    audio = _synth_guitar_riff([(m, 2.0) for m in (42, 48, 47, 48, 53, 50)])
+    sf.write(tmp_path / "guitar.wav", audio, HSMM_SR)
+    if use_grid:
+        beats = [{"time": i / 2, "is_downbeat": i % 4 == 0} for i in range(25)]
+        (tmp_path / "beat_map.json").write_text(json.dumps({"beats": beats}))
+    else:
+        monkeypatch.setattr(librosa.beat, "beat_track", lambda **_: (0, np.array([])))
+
+    result = sync_tab_to_track_dir(tmp_path, bars)
+    assert result.alignment_mode == ("measure_locked" if use_grid else "chroma_dtw")
+    assert result.tab_bars_count == len(order)
+    assert [t.bar_index for t in result.bars] == order
+    assert [t.start_sec for t in result.bars] == pytest.approx(np.arange(6) * 2, abs=0.12)
+    assert result.bars[-1].end_sec == pytest.approx(12.0, abs=0.08)
+    assert all(a.end_sec == b.start_sec for a, b in zip(result.bars, result.bars[1:]))
+
+    monkeypatch.setattr(librosa, "load", lambda *a, **kw: pytest.fail("expected cache hit"))
+    assert sync_tab_to_track_dir(tmp_path, bars).to_dict() == result.to_dict()
+
+
+def test_sync_fingerprint_covers_interior_repeat_and_same_size_beat_edits() -> None:
+    bars = [{} for _ in range(8)]
+    beats = [{"time": 0.0}, {"time": 0.5}, {"time": 1.0}]
+
+    def fingerprint() -> str:
+        return _compute_tab_fingerprint(bars, 120, "rhythm", beat_map=beats)
+
+    before = fingerprint()
+    bars[2]["repeatStart"] = True
+    after = fingerprint()
+    assert after != before
+    beats[1]["time"] = 0.48
+    assert fingerprint() != after
+
+
+@pytest.mark.parametrize("entry", [0, 0.05, 1.15, 3.3])
+def test_onsets_recover_tempo_with_partial_rest_or_real_lead_in(tmp_path: Path, entry: float) -> None:
+    # One written bar of rest before the first attack. The recording can begin
+    # during this rest, or include additional silence before the score starts.
+    rng = np.random.default_rng(19)
+    bars = [{"stepsPerBar": 16, "columns": []}]
+    y = np.zeros(int((entry + 25) * HSMM_SR), dtype=np.float32)
+    for i in range(12):
+        cols = []
+        for step in [0, *sorted(rng.choice(np.arange(1, 16), 5, replace=False))]:
+            midi = int(rng.integers(43, 61))
+            cols.append({"stepInBar": int(step), "notes": [{"midiNote": midi, "durationSteps": 1}]})
+            start = round((entry + 2 * i + step / 8) * HSMM_SR)
+            tone = _synth_guitar_riff([(midi, 0.12)])
+            y[start:start + len(tone)] = tone * np.linspace(1, 0, len(tone)) ** 2
+        bars.append({"stepsPerBar": 16, "columns": cols})
+    sf.write(tmp_path / "guitar.wav", y, HSMM_SR)
+    beats = [
+        {"time": float(t), "is_downbeat": i % 2 == 0}
+        for i, t in enumerate(np.arange(0.01, len(y) / HSMM_SR, 0.405))
+    ]
+    beat_file = tmp_path / "beat_map.json"
+    beat_file.write_text(json.dumps({"beats": beats}))
+    result = sync_tab_to_track_dir(tmp_path, bars)
+    assert result.alignment_mode == "tempo_onsets"
+    assert result.offset_sec == pytest.approx(max(0, entry - 2), abs=0.05)
+    assert result.bars[0].start_sec == pytest.approx(entry - 2, abs=0.05)
+    assert result.bars[1].start_sec == pytest.approx(entry, abs=0.05)
+    assert result.bars[-1].end_sec == pytest.approx(entry + 24, abs=0.05)
+
+    if entry == 0:
+        assert result.bars[0].end_sec == result.bars[1].start_sec == 0
+    overrides = {"grid": {"pulses": beats}} if entry < 1 else {"overrides": {"offset_ms": 50}}
+    beat_file.write_text(json.dumps({"beats": beats, **overrides}))
+    assert sync_tab_to_track_dir(tmp_path, bars).alignment_mode != "tempo_onsets"
+
+
+def test_written_tempo_rejects_ambiguous_pulses_and_an_opening_only_match() -> None:
+    bars = [
+        {"bpm": 120, "stepsPerBar": 4, "columns": [
+            {"stepInBar": step, "notes": [{"midiNote": 40}]} for step in range(4)
+        ]}
+        for _ in range(12)
+    ]
+    onsets = np.zeros(26 * 40)
+    onsets[3::20] = 1.0
+    feats = {"duration_sec": 26, "fps": 40, "onset_env": onsets}
+    assert align_written_tempo(bars, feats, []) is None
+    onsets[10 * 40:] = 0.0
+    assert align_written_tempo(bars, feats, []) is None
 
 
 def test_measure_anchored_hsmm_locks_exact_measures_and_handles_double_time_beats() -> None:

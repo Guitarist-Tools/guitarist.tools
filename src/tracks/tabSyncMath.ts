@@ -1,3 +1,4 @@
+import { findPlayedBar, pickOccurrence } from './tabTimeline';
 import type { InstrumentFamily } from '../domain/modes/types';
 import type { CustomTabDocument } from '../domain/tabBuilder';
 import type { TabBar, TabTrackRole, UploadedTabSong } from '../domain/tabModel';
@@ -349,29 +350,15 @@ export function resolveSyncedTabCursor(
   const t = currentTimeSec + userOffsetSec;
   const first = timings[0]!;
   const last = timings[timings.length - 1]!;
-  if (t < first.start_sec - 0.04 || t > last.end_sec + 0.15) return null;
+  if (t < first.start_sec - 1e-4 || t >= last.end_sec) return null;
 
-  // Binary search for the rightmost bar with start_sec <= t (+ tiny epsilon for float precision)
-  const searchTime = t + 1e-4;
-  let lo = 0;
-  let hi = timings.length - 1;
-  let matchIdx = 0;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (timings[mid]!.start_sec <= searchTime) {
-      matchIdx = mid;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-
+  const matchIdx = Math.max(0, findPlayedBar(timings, t));
   const timing = timings[matchIdx]!;
-  const bar = bars[timing.bar_index] ?? bars[matchIdx];
+  const bar = bars[timing.bar_index];
   if (!bar) return null;
 
   const stepsPerBar = Math.max(1, bar.stepsPerBar || bar.columns.length || 8);
-  const barDuration = Math.max(0.05, timing.end_sec - timing.start_sec);
+  const barDuration = Math.max(1e-6, timing.end_sec - timing.start_sec);
   const frac = Math.max(0, Math.min(0.9999, (t - timing.start_sec) / barDuration + 1e-4));
   const rawStep = Math.floor(frac * stepsPerBar);
 
@@ -399,19 +386,19 @@ export function resolveSyncedTabPositionToSeconds(
   timings: readonly SyncedBarTiming[],
   bars: readonly TabBar[],
   userOffsetSec = 0,
+  currentTimeSec = 0,
+  duration = Infinity,
 ): number | null {
-  const barArrayIdx = bars.findIndex((b) => b.index === pos.bar);
-  const resolvedIdx = barArrayIdx >= 0 ? barArrayIdx : pos.bar;
-  const bar = bars[resolvedIdx];
-  const timing =
-    timings[resolvedIdx] ??
-    timings.find((entry) => entry.bar_index === resolvedIdx || entry.bar_index === pos.bar);
-  if (!timing || !bar) return null;
-
-  const stepsPerBar = Math.max(1, bar.stepsPerBar || bar.columns.length || 8);
-  const frac = Math.max(0, Math.min(0.999, pos.step / stepsPerBar));
-  const rawSec = timing.start_sec + frac * Math.max(0.05, timing.end_sec - timing.start_sec);
-  return Math.max(0, rawSec - userOffsetSec);
+  const index = bars.findIndex(bar => bar.index === pos.bar);
+  const target = index < 0 ? pos.bar : index;
+  const bar = bars[target];
+  const timing = timings[pickOccurrence(timings, target, currentTimeSec + userOffsetSec, bars)];
+  if (!timing || !bar || timing.end_sec <= userOffsetSec ||
+      timing.start_sec >= duration + userOffsetSec) return null;
+  const steps = Math.max(1, bar.stepsPerBar || bar.columns.length || 8);
+  const frac = Math.max(0, Math.min(0.999, pos.step / steps));
+  const sec = timing.start_sec + frac * (timing.end_sec - timing.start_sec) - userOffsetSec;
+  return sec < duration ? Math.max(0, sec) : null;
 }
 
 /**
@@ -432,7 +419,7 @@ export function resolveTrackLoopToTabLoop(
   const tabStartSec = firstTiming.start_sec - userOffsetSec;
   const tabEndSec = lastTiming.end_sec - userOffsetSec;
 
-  if (trackLoop.endTime <= tabStartSec + 0.01 || trackLoop.startTime >= tabEndSec - 0.01) {
+  if (trackLoop.endTime <= tabStartSec || trackLoop.startTime >= tabEndSec) {
     return null;
   }
 
@@ -455,7 +442,7 @@ export function resolveTrackLoopToTabLoop(
 
   // Song loop `endTime` is exclusive: subtract a small boundary epsilon so a loop ending
   // cleanly on bar N's downbeat closes on bar N-1's final note rather than bleeding into bar N.
-  const endProbeSec = Math.max(clampedStartSec, clampedEndSec - 0.02);
+  const endProbeSec = Math.max(clampedStartSec, clampedEndSec - 0.001);
   const endPos =
     resolveSyncedTabCursor(endProbeSec, timings, bars, userOffsetSec) ?? fallbackEnd;
 
@@ -472,6 +459,7 @@ export function resolveTabLoopToTrackLoop(
   bars: readonly TabBar[],
   songDurationSec: number,
   userOffsetSec = 0,
+  currentTimeSec = 0,
 ): TrackLoopRange | null {
   if (timings.length === 0 || bars.length === 0 || songDurationSec <= 0) return null;
 
@@ -480,23 +468,29 @@ export function resolveTabLoopToTrackLoop(
     { bar: tabLoop.endBar, step: tabLoop.endStep },
   );
 
-  const startRaw = resolveSyncedTabPositionToSeconds(
-    { bar: normalized.startBar, step: normalized.startStep },
-    timings,
-    bars,
-    userOffsetSec,
-  );
-  if (startRaw === null) return null;
-
-  const endBarArrayIdx = bars.findIndex((b) => b.index === normalized.endBar);
-  const resolvedEndIdx = endBarArrayIdx >= 0 ? endBarArrayIdx : normalized.endBar;
-  const endBar = bars[resolvedEndIdx];
-  const endTiming =
-    timings[resolvedEndIdx] ??
-    timings.find(
-      (entry) => entry.bar_index === resolvedEndIdx || entry.bar_index === normalized.endBar,
-    );
-  if (!endBar || !endTiming) return null;
+  const startIdx = bars.findIndex(bar => bar.index === normalized.startBar);
+  const endIdx = bars.findIndex(bar => bar.index === normalized.endBar);
+  const barIndex = startIdx < 0 ? normalized.startBar : startIdx;
+  const endIndex = endIdx < 0 ? normalized.endBar : endIdx;
+  const startBar = bars[barIndex];
+  const endBar = bars[endIndex];
+  const now = currentTimeSec + userOffsetSec;
+  let from = pickOccurrence(timings, barIndex, now, bars);
+  // An explicit ending selects its own pass even if the playhead is on the other one.
+  if (endBar?.volta) {
+    const ending = pickOccurrence(timings, endIndex, now, bars);
+    for (let i = ending; i >= 0; i--) {
+      if (timings[i]!.bar_index === barIndex) {
+        from = i;
+        break;
+      }
+    }
+  }
+  const startTiming = timings[from];
+  const endTiming = timings.find((timing, i) => i >= from && timing.bar_index === endIndex);
+  if (!startBar || !endBar || !startTiming || !endTiming) return null;
+  const startFrac = normalized.startStep / Math.max(1, startBar.stepsPerBar || startBar.columns.length || 8);
+  const startRaw = startTiming.start_sec + startFrac * (startTiming.end_sec - startTiming.start_sec) - userOffsetSec;
 
   const stepsPerBar = Math.max(1, endBar.stepsPerBar || endBar.columns.length || 8);
   let endFrac = 1;
@@ -508,16 +502,12 @@ export function resolveTabLoopToTrackLoop(
     }
   }
 
-  const endBarDur = Math.max(0.05, endTiming.end_sec - endTiming.start_sec);
+  const endBarDur = endTiming.end_sec - endTiming.start_sec;
   const endRaw = Math.max(0, endTiming.start_sec + endFrac * endBarDur - userOffsetSec);
 
   let startTime = Math.max(0, Math.min(songDurationSec, startRaw));
   let endTime = Math.max(0, Math.min(songDurationSec, endRaw));
-  if (endTime < startTime) {
-    const tmp = startTime;
-    startTime = endTime;
-    endTime = tmp;
-  }
+  if (endTime <= startTime) return null;
 
   const minSpan = Math.min(MIN_TRACK_LOOP_SEC, songDurationSec);
   if (endTime - startTime < minSpan) {

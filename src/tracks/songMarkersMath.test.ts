@@ -6,6 +6,7 @@ import {
   deleteSongMarker,
   extendLoopStartOneBarEarlier,
   formatSavedSectionDisplay,
+  groupSectionsByStart,
   moveSongMarker,
   normalizeSongPracticeMap,
   nudgeSongMarkerByBars,
@@ -67,6 +68,18 @@ describe('songMarkersMath', () => {
     const moved = moveSongMarker(r3.markers, r2.created.id, 15.9, duration, beats);
     const updatedRange = resolveSavedSectionRange(moved, saved!.created, duration);
     expect(updatedRange).toEqual({ startTime: 4, endTime: 16 });
+  });
+
+  it('groups overlapping loops by their current earlier marker and only advertises usable shortcuts', () => {
+    const markers = numberSongMarkers(Array.from({ length: 11 }, (_, i) => ({
+      id: 'm-' + i, time: i, label: '', color: 'accent' as const,
+    })));
+    const forward = { id: 'a', name: 'Intro', startMarkerId: 'm-0', endMarkerId: 'm-1' };
+    const reversed = { id: 'b', name: 'Long', startMarkerId: 'm-10', endMarkerId: 'm-0' };
+    const groups = groupSectionsByStart(markers, [forward, reversed]);
+    expect(groups.get('m-0')).toEqual([forward, reversed]);
+    expect(groups.has('m-10')).toBe(false);
+    expect(formatSavedSectionDisplay(markers, reversed).markerSpan).toBeNull();
   });
 
   it('nudges markers by whole bars and deletes dependent sections cleanly', () => {

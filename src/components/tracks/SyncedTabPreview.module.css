@@ -6,6 +6,34 @@
     border-color: var(--border-strong);
   }
 
+  .score,
+  .scoreWithMarkers {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
+  .scoreWithMarkers {
+    grid-template-columns: clamp(13rem, 17cqi, 16rem) minmax(0, 1fr);
+  }
+
+  .sheet {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  @container song-pane (max-width: 60rem) {
+    .scoreWithMarkers {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .scoreWithMarkers > [data-practice-markers] {
+      display: none;
+    }
+  }
+
   .header {
     display: flex;
     flex-wrap: wrap;
@@ -229,14 +257,20 @@
     }
 
     .titleGroup {
-      flex-wrap: nowrap;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: start;
       flex: 1;
       min-inline-size: 0;
       gap: var(--space-1);
     }
 
+    .titleIcon {
+      display: none;
+    }
+
     .heading {
-      white-space: nowrap;
+      overflow-wrap: anywhere;
     }
 
     .actionsRight {
@@ -304,6 +338,63 @@
     .viewportExpanded {
       block-size: min(38rem, 70dvh);
       padding: var(--space-2);
+    }
+  }
+}
+
+@layer components {
+  .tuning {
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+  }
+
+  .timingEditor {
+    display: grid;
+    gap: var(--space-3);
+    font-size: var(--text-sm);
+  }
+
+  .timingInputs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: var(--space-2);
+  }
+
+  .timingInputs label {
+    display: grid;
+    grid-template-rows: 1fr auto;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .timingInputs :is(select, input) {
+    min-inline-size: 0;
+    inline-size: 100%;
+    min-block-size: var(--control-height-md);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .timingRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: var(--space-2);
+    align-items: center;
+    border-block-start: 1px solid var(--border-subtle);
+    padding-block-start: var(--space-2);
+    overflow-wrap: anywhere;
+  }
+
+  .timingStatus {
+    min-block-size: 2lh;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  @media (pointer: coarse) {
+    .timingEditor :is(select, input, button) {
+      min-block-size: var(--touch-target);
+      min-inline-size: var(--touch-target);
     }
   }
 }

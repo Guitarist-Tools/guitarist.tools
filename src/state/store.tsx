@@ -138,6 +138,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       !Number.isFinite(rawData.trackStudio.syncedTabZoom) ||
       !rawData.trackStudio.fixedMetronomeByJobId ||
       !rawData.trackStudio.syncedTabOffsetByJobId ||
+      !rawData.trackStudio.syncedTabPins ||
       !rawData.trackStudio.syncedTabKeyByJobId ||
       !rawData.trackStudio.syncedTabScoreViewByJobId ||
       !rawData.trackStudio.songPracticeByJobId ||

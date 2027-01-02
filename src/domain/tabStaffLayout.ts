@@ -60,26 +60,37 @@ export function barStaffLeadPaddingPx(
   staff: Pick<TabStaffLayout, 'key' | 'capo' | 'instrument' | 'zoom'>,
 ): number {
   const events = tabStaffEvents(bar, staff);
-  const first = events[0];
+  const atZero = events.filter(e => e.step === 0 && e.heads.length > 0);
   let leftExtent = 0;
-  if (first && first.step === 0 && first.heads.length > 0) {
-    const ordered = first.stemUp ? first.heads : [...first.heads].reverse();
-    const wideLeft = !first.stemUp && ordered.some((h, i) => i > 0 && h.y - ordered[i - 1]!.y <= STAFF_STEP);
+  if (atZero.length > 0) {
+    const orderedHeads = atZero.flatMap(e => {
+      const ordered = e.stemUp ? e.heads : [...e.heads].reverse();
+      const wideLeft = !e.stemUp && !(e.xOffset ?? 0) &&
+        ordered.some((h, i) => i > 0 && h.y - ordered[i - 1]!.y <= STAFF_STEP);
+      return ordered.map(h => ({ y: h.y, accidental: h.accidental, base: e.base, wideLeft }));
+    });
+    const laneCandidates = atZero.length > 1
+      ? [...orderedHeads].sort((a, b) => a.y - b.y)
+      : orderedHeads;
     const signRows: number[] = [];
     let maxLane = -1;
-    for (const h of ordered) {
+    let maxBaseOffset = 0;
+    let anyWideLeft = false;
+    for (const h of laneCandidates) {
+      if (h.wideLeft) anyWideLeft = true;
       if (!h.accidental) continue;
       let lane = 0;
       while (lane < signRows.length && Math.abs(h.y - signRows[lane]!) < 6 * STAFF_STEP) lane++;
       signRows[lane] = h.y;
       maxLane = Math.max(maxLane, lane);
+      const baseOffset = h.wideLeft ? (h.base === 128 ? 24.5 : 19.4) : h.base === 128 ? 12 : 10;
+      maxBaseOffset = Math.max(maxBaseOffset, baseOffset);
     }
     if (maxLane >= 0) {
-      const baseOffset = wideLeft ? (first.base === 128 ? 24.5 : 19.4) : first.base === 128 ? 12 : 10;
       // Half accidental width (~4.2) + 2px breathing room left of the glyph.
-      leftExtent = Math.max(leftExtent, baseOffset + maxLane * 7 + 6.2);
-    } else if (wideLeft) {
-      leftExtent = Math.max(leftExtent, (first.base === 128 ? 22 : 15) + 2);
+      leftExtent = Math.max(leftExtent, maxBaseOffset + maxLane * 7 + 6.2);
+    } else if (anyWideLeft) {
+      leftExtent = Math.max(leftExtent, (atZero.some(e => e.base === 128) ? 22 : 15) + 2);
     }
   }
   if (bar.repeatStart) {
@@ -137,9 +148,14 @@ export function layoutStaff(bars: readonly TabBar[], key: TabStaffLayout['key'],
       if (event.tuplet) {
         const parts = event.tuplet.slice(1).split(':').map(Number);
         const count = parts[2];
-        if (count && events[i + count - 1]) {
+        const lastInVoice = count ? events[i + count - 1] : undefined;
+        if (count && lastInVoice && lastInVoice.voice === event.voice) {
           const tupletY = computeTupletLabelY(events, i, count);
-          top = Math.max(top, 13 - tupletY);
+          if (event.voice === 2) {
+            bottom = Math.max(bottom, tupletY + 6);
+          } else {
+            top = Math.max(top, 13 - tupletY);
+          }
         }
       }
     }

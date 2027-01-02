@@ -82,6 +82,8 @@ export interface TabNote {
   fade?: FadeKind;
   /** Optional suggested left-hand fretting finger (`1`..`4` or `T`). */
   finger?: LeftHandFinger;
+  /** Optional explicit notation voice (`1` = upper stems-up voice, `2` = lower stems-down voice). */
+  voice?: 1 | 2;
 }
 
 export const MAX_TAB_ANNOTATION_LENGTH = 120;
@@ -254,6 +256,7 @@ export interface StructuredBarNoteInput {
   k?: string; // optional technique: h, p, b, s, v, pm
   bend?: number; // optional bend pitch in semitones (0.5=1/4, 1=half, 1.5=3/4, 2=full, 3=1.5, 4=2)
   bendStyle?: BendStyle; // optional bend contour: bend, bend-release, pre-bend
+  voice?: 1 | 2; // optional explicit notation voice (1 = upper, 2 = lower)
 }
 
 export interface StructuredBarInput {
@@ -388,6 +391,7 @@ function buildTabNoteFromStructured(
     ...(technique ? { technique } : {}),
     ...(bendSemitones !== undefined ? { bendSemitones } : {}),
     ...(bendStyle ? { bendStyle } : {}),
+    ...(n.voice === 1 || n.voice === 2 ? { voice: n.voice } : {}),
   };
 }
 

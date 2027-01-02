@@ -173,4 +173,107 @@ describe('staff rows aligned to TAB', () => {
     sustained.columns[0]!.notes = [{ stringIndex: 2, fret: 0, midiNote: 55, durationSteps: 8 }];
     expect(barHasIncomingStaffTie(sustained, tiedNote)).toBe(true);
   });
+
+  it('keeps voice and xOffset undefined on single-voice bars', () => {
+    const bar = createEmptyBar(0, 4, 8);
+    bar.columns[0]!.notes = [
+      { stringIndex: 3, fret: 2, midiNote: 52, durationSteps: 4 },
+      { stringIndex: 0, fret: 0, midiNote: 64, durationSteps: 4 },
+    ];
+    const events = tabStaffEvents(bar, score([bar])[0]!.staff!, computeBarColumnGeometry(bar.columns, 240));
+    expect(events).toHaveLength(2);
+    expect(events[0]!.voice).toBeUndefined();
+    expect(events[0]!.xOffset).toBeUndefined();
+  });
+
+  it('forces Voice 1 stems up, Voice 2 stems down, beams strictly within each voice, and shares accidental memory chronologically', () => {
+    const bar = createEmptyBar(0, 4, 8);
+    // Voice 1: two eighth notes on beat 1 (F#4, G4) so they beam together with stems UP
+    // Voice 2: F4 natural held half note starting at step 2 -> should cancel F# with `=`!
+    // Plus two Voice 2 eighth notes on beat 3 (E3, F3) beamed together with stems DOWN
+    bar.columns[0]!.notes = [
+      { stringIndex: 0, fret: 2, midiNote: 66, durationSteps: 1, voice: 1 }, // F#4 (written F#5)
+      { stringIndex: 5, fret: 0, midiNote: 40, durationSteps: 2, voice: 2 }, // E2
+    ];
+    bar.columns[1]!.notes = [
+      { stringIndex: 0, fret: 3, midiNote: 67, durationSteps: 1, voice: 1 }, // G4
+    ];
+    bar.columns[2]!.notes = [
+      { stringIndex: 0, fret: 1, midiNote: 65, durationSteps: 2, voice: 2 }, // F4 natural (cancels V1's F#)
+      { stringIndex: 1, fret: 3, midiNote: 62, durationSteps: 2, voice: 1 }, // D4
+    ];
+    bar.columns[4]!.notes = [
+      { stringIndex: 4, fret: 0, midiNote: 45, durationSteps: 1, voice: 2 }, // A2
+      { stringIndex: 0, fret: 0, midiNote: 64, durationSteps: 4, voice: 1 }, // E4
+    ];
+    bar.columns[5]!.notes = [
+      { stringIndex: 4, fret: 2, midiNote: 47, durationSteps: 1, voice: 2 }, // B2
+    ];
+
+    const events = tabStaffEvents(bar, score([bar])[0]!.staff!, computeBarColumnGeometry(bar.columns, 320));
+    const v1 = events.filter(e => e.voice === 1);
+    const v2 = events.filter(e => e.voice === 2);
+
+    expect(v1.every(e => e.stemUp === true)).toBe(true);
+    expect(v2.every(e => e.stemUp === false)).toBe(true);
+
+    // Voice 1 eighth notes at steps 0 and 1 beam together
+    expect(v1[0]!.beamRight).toBe(1);
+    expect(v1[1]!.beamLeft).toBe(1);
+    // Voice 1 step 2 quarter note does not beam with Voice 2 step 2
+    expect(v1[2]!.beamLeft).toBe(0);
+    expect(v1[2]!.beamRight).toBe(0);
+
+    // Voice 2 eighth notes at steps 4 and 5 beam together
+    const v2Step4 = v2.find(e => e.step === 4)!;
+    const v2Step5 = v2.find(e => e.step === 5)!;
+    expect(v2Step4.beamRight).toBe(1);
+    expect(v2Step5.beamLeft).toBe(1);
+
+    // Shared bar-level pitchWriter: V1 step 0 gets ^, V2 step 2 cancels with =
+    expect(v1[0]!.heads[0]!.accidental).toBe('^');
+    expect(v2.find(e => e.step === 2)!.heads[0]!.accidental).toBe('=');
+  });
+
+  it('offsets Voice 2 by +9.4 on same-step unisons and seconds, and leaves thirds un-offset', () => {
+    const bar = createEmptyBar(0, 4, 8);
+    // Step 0: unison E4/E4 -> collision -> xOffset 9.4
+    bar.columns[0]!.notes = [
+      { stringIndex: 0, fret: 0, midiNote: 64, durationSteps: 2, voice: 1 },
+      { stringIndex: 1, fret: 5, midiNote: 64, durationSteps: 4, voice: 2 },
+    ];
+    // Step 4: 2nd (E4 / D4) -> collision -> xOffset 9.4
+    bar.columns[4]!.notes = [
+      { stringIndex: 0, fret: 0, midiNote: 64, durationSteps: 2, voice: 1 },
+      { stringIndex: 1, fret: 3, midiNote: 62, durationSteps: 4, voice: 2 },
+    ];
+    // Step 6: 3rd (F4 / D4) -> no collision -> xOffset undefined
+    bar.columns[6]!.notes = [
+      { stringIndex: 0, fret: 1, midiNote: 65, durationSteps: 2, voice: 1 },
+      { stringIndex: 1, fret: 3, midiNote: 62, durationSteps: 2, voice: 2 },
+    ];
+
+    const events = tabStaffEvents(bar, score([bar])[0]!.staff!, computeBarColumnGeometry(bar.columns, 320));
+    const v2 = events.filter(e => e.voice === 2);
+    expect(v2.find(e => e.step === 0)!.xOffset).toBe(9.4);
+    expect(v2.find(e => e.step === 4)!.xOffset).toBe(9.4);
+    expect(v2.find(e => e.step === 6)!.xOffset).toBeUndefined();
+  });
+
+  it('positions Voice 2 tuplet numerals below stemEnd + 11', () => {
+    const bar = createEmptyBar(0, 4, 8);
+    bar.columns[0]!.notes = [
+      { stringIndex: 0, fret: 5, midiNote: 69, durationSteps: 8, voice: 1 },
+      { stringIndex: 5, fret: 0, midiNote: 40, durationSteps: 2, tuplet: 3, voice: 2 },
+    ];
+    bar.columns[2]!.notes = [{ stringIndex: 5, fret: 3, midiNote: 43, durationSteps: 2, tuplet: 3, voice: 2 }];
+    bar.columns[4]!.notes = [{ stringIndex: 4, fret: 0, midiNote: 45, durationSteps: 2, tuplet: 3, voice: 2 }];
+
+    const events = tabStaffEvents(bar, score([bar])[0]!.staff!, computeBarColumnGeometry(bar.columns, 320));
+    const v2StartIdx = events.findIndex(e => e.voice === 2);
+    const v2Events = events.slice(v2StartIdx, v2StartIdx + 3);
+    const maxStemEnd = Math.max(...v2Events.map(e => e.stemEnd));
+    const labelY = computeTupletLabelY(events, v2StartIdx, 3);
+    expect(labelY).toBeGreaterThanOrEqual(maxStemEnd + 11);
+  });
 });

@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { toggleTripletNotes } from './tabAuthoringOps';
 import { createEmptyBar } from './tabBuilder';
 import type { TabBar, TabNote } from './tabModel';
-import { transcriptionScore } from './transcriptionScore';
+import {
+  hasIndependentVoices,
+  measureVoiceEvents,
+  partitionBarVoices,
+  transcriptionScore,
+} from './transcriptionScore';
 
 const note = (midiNote: number, durationSteps = 1, stringIndex = 0): TabNote =>
   ({ midiNote, fret: 0, durationSteps, stringIndex });
@@ -102,5 +107,119 @@ describe('transcription notation', () => {
     const { notes } = render([createEmptyBar(0), { ...createEmptyBar(1, 5), beatType: 8 }]);
     expect(notes.map(n => n.duration)).toEqual([1, 5/8]);
     expect(notes.map(n => n.rest?.type)).toEqual(['whole','whole']);
+  });
+});
+
+describe('2-voice partitioning and independent voice slicing', () => {
+  it('returns false/null for single-voice bars, simultaneous chords, and sequential notes', () => {
+    const single = createEmptyBar(0, 4, 8);
+    single.columns[0]!.notes.push(note(64, 4, 0));
+    single.columns[4]!.notes.push(note(67, 4, 0));
+    expect(hasIndependentVoices(single)).toBe(false);
+    expect(partitionBarVoices(single)).toBeNull();
+    expect(measureVoiceEvents(single)).toBeNull();
+
+    const blockChord = createEmptyBar(0, 4, 8);
+    blockChord.columns[0]!.notes.push(
+      note(48, 4, 4),
+      note(52, 4, 3),
+      note(55, 4, 2),
+      note(64, 4, 0),
+    );
+    blockChord.columns[4]!.notes.push(note(53, 4, 3), note(60, 4, 1));
+    expect(hasIndependentVoices(blockChord)).toBe(false);
+    expect(partitionBarVoices(blockChord)).toBeNull();
+    expect(measureVoiceEvents(blockChord)).toBeNull();
+
+    const explicitOnlyV1 = createEmptyBar(0, 4, 8);
+    explicitOnlyV1.columns[0]!.notes.push({ ...note(64, 4, 0), voice: 1 });
+    explicitOnlyV1.columns[4]!.notes.push({ ...note(67, 4, 0), voice: 1 });
+    expect(partitionBarVoices(explicitOnlyV1)).toBeNull();
+    expect(measureVoiceEvents(explicitOnlyV1)).toBeNull();
+  });
+
+  it('keeps half-note harmony intact in Voice 2 under quarter-note melody (half - half - half - quarter - quarter)', () => {
+    const bar = createEmptyBar(0, 4, 8);
+    // Beat 1-2: half-note chord (all same span)
+    bar.columns[0]!.notes.push(note(48, 4, 4), note(55, 4, 2), note(64, 4, 0));
+    // Beat 3-4: Voice 2 half-note chord [4,8) under Voice 1 quarter [4,6) + quarter [6,8)
+    bar.columns[4]!.notes.push(note(53, 4, 3), note(57, 4, 2), note(72, 2, 0));
+    bar.columns[6]!.notes.push(note(71, 2, 0));
+
+    expect(hasIndependentVoices(bar)).toBe(true);
+    const voices = measureVoiceEvents(bar);
+    expect(voices).not.toBeNull();
+    const v1 = voices!.find(v => v.voice === 1)!.events;
+    const v2 = voices!.find(v => v.voice === 2)!.events;
+
+    // Voice 1: half chord at step 0, quarter C5 at step 4, quarter B4 at step 6
+    expect(v1.map(e => [e.step, e.units, e.notes.map(n => n.midiNote)])).toEqual([
+      [0, 64, [48, 55, 64]],
+      [4, 32, [72]],
+      [6, 32, [71]],
+    ]);
+    // Voice 2: single un-fractured half-note chord at step 4; leading half-rest suppressed
+    expect(v2.map(e => [e.step, e.units, e.notes.map(n => n.midiNote)])).toEqual([
+      [4, 64, [53, 57]],
+    ]);
+  });
+
+  it('separates walking bass quarters into Voice 2 under a held whole-note melody in Voice 1', () => {
+    const bar = createEmptyBar(0, 4, 8);
+    bar.columns[0]!.notes.push(note(64, 8, 0), note(40, 2, 5));
+    bar.columns[2]!.notes.push(note(43, 2, 5));
+    bar.columns[4]!.notes.push(note(45, 2, 4));
+    bar.columns[6]!.notes.push(note(47, 2, 4));
+
+    const voices = measureVoiceEvents(bar)!;
+    expect(voices).toHaveLength(2);
+    expect(voices[0]!.events.map(e => [e.step, e.units, e.notes.map(n => n.midiNote)])).toEqual([
+      [0, 128, [64]],
+    ]);
+    expect(voices[1]!.events.map(e => [e.step, e.units, e.notes.map(n => n.midiNote)])).toEqual([
+      [0, 32, [40]],
+      [2, 32, [43]],
+      [4, 32, [45]],
+      [6, 32, [47]],
+    ]);
+  });
+
+  it('respects explicit voice tags and assigns untagged notes to Voice 1 when voice 2 is tagged', () => {
+    const bar = createEmptyBar(0, 4, 8);
+    // Intentionally put higher note in voice 2 and lower note in voice 1
+    bar.columns[0]!.notes.push(
+      { ...note(64, 4, 0), voice: 2 },
+      { ...note(48, 2, 4), voice: 1 },
+    );
+    bar.columns[2]!.notes.push(note(52, 2, 3)); // untagged -> Voice 1
+    bar.columns[4]!.notes.push({ ...note(67, 4, 0), voice: 2 });
+
+    const voices = measureVoiceEvents(bar)!;
+    expect(voices[0]!.events.filter(e => e.notes.length > 0).map(e => [e.step, e.notes[0]!.midiNote])).toEqual([
+      [0, 48],
+      [2, 52],
+    ]);
+    expect(voices[1]!.events.map(e => [e.step, e.units, e.notes[0]!.midiNote])).toEqual([
+      [0, 64, 64],
+      [4, 64, 67],
+    ]);
+  });
+
+  it('breaks same-pitch unison overlaps by placing the shorter moving note in Voice 1', () => {
+    const bar = createEmptyBar(0, 4, 8);
+    bar.columns[0]!.notes.push(
+      note(64, 4, 0), // longer held note -> Voice 2
+      note(64, 2, 1), // shorter moving note -> Voice 1
+    );
+    bar.columns[2]!.notes.push(note(62, 2, 1));
+
+    const voices = measureVoiceEvents(bar)!;
+    expect(voices[0]!.events.filter(e => e.notes.length > 0).map(e => [e.step, e.units, e.notes[0]!.midiNote])).toEqual([
+      [0, 32, 64],
+      [2, 32, 62],
+    ]);
+    expect(voices[1]!.events.map(e => [e.step, e.units, e.notes[0]!.midiNote])).toEqual([
+      [0, 64, 64],
+    ]);
   });
 });

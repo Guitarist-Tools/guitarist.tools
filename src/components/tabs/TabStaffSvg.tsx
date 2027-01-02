@@ -58,8 +58,8 @@ function tie(x1: number, x2: number, y: number, direction: number) {
 
 // Meet the adjoining half horizontally, even if the stems change direction
 // or the measures have different column widths. Leave the end open on a wrap.
-function barlineTie(head: number, barline: number, y: number) {
-  const direction = y > 0 ? 1 : -1;
+function barlineTie(head: number, barline: number, y: number, forcedDirection?: number) {
+  const direction = forcedDirection ?? (y > 0 ? 1 : -1);
   const mid = (head + barline) / 2;
   const edge = y + 3 * direction;
   const inner = edge + 4 * direction;
@@ -77,38 +77,67 @@ function repeatMark(x: number, direction: number) {
 
 function measure({ bar, staff, geometry, prevBar, nextBarFirstCol }: StaffMeasureProps, start: number, end: number) {
   const events = tabStaffEvents(bar, staff, geometry);
+  // Pre-compute shared accidental X anchor and horizontal lanes per step so
+  // Voice 1 and Voice 2 accidentals at the same column never overlap.
+  const stepSignRows = new Map<number, number[]>();
+  const stepAccidentalX = new Map<number, number>();
+  for (const event of events) {
+    const drawX = event.x + (event.xOffset ?? 0);
+    const direction = event.stemUp ? 1 : -1;
+    const dispStep = event.base === 128 ? 14.5 : 9.4;
+    const ordered = event.stemUp ? event.heads : [...event.heads].reverse();
+    let displaced = false;
+    const hasLeftDisplaced = !event.stemUp && ordered.some((head, j) => {
+      displaced = !displaced && j > 0 && Math.abs(head.y - ordered[j - 1]!.y) <= step;
+      return displaced && drawX + direction * dispStep < event.x;
+    });
+    const candidateAccX = event.x - (hasLeftDisplaced ? (event.base === 128 ? 24.5 : 19.4) : event.base === 128 ? 12 : 10);
+    const prevAccX = stepAccidentalX.get(event.step);
+    if (prevAccX === undefined || candidateAccX < prevAccX) {
+      stepAccidentalX.set(event.step, candidateAccX);
+    }
+    if (!stepSignRows.has(event.step)) {
+      stepSignRows.set(event.step, []);
+    }
+  }
+
   return events.map((event, index) => {
     const { heads, base, x, stemUp, stemEnd, flags, beamLeft, beamRight, top, bottom } = event;
-    const next = events[index + 1];
+    const drawX = x + (event.xOffset ?? 0);
+    const nextInVoice = events[index + 1]?.voice === event.voice ? events[index + 1] : undefined;
+    const nextDrawX = nextInVoice ? nextInVoice.x + (nextInVoice.xOffset ?? 0) : 0;
+    const isFirstInVoice = index === 0 || events[index - 1]?.voice !== event.voice;
     const direction = stemUp ? 1 : -1;
-    const stemX = x + direction * 4.65;
+    const tieDirection = event.voice === 1 ? -1 : event.voice === 2 ? 1 : direction;
+    const stemX = drawX + direction * 4.65;
     const stemStart = stemUp ? bottom : top;
     const beamed = beamRight || beamLeft;
     const tuplet = event.tuplet?.slice(1).split(':').map(Number);
-    const last = tuplet ? events[index + tuplet[2]! - 1] : undefined;
+    const lastCandidate = tuplet ? events[index + tuplet[2]! - 1] : undefined;
+    const last = lastCandidate && lastCandidate.voice === event.voice ? lastCandidate : undefined;
+    const lastDrawX = last ? last.x + (last.xOffset ?? 0) : 0;
     const level = Math.max(beamLeft, beamRight);
-    const signRows: number[] = [];
+    const signRows = stepSignRows.get(event.step)!;
     // Seconds use opposite sides of the stem. Work in stem order, so the
     // outer note stays in its column regardless of the chord's direction.
     const dispStep = base === 128 ? 14.5 : 9.4;
     const tieInset = base === 128 ? 8 : 5;
-    const nextTieInset = next?.base === 128 ? 8 : 5;
+    const nextTieInset = nextInVoice?.base === 128 ? 8 : 5;
     let displaced = false;
     const ordered = stemUp ? heads : [...heads].reverse();
     const placed = ordered.map((head, j) => {
       displaced = !displaced && j > 0 && Math.abs(head.y - ordered[j - 1]!.y) <= step;
-      return { ...head, cx: displaced ? x + direction * dispStep : x };
+      return { ...head, cx: displaced ? drawX + direction * dispStep : drawX };
     });
-    const wideLeft = !stemUp && placed.some(p => p.cx < x);
-    const anyRightDisplaced = placed.some(p => p.cx > x);
-    const accidentalX = x - (wideLeft ? (base === 128 ? 24.5 : 19.4) : base === 128 ? 12 : 10);
-    const dotX = x + (anyRightDisplaced ? (base === 128 ? 22.5 : 17.4) : base === 128 ? 11 : 8);
+    const anyRightDisplaced = placed.some(p => p.cx > drawX);
+    const accidentalX = stepAccidentalX.get(event.step)!;
+    const dotX = drawX + (anyRightDisplaced ? (base === 128 ? 22.5 : 17.4) : base === 128 ? 11 : 8);
     const ledgerPad = base === 128 ? 10 : 8;
     const ledgerLines: ReactNode[] = [];
     for (const side of [-1, 1]) {
       for (let line = 6 * step; line <= (side === -1 ? -top : bottom); line += 2 * step) {
-        let minCx = x;
-        let maxCx = x;
+        let minCx = drawX;
+        let maxCx = drawX;
         for (const p of placed) {
           if (side === -1 ? p.y <= -line : p.y >= line) {
             if (p.cx < minCx) minCx = p.cx;
@@ -121,11 +150,11 @@ function measure({ bar, staff, geometry, prevBar, nextBarFirstCol }: StaffMeasur
           d={`M${left} ${side * line} h${span}`} />);
       }
     }
-    return <g key={index} data-staff-step={event.step}>
+    return <g key={event.voice ? `${event.voice}-${index}` : index} data-staff-step={event.step} data-staff-voice={event.voice}>
       {ledgerLines}
       {!heads.length && <>
-        {symbol('rests.' + durations[base], x, base === 128 ? -2 * step : 0)}
-        {dots(event.dots, x + 9, 0)}
+        {symbol('rests.' + durations[base], drawX, base === 128 ? -2 * step : 0)}
+        {dots(event.dots, drawX + 9, 0)}
       </>}
       {placed.map(({ note, y, accidental, cx }) => {
         const pitch = note.midiNote + staff.capo;
@@ -136,18 +165,19 @@ function measure({ bar, staff, geometry, prevBar, nextBarFirstCol }: StaffMeasur
           signRows[lane] = y;
         }
         const held = !note.dead && (
-          next
-            ? next.heads.some(h => h.note === note ||
+          nextInVoice
+            ? nextInVoice.heads.some(h => h.note === note ||
                 (!h.note.dead && h.note.tied && h.note.midiNote === note.midiNote && h.note.stringIndex === note.stringIndex))
             : nextBarFirstCol?.stepInBar === 0 && nextBarFirstCol.notes.some(n =>
                 !n.dead && n.tied && n.midiNote === note.midiNote &&
+                (n.voice === undefined || event.voice === undefined || n.voice === event.voice) &&
                 (n.stringIndex === note.stringIndex || bar.columns.some(c =>
                   c.notes.some(bn => !bn.dead && bn.midiNote === note.midiNote && bn.stringIndex === n.stringIndex))))
         );
         const incomingTie =
           !note.dead &&
           note.tied &&
-          index === 0 &&
+          isFirstInVoice &&
           event.step === 0 &&
           cx - tieInset > start &&
           barHasIncomingStaffTie(prevBar, note);
@@ -160,8 +190,10 @@ function measure({ bar, staff, geometry, prevBar, nextBarFirstCol }: StaffMeasur
                 strokeWidth="1.2" fill={base >= 64 ? 'none' : 'currentColor'} />
             : symbol('noteheads.' + glyph, cx, y)}
           {dots(event.dots, dotX, y)}
-          {held && (next ? tie(cx + tieInset, next.x - nextTieInset, y, direction) : barlineTie(cx + tieInset, end, y))}
-          {incomingTie && barlineTie(cx - tieInset, start, y)}
+          {held && (nextInVoice
+            ? tie(cx + tieInset, nextDrawX - nextTieInset, y, tieDirection)
+            : barlineTie(cx + tieInset, end, y, event.voice ? tieDirection : undefined))}
+          {incomingTie && barlineTie(cx - tieInset, start, y, event.voice ? tieDirection : undefined)}
         </g>;
       })}
       {heads.length > 0 && base < 128 && <>
@@ -169,12 +201,12 @@ function measure({ bar, staff, geometry, prevBar, nextBarFirstCol }: StaffMeasur
         {flags > 0 && !beamed && symbol(`flags.${stemUp ? 'u' : 'd'}${durations[Math.max(2, base)]}`,
           stemX + (stemUp ? 3 : 4), stemEnd)}
         {beamed > 0 && Array.from({length: flags}, (_, n) => {
-          const length = n < beamRight && next ? next.x - x : n >= level ? (beamRight ? 7 : -7) : 0;
+          const length = n < beamRight && nextInVoice ? nextDrawX - drawX : n >= level ? (beamRight ? 7 : -7) : 0;
           return length ? <path key={n} stroke="currentColor" strokeWidth="3.4"
             d={`M${stemX} ${stemEnd + direction * (1.7 + 5 * n)} h${length}`} /> : null;
         })}
       </>}
-      {last && <text textAnchor="middle" x={(x + last.x) / 2} y={computeTupletLabelY(events, index, tuplet![2]!)}
+      {last && <text textAnchor="middle" x={(drawX + lastDrawX) / 2} y={computeTupletLabelY(events, index, tuplet![2]!)}
         fontSize="11" fontWeight="bold" fontStyle="italic">{tuplet![0]}</text>}
     </g>;
   });

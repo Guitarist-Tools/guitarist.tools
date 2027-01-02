@@ -2,6 +2,7 @@ import { APP_EDITION } from '../config/appEdition';
 import type { CustomTabDocument } from './tabBuilder';
 import { getDocumentTracks } from './tabTracks';
 import { barsToAsciiTab, type TabBar, type TabNote } from './tabModel';
+import { partitionBarVoices } from './transcriptionScore';
 import { getStringOpenMidi, normalizeGuitarTuning, type GuitarTuningConfig } from './tuning';
 import { downloadBlobFile } from '../utils/blobDownload';
 
@@ -55,9 +56,10 @@ function hasFollowingTiedNote(
   barIdx: number,
   stepInBar: number,
   note: TabNote,
+  voiceBar?: TabBar,
 ): boolean {
   if (note.dead) return false;
-  const currentBar = bars[barIdx];
+  const currentBar = voiceBar ?? bars[barIdx];
   if (!currentBar) return false;
   const currentSteps = Math.max(1, currentBar.stepsPerBar || currentBar.columns.length || 16);
   const limit = Math.min(currentBar.columns.length, currentSteps);
@@ -96,7 +98,7 @@ function buildNoteXml(
   durationDivs: number,
   sixteenths: number,
   isChordTone: boolean,
-  colExtras?: { pickStroke?: 'down' | 'up'; brush?: string; lyric?: string; tieStart?: boolean },
+  colExtras?: { pickStroke?: 'down' | 'up'; brush?: string; lyric?: string; tieStart?: boolean; voice?: 1 | 2 },
 ): string {
   const p = midiToXmlPitch(note.midiNote);
   const type = sixteenthsToXmlType(sixteenths);
@@ -159,6 +161,7 @@ function buildNoteXml(
   if (!note.grace) lines.push(`        <duration>${durationDivs}</duration>`);
   if (note.tied) lines.push('        <tie type="stop"/>');
   if (colExtras?.tieStart) lines.push('        <tie type="start"/>');
+  if (colExtras?.voice !== undefined) lines.push(`        <voice>${colExtras.voice}</voice>`);
   lines.push(`        <type>${type}</type>`);
   if (note.doubleDotted) {
     lines.push('        <dot/>');
@@ -255,7 +258,7 @@ function buildMeasureXml(
   const VALID_XML_REST_SIXTEENTHS = [24, 16, 12, 8, 6, 4, 3, 2, 1.5, 1, 0.75, 0.5] as const;
   const DOTTED_XML_REST_SIXTEENTHS = [24, 12, 6, 3, 1.5, 0.75] as const;
 
-  const appendRest = (totalSteps: number) => {
+  const appendRest = (totalSteps: number, voice?: 1 | 2) => {
     let remaining = totalSteps;
     while (remaining > 0) {
       let chunk = 0;
@@ -271,71 +274,86 @@ function buildMeasureXml(
       const sixteenths = chunk * sixteenthsPerStep;
       const dotted = DOTTED_XML_REST_SIXTEENTHS.some((v) => Math.abs(v - sixteenths) < 1e-6);
       const type = sixteenthsToXmlType(dotted ? sixteenths / 1.5 : sixteenths);
-      out.push(`      <note><rest/><duration>${chunk}</duration><type>${type}</type>${dotted ? '<dot/>' : ''}</note>`);
+      const voiceTag = voice !== undefined ? `<voice>${voice}</voice>` : '';
+      out.push(`      <note><rest/><duration>${chunk}</duration>${voiceTag}<type>${type}</type>${dotted ? '<dot/>' : ''}</note>`);
       remaining -= chunk;
     }
   };
 
-  let cursor = 0;
-  const colLimit = Math.min(bar.columns.length, steps);
-  for (let s = 0; s < colLimit; s += 1) {
-    const col = bar.columns[s]!;
-    if (col.notes.length === 0 && !col.restDurationSteps) continue;
+  const emittedDirectionSteps = new Set<number>();
+  const appendVoiceTimeline = (voiceBar: TabBar, voice?: 1 | 2) => {
+    let cursor = 0;
+    const colLimit = Math.min(voiceBar.columns.length, steps);
+    for (let s = 0; s < colLimit; s += 1) {
+      const col = voiceBar.columns[s]!;
+      if (col.notes.length === 0 && !col.restDurationSteps) continue;
 
-    if (s > cursor) {
-      appendRest(s - cursor);
-      cursor = s;
-    }
-
-    const nextEventStep = findNextEventStep(bar, s, colLimit, steps);
-    if (col.notes.length === 0) {
-      const end = Math.min(s + (col.restDurationSteps ?? 0), nextEventStep);
-      if (end > cursor) {
-        appendRest(end - cursor);
-        cursor = end;
+      if (s > cursor) {
+        appendRest(s - cursor, voice);
+        cursor = s;
       }
-      continue;
-    }
 
-    if (col.dynamic || col.annotation || col.chordName) {
-      out.push('      <direction placement="above">');
-      out.push('        <direction-type>');
-      if (col.chordName) out.push(`          <words font-weight="bold">${escapeXml(col.chordName)}</words>`);
-      if (col.annotation) out.push(`          <words font-style="italic">${escapeXml(col.annotation)}</words>`);
-      if (col.dynamic) out.push(`          <dynamics><${col.dynamic}/></dynamics>`);
-      out.push('        </direction-type>');
-      out.push('      </direction>');
-    }
+      const nextEventStep = findNextEventStep(voiceBar, s, colLimit, steps);
+      if (col.notes.length === 0) {
+        const end = Math.min(s + (col.restDurationSteps ?? 0), nextEventStep);
+        if (end > cursor) {
+          appendRest(end - cursor, voice);
+          cursor = end;
+        }
+        continue;
+      }
 
-    const minDur = Math.max(
-      1,
-      Math.min(
-        steps - s,
-        col.notes.reduce((acc, n) => Math.min(acc, n.durationSteps ?? 1), Infinity),
-      ),
-    );
-    const emittedDur = Math.max(1, Math.min(minDur, nextEventStep - s));
-    const sixteenths = emittedDur * sixteenthsPerStep;
-    let emittedTimedLead = false;
-    col.notes.forEach((note) => {
-      const isChordTone = !note.grace && emittedTimedLead;
-      if (!note.grace) emittedTimedLead = true;
-      out.push(
-        buildNoteXml(note, emittedDur, sixteenths, isChordTone, {
-          pickStroke: col.pickStroke,
-          brush: col.brush,
-          lyric: col.lyric,
-          tieStart: hasFollowingTiedNote(bars, barIdx, s, note),
-        }),
+      if ((col.dynamic || col.annotation || col.chordName) && !emittedDirectionSteps.has(s)) {
+        emittedDirectionSteps.add(s);
+        out.push('      <direction placement="above">');
+        out.push('        <direction-type>');
+        if (col.chordName) out.push(`          <words font-weight="bold">${escapeXml(col.chordName)}</words>`);
+        if (col.annotation) out.push(`          <words font-style="italic">${escapeXml(col.annotation)}</words>`);
+        if (col.dynamic) out.push(`          <dynamics><${col.dynamic}/></dynamics>`);
+        out.push('        </direction-type>');
+        out.push('      </direction>');
+      }
+
+      const minDur = Math.max(
+        1,
+        Math.min(
+          steps - s,
+          col.notes.reduce((acc, n) => Math.min(acc, n.durationSteps ?? 1), Infinity),
+        ),
       );
-    });
-    if (emittedTimedLead) {
-      cursor = s + emittedDur;
+      const emittedDur = Math.max(1, Math.min(minDur, nextEventStep - s));
+      const sixteenths = emittedDur * sixteenthsPerStep;
+      let emittedTimedLead = false;
+      col.notes.forEach((note) => {
+        const isChordTone = !note.grace && emittedTimedLead;
+        if (!note.grace) emittedTimedLead = true;
+        out.push(
+          buildNoteXml(note, emittedDur, sixteenths, isChordTone, {
+            pickStroke: col.pickStroke,
+            brush: col.brush,
+            lyric: col.lyric,
+            tieStart: hasFollowingTiedNote(bars, barIdx, s, note, voice !== undefined ? voiceBar : undefined),
+            voice,
+          }),
+        );
+      });
+      if (emittedTimedLead) {
+        cursor = s + emittedDur;
+      }
     }
-  }
 
-  if (cursor < steps) {
-    appendRest(steps - cursor);
+    if (cursor < steps) {
+      appendRest(steps - cursor, voice);
+    }
+  };
+
+  const voices = partitionBarVoices(bar);
+  if (voices) {
+    appendVoiceTimeline(voices.voice1, 1);
+    out.push(`      <backup><duration>${steps}</duration></backup>`);
+    appendVoiceTimeline(voices.voice2, 2);
+  } else {
+    appendVoiceTimeline(bar);
   }
 
   if (bar.repeatEnd || bar.volta || bar.doubleBarline) {

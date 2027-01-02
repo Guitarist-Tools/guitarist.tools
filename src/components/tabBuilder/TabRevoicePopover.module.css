@@ -191,9 +191,10 @@
     cursor: not-allowed;
   }
 
-  .diceBtn :global(.material-symbols-outlined) {
-    --icon-size: 1rem;
-    font-size: 1rem;
+  .diceIcon {
+    inline-size: 1rem;
+    block-size: 1rem;
+    flex-shrink: 0;
   }
 
   /* Tier 2 — Compact Filter Grid */
@@ -339,9 +340,12 @@
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
-    transform: scale(0.84);
-    transform-origin: left center;
-    margin-inline-end: -0.75rem;
+    --chord-thumb-mark-height: 0.85rem;
+    --chord-thumb-row-height: 0.96rem;
+    --chord-thumb-label-height: 0.95rem;
+    --chord-thumb-string-width: 1.02rem;
+    --chord-thumb-dot-size: 0.9rem;
+    --chord-thumb-dot-font-size: 0.56rem;
   }
 
   .candidateInfo {

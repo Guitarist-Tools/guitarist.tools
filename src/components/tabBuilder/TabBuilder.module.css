@@ -2875,6 +2875,25 @@
     min-inline-size: 0;
   }
 
+  .mobileRevoiceRow {
+    grid-column: 1 / -1;
+    display: flex;
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .mobileRevoiceRow > div {
+    display: flex;
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .mobileRevoiceRow > div > button {
+    inline-size: 100%;
+    min-block-size: max(var(--touch-target), var(--target-size));
+    justify-content: center;
+  }
+
   .mobileToolsGrid .tbBtn {
     inline-size: 100%;
     justify-content: center;

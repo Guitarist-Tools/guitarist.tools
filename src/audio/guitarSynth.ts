@@ -924,6 +924,43 @@ export class TabPlaybackEngine {
     })();
   }
 
+  public previewChord(midiNotes: readonly number[]): void {
+    const pitches = [...midiNotes].filter(Number.isFinite).sort((a, b) => a - b);
+    if (pitches.length === 0) return;
+    this.ensureAudioGraph();
+    if (!this.ctx || !this.chain) return;
+    unlockAudioContextSynchronously(this.ctx);
+    void (async () => {
+      try {
+        if (this.ctx && (isAudioContextInterrupted(this.ctx.state) || this.ctx.state !== 'running')) {
+          await this.awaitWithCap(this.ctx.resume(), 1200);
+        }
+        await Promise.all([
+          this.awaitWithCap(this.chain?.waitUntilReady(), 3000),
+          this.awaitWithCap(this.sampleBank?.preload(), 700),
+        ]);
+        if (!this.ctx || !this.chain) return;
+        this.chain.setOutputGate(true, 0.006);
+        const t0 = this.ctx.currentTime + 0.015;
+        pitches.forEach((midi, idx) => {
+          this.pluckMidi(
+            midi,
+            t0 + idx * 0.018,
+            1.35,
+            undefined,
+            undefined,
+            0.9,
+            undefined,
+            false,
+            this.activeTrackInstrument,
+          );
+        });
+      } catch {
+        // Chord preview failures are non-fatal during tab authoring.
+      }
+    })();
+  }
+
   /**
    * Synchronously initializes and unlocks the target (or shared) AudioContext inside a user gesture
    * so an audition or external study transport is never blocked by autoplay policies.

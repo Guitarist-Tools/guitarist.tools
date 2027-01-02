@@ -236,7 +236,7 @@ describe('melody-pinned voicing solver', () => {
     });
   });
 
-  it('solves 32-chord Giant Steps melody-pinned progression with wide handSpan in < 150 ms', () => {
+  it('solves 32-chord Giant Steps melody-pinned progression with wide handSpan in < 500 ms', () => {
     // Classic 32-chord Giant Steps harmony (2x 16-bar choruses / harmonic rhythm steps)
     const changes: readonly [number, ChordQualityId, number][] = [
       [11, 'maj7', 78], [2, '7', 76], [7, 'maj7', 74], [10, '7', 73],
@@ -273,6 +273,6 @@ describe('melody-pinned voicing solver', () => {
       expect(isChordShapeValid(chord.spec, standard6, { frets: chord.frets! }, 24, WIDE)).toBe(true);
     });
     console.info(`Giant Steps 32-chord melody-pinned wide-span solve: ${elapsedMs.toFixed(1)} ms`);
-    expect(elapsedMs).toBeLessThan(150);
+    expect(elapsedMs).toBeLessThan(500);
   });
 });

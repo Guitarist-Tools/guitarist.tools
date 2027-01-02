@@ -117,6 +117,9 @@ test('Chord TAB with 1-bar authored TAB uses unique landmarks and Escape inside 
     await loopBtn.click();
   }
   await loopBtn.click();
+  const endHandle = page.locator('[data-loop-handle="end"]');
+  await endHandle.press('ArrowLeft');
+  await expect(endHandle).toHaveAttribute('aria-valuetext', /^Bar 7,/);
   const clearRange = page.getByRole('button', { name: 'Clear selection' });
   await expect(clearRange).toBeVisible();
 

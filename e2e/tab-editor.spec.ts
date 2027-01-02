@@ -216,6 +216,34 @@ test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
     await expect(page.getByText('No notation or rhythm issues found.')).toBeVisible();
   });
 
+  test('adding a fret inherits the existing chord duration and advances by that length', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await createAndOpenNewTab(page, 'Chord duration');
+    const half = page.getByRole('button', { name: '1/2', exact: true });
+    const eighth = page.getByRole('button', { name: '1/8', exact: true });
+    await half.click();
+    await page.getByRole('button', { name: /^Bar 1, step 1, string B,/ }).click();
+    await page.keyboard.press('4');
+    await page.getByRole('button', { name: /^Bar 1, step 1, string G,/ }).click();
+    await page.keyboard.press('4');
+    await page.getByRole('button', { name: /^Bar 1, step 9, string G,/ }).click();
+    await eighth.click();
+    await page.getByRole('button', { name: 'Auto →', exact: true }).click();
+
+    const bass = page.getByRole('button', { name: /^Bar 1, step 1, string D,/ });
+    await bass.click();
+    await expect(half).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('2');
+    await expect(bass).toHaveText('2');
+    await expect(page.getByRole('application')).toHaveAttribute('aria-activedescendant', /-cell-0-8-3$/);
+    await expect(eighth).toHaveAttribute('aria-pressed', 'true');
+    await bass.click();
+    await expect(half).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.type('12');
+    await expect(bass).toHaveText('12');
+    await expect(page.getByRole('application')).toHaveAttribute('aria-activedescendant', /-cell-0-8-3$/);
+  });
+
   test('shortcut help follows the editor and preserves typing and focus', async ({ page }) => {
     await stubExternalNetwork(page);
     await gotoAppRoute(page, '#/tabs');
@@ -391,6 +419,43 @@ test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
     await expect(page.getByText('Let ring cleanly')).toHaveCount(0);
     expect(nativeDialogCount).toBe(0);
     errors.assertClean();
+  });
+
+  test('whole TAB loops stay unshaded and phrase loops survive single-cell edits', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await createAndOpenNewTab(page, 'Persistent loop');
+    const loop = page.getByRole('button', { name: 'Loop', exact: true }).first();
+    const start = page.locator('[data-loop-handle="start"]');
+    const end = page.locator('[data-loop-handle="end"]');
+    const first = page.getByRole('button', { name: /^Bar 1, step 1, string G,/ });
+    const middle = page.getByRole('button', { name: /^Bar 2, step 4, string G,/ });
+    await middle.click();
+    await loop.click();
+    await expect(start).toHaveAttribute('aria-valuetext', 'Bar 1, step 1');
+    await expect(end).toHaveAttribute('aria-valuenow', (await end.getAttribute('aria-valuemax'))!);
+    await expect(page.locator('[class*="colSelected"], [class*="colLooped"]')).toHaveCount(0);
+    await first.click();
+    await page.keyboard.press('5');
+    await expect(loop).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+    await expect(loop).toHaveAttribute('aria-pressed', 'false');
+
+    await middle.click();
+    await page.keyboard.press('Shift+ArrowRight');
+    await loop.click();
+    await expect(start).toHaveAttribute('aria-valuetext', 'Bar 2, step 4');
+    await expect(end).toHaveAttribute('aria-valuetext', 'Bar 2, step 5');
+    await expect(page.locator('[class*="colLooped"]')).toHaveCount(2);
+    await first.click();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('7');
+    await expect(start).toHaveAttribute('aria-valuetext', 'Bar 2, step 4');
+    await expect(end).toHaveAttribute('aria-valuetext', 'Bar 2, step 5');
+    await expect(page.locator('[class*="colSelected"]')).toHaveCount(0);
+    await expect(first).toHaveText('5');
+    await expect(loop).toHaveAttribute('aria-pressed', 'true');
+    await loop.click();
+    await expect(start).toHaveCount(0);
   });
 
   test('dragging a new range while Loop is enabled keeps Loop active and both handles draggable', async ({

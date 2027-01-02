@@ -721,7 +721,11 @@ export function packBarsIntoFixedSystems(
       // reduce this row's capacity without widening every measure in the song.
       if (initial.anacrusis) {
         pickupWidth = Math.max(
-          notationWidth(initial, safeZoom, barStaffLeadPaddingPx(initial, staffConfig)),
+          notationWidth(
+            initial,
+            safeZoom,
+            barStaffLeadPaddingPx(initial, staffConfig, startOffset > 0 ? bars[startOffset - 1] : null),
+          ),
           staff.pickupMinWidthPx ?? 0,
         );
       }
@@ -732,7 +736,7 @@ export function packBarsIntoFixedSystems(
         const count = end - startOffset + 1 - (pickupWidth ? 1 : 0);
         if (end !== startOffset && (staffKey(bar, key) !== key ||
           (bar.beats ?? 4) !== (meter.beats ?? 4) || (bar.beatType ?? 4) !== (meter.beatType ?? 4))) break;
-        const leadPad = barStaffLeadPaddingPx(bar, staffConfig);
+        const leadPad = barStaffLeadPaddingPx(bar, staffConfig, end > 0 ? bars[end - 1] : null);
         const nextWidth = count ? Math.max(minWidth, notationWidth(bar, safeZoom, leadPad)) : 0;
         if (end > startOffset && pickupWidth + nextWidth * count > availableMeasuresWidth) break;
         minWidth = nextWidth;
@@ -811,7 +815,9 @@ export function packBarsIntoFixedSystems(
       ? layoutStaff(rowBars, key, staff, clefWidth, effectiveRowZoom, meter, previousMeter)
       : undefined;
     const barLeadPads = rowStaff
-      ? rowBars.map(bar => barStaffLeadPaddingPx(bar, rowStaff))
+      ? rowBars.map((bar, i) =>
+          barStaffLeadPaddingPx(bar, rowStaff, startOffset + i > 0 ? bars[startOffset + i - 1] : null),
+        )
       : undefined;
     const hasTabArticulations =
       rowStaff?.scoreView === 'both' ? rowBars.some(barHasTabArticulations) : undefined;

@@ -23,6 +23,33 @@ function render(bars: TabBar[], capo = 0, instrument: 'guitar' | 'bass' = 'guita
 }
 
 describe('transcription notation', () => {
+  it('honors written roots, octave boundaries and changes back to key spelling for N.C.', () => {
+    const bar = createEmptyBar(0, 4, 4);
+    bar.columns[0]!.chordName = 'Gbmaj7';
+    bar.columns[0]!.chordSpec = { rootPc: 6, quality: 'maj7', inversion: 0, spacing: 'any' };
+    bar.columns[1]!.chordName = 'Abm';
+    bar.columns[2]!.chordName = 'C#m(maj7)';
+    bar.columns[3]!.chordName = 'N.C.';
+    [54, 47, 48, 54].forEach((midi, step) => bar.columns[step]!.notes.push(note(midi)));
+    expect(render([bar]).notes.map(n => n.pitches![0]!.name)).toEqual(['_G', '_C', '^B,', '^F']);
+  });
+
+  it('separates the flat and sharp ninth of an altered dominant on the staff', () => {
+    const bar = createEmptyBar(0, 4, 4);
+    bar.columns[0]!.chordName = 'C7alt';
+    bar.columns[0]!.notes = [note(63, 4), note(61, 4, 1)];
+    expect(render([bar]).notes[0]!.pitches!.map(p => p.name)).toEqual(["^C'", "^D'"]);
+  });
+
+  it('retains the original spelling of sustained notes when the backing changes', () => {
+    const bar = createEmptyBar(0, 4, 4);
+    bar.columns[0]!.chordName = 'Cm';
+    bar.columns[0]!.notes = [note(51, 4, 3)];
+    bar.columns[2]!.chordName = 'B';
+    bar.columns[2]!.notes = [note(63, 2)];
+    expect(render([bar]).notes.map(n => n.pitches!.map(p => p.name))).toEqual([['_E'], ['E', "^D'"]]);
+  });
+
   it('uses written octaves and capo, cancels accidentals within a bar and resets them at the barline', () => {
     const a = createEmptyBar(0, 4, 4);
     const b = createEmptyBar(1, 4, 4);
@@ -107,6 +134,44 @@ describe('transcription notation', () => {
     const { notes } = render([createEmptyBar(0), { ...createEmptyBar(1, 5), beatType: 8 }]);
     expect(notes.map(n => n.duration)).toEqual([1, 5/8]);
     expect(notes.map(n => n.rest?.type)).toEqual(['whole','whole']);
+  });
+
+  it('spells written slash basses, lower polychord roots, and cross-barline tied continuations accurately', () => {
+    const slashC = createEmptyBar(0, 4, 4);
+    slashC.columns[0]!.chordName = 'C/Bb';
+    slashC.columns[0]!.notes = [note(46, 4, 4), note(48, 4, 3), note(52, 4, 2), note(55, 4, 1)];
+    const { abc: slashCAbc } = transcriptionScore({ bars: [slashC], instrument: 'guitar', capo: 0 });
+    expect(slashCAbc).toContain('_B');
+    expect(slashCAbc).not.toContain('^A');
+
+    const slashF = { ...createEmptyBar(0, 4, 4), keySignature: 'F' };
+    slashF.columns[0]!.chordName = 'Dm/F#';
+    slashF.columns[0]!.notes = [note(42, 4, 5), note(50, 4, 3), note(53, 4, 2), note(57, 4, 1)];
+    const { abc: slashFAbc } = transcriptionScore({ bars: [slashF], instrument: 'guitar', capo: 0 });
+    expect(slashFAbc).toContain('^F');
+    expect(slashFAbc).not.toContain('_G');
+
+    const poly = createEmptyBar(0, 4, 4);
+    poly.columns[0]!.chordName = 'Fm over Gb';
+    poly.columns[0]!.notes = [note(42, 4, 5), note(46, 4, 4), note(49, 4, 3), note(53, 4, 2)];
+    const { abc: polyAbc } = transcriptionScore({ bars: [poly], instrument: 'guitar', capo: 0 });
+    expect(polyAbc).toContain('_G');
+    expect(polyAbc).toContain('_B');
+    expect(polyAbc).toContain('_D');
+    expect(polyAbc).not.toContain('^F');
+
+    const bar1 = createEmptyBar(0, 4, 8);
+    bar1.columns[0]!.chordName = 'Bmaj13';
+    bar1.columns[7]!.notes = [note(68, 1, 0)]; // G#4 anticipation
+    const bar2 = createEmptyBar(1, 4, 8);
+    bar2.columns[0]!.chordName = 'Fm9';
+    bar2.columns[0]!.notes = [{ ...note(68, 2, 0), tied: true }]; // tied across barline -> keeps G#
+    bar2.columns[2]!.notes = [note(68, 2, 0)]; // fresh attack under Fm9 -> Ab
+    const { abc: tieAbc } = transcriptionScore({ bars: [bar1, bar2], instrument: 'guitar', capo: 0 });
+    const [b1Abc, b2Abc] = tieAbc.split('|');
+    expect(b1Abc).toContain("^G'");
+    expect(b2Abc).toContain("^G'");
+    expect(b2Abc).toContain("_A'");
   });
 });
 

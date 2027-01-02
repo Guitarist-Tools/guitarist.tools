@@ -25,6 +25,7 @@ export interface StudyTabScoreCardProps {
   readonly subscribeCursor?: (listener: (pos: TabPos | null) => void) => () => void;
   readonly loopEnabled: boolean;
   readonly loopRange: TabLoopRange | null;
+  readonly wholeBarLoop?: boolean;
   readonly isPlaying: boolean;
   readonly contained?: boolean;
   readonly readerScrollRef?: React.Ref<(barIndex: number) => void>;
@@ -47,6 +48,7 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
   subscribeCursor,
   loopEnabled,
   loopRange,
+  wholeBarLoop = false,
   isPlaying,
   contained = false,
   readerScrollRef,
@@ -174,6 +176,7 @@ export const StudyTabScoreCard = memo(function StudyTabScoreCard({
           matchMap={EMPTY_MATCH_MAP}
           loopEnabled={loopEnabled}
           loopRange={loopRange}
+          wholeBarLoop={wholeBarLoop}
           isPlaying={isPlaying}
           zoom={zoom}
           showTopMeta={false}

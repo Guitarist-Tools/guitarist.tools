@@ -54,6 +54,7 @@ import {
 import {
   adjustTabLoopRangeByKey,
   getLoopSliderMetrics,
+  isWholeTabLoopRange,
 } from '../tabs/tabLoopKeyboard';
 import { TabEndingRow } from '../tabs/TabRepeats';
 import { TabStaffClef } from '../tabs/TabStaff';
@@ -312,7 +313,8 @@ interface TabBuilderCanvasProps {
   tuning?: GuitarTuningConfig;
   cursor: TabCursor;
   selection: TabSelectionRange | null;
-  loopEnabled?: boolean;
+  loopBounds?: TabSelectionRange | null;
+  onLoopBoundsChange?: (range: TabSelectionRange) => void;
   playCursor: { bar: number; step: number } | null;
   subscribePlayCursor?: (
     listener: (pos: { bar: number; step: number } | null) => void,
@@ -322,7 +324,7 @@ interface TabBuilderCanvasProps {
   barValidations: readonly BarValidationResult[];
   editingLabelBarIndex: number | null;
   editingTempoBarIndex: number | null;
-  onSelectCell: (next: TabCursor, extendSelection: boolean, preserveLoop?: boolean) => void;
+  onSelectCell: (next: TabCursor, extendSelection: boolean) => void;
   onSelectionChange: (range: TabSelectionRange | null) => void;
   onSeekPlayCursor: (pos: { bar: number; step: number }) => void;
   onEditBarLabel: (barIndex: number) => void;
@@ -353,7 +355,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
   cursor,
   selection,
-  loopEnabled = false,
+  loopBounds = null,
+  onLoopBoundsChange,
   playCursor,
   subscribePlayCursor,
   isPlaying = false,
@@ -429,13 +432,13 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   } | null>(null);
 
   const barsRef = useRef(bars);
-  const selectionRef = useRef(selection);
-  const loopEnabledRef = useRef(loopEnabled);
+  const loopBoundsRef = useRef(loopBounds);
   const loopHandleDragCleanupRef = useRef<(() => void) | null>(null);
   const pendingLoopHandleFocusRef = useRef<'start' | 'end' | null>(null);
   const callbacksRef = useRef({
     onSelectCell,
     onSelectionChange,
+    onLoopBoundsChange,
     onSeekPlayCursor,
     onEditBarLabel,
     onCommitBarLabel,
@@ -448,11 +451,11 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   });
   useEffect(() => {
     barsRef.current = bars;
-    selectionRef.current = selection;
-    loopEnabledRef.current = loopEnabled;
+    loopBoundsRef.current = loopBounds;
     callbacksRef.current = {
       onSelectCell,
       onSelectionChange,
+      onLoopBoundsChange,
       onSeekPlayCursor,
       onEditBarLabel,
       onCommitBarLabel,
@@ -572,7 +575,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
         if (!d.didDrag) {
           d.didDrag = true;
           setIsDragging(true);
-          callbacksRef.current.onSelectCell(d.anchor, false, true);
+          callbacksRef.current.onSelectCell(d.anchor, false);
         }
         d.pendingX = ev.clientX;
         d.pendingY = ev.clientY;
@@ -653,8 +656,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   const handleLoopHandlePointerDown = useCallback(
     (edge: 'start' | 'end', e: ReactPointerEvent<HTMLButtonElement>) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
-      const current = selectionRef.current;
-      if (!loopEnabledRef.current || !current) return;
+      const current = loopBoundsRef.current;
+      if (!current) return;
       e.preventDefault();
       e.stopPropagation();
 
@@ -684,7 +687,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
         const nextRange = normalizeSelectionRange(anchor, hovered);
         if (!rangesEqual(lastRange, nextRange)) {
           lastRange = nextRange;
-          callbacksRef.current.onSelectionChange(nextRange);
+          callbacksRef.current.onLoopBoundsChange?.(nextRange);
         }
       };
 
@@ -811,8 +814,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   );
 
   const handleAdjustLoopHandle = useCallback((edge: 'start' | 'end', key: string) => {
-    const current = selectionRef.current;
-    if (!loopEnabledRef.current || !current) return;
+    const current = loopBoundsRef.current;
+    if (!current) return;
     const next = adjustTabLoopRangeByKey(barsRef.current, current, edge, key);
     if (!next) return;
     pendingLoopHandleFocusRef.current = edge;
@@ -844,26 +847,26 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       }
     }
 
-    callbacksRef.current.onSelectionChange(next);
+    callbacksRef.current.onLoopBoundsChange?.(next);
   }, []);
 
   const loopMetrics = useMemo(
-    () => (loopEnabled && selection ? getLoopSliderMetrics(bars, selection) : null),
-    [bars, loopEnabled, selection],
+    () => (loopBounds ? getLoopSliderMetrics(bars, loopBounds) : null),
+    [bars, loopBounds],
   );
   const loopSliderMax = loopMetrics ? Math.max(0, loopMetrics.positions.length - 1) : 0;
   const loopStartValue = loopMetrics?.startIdx ?? 0;
   const loopEndValue = loopMetrics?.endIdx ?? 0;
-  const loopStartText = selection
+  const loopStartText = loopBounds
     ? t('tabs.barStepLabel', {
-        bar: resolveTabBarNumber(bars, selection.startBar),
-        step: selection.startStep + 1,
+        bar: resolveTabBarNumber(bars, loopBounds.startBar),
+        step: loopBounds.startStep + 1,
       })
     : '';
-  const loopEndText = selection
+  const loopEndText = loopBounds
     ? t('tabs.barStepLabel', {
-        bar: resolveTabBarNumber(bars, selection.endBar),
-        step: selection.endStep + 1,
+        bar: resolveTabBarNumber(bars, loopBounds.endBar),
+        step: loopBounds.endStep + 1,
       })
     : '';
 
@@ -962,7 +965,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     if (!handle) return;
     pendingLoopHandleFocusRef.current = null;
     handle.focus({ preventScroll: true });
-  }, [selection, renderStart, renderEnd]);
+  }, [loopBounds, renderStart, renderEnd]);
 
   const virtualTopSpacerPx =
     shouldVirtualize && virtualLayout && renderStart > 0
@@ -1258,7 +1261,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     }
     measureElByBarRef.current = nextMap;
     applyPlayHighlight(lastPlayPosRef.current, true);
-  }, [subscribePlayCursor, systems, renderStart, renderEnd, bars, selection, loopEnabled, applyPlayHighlight]);
+  }, [subscribePlayCursor, systems, renderStart, renderEnd, bars, selection, loopBounds, applyPlayHighlight]);
 
   // Re-sync imperative playhead after React updates cell/measure classNames (e.g. matchMap or edit cursor moves).
   useLayoutEffect(() => {
@@ -1510,6 +1513,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     });
   }, [subscribePlayCursor, activePlaySystemIdx]);
 
+  const wholeLoop = isWholeTabLoopRange(bars, loopBounds);
+  const highlight = selection ?? (wholeLoop ? null : loopBounds);
   const activeCellId = !selection
     ? `${id}-cell-${cursor.barIndex}-${cursor.stepInBar}-${cursor.stringIndex}`
     : undefined;
@@ -1637,13 +1642,13 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
 
                 let selectionStartStep = -1;
                 let selectionEndStep = -1;
-                if (selection && bar.index >= selection.startBar && bar.index <= selection.endBar) {
-                  selectionStartStep = bar.index === selection.startBar ? selection.startStep : 0;
+                if (highlight && bar.index >= highlight.startBar && bar.index <= highlight.endBar) {
+                  selectionStartStep = bar.index === highlight.startBar ? highlight.startStep : 0;
                   selectionEndStep =
-                    bar.index === selection.endBar ? selection.endStep : Math.max(0, bar.stepsPerBar - 1);
+                    bar.index === highlight.endBar ? highlight.endStep : Math.max(0, bar.stepsPerBar - 1);
                 }
-                const hasLoopStartHandle = Boolean(loopEnabled && selection && bar.index === selection.startBar);
-                const hasLoopEndHandle = Boolean(loopEnabled && selection && bar.index === selection.endBar);
+                const hasLoopStartHandle = bar.index === loopBounds?.startBar;
+                const hasLoopEndHandle = bar.index === loopBounds?.endBar;
                 const hasAnyLoopHandle = hasLoopStartHandle || hasLoopEndHandle;
 
                 return (
@@ -1676,8 +1681,9 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     isPlayingBar={followBars && playStep >= 0}
                     selectionStartStep={selectionStartStep}
                     selectionEndStep={selectionEndStep}
-                    hasLoopStartHandle={hasLoopStartHandle}
-                    hasLoopEndHandle={hasLoopEndHandle}
+                    loopOnly={!selection && selectionStartStep >= 0}
+                    loopStartStep={hasLoopStartHandle ? loopBounds.startStep : undefined}
+                    loopEndStep={hasLoopEndHandle ? loopBounds.endStep : undefined}
                     loopSliderMax={hasAnyLoopHandle ? loopSliderMax : 0}
                     loopStartValue={hasAnyLoopHandle ? loopStartValue : 0}
                     loopEndValue={hasAnyLoopHandle ? loopEndValue : 0}

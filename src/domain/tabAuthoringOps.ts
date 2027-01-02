@@ -6,6 +6,7 @@ import {
   type GuitarTuningConfig,
 } from './tuning';
 import {
+  chordEntryRhythm,
   createEmptyBar,
   durationIdToSteps,
   isStepInSelection,
@@ -157,17 +158,17 @@ export function toggleDeadNoteAtCursor(
   }
 
   const openMidi = getStringOpenMidi(cursor.stringIndex, tuning);
-  const durationSteps = durationIdToSteps(durationId, bar);
+  const rhythm = chordEntryRhythm(col, cursor.stringIndex) ?? { durationSteps: durationIdToSteps(durationId, bar) };
   const deadNote: TabNote = {
     stringIndex: cursor.stringIndex,
     fret: 0,
     midiNote: openMidi,
-    durationSteps,
+    ...rhythm,
     dead: true,
   };
 
   const start = cursor.stepInBar;
-  const end = Math.min(bar.stepsPerBar, start + durationSteps);
+  const end = Math.min(bar.stepsPerBar, start + rhythm.durationSteps);
   const columns = clearOverlappingRests(bar.columns, bar, start, end);
   const targetCol = columns[start]!;
   columns[start] = {

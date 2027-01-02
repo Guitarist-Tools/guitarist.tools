@@ -44,6 +44,7 @@ import {
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import {
+  chordEntryRhythm,
   clearNoteAtCursor,
   clearRange,
   cloneMeasure,
@@ -119,8 +120,8 @@ import {
 import type { InstrumentFamily } from '../../domain/modes/types';
 import type { TabScoreView } from '../../domain/tabScoreView';
 import {
+  isPosInLoopRange,
   resolvePlayStartPos,
-  resolveSeekWithLoop,
   TabPlaybackEngine,
   type BackingTabTrack,
   type TabLoopRange,
@@ -148,7 +149,7 @@ import {
   preserveTabLoopMetronomeFlags,
   syncLiveLoopRangeChange,
 } from '../tabs/tabMetronomeConfig';
-import { createDefaultTabLoopRange } from '../tabs/tabLoopKeyboard';
+import { clampTabLoopRange, createWholeTabLoopRange, isWholeTabLoopRange } from '../tabs/tabLoopKeyboard';
 import { TabBuilderCanvas } from './TabBuilderCanvas';
 import { useOpenShortcutHelp, useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { hasOpenModalDialog, isMacKeyboard, isPlainSpace } from '../../utils/keyboardShortcuts';
@@ -387,9 +388,9 @@ function TrackEditor({
     stepInBar: 0,
     stringIndex: Math.max(0, tuning.stringCount - 1),
   }));
-  const [selection, setSelection] = useState<TabSelectionRange | null>(() =>
-    tabPrefs.speedRamp.enabled ? createDefaultTabLoopRange(bars, 0) : null,
-  );
+  const [selection, setSelection] = useState<TabSelectionRange | null>(null);
+  // Playback bounds must never become an implicit batch-edit selection.
+  const [loopPhrase, setLoopPhrase] = useState<TabLoopRange | null>(null);
   const [editingLabelBarIndex, setEditingLabelBarIndex] = useState<number | null>(null);
   const [editingTempoBarIndex, setEditingTempoBarIndex] = useState<number | null>(null);
   const [revoiceOpenSignal, setRevoiceOpenSignal] = useState(0);
@@ -454,12 +455,14 @@ function TrackEditor({
   const clearSelection = useCallback(() => {
     setSelection(null);
     shiftAnchorRef.current = null;
-    if (loopEnabledRef.current) {
-      loopEnabledRef.current = false;
-      setLoopEnabled(false);
-      engineRef.current?.setLoop(false, null);
-    }
   }, []);
+  const disableLoop = useCallback(() => {
+    clearSelection();
+    loopEnabledRef.current = false;
+    setLoopEnabled(false);
+    setLoopPhrase(null);
+    engineRef.current?.setLoop(false, null);
+  }, [clearSelection]);
   const [copiedBar, setCopiedBar] = useState<TabBar | null>(null);
   const [barMenuState, setBarMenuState] = useState<BarContextMenuState | null>(null);
   const barMenuSeqRef = useRef(0);
@@ -569,23 +572,77 @@ function TrackEditor({
     [safeBarIdx, safeStep, safeString],
   );
 
-  // Clamp selection & pinned loop range safely if measures were deleted
-  const safeSelection = useMemo<TabSelectionRange | null>(() => {
-    if (!selection || bars.length === 0) return null;
-    const maxBar = bars.length - 1;
-    const startBar = Math.max(0, Math.min(maxBar, selection.startBar));
-    const endBar = Math.max(startBar, Math.min(maxBar, selection.endBar));
-    const startStep = Math.max(0, Math.min((bars[startBar]?.stepsPerBar ?? 16) - 1, selection.startStep));
-    const clampedEndStep = Math.max(0, Math.min((bars[endBar]?.stepsPerBar ?? 16) - 1, selection.endStep));
-    const endStep = startBar === endBar ? Math.max(startStep, clampedEndStep) : clampedEndStep;
-    return { startBar, startStep, endBar, endStep };
-  }, [bars, selection]);
+  const prevSyncedPhraseRef = useRef<TabLoopRange | null>(null);
+  const safeSelection = useMemo(() => clampTabLoopRange(bars, selection), [bars, selection]);
+  // The engine follows written repeats and alternate endings only with a null range.
+  const clampedActiveLoop = loopEnabled ? clampTabLoopRange(bars, loopPhrase) : null;
+  const activeStartBar = clampedActiveLoop?.startBar ?? -1;
+  const activeStartStep = clampedActiveLoop?.startStep ?? -1;
+  const activeEndBar = clampedActiveLoop?.endBar ?? -1;
+  const activeEndStep = clampedActiveLoop?.endStep ?? -1;
+  const activeLoopRange = useMemo<TabLoopRange | null>(
+    () =>
+      activeStartBar >= 0
+        ? {
+            startBar: activeStartBar,
+            startStep: activeStartStep,
+            endBar: activeEndBar,
+            endStep: activeEndStep,
+          }
+        : null,
+    [activeStartBar, activeStartStep, activeEndBar, activeEndStep],
+  );
+  const loopBounds = useMemo(
+    () => loopEnabled ? activeLoopRange ?? createWholeTabLoopRange(bars) : null,
+    [activeLoopRange, bars, loopEnabled],
+  );
 
-  // Active loop region: any selected range loops directly when Loop is enabled
-  const activeLoopRange = useMemo<TabLoopRange | null>(() => {
-    if (!loopEnabled) return null;
-    return safeSelection;
-  }, [loopEnabled, safeSelection]);
+  const setPlaybackRange = useCallback((range: TabLoopRange | null, restart = false) => {
+    const clamped = clampTabLoopRange(barsRef.current, range);
+    const phrase = isWholeTabLoopRange(barsRef.current, clamped) ? null : clamped;
+    prevSyncedPhraseRef.current = phrase;
+    setLoopPhrase(phrase);
+    const engine = engineRef.current;
+    engine?.setLoop(true, phrase);
+    if (isPlayingRef.current) {
+      if (engine && phrase) {
+        syncLiveLoopRangeChange({
+          engine,
+          currentCursor: playCursorRef.current,
+          nextRange: phrase,
+          onResetMatch: () => {
+            matchSessionRef.current.reset();
+            window.queueMicrotask(() => {
+              setMatchMap({});
+              setLoopPass(1);
+            });
+          },
+          onPublishCursor: publishPlayCursor,
+        });
+      }
+      return;
+    }
+    if (restart || (phrase && !isPosInLoopRange(playCursorRef.current, phrase))) {
+      publishPlayCursor({ bar: phrase?.startBar ?? 0, step: phrase?.startStep ?? 0 });
+    }
+  }, [publishPlayCursor]);
+
+  const enableLoop = useCallback((range: TabLoopRange | null) => {
+    clearSelection();
+    loopEnabledRef.current = true;
+    setLoopEnabled(true);
+    setPlaybackRange(range, range !== null);
+  }, [clearSelection, setPlaybackRange]);
+
+  const handleSelectionChange = useCallback((range: TabSelectionRange | null) => {
+    setSelection(range);
+    if (loopEnabledRef.current && range) setPlaybackRange(range);
+  }, [setPlaybackRange]);
+
+  const handleLoopBoundsChange = useCallback((range: TabLoopRange) => {
+    clearSelection();
+    setPlaybackRange(range);
+  }, [clearSelection, setPlaybackRange]);
 
   const selectionSummary = useMemo(
     () => (safeSelection ? summarizeSelection(bars, safeSelection) : null),
@@ -598,11 +655,11 @@ function TrackEditor({
 
   const displayedDuration = useMemo<NoteDurationId>(() => {
     if (!safeBar) return activeDuration;
-    const refNote = activeNote ?? activeCol?.notes[0] ?? null;
-    if (refNote) return stepsToDurationId(refNote.durationSteps, safeBar);
+    const rhythm = activeCol && chordEntryRhythm(activeCol, safeCursor.stringIndex);
+    if (rhythm) return stepsToDurationId(rhythm.durationSteps, safeBar);
     if (activeCol?.restDurationSteps) return stepsToDurationId(activeCol.restDurationSteps, safeBar);
     return activeDuration;
-  }, [activeCol, activeDuration, activeNote, safeBar]);
+  }, [activeCol, activeDuration, safeBar, safeCursor.stringIndex]);
 
   const effectiveBpm = useMemo(
     () =>
@@ -779,10 +836,20 @@ function TrackEditor({
     volume,
   ]);
 
-  // When a loop region is updated while playing, jump cleanly into the loop if playhead is outside it
+  // Only re-sync live playback when structural edits (e.g. deleting bars) shrink an active phrase loop.
   useEffect(() => {
+    const prev = prevSyncedPhraseRef.current;
+    prevSyncedPhraseRef.current = activeLoopRange;
     const engine = engineRef.current;
-    if (!engine || !isPlaying || !loopEnabled || !activeLoopRange) return;
+    if (!engine || !isPlayingRef.current || !loopEnabled || !activeLoopRange || !prev) return;
+    if (
+      prev.startBar === activeLoopRange.startBar &&
+      prev.startStep === activeLoopRange.startStep &&
+      prev.endBar === activeLoopRange.endBar &&
+      prev.endStep === activeLoopRange.endStep
+    ) {
+      return;
+    }
     syncLiveLoopRangeChange({
       engine,
       currentCursor: playCursorRef.current,
@@ -796,7 +863,7 @@ function TrackEditor({
       },
       onPublishCursor: publishPlayCursor,
     });
-  }, [activeLoopRange, isPlaying, loopEnabled, publishPlayCursor]);
+  }, [activeLoopRange, loopEnabled, publishPlayCursor]);
 
   const snapshot = useCallback(
     (edit?: BarEdit): ScoreSnapshot => ({
@@ -928,22 +995,15 @@ function TrackEditor({
       const maxStep = Math.max(0, (bars[bar]?.stepsPerBar ?? 16) - 1);
       const step = Math.max(0, Math.min(maxStep, pos.step));
       const clampedPos = { bar, step };
-      const { startPos, nextLoopEnabled, nextLoopRange } = resolveSeekWithLoop(
-        clampedPos,
-        loopEnabled,
-        activeLoopRange,
-      );
-      if (activeLoopRange && !nextLoopRange) {
-        clearSelection();
-      }
+      const startPos = resolvePlayStartPos(clampedPos, loopEnabled, activeLoopRange);
       publishPlayCursor(startPos);
       if (isPlaying && engineRef.current) {
         resetMatchingState();
-        engineRef.current.setLoop(nextLoopEnabled, nextLoopRange);
+        engineRef.current.setLoop(loopEnabled, activeLoopRange);
         engineRef.current.start(startPos, { skipCountIn: true });
       }
     },
-    [activeLoopRange, bars, clearSelection, isPlaying, loopEnabled, publishPlayCursor, resetMatchingState],
+    [activeLoopRange, bars, isPlaying, loopEnabled, publishPlayCursor, resetMatchingState],
   );
 
   const handleStop = useCallback(() => {
@@ -951,11 +1011,15 @@ function TrackEditor({
     isPlayingRef.current = false;
     setIsPlaying(false);
     setPlayingEffectiveBpm(null);
-    publishPlayCursor({ bar: 0, step: 0 });
+    const stopPos =
+      loopEnabledRef.current && activeLoopRange
+        ? { bar: activeLoopRange.startBar, step: activeLoopRange.startStep }
+        : { bar: 0, step: 0 };
+    publishPlayCursor(stopPos);
     setCountInStatus(null);
     resetMatchingState();
-    setCursor((prev) => ({ ...prev, barIndex: 0, stepInBar: 0 }));
-  }, [publishPlayCursor, resetMatchingState]);
+    setCursor((prev) => ({ ...prev, barIndex: stopPos.bar, stepInBar: stopPos.step }));
+  }, [activeLoopRange, publishPlayCursor, resetMatchingState]);
 
   const handleDuplicateBarAt = useCallback(
     (barIndex: number) => {
@@ -1046,17 +1110,15 @@ function TrackEditor({
     (barIndex: number) => {
       const target = bars[barIndex];
       if (!target) return;
-      setSelection({
+      enableLoop({
         startBar: barIndex,
         startStep: 0,
         endBar: barIndex,
         endStep: Math.max(0, target.stepsPerBar - 1),
       });
-      loopEnabledRef.current = true;
-      setLoopEnabled(true);
       setStatusMessage(t('tabs.loopingBarStatus', { bar: resolveTabBarNumber(bars, barIndex) }));
     },
-    [bars, t],
+    [bars, enableLoop, t],
   );
 
   const handleOpenBarContextMenu = useCallback(
@@ -1083,7 +1145,7 @@ function TrackEditor({
         window.clearTimeout(autoAdvanceTimerRef.current);
         autoAdvanceTimerRef.current = null;
       }
-      const next = setFretAtCursor(bars, safeCursor, fret, activeDuration, tuning);
+      const next = setFretAtCursor(bars, safeCursor, fret, { fallback: activeDuration }, tuning);
       const strLabel = getTuningStringLabels(tuning)[safeCursor.stringIndex] ?? String(safeCursor.stringIndex + 1);
       commitBars(
         next,
@@ -1094,9 +1156,8 @@ function TrackEditor({
       );
       if (placed) engineRef.current?.previewNote(placed);
 
-      if (autoAdvance) {
-        const curBar = next[safeCursor.barIndex];
-        const stepDelta = curBar ? durationIdToSteps(activeDuration, curBar) : 2;
+      const stepDelta = placed?.durationSteps;
+      if (autoAdvance && stepDelta) {
         const doAdvance = () => {
           setCursor((c) => advanceCursorSteps(next, c, stepDelta));
         };
@@ -1214,11 +1275,12 @@ function TrackEditor({
         stepInBar: curPos.stepInBar,
         stringIndex: mapped.stringIndex,
       };
-      const nextBars = setFretAtCursor(curBars, targetCursor, mapped.fret, dur, tun);
+      const nextBars = setFretAtCursor(curBars, targetCursor, mapped.fret, { fallback: dur }, tun);
       commit(nextBars, currentT('tabs.stampedFretStatus', { fret: mapped.fret }));
-      const curBar = nextBars[targetCursor.barIndex];
-      const delta = curBar ? durationIdToSteps(dur, curBar) : 2;
-      setCursor(advanceCursorSteps(nextBars, targetCursor, delta));
+      const placed = nextBars[targetCursor.barIndex]?.columns[targetCursor.stepInBar]?.notes.find(
+        (n) => n.stringIndex === mapped.stringIndex,
+      );
+      if (placed?.durationSteps) setCursor(advanceCursorSteps(nextBars, targetCursor, placed.durationSteps));
     },
   });
 
@@ -1381,7 +1443,7 @@ function TrackEditor({
   }, [bars, commitBars, safeCursor, safeSelection, t]);
 
   const handleSelectCell = useCallback(
-    (next: TabCursor, extendSelection: boolean, preserveLoop = false) => {
+    (next: TabCursor, extendSelection: boolean) => {
       digitBufRef.current = null;
       if (extendSelection) {
         const anchor = shiftAnchorRef.current ?? {
@@ -1389,41 +1451,14 @@ function TrackEditor({
           stepInBar: safeCursor.stepInBar,
         };
         shiftAnchorRef.current = anchor;
-        setSelection(normalizeSelectionRange(anchor, { barIndex: next.barIndex, stepInBar: next.stepInBar }));
-        setCursor(next);
-        return;
-      }
-      if (preserveLoop) {
-        shiftAnchorRef.current = null;
+        handleSelectionChange(normalizeSelectionRange(anchor, { barIndex: next.barIndex, stepInBar: next.stepInBar }));
         setCursor(next);
         return;
       }
       clearSelection();
       setCursor(next);
     },
-    [clearSelection, safeCursor.barIndex, safeCursor.stepInBar],
-  );
-
-  const handleSelectionChange = useCallback(
-    (nextRange: TabSelectionRange | null) => {
-      setSelection(nextRange);
-      if (loopEnabledRef.current && nextRange) {
-        engineRef.current?.setLoop(true, nextRange);
-        if (!isPlayingRef.current) {
-          const cur = playCursorRef.current;
-          const beforeStart =
-            cur.bar < nextRange.startBar ||
-            (cur.bar === nextRange.startBar && cur.step < nextRange.startStep);
-          const afterEnd =
-            cur.bar > nextRange.endBar ||
-            (cur.bar === nextRange.endBar && cur.step > nextRange.endStep);
-          if (beforeStart || afterEnd) {
-            publishPlayCursor({ bar: nextRange.startBar, step: nextRange.startStep });
-          }
-        }
-      }
-    },
-    [publishPlayCursor],
+    [clearSelection, handleSelectionChange, safeCursor.barIndex, safeCursor.stepInBar],
   );
 
   const handleEditBarLabel = useCallback((barIndex: number) => {
@@ -1535,16 +1570,14 @@ function TrackEditor({
 
   const handleSelectAllBars = useCallback(() => {
     if (bars.length === 0) return;
-    const lastIdx = bars.length - 1;
-    const lastStep = Math.max(0, (bars[lastIdx]?.stepsPerBar ?? 16) - 1);
-    setSelection({ startBar: 0, startStep: 0, endBar: lastIdx, endStep: lastStep });
+    handleSelectionChange(createWholeTabLoopRange(bars));
     const firstNum = resolveTabBarNumber(bars, 0);
     setStatusMessage(
       bars.length === 1
         ? t('tabs.barScopeSingle', { bar: firstNum })
-        : t('study.rangeSelected', { from: firstNum, to: resolveTabBarNumber(bars, lastIdx) }),
+        : t('study.rangeSelected', { from: firstNum, to: resolveTabBarNumber(bars, bars.length - 1) }),
     );
-  }, [bars, t]);
+  }, [bars, handleSelectionChange, t]);
 
   // ─── Guitar Pro 8 Advanced Articulation, Bar & Repair Handlers ───
   const handleToggleDoubleDotted = useCallback(() => {
@@ -2169,7 +2202,13 @@ function TrackEditor({
       if (key === 'Escape' && (safeSelection || loopEnabledRef.current)) {
         e.preventDefault();
         e.stopPropagation();
-        clearSelection();
+        const fromLoopHandle = Boolean((e.target as HTMLElement | null)?.closest?.('[data-loop-handle]'));
+        disableLoop();
+        if (fromLoopHandle && typeof window !== 'undefined') {
+          window.requestAnimationFrame(() => {
+            document.getElementById(canvasId)?.focus({ preventScroll: true });
+          });
+        }
         return;
       }
 
@@ -2190,7 +2229,7 @@ function TrackEditor({
             stepInBar: safeCursor.stepInBar,
           };
           shiftAnchorRef.current = anchor;
-          setSelection(
+          handleSelectionChange(
             normalizeSelectionRange(anchor, {
               barIndex: nextCursor.barIndex,
               stepInBar: nextCursor.stepInBar,
@@ -2417,7 +2456,7 @@ function TrackEditor({
       }
       if (key === '+' || key === '=' || key === '-') {
         e.preventDefault();
-        const idx = DURATION_OPTIONS.findIndex((d) => d.id === activeDuration);
+        const idx = DURATION_OPTIONS.findIndex((d) => d.id === displayedDuration);
         const nextIdx = Math.max(
           0,
           Math.min(DURATION_OPTIONS.length - 1, idx + (key === '-' ? -1 : 1)),
@@ -2426,10 +2465,13 @@ function TrackEditor({
       }
     },
     [
-      activeDuration,
+      displayedDuration,
       applyFret,
       bars,
+      canvasId,
       clearSelection,
+      disableLoop,
+      handleSelectionChange,
       commitBars,
       handleAutoDetectChord,
       handleClearSelectionOrNote,
@@ -2470,35 +2512,20 @@ function TrackEditor({
 
   const handleToggleLoop = useCallback(() => {
     if (loopEnabledRef.current) {
-      clearSelection();
+      disableLoop();
       setStatusMessage(t('tabs.loopDisabledStatus'));
       return;
     }
-
-    loopEnabledRef.current = true;
-    setLoopEnabled(true);
-    const anchorBar = isPlayingRef.current ? playCursorRef.current.bar : safeCursor.barIndex;
-    const nextRange = safeSelection ?? createDefaultTabLoopRange(bars, anchorBar);
-    if (nextRange) {
-      setSelection(nextRange);
-      shiftAnchorRef.current = null;
-      engineRef.current?.setLoop(true, nextRange);
-      if (!isPlayingRef.current) {
-        publishPlayCursor({ bar: nextRange.startBar, step: nextRange.startStep });
-      }
-      setStatusMessage(
-        t('tabs.loopEnabledRangeStatus', {
-          startBar: resolveTabBarNumber(bars, nextRange.startBar),
-          startStep: nextRange.startStep + 1,
-          endBar: resolveTabBarNumber(bars, nextRange.endBar),
-          endStep: nextRange.endStep + 1,
-        }),
-      );
-    } else {
-      engineRef.current?.setLoop(true, null);
-      setStatusMessage(t('tabs.loopEnabledStatus'));
-    }
-  }, [bars, clearSelection, publishPlayCursor, safeCursor.barIndex, safeSelection, t]);
+    enableLoop(safeSelection);
+    setStatusMessage(safeSelection
+      ? t('tabs.loopEnabledRangeStatus', {
+          startBar: resolveTabBarNumber(bars, safeSelection.startBar),
+          startStep: safeSelection.startStep + 1,
+          endBar: resolveTabBarNumber(bars, safeSelection.endBar),
+          endStep: safeSelection.endStep + 1,
+        })
+      : t('tabs.loopEnabledStatus'));
+  }, [bars, disableLoop, enableLoop, safeSelection, t]);
 
   const handleChangeSpeedRamp = useCallback(
     (next: SpeedRampConfig) => {
@@ -2514,27 +2541,12 @@ function TrackEditor({
         const ratio = Math.max(0.25, Math.min(1.5, next.startValue / 100));
         setSpeedRatio(ratio);
         updateExercisePrefs('tabPlayer', { speedRamp: next, speedRatio: ratio });
-        if (!loopEnabledRef.current || !safeSelection) {
-          loopEnabledRef.current = true;
-          setLoopEnabled(true);
-          const anchorBar = isPlayingRef.current ? playCursorRef.current.bar : safeCursor.barIndex;
-          const nextRange = safeSelection ?? createDefaultTabLoopRange(barsRef.current, anchorBar);
-          if (nextRange) {
-            setSelection(nextRange);
-            shiftAnchorRef.current = null;
-            engineRef.current?.setLoop(true, nextRange);
-            if (!isPlayingRef.current) {
-              publishPlayCursor({ bar: nextRange.startBar, step: nextRange.startStep });
-            }
-          } else {
-            engineRef.current?.setLoop(true, null);
-          }
-        }
+        if (!loopEnabledRef.current) enableLoop(safeSelection);
       } else {
         updateExercisePrefs('tabPlayer', { speedRamp: next });
       }
     },
-    [publishPlayCursor, safeCursor.barIndex, safeSelection, updateExercisePrefs],
+    [enableLoop, safeSelection, updateExercisePrefs],
   );
 
   const handleResetSpeedRamp = useCallback(() => {
@@ -2765,7 +2777,7 @@ function TrackEditor({
           <button type="button" className={styles.tbBtn} aria-haspopup="dialog"
             onClick={event => {
               event.currentTarget.focus({ preventScroll: true });
-              onCreateExercise(safeSelection);
+              onCreateExercise(safeSelection ?? activeLoopRange);
             }}>
             <span className="material-symbols-outlined" aria-hidden="true">add</span>
             {t('tabs.createExercise')}
@@ -2780,7 +2792,7 @@ function TrackEditor({
             title={t('tabs.createExercise')}
             onClick={(event) => {
               event.currentTarget.focus({ preventScroll: true });
-              onCreateExercise(safeSelection);
+              onCreateExercise(safeSelection ?? activeLoopRange);
             }}
           >
             <span className="material-symbols-outlined" aria-hidden="true">add</span>
@@ -2828,7 +2840,8 @@ function TrackEditor({
           tuning={tuning}
           cursor={safeCursor}
           selection={safeSelection}
-          loopEnabled={loopEnabled}
+          loopBounds={loopBounds}
+          onLoopBoundsChange={handleLoopBoundsChange}
           playCursor={null}
           subscribePlayCursor={subscribePlayCursor}
           isPlaying={isPlaying}

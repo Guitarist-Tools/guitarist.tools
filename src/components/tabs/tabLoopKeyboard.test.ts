@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { TabBar } from '../../domain/tabModel';
 import {
   adjustTabLoopRangeByKey,
-  createDefaultTabLoopRange,
+  createWholeTabLoopRange,
+  isWholeTabLoopRange,
   getLoopSliderMetrics,
 } from './tabLoopKeyboard';
 
@@ -62,7 +63,7 @@ describe('tabLoopKeyboard', () => {
       startBar: 0,
       startStep: 1,
       endBar: 1,
-      endStep: 1,
+      endStep: 3,
     });
     expect(adjustTabLoopRangeByKey(bars, initial, 'start', 'Home')).toEqual({
       startBar: 0,
@@ -72,57 +73,56 @@ describe('tabLoopKeyboard', () => {
     });
 
     const metrics = getLoopSliderMetrics(bars, initial);
-    expect(metrics.positions).toHaveLength(6);
+    expect(metrics.positions).toHaveLength(7);
     expect(metrics.startIdx).toBe(1);
     expect(metrics.endIdx).toBe(3);
   });
 
-  it('creates a default 1-bar loop range anchored at the preferred bar and handles edge cases', () => {
+  it('covers sparse and empty bars through the final beat, including keyboard edits', () => {
+    expect(createWholeTabLoopRange([])).toBeNull();
+    expect(isWholeTabLoopRange([], null)).toBe(false);
     const bars = makeBars();
-    expect(createDefaultTabLoopRange([], 0)).toBeNull();
+    bars[0]!.columns = bars[0]!.columns.slice(1);
+    const whole = { startBar: 0, startStep: 0, endBar: 1, endStep: 3 };
+    expect(createWholeTabLoopRange(bars)).toEqual(whole);
+    expect(isWholeTabLoopRange(bars, whole)).toBe(true);
+    expect(isWholeTabLoopRange(bars, null)).toBe(false);
+    expect(isWholeTabLoopRange(bars, { ...whole, startStep: 1 })).toBe(false);
+    const shorter = { ...whole, endStep: 1 };
+    expect(isWholeTabLoopRange(bars, shorter)).toBe(false);
+    expect(adjustTabLoopRangeByKey(bars, whole, 'end', 'ArrowLeft')).toEqual(shorter);
+    expect(adjustTabLoopRangeByKey(bars, shorter, 'end', 'End')).toEqual(whole);
+    expect(adjustTabLoopRangeByKey(bars, whole, 'start', 'ArrowRight')).toEqual({ ...whole, startStep: 1 });
 
-    expect(createDefaultTabLoopRange(bars, 0)).toEqual({
-      startBar: 0,
-      startStep: 0,
-      endBar: 0,
-      endStep: 3,
+    const emptyBar: TabBar = { index: 3, beats: 3, beatType: 4, stepsPerBar: 12, columns: [] };
+    expect(createWholeTabLoopRange([emptyBar])).toEqual({
+      startBar: 3, startStep: 0, endBar: 3, endStep: 11,
     });
+  });
 
-    // Respects sparse columns on bar 1
-    expect(createDefaultTabLoopRange(bars, 1)).toEqual({
-      startBar: 1,
-      startStep: 0,
-      endBar: 1,
-      endStep: 1,
+  it('steps by whole bars in hybrid mode and keeps sparse intermediate end handles inside their bar', () => {
+    const bars: TabBar[] = [
+      { index: 0, beats: 4, beatType: 4, stepsPerBar: 8, columns: [{ id: 'a0', barIndex: 0, stepInBar: 0, notes: [] }] },
+      { index: 1, beats: 4, beatType: 4, stepsPerBar: 8, columns: [{ id: 'b0', barIndex: 1, stepInBar: 0, notes: [] }] },
+      { index: 2, beats: 4, beatType: 4, stepsPerBar: 8, columns: [{ id: 'c0', barIndex: 2, stepInBar: 0, notes: [] }] },
+    ];
+    const whole = createWholeTabLoopRange(bars)!;
+    // Hybrid whole-bar stepping moves start/end strictly by bar boundaries.
+    expect(adjustTabLoopRangeByKey(bars, whole, 'end', 'ArrowLeft', true)).toEqual({
+      startBar: 0, startStep: 0, endBar: 1, endStep: 7,
     });
+    expect(adjustTabLoopRangeByKey(bars, whole, 'start', 'ArrowRight', true)).toEqual({
+      startBar: 1, startStep: 0, endBar: 2, endStep: 7,
+    });
+    const wholeMetrics = getLoopSliderMetrics(bars, whole, true);
+    expect(wholeMetrics.positions).toHaveLength(3);
+    expect(wholeMetrics.startIdx).toBe(0);
+    expect(wholeMetrics.endIdx).toBe(2);
 
-    // Clamps out-of-range preferred index safely
-    expect(createDefaultTabLoopRange(bars, 99)).toEqual({
-      startBar: 1,
-      startStep: 0,
-      endBar: 1,
-      endStep: 1,
-    });
-    expect(createDefaultTabLoopRange(bars, -5)).toEqual({
-      startBar: 0,
-      startStep: 0,
-      endBar: 0,
-      endStep: 3,
-    });
-
-    // Empty columns bar falls back to stepsPerBar - 1
-    const emptyBar: TabBar = {
-      index: 0,
-      beats: 4,
-      beatType: 4,
-      stepsPerBar: 8,
-      columns: [],
-    };
-    expect(createDefaultTabLoopRange([emptyBar], 0)).toEqual({
-      startBar: 0,
-      startStep: 0,
-      endBar: 0,
-      endStep: 7,
-    });
+    // Sparse intermediate bar: full-bar range [bar 1, step 0..7] must not overshoot endIdx into bar 2.
+    const midBar = { startBar: 1, startStep: 0, endBar: 1, endStep: 7 };
+    const midMetrics = getLoopSliderMetrics(bars, midBar);
+    expect(midMetrics.startIdx).toBe(1);
+    expect(midMetrics.endIdx).toBe(1);
   });
 });

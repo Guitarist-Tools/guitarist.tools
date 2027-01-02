@@ -139,26 +139,28 @@ test('Tabs Exercise uses engraved TabSheetView sizing, Tabs-UI looping handles, 
   await expect(endHandle).toBeVisible();
   await expect(startHandle).toHaveAttribute('role', 'slider');
 
-  // Keyboard ArrowRight on end handle expands the loop range.
-  const beforeEndVal = await endHandle.getAttribute('aria-valuenow');
-  await endHandle.focus();
-  await page.keyboard.press('ArrowRight');
-  const afterEndVal = await endHandle.getAttribute('aria-valuenow');
-  expect(Number(afterEndVal)).toBeGreaterThan(Number(beforeEndVal));
+  const highlight = page.locator('[class*="colLaneLooped"]');
+  const beforeEndVal = await endHandle.getAttribute('aria-valuemax');
+  await expect(endHandle).toHaveAttribute('aria-valuenow', beforeEndVal!);
+  await expect(highlight).toHaveCount(0);
 
-  // Clear selection button clears active loop range and restores focus deterministically to Loop toggle.
+  // A shorter range is highlighted. Clearing it returns to the whole score.
+  await endHandle.press('ArrowLeft');
+  await expect(endHandle).toHaveAttribute('aria-valuenow', String(Number(beforeEndVal) - 1));
+  await expect(highlight.first()).toBeVisible();
   const clearBtn = page.getByRole('button', { name: 'Clear selection' });
-  await expect(clearBtn).toBeVisible();
   await clearBtn.click();
-  await expect(startHandle).toHaveCount(0);
   await expect(loopBtn).toBeFocused();
+  await expect(loopBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(endHandle).toHaveAttribute('aria-valuenow', beforeEndVal!);
+  await expect(highlight).toHaveCount(0);
 
-  // Re-activate loop range and verify Escape clears it.
-  await loopBtn.click();
-  await loopBtn.click();
-  await expect(startHandle).toBeVisible();
+  await startHandle.press('ArrowRight');
+  await expect(startHandle).toHaveAttribute('aria-valuenow', '1');
   await page.keyboard.press('Escape');
-  await expect(startHandle).toHaveCount(0);
+  await expect(startHandle).toHaveAttribute('aria-valuenow', '0');
+  await expect(highlight).toHaveCount(0);
+  await expect(clearBtn).toHaveCount(0);
 
   // Verify engraved tab density matches TabSheetView (~13px base row at 100%, not old 24px).
   const staffRowPx = await page.locator('[data-measure-bar]').first().evaluate((el) => {
@@ -261,9 +263,12 @@ test('Tab score inside a ModalDialog fits cleanly and Escape clears loop before 
   const modalLoopBtn = dialog.getByRole('button', { name: /Loop/i });
   await modalLoopBtn.click();
   await modalLoopBtn.click();
-  await expect(dialog.locator('[data-loop-handle="start"]')).toBeVisible();
+  const handle = dialog.locator('[data-loop-handle="start"]');
+  await handle.press('ArrowRight');
+  await expect(handle).toHaveAttribute('aria-valuenow', '1');
   await modalLoopBtn.press('Escape');
-  await expect(dialog.locator('[data-loop-handle="start"]')).toHaveCount(0);
+  await expect(handle).toHaveAttribute('aria-valuenow', '0');
+  await expect(dialog.getByRole('button', { name: 'Clear selection' })).toHaveCount(0);
   await expect(dialog).toBeVisible();
 
   // Second Escape closes the modal cleanly.

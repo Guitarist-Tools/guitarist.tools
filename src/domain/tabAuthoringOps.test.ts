@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createBlankTabDocument, setFretAtCursor, updateMeasureMeta } from './tabBuilder';
+import { createBlankTabDocument, setFretAtCursor, toggleTieAtCursor, updateMeasureMeta } from './tabBuilder';
+import { toggleDoubleDottedNotes } from './tabGp8Ops';
 import {
   advanceCursorSteps,
   buildPlaybackBarOrder,
@@ -21,6 +22,42 @@ import {
 } from './tabAuthoringOps';
 
 describe('tabAuthoringOps (Guitar Pro authoring parity)', () => {
+  it('adds a bass note to the half-note accompaniment under a dotted melody', () => {
+    const cursor = { barIndex: 0, stepInBar: 0, stringIndex: 0 };
+    let bars = setFretAtCursor(createBlankTabDocument().bars, cursor, 4, '1/4');
+    bars = toggleDottedNotes(bars, cursor, null);
+    bars = setFretAtCursor(bars, { ...cursor, stringIndex: 1 }, 4, '1/2');
+    bars = setFretAtCursor(bars, { ...cursor, stringIndex: 2 }, 4, '1/2');
+
+    bars[0]!.columns[0]!.notes[2]!.voice = 2;
+    const bass = { ...cursor, stringIndex: 3 };
+    bars = setFretAtCursor(bars, bass, 2, { fallback: '1/8' });
+    expect(bars[0]!.columns[0]!.notes.map(n => n.durationSteps)).toEqual([6, 8, 8, 8]);
+    expect(bars[0]!.columns[0]!.notes[3]!.dotted).toBeUndefined();
+    expect(bars[0]!.columns[0]!.notes[3]!.voice).toBe(2);
+
+    bars = setFretAtCursor(bars, cursor, 5, { fallback: '1/8' });
+    expect(bars[0]!.columns[0]!.notes[0]).toMatchObject({ fret: 5, durationSteps: 6, dotted: true });
+    bars = setFretAtCursor(bars, { ...bass, stepInBar: 8 }, 3, { fallback: '1/8' });
+    expect(bars[0]!.columns[8]!.notes[0]!.durationSteps).toBe(2);
+  });
+
+  it('inherits exact rhythm without copying ties or articulation onto new strings', () => {
+    const cursor = { barIndex: 0, stepInBar: 0, stringIndex: 0 };
+    let bars = setFretAtCursor(createBlankTabDocument().bars, cursor, 7, '1/4');
+    bars = toggleDoubleDottedNotes(bars, cursor, null);
+    bars = toggleTripletNotes(bars, cursor, null);
+    bars = toggleTieAtCursor(bars, cursor);
+    bars = toggleAccent(bars, cursor, null);
+    bars = setFretAtCursor(bars, { ...cursor, stringIndex: 1 }, 5);
+    bars = toggleDeadNoteAtCursor(bars, { ...cursor, stringIndex: 2 }, '1/8');
+    for (const note of bars[0]!.columns[0]!.notes.slice(1)) {
+      expect(note).toMatchObject({ durationSteps: 7, doubleDotted: true, tuplet: 3 });
+      expect(note.tied).toBeUndefined();
+      expect(note.accent).toBeUndefined();
+    }
+  });
+
   it('toggles dotted notes, triplets, dead notes, harmonics, bend styles, and bar repeats', () => {
     const doc = createBlankTabDocument('GP Ops', null, 120);
     const cur = { barIndex: 0, stepInBar: 0, stringIndex: 2 };

@@ -5,6 +5,7 @@ import { withStudyAccent, withStudyGroups } from '../../domain/studyMetronome';
 import { blankTab } from '../../domain/studyTab';
 import { resolveStudy } from '../../domain/studyTimeline';
 import { tabReaderPulses } from './tabReaderPulses';
+import { clampTabLoopRange } from '../tabs/tabLoopKeyboard';
 import type { TabLoopRange, TabPlaybackEngine, TabPos } from '../../audio/guitarSynth';
 
 type EffectEntry = {
@@ -133,7 +134,6 @@ vi.mock('../../audio/guitarSynth', async () => {
 
 import {
   canUseDirectTabEngine,
-  clampTabLoopRange,
   formatTabLoopSpan,
   toStudyBarRange,
   useStudyTabPlayback,
@@ -310,7 +310,6 @@ describe('useStudyTabPlayback hook lifecycle', () => {
       onCursorUpdate: vi.fn(),
       onEnded: vi.fn(),
       onError: vi.fn(),
-      onLoopStateSync: vi.fn(),
       ...overrides,
     };
   }
@@ -357,6 +356,7 @@ describe('useStudyTabPlayback hook lifecycle', () => {
     // Moving loop range outside current cursor restarts engine from iteration 0.
     const nextRange: TabLoopRange = { startBar: 2, startStep: 0, endBar: 3, endStep: 15 };
     api.applyLoopChange(true, nextRange);
+    api = RunStudyTabPlayback({ ...opts, loopRange: nextRange });
     expect(engine.start).toHaveBeenLastCalledWith({ bar: 2, step: 0 });
 
     // Next wrap after restart emits iteration = 1 and MUST increment passes immediately.
@@ -390,11 +390,23 @@ describe('useStudyTabPlayback hook lifecycle', () => {
     expect(onPassIncrement).toHaveBeenCalledOnce();
   });
 
-  it('uses preferredBar in createDefaultLoop when provided', () => {
-    const opts = makeOptions();
-    const api = RunStudyTabPlayback(opts);
-    const loopFromBar2 = api.createDefaultLoop(2);
-    expect(loopFromBar2?.startBar).toBe(2);
+  it('seeks freely on a whole TAB and wraps a seek beyond a shorter loop to its start', () => {
+    const whole = makeOptions({ loopRange: null });
+    let api = RunStudyTabPlayback(whole);
+    const engine = mockEngines[0]!;
+    const target = { bar: 3, step: 2 };
+    api.jumpToPos(target);
+    api.startOrResume();
+    expect(engine.setLoop).toHaveBeenLastCalledWith(true, null);
+    expect(engine.start).toHaveBeenLastCalledWith(target);
+
+    const loopRange = { startBar: 1, startStep: 3, endBar: 2, endStep: 4 };
+    api = RunStudyTabPlayback({ ...whole, loopRange });
+    api.jumpToPos(target);
+    expect(engine.setLoop).toHaveBeenLastCalledWith(true, loopRange);
+    expect(engine.start).toHaveBeenLastCalledWith({ bar: 1, step: 3 });
+    api.jumpToPos({ bar: 2, step: 4 });
+    expect(engine.start).toHaveBeenLastCalledWith({ bar: 2, step: 4 });
   });
 
   it('keeps a reader seek through mix changes, seeks live without a new count-in and stops at the loop start', () => {
@@ -415,7 +427,7 @@ describe('useStudyTabPlayback hook lifecycle', () => {
     api = RunStudyTabPlayback(engineOptions);
     api.jumpToPos({ bar: 0, step: 0 });
     expect(engine.start).toHaveBeenLastCalledWith({ bar: 0, step: 0 }, { skipCountIn: true });
-    expect(opts.onLoopStateSync).not.toHaveBeenCalled();
+    expect(engine.setLoop).toHaveBeenLastCalledWith(true, loopRange);
     api.stop();
     api.startOrResume();
     expect(engine.start).toHaveBeenLastCalledWith({ bar: 2, step: 4 });

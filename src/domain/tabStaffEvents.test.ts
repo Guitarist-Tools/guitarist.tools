@@ -23,7 +23,7 @@ describe('staff rows aligned to TAB', () => {
     expect(tabStaffEvents({ ...bar, beats: 0 }, staff, grid)).toEqual([]);
   });
 
-  it('spells the actual notes of a voicing in its key, regardless of chord label or string order', () => {
+  it('cancels key accidentals for the actual voicing regardless of string order', () => {
     const bar = { ...createEmptyBar(0, 4, 8), keySignature: 'F' };
     bar.columns[0]!.chordName = 'G7';
     bar.columns[0]!.notes = [
@@ -38,6 +38,60 @@ describe('staff rows aligned to TAB', () => {
     expect(events[0]!.x * staff.zoom).toBeCloseTo(grid.centers[0]!);
     expect(events[0]!.heads.map(h => [h.y / STAFF_STEP, h.accidental])).toEqual([[2, ''], [0, '='], [-9, '']]);
     expect(events[0]!.base).toBe(128);
+  });
+
+  it('spells the same frets differently as the chord changes, without altering the TAB', () => {
+    const bar = createEmptyBar(0, 4, 4);
+    bar.columns[0]!.chordName = 'E♭M9';
+    bar.columns[2]!.chordSpec = { rootPc: 11, quality: 'maj7', spacing: 'any', inversion: 0 };
+    for (const step of [0, 2]) {
+      bar.columns[step]!.notes = [
+        { stringIndex: 3, fret: 1, midiNote: 51, durationSteps: 2 },
+        { stringIndex: 2, fret: 3, midiNote: 58, durationSteps: 2 },
+      ];
+    }
+    const before = structuredClone(bar);
+    const events = tabStaffEvents(bar, score([bar])[0]!.staff!);
+    expect(events.map(event => event.heads.map(h => [h.y / STAFF_STEP, h.accidental]))).toEqual([
+      [[4, '_'], [0, '_']],
+      [[5, '^'], [1, '^']],
+    ]);
+    expect(bar).toEqual(before);
+  });
+
+  it('uses the current harmony in both voices and on a tied anticipation', () => {
+    const bar = createEmptyBar(0, 4, 8);
+    const next = createEmptyBar(1, 4, 8);
+    bar.columns[0]!.chordName = 'Bb7';
+    bar.columns[0]!.notes = [
+      { stringIndex: 4, fret: 1, midiNote: 46, durationSteps: 8, voice: 2 },
+      { stringIndex: 2, fret: 1, midiNote: 56, durationSteps: 7, voice: 1 },
+    ];
+    const anticipation = { stringIndex: 1, fret: 4, midiNote: 63, durationSteps: 1 };
+    bar.columns[7]!.notes = [anticipation];
+    next.columns[0]!.chordName = 'Ebmaj7';
+    next.columns[0]!.notes = [{ ...anticipation, durationSteps: 8, tied: true }];
+    const staff = score([bar, next])[0]!.staff!;
+    const events = tabStaffEvents(bar, staff);
+    const target = tabStaffEvents(next, staff)[0]!.heads[0]!;
+    expect(events.flatMap(e => e.heads.map(h => h.accidental))).toEqual(['_', '_', '_']);
+    expect(events.find(e => e.step === 7)!.heads[0]!.y).toEqual(target.y);
+    expect(target.accidental).toBe('_');
+
+    // Anticipation tied from Bmaj13 (G#) into Fm9 keeps G# staff position while a fresh attack spells Ab.
+    const bm = createEmptyBar(0, 4, 8);
+    bm.columns[0]!.chordName = 'Bmaj13';
+    bm.columns[7]!.notes = [{ stringIndex: 0, fret: 16, midiNote: 68, durationSteps: 1 }];
+    const fm = createEmptyBar(1, 4, 8);
+    fm.columns[0]!.chordName = 'Fm9';
+    fm.columns[0]!.notes = [{ stringIndex: 0, fret: 16, midiNote: 68, durationSteps: 2, tied: true }];
+    fm.columns[2]!.notes = [{ stringIndex: 0, fret: 16, midiNote: 68, durationSteps: 2 }];
+    const fmStaff = score([bm, fm])[0]!.staff!;
+    const fmEvents = tabStaffEvents(fm, fmStaff, undefined, bm);
+    expect(fmEvents[0]!.heads[0]!.y / STAFF_STEP).toBe(-5); // G5
+    expect(fmEvents[0]!.heads[0]!.accidental).toBe('^');
+    expect(fmEvents[1]!.heads[0]!.y / STAFF_STEP).toBe(-6); // A5
+    expect(fmEvents[1]!.heads[0]!.accidental).toBe('_');
   });
 
   it('separates chromatic neighbors within a chord and cancels a later accidental', () => {

@@ -92,11 +92,13 @@ export function TabRevoicePopover({
   const [voicingFamily, setVoicingFamily] = useState<VoicingFamilyKind | ''>('');
   const [manualText, setManualText] = useState('');
   const [manualErrorState, setManualErrorState] = useState<{ key: string; message: string } | null>(null);
+  const [selectedKeyState, setSelectedKeyState] = useState<{ key: string; candidateKey: string } | null>(null);
   const cursorKey = `${cursor.barIndex}:${cursor.stepInBar}`;
   const manualError = manualErrorState?.key === cursorKey ? manualErrorState.message : null;
   const setManualError = (message: string | null) => {
     setManualErrorState(message === null ? null : { key: cursorKey, message });
   };
+  const selectedKey = selectedKeyState?.key === cursorKey ? selectedKeyState.candidateKey : null;
 
   const context = useMemo(
     () => extractRevoiceContext(bars, cursor, tuning),
@@ -133,6 +135,11 @@ export function TabRevoicePopover({
     tuning,
     voicingFamily,
   ]);
+
+  const selectedCandidate = useMemo(
+    () => (selectedKey ? candidates.find((c) => c.key === selectedKey) ?? null : null),
+    [candidates, selectedKey],
+  );
 
   const filterResetKey = `${cursor.barIndex}:${cursor.stepInBar}:${pinMelody ? 1 : 0}:${rootless ? 1 : 0}:${allowExtensions ? 1 : 0}:${voicingFamily}`;
   useEffect(() => {
@@ -190,9 +197,23 @@ export function TabRevoicePopover({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openSignal]);
 
-  const handleApplyCandidate = (candidate: RevoiceCandidate) => {
+  const closePopover = () => {
+    const pop = popRef.current as (HTMLDivElement & { hidePopover?: () => void }) | null;
+    if (pop?.matches(':popover-open')) pop.hidePopover?.();
+  };
+
+  const handleSelectCandidate = (candidate: RevoiceCandidate) => {
     setManualError(null);
-    onApplyRevoice(candidate.spec, candidate.frets, candidate.symbol);
+    setManualText('');
+    setSelectedKeyState({ key: cursorKey, candidateKey: candidate.key });
+    if (recentKeysRef.current.at(-1) !== candidate.key) {
+      const nonCurrentCount = candidates.filter((c) => !c.isCurrent).length;
+      if (recentKeysRef.current.length >= Math.max(1, nonCurrentCount)) {
+        recentKeysRef.current = [candidate.key];
+      } else {
+        recentKeysRef.current = [...recentKeysRef.current, candidate.key];
+      }
+    }
   };
 
   const handleDice = () => {
@@ -206,27 +227,48 @@ export function TabRevoicePopover({
       recentKeysRef.current = [...recentKeysRef.current, picked.key];
     }
     setManualError(null);
-    onApplyRevoice(picked.spec, picked.frets, picked.symbol);
+    setManualText('');
+    setSelectedKeyState({ key: cursorKey, candidateKey: picked.key });
     onAuditionChord(picked.pitches);
+    const rows = listRef.current?.querySelectorAll<HTMLElement>('[data-candidate-key]');
+    if (rows) {
+      for (const row of rows) {
+        if (row.dataset.candidateKey === picked.key) {
+          row.scrollIntoView({ block: 'nearest' });
+          break;
+        }
+      }
+    }
   };
 
-  const handleManualSubmit = (event: FormEvent) => {
+  const handleApplySubmit = (event: FormEvent) => {
     event.preventDefault();
     if (!context) return;
-    const result = parseGrip(manualText, context.spec, tuning, fretCount, handSpan);
-    if (result.error) {
-      const msg = result.error === 'format'
-        ? t('grip.format', { count: tuning.stringCount })
-        : result.error === 'range'
-          ? t('grip.range', { max: fretCount })
-          : t(`grip.${result.error}`);
-      setManualError(msg);
+    if (manualText.trim().length > 0) {
+      const result = parseGrip(manualText, context.spec, tuning, fretCount, handSpan);
+      if (result.error) {
+        const msg = result.error === 'format'
+          ? t('grip.format', { count: tuning.stringCount })
+          : result.error === 'range'
+            ? t('grip.range', { max: fretCount })
+            : t(`grip.${result.error}`);
+        setManualError(msg);
+        return;
+      }
+      setManualError(null);
+      const symbol = formatChordSymbol(context.spec, accidentalStyle);
+      onApplyRevoice(context.spec, result.shape.frets, symbol);
+      setManualText('');
+      setSelectedKeyState(null);
+      closePopover();
       return;
     }
-    setManualError(null);
-    const symbol = formatChordSymbol(context.spec, accidentalStyle);
-    onApplyRevoice(context.spec, result.shape.frets, symbol);
-    setManualText('');
+    if (selectedCandidate && !selectedCandidate.isCurrent) {
+      setManualError(null);
+      onApplyRevoice(selectedCandidate.spec, selectedCandidate.frets, selectedCandidate.symbol);
+      setSelectedKeyState(null);
+      closePopover();
+    }
   };
 
   const headerSymbol = context ? formatChordSymbol(context.spec, accidentalStyle) : '';
@@ -234,6 +276,7 @@ export function TabRevoicePopover({
     ? formatTopNoteBadge(context.topMidi, context.spec, accidentalStyle)
     : null;
   const canDice = candidates.some((c) => !c.isCurrent);
+  const canApply = manualText.trim().length > 0 || (selectedCandidate !== null && !selectedCandidate.isCurrent);
 
   return (
     <div className={styles.popoverWrap}>
@@ -263,6 +306,12 @@ export function TabRevoicePopover({
         className={styles.panel}
         style={{ positionAnchor: anchorName } as CSSProperties}
         aria-label={isOpen ? t('tabRevoice.dialogAria') : undefined}
+        onToggle={(e) => {
+          if (!e.currentTarget.matches(':popover-open')) {
+            setSelectedKeyState(null);
+            setManualError(null);
+          }
+        }}
       >
         {context && (
           <>
@@ -358,20 +407,23 @@ export function TabRevoicePopover({
                     chord: candidate.spec,
                     accidentalStyle,
                   });
+                  const isSelected = selectedCandidate?.key === candidate.key;
                   return (
                     <div
                       key={candidate.key}
-                      className={`${styles.candidateRow} ${candidate.isCurrent ? styles.candidateRowCurrent : ''}`}
+                      data-candidate-key={candidate.key}
+                      className={`${styles.candidateRow} ${candidate.isCurrent ? styles.candidateRowCurrent : ''} ${isSelected ? styles.candidateRowSelected : ''}`}
                       aria-current={candidate.isCurrent ? 'true' : undefined}
                     >
                       <button
                         type="button"
                         className={styles.candidateApplyBtn}
+                        aria-pressed={isSelected}
                         aria-label={t('tabRevoice.applyCandidateAria', {
                           symbol: candidate.symbol,
                           tab: candidate.tab,
                         })}
-                        onClick={() => handleApplyCandidate(candidate)}
+                        onClick={() => handleSelectCandidate(candidate)}
                       >
                         <span className={styles.thumbWrap}>
                           <ChordShapeThumbnail diagram={diagram} />
@@ -424,7 +476,7 @@ export function TabRevoicePopover({
             </div>
 
             <div className={styles.manualSection}>
-              <form className={styles.manualForm} onSubmit={handleManualSubmit}>
+              <form className={styles.manualForm} onSubmit={handleApplySubmit}>
                 <input
                   type="text"
                   className={styles.manualInput}
@@ -433,10 +485,11 @@ export function TabRevoicePopover({
                   value={manualText}
                   onChange={(e) => {
                     setManualText(e.target.value);
+                    if (selectedKey !== null) setSelectedKeyState(null);
                     if (manualError) setManualError(null);
                   }}
                 />
-                <button type="submit" className={styles.applyBtn}>
+                <button type="submit" className={styles.applyBtn} disabled={!canApply}>
                   {t('tabRevoice.manualApply')}
                 </button>
               </form>

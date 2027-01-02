@@ -312,8 +312,14 @@
   }
 
   .candidateRowCurrent {
+    border-color: var(--border-strong);
+    background: color-mix(in srgb, var(--accent-soft) 35%, var(--surface-elevated));
+  }
+
+  .candidateRowSelected {
     border-color: var(--accent-primary);
-    background: color-mix(in srgb, var(--accent-soft) 65%, var(--surface-elevated));
+    box-shadow: inset 0 0 0 1px var(--accent-primary);
+    background: color-mix(in srgb, var(--accent-soft) 72%, var(--surface-elevated));
   }
 
   .candidateApplyBtn {
@@ -507,6 +513,11 @@
     outline-offset: 2px;
   }
 
+  .applyBtn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
   .manualFeedback {
     min-block-size: 1.05rem;
     font-size: 0.7rem;
@@ -526,6 +537,7 @@
     }
 
     .candidateRowCurrent,
+    .candidateRowSelected,
     .filterChip[aria-pressed='true'] {
       outline: 2px solid Highlight;
       outline-offset: -2px;

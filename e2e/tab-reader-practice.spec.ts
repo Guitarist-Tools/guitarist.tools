@@ -1,5 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { createEmptyBar } from '../src/domain/tabBars';
+import type { TabBar } from '../src/domain/tabModel';
 import { assertLayoutAndControlGeometry, attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -14,18 +16,20 @@ const waitForPlayhead = (page: Page, bar: number, step: number) =>
   page.waitForFunction(selector => document.querySelector(selector)?.getAttribute('data-playhead') === 'true',
     column(bar, step), { polling: 'raf', timeout: 5000 });
 
-async function openReader(page: Page, { count = 6, rig = false, theme = 'manuscript', meter = '4/4', nudgePercent }: {
+async function openReader(page: Page, { count = 6, rig = false, theme = 'manuscript', meter = '4/4', nudgePercent, score, zoom }: {
   count?: number; rig?: boolean; nudgePercent?: number; theme?: 'manuscript' | 'studio'; meter?: 'mixed' | '7/8' | '4/4';
+  score?: TabBar[]; zoom?: number;
 } = {}) {
   await stubExternalNetwork(page);
-  await page.addInitScript(({ count, rig, theme, meter, nudgePercent }) => {
+  await page.addInitScript(({ count, rig, theme, meter, nudgePercent, score, zoom }) => {
     if (localStorage.getItem('guitarist_tools_v2_data')) return;
     localStorage.setItem('guitarist_tools_v2_data', JSON.stringify({
       version: 2, workspaceMode: { instrument: 'guitar', profile: 'advanced' }, globalRigEnabled: rig,
+      trackStudio: zoom ? { syncedTabZoom: zoom } : undefined,
       exercisePrefs: nudgePercent ? { tools: { tempoNudge: { unit: 'percent', value: nudgePercent } } } : undefined,
     }));
     localStorage.setItem('color-scheme', theme);
-    const bars = Array.from({ length: count }, (_, index) => {
+    const bars = score ?? Array.from({ length: count }, (_, index) => {
       const signature = meter === '7/8' || (meter === 'mixed' && index % 2 === 0)
         ? { beats: 7, beatType: 8, stepsPerBar: 7 } : { beats: 4, beatType: 4, stepsPerBar: 8 };
       return {
@@ -42,13 +46,13 @@ async function openReader(page: Page, { count = 6, rig = false, theme = 'manuscr
       tuning: { stringCount: 6, presetId: '6-standard', midiNotes: [64, 59, 55, 50, 45, 40] },
       bars, createdAt: now, updatedAt: now,
     };
-    const parts = count > 10 ? {} : {
+    const parts = bars.length > 10 ? {} : {
       activeTrackId: 'lead', tracks: ['lead', 'rhythm'].map(id => ({ id, name: id, role: id, bars })),
     };
     localStorage.setItem('guitarist_tools_tab_library_fallback_v1', JSON.stringify({
       version: 1, folders: [], tabs: [{ ...tab, ...parts }, { ...tab, id: 'second', title: 'Other tab', bars: bars.slice(0, 1) }],
     }));
-  }, { count, rig, theme, meter, nudgePercent });
+  }, { count, rig, theme, meter, nudgePercent, score, zoom });
   await gotoAppRoute(page, '#/tabs?tab=reader&view=read');
   await expect(page.locator('[data-study-toolbar="true"]')).toBeVisible();
 }
@@ -122,6 +126,121 @@ test('shows staff, TAB or both for the same measures in the reader and editor', 
     await expectPosition();
   }
 });
+
+test('engraves repeat barlines and two-bar endings in the reader and editor', async ({ page }) => {
+  const score = [
+    {}, { repeatStart: true },
+    { volta: 1 }, { volta: 1, repeatEnd: 2 },
+    { volta: 2 }, { volta: 2 },
+    { repeatStart: true }, { repeatEnd: 4 },
+  ].map((marks, index) => {
+    const bar = createEmptyBar(index, 4, 8);
+    bar.columns[0]!.notes.push({ stringIndex: 2, fret: 5, midiNote: 60, durationSteps: 8 });
+    return { ...bar, ...marks };
+  });
+  await openReader(page, { score });
+  const marks = page.locator('[data-repeat-barline]');
+  const endings = page.locator('[data-volta]');
+  for (const edit of [false, true]) {
+    if (edit) await button(page, 'Edit tab').click();
+    const staff = (bar: number) => page.locator(`[${edit ? 'data-bar-idx' : 'data-measure-bar'}="${bar - 1}"]`);
+    await expect(staff(1)).toBeVisible();
+    await expect(marks).toHaveCount(4);
+    for (const [bar, side] of [[2, 'start'], [4, 'end'], [7, 'start'], [8, 'end']] as const) {
+      const sign = staff(bar).locator(`[data-repeat-barline="${side}"]`);
+      await expect(sign).toBeVisible();
+      await expect(sign.locator('circle')).toHaveCount(2);
+    }
+    await expect(page.locator('[data-repeat-count]')).toHaveText(['4×']);
+    await expect(endings).toHaveText(['1.', '', '2.', '']);
+    await expect(page.locator('[data-volta][data-closed]')).toHaveCount(1);
+    await expect(endings.nth(1)).toHaveAttribute('data-closed', 'true');
+    for (const [number, bar] of [[1, 3], [2, 5]] as const) {
+      const bracket = `[data-volta="${number}"]`;
+      await expect(staff(bar).locator('..').locator(bracket)).toHaveAttribute('data-volta-start', 'true');
+      await expect(staff(bar + 1).locator('..').locator(bracket)).toHaveAttribute('data-volta-end', 'true');
+      const gap = await page.locator(bracket).evaluateAll(([first, last]) => {
+        const system = '[data-system-idx], [data-system-index]';
+        if (first!.closest(system) !== last!.closest(system)) return null;
+        const a = first!.getBoundingClientRect();
+        const b = last!.getBoundingClientRect();
+        return Math.max(Math.abs(a.top - b.top), Math.abs(a.right - b.left));
+      });
+      if (gap !== null) expect(gap).toBeLessThanOrEqual(1);
+    }
+
+    await scoreView(page, 'Both').click();
+    await expect(staff(2).locator('[data-tab-staff="measure"]')).toBeVisible();
+    await expect(marks).toHaveCount(4);
+    await scoreView(page, 'Staff').click();
+    await expect(marks).toHaveCount(0);
+    await expect(endings).toHaveText(['1.', '', '2.', '']);
+    await scoreView(page, 'TAB').click();
+  }
+});
+
+for (const zoom of [0.8, 1, 1.5]) {
+  test(`dense TAB clears repeat barlines and aligns frets, stems and cursor at ${zoom * 100}%`, async ({ page }) => {
+    const bar = createEmptyBar(1, 4, 48, { section: 'Intro' });
+    bar.repeatStart = true;
+    bar.repeatEnd = 2;
+    for (const col of bar.columns) {
+      const fret = col.stepInBar === 0 ? 7 : 12;
+      col.notes.push({ stringIndex: 4, fret, midiNote: 45 + fret, durationSteps: 1 });
+    }
+    bar.columns[0]!.notes.push({ stringIndex: 5, fret: 0, midiNote: 40, durationSteps: 1 });
+    await openReader(page, { score: [createEmptyBar(0), bar], zoom });
+    if (zoom === 1.5) await expect(page.locator('[data-measure-bar="1"][data-bar-slice="1"]')).toBeVisible();
+
+    for (const edit of [false, true]) {
+      if (edit) await button(page, 'Edit tab').click();
+      await expect(scoreView(page, 'TAB')).toBeChecked();
+      await expect(page.locator('[data-tab-zoom-control]')).toContainText(`${zoom * 100}%`);
+      const measure = page.locator(edit ? '[data-bar-idx="1"]' : '[data-measure-bar="1"]');
+      for (const side of ['start', 'end'] as const) {
+        const sign = measure.locator(`[data-repeat-barline="${side}"]`);
+        await expect(sign).toHaveCount(1);
+        const metrics = await sign.evaluate((svg, start) => {
+          const staff = svg.closest('[data-bar-idx], [data-measure-bar]')!;
+          const step = start ? 0 : 47;
+          const edge = svg.getBoundingClientRect();
+          const lane = staff.querySelector(`[data-col-step="${step}"], [data-play-lane="${step}"]`)!;
+          const stems = staff.parentElement!.querySelectorAll('[data-rhythm-stem]');
+          const stem = stems[start ? 0 : stems.length - 1]!;
+          const center = (rect: DOMRect) => rect.left + rect.width / 2;
+          const x = center(lane.getBoundingClientRect());
+          const glyphs = staff.querySelectorAll(`[data-fret-step="${step}"], [data-play-note-step="${step}"] > span`);
+          return Array.from(glyphs, glyph => {
+            // Exclude padding and the editor's full-width hit area from the ink measurement.
+            const range = document.createRange();
+            range.selectNodeContents(glyph);
+            const text = range.getBoundingClientRect();
+            const target = glyph.closest('button') ?? lane;
+            return {
+              gap: start ? text.left - edge.right : edge.left - text.right,
+              drift: Math.max(...[text, stem.getBoundingClientRect(), target.getBoundingClientRect()]
+                .map(rect => Math.abs(center(rect) - x))),
+            };
+          });
+        }, side === 'start');
+        expect(metrics).toHaveLength(side === 'start' ? 2 : 1);
+        for (const { gap, drift } of metrics) {
+          expect(gap, `${side} repeat to fret text`).toBeGreaterThanOrEqual(4);
+          expect(drift, `${side} repeat column alignment`).toBeLessThanOrEqual(1.5);
+        }
+      }
+      if (edit) {
+        await measure.locator('[data-play-note-step="0"]').first().click();
+        await expect(page.getByRole('application')).toHaveAttribute('aria-activedescendant', /-cell-1-0-4$/);
+      } else {
+        await lane(page, 1, 0).click();
+        await expect(lane(page, 1, 0)).toHaveAttribute('data-playhead', 'true');
+        await lane(page, 1, 0).dragTo(lane(page, 1, 7));
+        await expect(page.locator('[data-loop-handle="end"]')).toHaveAttribute('aria-valuetext', 'Bar 2, step 8');
+      }
+    }
+  });
+}
 
 test('moves just the group clicks from 1, 3, 5 to 1, 4, 6 and keeps the other dots silent', async ({ page }) => {
   await openReader(page, { meter: 'mixed' });

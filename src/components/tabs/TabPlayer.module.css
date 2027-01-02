@@ -800,14 +800,15 @@
   }
 
   .measureStaff {
+    --tab-string-row: var(--staff-row);
     box-sizing: border-box;
     flex-shrink: 0;
     position: relative;
     display: flex;
     flex-direction: column;
     block-size: calc(var(--string-count, 6) * var(--staff-row));
-    padding-inline-start: calc(0.12rem + var(--staff-lead, 0px));
-    padding-inline-end: 0.12rem;
+    padding-inline-start: calc(4px + var(--staff-lead, 0px));
+    padding-inline-end: calc(4px + var(--staff-trail, 0px));
     cursor: pointer;
   }
 
@@ -818,7 +819,7 @@
   }
 
   .measureStaff[data-score-view="both"] {
-    block-size: calc(var(--notation-height) + var(--tab-art-gap, 0px) + var(--string-count, 6) * var(--staff-row));
+    block-size: calc(var(--notation-height, 0px) + var(--tab-art-gap, 0px) + var(--string-count, 6) * var(--staff-row));
   }
 
   .measureStaff[data-score-view] .articulationOverlaySvg {
@@ -827,11 +828,11 @@
   }
 
   .measureStaff[data-score-view="both"] .articulationOverlaySvg {
-    inset-block-start: calc(var(--notation-height) + var(--tab-art-gap, 0px));
+    inset-block-start: calc(var(--notation-height, 0px) + var(--tab-art-gap, 0px));
   }
 
   .measureStaff[data-score-view="staff"] {
-    block-size: var(--notation-height);
+    block-size: var(--notation-height, 0px);
   }
 
   @media (forced-colors: active) {
@@ -877,13 +878,11 @@
     z-index: 2;
   }
 
-  .measureStaff[data-score-view="both"]::after,
-  .measureRepeatStart .measureStaff[data-score-view="both"]::before {
-    inset-block-start: calc(var(--notation-height) + var(--tab-art-gap, 0px) + var(--staff-inset));
+  .measureStaff[data-score-view="both"]::after {
+    inset-block-start: calc(var(--notation-height, 0px) + var(--tab-art-gap, 0px) + var(--staff-inset));
   }
 
-  .measureStaff[data-score-view="staff"]::after,
-  .measureRepeatStart .measureStaff[data-score-view="staff"]::before {
+  .measureStaff[data-score-view="staff"]::after {
     display: none;
   }
 
@@ -916,8 +915,8 @@
   .columnOverlayGrid {
     position: absolute;
     inset-block: 0;
-    inset-inline-start: calc(0.12rem + var(--staff-lead, 0px));
-    inset-inline-end: 0.12rem;
+    inset-inline-start: calc(4px + var(--staff-lead, 0px));
+    inset-inline-end: calc(4px + var(--staff-trail, 0px));
     display: grid;
     pointer-events: none;
   }
@@ -1079,8 +1078,8 @@
   .continuousStringLine::before {
     content: '';
     position: absolute;
-    inset-inline-start: calc(-0.12rem - var(--staff-lead, 0px));
-    inset-inline-end: -0.12rem;
+    inset-inline-start: calc(-4px - var(--staff-lead, 0px));
+    inset-inline-end: calc(-4px - var(--staff-trail, 0px));
     inset-block-start: 50%;
     block-size: 0;
     border-block-start: 1px solid var(--tab-line);
@@ -1147,43 +1146,8 @@
     outline: 1px solid currentColor;
   }
 
-  .measureRepeatStart .measureStaff::before {
-    content: '';
-    position: absolute;
-    inset-inline-start: 0;
-    inset-block: var(--staff-inset);
-    inline-size: 3px;
-    background: var(--tab-ink);
-    box-shadow: 3px 0 0 var(--tab-paper), 4.5px 0 0 var(--tab-line);
-    pointer-events: none;
-    z-index: 3;
-  }
-
   .measureRepeatEnd .measureStaff::after {
-    inline-size: 4px;
-    background: transparent;
-    border-inline-start: 1.25px solid var(--tab-line);
-    border-inline-end: 2.5px solid var(--tab-ink);
-  }
-
-  .measureVoltaBracket {
-    display: inline-flex;
-    align-items: center;
-    padding: 0 0.25rem;
-    margin-inline-start: 0.2rem;
-    border-inline-start: 1.5px solid var(--tab-accent);
-    border-block-start: 1.5px solid var(--tab-accent);
-    color: var(--tab-accent);
-    font-size: calc(0.6rem * var(--tab-zoom, 1));
-    font-weight: var(--weight-bold);
-    line-height: 1.1;
-  }
-
-  .measureRepeatBadge {
-    margin-inline-start: auto;
-    font-size: calc(0.58rem * var(--tab-zoom, 1));
-    font-weight: var(--weight-semibold);
-    color: var(--tab-accent);
+    display: none;
   }
 
   .letRingRail {
@@ -1203,8 +1167,8 @@
     display: flex;
     flex-direction: column;
     gap: 0.06rem;
-    padding-inline-start: calc(0.12rem + var(--staff-lead, 0px));
-    padding-inline-end: 0.12rem;
+    padding-inline-start: calc(4px + var(--staff-lead, 0px));
+    padding-inline-end: calc(4px + var(--staff-trail, 0px));
     min-block-size: calc(22px * var(--tab-zoom, 1));
   }
 

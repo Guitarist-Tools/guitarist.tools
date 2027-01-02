@@ -78,6 +78,38 @@ describe('tabSheetLayout', () => {
     expect(resolveColumnIndexFromRatio(geom.normalizedEdges, 0.999)).toBe(15);
   });
 
+  it('keeps widths and system breaks stable when only the editing grid gets finer', () => {
+    const pattern = (scale: number, index = 0) => {
+      const attacks = [0, 1, 2, 3, 6, 7, 8, 9, 10, 11].map(step => step * scale);
+      const bar = makeBar(index, 16 * scale, attacks, 12, { durationSteps: scale });
+      bar.columns[4 * scale]!.restDurationSteps = 2 * scale;
+      bar.columns[12 * scale]!.restDurationSteps = 4 * scale;
+      return bar;
+    };
+    const rows = (scale: number, width: number) => {
+      const bars = Array.from({ length: 9 }, (_, i) => pattern(scale, i));
+      return packBarsIntoFixedSystems(bars, width).map(({ startOffset, barWidths }) => ({ startOffset, barWidths }));
+    };
+    const original = pattern(1);
+    const dense = makeBar(0, 16, Array.from({ length: 16 }, (_, i) => i), 12);
+    for (const measureWidth of [computeMinLegibleBarWidthPx, computeCompactMeasureWidthPx]) {
+      expect(measureWidth(dense)).toBeGreaterThan(measureWidth(original));
+      expect(measureWidth(pattern(2))).toBe(measureWidth(original));
+      expect(measureWidth(pattern(3))).toBe(measureWidth(original));
+    }
+    for (const scale of [2, 3]) {
+      for (const width of [360, 700, 1040]) expect(rows(scale, width)).toEqual(rows(1, width));
+
+      const bar = pattern(scale);
+      const width = computeMinLegibleBarWidthPx(bar);
+      const { widths, centers, normalizedEdges } = computeBarColumnGeometry(bar.columns, width);
+      expect(widths).toHaveLength(bar.stepsPerBar);
+      expect(Math.min(...widths)).toBeGreaterThan(0);
+      expect(centers.map(x => resolveColumnIndexFromRatio(normalizedEdges, x / width)))
+        .toEqual(bar.columns.map(col => col.stepInBar));
+    }
+  });
+
   it('keeps uniform aligned widths across normal passages while expanding dense bars for legibility', () => {
     const normalBars = [
       makeBar(0, 8, [0, 4], 7),
@@ -244,6 +276,22 @@ describe('tabSheetLayout', () => {
     // Every original column and stepInBar is preserved in order across slices with zero data loss
     const allSteps = systems.flatMap((s) => s.bars[0]!.columns.map((c) => c.stepInBar));
     expect(allSteps).toEqual(Array.from({ length: 32 }, (_, i) => i));
+  });
+
+  it('continues an ending across wrapped slices with repeat signs only at the outer edges', () => {
+    const bar = makeBar(0, 64, Array.from({ length: 64 }, (_, i) => i), 12);
+    bar.volta = 1;
+    bar.repeatStart = true;
+    bar.repeatEnd = 2;
+    const slices = packBarsIntoFixedSystems([bar], 367, 1, undefined, undefined, {
+      allowBarWrapping: true,
+    }).flatMap(system => system.bars);
+    expect(slices.length).toBeGreaterThan(2);
+    slices.forEach((slice, i) => {
+      expect(slice.volta).toBe(1);
+      expect(Boolean(slice.repeatStart)).toBe(i === 0);
+      expect(slice.repeatEnd).toBe(i === slices.length - 1 ? 2 : undefined);
+    });
   });
 
   it('fit-scales a moderately dense bar onto one row without splitting when within comfortable scale floor', () => {

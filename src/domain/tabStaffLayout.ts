@@ -83,8 +83,8 @@ export function barStaffLeadPaddingPx(
     }
   }
   if (bar.repeatStart) {
-    // Repeat dots occupy up to +6.5 units right of the left barline; leave clearance to notehead/accidental.
-    leftExtent = Math.max(leftExtent + 8, 16);
+    // The outer edge of a repeat dot is 8.9 units inside the staff.
+    leftExtent = Math.max(leftExtent + 10, 16);
   }
   if (leftExtent <= 10) return 0;
   return Math.ceil((leftExtent - 10) * staff.zoom);

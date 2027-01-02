@@ -1,5 +1,5 @@
 import type { TabBar, TabColumn, TabNote } from './tabModel';
-import { computeBarColumnGeometry, type TabTieNeighbors } from './tabSheetLayout';
+import { computeBarColumnGeometry, measureInsets, type TabTieNeighbors } from './tabSheetLayout';
 import {
   HEADROOM_LANES,
   resolveBadgeCollisions,
@@ -109,6 +109,29 @@ export function formatBendPitchLabel(bendSemitones?: number): string {
   if (Math.abs(semi - 4) < 0.05) return '2';
   const wholeSteps = semi / 2;
   return Number.isInteger(wholeSteps) ? String(wholeSteps) : wholeSteps.toFixed(1);
+}
+
+/** Blank subdivisions sustain a technique. A rest or a new unmarked attack ends it. */
+export function tabTechniqueSpans(columns: readonly TabColumn[]) {
+  type Span = { start: number; end: number };
+  function spansFor(marked: (col: TabColumn) => boolean) {
+    const spans: Span[] = [];
+    let current: Span | undefined;
+    columns.forEach((col, i) => {
+      if (!col.notes.length && !col.restDurationSteps) return;
+      if (!col.notes.length || !marked(col)) current = undefined;
+      else if (current) current.end = i;
+      else {
+        current = { start: i, end: i };
+        spans.push(current);
+      }
+    });
+    return spans;
+  }
+  return {
+    pmSpans: spansFor(col => col.isPalmMuted || col.notes.some(n => n.technique === 'pm')),
+    letRingSpans: spansFor(col => col.notes.some(n => n.letRing)),
+  };
 }
 
 /** Returns true if a bar contains score-level markings (chords, annotations, dynamics, hairpins). */
@@ -246,6 +269,7 @@ function buildCrossBarTiePath(
 interface BarlineLayout extends TabTieNeighbors {
   readonly horizontalPaddingPx: number;
   readonly leadingPaddingPx?: number;
+  readonly trailingPaddingPx?: number;
   /** True preceding bar (across system wraps) or `null` on Bar 0; `undefined` preserves legacy standalone calls. */
   readonly prevBar?: TabBar | null;
 }
@@ -321,9 +345,12 @@ export function computeBarArticulationGeometry(
     if (incoming && layout?.prevBar === null) return;
     const padding = layout?.horizontalPaddingPx ?? 0;
     const leadPad = layout?.leadingPaddingPx ?? 0;
+    const trailPad = layout?.trailingPaddingPx ?? 0;
     const adjacent = incoming ? layout?.tieSourceBar : layout?.tieTargetBar;
     const width = incoming ? layout?.tieSourceWidthPx : layout?.tieTargetWidthPx;
-    const adjacentWidth = width === undefined ? staffInnerWidthPx : Math.max(40, width - 2 * padding);
+    const neighbor = adjacent && measureInsets(adjacent, safeZoom);
+    const adjacentWidth = width === undefined ? staffInnerWidthPx
+      : Math.max(40, width - 2 * padding - (neighbor?.leadPadPx ?? 0) - (neighbor?.trailPadPx ?? 0));
     const adjacentCenters = adjacent && computeBarColumnGeometry(adjacent.columns, adjacentWidth).centers;
     const wrappedPrev = incoming && !adjacent && layout?.prevBar ? layout.prevBar : undefined;
     const wrappedPrevCenters =
@@ -332,12 +359,14 @@ export function computeBarArticulationGeometry(
     const sourceWidth = incoming ? adjacentWidth : staffInnerWidthPx;
     const sourceCenters = incoming ? adjacentCenters : colGeom.centers;
     const targetCenter = incoming ? colCenterX(0) : adjacentCenters?.[0];
-    const barline = incoming ? -(padding + leadPad) : staffInnerWidthPx + padding;
+    const barline = incoming ? -(padding + leadPad) : staffInnerWidthPx + padding + trailPad;
+    const sourceTrail = incoming ? (neighbor?.trailPadPx ?? 0) : trailPad;
+    const targetLead = incoming ? leadPad : (neighbor?.leadPadPx ?? 0);
     // Both measures must choose the same side even if other voices enter or leave.
     const lowest = held.length > 1 ? Math.max(...held.map(note => note.stringIndex)) : -1;
     for (const note of held) {
       const left = source && sourceCenters
-        ? outgoingTieSpan(source, sourceCenters, sourceWidth + padding, note, safeZoom)
+        ? outgoingTieSpan(source, sourceCenters, sourceWidth + padding + sourceTrail, note, safeZoom)
         : undefined;
       if (incoming && source && left === undefined) continue;
       if (
@@ -352,7 +381,7 @@ export function computeBarArticulationGeometry(
       const right =
         targetCenter === undefined
           ? undefined
-          : tieSpan(note, targetCenter + padding + (incoming ? leadPad : 0), safeZoom);
+          : tieSpan(note, targetCenter + padding + targetLead, safeZoom);
       const localSpan = incoming ? right : left;
       if (localSpan === undefined) continue;
       ties.push({

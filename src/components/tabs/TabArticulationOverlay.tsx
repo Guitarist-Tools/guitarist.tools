@@ -12,6 +12,7 @@ export interface TabArticulationOverlayProps extends TabTieNeighbors {
   measureWidthPx: number;
   horizontalPaddingPx: number;
   leadingPaddingPx?: number;
+  trailingPaddingPx?: number;
   rowHeightPx: number;
   stringCount: number;
   zoom?: number;
@@ -35,6 +36,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
   measureWidthPx,
   horizontalPaddingPx,
   leadingPaddingPx = 0,
+  trailingPaddingPx = 0,
   rowHeightPx,
   stringCount,
   zoom = 1,
@@ -43,7 +45,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
   labelOffsetPx = 0,
 }: TabArticulationOverlayProps) {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-  const staffInnerW = Math.max(40, measureWidthPx - horizontalPaddingPx * 2 - leadingPaddingPx);
+  const staffInnerW = Math.max(40, measureWidthPx - horizontalPaddingPx * 2 - leadingPaddingPx - trailingPaddingPx);
   const staffH = stringCount * rowHeightPx;
 
   const geom = useMemo(
@@ -51,6 +53,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
       computeBarArticulationGeometry(bar, staffInnerW, rowHeightPx, safeZoom, nextBarFirstCol, {
         horizontalPaddingPx,
         leadingPaddingPx,
+        trailingPaddingPx,
         prevBar,
         tieSourceBar,
         tieSourceWidthPx,
@@ -58,7 +61,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
         tieTargetWidthPx,
       }),
     [bar, prevBar, nextBarFirstCol, rowHeightPx, safeZoom, staffInnerW, horizontalPaddingPx,
-      leadingPaddingPx, tieSourceBar, tieSourceWidthPx, tieTargetBar, tieTargetWidthPx],
+      leadingPaddingPx, trailingPaddingPx, tieSourceBar, tieSourceWidthPx, tieTargetBar, tieTargetWidthPx],
   );
 
   const visibleBadges = labelsOnly
@@ -90,7 +93,7 @@ export const TabArticulationOverlay = memo(function TabArticulationOverlay({
   return (
     <svg
       className={className}
-      viewBox={`${-(horizontalPaddingPx + leadingPaddingPx)} 0 ${staffInnerW + 2 * horizontalPaddingPx + leadingPaddingPx} ${staffH}`}
+      viewBox={`${-(horizontalPaddingPx + leadingPaddingPx)} 0 ${measureWidthPx} ${staffH}`}
       preserveAspectRatio="none"
       aria-hidden="true"
     >

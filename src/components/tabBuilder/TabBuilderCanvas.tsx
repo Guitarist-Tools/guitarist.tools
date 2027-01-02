@@ -28,8 +28,11 @@ import { scrollTabSystemWithLookahead } from '../../utils/tabScrollFollow';
 import {
   COMPACT_CLEF_WIDTH_PX,
   computeBarColumnGeometry,
+  computeMinLegibleBarWidthPx,
   DEFAULT_SHEET_WIDTH_PX,
+  measureNoteBounds,
   minimumChordMeasureWidth,
+  needsEndingRow,
   packBarsIntoFixedSystems,
   tabTieNeighbors,
   type PackedTabSystem,
@@ -51,6 +54,7 @@ import {
   adjustTabLoopRangeByKey,
   getLoopSliderMetrics,
 } from '../tabs/tabLoopKeyboard';
+import { TabEndingRow } from '../tabs/TabRepeats';
 import { TabStaffClef } from '../tabs/TabStaff';
 import { TabBuilderMeasure } from './TabBuilderMeasure';
 import {
@@ -134,12 +138,11 @@ function packStudyBars(bars: readonly TabBar[], width: number, zoom = 1): Packed
   const safeWidth = Number.isFinite(width) && width > 0 ? width : DEFAULT_SHEET_WIDTH_PX;
   const clefWidth = Math.round(COMPACT_CLEF_WIDTH_PX * safeZoom);
   const available = Math.max(120, Math.floor(safeWidth - clefWidth));
-  // On wide displays spend the extra room on more music. Keep dense grids legible.
-  const widest = bars.reduce(
-    (steps, bar) => Math.max(steps, Number.isFinite(bar.stepsPerBar) ? bar.stepsPerBar : 16),
-    16,
+  // Study mode uses larger frets and fits each measure to the widest passage.
+  const cellBudget = bars.reduce(
+    (widest, bar) => Math.max(widest, computeMinLegibleBarWidthPx(bar, safeZoom, 24)),
+    16 * 24 * safeZoom,
   );
-  const cellBudget = widest * 24 * safeZoom;
   const singleBarThreshold = Math.round(600 * safeZoom);
   const capacity = available < singleBarThreshold ? 1 : Math.max(2, Math.floor(available / cellBudget));
   const minimum = Math.min(available, Math.round(minimumChordMeasureWidth(bars) * safeZoom));
@@ -268,9 +271,10 @@ function resolveEditorStepAtClientPoint(
   if (!Number.isFinite(barIndex)) return null;
 
   const barObj = barByIndex.get(barIndex);
-  const leadPad = Number(bestEl.dataset.staffLead) || 0;
-  const width = Math.max(1, bestRect.width - leadPad);
-  const ratio = Math.max(0, Math.min(0.9999, (clientX - bestRect.left - leadPad) / width));
+  const { left, width } = measureNoteBounds(
+    bestRect, Number(bestEl.dataset.staffLead) || 0, Number(bestEl.dataset.staffTrail) || 0,
+  );
+  const ratio = Math.max(0, Math.min(0.9999, (clientX - left) / width));
   const normalizedEdges = barObj
     ? computeBarColumnGeometry(barObj.columns, width).normalizedEdges
     : [];
@@ -519,21 +523,22 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       staffEls?.forEach((el) => {
         const barIndex = Number(el.dataset.barIdx);
         const stepsPerBar = Number(el.dataset.steps);
-        const leadPad = Number(el.dataset.staffLead) || 0;
         const rect = el.getBoundingClientRect();
         if (Number.isFinite(barIndex) && Number.isFinite(stepsPerBar) && rect.width > 0) {
           const barObj = barByIndex.get(barIndex);
-          const innerW = Math.max(1, rect.width - leadPad);
+          const { left, right, width } = measureNoteBounds(
+            rect, Number(el.dataset.staffLead) || 0, Number(el.dataset.staffTrail) || 0,
+          );
           const normalizedEdges = barObj
-            ? computeBarColumnGeometry(barObj.columns, innerW).normalizedEdges
+            ? computeBarColumnGeometry(barObj.columns, width).normalizedEdges
             : [];
           boxes.push({
             barIndex,
             stepsPerBar,
             columns: barObj?.columns ?? [],
             normalizedEdges,
-            left: rect.left + leadPad,
-            right: rect.right,
+            left,
+            right,
             top: rect.top,
             bottom: rect.bottom,
           });
@@ -926,7 +931,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     return buildVirtualSystemLayout(
       systems,
       stringLabels.length,
-      (studyLayout ? 1.8 : 1) * safeZoom,
+      safeZoom,
       isFreshForLayout ? measuredStateRef.current.heights : undefined,
       metrics,
     );
@@ -1513,6 +1518,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       {systems.slice(renderStart, renderEnd + 1).map((sys, localIdx) => {
         const sysIdx = renderStart + localIdx;
         const sysBars = sys.bars;
+        const hasEndingRow = needsEndingRow(sysBars);
         const firstBar = sysBars[0];
         const firstBeats = sys.staff?.beats ?? firstBar?.beats ?? 4;
         const firstBeatType = sys.staff?.beatType ?? firstBar?.beatType ?? 4;
@@ -1551,6 +1557,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
               aria-hidden="true"
             >
               <div className={styles.clefTopSpacer} />
+              {hasEndingRow && <TabEndingRow zoom={effectiveZoom} />}
               {sys.hasArticulations && <div className={styles.clefArtBand} />}
               {sys.staff && <TabStaffClef staff={sys.staff} />}
               {sys.staff?.scoreView === 'both' && sys.hasTabArticulations && (
@@ -1618,6 +1625,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     canvasId={id}
                     bar={bar}
                     prevBar={globalPos > 0 ? bars[globalPos - 1]! : null}
+                    nextVolta={bars[globalPos + 1]?.volta}
+                    hasEndingRow={hasEndingRow}
                     staff={sys.staff}
                     {...tabTieNeighbors(sys, barPosInSys)}
                     nextBarFirstCol={bars[globalPos + 1]?.columns[0]}

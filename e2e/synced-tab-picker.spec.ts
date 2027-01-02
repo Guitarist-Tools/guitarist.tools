@@ -1,14 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import { SONGS_FOLDER_ID, type TabLibraryState } from '../src/domain/tabBuilder';
-import { structuredBarsToTabBars } from '../src/domain/tabModel';
+import { structuredBarsToTabBars, type TabBar } from '../src/domain/tabModel';
 import { installDesktopHarness, MOCK_SONG_JOB_ID } from './desktop-harness';
 import { gotoAppRoute, stubExternalNetwork } from './helpers';
 
-async function openSyncedTabSong(page: Page) {
+async function openSyncedTabSong(page: Page, score?: TabBar[]) {
   await stubExternalNetwork(page);
   const now = new Date().toISOString();
   const dates = { createdAt: now, updatedAt: now };
-  const bars = structuredBarsToTabBars([0, 3, 5, 7].map((fret, i) => ({
+  const bars = score ?? structuredBarsToTabBars([0, 3, 5, 7].map((fret, i) => ({
     barNumber: i + 1, steps: 8,
     notes: [0, 2, 4, 6].map(t => ({ s: 6, f: fret, t, d: 2 })),
   })));
@@ -57,6 +57,31 @@ const source = (page: Page) => page.getByRole('button', { name: /^Tab Source\b/ 
 const search = (page: Page) => page.getByRole('combobox', { name: 'Search tabs & folders…' });
 const scoreView = (page: Page, name: 'TAB' | 'Staff' | 'Both') =>
   page.getByRole('radiogroup', { name: 'Score view' }).getByRole('radio', { name, exact: true });
+
+test('Songs Synced Tabs keeps the opening chord clear of the repeat dots when zooming', async ({ page }) => {
+  await openSyncedTabSong(page, structuredBarsToTabBars([{
+    steps: 16, repeatStart: true, repeatEnd: 2,
+    notes: Array.from({ length: 16 }, (_, t) => [3, 4, 5].map(s => ({ s, f: 12, t, d: 1 }))).flat(),
+  }]));
+  await expect(scoreView(page, 'TAB')).toBeChecked();
+  const bar = page.locator('[data-tab-scroll-viewport] [data-measure-bar="0"]');
+  await expect(bar.locator('svg[data-repeat-barline="start"]')).toBeVisible();
+  await expect(bar.locator('[data-fret-step="0"]')).toHaveCount(3);
+  for (const zoom of ['100%', '110%']) {
+    if (zoom === '110%') await page.getByRole('button', { name: 'Zoom in tabs' }).click();
+    await expect(page.locator('[data-tab-zoom-control]')).toContainText(zoom);
+    const metrics = await bar.evaluate(el => {
+      const mark = el.querySelector('[data-repeat-barline="start"]')!.getBoundingClientRect();
+      const lane = el.querySelector('[data-col-step="0"]')!.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(el.querySelector('[data-fret-step="0"]')!);
+      const fret = text.getBoundingClientRect();
+      return { gap: fret.left - mark.right, offset: Math.abs(fret.x + fret.width / 2 - lane.x - lane.width / 2) };
+    });
+    expect(metrics.gap).toBeGreaterThanOrEqual(4);
+    expect(metrics.offset).toBeLessThan(1);
+  }
+});
 
 test('a synced song remembers its own score view across reloads', async ({ page }) => {
   await openSyncedTabSong(page);
